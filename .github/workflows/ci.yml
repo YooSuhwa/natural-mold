@@ -13,12 +13,24 @@ jobs:
   authz-model:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - name: Cache OpenFGA CLI 0.8.1
+        id: fga-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/openfga/fga_0.8.1_linux_amd64.tar.gz
+          key: openfga-cli-0.8.1-e0414ad70850f8070540ad1be7a1e2e861edd6d6e73f6ed2b959c3277f98a54c
+      - name: Download OpenFGA CLI 0.8.1
+        if: steps.fga-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.cache/openfga
+          curl --fail --silent --show-error --location \
+            --retry 6 --retry-all-errors --retry-delay 10 --connect-timeout 20 \
+            https://github.com/openfga/cli/releases/download/v0.8.1/fga_0.8.1_linux_amd64.tar.gz \
+            --output ~/.cache/openfga/fga_0.8.1_linux_amd64.tar.gz
       - name: Install checksum-verified OpenFGA CLI 0.8.1
         run: |
-          curl --fail --silent --show-error --location \
-            https://github.com/openfga/cli/releases/download/v0.8.1/fga_0.8.1_linux_amd64.tar.gz \
-            --output "$RUNNER_TEMP/fga.tar.gz"
+          cp ~/.cache/openfga/fga_0.8.1_linux_amd64.tar.gz "$RUNNER_TEMP/fga.tar.gz"
           printf '%s  %s\n' \
             e0414ad70850f8070540ad1be7a1e2e861edd6d6e73f6ed2b959c3277f98a54c \
             "$RUNNER_TEMP/fga.tar.gz" | sha256sum --check
@@ -31,36 +43,26 @@ jobs:
           fga model transform --file backend/app/authz/model.fga > "$RUNNER_TEMP/model.json"
           diff backend/app/authz/model.json "$RUNNER_TEMP/model.json"
 
-  backend:
+  backend-static:
     runs-on: ubuntu-latest
-    # Lint, ratchets and one parallel coverage-measured suite; the PostgreSQL lane
-    # runs in backend-postgres. Stop a hung run instead of using the 6 h default.
     timeout-minutes: 45
     defaults:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      # Backend isolation tests exercise the real prepared frontend mirror and
-      # Next type-generation boundary, so the clean runner needs workspace deps.
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-        working-directory: .
-      # --all-extras: ruff lives in [project.optional-dependencies].dev,
-      # not in the default dev dependency-group.
       - run: uv sync --frozen --all-extras
       - run: uv run ruff check .
+      - name: Model-check one-time trigger admission
+        run: uv run pytest -qs tests/test_trigger_admission_model.py
+      - name: Browser chat route contract
+        run: PYTHONPATH=. MOLDY_DISABLE_ENV_FILE=true uv run python ../scripts/ag_ui_acceptance/check_browser_routes.py
       - name: Authorization ownership predicate ratchet
         run: uv run python ../scripts/check_authz_predicates.py
       - name: Resolve changed-file base
@@ -72,50 +74,98 @@ jobs:
         run: |
           quality_base="$(uv run python scripts/resolve_quality_base.py)"
           printf 'QUALITY_BASE_SHA=%s\n' "$quality_base" >> "$GITHUB_ENV"
+      - name: Install comment parsers for repository checks
+        run: uv pip install --python .venv/bin/python --requirement ../scripts/comment_audit/requirements.txt
       - name: Changed Python type ratchet
-        # The repository-wide type backlog predates this accumulated bootstrap PR.
-        # Keep the check visible but non-blocking only for accumulated bootstrap PR #300
-        # while the backlog is retired; every other workflow run remains enforcing.
         continue-on-error: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 300 }}
         run: uv run python scripts/check_changed_python_types.py --base "$QUALITY_BASE_SHA"
       - name: Changed Python format ratchet
         run: uv run python scripts/check_changed_python_format.py --base "$QUALITY_BASE_SHA"
-      # Test suite runs on aiosqlite in-memory — no Postgres service needed.
-      # tests/integration/ drives background run workers via asyncio timing;
-      # under xdist -n 4 on a 2-core runner those tasks starve and the poll
-      # times out (flaky). Run the parallel suite without them; backend-postgres
-      # runs them serially. tests/integration/conftest.py auto-applies
-      # the `integration` marker to the whole directory, so the serial step
-      # must select it explicitly — the trailing `-m` overrides the addopts
-      # `-m 'not integration'` filter. Without it everything is deselected
-      # and this dir-scoped step fails loudly (exit 5, NO_TESTS_COLLECTED);
-      # the *silent* variant is a full-suite `pytest tests/` run, where
-      # passing sibling tests mask the deselection with exit 0. Both
-      # contracts are pinned by tests/test_integration_marker_hook.py.
-      # The coverage gate runs that parallel suite itself, once, under pytest-cov:
-      # the JSON report is written inside the wrapper-owned isolated root by this
-      # run and checked against the reviewed floor, so nothing re-runs the suite.
-      - name: Run backend suite and enforce reviewed coverage floor
+      - name: Check repository comment ratchet
         working-directory: .
         run: |
-          bash scripts/run-isolated-command.sh --cwd backend -- \
-            uv run python ../scripts/run_coverage_gate.py backend --workers 4
+          backend/.venv/bin/python -m unittest discover -s scripts/comment_audit
+          backend/.venv/bin/python scripts/comment_audit/lint.py --base "$QUALITY_BASE_SHA"
 
-  # The canonical serial lane provisions PostgreSQL 16, migrates twice,
-  # forces INTEGRATION_DATABASE_URL, verifies exact node execution, and
-  # proves owned-resource cleanup from its immutable manifest. It runs in
-  # parallel with the backend job and needs only the backend environment.
-  backend-postgres:
+  backend-unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+      - name: Measure the backend unit shard
+        working-directory: .
+        run: |
+          bash scripts/run-isolated-command.sh --cwd backend -- \
+            uv run python ../scripts/run_coverage_gate.py backend --workers 4 \
+              --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/backend-unit-${{ matrix.shard }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: backend-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-unit-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 3
+
+  backend:
+    needs: [backend-static, backend-unit]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require static checks and all unit shards
+        run: test "${{ needs.backend-static.result }}" = success && test "${{ needs.backend-unit.result }}" = success
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: backend-unit-*
+          path: ${{ runner.temp }}/unit-receipts
+      - name: Verify test execution and enforce merged backend coverage
+        working-directory: backend
+        run: uv run python ../scripts/combine_backend_coverage.py "$RUNNER_TEMP/unit-receipts"
+
+  postgres-shard:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [shard-1, shard-2, shard-3, shard-4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -124,7 +174,7 @@ jobs:
         id: postgres_lane
         working-directory: .
         run: |
-          bash scripts/run-isolated-postgres-tests.sh all \
+          bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \
             --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
       - name: Validate PostgreSQL integration receipt
         if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
@@ -138,39 +188,55 @@ jobs:
         run: |
           uv run python ../scripts/check-isolation-cleanup.py \
             --discover ../.omo/evidence/project-restart-consolidated-roadmap
-      # A red lane names its failed nodes; only strings shaped like pytest node ids print.
-      - name: List failed PostgreSQL lane nodes
+      - name: Show failed PostgreSQL nodes and diagnostics
         if: ${{ failure() && steps.postgres_lane.outcome == 'failure' }}
         working-directory: .
-        run: |
-          python3 - <<'PY'
-          import json, pathlib, re
-          path = pathlib.Path(".omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json")
-          node = re.compile(r"tests/[A-Za-z0-9_/]+\.py::[A-Za-z0-9_\[\]\-.]+")
-          where = re.compile(r"[A-Za-z0-9_/.\-]+\.py:[0-9]+(: in [A-Za-z0-9_]+|:[A-Za-z]*Error)?")
-          error = re.compile(r"[A-Za-z_.]*(Error|Exception|Timeout)")
-          data = json.loads(path.read_text()) if path.is_file() else {}
-          for scenario in data.get("scenarios", []):
-              receipt = scenario.get("test_receipt") or {}
-              for item in receipt.get("failed_node_ids", []):
-                  if isinstance(item, str) and node.fullmatch(item):
-                      print(f"failed node: {item}")
-              records = (scenario.get("child_failure_diagnostics") or {}).get("records", [])
-              for item in records:
-                  if isinstance(item, str) and (where.fullmatch(item) or error.fullmatch(item)):
-                      print(f"failure record: {item}")
-          PY
+        run: python3 scripts/postgres_failure_diagnostics.py .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
 
-  # Project-wide Pyright is a blocking basic-mode gate. Keep standard-mode
-  # promotion as a separate decision so the zero-error baseline stays stable.
+      - name: Export executed test IDs and full collection digest
+        working-directory: .
+        run: |
+          jq -e '.scenarios[0] | {collection_sha256, executed: .test_receipt.executed_node_ids}' \
+            .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json > "$RUNNER_TEMP/${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: postgres-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.shard }}.json
+          retention-days: 3
+
+  backend-postgres:
+    needs: postgres-shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all PostgreSQL jobs
+        run: test "${{ needs.postgres-shard.result }}" = success
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: postgres-shard-*
+          merge-multiple: true
+          path: receipts
+      - name: Verify every collected test ran exactly once
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, pathlib
+          root = pathlib.Path("receipts")
+          receipts = [json.loads((root / f"shard-{n}.json").read_text()) for n in (1, 2, 3, 4)]
+          nodes = sorted(node for r in receipts for node in r["executed"])
+          digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
+          if len(nodes) != len(set(nodes)) or not all(r["executed"] and r["collection_sha256"] == digest for r in receipts):
+              raise SystemExit("Incomplete, overlapping or inconsistent PostgreSQL shards")
+          print(f"{len(nodes)} integration tests passed across four databases")
+          PYTHON
+
   backend-typecheck:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -180,8 +246,6 @@ jobs:
 
   external-services:
     runs-on: ubuntu-latest
-    # The shared MCP runtime's own tests, then the backend against a real runtime and a
-    # real S3-compatible server (tests/external/ skips without them).
     timeout-minutes: 20
     env:
       MCP_RUNTIME_TEST_URL: http://127.0.0.1:8096
@@ -190,8 +254,8 @@ jobs:
       STORAGE_TEST_S3_KEY: ci-access
       STORAGE_TEST_S3_SECRET: ci-secret-key
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -224,8 +288,31 @@ jobs:
       - name: Backend against the real services (no skips allowed)
         working-directory: backend
         run: |
+          set -o pipefail
           uv run pytest -q -rs tests/external | tee "$RUNNER_TEMP/external.txt"
           ! grep -q "skipped" "$RUNNER_TEMP/external.txt"
+
+      - name: Verify PostgreSQL and OpenFGA TLS with the private CA
+        shell: bash
+        run: |
+          bash scripts/run-internal-tls-lane.sh | tee "$RUNNER_TEMP/tls.txt"
+          ! grep -q "skipped" "$RUNNER_TEMP/tls.txt"
+
+  office:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd office build
+      - run: bun run --cwd office test
+      - name: Build the Office gateway image
+        run: docker build -f office/gateway/Dockerfile .
 
   frontend:
     runs-on: ubuntu-latest
@@ -233,53 +320,53 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      # Workspace install must run from the repo root (single lockfile).
       - run: bun install --frozen-lockfile
         working-directory: .
-      - run: bun run preflight
-      # Script tests invoke backend/.venv/bin/python through the E2E runner.
       - run: uv sync --frozen --all-extras
         working-directory: backend
+      - run: bun run preflight
       - run: bun run lint
-      # Custom guards (docs/lint-hardening-plan.md §A) — only guards whose
-      # ENFORCING mode is green are wired. Not wired yet: lint:a11y carries
-      # real violations needing component fixes (A-2), and
-      # lint:frontend-architecture's non-strict
-      # mode always exits 0 (no gate value) while its strict mode is red
-      # (7 blocking issues in the current baseline) — wire it once those are fixed.
+      - name: Detect dependencies left behind by deleted features
+        env:
+          QUALITY_EVENT_NAME: ${{ github.event_name }}
+          QUALITY_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUALITY_PUSH_BEFORE_SHA: ${{ github.event.before }}
+          QUALITY_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          base="$(python3 ../backend/scripts/resolve_quality_base.py)"
+          node scripts/check-removed-feature.mjs "$base"
       - run: bun run lint:i18n
       - run: bun run lint:design-system
       - run: bun run lint:type-safety
       - run: bun run lint:e2e-hygiene
-      - run: bun run vitest run
+      - run: bun run lint:chat-contract
       - name: Enforce reviewed frontend coverage floor
         run: python3 ../scripts/run_coverage_gate.py frontend
       - run: bun run build
 
   pr-scripted-smoke:
     if: github.event_name == 'pull_request'
-    # Pinned: Playwright has no Chromium build for ubuntu-latest (26.04) yet.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@v2
@@ -303,7 +390,7 @@ jobs:
             --print-artifact-metadata \
             .omo/evidence/project-restart-consolidated-roadmap/ci-pr-smoke.json \
             >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: >-
           ${{ always() && steps.pr_smoke_artifact_contract.outcome == 'success' &&
               steps.pr_smoke_artifact_contract.outputs.artifact_scope == 'manifest-only' }}
@@ -312,7 +399,7 @@ jobs:
           path: .omo/evidence/project-restart-consolidated-roadmap/ci-pr-smoke.json
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: >-
           ${{ always() && steps.pr_smoke_artifact_contract.outcome == 'success' &&
               steps.pr_smoke_artifact_contract.outputs.artifact_scope == 'full' }}

@@ -32,8 +32,6 @@ interface ParseErr {
 
 type ParseState = ParseOk | ParseErr | null
 
-/** Validate the JSON shape minimally — backend re-validates and returns
- *  per-entry errors so we don't try to reproduce the full schema here. */
 function parseImportJson(raw: string, overwrite: boolean): ParseState {
   const trimmed = raw.trim()
   if (!trimmed) return null
@@ -107,7 +105,6 @@ function McpImportBody({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('readFileFailed'))
     } finally {
-      // Allow re-selecting the same file later.
       e.target.value = ''
     }
   }

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Literal, TypedDict
 
 from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import raiseload
 
 from app.agent_api.access import authorize_deployment
 from app.agent_api.dependencies import ApiKeyPrincipal
@@ -14,9 +16,9 @@ from app.agent_api.thread_runtime import create_api_conversation
 from app.agent_runtime.message_utils import RuntimeMessage, is_runtime_message
 from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
 from app.authz.scoping import private_scoped
-from app.exceptions import ConflictError, NotFoundError, ValidationError
-from app.models.agent_api import AgentApiRun, AgentApiThread, AgentDeployment
-from app.models.conversation import Conversation
+from app.exceptions import AppError, ConflictError, NotFoundError, ValidationError
+from app.models.agent_api import AgentApiRun, AgentApiThread, AgentDeployment, utc_now_naive
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.schemas.agent_api import AgentRunRequest
 from app.schemas.conversation_refs import JsonValue
 from app.schemas.conversation_scope import ConversationPolicyTarget
@@ -49,7 +51,9 @@ async def create_run_row(
     mode: str,
     input_payload: AgentApiRunInputPayload,
     metadata: dict[str, JsonValue] | None,
+    issue_job: Callable[[AgentApiRun], Awaitable[object]] | None = None,
 ) -> AgentApiRun:
+    """Accept a run. ``issue_job`` adds the run's worker job to the same transaction."""
     authorized = await authorize_deployment(db, principal, deployment.id)
     principal, deployment = authorized.principal, authorized.deployment
     scope_for_mode: dict[str, Literal["invoke", "stream"]] = {
@@ -81,7 +85,9 @@ async def create_run_row(
     if conversation_id is not None:
         conversation = await db.scalar(
             private_scoped(
-                select(Conversation).where(Conversation.id == conversation_id),
+                select(Conversation).where(
+                    Conversation.id == conversation_id, Conversation.source != ROOM_SOURCE
+                ),
                 Conversation,
                 principal.context,
             )
@@ -110,20 +116,42 @@ async def create_run_row(
     )
     db.add(row)
     await db.flush()
-    await accept_owned_execution(
-        db,
-        OwnedExecutionRequest(
-            conversation_id=conversation_id,
-            root_agent_id=deployment.agent_id,
-            context=principal.context,
-            source="api",
-            input_preview=str(input_payload)[:500],
-            envelope=ExecutionEnvelopeRef(kind="api", envelope_id=row.id),
-        ),
-    )
+    try:
+        await accept_owned_execution(
+            db,
+            OwnedExecutionRequest(
+                conversation_id=conversation_id,
+                root_agent_id=deployment.agent_id,
+                context=principal.context,
+                source="api",
+                input_preview=str(input_payload)[:500],
+                envelope=ExecutionEnvelopeRef(kind="api", envelope_id=row.id),
+            ),
+        )
+    except AppError as exc:
+        if exc.code != "quota_exceeded" or (exc.details or {}).get("kind") not in (
+            "weekly_spend",
+            "monthly_spend",
+        ):
+            raise
+        row.status = "failed"
+        row.error_code = exc.code
+        row.error_message = exc.message
+        row.finished_at = utc_now_naive()
+        denied_run = row.public_id
+        await db.commit()
+        raise AppError(
+            exc.code, exc.message, exc.status, {**(exc.details or {}), "run_id": denied_run}
+        ) from exc
+    if issue_job is not None:
+        await issue_job(row)
     await db.commit()
     db.expunge(row)
-    accepted = await db.scalar(select(AgentApiRun).where(AgentApiRun.id == row.id))
+    accepted = await db.scalar(
+        select(AgentApiRun)
+        .where(AgentApiRun.id == row.id)
+        .options(raiseload(AgentApiRun.deployment), raiseload(AgentApiRun.thread))
+    )
     if accepted is None:
         raise RuntimeError("accepted API run disappeared after commit")
     return accepted

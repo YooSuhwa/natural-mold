@@ -1,16 +1,43 @@
 """Detached Builder work derives scope from its persisted authorized session."""
 
 from collections.abc import Callable
+from hashlib import blake2b
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
-from app.database import session_tenant
+from app.authz.scoping import private_scope_predicate
+from app.database import is_postgres, session_tenant
 from app.error_codes import session_not_found
+from app.exceptions import ConflictError
 from app.models.builder_session import BuilderSession
+from app.models.conversation import AGENT_BUILDER_SOURCE, Conversation
+
+
+def private_builder_session(context: OrgContext) -> ColumnElement[bool]:
+    bound_chat = select(Conversation.id).where(
+        Conversation.id == BuilderSession.conversation_id,
+        Conversation.id == BuilderSession.id,
+        Conversation.source == AGENT_BUILDER_SOURCE,
+        private_scope_predicate(Conversation, context),
+    )
+    return and_(
+        private_scope_predicate(BuilderSession, context),
+        or_(BuilderSession.conversation_id.is_(None), bound_chat.exists()),
+    )
+
+
+async def lock_builder_transport(db: AsyncSession, session_id: UUID) -> None:
+    if not is_postgres(db):
+        return
+    key = int.from_bytes(
+        blake2b(session_id.bytes, digest_size=8, person=b"moldy/builder").digest(), signed=True
+    )
+    if not await db.scalar(select(func.pg_try_advisory_xact_lock(key))):
+        raise ConflictError("BUILDER_BUSY", "빌더 실행이 끝난 뒤 다시 시도해주세요.")
 
 
 async def resolve_builder_actor(db: AsyncSession, session_id: UUID, user_id: UUID) -> OrgContext:

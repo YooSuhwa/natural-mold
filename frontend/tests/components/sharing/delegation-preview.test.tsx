@@ -84,7 +84,7 @@ describe('ResourceShareDialog delegation preview (E-06)', () => {
     await pickRecipient()
     await userEvent.click(screen.getByRole('button', { name: '공유' }))
     const confirm = await screen.findByRole('group', { name: '위임된 계정 자원을 확인하세요' })
-    expect(grantsApi.create).not.toHaveBeenCalled() // the list is confirmed first
+    expect(grantsApi.create).not.toHaveBeenCalled()
     expect(within(confirm).getByText('Slack post')).toBeInTheDocument()
 
     await userEvent.click(within(confirm).getByRole('button', { name: '확인하고 공유' }))

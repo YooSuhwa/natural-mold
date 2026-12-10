@@ -11,11 +11,25 @@ from sqlalchemy import update
 from app.config import settings
 from app.models.organization import Tenant
 from app.models.tenant_export import TenantExport
+from app.services.platform.tenant_data_scope import metadata, secret_columns
 from app.services.platform.tenant_export_gc import run_export_gc
 from app.services.platform.tenant_export_redaction import clean_json, clean_url, secret_key
 from tests.conftest import TestSession
 
 R = "<redacted>"
+
+
+def test_room_automation_export_excludes_owner_content_and_grants() -> None:
+    tables = metadata().tables
+    assert {
+        "name",
+        "instruction_encrypted",
+        "token_hash",
+        "consent_digest",
+        "allowed_credential_ids",
+        "schedule",
+    } <= secret_columns(tables["room_automations"])
+    assert "key_digest" in secret_columns(tables["room_automation_events"])
 
 
 @pytest.mark.parametrize(

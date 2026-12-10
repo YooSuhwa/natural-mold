@@ -1,85 +1,31 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import os
 import uuid
-from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
-from httpx import AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.agent_runtime import event_names
-from app.agent_runtime.streaming import format_sse
 from app.dependencies import CurrentUser
 from app.models.agent import Agent
 from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
-from app.models.message_event import MessageEvent
 from app.models.model import Model
 from app.models.user import User
 from app.services import conversation_run_service, trace_storage
-from app.services.conversation_run_worker import RunTaskRegistry, reset_run_task_registry_for_tests
 from tests.authz.unit_scope_fixture import (
     TEST_ORG_ID,
     TEST_TENANT_ID,
     ensure_unit_scope,
     unit_context,
 )
-from tests.conftest import TestSession
-from tests.integration._seed import seed_conversation_with_agent
-from tests.integration.run_status_wait import wait_for_run_status as _wait_for_run_status
-
-
-@pytest.fixture
-def patch_runtime_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("app.services.conversation_stream_service.async_session", TestSession)
-    monkeypatch.setattr("app.services.conversation_run_worker.async_session", TestSession)
-
-
-def _events(run_id: str, *, content: str = "ok") -> list[dict[str, Any]]:
-    return [
-        {
-            "id": f"{run_id}-1",
-            "event": event_names.MESSAGE_START,
-            "data": {"id": run_id, "role": "assistant"},
-        },
-        {
-            "id": f"{run_id}-2",
-            "event": event_names.CONTENT_DELTA,
-            "data": {"delta": content},
-        },
-        {
-            "id": f"{run_id}-3",
-            "event": event_names.MESSAGE_END,
-            "data": {"content": content, "usage": {}, "status": "completed"},
-        },
-    ]
-
-
-async def _publish_event(kwargs: dict[str, Any], evt: dict[str, Any]) -> str:
-    kwargs["broker"].publish_nowait(evt)
-    kwargs["trace_sink"].append(evt)
-    await kwargs["persist_callback"]([evt])
-    return format_sse(evt["event"], evt["data"], event_id=evt["id"])
-
-
-async def _audit_actions_for_run(run_id: str) -> set[str]:
-    async with TestSession() as db:
-        rows = (
-            (await db.execute(select(AuditEvent).where(AuditEvent.run_id == run_id)))
-            .scalars()
-            .all()
-        )
-    return {row.action for row in rows}
 
 
 @pytest.mark.asyncio
@@ -240,271 +186,175 @@ async def test_first_accepted_run_wins_runtime_policy_snapshot_under_postgres_lo
         await engine.dispose()
 
 
+@pytest.mark.parametrize("inbox_at_admission", [False, True], ids=["inbox-off", "inbox-on"])
+@pytest.mark.parametrize("scheduler_jobs", [False, True], ids=["owners", "leader-sweeps"])
 @pytest.mark.asyncio
-async def test_post_message_creates_durable_run_and_finalizes_completed(
-    client: AsyncClient,
-    patch_runtime_sessions: None,
+async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
+    monkeypatch: pytest.MonkeyPatch,
+    scheduler_jobs: bool,
+    inbox_at_admission: bool,
 ) -> None:
-    conversation_id = await seed_conversation_with_agent()
+    from functools import partial
 
-    async def mock_stream(*args: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
-        for evt in _events(kwargs["run_id"]):
-            yield await _publish_event(kwargs, evt)
+    from app.config import settings
+    from app.database import platform_sessions, tenant_session
+    from app.services import conversation_run_recovery
+    from app.services.conversation_run_fence import RunFence, RunOwnershipLost, lock_run_fence
+    from tests.feature_setting_helpers import company_default_on
+    from tests.integration._chat_recovery import save_model_boundary, stale_chat
 
-    with patch("app.routers.conversation_messages.execute_agent_stream", side_effect=mock_stream):
-        resp = await client.post(
-            f"/api/conversations/{conversation_id}/messages",
-            json={"content": "hello durable run"},
-        )
+    launched: list[RunFence] = []
 
-    assert resp.status_code == 200
-    run_id = resp.headers["x-run-id"]
-    assert uuid.UUID(run_id)
-    assert f'"id":"{run_id}"' in resp.text
+    async def record_handoff(
+        *, recovery_fence: RunFence, input_payload: Any, **kwargs: Any
+    ) -> None:
+        assert input_payload is None
+        has_steer_store = kwargs["cfg"].steer_store is not None
+        assert has_steer_store is inbox_at_admission
+        assert kwargs["cfg"].checkpoint_id is not None
+        assert kwargs["registry"].worker_instance_id == recovery_fence.worker_instance_id
+        launched.append(recovery_fence)
 
-    run = await _wait_for_run_status(run_id, "completed")
-    assert run.conversation_id == conversation_id
-    assert run.source == "chat"
-    assert run.is_active is False
-    assert run.last_event_id == f"{run_id}-3"
-
-    async with TestSession() as db:
-        record = (
-            await db.execute(select(MessageEvent).where(MessageEvent.assistant_msg_id == run_id))
-        ).scalar_one()
-        assert record.status == "completed"
-    assert await _audit_actions_for_run(run_id) >= {
-        "conversation.run_start",
-        "conversation.run_complete",
-    }
-
-
-@pytest.mark.asyncio
-async def test_worker_continues_after_initial_stream_disconnect(
-    client: AsyncClient,
-    patch_runtime_sessions: None,
-) -> None:
-    conversation_id = await seed_conversation_with_agent()
-    first_event_published = asyncio.Event()
-    release_worker = asyncio.Event()
-    captured: dict[str, str] = {}
-
-    async def mock_stream(*args: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
-        run_id = kwargs["run_id"]
-        captured["run_id"] = run_id
-        events = _events(run_id, content="detached")
-        yield await _publish_event(kwargs, events[0])
-        first_event_published.set()
-        await release_worker.wait()
-        for evt in events[1:]:
-            yield await _publish_event(kwargs, evt)
-
-    with patch("app.routers.conversation_messages.execute_agent_stream", side_effect=mock_stream):
-        post_task = asyncio.create_task(
-            client.post(
-                f"/api/conversations/{conversation_id}/messages",
-                json={"content": "disconnect after first event"},
+    monkeypatch.setattr(conversation_run_recovery, "start_conversation_run", record_handoff)
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", inbox_at_admission)
+    async with stale_chat(monkeypatch) as dead:
+        await save_model_boundary(dead.fence)
+        monkeypatch.setattr(settings, "inbox_agent_sources_enabled", not inbox_at_admission)
+        if not inbox_at_admission:
+            company_default_on(monkeypatch)
+        if scheduler_jobs:
+            monkeypatch.setattr(
+                conversation_run_recovery,
+                "recover_stale_chat_runs",
+                partial(
+                    conversation_run_recovery.recover_stale_chat_runs,
+                    company_session=partial(tenant_session, maker=dead.sessions),
+                ),
             )
-        )
-        await first_event_published.wait()
-        run_id = captured["run_id"]
-        post_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await post_task
-        release_worker.set()
-        run = await _wait_for_run_status(run_id, "completed")
-
-    assert run.is_active is False
-    assert run.last_event_id == f"{run_id}-3"
-
-    # Keep any failed worker task from leaking into later tests if the assertion
-    # above times out while the mock is still paused.
-    if not release_worker.is_set():
-        release_worker.set()
-    with contextlib.suppress(asyncio.CancelledError):
-        await asyncio.sleep(0)
-
-
-@pytest.mark.asyncio
-async def test_worker_shutdown_marks_owned_active_run_stale(
-    client: AsyncClient,
-    patch_runtime_sessions: None,
-) -> None:
-    conversation_id = await seed_conversation_with_agent()
-    registry = RunTaskRegistry(worker_instance_id="shutdown-test-worker")
-    reset_run_task_registry_for_tests(registry)
-    started = asyncio.Event()
-    captured: dict[str, str] = {}
-
-    async def blocking_stream(*args: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
-        captured["run_id"] = kwargs["run_id"]
-        started.set()
-        await asyncio.Event().wait()
-        if False:  # pragma: no cover - keeps this an async generator
-            yield ""
-
-    try:
-        with patch(
-            "app.routers.conversation_messages.execute_agent_stream",
-            side_effect=blocking_stream,
-        ):
-            post_task = asyncio.create_task(
-                client.post(
-                    f"/api/conversations/{conversation_id}/messages",
-                    json={"content": "shutdown while running"},
+            factory = platform_sessions("conversation_run.lifecycle", maker=dead.sessions)
+            await asyncio.gather(
+                conversation_run_recovery.sweep_recoverable_chat_runs(session_factory=factory),
+                conversation_run_service.sweep_stale_conversation_runs(session_factory=factory),
+            )
+        else:
+            results = await asyncio.gather(dead.sweep("next-a"), dead.sweep("next-b"))
+            assert sorted(results) == [0, 1]
+        assert len(launched) == 1
+        replacement = launched[0]
+        assert replacement.run_id == dead.fence.run_id
+        assert replacement.generation == dead.fence.generation + 1
+        assert replacement.owner_token != dead.fence.owner_token
+        assert await dead.sweep("later") == 0
+        async with dead.sessions() as db:
+            with pytest.raises(RunOwnershipLost):
+                await lock_run_fence(db, dead.fence)
+            row = await lock_run_fence(db, replacement)
+            assert row.is_active and row.recovery_attempts == 1
+            audit = await db.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.run_id == str(row.id),
+                    AuditEvent.action == "conversation.run_recovered",
                 )
             )
-
-            await started.wait()
-            run_id = captured["run_id"]
-
-            await registry.shutdown(timeout_seconds=0.5)
-            resp = await post_task
-            assert resp.status_code == 200
-
-        run = await _wait_for_run_status(run_id, "stale")
-        assert run.worker_instance_id == registry.worker_instance_id
-        assert run.is_active is False
-        assert run.error_code == "worker_shutdown"
-        assert "conversation.run_stale" in await _audit_actions_for_run(run_id)
-    finally:
-        reset_run_task_registry_for_tests()
+            assert len(audit.all()) == 1
 
 
 @pytest.mark.asyncio
-async def test_cancel_endpoint_cancels_running_worker_and_closes_replay_log(
-    client: AsyncClient,
-    patch_runtime_sessions: None,
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("uncertain_write", "recovery_effect_unconfirmed"),
+        ("completed_write", "recovery_effect_unconfirmed"),
+        ("checkpoint_loss", "recovery_checkpoint_unavailable"),
+        ("partial_output", "recovery_output_started"),
+        ("revoked_membership", "recovery_authority_revoked"),
+        ("exhausted", "recovery_limit_reached"),
+        ("changed_policy", "recovery_policy_changed"),
+        ("disabled", "recovery_disabled"),
+    ],
+)
+async def test_recovery_stops_under_lock_and_never_launches_again(
+    monkeypatch: pytest.MonkeyPatch, fault: str, reason: str
 ) -> None:
-    conversation_id = await seed_conversation_with_agent()
-    registry = RunTaskRegistry(worker_instance_id="cancel-test-worker")
-    reset_run_task_registry_for_tests(registry)
-    started = asyncio.Event()
-    captured: dict[str, str] = {}
+    from app.config import settings
+    from app.models.conversation_run import ConversationRunToolReceipt
+    from app.models.organization import OrganizationMember
+    from app.services import conversation_run_recovery
+    from tests.integration._chat_recovery import save_model_boundary, stale_chat
 
-    async def blocking_stream(*args: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
-        run_id = kwargs["run_id"]
-        captured["run_id"] = run_id
-        yield await _publish_event(
-            kwargs,
-            {
-                "id": f"{run_id}-1",
-                "event": event_names.MESSAGE_START,
-                "data": {"id": run_id, "role": "assistant"},
-            },
-        )
-        yield await _publish_event(
-            kwargs,
-            {
-                "id": f"{run_id}-2",
-                "event": event_names.CONTENT_DELTA,
-                "data": {"delta": "partial before cancel"},
-            },
-        )
-        started.set()
-        await asyncio.Event().wait()
-        if False:  # pragma: no cover - keeps this an async generator
-            yield ""
+    launches: list[uuid.UUID] = []
 
-    try:
-        with patch(
-            "app.routers.conversation_messages.execute_agent_stream",
-            side_effect=blocking_stream,
-        ):
-            post_task = asyncio.create_task(
-                client.post(
-                    f"/api/conversations/{conversation_id}/messages",
-                    json={"content": "cancel this run"},
+    async def unexpected_launch(*, run_id: uuid.UUID, **_kwargs: Any) -> None:
+        launches.append(run_id)
+
+    monkeypatch.setattr(conversation_run_recovery, "start_conversation_run", unexpected_launch)
+    async with stale_chat(monkeypatch) as dead:
+        if fault == "completed_write":
+            await save_model_boundary(dead.fence, completed_write="sent-mail")
+        elif fault in {"uncertain_write", "partial_output"}:
+            await save_model_boundary(dead.fence)
+        async with dead.sessions() as db:
+            run = await db.get(ConversationRun, dead.fence.run_id, with_for_update=True)
+            assert run is not None
+            if fault in {"uncertain_write", "completed_write"}:
+                db.add(
+                    ConversationRunToolReceipt(
+                        run_id=run.id,
+                        tenant_id=run.tenant_id,
+                        org_id=run.org_id,
+                        tool_call_id="sent-mail",
+                        tool_name="send_mail",
+                        arguments_sha256="5" * 64,
+                        effect_kind="external_write",
+                        owner_generation=run.owner_generation,
+                        status="completed" if fault == "completed_write" else "started",
+                    )
+                )
+            elif fault == "partial_output":
+                await trace_storage.append_events(
+                    db,
+                    conversation_id=run.conversation_id,
+                    assistant_msg_id=str(run.id),
+                    events_chunk=[
+                        {
+                            "id": f"{run.id}-1",
+                            "seq": 1,
+                            "run_id": str(run.id),
+                            "thread_id": str(run.conversation_id),
+                            "namespace": [],
+                            "method": "messages",
+                            "data": {
+                                "event": "content-block-delta",
+                                "content": {"type": "text", "text": "partial"},
+                            },
+                        }
+                    ],
+                )
+            elif fault == "revoked_membership":
+                membership = await db.get(OrganizationMember, (run.org_id, run.user_id))
+                assert membership is not None
+                await db.delete(membership)
+            elif fault == "exhausted":
+                run.recovery_attempts = settings.chat_run_recovery_max_attempts
+            elif fault == "changed_policy":
+                run.recovery_runtime_digest = "0" * 64
+            elif fault == "disabled":
+                monkeypatch.setattr(settings, "chat_run_recovery_enabled", False)
+            await db.commit()
+
+        assert await dead.sweep("next") == 0
+        assert await dead.sweep("retry") == 0
+        assert launches == []
+        async with dead.sessions() as db:
+            run = await db.get(ConversationRun, dead.fence.run_id)
+            assert run is not None and not run.is_active
+            assert (run.status, run.error_code) == ("failed", reason)
+            conversation = await db.get(Conversation, run.conversation_id)
+            assert conversation is not None and conversation.queue_paused
+            audits = await db.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.run_id == str(run.id),
+                    AuditEvent.action == "conversation.run_recovery_blocked",
                 )
             )
-            await started.wait()
-            run_id = captured["run_id"]
-
-            cancel_resp = await client.post(
-                f"/api/conversations/{conversation_id}/runs/{run_id}/cancel"
-            )
-            assert cancel_resp.status_code == 200
-            assert cancel_resp.json()["status"] == "canceling"
-
-            post_resp = await post_task
-            assert post_resp.status_code == 200
-
-        run = await _wait_for_run_status(run_id, "canceled")
-        assert run.is_active is False
-        assert run.cancel_requested_at is not None
-
-        async with TestSession() as db:
-            record = (
-                await db.execute(
-                    select(MessageEvent).where(MessageEvent.assistant_msg_id == run_id)
-                )
-            ).scalar_one()
-            assert record.status == "completed"
-            events = await trace_storage.load_events(db, record)
-            assert events[-1]["event"] == event_names.MESSAGE_END
-            assert events[-1]["data"]["status"] == "canceled"
-        assert await _audit_actions_for_run(run_id) >= {
-            "conversation.run_start",
-            "conversation.run_cancel_request",
-            "conversation.run_canceled",
-        }
-    finally:
-        await registry.shutdown(timeout_seconds=0.5)
-        reset_run_task_registry_for_tests()
-
-
-@pytest.mark.asyncio
-async def test_interrupt_event_finalizes_run_as_interrupted(
-    client: AsyncClient,
-    patch_runtime_sessions: None,
-) -> None:
-    conversation_id = await seed_conversation_with_agent()
-
-    async def interrupting_stream(*args: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
-        run_id = kwargs["run_id"]
-        events = [
-            {
-                "id": f"{run_id}-1",
-                "event": event_names.MESSAGE_START,
-                "data": {"id": run_id, "role": "assistant"},
-            },
-            {
-                "id": f"{run_id}-2",
-                "event": event_names.INTERRUPT,
-                "data": {
-                    "interrupt_id": "approval:1",
-                    "action_requests": [],
-                    "review_configs": [],
-                },
-            },
-            {
-                "id": f"{run_id}-3",
-                "event": event_names.MESSAGE_END,
-                "data": {"content": "", "usage": {}, "status": "completed"},
-            },
-        ]
-        for evt in events:
-            yield await _publish_event(kwargs, evt)
-
-    with patch(
-        "app.routers.conversation_messages.execute_agent_stream",
-        side_effect=interrupting_stream,
-    ):
-        resp = await client.post(
-            f"/api/conversations/{conversation_id}/messages",
-            json={"content": "needs approval"},
-        )
-
-    assert resp.status_code == 200
-    run_id = resp.headers["x-run-id"]
-
-    run = await _wait_for_run_status(run_id, "interrupted")
-    assert run.is_active is False
-    assert run.interrupt_id == "approval:1"
-
-    async with TestSession() as db:
-        record = (
-            await db.execute(select(MessageEvent).where(MessageEvent.assistant_msg_id == run_id))
-        ).scalar_one()
-        assert record.status == "completed"
-    assert "conversation.run_interrupted" in await _audit_actions_for_run(run_id)
+            assert len(audits.all()) == 1

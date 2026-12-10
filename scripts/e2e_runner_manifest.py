@@ -94,6 +94,7 @@ def build_manifest(
     executed_ids: tuple[str, ...],
     skipped_ids: tuple[str, ...] = (),
     unexpected_failures: tuple[FailureDiagnostic, ...],
+    unexpected_failure_count: int = 0,
     facts: RunFacts,
     export: ExportReceipt,
     egress: dict[str, object],
@@ -150,6 +151,11 @@ def build_manifest(
         "selected_ids": list(selected_ids),
         "executed_ids": list(executed_ids),
         "unexpected_failures": failure_diagnostics_payload(unexpected_failures, project),
+        **(
+            {"unexpected_failure_count": unexpected_failure_count}
+            if unexpected_failure_count > len(unexpected_failures)
+            else {}
+        ),
         "export": {
             "schema_version": export.schema_version,
             "secret_scan_passed": export.secret_scan_passed,

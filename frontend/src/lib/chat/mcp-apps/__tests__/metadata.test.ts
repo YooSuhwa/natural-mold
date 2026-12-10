@@ -57,13 +57,10 @@ function validArtifact(): Record<string, unknown> {
 
 describe('MCP App metadata projection', () => {
   it('attaches only standard renderer metadata and binds it to the real tool call', () => {
-    // Given a joined assistant tool part carrying the backend-owned artifact.
     const messages = [assistantMessage(validArtifact())]
 
-    // When the joined messages are projected for assistant-ui.
     const projected = attachMcpAppsMetadata(messages)
 
-    // Then the renderer metadata carries a local route token, not backend authority.
     const part = projected[0]?.content[0]
     expect(part?.type).toBe('tool-call')
     if (typeof part === 'string' || part?.type !== 'tool-call') {
@@ -91,15 +88,12 @@ describe('MCP App metadata projection', () => {
   })
 
   it('omits oversized optional output metadata while preserving the app and tool content', () => {
-    // Given an old or tampered history row exceeds the bounded frontend projection.
     const artifact = validArtifact()
     artifact.structured_content = { value: 'x'.repeat(70_000) }
     const messages = [assistantMessage(artifact)]
 
-    // When it is projected into a standard MCP CallToolResult.
     const projected = attachMcpAppsMetadata(messages)
 
-    // Then only the existing content and separately validated app binding survive.
     const part = projected[0]?.content[0]
     if (typeof part === 'string' || part?.type !== 'tool-call') {
       throw new Error('expected tool-call part')
@@ -125,13 +119,10 @@ describe('MCP App metadata projection', () => {
       },
     ],
   ])('leaves the standard tool fallback active for malformed %s metadata', (_label, artifact) => {
-    // Given malformed or unsupported producer metadata.
     const messages = [assistantMessage(artifact)]
 
-    // When projection runs.
     const projected = attachMcpAppsMetadata(messages)
 
-    // Then no MCP App renderer marker is attached.
     const part = projected[0]?.content[0]
     expect(part?.type).toBe('tool-call')
     if (typeof part === 'string' || part?.type !== 'tool-call') {
@@ -141,14 +132,11 @@ describe('MCP App metadata projection', () => {
   })
 
   it('rejects forged and oversized route tokens before any host request', () => {
-    // Given attacker-controlled and oversized routing strings.
     const forged = `moldy-mcp-app-v1:${RUN_ID}:${'%2F'.repeat(300)}`
 
-    // When the host parses them.
     const wrongVersion = readMcpAppRouteToken(`moldy-mcp-app-v2:${RUN_ID}:call-1`)
     const oversized = readMcpAppRouteToken(forged)
 
-    // Then neither becomes an invocation route.
     expect(wrongVersion).toBeNull()
     expect(oversized).toBeNull()
   })

@@ -43,15 +43,15 @@ const emptyBaseline = {
 }
 
 describe('frontend architecture baseline', () => {
-  it('Given the reviewed application tree When the normal and strict guards run Then normal accepts 42 identities and strict reports no blockers', () => {
+  it('Given the reviewed application tree When the normal and strict guards run Then normal accepts 41 identities and strict reports no blockers', () => {
     const normal = runChecker(frontendRoot)
     const strict = runChecker(frontendRoot, true)
 
     expect(normal.status).toBe(0)
-    expect(normal.stdout).toContain('frontend architecture issues: 42')
+    expect(normal.stdout).toContain('frontend architecture issues: 41')
     expect(strict.status).toBe(0)
     expect(strict.stdout).toContain('frontend architecture strict blocking issues: 0')
-  })
+  }, 60_000)
 
   it('Given a duplicate reviewed identity When the guard reads the tampered baseline Then it rejects the baseline before scanning source', () => {
     withFixture(

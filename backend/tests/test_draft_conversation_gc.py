@@ -35,7 +35,6 @@ from tests.conftest import TEST_USER_ID, seed_agent
 async def test_gc_preserves_drafts_with_recorded_child_work(
     db: AsyncSession, child_kind: Literal["side", "run", "input"]
 ) -> None:
-    # Given an old draft with durable child work but no recorded message event.
     agent_id = await _seed_agent(db)
     parent = _conv(agent_id, source="draft", age_hours=48)
     db.add(parent)
@@ -74,9 +73,7 @@ async def test_gc_preserves_drafts_with_recorded_child_work(
             assert_never(unreachable)
     await db.commit()
     parent_id = parent.id
-    # When platform maintenance collects only genuinely empty abandoned drafts.
     deleted = await gc_orphan_draft_conversations(db, DraftConversationCleanup(PlatformScope(), 24))
-    # Then child work is never removed through a draft-row cascade.
     assert deleted == 0
     db.expunge_all()
     assert await db.get(Conversation, parent_id) is not None
@@ -114,13 +111,9 @@ def _conv(agent_id: uuid.UUID, *, source: str, age_hours: float) -> Conversation
 async def test_gc_deletes_only_old_empty_drafts(db: AsyncSession) -> None:
     agent_id = await _seed_agent(db)
 
-    # Old empty draft — the only one that should be collected.
     old_draft = _conv(agent_id, source="draft", age_hours=48)
-    # Recent draft (well inside the 24h window) — user may still be typing.
     recent_draft = _conv(agent_id, source="draft", age_hours=1)
-    # Old, but promoted to "ui" — never a draft anymore, must stay.
     promoted = _conv(agent_id, source="ui", age_hours=48)
-    # Old draft that already recorded a turn — message-less guard must spare it.
     draft_with_msg = _conv(agent_id, source="draft", age_hours=48)
     db.add_all([old_draft, recent_draft, promoted, draft_with_msg])
     await db.flush()
@@ -168,9 +161,6 @@ async def test_gc_negative_retention_rejected(db: AsyncSession) -> None:
 async def test_gc_zero_retention_rejected_and_spares_just_created_draft(
     db: AsyncSession,
 ) -> None:
-    # ``retention_hours == 0`` sets ``cutoff = now``, so a draft created moments ago
-    # (user still typing) would be deleted. We REJECT 0 (chosen over clamping so a
-    # mis-set value surfaces loudly), and the just-created draft must survive untouched.
     agent_id = await _seed_agent(db)
     fresh_draft = _conv(agent_id, source="draft", age_hours=0)
     db.add(fresh_draft)

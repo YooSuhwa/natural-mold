@@ -11,23 +11,15 @@ from httpx import ASGITransport, AsyncClient
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
-pytest_plugins = ["tests.agent_lifecycle_sqlite_lock_adapter"]
+pytest.register_assert_rewrite("tests.authz")
 
-# Never read a developer's ``backend/.env`` in unit tests (the isolated runner
-# sets the same flag): its E2E/Langfuse/runtime values change runtime behaviour
-# and made the plain ``pytest tests/`` pre-push run fail where isolated runs pass.
+pytest_plugins = ["tests.agent_lifecycle_sqlite_lock_adapter", "tests.feature_setting_helpers"]
+
 os.environ.setdefault("MOLDY_DISABLE_ENV_FILE", "true")
 os.environ.setdefault("PYTHON_DOTENV_DISABLED", "1")
 
-# Cipher V2 / new credential domain require ``ENCRYPTION_KEYS`` to be set
-# before ``app.config.settings`` is evaluated. Set it at import time so any
-# module that reads settings during collection sees a valid value.
 os.environ.setdefault("ENCRYPTION_KEYS", secrets.token_hex(32))
 
-# The application default enables skill evaluation. Keep the unit-test suite
-# independent from a developer's ``backend/.env`` (which may intentionally
-# disable the feature), while tests that exercise environment overrides can
-# still use ``monkeypatch.setenv`` locally.
 os.environ["SKILL_EVALUATION_ENABLED"] = "true"
 
 from app.auth import password as password_module  # noqa: E402
@@ -47,24 +39,18 @@ from app.rate_limit import limiter  # noqa: E402
 from app.security import key_provider  # noqa: E402
 from app.services import share_cache  # noqa: E402
 from tests.sqlite_test_engine import TestSession, engine  # noqa: E402
+from tests.sqlite_test_engine import (  # noqa: E402
+    concurrent_sqlite_sessions as concurrent_sqlite_sessions,
+)
 
-# Rate limiting is meaningful in production but not in unit tests — keeping
-# it on would couple assertions to slowapi's internal counters.
 limiter.enabled = False
 
-# Production bcrypt uses 12 rounds, which is correct for real auth but costs
-# ~200ms per hash/verify on local pytest runs. Keep the same bcrypt algorithm
-# in tests while dropping the work factor so auth-flow tests exercise behavior
-# instead of spending most of their time in CPU-bound hashing.
-password_module._pwd_context = CryptContext(  # noqa: SLF001
+password_module._pwd_context = CryptContext(
     schemes=["bcrypt"],
     deprecated="auto",
     bcrypt__rounds=4,
 )
 
-# Make sure the settings instance reflects the environment variable above
-# (``BaseSettings`` reads env at class-init time, but explicit assignment
-# guarantees correctness if any other test mutated ``settings``).
 if not getattr(settings, "encryption_keys", ""):
     settings.encryption_keys = os.environ["ENCRYPTION_KEYS"]
 key_provider.reset_cache()
@@ -93,7 +79,6 @@ async def _clear_database() -> None:
 @pytest.fixture(autouse=True)
 async def setup_db():
     await _ensure_schema()
-    # Snapshot cache leaks across tests otherwise — clear at boundary.
     share_cache.clear_all()
     yield
     await _clear_database()
@@ -150,9 +135,9 @@ def _clear_event_broker_registry():
     """
     from app.agent_runtime import event_broker
 
-    event_broker.registry._clear()  # noqa: SLF001 — test-only reset
+    event_broker.registry._clear()
     yield
-    event_broker.registry._clear()  # noqa: SLF001 — test-only reset
+    event_broker.registry._clear()
 
 
 @pytest.fixture(autouse=True)
@@ -160,16 +145,26 @@ def _patch_conversation_run_worker_session(monkeypatch):
     """Detached chat run workers must use the same in-memory DB as router tests."""
 
     monkeypatch.setattr("app.services.conversation_run_worker.async_session", TestSession)
+    monkeypatch.setattr("app.chat_recovery.fence.async_session", TestSession)
     monkeypatch.setattr("app.approvals.recording.async_session", TestSession)
     monkeypatch.setattr("app.approvals.inbox.async_session", TestSession)
     monkeypatch.setattr("app.approvals.triggers.async_session", TestSession)
+    monkeypatch.setattr("app.conversation_runs.triggers.async_session", TestSession)
+    monkeypatch.setattr("app.agent_api.run_jobs.async_session", TestSession)
+    monkeypatch.setattr("app.async_tasks.service.async_session", TestSession)
+    monkeypatch.setattr("app.async_tasks.results.async_session", TestSession)
+    monkeypatch.setattr("app.async_tasks.slots.async_session", TestSession)
+    monkeypatch.setattr("app.services.chat.attachment_inputs.async_session", TestSession)
+    monkeypatch.setattr("app.conversation_messages.service.async_session", TestSession)
+    monkeypatch.setattr("app.conversation_messages.tools.async_session", TestSession)
+    monkeypatch.setattr("app.async_tasks.tools.async_session", TestSession)
     monkeypatch.setattr("app.approvals.emergency.async_session", TestSession)
     monkeypatch.setattr("app.approvals.api_runs.async_session", TestSession)
+    monkeypatch.setattr("app.workflows.tool_waits.async_session", TestSession)
     monkeypatch.setattr("app.services.agent_execution_runtime.async_session", TestSession)
     monkeypatch.setattr("app.services.conversation_run_queue_worker.async_session", TestSession)
     monkeypatch.setattr("app.services.conversation_stream_service.async_session", TestSession)
     monkeypatch.setattr("app.services.skill_builder_finalize.async_session", TestSession)
-    # The guardrail model setting: the test database, and its 30 s cache empty per test.
     from app.database import platform_session
     from app.guardrails import model_settings
 
@@ -178,19 +173,26 @@ def _patch_conversation_run_worker_session(monkeypatch):
         "platform_session",
         lambda reason: platform_session(reason, maker=TestSession),
     )
+    from app.agent_runtime import chat_steer_middleware
     from app.database import tenant_session
     from app.guardrails import events as guardrail_events
     from app.guardrails import pseudonyms as guardrail_pseudonyms
     from app.mcp import decisions as mcp_decisions
     from app.routers import jobs as jobs_router
+    from app.services import conversation_run_steer_events
 
-    for module in (guardrail_events, guardrail_pseudonyms, jobs_router, mcp_decisions):
+    for module in (
+        guardrail_events,
+        guardrail_pseudonyms,
+        jobs_router,
+        mcp_decisions,
+        chat_steer_middleware,
+        conversation_run_steer_events,
+    ):
         monkeypatch.setattr(
             module, "tenant_session", lambda ctx: tenant_session(ctx, maker=TestSession)
         )
     model_settings.invalidate()
-    # Memory recall (plan 15, PR-B2) commits through its own session and reads the
-    # company's embedding model: both stay on the test database.
     from app.agent_runtime.runtime import memory_context as runtime_memory_context
     from app.services import memory_embedder
 
@@ -199,7 +201,7 @@ def _patch_conversation_run_worker_session(monkeypatch):
     monkeypatch.setattr(
         runtime_memory_context,
         "recall_session",
-        lambda cfg: tenant_session(cfg.org_context, maker=TestSession),
+        lambda context: tenant_session(context, maker=TestSession),
     )
 
 
@@ -288,12 +290,6 @@ async def db() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
-# ---------------------------------------------------------------------------
-# Auth-related row builders (shared between test_user_cleanup, test_refresh_*).
-# Factory-as-fixture so each call mints a unique row without collision.
-# ---------------------------------------------------------------------------
-
-
 def make_user(db: AsyncSession, *, email: str | None = None, **kwargs):
     """Persist a minimal active ``User`` and flush. Returns the row."""
 
@@ -337,7 +333,7 @@ def make_refresh_token(
     row = RefreshToken(
         id=uuid.uuid4(),
         user_id=user_id,
-        token_hash=uuid.uuid4().hex * 2,  # 64-char unique
+        token_hash=uuid.uuid4().hex * 2,
         issued_at=datetime.now(UTC),
         expires_at=expires_at or datetime.now(UTC) + timedelta(days=14),
         revoked_at=datetime.now(UTC) if revoked else None,
@@ -349,16 +345,6 @@ def make_refresh_token(
         return row
 
     return _flush_and_return()
-
-
-# ---------------------------------------------------------------------------
-# ORM seed factories (BE-D7). New tests must use these instead of inlining
-# ``Model(provider="openai", ...)`` / local ``_seed_agent`` helpers; existing
-# tests migrate opportunistically (e.g. when a schema change would touch them
-# anyway). Marketplace object-graph builders (``_make_agent_item*``) and
-# credential-binding-specific helpers stay local by design — they encode
-# domain shape, not seed boilerplate.
-# ---------------------------------------------------------------------------
 
 
 def make_model(
@@ -462,14 +448,6 @@ async def seed_agent(
         **agent_kwargs,
     )
     return user, model, agent
-
-
-# ---------------------------------------------------------------------------
-# Auth session helper (BE-D7). Single register implementation for the
-# ``raw_client`` cookie/CSRF flow — the per-file ``_register``/``_login``
-# helpers in test_auth_*.py / test_csrf.py / test_multiuser_isolation.py
-# are thin shims over this.
-# ---------------------------------------------------------------------------
 
 
 class AuthSession:

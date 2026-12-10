@@ -47,7 +47,7 @@ LDAP_FIELDS: Final = {
     "ca_certificate": "ldap_ca_certificate",
 }
 OWN_FIELDS: Final = {
-    "oidc": {**OIDC_FIELDS, "claim_mapping": "claim_mapping"},  # claims: no re-test
+    "oidc": {**OIDC_FIELDS, "claim_mapping": "claim_mapping"},
     "ldap": LDAP_FIELDS,
 }
 SECRET_KEYS: Final = {"oidc": "client_secret", "ldap": "bind_password"}
@@ -190,7 +190,7 @@ async def update_connection(
         row.default_role = payload.default_role
     if payload.trust_email_claim is not None and payload.trust_email_claim != row.trust_email_claim:
         row.trust_email_claim = payload.trust_email_claim
-        retest = True  # changes whose accounts the IdP may claim
+        retest = True
     secret = getattr(payload, secret_key)
     if secret is not None:
         await seal_secret(db, row, secret.get_secret_value())

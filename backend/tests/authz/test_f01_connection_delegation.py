@@ -59,7 +59,7 @@ class Lane:
 
     def add(self, table: str, **values: object) -> UUID:
         target = T[table]
-        if table in LINKS:  # reflected: the ORM link tables carry the m86 defaults
+        if table in LINKS:
             target = Table(table, MetaData(), autoload_with=self.connection)
             values = {k: v.hex if isinstance(v, UUID) else v for k, v in values.items()}
         if "id" in target.c:
@@ -94,7 +94,7 @@ def lane(monkeypatch: pytest.MonkeyPatch) -> Iterator[Lane]:
         context = MigrationContext.configure(connection)
         monkeypatch.setattr(alembic_op, "_proxy", Operations(context), raising=False)
         migration = _load()
-        migration.downgrade()  # back to f04: the link tables without the m86 columns
+        migration.downgrade()
         tenant, org, owner = uuid4(), uuid4(), uuid4()
         connection.execute(
             insert(T["tenants"]).values(
@@ -197,7 +197,7 @@ def test_upgrade_adds_columns_and_one_grant_per_delegated_connection(lane: Lane)
         )
     ).all()
     grants = _delegations(lane.connection)
-    assert len(links) == len(grants) == 6  # connection count = delegation grant count
+    assert len(links) == len(grants) == 6
     by_key = {(g[0], g[1], g[2]): g for g in grants}
     expected = {
         ("tool", ids["tool"], parent),

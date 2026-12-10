@@ -30,7 +30,11 @@ import {
   BuilderTitle,
 } from './builder-primitives'
 import { PhaseCard, PhaseCardFooter, PhaseCardHeader } from './phase-card'
-import { useApprovalForm, type ApprovalFormState } from './use-approval-form'
+import {
+  useApprovalForm,
+  type ApprovalFormState,
+  type BuilderApprovalTarget,
+} from './use-approval-form'
 
 type ItemKind = 'tool' | 'middleware'
 type RowKind = 'tool' | 'mcp' | 'skill' | 'middleware'
@@ -44,7 +48,7 @@ interface ToolItem {
   kind?: 'tool' | 'mcp' | 'skill'
 }
 
-interface RecommendationArgs {
+interface RecommendationArgs extends BuilderApprovalTarget {
   phase: number
   title: string
   items: ToolItem[]
@@ -73,7 +77,7 @@ function getItemName(item: ToolItem, kind: ItemKind): string {
 
 function resolveRowKind(item: ToolItem, cardKind: ItemKind): RowKind {
   if (cardKind === 'middleware') return 'middleware'
-  return item.kind ?? 'tool'
+  return item.kind === 'mcp' || item.kind === 'skill' ? item.kind : 'tool'
 }
 
 function getItemPath(item: ToolItem, rowKind: RowKind): string {
@@ -162,8 +166,6 @@ function FeedbackTextarea({
         onCompositionEnd={() => {
           composingRef.current = false
         }}
-        // Korean IME composition guard — Enter는 줄바꿈만, submit은 항상 버튼 클릭으로.
-        // 그래도 Enter→submit 단축키를 미래에 붙일 때를 대비해 composingRef를 노출.
         onKeyDown={(e) => {
           if (e.key === 'Enter' && composingRef.current) {
             e.stopPropagation()
@@ -249,12 +251,18 @@ function RecommendationApproval({
   const t = useTranslations('chat.recommendation')
   const form = useApprovalForm({
     isComplete: status === 'complete',
+    target: args,
     approveDisplay: t('approve'),
     revisionFallback: t('requestRevision'),
   })
   const [feedbackOpen, setFeedbackOpen] = useState(false)
 
-  const items = args.items ?? []
+  const items = Array.isArray(args.items)
+    ? args.items.filter(
+        (item: ToolItem | null) =>
+          item && (typeof item.tool_name === 'string' || typeof item.middleware_name === 'string'),
+      )
+    : []
   const cardKind = args.item_kind ?? 'tool'
   const title = args.title || (cardKind === 'middleware' ? t('middlewareTitle') : t('toolTitle'))
 
@@ -270,8 +278,6 @@ function RecommendationApproval({
           />
         }
         footer={
-          // 결정 끝나면 footer(수정 요청 / 승인하고 진행 버튼 + textarea) 전체를 unmount.
-          // 카드는 header + body만 남아 결정된 시점 record로 frozen.
           form.isLocked ? null : (
             <PhaseCardFooter>
               {feedbackOpen && (

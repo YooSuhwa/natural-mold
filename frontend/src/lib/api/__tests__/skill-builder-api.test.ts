@@ -57,8 +57,6 @@ describe('skill builder APIs', () => {
   })
 
   it('threads the baseline_comparison flag into estimate and run bodies', async () => {
-    // Both booleans asserted so a hardcoded `true` (which the backend would
-    // silently accept as data=None → default true) is mutation-detectable.
     await skillEvaluationsApi.estimateRun('skill-1', 'set-1', true)
     await skillEvaluationsApi.estimateRun('skill-1', 'set-1', false)
     await skillEvaluationsApi.createRun('skill-1', 'set-1', false)

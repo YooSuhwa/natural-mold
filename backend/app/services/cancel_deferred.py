@@ -25,5 +25,5 @@ async def finish_then_cancel[T](step: Coroutine[Any, Any, T]) -> T:
             with contextlib.suppress(asyncio.CancelledError):
                 await asyncio.wait({task})
         if not task.cancelled():
-            task.exception()  # the cancel wins; mark a step failure as retrieved
+            task.exception()
         raise

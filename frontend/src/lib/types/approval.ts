@@ -1,7 +1,13 @@
-/** Approval inbox, run status and emergency stop (feature plan v2 순번 13, chapter 17). */
-
 export type ApprovalStatus = 'pending' | 'approved' | 'edited' | 'rejected' | 'expired' | 'canceled'
-export type ApprovalSource = 'chat' | 'trigger' | 'api' | 'subagent'
+export type ApprovalSource =
+  | 'chat'
+  | 'room'
+  | 'trigger'
+  | 'api'
+  | 'subagent'
+  | 'workflow'
+  | 'registration'
+export type ApprovalKind = 'tool' | 'business' | 'registration'
 export type ApprovalDecisionType = 'approve' | 'edit' | 'reject'
 
 export interface ApprovalAction {
@@ -17,8 +23,14 @@ export interface ApprovalView {
   source: ApprovalSource
   agent_id: string | null
   agent_name: string
-  conversation_id: string
+  kind: ApprovalKind
+  conversation_id: string | null
+  room_id?: string | null
+  assignment_id?: string | null
+  workflow_run_id: string | null
   trigger_id: string | null
+  resource_type?: RegistrationResourceType | null
+  resource_id?: string | null
   actions: ApprovalAction[]
   attempt: number
   policy_version: number | null
@@ -27,6 +39,24 @@ export interface ApprovalView {
   created_at: string
   expires_at: string
   decided_at: string | null
+}
+
+export type RegistrationResourceType = 'mcp_server' | 'tool'
+export type RegistrationState = 'approved' | 'pending' | 'rejected'
+
+export interface RegistrationRequestView {
+  id: string
+  status: ApprovalStatus
+  reason: string | null
+  requested_at: string
+  decided_at: string | null
+}
+
+export interface RegistrationStatus {
+  state: RegistrationState
+  can_request: boolean
+  administrators_review_tools: boolean
+  request: RegistrationRequestView | null
 }
 
 export interface ApprovalPage {

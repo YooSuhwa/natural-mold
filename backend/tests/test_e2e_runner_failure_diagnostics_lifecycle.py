@@ -10,15 +10,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_runner_finalization as finalization  # noqa: E402
-import e2e_test_runner as runner  # noqa: E402
-from e2e_failure_diagnostics import SourceRejection  # noqa: E402
-from e2e_runner_contract import build_e2e_dsns  # noqa: E402
-from e2e_runner_export import ExportReceipt  # noqa: E402
-from e2e_runner_playwright import PlaywrightOutcome  # noqa: E402
-from e2e_runner_process import ProcessResult  # noqa: E402
-from e2e_runner_runtime import E2eResources  # noqa: E402
-from postgres_runner_runtime import OwnedContainer  # noqa: E402
+import e2e_runner_finalization as finalization
+import e2e_test_runner as runner
+from e2e_failure_diagnostics import SourceRejection
+from e2e_runner_contract import build_e2e_dsns
+from e2e_runner_export import ExportReceipt
+from e2e_runner_playwright import PlaywrightOutcome
+from e2e_runner_process import ProcessResult
+from e2e_runner_runtime import E2eResources
+from postgres_runner_runtime import OwnedContainer
 
 
 def _resources(tmp_path: Path) -> E2eResources:

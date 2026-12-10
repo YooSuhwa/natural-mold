@@ -26,17 +26,14 @@ async def test_manual_prepare_creates_eval_set_for_existing_skill(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: an existing package skill with embedded Moldy evals.
     skill = await _package_skill(db, tmp_path)
 
-    # When: the manual prepare endpoint is called.
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         response = await client.post(
             f"/api/skills/{skill.id}/evaluations/prepare",
             json={"allow_llm_generation": False, "force": False},
         )
 
-    # Then: a prepared evaluation set is returned and persisted.
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == "created"
@@ -61,33 +58,27 @@ async def test_manual_prepare_does_not_enqueue_run(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: an existing package skill with importable evals.
     skill = await _package_skill(db, tmp_path)
 
-    # When: the manual prepare endpoint creates a set.
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         response = await client.post(
             f"/api/skills/{skill.id}/evaluations/prepare",
             json={"allow_llm_generation": False},
         )
 
-    # Then: no evaluation run is created.
     run_count = await db.scalar(select(func.count()).select_from(SkillEvaluationRun))
     assert response.status_code == 200, response.text
     assert run_count == 0
 
 
 async def test_manual_prepare_respects_ownership(client: AsyncClient) -> None:
-    # Given: a skill id that does not belong to the current user.
     missing_skill_id = "00000000-0000-0000-0000-000000000099"
 
-    # When: manual prepare is requested.
     response = await client.post(
         f"/api/skills/{missing_skill_id}/evaluations/prepare",
         json={"allow_llm_generation": False},
     )
 
-    # Then: the endpoint returns the same collapsed 404 as other skill APIs.
     assert response.status_code == 404
 
 

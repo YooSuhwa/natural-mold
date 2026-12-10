@@ -1,4 +1,133 @@
 {
+  "roomsList": {
+    "personalActivity": "나를 향한 새 알림 {count}건",
+    "decisionsCount": "내 응답 대기 {count}건",
+    "needsResponse": "응답 필요",
+    "myRunning": "내 작업 중",
+    "actions": "{name} 메뉴",
+    "markRead": "읽음으로 표시",
+    "markedRead": "읽음으로 표시했습니다.",
+    "markReadFailed": "읽음 상태를 갱신할 수 없습니다.",
+    "projects": "Projects",
+    "room": "룸",
+    "untitled": "새 룸",
+    "search": "룸 검색",
+    "create": "룸 만들기",
+    "creating": "룸을 준비하는 중입니다.",
+    "createPending": "룸을 만들었습니다. 접근 권한이 반영되기를 기다리고 있습니다.",
+    "retryCreate": "룸 접근 다시 확인",
+    "active": "진행 중",
+    "archived": "보관됨",
+    "disabled": "현재 조직에서는 Projects를 사용할 수 없습니다.",
+    "empty": "진행 중인 룸이 없습니다.",
+    "emptyArchived": "보관된 룸이 없습니다.",
+    "emptySearch": "검색 결과가 없습니다.",
+    "previous": "이전 페이지",
+    "next": "다음 페이지",
+    "lastActivity": "최근 활동 {date}",
+    "allRooms": "모든 룸 보기",
+    "recentRooms": "최근 룸",
+    "filterGroup": "룸 상태",
+    "loading": "룸 목록을 불러오는 중입니다."
+  },
+  "roomAutomation": {
+    "title": "예약과 웹훅",
+    "back": "룸으로 돌아가기",
+    "loading": "불러오는 중…",
+    "unavailable": "이 룸의 예약과 웹훅을 관리할 권한이 없습니다.",
+    "agent": "고정 담당 에이전트",
+    "choose": "담당자 선택",
+    "name": "이름",
+    "instruction": "담당자에게 보낼 요청",
+    "budget": "실행 한 건의 비용 한도(USD)",
+    "connections": "이 작업에 허용할 연결",
+    "connectionId": "연결 {id}",
+    "noConnections": "이 작업에는 연결이 필요하지 않습니다.",
+    "required": " (필수)",
+    "kind": "시작 방식",
+    "schedule": "예약",
+    "webhook": "웹훅",
+    "repeat": "예약 방식",
+    "once": "한 번",
+    "interval": "일정 간격",
+    "cron": "크론",
+    "at": "실행 시각(현지 시간)",
+    "minutes": "반복 간격(분)",
+    "expression": "크론 표현식",
+    "create": "등록",
+    "createFailed": "등록하지 못했습니다. 담당자와 연결, 비용 한도, 실행 시각을 확인해 주세요.",
+    "noAgents": "내가 소유한 고정 담당 에이전트를 룸에 초대하면 등록할 수 있습니다.",
+    "hookSetup": "웹훅 연결 정보",
+    "hookHelp": "토큰은 이 화면에서 한 번만 표시합니다. POST 요청의 Authorization 헤더에 Bearer 토큰을 넣고 JSON 본문의 event_id에 발신 측 이벤트 식별자를 넣으세요.",
+    "dismiss": "토큰 닫기",
+    "registered": "등록한 예약과 웹훅",
+    "empty": "아직 등록한 항목이 없습니다.",
+    "active": "사용 중",
+    "paused": "중지됨",
+    "finished": "종료됨",
+    "revoked": "철회됨",
+    "pause": "예약 중지",
+    "revoke": "키 철회",
+    "stopFailed": "중지하지 못했습니다. 다시 시도해 주세요.",
+    "history": "최근 접수 이력",
+    "noRuns": "아직 접수된 요청이 없습니다.",
+    "open": "룸에서 요청 열기"
+  },
+  "roomDetail": {
+    "viewInOffice": "3D로 보기",
+    "back": "룸 목록으로",
+    "unavailable": "룸을 열 수 없습니다",
+    "governance": "룸 관리",
+    "governanceDescription": "이 룸의 소유권과 보관 상태를 관리할 수 있습니다.",
+    "loading": "룸을 불러오는 중…",
+    "archive": "룸 보관",
+    "restore": "룸 복원",
+    "delete": "룸 삭제",
+    "archiveTitle": "룸을 보관할까요?",
+    "archiveDescription": "보관한 룸은 읽기 전용으로 바뀝니다. 다시 사용하려면 복원하세요.",
+    "deleteTitle": "룸을 삭제할까요?",
+    "deleteDescription": "참여자가 룸과 공유 자료에 접근할 수 없게 됩니다.",
+    "confirmArchive": "보관",
+    "restored": "룸을 복원했습니다.",
+    "archived": "룸을 보관했습니다.",
+    "deleted": "룸을 삭제했습니다.",
+    "archivedNotice": "보관한 룸입니다. 복원하면 다시 수정할 수 있습니다.",
+    "actionFailed": "변경 사항을 저장하지 못했습니다.",
+    "sections": "룸 화면",
+    "overview": "개요",
+    "participants": "참여자",
+    "files": "파일",
+    "purpose": "룸 목적",
+    "emptyPurpose": "등록된 목적이 없습니다.",
+    "instructions": "공통 지침",
+    "emptyInstructions": "공통 지침 기능을 준비하고 있습니다.",
+    "responseMode": "에이전트 응답 방식",
+    "modeDescription": "에이전트가 룸의 요청에 응답하는 방식을 정합니다.",
+    "modes": {
+      "mention_only": "멘션할 때만",
+      "suggest": "담당 에이전트 추천",
+      "automatic": "1인 룸에서 자동 배정"
+    },
+    "modeUpdated": "응답 방식을 변경했습니다.",
+    "people": "사람 {count}명",
+    "manageMembers": "사람 초대 및 권한 관리",
+    "revokeAccess": "공유 권한 회수",
+    "retainedNotice": "룸 기능이 꺼져 있습니다. 기존 룸은 읽기 전용으로 열립니다.",
+    "archivedLabel": "보관한 룸입니다.",
+    "unknownMember": "이름 없는 참여자",
+    "roles": {
+      "owner": "소유자",
+      "manager": "관리자",
+      "editor": "편집자",
+      "member": "멤버"
+    },
+    "sources": {
+      "direct": "직접 초대",
+      "group": "그룹으로 참여"
+    },
+    "emptyFiles": "공용 파일함을 준비하고 있습니다.",
+    "chat": "대화"
+  },
   "metadata": {
     "title": "Moldy - AI Agent Builder",
     "description": "대화로 만드는 AI 에이전트 빌더"
@@ -170,7 +299,12 @@
     }
   },
   "common": {
+    "retry": "다시 시도",
     "apiError": {
+      "codes": {
+        "registrationNotApproved": "관리자 승인을 기다리는 도구나 MCP 서버는 아직 연결할 수 없어요.",
+        "registrationReviewRequired": "관리자 승인을 거치는 MCP 서버의 도구는 관리자가 검토해요."
+      },
       "unauthenticated": {
         "title": "다시 로그인해 주세요",
         "description": "로그인이 만료되었어요."
@@ -306,6 +440,43 @@
     }
   },
   "orgAdmin": {
+    "budgetForm": {
+      "ownWeek": "개인 주간 한도",
+      "ownMonth": "개인 월간 한도",
+      "defaultWeek": "구성원 기본 주간 한도",
+      "defaultMonth": "구성원 기본 월간 한도",
+      "amount": "{period} 금액(USD)",
+      "unset": "한도 없음",
+      "inherited": "조직 기본값 따름 · {amount}",
+      "cap": "상위 월간 한도 {amount}",
+      "invalid": "0 이상의 금액을 입력해 주세요. 소수점 아래 8자리까지 쓸 수 있어요.",
+      "overCap": "상위 월간 한도를 초과했어요.",
+      "weeklyLocked": "지금은 주간 한도를 해제할 수만 있어요.",
+      "weekAboveMonth": "주간 한도가 월간 한도보다 커서 주간 제한이 적용되지 않을 수 있어요.",
+      "conflict": "정책이 변경됐어요. 현재 저장된 값은 주간 {week}, 월간 {month}입니다. 입력한 값과 비교해 주세요.",
+      "review": "현재 값 확인",
+      "cancel": "취소",
+      "save": "저장",
+      "saved": "사용 한도를 저장했습니다."
+    },
+    "researchSearch": {
+      "title": "리서치 검색 제공자",
+      "description": "조사할 때 검색어를 보낼 제공자와 호출 순서를 정합니다.",
+      "unconfigured": "아직 정책을 저장하지 않았습니다. 기존 Tavily 도구는 운영자 설정을 따릅니다. 허용 안 함으로 저장하면 기존 도구도 검색을 멈춥니다.",
+      "providers": "제공자와 호출 순서",
+      "orders": {
+        "off": "허용 안 함",
+        "tavily": "Tavily",
+        "searxng": "SearXNG",
+        "tavilyFirst": "Tavily 먼저, 실패 시 SearXNG",
+        "searxngFirst": "SearXNG 먼저, 실패 시 Tavily"
+      },
+      "endpoint": "SearXNG 검색 주소(HTTPS)",
+      "limit": "월 호출 한도",
+      "limitHint": "대체 제공자 호출도 한 번으로 셉니다. 0이면 검색을 중지합니다.",
+      "save": "검색 정책 저장",
+      "saved": "조직 검색 정책을 저장했습니다."
+    },
     "requests": {
       "title": "접근 요청",
       "description": "내가 관리하는 자원에 들어온 권한 요청을 처리하고, 내가 보낸 요청을 확인합니다.",
@@ -415,9 +586,30 @@
         "submit": "조직 복원",
         "done": "조직을 복원했습니다."
       },
+      "imageDescription": {
+        "title": "첨부 이미지 설명",
+        "description": "텍스트 전용 모델에 이미지를 첨부할 때, 선택한 모델에 이미지와 질문을 보내 설명을 받습니다.",
+        "allow": "첨부 이미지 설명 허용",
+        "model": "이미지 설명 모델",
+        "modelHint": "조직에서 허용한 비전 모델 중 연결할 자격증명과 사용 단가가 있는 모델을 선택하세요.",
+        "choose": "모델 선택",
+        "empty": "선택할 수 있는 비전 모델이 없습니다. 모델 설정과 조직 카탈로그를 확인하세요.",
+        "changed": "저장한 모델 또는 전송 주소가 바뀌었습니다. 다시 선택해 전송 대상을 확인하세요.",
+        "loadError": "허용된 모델 목록을 불러오지 못했습니다.",
+        "provider": "공급자",
+        "destination": "이미지 전송 주소",
+        "max_input_bytes": "이미지 크기 한도(바이트)",
+        "max_output_tokens": "최대 출력 토큰",
+        "timeout_seconds": "요청 제한 시간(초)",
+        "max_cost_usd": "호출당 최대 비용(USD)",
+        "invalidLimits": "이미지는 1~8,388,608바이트, 출력은 1~1,024토큰, 제한 시간은 1~60초입니다. 비용은 0보다 크고 10달러 이하이며 소수점 여덟 자리까지 입력할 수 있습니다.",
+        "budgetTooLow": "전체 입력 문맥과 설정한 출력 토큰을 기준으로 계산한 최대 비용이 호출당 한도를 넘습니다.",
+        "submit": "이미지 설명 정책 저장",
+        "saved": "이미지 설명 정책을 저장했습니다."
+      },
       "policy": {
-        "title": "가입·공유 정책",
-        "description": "새 구성원의 기본 역할과 가입 방식, 공개 링크 허용 여부를 정합니다.",
+        "title": "가입·공유·실행 정책",
+        "description": "가입 방식과 새 구성원의 역할, 대화 공개 링크를 정합니다.",
         "defaultRole": "새 구성원 기본 역할",
         "defaultRoleHint": "초대할 때 바꿀 수 있어요.",
         "role": {
@@ -443,6 +635,11 @@
         "description": "대화 기록, 에이전트 휴지통, 제외된 구성원 데이터를 보관하는 기간입니다.",
         "conversation_days": {
           "label": "대화 기록 보존(일)"
+        },
+        "archive_days": {
+          "label": "요약 전 원문 보관(일)",
+          "help": "일반 채팅의 기본 실행 방식에서 요약 전 원문 사본을 1~3650일 동안 보관합니다. 0이면 새 사본을 만들지 않습니다. 기존 사본에는 생성 당시의 보존 기간이 적용됩니다.",
+          "paused": "운영자가 원문 보관을 중지했습니다. 여기서 정한 기간은 보관이 재개된 후 만드는 사본부터 적용됩니다."
         },
         "agent_trash_days": {
           "label": "에이전트 휴지통 기간(일)"
@@ -474,7 +671,7 @@
       },
       "limits": {
         "title": "사용 한도",
-        "description": "이번 달 조직 사용량과 회사가 정한 조직 한도(읽기 전용), 구성원 기본 월 한도입니다.",
+        "description": "조직의 월간 사용량을 확인하고 구성원에게 적용할 기본 한도를 설정합니다.",
         "usage": "이번 달 사용 {used} / 한도 {limit}",
         "noLimit": "없음",
         "resets": "{date}에 초기화돼요.",
@@ -514,7 +711,7 @@
         "suspend": "정지",
         "reactivate": "재활성화",
         "remove": "제거",
-        "limit": "월 한도",
+        "limit": "사용 한도",
         "grants": "기능 권한"
       },
       "role": {
@@ -561,8 +758,8 @@
         "revoked": "초대를 취소했습니다."
       },
       "limit": {
-        "title": "{name} 님의 월 한도",
-        "description": "이 조직 안에서의 월 사용 한도입니다. 비우면 조직 기본값을 따릅니다.",
+        "title": "{name} 님의 사용 한도",
+        "description": "이 조직에서 적용할 주간·월간 한도를 설정합니다.",
         "usage": "이번 달 사용 {used} / 적용 한도 {limit}",
         "noLimit": "없음",
         "label": "월 한도(USD)",
@@ -594,6 +791,7 @@
       "resources": {
         "empty": "이 구성원이 소유한 자원이 없어요.",
         "applyAll": "모든 이전 항목의 새 소유자",
+        "roomReference": "룸 {id}",
         "resource": "자원",
         "handling": "처리",
         "type": {
@@ -602,6 +800,7 @@
           "tool": "도구",
           "mcp_server": "MCP 서버",
           "credential": "자격 증명",
+          "room": "룸",
           "marketplace_item": "마켓플레이스 항목",
           "other": "기타"
         },
@@ -920,6 +1119,9 @@
       "adminOnly": "회사 관리자만 볼 수 있습니다",
       "adminOnlyDescription": "이 화면은 회사 관리자 권한이 필요합니다. 필요하면 회사 관리자에게 요청해 주세요.",
       "profile": {
+        "activeRuns": "진행 중인 실행",
+        "activeRunsOf": "{used} / {limit}",
+        "noRunLimit": "제한 없음",
         "title": "회사 개요",
         "description": "회사 안의 조직과 구성원, 공용 설정을 관리합니다. 조직의 대화와 자원 내용은 볼 수 없습니다.",
         "access": {
@@ -957,6 +1159,32 @@
           "label": "감사 기록 보존 기간 (일)",
           "description": "{min}~{max}일 사이로 정합니다. 기본값은 365일입니다.",
           "invalid": "{min}~{max}일 사이의 정수를 입력해 주세요."
+        },
+        "execution": {
+          "timezone": "회사 시간대",
+          "zoneHint": "월 사용량을 집계할 시간대를 입력하세요. 예: Asia/Seoul",
+          "schedules": "사용자당 일정 수",
+          "scheduleHint": "비워 두면 운영자가 정한 기본 한도를 따릅니다.",
+          "registration": "가입 정책",
+          "inherit": "설치 기본값 따름",
+          "default_org": "기본 조직에 가입",
+          "invite_only": "초대 필요",
+          "closed": "가입 중지",
+          "runtimeHint": "새 대화의 첫 실행부터 적용됩니다.",
+          "artifact_write": "산출물 파일 쓰기",
+          "todo": "할 일 목록 사용",
+          "enabled": "기본 허용",
+          "opt_in": "에이전트에서 켜면 허용",
+          "disabled": "회사에서 차단"
+        },
+        "refusalRetry": {
+          "label": "모델이 거부한 요청 다시 보내기",
+          "description": "모델 제공사가 정책상 답변을 거부한 요청을 대체 모델로 한 번 더 보낼지 정합니다. 다시 보내면 거부된 내용이 그 모델의 제공사로 전달됩니다.",
+          "off": "보내지 않음",
+          "same_provider": "같은 제공사의 다른 모델",
+          "allowed_providers": "허용한 제공사",
+          "providersLabel": "다시 보내도 되는 제공사를 고릅니다.",
+          "providersEmpty": "회사에서 쓰는 모델이 없어 고를 제공사가 없습니다."
         },
         "save": "정책 저장",
         "saved": "회사 정책을 저장했습니다.",
@@ -1083,6 +1311,16 @@
         }
       },
       "models": {
+        "promptCache": {
+          "title": "OpenAI 프롬프트 캐시",
+          "description": "공식 OpenAI API에서 대화별 캐시 키를 보낼 조직을 고릅니다.",
+          "installation": "현재 설치 환경의 조직 목록을 따릅니다.",
+          "company": "현재 회사가 지정한 조직 목록을 사용합니다.",
+          "organizations": "적용할 조직",
+          "save": "회사 설정으로 저장",
+          "inherit": "설치 설정 따르기",
+          "saved": "프롬프트 캐시 설정을 저장했습니다."
+        },
         "title": "모델",
         "description": "플랫폼 모델은 허용 조직만 정하고, 회사 모델은 직접 등록·수정합니다.",
         "platformDisabled": "이 회사는 플랫폼 키를 쓸 수 없습니다. 플랫폼 모델은 회사 키를 연결해야 켤 수 있습니다.",
@@ -1245,6 +1483,7 @@
       "discardDraftsConfirm": "저장하지 않은 변경사항이 있습니다. 조직을 전환하면 변경사항이 사라집니다. 전환할까요?"
     },
     "nav": {
+      "projects": "Projects",
       "home": "홈",
       "connectors": "커넥터",
       "tools": "도구",
@@ -1263,7 +1502,8 @@
       "marketplace": "마켓플레이스",
       "marketplaceExplore": "둘러보기",
       "moderation": "운영자 관리",
-      "approvals": "승인함"
+      "approvals": "승인함",
+      "workflows": "워크플로"
     },
     "section": {
       "capabilities": "기능",
@@ -1453,6 +1693,11 @@
     "tip": "💡 팁: 템플릿을 활용하면 더 빠르게 시작할 수 있어요!"
   },
   "agent": {
+    "workflowUsage": {
+      "title": "이 에이전트를 쓰는 워크플로 {count}개:",
+      "republish": "다시 게시 필요",
+      "hint": "게시할 때 에이전트 설정을 고정하므로, 고치면 다시 게시해야 실행할 수 있어요."
+    },
     "triggerStopReason": {
       "label": "정지 사유: {reason}",
       "reasons": {
@@ -1623,7 +1868,7 @@
         "failed": "실패"
       },
       "initialQuestion": "어떤 에이전트를 만들고 싶으세요?",
-      "initialPlaceholder": "예: \"한글과컴퓨터 관련 뉴스를 매일 요약해주는 에이전트\"",
+      "initialPlaceholder": "예: \"기술 뉴스를 매일 요약해주는 에이전트\"",
       "startButton": "빌드 시작",
       "building": "에이전트를 빌드하고 있습니다...",
       "buildingPhase": "Phase {phase}: {label}",
@@ -1662,7 +1907,9 @@
       "example": "예: \"인터넷 검색하는 에이전트를 만들어줘\", \"매일 아침 9시 주식 시세 알려주는 에이전트 만들어줘\"",
       "back": "뒤로 가기",
       "sessionLabel": "세션 #{id}",
-      "builderModelLabel": "대화형 에이전트 빌더 · GPT-4 Turbo",
+      "loadingSession": "빌더 대화를 열고 있습니다.",
+      "sessionUnavailable": "빌더 대화를 열지 못했습니다.",
+      "builderModelLabel": "대화형 에이전트 빌더",
       "builderAgentSubtitle": "에이전트 빌더",
       "builderAgentName": "에이전트 빌더",
       "breadcrumb": {
@@ -1768,6 +2015,33 @@
         },
         "emptyKeys": "배포 후 설정 > Agent API에서 키를 만들어 주세요."
       },
+      "sharedMemo": {
+        "title": "공유 메모",
+        "notice": "다른 사용자가 남긴 내용이 포함될 수 있습니다. 승인한 제안은 이 에이전트가 참고하는 공유 메모에 추가됩니다.",
+        "enabled": "공유 메모 변경 제안 받기",
+        "currentMemo": "현재 공유 메모 보기",
+        "content": "공유 메모 내용",
+        "noContent": "작성된 공유 메모가 없습니다.",
+        "edit": "공유 메모 수정",
+        "clear": "공유 메모 비우기",
+        "clearDescription": "현재 공유 메모의 내용을 지웁니다. 기존 제안과 대화 기록은 보존됩니다.",
+        "saved": "공유 메모를 저장했습니다.",
+        "cleared": "공유 메모를 비웠습니다.",
+        "changed": "다른 변경 사항이 먼저 저장되었습니다. 편집을 취소하고 최신 메모를 확인해 주세요.",
+        "saveFailed": "공유 메모를 저장하지 못했습니다.",
+        "pending": "검토 대기 중인 제안",
+        "empty": "검토할 제안이 없습니다.",
+        "loading": "불러오는 중입니다.",
+        "loadMemoFailed": "공유 메모를 불러오지 못했습니다.",
+        "loadProposalsFailed": "제안 목록을 불러오지 못했습니다.",
+        "changeFailed": "공유 메모 설정을 바꾸지 못했습니다.",
+        "decisionFailed": "제안을 처리하지 못했습니다. 최신 목록에서 다시 확인해 주세요.",
+        "reason": "제안 이유 · {reason}",
+        "approve": "승인",
+        "reject": "거절",
+        "approved": "공유 메모에 제안을 추가했습니다.",
+        "rejected": "제안을 거절했습니다."
+      },
       "memory": {
         "title": "메모리 정책",
         "description": "이 에이전트에만 적용할 메모리 저장 상한을 정합니다.",
@@ -1795,6 +2069,11 @@
         "toast": {
           "saved": "에이전트 메모리 정책을 저장했습니다.",
           "saveFailed": "에이전트 메모리 정책 저장에 실패했습니다."
+        },
+        "companyCeiling": {
+          "blocked": "회사 기억 정책에서 허용하지 않는 항목은 고를 수 없습니다.",
+          "notApplied": "회사 정책이 바뀌어 지금은 적용되지 않습니다. 허용된 항목으로 바꿔 주세요.",
+          "exceeds": "회사 기억 정책에서 허용하지 않는 저장 방식입니다."
         }
       },
       "subAgents": {
@@ -1888,11 +2167,13 @@
         "deleteConfirm": "이 트리거를 삭제하시겠습니까?",
         "intervalLabel": "실행 간격 (분)",
         "messageLabel": "실행 시 보낼 메시지",
-        "messagePlaceholder": "예: 한글과컴퓨터 최신 뉴스를 검색하고 요약해줘",
+        "messagePlaceholder": "예: 최신 기술 뉴스를 검색하고 요약해줘",
         "addButton": "트리거 추가",
         "addNew": "자동 실행 추가"
       },
-      "testWarning": "⚠ MVP: 현재 Fix 에이전트와 동일한 endpoint를 사용합니다. 일반 채팅 분리는 후속 PR에서 진행됩니다.",
+      "testWarning": "저장된 설정으로 실행합니다. 변경 사항을 저장하면 새 테스트 대화가 시작됩니다.",
+      "testStarting": "테스트 대화를 여는 중이에요.",
+      "testUnavailable": "테스트 대화를 열 수 없어요.",
       "manageModels": "모델 관리",
       "image": {
         "generate": "캐릭터 생성",
@@ -1914,6 +2195,34 @@
           "title": "할 일 목록",
           "description": "작업 단계를 정리해 대화에서 확인할 수 있습니다.",
           "label": "할 일 목록 사용"
+        },
+        "pastConversations": {
+          "title": "과거 대화 참조",
+          "description": "사용자가 예전에 이 에이전트와 나눈 대화와 거기서 만든 파일을 에이전트가 찾아 읽을 수 있습니다. 조직과 사용자가 허용한 경우에만 동작합니다.",
+          "label": "과거 대화 참조 연결"
+        },
+        "conversationMessages": {
+          "title": "다른 대화에 요청 보내기",
+          "description": "에이전트가 같은 사용자의 다른 대화에 요청을 보내고 회신을 받을 수 있습니다. 조직과 사용자가 허용한 경우에만 동작합니다.",
+          "label": "다른 대화에 요청 보내기 연결"
+        },
+        "goals": {
+          "title": "목표와 완료 조건",
+          "description": "이 에이전트와의 대화에서 목표를 정하고 완료 조건을 채울 때까지 후속 실행을 이어 가게 합니다.",
+          "label": "목표 허용"
+        },
+        "asyncSubagents": {
+          "title": "백그라운드 서브에이전트",
+          "description": "연결된 서브에이전트를 대화와 별도로 실행하고, 끝나면 결과를 받습니다. 조직이 허용한 경우에만 동작합니다.",
+          "empty": "연결된 서브에이전트가 없습니다.",
+          "allow": "백그라운드 실행 허용",
+          "allowLabel": "{name} 백그라운드 실행 허용",
+          "notifyParent": "결과를 에이전트에게 전달",
+          "notifyParentLabel": "{name} 결과를 에이전트에게 전달",
+          "updateStrategy": "실행 중 후속 지시",
+          "updateStrategyLabel": "{name} 실행 중 후속 지시",
+          "enqueue": "실행 중 반영",
+          "interrupt": "중단 후 다시 시작"
         },
         "filesystem": {
           "title": "파일 작업",
@@ -2024,6 +2333,17 @@
         "remove": "제거",
         "removeNamed": "{name} 제거",
         "superseded": "가드레일로 대체됐습니다. 가드레일이 같은 값을 검사하면 이 미들웨어는 실행되지 않습니다.",
+        "disabled": "더 이상 실행되지 않습니다. 제거해 주세요.",
+        "disabledReason": {
+          "host_execution": "서버에서 명령을 실행하는 기능이라 막았습니다. 제거해 주세요.",
+          "workspace_files": "작업 공간의 파일 검색(glob·grep)이 같은 일을 합니다. 제거해 주세요.",
+          "agent_fallback_models": "대체 모델은 모델 설정의 대체 모델 목록에서 정합니다. 제거해 주세요.",
+          "test_only": "테스트용 기능이라 실행되지 않습니다. 제거해 주세요."
+        },
+        "disabledShort": "실행 안 됨",
+        "missing": "미들웨어 목록에 없는 항목이라 저장된 설정이 에이전트 실행에 쓰이지 않습니다. 제거해 주세요.",
+        "missingShort": "목록에 없음",
+        "loadFailed": "미들웨어 목록을 불러오지 못했습니다.",
         "selectToPreview": "미리보기할 미들웨어를 선택하세요",
         "configSchema": "설정 스키마",
         "providerOnly": "{provider} 전용",
@@ -2296,6 +2616,7 @@
     }
   },
   "conversationExport": {
+    "waiting": "지금 진행 중인 응답이 끝나면 대화를 내보낼 수 있어요.",
     "title": "대화 내보내기",
     "description": "이 대화를 파일로 저장합니다.",
     "loading": "메시지를 불러오는 중...",
@@ -2339,6 +2660,7 @@
     },
     "title": "{name} 공유",
     "description": "같은 조직의 사용자, 그룹, 조직 전체에 권한 단계를 골라 공유해요.",
+    "roomDescription": "같은 조직의 사용자나 그룹을 초대하고 룸 역할을 정해요.",
     "loading": "접근 목록을 불러오는 중",
     "retry": "다시 시도",
     "readOnly": "공유 권한이 없어 접근 목록만 볼 수 있어요.",
@@ -2367,7 +2689,7 @@
       "level": "권한 단계",
       "levelHint": "같은 대상의 단계를 바꾸면 기존 공유를 대체해요.",
       "expiry": "만료일 (선택)",
-      "expiryHint": "실행 공유만 기간을 정할 수 있어요. 비워 두면 기한이 없어요.",
+      "expiryHint": "기한 없이 공유하려면 비워 두세요.",
       "submit": "공유",
       "sharing": "공유 중…"
     },
@@ -2379,6 +2701,7 @@
     "level": {
       "consumer": "사용",
       "consumerAgent": "실행",
+      "member": "멤버",
       "viewer": "보기",
       "editor": "편집",
       "manager": "관리",
@@ -2388,6 +2711,7 @@
     },
     "levelHelp": {
       "consumer": "실행하거나 사용할 수만 있어요.",
+      "member": "룸에 참여해 글을 쓰고 작업을 요청할 수 있어요.",
       "viewer": "설정을 볼 수 있어요.",
       "editor": "설정을 바꿀 수 있어요.",
       "manager": "편집하고 다른 사람에게 공유할 수 있어요.",
@@ -2426,12 +2750,14 @@
     },
     "access": {
       "title": "접근 권한이 있는 대상",
+      "roomTitle": "등록된 룸 권한",
       "empty": "아직 공유한 대상이 없어요.",
       "you": "(나)",
       "groupMembers": "그룹 · {count}명",
       "expires": "{date}까지",
       "revoke": "회수",
-      "revokeLabel": "{name} 공유 회수"
+      "revokeLabel": "{name} 공유 회수",
+      "changeRole": "{name} 역할 변경"
     },
     "source": {
       "governance": "조직·회사 관리자"
@@ -2443,7 +2769,16 @@
     },
     "toast": {
       "shared": "{name}에게 공유했어요.",
-      "revoked": "{name}의 공유를 회수했어요."
+      "revoked": "{name}의 공유를 회수했어요.",
+      "roleChanged": "{name}의 룸 역할을 바꿨어요."
+    },
+    "projection": {
+      "pending": "권한 변경을 저장했어요. 룸 접근 권한에 반영됐는지 확인하고 있어요.",
+      "confirmed": "룸 접근 권한에 반영됐어요.",
+      "stopped": "아직 반영 여부를 확인하지 못했어요. 나중에 공유 설정을 다시 열면 확인할 수 있어요.",
+      "obsolete": "공유 상태가 달라졌어요. 현재 접근 목록을 다시 확인하고 있어요.",
+      "denied": "요청한 룸 접근 권한을 확인할 수 없어요. 현재 공유 목록을 확인하세요.",
+      "unknown": "룸 접근 권한의 반영 상태를 확인하지 못했어요."
     },
     "transfer": {
       "toggle": "소유권 이전",
@@ -2463,6 +2798,7 @@
       },
       "submit": "소유권 이전",
       "confirmTitle": "{resource}의 소유권을 {name}님에게 넘길까요?",
+      "confirmRoomTitle": "이 룸의 소유권을 {name}님에게 넘길까요?",
       "confirmDescription": "되돌리려면 새 소유자가 다시 이전해야 해요.",
       "done": "{name}님에게 소유권을 넘겼어요."
     },
@@ -2478,6 +2814,9 @@
       "permission_required": "권한이 없어요.",
       "capability_required": "조직 전체에 공유할 권한이 없어요.",
       "transfer_name_conflict": "새 소유자에게 같은 이름의 자원이 이미 있어요.",
+      "ROOM_SHARING_UNAVAILABLE": "현재 조직 설정에서는 룸 공유를 사용할 수 없어요.",
+      "ROOM_READ_ONLY": "현재 이 룸에서는 기존 공유 권한만 회수할 수 있어요.",
+      "ROOM_GRANT_PROJECTION_DENIED": "요청한 룸 접근 권한이 적용되지 않았어요. 현재 공유 목록을 확인하세요.",
       "stale_version": "다른 사람이 먼저 변경했어요. 다시 시도하세요.",
       "conflict": "다른 사람이 먼저 변경했어요. 다시 시도하세요.",
       "authz_unavailable": "잠시 후 다시 시도하세요.",
@@ -2486,9 +2825,9 @@
       "personal_account_shared": "개인 계정 자격 증명이 연결된 자원은 공유할 수 없어요. 도구·MCP 서버는 연결 방식을 사용자별 연결로 바꾸면 공유할 수 있어요.",
       "grantInvalid": {
         "default": "이 대상에게 이 권한을 줄 수 없어요.",
-        "archived": "보관된 에이전트는 공유하거나 이전할 수 없어요.",
+        "archived": "보관된 자원은 공유하거나 이전할 수 없어요.",
         "expired": "만료일은 오늘 이후여야 해요.",
-        "expires_at": "실행 공유에만 만료일을 정할 수 있어요.",
+        "expires_at": "이 권한에는 만료일을 정할 수 없어요.",
         "level": "이 자원에는 이 권한 단계를 줄 수 없어요.",
         "owner": "소유자는 이미 모든 권한을 가지고 있어요.",
         "principal": "같은 조직의 활성 구성원이나 그룹만 선택할 수 있어요.",
@@ -2521,6 +2860,62 @@
     }
   },
   "chat": {
+    "independentJobs": {
+      "runtimeUnavailable": "이 에이전트의 실행 설정은 별도 작업을 지원하지 않습니다.",
+      "targetUnavailable": "이 작업을 시작할 수 없습니다. 대화를 다시 열어 가능한 에이전트를 확인해 주세요.",
+      "noTarget": "별도 작업에 사용할 수 있는 에이전트가 없습니다.",
+      "jobs": "별도 작업",
+      "start": "별도 작업으로 계속",
+      "howItRuns": "이 대화가 끝나도 선택한 에이전트가 별도 대화에서 계속 작업합니다.",
+      "target": "작업할 에이전트",
+      "selectTarget": "에이전트 선택",
+      "instruction": "맡길 일",
+      "submit": "작업 시작",
+      "back": "돌아가기",
+      "startFailed": "작업을 등록했는지 확인할 수 없습니다. 같은 내용으로 다시 시도해 주세요.",
+      "reference": "#{id}",
+      "openApproval": "응답·승인 요청 열기",
+      "openResult": "결과 열기",
+      "openJob": "작업 열기",
+      "stopJob": "이 작업 중지",
+      "cancelFailed": "작업을 중지하지 못했습니다. 다시 시도해 주세요.",
+      "openParent": "원래 대화 열기",
+      "originAgent": "에이전트가 시작",
+      "needsApproval": "승인이 필요한 작업",
+      "model": "모델 {name}",
+      "showProgress": "진행·결과 보기",
+      "hideProgress": "접기",
+      "progressLoading": "진행 상황을 불러오고 있어요.",
+      "progressFailed": "진행 상황을 불러오지 못했어요.",
+      "noSteps": "아직 실행한 단계가 없어요.",
+      "steps": "단계 {count}개 · 최근: {names}",
+      "answer": "최종 결과",
+      "summary": {
+        "completed": "완료 {count}",
+        "waiting": "승인 대기 {count}",
+        "running": "진행 중 {count}",
+        "queued": "차례 대기 {count}",
+        "failed": "실패 {count}",
+        "canceled": "중지 {count}"
+      },
+      "status": {
+        "queued": "시작 대기",
+        "running": "진행 중",
+        "waiting_for_approval": "응답 또는 승인 대기",
+        "canceling": "중지 중",
+        "canceled": "중지됨",
+        "completed": "완료",
+        "failed": "실패",
+        "needs_review": "수행 여부 확인 필요"
+      },
+      "cancelScope": {
+        "title": "어디까지 중지할까요?",
+        "description": "이 실행에서 시작한 별도 작업이 {count}개 진행 중입니다.",
+        "parentOnly": "부모 실행만 중지",
+        "withChildren": "별도 작업도 중지",
+        "dismiss": "돌아가기"
+      }
+    },
     "defaultAgentName": "에이전트",
     "emptyState": {
       "canDo": "이 에이전트가 할 수 있는 것",
@@ -2744,12 +3139,47 @@
       "expired": "만료됨"
     },
     "page": {
+      "historyUnavailable": "이 대화를 열 수 없어요.",
+      "historyReadPaused": "대화를 안전하게 표시할 수 있는지 다시 확인하고 있어요. 확인되면 자동으로 열려요.",
+      "loadOlderHistory": "이전 메시지 불러오기",
+      "loadingOlderHistory": "이전 메시지를 불러오는 중",
+      "olderHistoryFailed": "이전 메시지를 불러오지 못했어요. 다시 시도해 주세요.",
+      "draftStartFailed": "새 대화를 준비하지 못했어요.",
+      "retryDraft": "다시 시도",
+      "sourceUnavailable": "대화 유형을 확인할 수 없습니다.",
+      "retrySource": "다시 확인",
       "settings": "설정",
       "newConversation": "새 대화",
       "emptyState": "대화를 시작해보세요.",
       "error": "에이전트 실행 중 오류가 발생했습니다",
       "canceling": "중단 요청 중",
       "canceled": "중단됨",
+      "partialOutput": "저장된 부분 응답",
+      "partialOutputLoading": "응답을 읽고 있어요.",
+      "partialOutputUnavailable": "이 실행에서 저장된 응답을 읽을 수 없어요.",
+      "recovery": {
+        "gate_blocked": "개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요.",
+        "gate_unsupported": "이 메시지에는 개인정보 검사를 지원하지 않는 항목이 있어요. 해당 항목을 빼고 다시 보내 주세요.",
+        "gate_limit": "메시지가 개인정보 검사 한도를 넘었어요. 내용을 줄여 다시 보내 주세요.",
+        "gate_unavailable": "개인정보 보호 검사를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.",
+        "recovery_disabled": "자동 복구가 꺼져 있어 실행을 멈췄어요.",
+        "recovery_tool_not_allowed": "이 도구는 자동 복구 중에 실행할 수 없어 작업을 멈췄어요.",
+        "tool_result_unavailable": "저장된 도구 결과를 읽을 수 없어 실행을 멈췄어요.",
+        "tool_receipt_conflict": "저장된 기록과 도구 요청이 일치하지 않아 실행을 멈췄어요.",
+        "tool_call_in_progress": "이미 진행 중인 도구 호출이 있어 실행을 멈췄어요.",
+        "recovery_steer_unconfirmed": "보충 지시가 모델에 전달됐는지 확인할 수 없어 실행을 멈췄어요. 계속하기 전에 지시 상태를 확인해 주세요.",
+        "recovery_effect_unconfirmed": "외부 작업이 완료됐는지 확인할 수 없어 실행을 멈췄어요. 같은 요청을 다시 보내기 전에 해당 서비스에서 처리 결과를 확인해 주세요.",
+        "recovery_checkpoint_unavailable": "이 실행의 저장 지점을 확인할 수 없어 이어서 실행할 수 없어요.",
+        "recovery_policy_changed": "실행 설정이 달라져 이전 작업을 이어서 실행할 수 없어요.",
+        "recovery_limit_reached": "복구 시도 횟수가 한도에 도달해 실행을 멈췄어요.",
+        "recovery_model_attempt_limit": "이 모델 호출의 전송 한도에 도달해 실행을 멈췄어요.",
+        "recovery_model_attempt_unproven": "이 모델 호출의 이전 전송 횟수를 확인할 수 없어 실행을 멈췄어요.",
+        "recovery_output_started": "응답 일부를 이미 전달해 복구를 멈췄어요. 활동 보기를 열면 저장된 응답을 확인할 수 있어요.",
+        "recovery_authority_revoked": "이 작업을 계속할 권한이 없어 실행을 멈췄어요.",
+        "recovery_launch_failed": "저장된 작업을 다시 시작할 수 없어 실행을 멈췄어요.",
+        "model_refused": "모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요. 같은 요청을 다시 보내기보다 내용을 바꿔서 보내 주세요."
+      },
+      "partialModelStream": "답변이 중간에 멈췄습니다.",
       "runFailed": "요청을 처리하지 못했어요. 다시 시도해 주세요.",
       "interruptStateLost": "응답이 일시정지되었지만 상세 정보를 불러올 수 없습니다. 새로고침해 주세요.",
       "conversationList": "대화 목록",
@@ -2772,7 +3202,70 @@
         "failed": "음성 입력을 시작하지 못했습니다. 마이크 권한과 브라우저 상태를 확인한 뒤 다시 시도하세요."
       }
     },
+    "applyNow": {
+      "label": "지금 반영",
+      "sameRun": "진행 중인 작업에 반영",
+      "restart": "중단하고 새로 시작",
+      "cancel": "지금 반영 취소"
+    },
+    "inboxMessage": {
+      "agentInput": "에이전트가 보낸 메시지",
+      "source": {
+        "subagent_result": "서브에이전트 결과",
+        "parent_instruction": "부모 에이전트의 후속 지시",
+        "conversation_message": "다른 대화의 요청",
+        "conversation_reply": "다른 대화의 회신"
+      },
+      "status": {
+        "success": "완료",
+        "error": "실패",
+        "timeout": "시간 초과",
+        "cancelled": "취소됨",
+        "waiting": "승인 대기"
+      },
+      "superseded": "이전 지시의 결과",
+      "empty": "내용 없음",
+      "placement": {
+        "running": "다음 단계에 반영",
+        "held": "승인 후 반영",
+        "needs_review": "반영 여부 확인 필요"
+      }
+    },
+    "runSteer": {
+      "bubbleLabel": "보충",
+      "olderHistory": "이전 보충 지시",
+      "older": "이전 지시 보기",
+      "newer": "더 최근 지시 보기",
+      "recent": "최근 지시 보기",
+      "noOlder": "이전 지시가 없습니다.",
+      "loading": "이전 지시를 불러오는 중",
+      "retry": "보충 지시 다시 보내기",
+      "history": "최근 보충 지시",
+      "pending": "접수됨",
+      "held": "승인 후 반영",
+      "applied": "반영됨",
+      "queued": "다음 요청으로 이월",
+      "needs_review": "반영 여부 확인 필요",
+      "receivedAt": "접수 {time}",
+      "appliedAt": "반영 {time}",
+      "textOnly": "보충 지시는 첨부와 참조를 제외한 텍스트만 보낼 수 있어요.",
+      "tooLong": "보충 지시는 {limit}자까지 보낼 수 있어요.",
+      "attachmentsNotReady": "첨부 파일이 준비되면 진행 중인 작업에 반영할 수 있어요.",
+      "tooManyAttachments": "보충 지시에는 첨부를 {limit}개까지 넣을 수 있어요.",
+      "attachmentsDisabled": "이 서비스에서는 첨부와 참조를 진행 중인 작업에 반영할 수 없어요. 텍스트만 보내거나 다음 요청으로 보내 주세요.",
+      "uploadFailed": "첨부 파일을 올리지 못했어요.",
+      "attachmentCount": "첨부 {count}개",
+      "referenceCount": "참조 {count}개",
+      "approvalPending": "먼저 처리하지 않은 승인 요청이 있습니다.",
+      "inactive": "대상 작업이 끝났습니다. 입력한 내용은 다음 요청으로 보낼 수 있어요.",
+      "unavailable": "이 작업에는 보충 지시를 보낼 수 없어요.",
+      "failed": "보충 지시의 접수 여부를 확인하지 못했어요.",
+      "refreshFailed": "보충 지시 상태를 불러오지 못했어요.",
+      "refresh": "다시 확인",
+      "reviewCriterion": "완료 조건에도 반영"
+    },
     "queue": {
+      "sendNext": "다음 요청으로 대기",
       "title": "대기 메시지",
       "paused": "중단되어 대기열이 멈췄습니다.",
       "resume": "계속 실행",
@@ -2780,11 +3273,10 @@
       "save": "저장",
       "cancelEdit": "수정 취소",
       "remove": "대기 메시지 삭제",
-      "steer": "현재 응답을 중단하고 먼저 실행",
-      "steerAction": "Steer",
-      "steerNew": "현재 응답을 중단하고 바로 전송",
-      "sendNow": "지금 보내기",
-      "cancelSteer": "즉시 전송 취소",
+      "steer": "지금 반영",
+      "steerAction": "지금 반영",
+      "sendNow": "중단하고 새로 시작",
+      "cancelSteer": "지금 반영 취소",
       "moreActions": "대기 메시지 작업 더보기",
       "moveUp": "위로 이동",
       "moveDown": "아래로 이동",
@@ -2827,6 +3319,16 @@
       "pinSummary": "대화 요약으로 고정",
       "unpinSummary": "대화 요약 고정 해제",
       "retry": "다시 시도",
+      "partialStream": {
+        "record": "중단 전 기록",
+        "tool": "{name} · {state}",
+        "started": "호출 시작, 결과 미확인",
+        "completed": "도구 응답 수신",
+        "unknown": "결과 미확인",
+        "truncated": "저장된 기록 중 일부만 표시합니다.",
+        "continue": "이어서 작성",
+        "instruction": "아래는 이전 응답이 멈추기 전에 저장된 기록입니다. 확인된 내용으로 남은 설명을 이어 써 주세요. 이미 시도한 도구는 다시 호출하지 말고, 결과를 알 수 없는 작업은 확인이 필요하다고 표시해 주세요."
+      },
       "feedbackUp": "도움이 됨",
       "feedbackDown": "도움이 안 됨",
       "attach": "파일 첨부",
@@ -2839,8 +3341,124 @@
         "openLabel": "{name} 파일 열기",
         "notSent": "모델에 전달 안 됨",
         "notSentNoVision": "현재 모델이 이미지를 지원하지 않아 이 이미지는 모델에 전달되지 않았습니다.",
-        "notSentUnsupported": "이 파일 형식은 모델에 전달되지 않습니다."
+        "notSentUnsupported": "이 파일 형식은 모델에 전달되지 않습니다.",
+        "imageDescription": {
+          "heading": "첨부 이미지 설명",
+          "policyDenied": "이 첨부에 이미지 설명을 사용할 권한이 없습니다.",
+          "unavailable": "이 첨부 버전의 이미지 설명을 사용할 수 없습니다.",
+          "sizeLimit": "이미지나 질문의 크기가 허용 한도를 초과했습니다.",
+          "budget": "허용된 비용 한도로 이 이미지 설명을 요청할 수 없습니다.",
+          "timeout": "이미지 설명 요청 시간이 초과됐습니다.",
+          "invalidImage": "이미지 파일을 읽을 수 없습니다.",
+          "providerError": "모델이 이미지 설명을 반환하지 못했습니다.",
+          "pending": "이미지 설명 결과를 기다리고 있습니다.",
+          "unconfirmed": "실행이 끝나 이미지 설명 요청의 처리 결과를 확인할 수 없습니다.",
+          "failed": "이미지 설명을 불러올 수 없습니다."
+        }
       }
+    },
+    "goal": {
+      "showHistoryEvidence": "결과 생성 당시 대화 보기",
+      "hideHistoryEvidence": "대화 닫기",
+      "heading": "대화 목표",
+      "create": "목표 만들기",
+      "edit": "목표 수정",
+      "pause": "일시정지",
+      "resume": "재개",
+      "cancelGoal": "목표 취소",
+      "keepGoal": "목표 유지",
+      "confirmCancel": "이 목표를 취소할까요?",
+      "title": "목표 이름",
+      "save": "저장",
+      "close": "닫기",
+      "reload": "최신 목표로 다시 열기",
+      "addCondition": "조건 추가",
+      "removeCondition": "조건 삭제",
+      "conditionNumber": "완료 조건 {number}",
+      "type": "확인 방식",
+      "manualText": "확인할 내용",
+      "manualHint": "이 조건이 있으면 자동 완료를 보류합니다. 결과를 살펴본 뒤 확인 가능한 조건으로 수정할 수 있어요.",
+      "path": "결과 파일 경로",
+      "pathHint": "예: reports/vendors.csv",
+      "csvHint": "CSV 또는 TSV 파일의 열과 셀 값을 검사합니다. 정확한 값까지 대조하려면 확인한 기준 행을 추가하세요.",
+      "column": "필수 열 {number}",
+      "filter": "열 {number}의 필수 값 (선택)",
+      "removeColumn": "열 삭제",
+      "addColumn": "필수 열 추가",
+      "uniqueBy": "중복을 허용하지 않을 열",
+      "minimumRows": "최소 행 수",
+      "referenceTitle": "기준 행으로 값 대조하기 (선택)",
+      "referenceHint": "확인한 기준 행을 JSON 배열로 입력하세요. 각 행에는 모든 필수 열의 이름과 값이 있어야 합니다.",
+      "csvSummary": "필수 열 {columns} · {key} 기준 최소 {count}개",
+      "equals": "{name} = {value}",
+      "references": "기준 행 {count}개와 값 대조",
+      "versionAndRuns": "목표 버전 {version} · 자동 후속 실행 {count}회",
+      "passed": "확인됨",
+      "tableRulesPassed": "표 구조와 지정한 열 조건을 확인했습니다.",
+      "tableReferenceMatched": "모든 필수 셀의 값이 등록한 기준 행과 일치합니다.",
+      "unmet": "이 조건을 확인하지 못했습니다.",
+      "awaitingCheck": "실행 결과를 기다리는 중",
+      "evidence": "{path} · 버전 {version}",
+      "blockedFallback": "작업을 계속하기 전에 목표와 실행 상태를 확인하세요.",
+      "readOnly": "현재 조직에서 목표 기능을 중지하여 기록만 열람할 수 있습니다.",
+      "conflict": "다른 변경이 먼저 저장됐습니다. 최신 목표를 다시 열어 수정 내용을 확인하세요.",
+      "saveError": "요청을 반영하지 못했습니다. 목표 상태와 입력 내용을 확인한 뒤 다시 시도하세요.",
+      "invalid": "완료 조건을 확인하세요. 파일 경로와 필수 열, 중복 없는 기준 열 값, 기준 행 JSON을 확인해 주세요.",
+      "kinds": {
+        "nonempty_file": "내용이 있는 파일",
+        "csv_table": "표의 행과 열",
+        "manual": "사람이 확인할 내용"
+      },
+      "statuses": {
+        "active": "진행 중",
+        "paused": "일시정지",
+        "blocked": "확인 필요",
+        "completed": "완료",
+        "canceled": "취소됨"
+      },
+      "checks": {
+        "invalid_header": "표 머리글을 읽을 수 없습니다.",
+        "missing_columns": "필수 열이 빠졌습니다.",
+        "invalid_row": "표에 형식이 맞지 않는 행이 있습니다.",
+        "empty_cell": "필수 셀이 비어 있습니다.",
+        "column_mismatch": "지정한 열의 값이 조건과 다릅니다.",
+        "duplicate_key": "기준 열에 중복 값이 있습니다.",
+        "reference_mismatch": "표가 확인된 기준 행과 일치하지 않습니다.",
+        "insufficient_rows": "조건을 충족하는 행이 부족합니다.",
+        "invalid_table": "표를 읽을 수 없습니다.",
+        "table_too_large": "표가 검사 가능한 크기를 넘습니다.",
+        "unreadable_version": "이 파일 버전을 열어 검증할 수 없습니다.",
+        "manual_review": "사람의 확인이 필요합니다.",
+        "run_unavailable": "검사할 완료 실행이 없습니다.",
+        "artifact_missing": "이 실행에서 지정한 파일을 찾지 못했습니다.",
+        "invalid_criterion": "조건을 다시 확인해 주세요.",
+        "evidence_too_large": "파일 합계가 검증 한도 8 MiB를 넘습니다. 더 작은 결과 파일을 지정하세요.",
+        "empty_file": "파일에 내용이 없습니다."
+      },
+      "reasons": {
+        "approval_pending": "대기 중인 승인을 먼저 처리하세요.",
+        "input_required": "채팅에서 질문에 답하거나 요청된 계정을 연결하세요.",
+        "followup_limit": "자동 후속 실행 한도에 도달했습니다.",
+        "cost_limit": "자동 후속 실행 비용 한도에 도달했습니다.",
+        "no_progress": "여러 실행에서 완료 조건 진전이 없어 멈췄습니다.",
+        "manual_review": "결과를 검토하고 자동으로 확인할 수 있는 조건으로 수정하세요.",
+        "steer_changed": "목표가 바뀌어 새 기준으로 확인해야 합니다.",
+        "steer_pending": "보충 지시가 실행에 반영되기를 기다립니다.",
+        "run_failed": "실행에 실패했습니다. 원인을 확인하고 재개하세요.",
+        "run_stale": "실행 연결을 복구하지 못했습니다. 실행 기록을 확인하세요.",
+        "run_canceled": "실행이 취소됐습니다. 계속하려면 목표를 재개하세요.",
+        "queue_paused": "대기열이 일시정지 상태입니다.",
+        "history_changed": "대화 기록이 바뀌었습니다. 목표와 조건을 다시 확인하세요.",
+        "permission_revoked": "작업을 계속할 권한을 확인하세요.",
+        "policy_blocked": "조직 정책에 따라 작업이 멈췄습니다.",
+        "usage_limit": "사용 한도에 도달했습니다.",
+        "user_input_pending": "먼저 접수한 사용자 입력을 처리하고 있습니다.",
+        "feature_disabled": "조직에서 목표 기능을 중지했습니다.",
+        "goal_disabled": "조직에서 목표 기능을 중지했습니다.",
+        "goal_agent_unavailable": "이 대화의 에이전트를 사용할 권한을 확인하세요.",
+        "goal_action_unavailable": "지금 상태에서는 이 작업을 할 수 없습니다. 최신 목표 상태를 확인하세요."
+      },
+      "startHint": "이 대화에서 작업을 요청하면 실행이 끝난 뒤 완료 조건을 확인합니다."
     },
     "pinnedSummary": {
       "heading": "고정된 대화 요약",
@@ -2964,6 +3582,8 @@
         "defaultTitle": "웹 검색",
         "running": "검색 중…",
         "count": "{count}건",
+        "countByProvider": "{provider} · {count}건",
+        "published": "발행일 {date}",
         "answer": "요약 답변",
         "price": "최저 {price}원",
         "thumbnailAlt": "검색 결과 썸네일"
@@ -3001,6 +3621,7 @@
       "openPanel": "파일 목록"
     },
     "rightRail": {
+      "managedChildTitle": "위임한 작업",
       "closePanel": "Close panel",
       "resizePanel": "파일 패널 크기 조절",
       "collapsedPanel": "파일 패널 접힘",
@@ -3106,6 +3727,7 @@
       "reconnecting": "스트림을 다시 연결하는 중",
       "done": "완료됨",
       "error": "문제가 발생했습니다",
+      "refusalRetried": "다른 모델로 다시 시도함",
       "summaryAria": "실행 요약",
       "elapsedUnknown": "시간 정보 없음",
       "durationSeconds": "{count}초",
@@ -3123,13 +3745,50 @@
       "activityElapsed": "실행 후 {value}"
     },
     "compaction": {
-      "summary": "이전 대화를 요약해 컨텍스트를 정리했어요"
+      "summary": "이전 대화를 요약해 컨텍스트를 정리했어요",
+      "view": "요약 전 대화 보기",
+      "hide": "접기",
+      "loading": "요약 전 대화를 불러오는 중이에요.",
+      "unavailable": "이 요약에 연결된 대화를 확인할 수 없어요.",
+      "empty": "표시할 대화 내용이 없어요.",
+      "user": "사용자",
+      "assistant": "어시스턴트",
+      "more": "더 보기"
     },
     "subagents": {
       "progress": "서브 에이전트 {completed}/{total} 완료",
       "progressLabel": "서브 에이전트 진행률",
       "running": "{count}개 진행 중",
       "failed": "{count}개 실패"
+    },
+    "childTasks": {
+      "older": "이전 작업 더 보기",
+      "retry": "다시 시도",
+      "input": "{role}에게 보충 지시 보내기",
+      "instructions": "보충 지시",
+      "send": "지시 보내기",
+      "wait": "결과 기다리기",
+      "waiting": "결과를 기다리는 중",
+      "stillActive": "아직 작업 중입니다. 창을 닫아도 작업은 계속됩니다.",
+      "cancel": "작업 중지",
+      "loading": "위임한 작업을 불러오는 중입니다.",
+      "unavailable": "이 작업을 열 수 없습니다.",
+      "sendError": "지시 접수를 확인하지 못했습니다. 같은 내용으로 다시 보낼 수 있습니다.",
+      "actionError": "작업 상태를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      "status": {
+        "running": "진행 중",
+        "awaiting_approval": "승인 대기 중",
+        "completed": "완료",
+        "cancelled": "중지됨",
+        "failed": "실패"
+      },
+      "delivery": {
+        "pending": "전달 대기",
+        "delivering": "전달 중",
+        "applied": "반영됨",
+        "review_required": "전달 여부 확인 필요",
+        "cancelled": "전달 취소됨"
+      }
     },
     "teamStrip": {
       "title": "팀",
@@ -3597,7 +4256,24 @@
         "newDescription": "바뀐 설명",
         "approve": "승인",
         "reject": "거절",
-        "managersOnly": "서버를 관리하는 사람이 검토할 수 있어요."
+        "managersOnly": "서버를 관리하는 사람이 검토할 수 있어요.",
+        "administratorsOnly": "관리자 승인을 거치는 서버예요. 이 도구는 관리자가 승인함에서 검토해요."
+      },
+      "blocks": {
+        "toggle": "사용 제한",
+        "toggleLabel": "{tool} 사용 제한 설정",
+        "help": "여기에 추가한 사람과 팀은 이 도구를 쓸 수 없어요. 실행 중인 작업에서도 바로 막혀요.",
+        "pickerLabel": "{tool} 도구를 못 쓰게 할 사람 또는 팀",
+        "empty": "제한한 사람이나 팀이 없어요.",
+        "loadFailed": "제한 목록을 불러오지 못했어요.",
+        "person": "사람",
+        "team": "팀 · {count}명",
+        "unknownPrincipal": "알 수 없는 대상",
+        "unblock": "해제",
+        "unblockLabel": "{name} 제한 해제",
+        "ownerRefused": "서버 소유자는 제한할 수 없어요.",
+        "blockFailed": "제한하지 못했어요.",
+        "unblockFailed": "제한을 해제하지 못했어요."
       }
     },
     "importDialog": {
@@ -3850,7 +4526,153 @@
       "saveFailed": "저장 실패"
     }
   },
+  "roomAgents": {
+    "openHistory": "{name}의 작업 이력 열기",
+    "history": "작업 이력",
+    "title": "에이전트",
+    "unavailable": "사용 불가",
+    "empty": "참여 중인 에이전트가 없습니다.",
+    "inviteTitle": "에이전트 초대",
+    "invite": "초대",
+    "search": "초대할 에이전트 검색",
+    "candidates": "초대할 수 있는 에이전트",
+    "loading": "에이전트를 찾고 있습니다.",
+    "noCandidates": "초대할 수 있는 에이전트가 없습니다.",
+    "role": "룸 역할",
+    "teamLead": "팀장",
+    "teamLeadAgent": "{name} 팀장 지정",
+    "agentRole": "{name}의 룸 역할",
+    "roles": {
+      "member": "멤버",
+      "researcher": "조사",
+      "writer": "작성",
+      "reviewer": "검토"
+    },
+    "removeAgent": "{name} 룸에서 제거",
+    "removeTitle": "에이전트를 룸에서 제거할까요?",
+    "removeDescription": "{name}의 이 룸 참여가 종료됩니다.",
+    "remove": "제거",
+    "inviteFailed": "에이전트를 초대하지 못했습니다. 다시 시도해 주세요.",
+    "updateFailed": "역할을 변경하지 못했습니다. 다시 시도해 주세요.",
+    "removeFailed": "에이전트를 제거하지 못했습니다. 다시 시도해 주세요."
+  },
   "guardrails": {
+    "conversationGate": {
+      "title": "채팅 입력·출력 보호",
+      "description": "보호를 켜면 일반 웹 채팅에는 텍스트만 보낼 수 있습니다. 파일 첨부와 자료 인용은 접수되지 않습니다. 강제 적용 모드나 회사의 필수 규칙에 따라 도구 호출, 구조화된 답변, 자동 요약도 제한됩니다.",
+      "configured": "회사 설정",
+      "webMode": "웹 채팅 보호 모드",
+      "mode": {
+        "off": "사용 안 함",
+        "observe": "관찰",
+        "enforce": "강제 적용"
+      },
+      "onDetection": "개인정보를 감지했을 때",
+      "action": {
+        "redact": "해당 부분 가리기",
+        "block": "전체 차단"
+      },
+      "outputHold": "답변 표시 시점",
+      "hold": {
+        "progressive": "검사를 마친 부분부터 표시",
+        "complete": "답변 전체 검사 후 표시"
+      },
+      "entityActions": "개인정보 유형별 처리",
+      "entityHint": "관찰 모드에서는 감지 건수를 기록합니다. 강제 적용 모드에서는 유형별로 선택한 동작을 따릅니다. 회사의 필수 규칙은 두 모드에서 모두 우선합니다.",
+      "entitySelect": "개인정보 유형",
+      "entityAction": "선택한 유형의 처리",
+      "inherit": "기본 동작 따르기",
+      "observeEntity": "관찰만",
+      "noOverrides": "모든 유형이 기본 동작을 따릅니다.",
+      "observationRetentionHint": "원문 보관을 금지하려면 ‘관찰만’인 유형의 처리를 먼저 바꿔 주세요.",
+      "detectorPaused": "필수 한국어 검사기를 사용할 수 없어 처리를 보류합니다.",
+      "outputPaused": "답변 표시 보류",
+      "entity": {
+        "ACCOUNT": "계좌번호",
+        "ADDRESS": "주소",
+        "AGE": "나이",
+        "BUSINESS_REG": "사업자등록번호",
+        "CARD": "카드번호",
+        "CORP_REG": "법인등록번호",
+        "COURT_CASE": "사건번호",
+        "DOC_ID": "문서번호",
+        "DRIVER_LICENSE": "운전면허번호",
+        "DT_BIRTH": "생년월일",
+        "EDI_DRUG": "의약품 코드",
+        "EDUCATION": "학력",
+        "EMAIL": "이메일",
+        "EMPLOYEE_ID": "사번",
+        "FAX": "팩스번호",
+        "FRN": "외국인등록번호",
+        "HEIGHT": "키",
+        "IP": "IP 주소",
+        "MAJOR": "전공",
+        "MEDICAL_INSURANCE": "건강보험번호",
+        "NATIONALITY": "국적",
+        "PASSPORT": "여권번호",
+        "PERSON": "이름",
+        "PETITION_ID": "민원 신청번호",
+        "PHONE": "전화번호",
+        "PNU": "필지 고유번호",
+        "POSITION": "직위",
+        "POSTAL_CODE": "우편번호",
+        "PRESCRIPTION_ID": "처방전 번호",
+        "RRN": "주민등록번호",
+        "URL": "웹 주소",
+        "VEHICLE": "차량번호",
+        "WEIGHT": "몸무게",
+        "SECRET": "비밀값"
+      },
+      "preview": {
+        "run": "예시로 변경 전후 비교",
+        "sample": "검사에 사용한 합성 예시",
+        "results": "경로별 예시 처리 결과",
+        "path": "경로",
+        "before": "현재 정책",
+        "after": "작성 중인 정책",
+        "impact": "이미 접수한 입력은 접수 당시의 정책으로 실행합니다. 답변을 다시 볼 때는 현재 정책으로 표시합니다.",
+        "decision": {
+          "allowed": "허용",
+          "observed": "관찰 기록",
+          "redacted": "가림",
+          "blocked": "차단",
+          "paused": "검사 보류",
+          "not_applied": "미적용"
+        }
+      },
+      "requiredDetector": "필수 검사기",
+      "detector": {
+        "common": "공통·한국어 규칙",
+        "kr_model": "설치 내부의 한국어 모델로 검사"
+      },
+      "prohibitOriginal": "원문 보관 금지",
+      "prohibitOriginalHint": "웹 채팅 보호 모드를 ‘강제 적용’으로 설정하면 선택할 수 있습니다.",
+      "publish": "저장한 설정 적용",
+      "save": "채팅 보호 설정 저장",
+      "saved": "채팅 보호 설정을 저장했습니다.",
+      "conflict": "다른 관리자가 회사 설정을 변경했습니다. 작성 중인 내용은 이 화면에 남아 있습니다. 최신 설정을 불러온 뒤 다시 편집해 주세요.",
+      "reload": "초안을 버리고 최신 설정 불러오기",
+      "effective": "서버 적용 현황",
+      "surface": {
+        "web_ingress": "일반 웹 채팅 텍스트 입력 저장",
+        "web_output": "일반 웹 채팅 텍스트 답변·재생",
+        "other_web": "그 밖의 웹 경로",
+        "room_ingress": "룸 입력 저장",
+        "room_output": "룸 멤버별 출력·재생",
+        "slack_dm": "Slack 개인 메시지",
+        "slack_channel": "Slack 공유 채널",
+        "agent_api": "외부 Agent API"
+      },
+      "status": {
+        "pending": "회사 관리자의 적용 대기 중",
+        "paused": "신규 접수 일시 중지",
+        "not_applied": "미적용 · 보호 경로 미연결",
+        "off": "꺼짐",
+        "observe": "관찰 중",
+        "enforce": "강제 적용 중"
+      },
+      "policyVersion": "정책 버전 {version}"
+    },
     "title": "가드레일",
     "description": "회사 에이전트가 개인정보·비밀값을 다루는 방식을 정합니다.",
     "agent": {
@@ -3905,12 +4727,105 @@
       "action": {
         "allow": "허용",
         "approval": "승인 필요",
-        "block": "차단"
+        "block": "차단",
+        "approval_relaxable": "기본 승인(에이전트가 풀 수 있음)"
       },
       "default": "기본값",
       "triggerNote": "스케줄 실행에는 승인할 사람이 없어, 조회가 아닌 도구가 있으면 지금처럼 실행을 멈춥니다. 차단한 도구는 실행되지 않으므로 이 판단에서 빠집니다.",
       "save": "기본 조치 저장",
-      "saved": "도구 위험 등급별 기본 조치를 저장했습니다."
+      "saved": "도구 위험 등급별 기본 조치를 저장했습니다.",
+      "alwaysAsk": "항상 사람이 승인할 도구",
+      "alwaysAskPlaceholder": "send_mail, http_request",
+      "alwaysAskHint": "쉼표로 구분한 도구 이름. 에이전트 설정과 대화 허용으로도 풀 수 없습니다."
+    },
+    "toolPolicies": {
+      "title": "도구별 정책",
+      "description": "도구나 MCP 서버마다 쓸 수 있는지, 어떤 승인 단계를 고를 수 있는지, 어떤 단계에서 시작하는지 정합니다. 위험 등급별 조치보다 먼저 적용되고 에이전트 설정으로 바꿀 수 없습니다. 바꾸면 다음 실행부터 적용되고, 사용 안 함은 승인을 기다리던 실행이 이어질 때도 적용됩니다.",
+      "readOnly": "회사가 도구마다 정해 둔 정책입니다. 변경은 회사 관리자가 합니다.",
+      "empty": "정해 둔 도구별 정책이 없습니다. 모든 도구가 위험 등급별 조치를 따릅니다.",
+      "add": "정책 추가",
+      "pick": "도구 또는 MCP 서버 선택",
+      "kind": {
+        "mcp_server": "MCP 서버",
+        "mcp_tool": "MCP 도구",
+        "tool": "도구",
+        "builtin": "기본 도구",
+        "skill": "스킬",
+        "agent": "하위 에이전트로 맡기기"
+      },
+      "edit": "편집",
+      "editOf": "{tool} 정책 편집",
+      "off": "사용 안 함",
+      "on": "사용",
+      "allowedSummary": "허용: {modes}",
+      "defaultSummary": "기본: {mode}",
+      "enabled": {
+        "label": "사용 여부",
+        "follow": "위험 등급을 따름",
+        "on": "사용(등급이 차단이어도)",
+        "off": "사용 안 함"
+      },
+      "offHint": "아무도 이 도구를 쓸 수 없고, 에이전트에게 보이지 않습니다.",
+      "allowed": "고를 수 있는 승인 단계",
+      "allowedHint": "빼 둔 단계는 에이전트 설정, 도구 기본값, 대화 허용 어디에서도 쓸 수 없습니다. 하나만 남기면 모든 에이전트가 그 단계로 고정됩니다.",
+      "default": "기본 단계",
+      "defaultNone": "없음(등급을 따름)",
+      "needsDefault": "단계를 제한하면 기본 단계를 골라야 합니다.",
+      "needsRule": "조건부에는 조건이 필요합니다. 인자 이름을 적어 주세요.",
+      "save": "저장",
+      "confirm": "이대로 저장",
+      "remove": "정책 삭제",
+      "cancel": "취소",
+      "saved": "도구별 정책을 저장했습니다.",
+      "removed": "도구별 정책을 삭제했습니다.",
+      "impactTitle": "저장하면 에이전트 설정 {count}건이 적용되지 않습니다.",
+      "impact": {
+        "disabled": "{agent} · {tool}: 도구를 쓸 수 없게 됩니다({mode} 설정).",
+        "mode_not_allowed": "{agent} · {tool}: {mode} 설정이 허용되지 않아 무시됩니다."
+      },
+      "warning": {
+        "risky_without_asking": "이 도구는 {level} 등급인데 묻지 않고 실행됩니다. 감사 기록에 남습니다."
+      }
+    },
+    "registration": {
+      "title": "등록",
+      "description": "도구, MCP 서버, 스킬, 에이전트를 누가 등록할 수 있는지, 관리자가 먼저 확인하는지, 등록한 사람이 공유할 수 있는지 정합니다. 바꾸면 다음 등록부터 적용됩니다.",
+      "readOnly": "회사가 정해 둔 등록 규칙입니다. 변경은 회사 관리자가 합니다.",
+      "kind": {
+        "mcp_server": "MCP 서버",
+        "tool": "도구",
+        "skill": "스킬",
+        "agent": "에이전트"
+      },
+      "field": {
+        "who": "등록할 수 있는 사람",
+        "review": "관리자 확인",
+        "member_sharing": "구성원이 등록한 것의 공유"
+      },
+      "choice": {
+        "who": { "members": "모든 구성원", "granted": "권한 있는 사람만" },
+        "review": { "off": "확인 없이 사용", "on": "확인 후 사용" },
+        "member_sharing": { "shareable": "공유 가능", "private": "본인만 사용" }
+      },
+      "hint": {
+        "who": {
+          "members": "회사 구성원 누구나 등록할 수 있습니다.",
+          "granted": "등록 권한이 있는 사람과 회사 관리자만 등록할 수 있습니다."
+        },
+        "review": {
+          "off": "등록하면 바로 쓸 수 있습니다.",
+          "on": "등록 권한이 없는 사람이 등록한 것은 관리자가 승인해야 쓸 수 있습니다."
+        },
+        "member_sharing": {
+          "shareable": "등록한 사람이 다른 사람이나 팀에 공유할 수 있습니다.",
+          "private": "등록 권한이 없는 사람이 등록한 것은 본인만 쓰고 공유할 수 없습니다."
+        }
+      },
+      "choiceLabel": "{kind}: {field}",
+      "capabilityNote": "등록 권한은 조직 역할(빌더·관리자)이나 개별 권한 부여로 줍니다.",
+      "rolesLink": "역할 화면으로 이동",
+      "save": "등록 규칙 저장",
+      "saved": "등록 규칙을 저장했습니다."
     },
     "policy": {
       "title": "회사 정책",
@@ -3968,6 +4883,8 @@
         "title": "{name} 버전",
         "description": "게시한 버전은 바뀌지 않습니다. 예전 버전으로 되돌리면 그 규칙을 새 버전으로 다시 게시하고, 초안도 그 규칙으로 바뀝니다. 진행 중인 실행은 이전 규칙을 유지합니다.",
         "current": "지금 게시됨",
+        "warningsReplaced": "경고 내용은 다음 턴부터 대체 문구로 전달",
+        "warningsKept": "경고 내용은 다음 턴에도 원문으로 전달",
         "meta": "{date} · 규칙 {count}개",
         "showRules": "규칙 보기",
         "hideRules": "규칙 숨기기",
@@ -3994,6 +4911,8 @@
         "stages": "검사 단계",
         "style": "가명 형태",
         "restoreForTools": "도구에는 원래 값 전달",
+        "replaceWarnings": "다음 턴부터 경고 내용을 대체 문구로 전달",
+        "replaceWarningsHint": "경고가 발생한 턴에는 원문을 전달합니다. 이 설정을 켜면 이후 모델 요청에서 경고 내용을 가리고, 대화 기록에는 원문을 유지합니다.",
         "restoreForToolsHint": "가명으로 바뀐 이름·주소를 도구 인자에서는 원래 값으로 되돌립니다.",
         "removeRule": "{rule} 규칙 삭제",
         "needStage": "검사 단계를 하나 이상 고르세요.",
@@ -4041,6 +4960,8 @@
     },
     "errors": {
       "GUARDRAIL_DEFAULT_TEMPLATE_REQUIRED": "회사 기본과 강제 방식에는 기본 템플릿이 필요합니다.",
+      "CONVERSATION_GATE_WORKER_INCOMPATIBLE": "채팅 워커의 호환성을 확인할 수 없어 설정을 적용하지 못했습니다. 운영자가 모든 채팅 워커의 버전과 연결 상태를 확인한 뒤 다시 적용해 주세요.",
+      "CONVERSATION_GATE_ROLLOUT_PAUSED": "운영자가 신규 접수를 일시 중지했습니다. 접수를 재개한 뒤 설정을 다시 적용해 주세요.",
       "GUARDRAIL_TEMPLATE_UNUSABLE": "고른 템플릿을 쓸 수 없습니다. 게시된 템플릿인지 확인해 주세요.",
       "GUARDRAIL_LOCKED_RULE_UNKNOWN": "잠근 규칙이 기본 템플릿에 없습니다.",
       "GUARDRAIL_RULES_INVALID": "규칙 설정이 올바르지 않습니다.",
@@ -4051,12 +4972,14 @@
       "GUARDRAIL_TEMPLATE_VERSION_CURRENT": "이 버전은 이미 게시된 버전입니다.",
       "GUARDRAIL_TEMPLATE_VERSION_NOT_FOUND": "버전을 찾을 수 없습니다.",
       "GUARDRAIL_POLICY_ENFORCED": "회사 정책이 템플릿을 고정합니다.",
-      "GUARDRAIL_RULE_LOCKED": "회사가 잠근 규칙은 바꿀 수 없습니다."
+      "GUARDRAIL_RULE_LOCKED": "회사가 잠근 규칙은 바꿀 수 없습니다.",
+      "TOOL_POLICY_INVALID": "도구별 정책을 저장할 수 없습니다. 값을 확인해 주세요.",
+      "TOOL_POLICY_TARGET_NOT_FOUND": "도구를 찾을 수 없습니다."
     }
   },
   "guardrailModel": {
     "title": "가드레일 모델",
-    "description": "가드레일이 한국어 개인정보(이름·주소 등)를 찾을 때 쓰는 모델 서비스를 설정합니다. 끄거나 서비스가 응답하지 않으면 규칙(ko-pii)으로 대신 검사하며, 검사를 건너뛰지는 않습니다.",
+    "description": "가드레일이 한국어 이름과 주소 등 개인정보를 찾을 때 사용하는 모델을 설정합니다.",
     "loading": "불러오는 중…",
     "operatorOnly": {
       "title": "운영자 전용",
@@ -4072,7 +4995,15 @@
     },
     "enabled": {
       "label": "모델 사용",
-      "description": "끄면 규칙(ko-pii)으로만 검사합니다."
+      "description": "모델을 선택 사항으로 쓰는 가드레일은 모델을 끄면 규칙(ko-pii)으로 검사합니다."
+    },
+    "readiness": {
+      "title": "웹 채팅의 필수 한국어 검사",
+      "ready": "필수 검사기가 응답합니다.",
+      "paused": "한국어 검사가 필수인 회사에서는 웹 채팅 입력 접수와 응답 표시·재생을 보류합니다.",
+      "checking": "현재 설정으로 검사기 응답을 확인하고 있습니다.",
+      "unknown": "검사기 상태를 확인할 수 없습니다.",
+      "details": "필수 모델 {model} · 입력 접수 검사 제한 시간 {budget}ms"
     },
     "url": {
       "label": "서비스 주소",
@@ -4581,6 +5512,7 @@
       },
       "settings": {
         "metadataTitle": "메타데이터",
+        "approvalTitle": "실행 전 승인",
         "credentialsTitle": "자격증명 바인딩",
         "actionsTitle": "게시 · 내보내기 · 삭제",
         "deleteHint": "연결된 에이전트 {count}개 — 삭제하면 연결이 함께 제거됩니다.",
@@ -5792,6 +6724,7 @@
       "companyMembers": "회사 구성원",
       "companyPolicies": "회사 정책",
       "companyGuardrails": "가드레일",
+      "companyAudit": "회사 감사 기록",
       "companyModels": "모델과 LLM 설정",
       "platformTenants": "회사 목록",
       "organizationCatalog": "카탈로그 정책"
@@ -5916,6 +6849,12 @@
         "memoryEntity": "메모리",
         "pin": "프로필에 올리기",
         "unpin": "프로필에서 내리기",
+        "createdAt": "생성 {date}",
+        "revokedAt": "철회 {date}",
+        "revokeReasonShown": "철회 사유: {reason}",
+        "revoke": "기억 철회",
+        "restore": "기억 복원",
+        "history": "기억 변경 이력 보기",
         "pinnedBadge": "프로필에 올림"
       },
       "toast": {
@@ -5960,24 +6899,29 @@
           "revoke": "철회",
           "profileAdd": "프로필 줄 추가",
           "profileRemove": "프로필 줄 빼기",
-          "unknown": "기억 변경"
+          "unknown": "기억 변경",
+          "triggerMemo": "예약 메모 최근 상태"
         },
         "before": "지금",
         "after": "바뀐 뒤",
         "sources": "근거 기억",
+        "triggerRecent": "새 최근 상태",
+        "triggerTips": "더할 실전 요령",
         "missingSource": "원본 기억을 찾을 수 없습니다.",
         "subjectOther": "다른 사람에 대한 기억",
         "reason": "이유: {reason}",
         "profileTarget": {
           "user_profile": "내 프로필",
-          "work_memo": "작업 메모"
+          "work_memo": "작업 메모",
+          "trigger_memo": "예약 메모"
         },
         "outcome": {
           "expire": "기한이 지나 만료합니다. 다음 실행부터 회상에서 빠집니다.",
           "revoke": "철회합니다. 다음 실행부터 쓰이지 않습니다.",
           "pin": "프로필에 올립니다.",
           "profileAdd": "{target}에 이 줄을 더합니다.",
-          "profileRemove": "{target}에서 이 줄을 뺍니다."
+          "profileRemove": "{target}에서 이 줄을 뺍니다.",
+          "triggerMemoBefore": "지금의 ‘최근 상태’ 절 전체가 이 줄들로 바뀝니다. 다른 절은 그대로 둡니다."
         },
         "approve": "승인",
         "reject": "거절",
@@ -6039,6 +6983,11 @@
           "contacts_allowed": {
             "label": "연락처 기억 허용",
             "help": "전화번호, 이메일 같은 연락처를 기억에 남기도록 허용합니다."
+          },
+          "shared_memo_proposals": {
+            "label": "공유 메모 변경 제안",
+            "help": "에이전트가 공유 메모를 직접 고치지는 못합니다. 켜 두면 바꿀 내용을 제안하고, 에이전트 소유자가 승인하면 반영됩니다.",
+            "notice": "공유 메모는 에이전트를 쓰는 모든 사람에게 보이고 다른 사람이 쓴 내용이 있을 수 있어, 모델에는 참고 자료로만 전달됩니다. 다른 사람의 변경은 에이전트 소유자가 승인하는 제안입니다."
           }
         },
         "on": "켬",
@@ -6262,22 +7211,35 @@
         "agent_label": "에이전트"
       },
       "vector": {
-        "title": "기억 검색 벡터 모델",
-        "description": "기억을 찾을 때 키워드와 함께 쓸 임베딩 모델입니다. 회사 단위로 정하며, 끄면 키워드로만 찾습니다.",
+        "title": "기억 검색",
+        "description": "임베딩 모델은 회사 전체가 공유합니다. 비교와 혼합 검색은 조직마다 따로 켤 수 있습니다.",
         "loading": "벡터 설정을 불러오는 중...",
         "loadFailed": "벡터 설정을 불러오지 못했습니다.",
-        "onBadge": "켜짐",
-        "offBadge": "꺼짐",
-        "select": "벡터 모델",
+        "onBadge": "임베딩 켜짐",
+        "offBadge": "임베딩 꺼짐",
+        "select": "회사 임베딩 모델",
         "off": "끔",
         "option": "{name} ({dimensions}차원)",
         "currentOff": "꺼져 있습니다. 기억은 키워드로만 찾습니다.",
-        "current": "현재 임베딩: {name} ({dimensions}차원) — {embedded}/{total}개 완료",
-        "jobQueued": "다시 임베딩을 기다리는 중입니다. 끝날 때까지 키워드로만 찾습니다.",
-        "jobRunning": "다시 임베딩 중 {progress}%. 끝날 때까지 키워드로만 찾습니다.",
-        "floorUnmeasured": "기준 미측정: 평가 전까지 키워드로만 찾습니다.",
-        "otherVectorsReplacing": "이전 모델의 벡터 {count}개가 남아 있습니다. 다시 임베딩이 끝나면 지웁니다.",
-        "otherVectorsKept": "저장된 벡터 {count}개가 남아 있습니다. 같은 모델로 다시 켜면 다시 임베딩하지 않습니다.",
+        "current": "{name} ({dimensions}차원) · 회사 기억 {total}개 중 {embedded}개에 이 모델의 벡터가 있습니다.",
+        "jobQueued": "다시 임베딩할 차례를 기다리고 있습니다.",
+        "jobRunning": "다시 임베딩 중 {progress}%.",
+        "floorUnmeasured": "선택한 모델이 품질 평가를 통과하면 비교와 혼합 검색을 사용할 수 있습니다.",
+        "qualityFloor": "이 모델의 평가에서 정한 최소 코사인 유사도는 {floor}입니다.",
+        "recallLabel": "현재 조직의 기억 검색 방식",
+        "recallModes": {
+          "off": "키워드 검색",
+          "shadow": "비교만 하기",
+          "serve": "혼합 검색"
+        },
+        "recallHelp": {
+          "off": "키워드로 찾은 기억을 답변에 사용합니다.",
+          "shadow": "키워드 검색과 혼합 검색 결과를 비교합니다. 답변에는 키워드로 찾은 기억만 사용합니다.",
+          "serve": "키워드와 의미를 함께 검색해 찾은 기억을 답변에 사용합니다."
+        },
+        "recallSaved": "현재 조직의 기억 검색 방식을 바꿨습니다.",
+        "otherVectorsReplacing": "이전 모델의 벡터 {count}개가 남아 있습니다.",
+        "otherVectorsKept": "저장된 벡터 {count}개가 남아 있습니다. 같은 모델을 다시 켜면 재사용할 수 있습니다.",
         "noModels": "등록된 임베딩 모델이 없어 켤 수 없습니다.",
         "registerHint": "모델 페이지에서 임베딩 모델을 등록하세요.",
         "readOnly": "회사 관리자만 바꿀 수 있습니다.",
@@ -6287,16 +7249,16 @@
         "chooseDialog": {
           "title": "{name}(으)로 바꿀까요?",
           "model": "{name} · {dimensions}차원",
-          "body": "기억 {count}개를 다시 임베딩합니다. 끝날 때까지 키워드로만 찾습니다. 바꿀까요?",
+          "body": "회사 전체의 재임베딩 후보는 기억 {count}개입니다. 각 조직에서 이 모델로 처리할 수 있는 기억만 임베딩합니다. 모델을 바꾸면 모든 조직의 검색 방식이 키워드 검색으로 돌아갑니다.",
           "recounted": "그사이 기억 수가 바뀌었습니다. 새 개수로 다시 확인해 주세요.",
           "confirm": "바꾸기"
         },
         "offDialog": {
           "title": "벡터 검색을 끌까요?",
-          "description": "끄면 기억을 키워드로만 찾습니다.",
+          "description": "회사 임베딩 모델을 끄면 모든 조직의 검색 방식이 키워드 검색으로 돌아갑니다.",
           "drop": "저장된 벡터도 지우기",
-          "keepHelp": "남겨 두면 같은 모델로 다시 켤 때 다시 임베딩하지 않습니다.",
-          "dropHelp": "저장된 벡터를 모두 지웁니다. 다시 켜면 처음부터 임베딩합니다.",
+          "keepHelp": "같은 모델을 다시 켜면 저장된 벡터를 재사용할 수 있습니다.",
+          "dropHelp": "회사에 저장된 벡터를 모두 지웁니다. 다시 켜면 벡터를 새로 만듭니다.",
           "confirm": "끄기"
         }
       },
@@ -6360,7 +7322,8 @@
         "origin": {
           "user": "직접 씀",
           "pinned": "프로필에 올림",
-          "consolidation": "정리 작업"
+          "consolidation": "정리 작업",
+          "schedule": "예약 실행"
         },
         "unreadable": "실행에서 빠짐",
         "removeLine": "{index}번째 줄 지우기",
@@ -6369,7 +7332,18 @@
         "reset": "되돌리기",
         "save": "저장",
         "saved": "프로필을 저장했습니다.",
-        "saveFailed": "프로필을 저장하지 못했습니다."
+        "saveFailed": "프로필을 저장하지 못했습니다.",
+        "triggerTitle": "예약 메모",
+        "triggerDescription": "예약마다 따로 두는 메모입니다. 그 예약이 실행될 때만 읽고, 실행이 끝나면 ‘최근 상태’ 절을 고치는 제안이 승인 대기에 올라옵니다.",
+        "triggerLabel": "예약",
+        "triggerNone": "예약을 고르세요",
+        "triggerEmpty": "이 에이전트에는 예약이 없습니다.",
+        "sectionLabel": "{index}번째 줄의 절",
+        "section": {
+          "recent": "최근 상태와 다음 실행",
+          "basics": "기본 정보",
+          "tips": "실전 요령"
+        }
       },
       "preview": {
         "title": "회상 미리 보기",
@@ -6451,6 +7425,33 @@
         "description": "Moldy에서 사용할 표시 언어를 선택합니다.",
         "ko": "한국어",
         "en": "English"
+      },
+      "chatInput": {
+        "title": "채팅 입력",
+        "description": "에이전트가 작업하는 동안 Enter를 누르면 할 동작입니다. ⌘/Ctrl+Enter는 항상 반대로 동작합니다.",
+        "queue": "대기열에 넣고 차례를 기다리기",
+        "steer": "진행 중인 작업에 지금 반영",
+        "failed": "설정을 저장하지 못했습니다."
+      },
+      "workNotices": {
+        "title": "작업 알림",
+        "description": "지켜보지 않던 작업이 끝나거나 확인이 필요할 때 알림함에 받을 알림입니다. 승인 요청은 어떤 선택이든 승인함에 남아요.",
+        "all": "모든 작업 알림 받기",
+        "needs_me": "내가 할 일이 있을 때만 받기(승인 요청, 막힌 목표)",
+        "off": "받지 않기",
+        "failed": "설정을 저장하지 못했습니다."
+      },
+      "pastConversations": {
+        "title": "과거 대화 참조",
+        "description": "에이전트가 내 이전 대화와 거기서 만든 파일을 찾아 읽도록 허용합니다. 같은 에이전트와 나눈 대화만 대상입니다.",
+        "label": "과거 대화 참조 사용",
+        "failed": "설정을 저장하지 못했습니다."
+      },
+      "conversationMessages": {
+        "title": "다른 대화의 요청 받기",
+        "description": "에이전트가 내 다른 대화에서 보낸 요청을 받도록 허용합니다. 끄면 내 대화는 다른 대화의 요청을 받지 않습니다.",
+        "label": "다른 대화의 요청 받기",
+        "failed": "설정을 저장하지 못했습니다."
       }
     },
     "agentApi": {
@@ -6532,6 +7533,9 @@
       "title": "내 활동 기록",
       "description": "내 계정으로 실행한 변경, 실행, 실패, 차단 기록을 확인합니다.",
       "adminTitle": "전체 활동 기록",
+      "companyTitle": "회사 감사 기록",
+      "companyDescription": "이 회사에서 수행한 작업과 정책 변경 이력을 확인하세요.",
+      "companyDenied": "회사 관리자와 감사자만 회사 감사 기록을 볼 수 있습니다.",
       "adminDescription": "모든 사용자의 audit event를 시간순으로 확인하고 운영 이슈를 추적합니다.",
       "loading": "활동 기록을 불러오는 중입니다.",
       "refresh": "새로고침",
@@ -6574,6 +7578,15 @@
         "requestId": "Request",
         "runId": "Run",
         "traceId": "Trace",
+        "eventId": "이벤트 ID",
+        "gateDecision": "접수 판정",
+        "gateDecisionLabel": {
+          "allowed": "허용",
+          "redacted": "가림"
+        },
+        "policyVersion": "채팅 보호 정책 버전",
+        "observations": "관찰된 개인정보",
+        "observationCount": "{count, number}건",
         "reason": "사유",
         "ip": "IP",
         "metadata": "Metadata",
@@ -6617,6 +7630,9 @@
     "newConversation": "새 대화",
     "agentDetail": "에이전트",
     "skillDetail": "스킬 상세",
+    "workflowDetail": "워크플로",
+    "workflowRuns": "실행 기록",
+    "workflowRun": "실행 {id}",
     "companyDetail": "회사 상세",
     "marketplaceItem": "마켓플레이스 항목",
     "traces": "실행 추적"
@@ -6905,6 +7921,47 @@
     }
   },
   "usage": {
+    "memberBudget": {
+      "lessThanCent": "$0.01 미만",
+      "panelTitle": "컨텍스트와 사용 한도",
+      "open": "컨텍스트와 사용 한도 열기 · {context}",
+      "unknownContext": "컨텍스트 크기 미설정",
+      "unknownShort": "미설정",
+      "beforeFirst": "첫 응답 전",
+      "contextUsed": "{used} / {limit} 토큰 · {percent}%",
+      "available": "이 조직에서 남은 내 예산",
+      "unset": "설정된 한도 없음",
+      "binding": "{reason} 기준",
+      "remaining": "{amount} 남음",
+      "usedOf": "{used} 사용 / 한도 {limit}",
+      "resets": "{when} 갱신",
+      "exhausted": "{reasons} 소진",
+      "separator": " · ",
+      "retryAt": "{when} 재사용 예상",
+      "policyChange": "관리자가 한도를 변경하면 사용할 수 있어요",
+      "resize": "사용량 시트 크기 조절",
+      "settings": "설정에서 사용량 보기",
+      "overview": "내 사용 한도",
+      "billingMonth": "청구 월 · {start} – {end}",
+      "history": "현재 조직의 내 사용 이력",
+      "error": "사용량을 불러오지 못했어요.",
+      "retry": "다시 조회",
+      "loading": "사용량 조회 중",
+      "period": {
+        "week": "이번 주",
+        "month": "이번 달"
+      },
+      "source": {
+        "member": "개인 한도",
+        "org_default": "조직 기본값"
+      },
+      "reason": {
+        "week": "주간 한도",
+        "month": "월간 한도",
+        "shared": "조직 예산",
+        "agent": "이 에이전트의 월 예산"
+      }
+    },
     "pageTitle": "사용량",
     "subtitle": "기간별 토큰 사용량과 비용을 한눈에 확인하세요.",
     "totalTokens": "총 토큰",
@@ -6997,6 +8054,8 @@
     "hidden": "접근할 수 없는 항목",
     "unnamed": "이름 없음",
     "someone": "누군가",
+    "workUnavailable": "이 알림의 대상을 열 수 없어요",
+    "resultFilename": "목표 결과",
     "unreadMark": "안읽음",
     "levels": {
       "consumer": "실행",
@@ -7016,6 +8075,12 @@
       "other": "사유 확인 필요"
     },
     "kinds": {
+      "roomCompleted": "룸에서 요청한 작업이 완료됐어요.",
+      "roomFailed": "룸에서 요청한 작업이 실패했어요.",
+      "roomQuestion": "룸에서 요청한 작업에 답변이 필요해요.",
+      "roomProposal": "룸 작업의 담당 변경·재시도 제안이 도착했어요.",
+      "roomConnection": "룸에서 요청한 작업의 연결을 확인해 주세요.",
+      "roomMention": "룸 메시지에서 나를 멘션했어요.",
       "accessRequestCreated": "{actor} 님이 {target} {level} 권한을 요청했어요",
       "accessRequestCreatedNoActor": "{target} {level} 권한 요청이 들어왔어요",
       "accessRequestApproved": "{target} {level} 권한 요청이 승인됐어요",
@@ -7032,10 +8097,17 @@
       "approvalRequested": "{target}이(가) 승인을 기다려요",
       "approvalExpiring": "{target}의 승인 요청이 곧 만료돼요",
       "approvalDecided": "{target}의 승인 요청이 만료되어 거절됐어요",
+      "roomApprovalRequested": "승인이 필요한 룸 작업이 있어요",
+      "roomApprovalExpiring": "룸 작업의 승인 기한이 곧 끝나요",
+      "roomApprovalDecided": "룸 작업의 승인 요청이 처리됐어요",
       "emergencyStopApplied": "{target}이(가) 긴급 중지됐어요",
       "emergencyStopReleased": "{target}의 긴급 중지가 해제됐어요",
+      "goalCompleted": "목표를 완료했어요",
+      "goalBlocked": "목표를 계속 진행하려면 확인이 필요해요",
+      "taskCompleted": "백그라운드 작업이 끝났어요",
       "memoryConsolidationStopped": "기억 정리가 24시간 안에 세 번 실패해 멈췄어요",
-      "generic": "새 알림이 있어요"
+      "generic": "새 알림이 있어요",
+      "workflowNotify": "워크플로 알림: {title}"
     }
   },
   "readiness": {
@@ -7083,7 +8155,8 @@
         "tool": "도구",
         "mcp_server": "MCP 서버",
         "skill": "스킬",
-        "sub_agent": "하위 에이전트"
+        "sub_agent": "하위 에이전트",
+        "middleware": "미들웨어"
       },
       "counted": "{kind} {count}개",
       "result": {
@@ -7093,7 +8166,10 @@
         "owner_must_connect": "소유자 계정 연결이 필요해요",
         "no_permission": "권한이 없어 이번 실행에서 제외돼요",
         "no_permission_required": "권한이 없어 실행할 수 없어요",
-        "unavailable": "관리자 점검을 기다리고 있어요"
+        "unavailable": "관리자 점검을 기다리고 있어요",
+        "middleware_fails": "이 미들웨어 설정으로는 실행되지 않아요. 에이전트 설정을 바꿔야 해요",
+        "middleware_skipped": "이 미들웨어는 실행할 때 빠져요",
+        "mcp_tool_missing": "서버가 더 이상 제공하지 않는 도구예요: {tools}. MCP 서버 화면에서 도구를 새로고침하거나 에이전트에서 빼야 해요"
       },
       "chip": {
         "ready": "사용 가능",
@@ -7237,9 +8313,49 @@
     "unknownAgent": "알 수 없는 에이전트",
     "source": {
       "chat": "대화",
+      "room": "룸",
       "trigger": "예약",
       "api": "API",
-      "subagent": "하위 에이전트"
+      "subagent": "하위 에이전트",
+      "workflow": "워크플로",
+      "registration": "등록"
+    },
+    "registration": {
+      "unnamed": "이름 없는 등록",
+      "type": {
+        "mcp_server": "MCP 서버",
+        "tool": "도구"
+      },
+      "reason": {
+        "new": "새 등록",
+        "changed": "연결 정보 변경",
+        "tools": "도구 정의 변경"
+      },
+      "registrant": "등록한 사람",
+      "unknownRegistrant": "알 수 없음",
+      "transport": "연결 방식",
+      "url": "주소",
+      "command": "실행 명령",
+      "definition": "도구 종류",
+      "toolDescription": "설명",
+      "credential": "인증 정보",
+      "credentialShared": "등록한 사람의 계정을 함께 사용",
+      "credentialPerUser": "사용하는 사람이 각자 연결",
+      "noCredential": "없음",
+      "headerKeys": "헤더 이름",
+      "envKeys": "환경 변수 이름",
+      "tools": "도구 {count}개",
+      "readOnly": "읽기 전용",
+      "change": {
+        "new": "새 도구",
+        "changed": "바뀜"
+      },
+      "noteLabel": "등록한 사람에게 남길 말",
+      "notePlaceholder": "거절하는 이유나 고칠 점을 적어 주세요 (선택, 200자까지)",
+      "note": "관리자가 남긴 말: {note}",
+      "approved": "등록을 승인했어요",
+      "rejected": "등록을 거절했어요",
+      "stale": "등록 내용이 바뀌었어요. 새 내용으로 다시 확인해 주세요."
     },
     "status": {
       "pending": "대기",
@@ -7251,6 +8367,9 @@
     },
     "reasons": {
       "approval_expired": "기한이 지나 거절로 끝났어요",
+      "room_authority_lost": "룸 작업을 진행할 권한이 바뀌어 취소됐어요",
+      "room_wait_ended": "룸 작업의 승인 대기가 끝났어요",
+      "room_stop": "룸 작업이 중지되어 취소됐어요",
       "emergency_stop": "긴급 중지로 취소됐어요",
       "arguments_changed": "도구 인자가 바뀌어 취소됐어요",
       "no_longer_pending": "실행이 더 이상 기다리지 않아요"
@@ -7267,8 +8386,17 @@
     "rejectAll": "모두 거절",
     "submit": "결정 보내기",
     "openConversation": "대화 열기",
+    "roomRequest": "룸 작업 승인",
+    "roomAction": "작업 {number}",
+    "roomClockAction": "현재 시각 확인",
+    "roomClockPrivacy": "실행 인자는 이 화면에서 숨겨요.",
+    "roomNewsAction": "네이버 뉴스 검색 결과 건수 확인",
+    "roomNewsPrivacy": "승인하면 내 연결을 통해 네이버에 검색어를 보내고, 일치하는 기사 건수만 가져와요.",
+    "roomActionPrivacy": "도구 이름과 실행 인자는 이 화면에서 숨겨요.",
+    "openRoom": "룸에서 보기",
     "toast": {
-      "decided": "결정을 보냈어요. 실행이 이어서 진행돼요"
+      "decided": "결정을 보냈어요. 실행이 이어서 진행돼요",
+      "roomDecided": "룸 작업에 대한 결정을 보냈어요"
     },
     "errors": {
       "approval_stale": "이미 처리됐거나 더 이상 기다리지 않는 요청이에요",
@@ -7323,5 +8451,1249 @@
     "confirm": "지금 중지",
     "stopped": "긴급 중지했어요",
     "failed": "긴급 중지하지 못했어요"
+  },
+  "workflows": {
+    "title": "워크플로",
+    "description": "에이전트들을 정해진 순서로 이어 실행합니다.",
+    "create": "새 워크플로",
+    "createTitle": "새 워크플로 만들기",
+    "nameLabel": "이름",
+    "namePlaceholder": "예: 고객 문의 처리",
+    "createSubmit": "만들기",
+    "cancel": "취소",
+    "empty": "아직 워크플로가 없어요",
+    "emptyHint": "새 워크플로를 만들어 에이전트를 순서대로 이어 보세요.",
+    "draft": "초안",
+    "published": "게시 v{version}",
+    "updated": "수정 {time}",
+    "open": "열기",
+    "chatTool": {
+      "label": "워크플로 {name}",
+      "workflow": "워크플로",
+      "openRun": "실행 상세",
+      "cancel": "워크플로 취소",
+      "cancelFailed": "취소하지 못했어요",
+      "waitingHint": "워크플로가 끝나면 대화가 그 결과로 이어집니다. 승인이 필요하면 아래나 승인함에서 결정하세요.",
+      "notStarted": "워크플로를 시작하지 못했어요: {reason}",
+      "starting": "워크플로를 시작하는 중…",
+      "settings": {
+        "title": "채팅에서 부를 워크플로",
+        "hint": "대화 중에 에이전트가 이 워크플로를 도구로 실행합니다. 내가 게시한 워크플로만 붙일 수 있어요.",
+        "linked": "붙인 워크플로",
+        "unknown": "(찾을 수 없음)",
+        "broken": {
+          "workflow_archived": "보관됨",
+          "workflow_not_published": "게시 안 됨",
+          "workflow_unavailable": "쓸 수 없음"
+        },
+        "remove": "{name} 빼기",
+        "add": "붙일 워크플로",
+        "pick": "워크플로 선택",
+        "none": "붙일 수 있는 게시된 워크플로가 없어요",
+        "addButton": "붙이기",
+        "saveFailed": "저장하지 못했어요"
+      }
+    },
+    "loop": {
+      "title": "반복",
+      "maxRounds": "최대 횟수",
+      "maxRoundsHint": "되돌아가는 단계들이 실행되는 최대 횟수예요(처음 포함, 1~{max}). 다 쓰면 '한도를 넘으면' 단계로 갑니다.",
+      "onLimit": "한도를 넘으면",
+      "goBack": "↺ 되돌아가기(반복)",
+      "backTo": "↺ {step}(으)로 돌아가기",
+      "badge": "↺ 최대 {count}회",
+      "badgeUnset": "↺ 횟수 미정"
+    },
+    "ai": {
+      "tabs": "오른쪽 패널",
+      "settingsTab": "설정",
+      "tab": "AI",
+      "privacy": "AI에는 지금 초안과 내 에이전트의 이름·설명만 보냅니다. 프롬프트·자격 증명·실행 기록은 보내지 않아요.",
+      "empty": "무엇을 만들거나 고칠지 적어 주세요. 예: 문의를 분류해서 긴급하면 내 승인을 받고 답변 초안을 쓰게 해 줘.",
+      "conversation": "AI와 나눈 대화",
+      "you": "나",
+      "assistant": "AI",
+      "input": "AI에게 요청",
+      "placeholder": "무엇을 만들거나 고칠까요?",
+      "send": "보내기",
+      "sending": "생각하는 중…",
+      "needsSave": "저장이 끝나면 보낼 수 있어요.",
+      "failed": "요청하지 못했어요.",
+      "planTitle": "이렇게 바꿀게요",
+      "review": "바뀌는 점 보기",
+      "reviewHint": "캔버스에서 바뀌는 점을 확인한 뒤 모두 적용하거나 버리세요.",
+      "reviewTitle": "AI 제안 검토",
+      "accept": "모두 적용",
+      "discard": "버리기",
+      "applied": "제안을 적용했어요. 되돌리기로 취소할 수 있어요.",
+      "discarded": "제안을 버렸어요. 초안은 그대로예요.",
+      "stale": "그 사이 초안이 바뀌어 적용하지 않았어요. 다시 요청해 주세요.",
+      "issues": "적용하면 확인할 것 {count}개"
+    },
+    "templates": {
+      "rewrite": {
+        "name": "통과할 때까지 다시 쓰기",
+        "hint": "초안을 쓰고 검사해서, 통과하지 못하면 검사 의견을 반영해 최대 3번까지 다시 씁니다. 그래도 안 되면 내가 확인합니다.",
+        "writerAgent": "초안을 쓸 에이전트",
+        "reviewerAgent": "검사할 에이전트",
+        "inputLabel": "주제와 요구사항",
+        "draft": "초안 작성",
+        "draftPrompt": "다음 요구사항에 맞는 글을 쓰세요.\n\n요구사항: ",
+        "feedbackLabel": "\n\n지난 검사 의견(있으면 반영하세요): ",
+        "textHint": "완성한 글",
+        "review": "품질 검사",
+        "reviewPrompt": "아래 글이 요구사항을 충족하는지 검사하세요. 충족하면 passed를 true로, 아니면 false로 하고 고칠 점을 구체적으로 쓰세요.\n\n요구사항: ",
+        "draftLabel": "\n\n글: ",
+        "passedHint": "요구사항을 충족하면 true",
+        "feedbackHint": "고칠 점",
+        "passed": "통과했나",
+        "done": "완성본 출력",
+        "escalate": "담당자 확인",
+        "escalateTitle": "3번 고쳐도 검사를 통과하지 못했어요: ",
+        "accepted": "확인 후 출력",
+        "rejected": "거절 종료",
+        "rejectedReason": "담당자가 마지막 초안을 받아들이지 않았습니다"
+      },
+      "title": "시작 방법",
+      "pickAgent": "에이전트 선택",
+      "blank": {
+        "name": "빈 초안",
+        "hint": "시작 노드만 있는 초안에서 직접 구성합니다."
+      },
+      "inquiry": {
+        "name": "고객 문의 답변 초안",
+        "hint": "문의를 분류하고, 긴급하면 담당자 승인을 받은 뒤 답변 초안을 만듭니다.",
+        "classifierAgent": "문의를 분류할 에이전트",
+        "writerAgent": "답변을 쓸 에이전트",
+        "inputLabel": "문의 내용",
+        "classify": "문의 분류",
+        "classifyPrompt": "다음 고객 문의를 유형(refund, bug, account, other)으로 나누고, 오늘 안에 처리해야 하면 긴급으로 표시하세요. 한 문장 요약도 써 주세요.\n\n문의: ",
+        "categoryHint": "문의 유형",
+        "urgentHint": "오늘 안에 처리해야 하면 true",
+        "summaryHint": "문의 한 문장 요약",
+        "isUrgent": "긴급한가",
+        "review": "담당자 승인",
+        "reviewTitle": "긴급 문의 확인: ",
+        "draft": "답변 초안",
+        "draftPrompt": "다음 고객 문의에 보낼 정중한 답변 초안을 쓰세요.\n\n문의: ",
+        "draftCategory": "\n문의 유형: ",
+        "answerHint": "고객에게 보낼 답변",
+        "format": "메일 형식으로",
+        "subjectPrefix": "[문의 답변] ",
+        "done": "답변 초안 출력",
+        "rejected": "거절 종료",
+        "rejectedReason": "담당자가 긴급 문의 처리를 거절했습니다"
+      }
+    },
+    "editor": {
+      "back": "워크플로 목록",
+      "saved": "저장됨",
+      "saving": "저장 중…",
+      "unsaved": "저장 대기",
+      "conflict": "다른 곳에서 먼저 저장했어요",
+      "reload": "다시 불러오기",
+      "saveFailed": "저장하지 못했어요",
+      "undo": "되돌리기",
+      "redo": "다시 하기",
+      "addNode": "노드 추가",
+      "addNodeShortcut": "노드 추가 (Ctrl/⌘+K)",
+      "publish": "게시",
+      "publishing": "게시 중…",
+      "published": "v{version}으로 게시했어요",
+      "publishBlocked": "확인할 것 {count}개를 먼저 해결하세요",
+      "issues": "확인할 것 {count}개",
+      "noIssues": "게시할 수 있어요",
+      "issuesTitle": "확인할 것",
+      "listView": "목록 보기",
+      "canvasView": "캔버스 보기",
+      "insertHere": "여기에 노드 추가",
+      "addAfter": "다음 노드 추가",
+      "deleteNode": "노드 삭제",
+      "selectedTitle": "선택한 노드",
+      "selectHint": "노드를 누르면 여기에 표시돼요. 설정 편집은 다음 단계에서 열립니다.",
+      "nodeId": "노드 ID",
+      "reuse": "기존 에이전트 {count}종 사용",
+      "contract": "데이터 계약"
+    },
+    "addDialog": {
+      "title": "노드 추가",
+      "search": "노드 종류나 에이전트 이름으로 찾기",
+      "kinds": "노드 종류",
+      "agents": "에이전트",
+      "noAgents": "쓸 수 있는 에이전트가 없어요",
+      "noResults": "찾는 항목이 없어요"
+    },
+    "kind": {
+      "start": "시작",
+      "agent": "에이전트",
+      "decision_bool": "판단 (예/아니오)",
+      "approval": "승인",
+      "transform": "변환",
+      "output": "최종 출력",
+      "fail": "실패 종료",
+      "switch": "여러 갈래 판단",
+      "llm": "LLM 호출",
+      "ask": "사람에게 묻기",
+      "notify": "알림",
+      "for_each": "항목마다",
+      "parallel": "병렬 에이전트",
+      "tool": "도구 호출"
+    },
+    "kindHint": {
+      "agent": "에이전트가 정해진 형식으로 답합니다",
+      "decision_bool": "앞 단계 값으로 갈래를 나눕니다",
+      "approval": "사람이 승인하거나 거절합니다",
+      "transform": "앞 단계 값을 글이나 필드로 엮습니다",
+      "output": "실행 결과를 내고 끝냅니다",
+      "fail": "정한 이유로 실패 처리합니다",
+      "switch": "값 하나로 여러 갈래 중 하나를 고릅니다",
+      "llm": "에이전트 없이 모델에 한 번 묻습니다",
+      "ask": "실행한 사람에게 묻고 글로 답을 받습니다",
+      "notify": "실행한 사람에게 앱 알림을 보냅니다",
+      "for_each": "목록의 항목마다 같은 에이전트를 실행합니다",
+      "parallel": "에이전트 여럿을 동시에 실행해 합칩니다",
+      "tool": "읽기 전용 도구를 바로 부릅니다"
+    },
+    "branch": {
+      "limit": "한도 초과",
+      "true": "예",
+      "false": "아니오",
+      "approved": "승인",
+      "rejected": "거절",
+      "answered": "답함",
+      "timeout": "시간 초과",
+      "default": "그 밖"
+    },
+    "search": "워크플로 이름으로 찾기",
+    "detail": {
+      "output": "출력: {fields}",
+      "timeout": "응답 기한 {minutes}분",
+      "forEach": "{source}의 항목마다"
+    },
+    "run": {
+      "open": "시험 실행",
+      "title": "시험 실행 · v{version}",
+      "hint": "게시한 버전의 입력으로 실행합니다. 초안의 변경은 다시 게시해야 반영돼요.",
+      "noInputs": "입력 항목이 없어요",
+      "start": "실행",
+      "starting": "시작 중…",
+      "cancel": "취소",
+      "started": "실행을 시작했어요 ({id})",
+      "failed": "실행을 시작하지 못했어요",
+      "needsPublish": "게시한 뒤 실행할 수 있어요",
+      "uploadFailed": "파일을 올리지 못했습니다"
+    },
+    "settings": {
+      "previousRound": "앞 회차",
+      "nextSteps": "다음 단계",
+      "nextStep": "끝나면",
+      "nextOn": "{branch}일 때",
+      "noNext": "연결 안 함",
+      "nextHint": "이 단계로 되돌아오게 되는 단계는 목록에 나오지 않아요. 연결을 끊어 이어지지 않는 단계가 생기면 확인할 것에 표시돼요.",
+      "nodeLabel": "노드 이름",
+      "inputs": "실행 입력",
+      "inputsHint": "실행할 때 입력 폼에 나오는 항목입니다.",
+      "inputName": "입력 이름(영문)",
+      "inputLabel": "보이는 이름",
+      "addInput": "입력 추가",
+      "agent": "사용할 에이전트",
+      "pickAgent": "에이전트 선택",
+      "openAgent": "에이전트 설정 열기",
+      "agentPinned": "게시할 때 이 에이전트의 설정을 고정합니다. 에이전트를 고치면 다시 게시해야 실행할 수 있어요.",
+      "prompt": "에이전트에 보낼 내용",
+      "output": "출력 형식",
+      "outputHint": "에이전트는 이 형식의 JSON으로 답합니다. 지금 필드: {fields}",
+      "passedValues": "이 단계에 전달할 입력",
+      "passedNone": "앞 단계 값을 아직 넣지 않았어요",
+      "passedHint": "선택한 값만 전달합니다. 전체 대화 이력은 넘기지 않아요.",
+      "insertValue": "값 넣기",
+      "noValues": "넣을 수 있는 앞 단계 값이 없어요",
+      "evaluator": "판단 방식",
+      "evaluatorKind": {
+        "rule": "규칙",
+        "llm": "LLM",
+        "model": "판단 모델"
+      },
+      "evaluatorLater": "LLM과 판단 모델 방식은 판단 모델 연동(순번 22) 뒤에 열립니다.",
+      "condition": "조건",
+      "conditionMode": "조건 묶기",
+      "modeAll": "모두 맞으면 예",
+      "modeAny": "하나라도 맞으면 예",
+      "conditionValue": "비교할 값",
+      "conditionOp": "비교 방법",
+      "conditionOperand": "기준 값",
+      "pickValue": "값을 고르세요",
+      "addClause": "조건 추가",
+      "boolTrue": "예 (true)",
+      "boolFalse": "아니오 (false)",
+      "removeClause": "조건 삭제",
+      "op": {
+        "eq": "=",
+        "ne": "≠",
+        "gt": ">",
+        "gte": "≥",
+        "lt": "<",
+        "lte": "≤",
+        "contains": "포함",
+        "exists": "값 있음"
+      },
+      "approvalTitle": "승인 제목",
+      "approvalBody": "승인 내용",
+      "timeout": "응답 기한(분)",
+      "timeoutHint": "기한이 지나면 거절 경로로 갑니다.",
+      "template": "글",
+      "fields": "필드",
+      "outputFields": "최종 출력 필드",
+      "newFieldName": "새 필드 이름(영문) 입력 후 Enter",
+      "reason": "실패 사유",
+      "fieldName": "필드 이름(영문)",
+      "fieldType": "형식",
+      "fieldDescription": "설명(에이전트에 함께 전달)",
+      "required": "필수",
+      "enumOptions": "선택지",
+      "enumPlaceholder": "쉼표로 구분: refund, bug, other",
+      "addField": "필드 추가",
+      "removeField": "삭제",
+      "type": {
+        "string": "텍스트",
+        "number": "숫자",
+        "integer": "정수",
+        "boolean": "예/아니오",
+        "enum": "선택지",
+        "string_list": "텍스트 목록",
+        "file": "파일"
+      },
+      "item": "항목",
+      "question": "질문",
+      "llmDecisionHint": "시스템 모델이 예/아니오와 확신도, 한 줄 이유로 답합니다. 확신도가 0.6보다 낮으면 기록에 표시합니다.",
+      "switchSource": "판단할 값",
+      "cases": "경우",
+      "caseName": "경우 {n} 이름",
+      "caseValue": "경우 {n} 값",
+      "removeCase": "경우 {n} 빼기",
+      "addCase": "경우 추가",
+      "casesHint": "값이 같은 첫 경우로 갑니다. 맞는 경우가 없으면 그 밖 갈래로 갑니다.",
+      "llmPrompt": "모델에 보낼 내용",
+      "llmHint": "도구나 에이전트 지시가 필요하면 에이전트 노드를 쓰세요.",
+      "askTimeoutHint": "이 시간 안에 답이 없으면 시간 초과 갈래로 갑니다.",
+      "notifyTitle": "알림 제목",
+      "notifyBody": "알림 내용",
+      "notifyHint": "실행한 사람에게 앱 알림이 한 번 갑니다. 실행은 멈추지 않습니다.",
+      "forEachSource": "목록 값",
+      "forEachHint": "앞 단계의 목록 항목마다 에이전트를 실행합니다(최대 {max}개). 내용에서 항목 값을 넣으세요.",
+      "maxItems": "최대 항목 수",
+      "parallelHint": "같은 값으로 에이전트 2~{max}개를 동시에 실행하고 결과를 이름별로 합칩니다.",
+      "branchTitle": "갈래 {name}",
+      "branchName": "갈래 {n} 이름",
+      "removeBranch": "{name} 빼기",
+      "branchAgent": "{name} 에이전트",
+      "branchPrompt": "{name}에 보낼 내용",
+      "addBranch": "에이전트 추가",
+      "tool": "도구",
+      "toolHint": "읽기 전용 도구만 쓸 수 있습니다. 보내거나 바꾸는 일은 에이전트 단계에서 하세요.",
+      "toolName": {
+        "web_search": "웹 검색",
+        "web_scraper": "웹 페이지 읽기",
+        "current_datetime": "현재 시각"
+      },
+      "toolArg": {
+        "query": "검색어",
+        "url": "주소"
+      },
+      "approver": "결정자",
+      "approverKind": {
+        "runner": "실행한 사람",
+        "owner": "워크플로 소유자",
+        "named": "지정한 사람(공유 목록에 없음)"
+      },
+      "approverHint": "지정한 사람은 이 워크플로를 실행할 수 있어야 합니다. 실행할 때 권한이 없으면 실행한 사람이 결정합니다."
+    },
+    "versions": {
+      "open": "버전 기록",
+      "title": "{name} 버전 기록",
+      "description": "게시한 버전을 비교하고, 필요하면 초안을 그 버전으로 되돌립니다.",
+      "backToEditor": "설계로 돌아가기",
+      "list": "게시한 버전",
+      "versionNo": "v{version}",
+      "live": "게시 중",
+      "empty": "아직 게시한 버전이 없어요",
+      "emptyHint": "설계 화면에서 게시하면 여기에 버전이 쌓입니다.",
+      "compare": "버전 비교",
+      "compareWith": "비교 기준",
+      "mode": {
+        "previous": "이전 버전과 비교",
+        "draft": "현재 초안과 비교"
+      },
+      "previousHint": "v{previous}에서 v{version}으로 바뀐 점입니다.",
+      "firstHint": "첫 버전이라 모든 단계가 새로 추가된 것으로 보입니다.",
+      "draftHint": "초안을 v{version}으로 되돌리면 이렇게 바뀝니다.",
+      "summary": "바뀐 단계 수",
+      "count": {
+        "added": "추가 {count}",
+        "removed": "삭제 {count}",
+        "changed": "변경 {count}"
+      },
+      "status": {
+        "added": "추가",
+        "removed": "삭제",
+        "changed": "변경"
+      },
+      "changes": "바뀐 단계",
+      "noChanges": "바뀐 단계가 없어요.",
+      "inputsChanged": "실행 입력이 바뀌었어요",
+      "restore": "이 버전으로 되돌리기",
+      "restoreTitle": "초안을 v{version}으로 되돌릴까요?",
+      "restoreDescription": "지금 초안이 이 버전의 내용으로 바뀝니다. 게시된 버전은 그대로이고, 다시 게시해야 실행에 반영됩니다. 설계 화면의 실행 취소로는 되돌릴 수 없으니, 지금 초안을 남기려면 먼저 게시해 두세요.",
+      "restored": "초안을 v{version}으로 되돌렸어요.",
+      "restoreConflict": "다른 곳에서 초안이 바뀌었어요. 새로고침한 뒤 다시 시도해 주세요.",
+      "restoreFailed": "되돌리지 못했어요."
+    },
+    "runs": {
+      "fromChat": "채팅에서 시작",
+      "round": "{round}회차",
+      "open": "실행 기록",
+      "listTitle": "{name} 실행 기록",
+      "listDescription": "최근 실행부터 보여 줍니다.",
+      "backToEditor": "설계로 돌아가기",
+      "backToRuns": "실행 기록",
+      "version": "v{version}",
+      "empty": "아직 실행이 없어요",
+      "emptyHint": "게시한 뒤 시험 실행으로 시작해 보세요.",
+      "detailTitle": "실행 상세",
+      "detailDescription": "단계별 결과와 선택한 경로를 같은 실행 기록에서 확인합니다.",
+      "atNode": "지금: {node}",
+      "meta": "실행 {id} · v{version} · {time}",
+      "stepsDone": "단계 완료",
+      "cancel": "실행 취소",
+      "cancelFailed": "취소하지 못했어요",
+      "timeline": "단계",
+      "noSteps": "아직 시작한 단계가 없어요",
+      "output": "최종 출력",
+      "input": "입력",
+      "unknownHint": "실행 도중 멈춰 결과를 알 수 없습니다. 에이전트가 외부 작업을 했을 수 있어 자동으로 다시 실행하지 않고, 승인함에서 확인을 기다려요.",
+      "toolApprovalTitle": "에이전트 도구 승인을 기다려요",
+      "toolApprovalHint": "에이전트가 승인이 필요한 도구를 쓰려고 멈췄어요. 승인함에서 결정하면 이어서 실행합니다.",
+      "openInbox": "승인함 열기",
+      "approvalTitle": "담당자 승인",
+      "businessApprovalHint": "이 승인은 업무 단계 승인입니다. 에이전트 내부 도구 승인은 따로 표시해요.",
+      "approve": "승인 후 계속",
+      "reject": "거절하고 종료",
+      "unknownCheckHint": "다시 실행하면 새 대화에서 이 단계를 처음부터 실행합니다. 앞선 실행의 대화 기록은 그대로 남아요.",
+      "retryStep": "다시 실행하고 계속",
+      "failRun": "실패로 끝내기",
+      "decideFailed": "결정하지 못했어요",
+      "status": {
+        "queued": "대기",
+        "running": "실행 중",
+        "waiting": "승인 대기",
+        "unknown": "결과 불명",
+        "completed": "완료",
+        "failed": "실패",
+        "canceling": "취소 중",
+        "canceled": "취소됨"
+      },
+      "askTitle": "질문",
+      "children": "하위 실행",
+      "item": "항목 {n}",
+      "startedFrom": {
+        "chat_tool": "채팅",
+        "schedule": "예약",
+        "webhook": "웹훅"
+      }
+    },
+    "ask": {
+      "answer": "답",
+      "placeholder": "답을 적어 주세요",
+      "send": "답 보내기",
+      "failed": "답을 보내지 못했습니다"
+    },
+    "starts": {
+      "schedulesTitle": "예약",
+      "schedulesHint": "정한 시각이나 간격에 정한 입력으로 실행합니다. 실행은 예약을 만든 사람 이름으로 남고, 세 번 연속 시작하지 못하면 멈춥니다.",
+      "addSchedule": "예약 추가",
+      "needsPublish": "게시한 뒤 예약할 수 있습니다",
+      "scheduleList": "예약 목록",
+      "newSchedule": "새 예약",
+      "every": "{minutes}분마다",
+      "onceAt": "{at}에 한 번",
+      "dailyAt": "매일 {time}",
+      "cronAt": "반복: {expression}",
+      "scheduleStatus": {
+        "active": "켜짐",
+        "paused": "멈춤"
+      },
+      "nextRun": "다음 실행 {at}",
+      "pause": "멈추기",
+      "resume": "다시 켜기",
+      "removeSchedule": "{name} 예약 지우기",
+      "defaultName": "예약 실행",
+      "scheduleName": "예약 이름",
+      "kindLabel": "반복 방식",
+      "kind": {
+        "daily": "매일",
+        "interval": "간격",
+        "cron": "직접 입력(cron)",
+        "once": "한 번"
+      },
+      "time": "시각",
+      "minutes": "간격(분)",
+      "expression": "cron 식",
+      "at": "실행 시각",
+      "save": "예약 저장",
+      "cancel": "취소",
+      "created": "예약을 만들었습니다",
+      "failed": "저장하지 못했습니다",
+      "webhooksTitle": "웹훅",
+      "webhooksHint": "외부 시스템이 이 주소와 토큰으로 실행을 시작하고 같은 토큰으로 결과를 읽습니다. 실행은 웹훅을 만든 사람 이름으로 남습니다.",
+      "defaultHookName": "외부 시스템",
+      "hookName": "웹훅 이름",
+      "addWebhook": "웹훅 만들기",
+      "tokenOnce": "{name} 토큰은 지금 한 번만 보입니다. 안전한 곳에 보관하세요.",
+      "tokenSaved": "보관했어요",
+      "webhookList": "웹훅 목록",
+      "hookStatus": {
+        "active": "켜짐",
+        "disabled": "꺼짐"
+      },
+      "tokenHint": "토큰 …{hint}",
+      "rotate": "토큰 다시 만들기",
+      "disable": "끄기",
+      "enable": "켜기",
+      "removeWebhook": "{name} 웹훅 지우기"
+    },
+    "sharing": {
+      "runOnly": "실행만 가능"
+    }
+  },
+  "registration": {
+    "state": {
+      "pending": "승인 대기",
+      "rejected": "등록 거절됨"
+    },
+    "notice": {
+      "pending": {
+        "title": "관리자 승인을 기다리고 있어요",
+        "body": "승인되기 전에는 에이전트에 연결할 수 없고 실행에도 쓰이지 않아요. 연결 테스트와 수정은 할 수 있어요."
+      },
+      "rejected": {
+        "title": "관리자가 등록을 거절했어요",
+        "body": "내용을 고친 뒤 다시 요청할 수 있어요. 승인되기 전에는 에이전트에 연결할 수 없어요."
+      },
+      "note": "관리자가 남긴 말: {note}",
+      "request": "다시 승인 요청",
+      "requested": "관리자에게 승인을 요청했어요",
+      "requestFailed": "승인을 요청하지 못했어요."
+    }
+  },
+  "toolApproval": {
+    "title": "도구 승인",
+    "description": "도구를 실행하기 전에 사람에게 물을지 정합니다. 회사 정책이 정한 승인은 바꿀 수 없습니다.",
+    "becomesCustom": "바꾸면 런타임 정책이 직접 설정으로 저장됩니다.",
+    "modes": "실행 경로별 모드",
+    "modesHint": "자동은 회사가 풀어 둔 위험 등급만 묻지 않고 실행합니다. 예약·API는 각 설정대로 대기하거나 차단하고, 워크플로는 승인함에서 기다립니다.",
+    "path": {
+      "chat": "채팅",
+      "trigger": "예약",
+      "workflow": "워크플로",
+      "api": "API"
+    },
+    "mode": {
+      "ask_all": "모두 묻기",
+      "auto": "자동"
+    },
+    "tools": "도구별 설정",
+    "noTools": "붙어 있는 도구가 없습니다.",
+    "parts": "스킬과 하위 에이전트",
+    "partsHint": "스킬은 실행할 때, 하위 에이전트는 일을 맡기기 전에 물을지 정합니다. 정하지 않으면 스킬은 execute_in_skill 설정을 따르고, 하위 에이전트는 묻지 않습니다.",
+    "partKind": {
+      "skill": "스킬",
+      "agent": "하위 에이전트"
+    },
+    "toolSetting": "{tool} 승인 설정",
+    "default": {
+      "hint": "에이전트에 붙일 때 시작하는 값입니다. 에이전트마다 바꿀 수 있고, 회사 정책이 허용하는 범위에서만 적용됩니다.",
+      "toolLabel": "승인 기본값",
+      "skillLabel": "이 스킬의 승인 기본값",
+      "serverLabel": "이 서버 도구의 승인 기본값",
+      "none": "기본값 없음",
+      "followServer": "서버 기본값",
+      "column": "승인 기본값",
+      "toolSetting": "{tool} 승인 기본값",
+      "saveFailed": "승인 기본값을 저장하지 못했습니다."
+    },
+    "companyAllows": "회사가 허용한 단계: {modes}",
+    "toolMode": {
+      "default": "기본(모드를 따름)",
+      "always": "항상 묻기",
+      "never": "묻지 않기",
+      "when": "조건부"
+    },
+    "level": {
+      "read_only": "읽기 전용",
+      "write_internal": "쓰기(내부)",
+      "external_mutation": "외부 변경",
+      "code_execution": "코드 실행",
+      "unknown": "알 수 없음"
+    },
+    "effectiveFor": "{tool} 실제 적용",
+    "effectiveHint": "실제 적용은 저장된 설정으로 계산합니다. 바꾼 뒤 저장하면 반영됩니다.",
+    "unresolved": "확인이 필요한 설정",
+    "unresolvedHint": "이 설정은 지금 붙어 있는 도구 하나를 가리키지 않습니다(도구가 빠졌거나 이름이 같은 도구가 여럿). 지우고 위에서 다시 정해 주세요.",
+    "unresolvedRemove": "{tool} 설정 지우기",
+    "kind": {
+      "ask": "묻기",
+      "auto": "자동",
+      "when": "조건부",
+      "hidden": "차단"
+    },
+    "ruleAskWhen": "다음일 때 묻기: 인자",
+    "ruleArg": "인자 이름",
+    "ruleOp": "비교",
+    "ruleValue": "값",
+    "op": {
+      "eq": "같음",
+      "ne": "다름",
+      "contains": "포함",
+      "starts_with": "로 시작",
+      "ends_with": "로 끝남",
+      "exists": "있음"
+    },
+    "grant": {
+      "button": "이 대화 동안 이 도구는 묻지 않기",
+      "done": "{tool}을(를) 이 대화 동안 허용했습니다",
+      "failed": "허용하지 못했습니다",
+      "chipsLabel": "이 대화에서 허용한 도구",
+      "revoke": "{tool} 허용 철회"
+    }
+  },
+  "featureSettings": {
+    "title": "기능",
+    "description": {
+      "company": "회사에서 쓸 수 있는 기능을 정합니다. 조직은 여기서 켠 기능만 쓸 수 있습니다.",
+      "organization": "회사가 허용한 기능 중 이 조직에서 쓸 기능을 정합니다."
+    },
+    "saved": "기능 설정을 저장했습니다",
+    "workspaceReadiness": {
+      "ready": "운영자가 실행 시간과 비용을 측정해 승인한 스킬 {count}개에만 적용돼요. 다른 스킬은 호출마다 새 작업환경에서 실행돼요.",
+      "image_not_pinned": "운영자가 샌드박스 이미지를 고정된 digest로 지정하지 않아 모든 스킬이 호출마다 새 작업환경에서 실행돼요.",
+      "no_evidence": "운영자가 재사용 측정 결과를 등록하지 않아 모든 스킬이 호출마다 새 작업환경에서 실행돼요.",
+      "evidence_invalid": "운영자가 등록한 측정 결과를 읽을 수 없어 모든 스킬이 호출마다 새 작업환경에서 실행돼요.",
+      "profile_mismatch": "측정한 샌드박스 구성(이미지·CPU·메모리·프록시)이 지금 설치와 달라 모든 스킬이 호출마다 새 작업환경에서 실행돼요.",
+      "not_better": "측정 결과 재사용이 시간과 비용에서 더 낫지 않아 모든 스킬이 호출마다 새 작업환경에서 실행돼요."
+    },
+    "features": {
+      "projects": {
+        "rooms": {
+          "label": "프로젝트 룸",
+          "description": "Projects에서 업무별 룸을 만들고 참여자와 에이전트를 관리합니다.",
+          "office": {
+            "label": "몰디 오피스",
+            "description": "참여자가 열람할 수 있는 룸을 3D 오피스에서 열고 에이전트의 업무 상태를 볼 수 있습니다. 이 설정을 꺼도 기존 룸 화면은 계속 사용할 수 있습니다."
+          },
+          "profile_photos": {
+            "label": "룸 참여자 프로필 사진",
+            "description": "같은 룸의 참여자에게 프로필 사진을 보여줍니다. 끄면 사진 대신 이니셜과 색상을 표시합니다."
+          },
+          "max_assignments": {
+            "label": "요청당 최대 배정 횟수",
+            "description": "한 요청에서 여러 에이전트에게 맡긴 회차와 다시 배정한 회차를 모두 셉니다."
+          },
+          "max_concurrent_runs": {
+            "label": "요청당 동시 실행 수",
+            "description": "한 요청에서 에이전트가 동시에 실행할 수 있는 작업 수입니다. 승인이나 답변을 기다리는 동안에는 실행 차례를 다른 작업에 넘깁니다."
+          },
+          "max_runs": {
+            "label": "요청당 총 실행 횟수",
+            "description": "요청을 처음 실행한 때부터 다시 시도하거나 승인 후 재개한 실행까지 모두 셉니다."
+          },
+          "max_auto_runs": {
+            "label": "요청당 연속 자동 실행 수",
+            "description": "요청자의 새 입력으로 실행이 시작되면 다시 셉니다. 진행 중인 작업에 지시만 추가하면 기존 횟수를 유지합니다."
+          },
+          "max_elapsed_seconds": {
+            "label": "요청 처리 시간 한도(초)",
+            "description": "대기 시간을 포함해 요청 접수 후 이 시간이 지나면 다음 실행과 모델 호출을 보류합니다. 룸 기능을 끈 뒤에도 진행 중인 작업에는 한도가 적용됩니다."
+          },
+          "max_request_cost_usd": {
+            "label": "요청당 지출 한도(USD)",
+            "description": "한 요청에 속한 모든 담당자의 측정된 비용을 합산합니다. 룸 기능을 끈 뒤에도 합계가 한도에 이르면 진행 중인 작업의 다음 호출을 보류합니다."
+          },
+          "max_spend_usd": {
+            "label": "룸 누적 지출 한도(USD)",
+            "description": "룸을 만든 뒤 모든 요청에서 측정된 비용을 합산합니다. 룸 기능을 끈 뒤에도 합계가 한도에 이르면 진행 중인 작업의 다음 호출을 보류합니다."
+          },
+          "allow_unmeasured_cost": {
+            "label": "룸에서 미산정 비용 허용",
+            "description": "이 설정을 끄면 사용량이나 비용을 미리 확인할 수 없는 호출을 보류합니다. 룸 기능을 끈 뒤에도 진행 중인 작업에는 현재 비용 설정을 적용합니다."
+          }
+        }
+      },
+      "chat": {
+        "steer": {
+          "label": "진행 중인 작업에 지시 추가",
+          "description": "에이전트가 답변을 만드는 동안 보낸 메시지를 같은 작업에 바로 반영합니다. 꺼 두면 진행 중인 작업을 멈추고 새로 시작합니다."
+        },
+        "past_conversations": {
+          "label": "과거 대화 참조",
+          "description": "에이전트가 사용자의 이전 대화와 그 대화에서 만든 파일을 제목과 이름으로 찾아 읽을 수 있습니다. 같은 사용자, 같은 에이전트의 대화만 대상입니다."
+        },
+        "goals": {
+          "label": "목표와 완료 조건",
+          "description": "대화에 목표와 완료 조건을 정해 두면 에이전트가 조건을 채울 때까지 후속 작업을 이어서 실행합니다.",
+          "max_followups": {
+            "label": "목표 자동 후속 실행 횟수",
+            "description": "목표 하나가 사용자 입력 없이 이어서 실행할 수 있는 횟수입니다."
+          },
+          "max_no_progress": {
+            "label": "목표 무진전 허용 횟수",
+            "description": "완료 조건 진전 없이 이어진 평가가 이 횟수에 닿으면 목표를 멈춥니다."
+          },
+          "max_cost_usd": {
+            "label": "목표 후속 실행 비용 한도(USD)",
+            "description": "목표 하나의 자동 후속 실행에 쓴 추정 비용이 이 값에 닿으면 목표를 멈춥니다."
+          }
+        },
+        "workspace": {
+          "label": "대화 작업공간 재사용",
+          "description": "같은 대화의 후속 작업이 중간 파일을 재사용합니다. 설치 운영자가 스킬 샌드박스를 켜고 고정 이미지에서 시간과 비용을 검증한 스킬에 적용됩니다.",
+          "idle_seconds": {
+            "label": "작업공간 유휴 시간(초)",
+            "description": "작업이 없는 공간을 이 시간 뒤 일시 중지합니다. 보존 기한이 먼저 지나면 삭제합니다."
+          },
+          "retention_seconds": {
+            "label": "작업공간 보존 시간(초)",
+            "description": "마지막 사용 후 이 시간이 지나면 작업공간과 그 안의 중간 파일을 정리합니다."
+          }
+        },
+        "work_notifications": {
+          "label": "작업 종료 알림",
+          "description": "보고 있지 않은 작업이 끝났을 때 사용자의 알림함에 남기는 알림만 켜고 끕니다. 꺼 두어도 작업 결과는 작업을 시작한 대화에 그대로 도착합니다."
+        },
+        "conversation_messages": {
+          "label": "다른 대화에 요청 보내기",
+          "description": "에이전트가 같은 사용자의 다른 대화에 요청을 보내고 회신을 받을 수 있습니다. 요청을 받을지는 사용자가 정합니다."
+        }
+      },
+      "agents": {
+        "async_subagents": {
+          "label": "백그라운드 서브에이전트",
+          "description": "에이전트가 연결된 서브에이전트를 대화와 별도로 실행하고 결과를 받습니다.",
+          "user_started": {
+            "label": "사용자가 별도 작업 시작",
+            "description": "사용자가 채팅 화면에서 직접 별도 작업을 시작할 수 있습니다."
+          },
+          "child_instructions": {
+            "label": "실행 중인 하위 에이전트에 지시",
+            "description": "에이전트가 맡긴 하위 에이전트가 일하는 동안 사용자가 특정 하위 에이전트에게만 지시를 보낼 수 있습니다."
+          },
+          "max_concurrent": {
+            "label": "동시 백그라운드 작업 수",
+            "description": "한 대화에서 동시에 실행되는 작업 수입니다. 더 많이 맡기면 나머지는 차례를 기다리고, 승인을 기다리는 작업은 자리를 내어 줍니다."
+          },
+          "max_open": {
+            "label": "끝나지 않은 백그라운드 작업 수",
+            "description": "한 대화가 동시에 가질 수 있는 끝나지 않은 작업 수입니다. 실행 중, 차례 대기, 승인 대기 작업을 모두 셉니다. 넘으면 새 작업을 받지 않습니다."
+          },
+          "max_minutes": {
+            "label": "백그라운드 작업 최대 실행 시간(분)",
+            "description": "이 시간을 넘긴 백그라운드 작업은 중지합니다."
+          },
+          "parent_auto_runs": {
+            "label": "결과로 이어서 실행하는 횟수",
+            "description": "사용자 입력 없이 백그라운드 작업 결과만으로 대화를 연속 실행할 수 있는 횟수입니다."
+          }
+        }
+      }
+    },
+    "limits": {
+      "inherit": {
+        "company": "기본값",
+        "organization": "회사 설정 따르기",
+        "operator": "설치 운영 한도 따르기"
+      },
+      "applied": "현재 적용: {value}",
+      "notInUse": "지금은 쓰이지 않습니다. 기능을 켜면 {value}이(가) 적용됩니다.",
+      "appliesTo": "적용 대상: {features}"
+    },
+    "unavailable": {
+      "operator": "설치 운영자가 ‘{feature}’ 기능을 일시 중지했습니다. 운영자에게 문의해 주세요.",
+      "here": "이 화면에서 ‘{feature}’ 기능을 먼저 켜 주세요.",
+      "hereAdmin": {
+        "company": "회사 관리자가 이 화면에서 ‘{feature}’ 기능을 먼저 켜야 합니다.",
+        "organization": "조직 관리자가 이 화면에서 ‘{feature}’ 기능을 먼저 켜야 합니다."
+      },
+      "above": {
+        "company": "{screen} → {section}에서 ‘{feature}’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.",
+        "organization": "{screen} → {section}에서 ‘{feature}’ 기능을 먼저 켜야 합니다. 조직 관리자에게 요청해 주세요."
+      },
+      "requires": "먼저 ‘{feature}’ 기능을 켜야 합니다.",
+      "readOnly": {
+        "company": "회사 관리자만 바꿀 수 있습니다.",
+        "organization": "조직 관리자만 바꿀 수 있습니다."
+      },
+      "other": "다른 설정 때문에 사용할 수 없습니다."
+    },
+    "reset": {
+      "company": "기본값으로 되돌리기",
+      "organization": "회사 설정 따르기",
+      "default": "기본값으로 되돌리기"
+    },
+    "history": {
+      "title": "변경 이력",
+      "entry": "{at} · {actor} · {feature}: {before} → {after}",
+      "on": "켬",
+      "off": "끔",
+      "inherit": "기본값",
+      "unknownActor": "알 수 없음"
+    }
+  },
+  "roomComposer": {
+    "replyConflict": "이 작업을 이어가려면 선택한 수신자와 파일을 해제하세요. 새 작업으로 보내려면 답글 대상을 해제하세요.",
+    "replyAmbiguous": "이어갈 작업이 여러 개예요. 해당 결과에서 답글을 다시 열거나 사람에게만 보내세요.",
+    "replyRevision": "원 작업의 {attempt}회차 결과를 바탕으로 새 회차를 요청합니다.",
+    "replySupplement": "원 작업의 {attempt}회차에 보충 지시를 보냅니다.",
+    "replyNewWork": "내 이름으로 선택한 에이전트에게 새 작업을 요청합니다.",
+    "replyRecord": "룸에 답글로 기록합니다. 에이전트를 실행하지 않습니다.",
+    "combinedFileLimit": "지침과 메시지에서 선택한 파일은 서로 다른 버전 16개까지 사용할 수 있어요.",
+    "combinedFiles": "배정에 포함할 파일 {count, number}/{limit, number}개",
+    "form": "룸 메시지 작성",
+    "input": "룸에 보낼 메시지",
+    "placeholder": "룸에 메시지를 쓰세요. @로 참여자를 선택할 수 있어요.",
+    "picker": "참여자 멘션",
+    "options": "룸 참여자와 파일",
+    "people": "참여자",
+    "files": "룸 파일",
+    "agent": "에이전트",
+    "user": "사람",
+    "file": "파일",
+    "empty": "선택할 참여자나 파일이 없어요.",
+    "forbidden": "이 에이전트에게 작업을 요청할 권한이 없어요.",
+    "humansReason": "사람에게만 보내기를 끄면 선택할 수 있어요.",
+    "outputOwner": "최종본 담당",
+    "separateOutputs": "각자 답변",
+    "requestAgent": "에이전트에게 요청",
+    "humansOnly": "사람에게만",
+    "remove": "{name} 선택 해제",
+    "stale": "선택할 수 없는 항목",
+    "staleHint": "참여자나 파일에 대한 접근 권한이 바뀌었어요. 표시된 항목을 선택 해제하고 다시 보내세요.",
+    "reply": "{name}에게 답글",
+    "removeReply": "답글 대상 해제",
+    "send": "보내기",
+    "sending": "보내는 중",
+    "error": "전송을 확인하지 못했어요. 같은 메시지를 다시 보내세요.",
+    "blocked": "이 메시지를 게시할 수 없어요. 내용을 확인하고 다시 보내세요.",
+    "unavailable": "지금은 메시지를 검사할 수 없어요. 잠시 후 다시 보내세요.",
+    "changed": "참여자나 대상의 상태가 바뀌었어요. 받는 사람과 답글 대상을 확인하세요.",
+    "resultFormat": "결과 파일 형식",
+    "noResultFile": "파일 없이",
+    "textFile": "텍스트 (.txt)",
+    "markdownFile": "마크다운 (.md)",
+    "resultUnavailable": "결과 파일을 요청할 수 없어 파일 형식을 해제했어요. 다시 보내기 전에 받는 사람과 형식을 확인하세요.",
+    "textLimit": "메시지는 8,000자까지 보낼 수 있어요.",
+    "recipientLimit": "한 메시지에서 참여자는 32명까지 선택할 수 있어요.",
+    "fileLimit": "한 메시지에서 파일은 10개까지 선택할 수 있어요."
+  },
+  "roomFiles": {
+    "rename": {
+      "title": "이름 변경",
+      "label": "새 파일 이름",
+      "version": "버전 {version}의 내용을 새 이름으로 보관합니다.",
+      "save": "저장",
+      "cancel": "취소",
+      "invalid": "기존 확장자 {extension}을 유지하고 올바른 이름을 입력해 주세요.",
+      "failed": "변경 결과를 확인할 수 없습니다. 같은 이름으로 다시 시도해 주세요.",
+      "conflict": "파일 버전이 바뀌었습니다. 목록에서 최신 버전을 확인해 주세요.",
+      "blocked": "이 이름을 사용할 수 없습니다. 다른 이름을 입력해 주세요.",
+      "unavailable": "이 버전의 이름을 변경할 수 없습니다."
+    },
+    "details": {
+      "reference": "참고 파일",
+      "shared_result": "공유 결과",
+      "by": "작성자 {name}",
+      "assignment": "관련 작업"
+    },
+    "preview": "미리보기",
+    "publish": "이 버전 공개",
+    "publishFailed": "파일을 공개하지 못했습니다. 같은 버전으로 다시 시도할 수 있습니다.",
+    "previewFailed": "이 버전을 미리 볼 수 없습니다.",
+    "nameVersion": "{name} · 버전 {version}",
+    "metadata": "버전 {version} · {size}",
+    "loading": "파일을 확인하는 중…",
+    "retry": "다시 시도",
+    "shared": "공용 파일",
+    "candidates": "검토할 파일",
+    "unavailable": "파일을 열 수 없습니다.",
+    "noCandidates": "공개를 검토할 파일이 없습니다.",
+    "empty": "아직 공개된 파일이 없습니다.",
+    "download": "다운로드",
+    "withdraw": "공개 철회",
+    "withdrawTitle": "이 버전의 공개를 철회할까요?",
+    "withdrawFailed": "공개를 철회하지 못했습니다. 다시 시도해 주세요.",
+    "downloadFailed": "이 버전을 다운로드할 수 없습니다.",
+    "upload": {
+      "title": "파일 등록",
+      "target": "등록 대상",
+      "newFile": "새 파일",
+      "targetVersion": "{name} · 버전 {version}",
+      "file": "올릴 파일",
+      "formats": "UTF-8 텍스트(.txt)와 마크다운(.md) 파일을 올릴 수 있습니다.",
+      "submit": "등록",
+      "addVersion": "새 버전 등록",
+      "busy": "등록 중…",
+      "retry": "등록 다시 시도",
+      "registered": "파일을 등록했습니다.",
+      "unsupported": "텍스트(.txt) 또는 마크다운(.md) 파일을 선택해 주세요.",
+      "tooLarge": "파일 크기가 등록 한도를 넘었습니다.",
+      "blocked": "공개 정책에 따라 파일을 등록할 수 없습니다.",
+      "failed": "등록을 확인할 수 없습니다. 같은 파일로 다시 시도해 주세요.",
+      "unavailable": "이 파일을 등록할 권한을 확인할 수 없습니다.",
+      "conflict": "파일 버전이 변경되었습니다. 등록 대상을 다시 선택해 주세요.",
+      "useLatest": "최신 버전 선택"
+    }
+  },
+  "roomTimeline": {
+    "deleteWork": {
+      "title": "연결된 작업도 중지할까요?",
+      "description": "글을 삭제했습니다. 중지할 작업을 선택하세요. 나머지 작업은 계속 진행됩니다.",
+      "attempt": "{name} · {number, number}회차",
+      "stopLabel": "{name}의 {number, number}회차 중지",
+      "stop": "이 작업 중지",
+      "keep": "작업 계속",
+      "dismiss": "닫기",
+      "verify": "글 삭제 결과 확인",
+      "verifyError": "삭제 결과를 확인하지 못했습니다. 다시 확인해 주세요.",
+      "stopError": "중지 요청 결과를 확인하지 못했습니다. 다시 시도해 주세요."
+    },
+    "inlineDecision": {
+      "reviewTool": "도구 승인 검토",
+      "answer": "여기서 답하기",
+      "close": "접기",
+      "approve": "실행 승인",
+      "reject": "실행 거절",
+      "loading": "현재 요청을 확인하고 있습니다.",
+      "accepted": "결정을 보냈습니다.",
+      "unavailable": "현재 처리할 수 있는 요청이 없습니다.",
+      "failed": "처리 여부를 확인할 수 없습니다. 현재 요청을 다시 확인하세요.",
+      "peerRecipient": "받는 에이전트 · {name}",
+      "tools": {
+        "current_datetime": "현재 시각 확인",
+        "ask_room_agent": "동료에게 질문 보내기",
+        "naver_search_news": "네이버 뉴스 검색 결과 건수 확인"
+      }
+    },
+    "answer": {
+      "response": "답변",
+      "customResponse": "또는 직접 입력",
+      "multiChoices": "{min, number}~{max, number}개 선택",
+      "submit": "응답 보내기",
+      "connection": "연결 확인 · {attempt}차",
+      "actions": {
+        "retry": "다시 시도",
+        "skip": "건너뛰기",
+        "cancel": "취소"
+      },
+      "accepted": "응답을 접수했습니다.",
+      "stale": "대기 상태가 바뀌어 다시 확인하고 있습니다.",
+      "blocked": "공개 정책에 따라 응답을 보낼 수 없습니다. 내용을 수정하세요.",
+      "error": "응답을 보내지 못했습니다. 다시 시도하세요.",
+      "openApprovals": "승인함에서 확인",
+      "supplementNeedsReview": "전달되지 않은 보충 지시가 있습니다."
+    },
+    "assignments": {
+      "peerAsked": "질문 · {sender} → {recipient}",
+      "peerLateReply": "늦은 회신 · {recipient} → {sender}",
+      "peerReplied": "회신 · {recipient} → {sender}",
+      "peerPending": "회신 대기",
+      "peerDone": "회신 완료",
+      "peerLate": "늦은 회신",
+      "handoff": {
+        "source": "{purpose}에 사용한 선행 결과",
+        "resultNumber": "결과 {number}",
+        "materials": "함께 전달할 공개 결과",
+        "action": "결과 인계",
+        "recipient": "다음 담당자",
+        "choose": "담당자 선택",
+        "purpose": "맡길 작업",
+        "investigate": "근거 조사",
+        "draft": "초안 작성",
+        "review": "검토",
+        "aggregate": "결과 취합",
+        "confirm": "이 결과로 인계",
+        "error": "인계하지 못했습니다. 작업 상태와 권한을 확인해 주세요.",
+        "sent": "다음 담당자에게 인계했습니다."
+      },
+      "peerHistory": "동료 협업 내역",
+      "peerDetail": "동료 작업 보기",
+      "followup": {
+        "open": "보충 지시",
+        "openLabel": "{name}의 {number}회차에 보충 지시",
+        "newAttempt": "수정 요청",
+        "newAttemptLabel": "{name}의 {number}회차 결과에 수정 요청",
+        "newAttemptHint": "수정 요청을 보내면 같은 작업에 새 회차가 생겨요.",
+        "input": "지시 내용",
+        "send": "지시 보내기",
+        "cancel": "취소",
+        "tooLong": "지시는 {limit, number}자까지 보낼 수 있어요.",
+        "applied": "수정 요청을 새 회차로 접수했어요.",
+        "waiting": "다음 모델 호출에 전달할 보충 지시를 접수했어요.",
+        "held": "작업을 재개할 때 전달할 보충 지시를 접수했어요.",
+        "blocked": "보호 정책에 따라 지시를 접수할 수 없어요. 내용을 수정해 주세요.",
+        "unavailable": "지금은 내용을 검사할 수 없어요. 잠시 후 다시 보내 주세요.",
+        "changed": "이 회차가 지시를 받을 수 있는지 다시 확인해 주세요.",
+        "error": "접수 결과를 확인하지 못했어요. 같은 지시로 다시 시도할 수 있어요."
+      },
+      "label": "이 요청의 배정",
+      "attempt": "{number}회차",
+      "details": "{name}의 {number}회차 작업 내역 열기",
+      "restricted": "이 작업의 상세 내역은 볼 수 없어요.",
+      "status": {
+        "queued": "배정됨",
+        "running": "작업 중",
+        "waiting": "대기 중",
+        "completed": "완료",
+        "failed": "실패",
+        "canceled": "취소됨",
+        "rejected": "거절됨"
+      },
+      "wait": {
+        "turn": "실행 차례 대기",
+        "approval": "승인 대기",
+        "question": "질문에 대한 답변 대기",
+        "connection": "계정 연결 대기",
+        "budget": "실행 한도 도달",
+        "stop": "중지 처리 중",
+        "held": "실행 보류",
+        "result_unknown": "실행 결과 확인 필요",
+        "peer_reply": "동료의 회신을 기다리고 있어요.",
+        "peer_approval": "동료에게 질문을 보내려면 승인이 필요해요.",
+        "observe_interrupt": "대기 상태 확인 중"
+      },
+      "file": "결과 파일",
+      "openFile": "{name} 열기",
+      "result": "작업 결과",
+      "stop": "작업 중지",
+      "stopLabel": "{name}의 {number}회차 중지",
+      "open": "작업 내역",
+      "requestAgain": "새 회차로 다시 요청",
+      "requestAgainLabel": "{name}에게 수정된 글로 새 회차 요청",
+      "actionError": "접수 결과를 확인하지 못했어요. 다시 시도해 주세요.",
+      "openResult": "결과 메시지로 이동"
+    },
+    "profile": {
+      "human": "사람",
+      "agent": "에이전트",
+      "self": "나",
+      "system": "시스템",
+      "anonymous": "익명",
+      "unverified": "작성자 미확인",
+      "open": "{name} 참여자 정보 열기",
+      "close": "닫기",
+      "owner": "소유자 {name}",
+      "former": "게시 당시 이름 · {name}",
+      "qualified": "{name} · {qualifier}",
+      "suffix": "{name} · #{suffix}",
+      "selectAgent": "담당자로 선택",
+      "mention": "멘션하기",
+      "cannotRequest": "이 에이전트를 실행할 권한이 없습니다.",
+      "roles": {
+        "owner": "룸 소유자",
+        "manager": "관리자",
+        "editor": "편집자",
+        "member": "멤버",
+        "researcher": "조사",
+        "writer": "작성",
+        "reviewer": "검토"
+      }
+    },
+    "message": {
+      "schedule": "예약으로 시작",
+      "webhook": "웹훅으로 시작",
+      "openThread": "스레드 열기",
+      "reply": "답글",
+      "edit": "수정",
+      "delete": "삭제",
+      "hide": "숨기기",
+      "save": "저장",
+      "cancel": "취소",
+      "reason": "숨기는 이유",
+      "selectReason": "이유 선택",
+      "reasons": {
+        "personal_data": "개인정보 포함",
+        "inappropriate": "부적절한 내용",
+        "other": "기타"
+      },
+      "deletePrompt": "이 글을 삭제할까요? 연결된 작업은 계속 진행됩니다.",
+      "failed": "변경을 확인하지 못했습니다. 다시 시도해 주세요.",
+      "deleted": "삭제된 글입니다.",
+      "hidden": "관리자가 숨긴 글입니다.",
+      "edited": "수정됨",
+      "refreshing": "변경한 글을 불러오는 중…",
+      "replyTo": "{name}에게 답글",
+      "unavailableReply": "원문을 볼 수 없습니다.",
+      "recipients": "멘션한 참여자",
+      "mention": "@{name}"
+    },
+    "detail": {
+      "inProgress": "작성 중인 응답",
+      "title": "배정 상세",
+      "summary": "{name} · {attempt}차 배정 · {status}",
+      "loading": "배정 상세를 불러오는 중…",
+      "denied": "이 배정의 상세를 볼 수 없습니다.",
+      "empty": "표시할 작업 내역이 없습니다.",
+      "preview": "결과 미리보기",
+      "published": "공개된 결과",
+      "publish": "룸에 결과 공개",
+      "confirm": "공개하기",
+      "confirmPrompt": "이 버전의 결과를 룸 참여자에게 공개할까요?",
+      "back": "돌아가기",
+      "accepted": "공개 요청을 접수했습니다.",
+      "error": "결과를 공개하지 못했습니다. 다시 시도하세요.",
+      "waitPending": "응답을 기다리고 있습니다.",
+      "waitClosed": "응답 대기가 끝났습니다.",
+      "message": "작업 내역",
+      "openFile": "파일 열기 · {name}"
+    }
+  },
+  "roomMetadata": {
+    "pins": {
+      "title": "지침에 고정할 파일 버전",
+      "clear": "파일 고정 모두 해제",
+      "changed": "고정할 파일을 다시 확인해 주세요. 현재 공개된 버전을 고르거나 고정을 모두 해제할 수 있습니다.",
+      "limit": "지침에는 파일 버전을 최대 {count}개까지 고정할 수 있습니다."
+    },
+    "fields": {
+      "name": "룸 이름",
+      "purpose": "룸 목적",
+      "instructions": "룸 지침"
+    },
+    "empty": {
+      "name": "표시할 이름이 없습니다.",
+      "purpose": "표시할 목적이 없습니다.",
+      "instructions": "표시할 지침이 없습니다."
+    },
+    "edit": "{field} 수정",
+    "editAction": "수정",
+    "save": "저장",
+    "cancel": "취소",
+    "reload": "최신 내용으로 다시 편집",
+    "notice": {
+      "saved": "저장했습니다.",
+      "conflict": "이 내용을 다른 사람이 변경했습니다. 최신 내용을 확인해 주세요.",
+      "denied": "수정 권한을 확인해 주세요.",
+      "blocked": "룸의 공개 정책에 맞게 내용을 수정해 주세요.",
+      "retry": "저장을 확인하지 못했습니다. 다시 저장해 주세요."
+    }
+  },
+  "roomWork": {
+    "builder": {
+      "start": "새 에이전트 만들기",
+      "initial": "룸에서 이 요청을 맡을 에이전트를 만들고 싶어요.",
+      "created": "룸으로 가져올 에이전트를 만들었습니다.",
+      "invite": "이 룸에 초대",
+      "assign": "원래 요청에 배정",
+      "propose": "원래 요청자에게 배정 제안",
+      "share": "요청자에게 에이전트 공유",
+      "own": "내 이름으로 새 작업",
+      "failed": "현재 룸이나 요청의 권한을 확인해 주세요."
+    },
+    "routing": {
+      "output": { "opinion": "개별 답변", "contribution": "중간 결과", "final": "최종 결과" },
+      "awaitingPublication": "공개하면 다음 담당자가 작업을 시작합니다.",
+      "planStopped": "이 계획의 후속 배정이 중단됐습니다.",
+      "opinions": "개별 의견",
+      "synthesis": "최종 결과 한 건",
+      "startPlan": "이 계획으로 요청",
+      "step": {
+        "opinion": "개별 의견",
+        "investigate": "근거 조사",
+        "draft": "초안 작성",
+        "review": "검토",
+        "aggregate": "취합"
+      },
+      "noAction": "이 글에는 에이전트 작업이 필요 없어 보입니다. 원하면 직접 담당자를 선택하세요.",
+      "openExisting": "관련 작업 스레드 열기",
+      "recommend": "{name}에게 이 요청을 맡길까요?",
+      "dismiss": "제안 닫기",
+      "cancel": "요청 취소",
+      "choose": "이 요청을 누구에게 맡길까요?",
+      "empty": "현재 이 요청을 맡길 수 있는 에이전트가 없습니다.",
+      "assign": "{name}에게 맡기기",
+      "invite": "에이전트 초대",
+      "failed": "배정하지 못했습니다. 현재 가능한 담당자를 확인해 주세요."
+    },
+    "history": "작업 이력",
+    "agentHistory": "{name}의 작업 이력",
+    "current": "현재 배정",
+    "previousAttempts": "이전 배정",
+    "attemptStatus": "{attempt}회차 · {status} · {time}",
+    "result": "공개 결과 {number}",
+    "fileVersion": "{name} · 버전 {version}",
+    "title": "업무 현황",
+    "group": {
+      "unassigned": "미배정 요청",
+      "waiting": "배정 후 대기",
+      "decisions": "내 응답 대기"
+    },
+    "kind": {
+      "unassigned": "담당자 미정",
+      "queued": "실행 순서 대기",
+      "waiting": "실행 대기",
+      "question": "질문에 답변",
+      "approval": "도구 실행 승인",
+      "connection": "연결 확인",
+      "result_unknown": "실행 결과 확인 필요",
+      "result_review": "결과 공개 승인",
+      "file_review": "파일 공개 승인",
+      "proposal": "담당 변경 제안"
+    },
+    "assignee": "{name} · {attempt}회차",
+    "target": "제안받은 담당자 · {name}",
+    "execution": "{mode} · 모델 {models}개, 도구 {tools}개, MCP 서버 {servers}개, 스킬 {skills}개",
+    "fixed": "담당자 소유자의 연결 사용",
+    "per_user": "내 연결 사용",
+    "zeroCost": "예상 비용 0달러",
+    "unknownCost": "예상 비용 미정",
+    "budget": "요청 예산 상한 {limit}달러",
+    "thread": "요청 스레드 열기",
+    "detail": "작업 내역 열기",
+    "accept": "담당 변경 수락",
+    "reject": "제안 거절",
+    "failure": "실패로 확정",
+    "retry": "재실행 요청",
+    "decisionFailed": "처리 상태를 확인할 수 없습니다. 새로 표시된 목록을 확인해 주세요.",
+    "count": "{name} {count}건",
+    "loading": "업무를 불러오는 중…",
+    "empty": "해당하는 업무가 없습니다.",
+    "previous": "이전 목록",
+    "next": "다음 목록"
+  },
+  "roomThread": {
+    "retrying": "잠시 후 스레드를 다시 불러옵니다.",
+    "missingMessage": "이 글을 열 수 없어 다른 읽기 위치로 이동했습니다.",
+    "firstUnread": "여기부터 안 읽은 글",
+    "title": "스레드",
+    "close": "룸 대화로 돌아가기",
+    "replies": "스레드 답글",
+    "unavailable": "이 스레드를 열 수 없습니다.",
+    "older": "이전 글",
+    "newer": "다음 글",
+    "latest": "최근 답글로 이동",
+    "work": "작업 내역"
+  },
+  "roomChat": {
+    "replyUnavailable": "답글을 보내려던 글을 더 이상 볼 수 없습니다.",
+    "removeReply": "답글 대상 해제",
+    "timeline": "룸 대화",
+    "roster": "참여자",
+    "people": "사람 {count}명",
+    "agents": "에이전트 {count}명",
+    "empty": "아직 이 룸에 게시된 글이 없습니다.",
+    "readOnly": "이 룸의 대화를 읽을 수 있습니다.",
+    "connecting": "룸 대화를 불러오는 중…",
+    "retrying": "룸에 다시 연결하는 중…",
+    "denied": "이 룸의 대화를 볼 수 없습니다.",
+    "error": "룸 대화를 불러오지 못했습니다.",
+    "retry": "다시 시도",
+    "fileVersion": "{name} · 버전 {version}"
   }
 }

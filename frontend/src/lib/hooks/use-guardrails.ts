@@ -2,18 +2,56 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { agentGuardrailsApi, guardrailsApi } from '@/lib/api/guardrails'
+import {
+  agentGuardrailsApi,
+  guardrailsApi,
+  registrationApi,
+  toolPoliciesApi,
+} from '@/lib/api/guardrails'
 import { agentQueryKeys } from '@/lib/query-keys/agents'
 import { tenantAdminKeys } from '@/lib/query-keys/tenant-admin'
+import { toolApprovalQueryKeys } from '@/lib/query-keys/tool-approval'
 import type {
   AgentGuardrailsUpdate,
+  ConversationGatePreferences,
   GuardrailPolicyUpdate,
   GuardrailTemplateCreate,
   GuardrailTemplateUpdate,
+  RegistrationSettingsUpdate,
+  ToolPolicyUpdate,
 } from '@/lib/types/guardrails'
 import { useTenantMutation } from './use-tenant-admin'
 
-/** Company members read the policy; template edits are for company admins. */
+export function useConversationGateSettings(tenantId: string) {
+  return useQuery({
+    queryKey: tenantAdminKeys.conversationGate(tenantId),
+    queryFn: () => guardrailsApi.getConversationGate(tenantId),
+    retry: false,
+    refetchInterval: (query) => {
+      const paths = query.state.data?.effective
+      const active = [paths?.web_ingress, paths?.web_output].some(
+        (status) => status === 'observe' || status === 'enforce' || status === 'paused',
+      )
+      return active ? 30_000 : false
+    },
+  })
+}
+
+export function usePreviewConversationGate(tenantId: string) {
+  return useMutation({
+    mutationFn: (draft: ConversationGatePreferences) =>
+      guardrailsApi.previewConversationGate(tenantId, draft),
+  })
+}
+
+export function useUpdateConversationGateSettings(tenantId: string) {
+  return useTenantMutation(
+    tenantId,
+    ({ data, version }: { data: ConversationGatePreferences; version: string }) =>
+      guardrailsApi.putConversationGate(tenantId, data, version),
+  )
+}
+
 export function useGuardrailPolicy(tenantId: string) {
   return useQuery({
     queryKey: tenantAdminKeys.guardrails(tenantId),
@@ -74,6 +112,59 @@ export function useGuardrailTemplateMutations(tenantId: string) {
       guardrailsApi.archiveTemplate(tenantId, id, version),
     ),
   }
+}
+
+export function useToolPolicies(tenantId: string) {
+  return useQuery({
+    queryKey: tenantAdminKeys.toolPolicies(tenantId),
+    queryFn: () => toolPoliciesApi.list(tenantId),
+    retry: false,
+  })
+}
+
+export function useToolPolicyTargets(tenantId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: tenantAdminKeys.toolPolicyTargets(tenantId),
+    queryFn: () => toolPoliciesApi.targets(tenantId),
+    enabled,
+    retry: false,
+  })
+}
+
+interface ToolPolicyInput {
+  key: string
+  data: ToolPolicyUpdate
+}
+
+export function useSaveToolPolicy(tenantId: string) {
+  const queryClient = useQueryClient()
+  return useTenantMutation(tenantId, async ({ key, data }: ToolPolicyInput) => {
+    const saved = await toolPoliciesApi.save(tenantId, key, data)
+    void queryClient.invalidateQueries({ queryKey: toolApprovalQueryKeys.all })
+    return saved
+  })
+}
+
+export function useToolPolicyImpact(tenantId: string) {
+  return useMutation({
+    mutationFn: ({ key, data }: ToolPolicyInput) => toolPoliciesApi.impact(tenantId, key, data),
+  })
+}
+
+export function useRegistrationSettings(tenantId: string) {
+  return useQuery({
+    queryKey: tenantAdminKeys.registration(tenantId),
+    queryFn: () => registrationApi.get(tenantId),
+    retry: false,
+  })
+}
+
+export function useUpdateRegistrationSettings(tenantId: string) {
+  return useTenantMutation(
+    tenantId,
+    ({ data, version }: { data: RegistrationSettingsUpdate; version: string }) =>
+      registrationApi.put(tenantId, data, version),
+  )
 }
 
 export function useAgentGuardrails(agentId: string) {

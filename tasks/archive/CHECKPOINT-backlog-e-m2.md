@@ -61,7 +61,7 @@
 ## S5: 통합 + 커밋 (사티아)
 
 - [ ] 전체 verify: ruff + pytest + alembic 왕복 + /codex:review
-- [ ] HANDOFF.md 업데이트
+- [ ] ff2e32954:HANDOFF.md 업데이트
 - [ ] 단일 커밋
 - 상태: pending
 - blockedBy: S4

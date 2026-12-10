@@ -31,6 +31,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import event_names
+from app.auth.jwt import create_access_token
+from app.config import settings
 from app.credentials.creation import CredentialCreation
 from app.models.agent import Agent
 from app.models.conversation import Conversation
@@ -55,8 +57,6 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID
 
-# Opaque, no sensitive-key prefix, not Bearer/sk-/JWT/DSN -> heuristics can't
-# touch it; only value-based masking of the run's actual secret will.
 OPAQUE_SECRET = "Zt4hWp7QmD2sLx9KbearerlessVAL"
 
 
@@ -144,7 +144,6 @@ async def _seed_conversation(db: AsyncSession) -> Conversation:
 
 
 def _leaky_checkpoint() -> _CheckpointSlim:
-    # An assistant turn that echoed a tool credential in plain prose.
     return _CheckpointSlim(
         checkpoint_id="ck-leaf",
         parent_checkpoint_id=None,
@@ -192,9 +191,7 @@ async def test_state_snapshot_leaks_without_secret_values(monkeypatch, db: Async
         lambda: _FakeCheckpointer([_leaky_checkpoint()]),
     )
 
-    snapshot = await load_thread_state_snapshot(
-        conversation, unit_context(TEST_USER_ID), db=db
-    )  # no secret_values
+    snapshot = await load_thread_state_snapshot(conversation, unit_context(TEST_USER_ID), db=db)
 
     assert OPAQUE_SECRET in json.dumps(snapshot.values), (
         "without secret_values the opaque value must survive (heuristics can't "
@@ -281,7 +278,6 @@ def test_serialize_langchain_message_masks_secret_value() -> None:
     assert OPAQUE_SECRET not in json.dumps(payload)
     assert "<redacted>" in json.dumps(payload)
 
-    # And without the secret set, it is left intact (heuristics can't catch it).
     leaked = serialize_langchain_message(msg)
     assert OPAQUE_SECRET in json.dumps(leaked)
 
@@ -342,14 +338,6 @@ async def test_collect_conversation_secrets_includes_fallback_base_url_userinfo(
 
     assert "fallbackpw99999" in secrets, "fallback base_url password must be collected"
     assert "fbuser" in secrets
-
-
-# ---------------------------------------------------------------------------
-# collect_conversation_secret_values — one assert per collection source, so a
-# partial-source-removal mutation (e.g. dropping only the tool-credentials
-# block) fails exactly the test that pins that source instead of slipping
-# through a single-source assertion (under-masking leak).
-# ---------------------------------------------------------------------------
 
 
 class _SeededSecretSources(NamedTuple):
@@ -538,16 +526,6 @@ async def test_collect_conversation_secrets_includes_model_base_url_userinfo(
     assert "primaryuser" in secrets, "primary base_url username must be collected"
 
 
-# ---------------------------------------------------------------------------
-# End-to-end read-path lock: facade → collect → redact. Mirrors the
-# GET /threads/{id}/state handler pair (conversation_agent_protocol.py):
-# ``collect_state_secret_values`` (which imports through the
-# ``app.services.chat_service`` facade) feeds ``load_thread_state_snapshot``.
-# Catches BOTH a facade re-export removal (ImportError at call time) and a
-# neutered collector (empty set → the sentinel leaks into the response).
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_thread_state_read_path_masks_collected_secret_end_to_end(
     monkeypatch, db: AsyncSession
@@ -556,8 +534,6 @@ async def test_thread_state_read_path_masks_collected_secret_end_to_end(
     conversation = seeded.conversation
     sentinel = seeded.tool_credential_secret
 
-    # A persisted turn whose tool_call args echo the tool credential — opaque
-    # value under an innocuous key, so key/value heuristics can't mask it.
     checkpoint = _CheckpointSlim(
         checkpoint_id="ck-leaf",
         parent_checkpoint_id=None,
@@ -581,9 +557,6 @@ async def test_thread_state_read_path_masks_collected_secret_end_to_end(
         lambda: _FakeCheckpointer([checkpoint]),
     )
 
-    # Negative control: without the collected set the sentinel survives —
-    # proving the masking assertion below can only pass via the
-    # collect → redact chain (no heuristic tautology).
     unmasked = await load_thread_state_snapshot(conversation, unit_context(TEST_USER_ID), db=db)
     assert sentinel in json.dumps(unmasked.values)
 
@@ -598,20 +571,9 @@ async def test_thread_state_read_path_masks_collected_secret_end_to_end(
 
 
 @pytest.mark.asyncio
-async def test_get_thread_state_route_masks_collected_secret(
+async def test_ag_ui_snapshot_route_masks_collected_secret(
     monkeypatch, db: AsyncSession, client
 ) -> None:
-    """HTTP-level wiring lock for GET /threads/{id}/state.
-
-    The seam-function test above (``..._end_to_end``) proves the facade →
-    collect → redact chain, but it calls the two helpers itself — so a
-    *handler* regression that drops the ``collect_state_secret_values`` call
-    or passes ``secret_values=None`` into ``load_thread_state_snapshot``
-    would still slip through. This drives the real route (``get_thread_state``
-    in ``conversation_agent_protocol.py``) end to end so the handler's own
-    wiring is covered.
-    """
-
     seeded = await _seed_conversation_with_secret_sources(db)
     conversation = seeded.conversation
     sentinel = seeded.tool_credential_secret
@@ -623,7 +585,7 @@ async def test_get_thread_state_route_masks_collected_secret(
             HumanMessage(id="user-1", content="call the tool"),
             AIMessage(
                 id="assistant-1",
-                content="calling the tool now",
+                content=f"calling the tool with {sentinel}",
                 tool_calls=[
                     {
                         "name": "naver_search_blog",
@@ -635,16 +597,38 @@ async def test_get_thread_state_route_masks_collected_secret(
         ],
     )
     monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol_state_snapshot.get_checkpointer",
+        "app.agent_runtime.checkpointer.get_checkpointer",
         lambda: _FakeCheckpointer([checkpoint]),
     )
 
-    # thread_id must equal str(conversation_id) (get_owned_thread contract).
-    thread_id = str(conversation.id)
-    resp = await client.get(
-        f"/api/conversations/{conversation.id}/langgraph/threads/{thread_id}/state"
-    )
+    client.cookies.set(settings.cookie_name_access, create_access_token(conversation.user_id))
+    resp = await client.get(f"/api/conversations/{conversation.id}/ag-ui/snapshot")
     assert resp.status_code == 200, resp.text
     body = resp.text
-    assert sentinel not in body, "collected tool secret leaked through GET /threads/{id}/state"
-    assert "<redacted>" in body
+    assert sentinel not in body
+    assistant = next(
+        message for message in resp.json()["messages"] if message["role"] == "assistant"
+    )
+    assert assistant["content"] == "calling the tool with <redacted>"
+    assert assistant["toolCalls"][0]["function"]["arguments"] == "{}"
+
+
+async def test_poll_collector_handles_every_tool_secret_in_read_only_mode(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.services.chat import secrets as read_path
+
+    seeded = await _seed_conversation_with_secret_sources(db)
+    values = {f"opaque-fixture-{index:04d}" for index in range(512)}
+    tools = AsyncMock(return_value=[{"credentials": {"key": value}} for value in values])
+    monkeypatch.setattr(read_path, "build_tools_config", tools)
+    collected = await read_path.collect_conversation_secret_values(
+        db, seeded.conversation, unit_context(TEST_USER_ID)
+    )
+    assert values <= collected
+    tools.assert_awaited_once()
+    assert tools.await_args is not None
+    assert tools.await_args.kwargs["read_only"] is True

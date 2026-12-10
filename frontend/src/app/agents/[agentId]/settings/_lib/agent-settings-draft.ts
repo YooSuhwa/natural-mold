@@ -1,4 +1,12 @@
-import type { Agent, AgentIdentityMode, AgentUpdateRequest, RuntimePolicyV1 } from '@/lib/types'
+import { buildMiddlewareConfigs, buildModelParams } from '@/lib/agents/build-agent-create-request'
+import type {
+  Agent,
+  AgentIdentityMode,
+  AgentUpdateRequest,
+  MiddlewareConfigEntry,
+  ModelParams,
+  RuntimePolicyV1,
+} from '@/lib/types'
 import { arraysEqual, setsEqual } from '@/lib/utils'
 
 export const DEFAULT_TEMPERATURE = 0.7
@@ -16,7 +24,6 @@ export type AgentSettingsDraft = {
   selectedMcpToolIds: Set<string>
   selectedSkillIds: Set<string>
   selectedSubAgentIds: Set<string>
-  /** S29: linked ids whose link is required (12.2). */
   requiredLinkIds: Set<string>
   temperature: number
   topP: number
@@ -24,19 +31,34 @@ export type AgentSettingsDraft = {
   selectedMiddlewareTypes: Set<string>
   openerQuestions: string[]
   runtimePolicy: RuntimePolicyV1 | null
+  storedMiddlewareConfigs: MiddlewareConfigEntry[]
+  storedModelParams: ModelParams | null
+}
+
+function jsonEqual(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right)
 }
 
 function cloneRuntimePolicy(policy: RuntimePolicyV1 | null | undefined): RuntimePolicyV1 | null {
   if (policy === null || policy === undefined) return null
-  return {
-    version: policy.version,
-    filesystem: { mode: policy.filesystem.mode },
-    todo: { enabled: policy.todo.enabled },
-    summarization:
-      policy.summarization.mode === 'auto'
-        ? { mode: 'auto' }
-        : { mode: 'preset', preset: policy.summarization.preset },
+  const copy = structuredClone(policy)
+  if (!copy.async_subagents?.agents || Object.keys(copy.async_subagents.agents).length === 0) {
+    delete copy.async_subagents
   }
+  if (copy.goals?.enabled !== false) delete copy.goals
+  return copy
+}
+
+function asyncSubagentsKey(policy: RuntimePolicyV1): string {
+  return JSON.stringify(
+    Object.entries(policy.async_subagents?.agents ?? {})
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([id, item]) => [
+        id,
+        item.notify_parent !== false,
+        item.update_strategy === 'interrupt',
+      ]),
+  )
 }
 
 function runtimePoliciesEqual(
@@ -44,19 +66,23 @@ function runtimePoliciesEqual(
   right: RuntimePolicyV1 | null,
 ): boolean {
   if (left === null || right === null) return left === right
-  if (
-    left.version !== right.version ||
-    left.filesystem.mode !== right.filesystem.mode ||
-    left.todo.enabled !== right.todo.enabled ||
-    left.summarization.mode !== right.summarization.mode
-  ) {
-    return false
-  }
-  if (left.summarization.mode === 'auto') return true
-  return (
-    right.summarization.mode === 'preset' &&
-    left.summarization.preset === right.summarization.preset
-  )
+  return jsonEqual(comparablePolicy(left), comparablePolicy(right))
+}
+
+function comparablePolicy(policy: RuntimePolicyV1) {
+  return {
+    version: policy.version,
+    filesystem: policy.filesystem.mode,
+    todo: policy.todo.enabled,
+    summarization: policy.summarization.mode === 'auto' ? 'auto' : policy.summarization.preset,
+    tool_approval: policy.tool_approval ?? null,
+    reference: [
+      policy.reference?.past_conversations ?? true,
+      policy.reference?.conversation_messages ?? false,
+    ],
+    async_subagents: asyncSubagentsKey(policy),
+    goals: policy.goals?.enabled ?? true,
+  } satisfies Record<keyof RuntimePolicyV1, unknown>
 }
 
 export function createEmptyAgentSettingsDraft(): AgentSettingsDraft {
@@ -78,6 +104,8 @@ export function createEmptyAgentSettingsDraft(): AgentSettingsDraft {
     selectedMiddlewareTypes: new Set(),
     openerQuestions: [],
     runtimePolicy: null,
+    storedMiddlewareConfigs: [],
+    storedModelParams: null,
   }
 }
 
@@ -102,6 +130,8 @@ export function buildAgentSettingsDraftFromAgent(agent: Agent): AgentSettingsDra
     ),
     openerQuestions: [...(agent.opener_questions ?? [])],
     runtimePolicy: cloneRuntimePolicy(agent.runtime_policy),
+    storedMiddlewareConfigs: structuredClone(agent.middleware_configs ?? []),
+    storedModelParams: structuredClone(agent.model_params ?? null),
   }
 }
 
@@ -127,7 +157,9 @@ export function isAgentSettingsDraftDirty(
     !setsEqual(draft.selectedMiddlewareTypes, baseline.selectedMiddlewareTypes) ||
     !arraysEqual(draft.openerQuestions, baseline.openerQuestions) ||
     !arraysEqual(draft.fallbackIds, baseline.fallbackIds) ||
-    !runtimePoliciesEqual(draft.runtimePolicy, baseline.runtimePolicy)
+    !runtimePoliciesEqual(draft.runtimePolicy, baseline.runtimePolicy) ||
+    !jsonEqual(draft.storedMiddlewareConfigs, baseline.storedMiddlewareConfigs) ||
+    !jsonEqual(draft.storedModelParams, baseline.storedModelParams)
   )
 }
 
@@ -188,6 +220,15 @@ export function mergeUntouchedAgentSettingsDraft(
     runtimePolicy: runtimePoliciesEqual(draft.runtimePolicy, previousBaseline.runtimePolicy)
       ? nextBaseline.runtimePolicy
       : draft.runtimePolicy,
+    storedMiddlewareConfigs: jsonEqual(
+      draft.storedMiddlewareConfigs,
+      previousBaseline.storedMiddlewareConfigs,
+    )
+      ? nextBaseline.storedMiddlewareConfigs
+      : draft.storedMiddlewareConfigs,
+    storedModelParams: jsonEqual(draft.storedModelParams, previousBaseline.storedModelParams)
+      ? nextBaseline.storedModelParams
+      : draft.storedModelParams,
   }
 }
 
@@ -203,15 +244,11 @@ export function buildAgentUpdateRequest(draft: AgentSettingsDraft): AgentUpdateR
     skill_ids: Array.from(draft.selectedSkillIds),
     sub_agent_ids: Array.from(draft.selectedSubAgentIds),
     required_link_ids: Array.from(draft.requiredLinkIds),
-    middleware_configs: Array.from(draft.selectedMiddlewareTypes).map((type) => ({
-      type,
-      params: {},
-    })),
-    model_params: {
-      temperature: draft.temperature,
-      top_p: draft.topP,
-      max_tokens: draft.maxTokens,
-    },
+    middleware_configs: buildMiddlewareConfigs(
+      draft.selectedMiddlewareTypes,
+      draft.storedMiddlewareConfigs,
+    ),
+    model_params: buildModelParams(draft, draft.storedModelParams),
     opener_questions: draft.openerQuestions,
     model_fallback_ids: draft.fallbackIds.length > 0 ? draft.fallbackIds : null,
     runtime_policy: cloneRuntimePolicy(draft.runtimePolicy),

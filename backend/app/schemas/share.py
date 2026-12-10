@@ -13,7 +13,8 @@ import uuid
 
 from pydantic import BaseModel
 
-from app.schemas.conversation import MessageResponse, TurnTraceResponse, UtcDatetime
+from app.schemas.conversation import MessageResponse, TurnTraceResponse
+from app.schemas.timestamp import UtcDatetime
 
 
 class ShareLinkResponse(BaseModel):

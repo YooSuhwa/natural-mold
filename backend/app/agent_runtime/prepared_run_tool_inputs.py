@@ -61,6 +61,7 @@ def prepared_tool_set(
     allow_mcp: bool,
     stored_policy: bool,
     ask_user_tool: BaseTool | None = None,
+    peer_tool: BaseTool | None = None,
     subject: str = "",
 ) -> PreparedToolSet:
     """Build the selected tool set once, before the marker, with closed origins."""
@@ -95,6 +96,17 @@ def prepared_tool_set(
         tools.append(ask_user_tool)
         origins.append(
             ToolOrigin(ask_user_tool.name, "app", ASK_USER_ORIGIN_KEY, access_class="run_output")
+        )
+    if peer_tool is not None:
+        tools.append(peer_tool)
+        origins.append(
+            ToolOrigin(
+                peer_tool.name,
+                "app",
+                peer_tool.name,
+                access_class="live_application_resource",
+                resource_arg="target_id",
+            )
         )
     return PreparedToolSet(tuple(tools), tuple(origins), tuple(mcp), tuple(refs))
 

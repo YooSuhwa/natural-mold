@@ -38,11 +38,15 @@ class ProxyStartError(RuntimeError):
 
 
 def start_live_proxy(resources: E2eResources, inherited: dict[str, str]) -> ProxyProcess:
+    return start_live_proxy_at(resources.run_root, inherited)
+
+
+def start_live_proxy_at(run_root: Path, inherited: dict[str, str]) -> ProxyProcess:
     required = ("E2E_LLM_BASE_URL", "E2E_LLM_API_KEY", "E2E_LLM_MODEL")
     if any(not inherited.get(name, "").strip() for name in required):
         raise RuntimeError("live_llm_configuration_missing")
-    ready = resources.run_root / "proxy-ready.json"
-    receipt = resources.run_root / "proxy-receipt.json"
+    ready = run_root / "proxy-ready.json"
+    receipt = run_root / "proxy-receipt.json"
     token = secrets.token_urlsafe(32)
     env = {key: value for key, value in inherited.items() if key in {"PATH", "HOME"}}
     if inherited.get("E2E_EGRESS_ALLOW_OWNED_LOOPBACK") == "1":
@@ -60,7 +64,7 @@ def start_live_proxy(resources: E2eResources, inherited: dict[str, str]) -> Prox
         ["node", str(FRONTEND_ROOT / "scripts/e2e-egress-guard.mjs")],
         cwd=FRONTEND_ROOT,
         env=env,
-        log_path=resources.run_root / "proxy.log",
+        log_path=run_root / "proxy.log",
     )
     try:
         deadline = time.monotonic() + 15

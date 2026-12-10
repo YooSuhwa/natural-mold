@@ -148,7 +148,7 @@ async def _run(lease, calls: list[dict[str, Any]]) -> tuple[list[ToolMessage], A
     agent = create_agent(model=model, tools=tools, middleware=[guard])
     result = await agent.ainvoke(cast(Any, {"messages": [HumanMessage("go")]}))
     messages = [m for m in result["messages"] if isinstance(m, ToolMessage)]
-    assert result["messages"][-1].content == "ok"  # graph reaches a bounded terminal state
+    assert result["messages"][-1].content == "ok"
     return messages, guard
 
 
@@ -182,7 +182,7 @@ async def test_denies_live_unknown_and_unprepared_dynamic_resources(db: AsyncSes
         assert "live_resource_not_prepared" in str(by_id[call_id].content)
     assert "descriptor_not_prepared" in str(by_id["call-unknown"].content)
     assert sorted(CALLS) == ["search:in_permit=True", "update:doc-1:in_permit=True"]
-    assert PERMITS == {"open": 0, "entered": 5}  # unknown name never reaches SQL
+    assert PERMITS == {"open": 0, "entered": 5}
     assert {d.tool_call_id for d in guard.denials} == {
         "call-new",
         "call-mix",
@@ -289,7 +289,7 @@ async def test_handler_raised_dispatch_denial_becomes_bounded_error(db: AsyncSes
 
     messages, guard = await _run(lease, calls)
 
-    assert CALLS == ["nested:in_permit=True"]  # the handler ran inside its permit
+    assert CALLS == ["nested:in_permit=True"]
     assert [(m.tool_call_id, m.status, str(m.content)) for m in messages] == [
         ("call-nested", "error", "Tool call denied: nested_permit_denied")
     ]

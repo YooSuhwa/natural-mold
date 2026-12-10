@@ -70,7 +70,6 @@ class Harness:
     seeded: akit.Seeded
     factory: RecordingFactory
     server: kit.FakeMcpServer
-    # (after_marker, under_run_lock) per chat-config resolution.
     resolutions: list[tuple[bool, bool]] = field(default_factory=list)
     prepare_agent_calls: int = 0
     leases: list[PreparedRunLease] = field(default_factory=list)
@@ -130,7 +129,6 @@ async def setup(
     akit.patch_keys(monkeypatch)
     seeded = await akit.seed(db, **seed_options)
     if memory_settings:
-        # Memory read stays on (recalled under the locks); write tools aren't leasable yet.
         user_id = seeded.graph.context.user_id
         db.add(UserMemorySettings(user_id=user_id, memory_write_policy="off"))
         await db.commit()
@@ -149,9 +147,6 @@ async def entry_cfg(harness: Harness, *, checkpoint_id: str | None = None) -> Ag
             seeded.user,
             context=seeded.graph.context,
             checkpoint_id=checkpoint_id,
-            # The legacy child compile lazy-loads ``child.model`` (MissingGreenlet
-            # on aiosqlite); the entry cfg is metadata only, the lease
-            # prepares children itself under the locks.
             include_subagents=False,
         )
         await db.commit()

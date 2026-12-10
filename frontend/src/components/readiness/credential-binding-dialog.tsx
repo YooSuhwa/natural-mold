@@ -24,7 +24,6 @@ export interface CredentialBindingTarget {
   readonly resourceType: BindableResourceType
   readonly resourceId: string
   readonly resourceName: string
-  /** The type the resource accepts (readiness `credential.definition_key`); unknown → all. */
   readonly definitionKey?: string | null
 }
 
@@ -33,6 +32,7 @@ interface CredentialBindingDialogProps {
   readonly onOpenChange: (open: boolean) => void
   readonly target: CredentialBindingTarget
   readonly agentName?: string | null
+  readonly canContinue?: () => boolean
   readonly onConnected?: () => void
 }
 
@@ -43,17 +43,12 @@ function errorKey(error: unknown): 'typeMismatch' | 'notPerUser' | 'failed' {
   return 'failed'
 }
 
-/**
- * S23 (plan 13.7): pick or create my credential of the required type and connect it. An
- * OAuth credential that still needs authorizing (new, `auth_needed`, `expired`) opens the
- * OAuth popup; the dialog reports "connected" once it is bound and the shared receiver
- * heard the completion (G-05).
- */
 export function CredentialBindingDialog({
   open,
   onOpenChange,
   target,
   agentName,
+  canContinue,
   onConnected,
 }: CredentialBindingDialogProps) {
   const t = useTranslations('readiness.binding')
@@ -75,11 +70,11 @@ export function CredentialBindingDialog({
     [credentials, definitionKey],
   )
 
-  // One connect attempt: bound + (when OAuth) authorized → connected, in either order.
   const flowRef = useRef<{ bound: boolean; authorized: boolean } | null>(null)
 
   const finish = () => {
     flowRef.current = null
+    if (canContinue?.() === false) return
     setAwaitingOAuthId(null)
     toast.success(t('connected'))
     onOpenChange(false)
@@ -101,22 +96,24 @@ export function CredentialBindingDialog({
     credential.status !== 'active' &&
     (definitions ?? []).some((d) => d.key === credential.definition_key && d.has_oauth)
 
-  /**
-   * `oauth.popup` was opened in the click. The completion listener is on before the
-   * binding is requested; a failed binding closes the popup and ends the attempt.
-   */
   const connect = async (
     credentialId: string,
     oauth?: { popup: Window | null; started: boolean },
   ) => {
+    if (canContinue?.() === false) return
     const flow = { bound: false, authorized: !oauth }
     flowRef.current = flow
+    const currentFlow = () => flowRef.current === flow && canContinue?.() !== false
     if (oauth) setAwaitingOAuthId(credentialId)
-    if (oauth && !oauth.started && (await authorize(credentialId, oauth.popup)) !== 'started') {
-      flowRef.current = null
-      setAwaitingOAuthId(null)
-      toast.error(t('failed'))
-      return
+    if (oauth && !oauth.started) {
+      const result = await authorize(credentialId, oauth.popup, currentFlow)
+      if (!currentFlow()) return
+      if (result !== 'started') {
+        flowRef.current = null
+        setAwaitingOAuthId(null)
+        toast.error(t('failed'))
+        return
+      }
     }
     bind.mutate(
       { resourceType: target.resourceType, resourceId: target.resourceId, credentialId },
@@ -126,11 +123,10 @@ export function CredentialBindingDialog({
           if (flow.authorized && flowRef.current === flow) finish()
         },
         onError: (error) => {
+          if (!currentFlow()) return
           oauth?.popup?.close()
-          if (flowRef.current === flow) {
-            flowRef.current = null
-            setAwaitingOAuthId(null)
-          }
+          flowRef.current = null
+          setAwaitingOAuthId(null)
           toast.error(t(errorKey(error)))
         },
       },
@@ -171,14 +167,15 @@ export function CredentialBindingDialog({
                     <Button
                       size="sm"
                       disabled={bind.isPending}
-                      onClick={() =>
+                      onClick={() => {
+                        if (canContinue?.() === false) return
                         void connect(
                           credential.id,
                           needsAuthorization(credential)
                             ? { popup: openOAuthPopup(), started: false }
                             : undefined,
                         )
-                      }
+                      }}
                       aria-label={t('useNamed', { name: credential.name })}
                     >
                       {t('use')}
@@ -194,7 +191,9 @@ export function CredentialBindingDialog({
               size="sm"
               variant="outline"
               disabled={bind.isPending}
-              onClick={() => setCreating(true)}
+              onClick={() => {
+                if (canContinue?.() !== false) setCreating(true)
+              }}
             >
               <PlusIcon className="size-3.5" />
               {t('create')}
@@ -214,6 +213,7 @@ export function CredentialBindingDialog({
           presetDefinitionKey={definitionKey ?? undefined}
           initialName={target.resourceName}
           authorizeOAuth
+          canContinue={canContinue}
           onCreated={(credentialId, options) => {
             setCreating(false)
             void connect(

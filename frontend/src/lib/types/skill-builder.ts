@@ -3,10 +3,8 @@ import type { JsonValue } from './json'
 export type SkillBuilderMode = 'create' | 'improve'
 
 export type SkillBuilderStatus =
-  // v2 상태 기계 (빌더 챗): active → confirming → completed (+abandoned = GC 대상)
   | 'active'
   | 'abandoned'
-  // 구 one-pass 플로우 레거시 값 — 기존 row 호환용
   | 'collecting'
   | 'drafting'
   | 'review'
@@ -66,7 +64,6 @@ export type SkillBuilderStartRequest = {
   readonly source_skill_id?: string | null
 }
 
-/** 세션 목록용 경량 응답 — draft/snapshot 등 무거운 컬럼 없음 (Phase 2). */
 export type SkillBuilderSessionBrief = {
   readonly id: string
   readonly mode: SkillBuilderMode
@@ -85,7 +82,6 @@ export type SkillBuilderSessionListParams = {
   readonly limit?: number
 }
 
-/** 드래프트 워크스페이스 파일 요약 (레일 소스 뷰, M7) — 내용 없음. */
 export type SkillBuilderFileEntry = {
   readonly path: string
   readonly size: number
@@ -125,9 +121,6 @@ export type SkillBuilderSession = {
   readonly eval_result?: Readonly<Record<string, JsonValue>> | null
   readonly trigger_eval_result?: Readonly<Record<string, JsonValue>> | null
   readonly finalized_skill_id?: string | null
-  // v2 (빌더 챗): 히든 에이전트의 진짜 conversation. agent_id는 대화 역참조로
-  // 백엔드 라우터가 채운다 — /skills/builder/[sessionId]가 ChatRuntimeSection
-  // 마운트에 사용.
   readonly conversation_id?: string | null
   readonly agent_id?: string | null
   readonly error_message?: string | null

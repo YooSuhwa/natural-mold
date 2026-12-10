@@ -1,3 +1,4 @@
+import { backgroundReads } from './background-reads'
 import { http, HttpResponse } from 'msw'
 import {
   mockAgentList,
@@ -27,14 +28,31 @@ import {
 
 const API_BASE = 'http://localhost:8001'
 
+const APPROVED_REGISTRATION = {
+  state: 'approved',
+  can_request: false,
+  administrators_review_tools: false,
+  request: null,
+}
+
 export const handlers = [
-  // ── Organizations (sidebar switcher; empty list renders nothing) ──
+  ...backgroundReads(API_BASE),
   http.get(`${API_BASE}/api/approvals/pending-count`, () => HttpResponse.json({ count: 0 })),
+  http.get(`${API_BASE}/api/me/settings`, () => HttpResponse.json({ settings: [] })),
   http.get(`${API_BASE}/api/me/organizations`, () => {
     return HttpResponse.json([])
   }),
 
-  // ── Agents ─────────────────────────────────────────────────────
+  http.get(`${API_BASE}/api/mcp-servers/:id/registration`, () =>
+    HttpResponse.json(APPROVED_REGISTRATION),
+  ),
+  http.get(`${API_BASE}/api/tools/:id/registration`, () =>
+    HttpResponse.json(APPROVED_REGISTRATION),
+  ),
+  http.get(`${API_BASE}/api/mcp-servers/:id/tools/:toolId/blocks`, () =>
+    HttpResponse.json({ items: [] }),
+  ),
+
   http.get(`${API_BASE}/api/agents`, () => {
     return HttpResponse.json(mockAgentList)
   }),
@@ -74,7 +92,6 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  // ── Models ─────────────────────────────────────────────────────
   http.get(`${API_BASE}/api/models`, () => {
     return HttpResponse.json(mockModelList)
   }),
@@ -94,12 +111,10 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  // ── Tools ──────────────────────────────────────────────────────
   http.get(`${API_BASE}/api/tools`, () => {
     return HttpResponse.json(mockToolList)
   }),
 
-  // ``POST /api/tools`` (이전 ``/api/tools/custom``)로 통합. definition_key 기반.
   http.post(`${API_BASE}/api/tools`, async ({ request }) => {
     const body = (await request.json()) as Record<string, unknown>
     return HttpResponse.json({
@@ -124,7 +139,6 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  // ── Credentials ────────────────────────────────────────────────
   http.get(`${API_BASE}/api/credentials`, () => {
     return HttpResponse.json(mockCredentialList)
   }),
@@ -150,7 +164,6 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  // ── Templates ──────────────────────────────────────────────────
   http.get(`${API_BASE}/api/templates`, () => {
     return HttpResponse.json(mockTemplateList)
   }),
@@ -159,12 +172,10 @@ export const handlers = [
     return HttpResponse.json({ ...mockTemplate, id: params.id })
   }),
 
-  // ── Agent Blueprints ──────────────────────────────────────────
   http.get(`${API_BASE}/api/agent-blueprints`, () => {
     return HttpResponse.json([])
   }),
 
-  // ── Conversations ──────────────────────────────────────────────
   http.get(`${API_BASE}/api/agents/:agentId/conversations`, () => {
     return HttpResponse.json(mockConversationList)
   }),
@@ -195,8 +206,6 @@ export const handlers = [
   }),
 
   http.get(`${API_BASE}/api/conversations/:id/messages`, () => {
-    // ``conversationsApi.messages``는 MessagesEnvelope를 받아 ``messages``만
-    // 반환하므로 mock도 envelope 형태로 맞춰 transform 경로까지 검증되게 한다.
     return HttpResponse.json({
       messages: mockMessageList,
       active_tip_message_id: null,
@@ -213,7 +222,6 @@ export const handlers = [
     })
   }),
 
-  // ── Triggers ───────────────────────────────────────────────────
   http.get(`${API_BASE}/api/triggers`, () => {
     return HttpResponse.json(mockTriggerList)
   }),
@@ -276,7 +284,6 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  // ── Usage ──────────────────────────────────────────────────────
   http.get(`${API_BASE}/api/agents/:agentId/usage`, () => {
     return HttpResponse.json({ total_tokens: 100000, estimated_cost: 0.85 })
   }),
@@ -285,7 +292,6 @@ export const handlers = [
     return HttpResponse.json(mockUsageSummary)
   }),
 
-  // ── Marketplace ─────────────────────────────────────────────────
   http.get(`${API_BASE}/api/marketplace/items/page`, () => {
     return HttpResponse.json(mockMarketplaceItemsPage)
   }),
@@ -294,7 +300,6 @@ export const handlers = [
     return HttpResponse.json(mockMarketplaceItemsPage.items)
   }),
 
-  // ── Builder v2 ──────────────────────────────────────────────────
   http.post(`${API_BASE}/api/builder`, async ({ request }) => {
     const body = (await request.json()) as Record<string, unknown>
     return HttpResponse.json({
@@ -308,7 +313,12 @@ export const handlers = [
     return HttpResponse.json({ ...mockBuilderSession, id: params.id })
   }),
 
-  http.post(`${API_BASE}/api/builder/:id/confirm`, () => {
-    return HttpResponse.json({ ...mockAgent, id: 'agent-from-builder' })
+  http.put(`${API_BASE}/api/builder/:id/conversation`, ({ params }) => {
+    return HttpResponse.json({
+      ...mockBuilderSession,
+      id: params.id,
+      conversation_id: 'builder-conversation-1',
+      conversation_agent_id: 'builder-runtime-agent-1',
+    })
   }),
 ]

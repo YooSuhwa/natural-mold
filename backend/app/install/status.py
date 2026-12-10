@@ -11,11 +11,11 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Final, Literal
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -33,7 +33,6 @@ Found = Literal["ok", "off", "error"]
 Verdict = Literal["ok", "warning", "error"]
 
 CHECK_TIMEOUT_SECONDS: Final = 10.0
-# A worker beats once per poll; three missed polls (and at least 30 s) mean it is gone.
 _MIN_WORKER_SILENCE: Final = 30.0
 
 
@@ -60,7 +59,7 @@ class SystemStatus:
     workers: list[JobWorker]
     live_workers: int
     queue: jobs.QueueSummary
-    checked_at: datetime = field(default_factory=jobs.now)
+    checked_at: datetime
 
 
 def verdict_for(requirement: Requirement, check: Check) -> Verdict:
@@ -70,7 +69,6 @@ def verdict_for(requirement: Requirement, check: Check) -> Verdict:
         return "error"
     if requirement == "recommended":
         return "warning"
-    # An optional component that is off is fine; one that is on but failing is not.
     return "warning" if check.found == "error" else "ok"
 
 
@@ -101,9 +99,9 @@ async def _pgvector(db: AsyncSession) -> Check:
     return Check("off", "not in this PostgreSQL image; use docker/postgres")
 
 
-def _worker(rows: list[JobWorker], queue: jobs.QueueSummary) -> tuple[Check, int]:
+def _worker(rows: list[JobWorker], queue: jobs.QueueSummary, at: datetime) -> tuple[Check, int]:
     limit = worker_silence_seconds()
-    live = sum(1 for row in rows if jobs.heartbeat_age(row).total_seconds() <= limit)
+    live = sum(1 for row in rows if jobs.heartbeat_age(row, at=at).total_seconds() <= limit)
     if live == 0:
         return Check("off", f"no worker heartbeat in the last {int(limit)} s"), 0
     if queue.overdue:
@@ -154,7 +152,7 @@ async def _guarded(key: ComponentKey, check: Callable[[], Awaitable[Check]]) -> 
         return await asyncio.wait_for(check(), CHECK_TIMEOUT_SECONDS)
     except TimeoutError:
         return Check("error", f"no answer in {int(CHECK_TIMEOUT_SECONDS)} s")
-    except Exception as exc:  # noqa: BLE001 - one failing check must not hide the others
+    except Exception as exc:
         logger.warning("system status check %s failed: %s", key, type(exc).__name__)
         return Check("error", type(exc).__name__)
 
@@ -168,8 +166,11 @@ async def collect(db: AsyncSession, *, profile_key: ProfileKey | None = None) ->
         "pgvector": await _guarded("pgvector", lambda: _pgvector(db)),
     }
     rows = await jobs.workers(db)
-    queue = await jobs.queue_summary(db)
-    found["worker"], live = _worker(rows, queue)
+    checked_at = (await db.execute(select(jobs.queue_clock(db)))).scalar_one()
+    if checked_at.tzinfo is None:
+        checked_at = checked_at.replace(tzinfo=UTC)
+    queue = await jobs.queue_summary(db, at=checked_at)
+    found["worker"], live = _worker(rows, queue, checked_at)
     network: dict[ComponentKey, Callable[[], Awaitable[Check]]] = {
         "object_store": lambda: _object_store(profile),
         "mcp_runtime": _mcp_runtime,
@@ -181,7 +182,6 @@ async def collect(db: AsyncSession, *, profile_key: ProfileKey | None = None) ->
     found.update(zip(network, results, strict=True))
     requirements = dict(profile.requirements)
     if settings.mcp_gateway_enabled:
-        # D10: with the gateway on, every MCP call goes through the runtime.
         requirements["mcp_runtime"] = "required"
     components = [
         ComponentStatus(
@@ -197,4 +197,4 @@ async def collect(db: AsyncSession, *, profile_key: ProfileKey | None = None) ->
     overall: Verdict = (
         "error" if "error" in verdicts else "warning" if "warning" in verdicts else "ok"
     )
-    return SystemStatus(key, overall, components, rows, live, queue)
+    return SystemStatus(key, overall, components, rows, live, queue, checked_at)

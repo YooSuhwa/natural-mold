@@ -1,12 +1,28 @@
 'use client'
 
+import { useId } from 'react'
 import { useTranslations } from 'next-intl'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import {
+  SettingBlockNote,
+  useMySettingBlock,
+} from '@/features/feature-settings/components/setting-block-note'
 import { hasPositiveContextWindow } from '@/lib/agents/runtime-policy-validation'
-import type { RuntimePolicyV1 } from '@/lib/types/runtime-policy'
+import {
+  AGENTS_ASYNC_SUBAGENTS,
+  CHAT_CONVERSATION_MESSAGES,
+  CHAT_GOALS,
+  CHAT_PAST_CONVERSATIONS,
+} from '@/lib/hooks/use-feature-settings'
+import type {
+  AsyncSubagentV1,
+  ReferencePolicyV1,
+  RuntimePolicyV1,
+} from '@/lib/types/runtime-policy'
+import type { LinkedSubAgent } from './use-linked-sub-agents'
 
 export type RuntimePolicySettingsSurface = 'existing-agent' | 'new-agent'
 
@@ -16,7 +32,11 @@ export interface RuntimePolicySettingsProps {
   readonly contextWindow: number | null
   readonly surface: RuntimePolicySettingsSurface
   readonly collapsible?: boolean
+  readonly subAgents?: readonly LinkedSubAgent[]
 }
+
+const NO_SUB_AGENTS: readonly LinkedSubAgent[] = []
+const DEFAULT_ASYNC_SUBAGENT: AsyncSubagentV1 = { notify_parent: true, update_strategy: 'enqueue' }
 
 const CUSTOM_RUNTIME_POLICY: RuntimePolicyV1 = {
   version: 1,
@@ -45,6 +65,42 @@ function updateTodo(policy: RuntimePolicyV1, enabled: boolean): RuntimePolicyV1 
   return { ...policy, todo: { enabled } }
 }
 
+function updateReference(policy: RuntimePolicyV1, change: ReferencePolicyV1): RuntimePolicyV1 {
+  const pastConversations =
+    change.past_conversations ?? policy.reference?.past_conversations ?? true
+  const conversationMessages =
+    change.conversation_messages ?? policy.reference?.conversation_messages ?? false
+  const rest = { ...policy }
+  delete rest.reference
+  if (pastConversations && !conversationMessages) return rest
+  return {
+    ...rest,
+    reference: {
+      ...(pastConversations ? {} : { past_conversations: false }),
+      ...(conversationMessages ? { conversation_messages: true } : {}),
+    },
+  }
+}
+
+function updateGoals(policy: RuntimePolicyV1, enabled: boolean): RuntimePolicyV1 {
+  const rest = { ...policy }
+  delete rest.goals
+  return enabled ? rest : { ...rest, goals: { enabled: false } }
+}
+
+function updateAsyncSubagent(
+  policy: RuntimePolicyV1,
+  agentId: string,
+  next: AsyncSubagentV1 | null,
+): RuntimePolicyV1 {
+  const agents = { ...policy.async_subagents?.agents }
+  if (next) agents[agentId] = next
+  else delete agents[agentId]
+  const rest = { ...policy }
+  delete rest.async_subagents
+  return Object.keys(agents).length > 0 ? { ...rest, async_subagents: { agents } } : rest
+}
+
 function updateSummarization(
   policy: RuntimePolicyV1,
   mode: RuntimePolicyV1['summarization'],
@@ -58,6 +114,7 @@ export function RuntimePolicySettings({
   contextWindow,
   surface,
   collapsible = false,
+  subAgents = NO_SUB_AGENTS,
 }: RuntimePolicySettingsProps) {
   const t = useTranslations('agent.settings.runtimePolicy')
   const isRecommended = value === null
@@ -66,6 +123,16 @@ export function RuntimePolicySettings({
   const invalidBalancedSelection = balancedSelected && !contextWindowAvailable
   const controlDisabled = isRecommended
   const balancedHelpId = 'runtime-policy-balanced-help'
+  const pastBlock = useMySettingBlock(CHAT_PAST_CONVERSATIONS, 'agent')
+  const messagesBlock = useMySettingBlock(CHAT_CONVERSATION_MESSAGES, 'agent')
+  const asyncBlock = useMySettingBlock(AGENTS_ASYNC_SUBAGENTS, 'agent')
+  const goalsBlock = useMySettingBlock(CHAT_GOALS, 'agent')
+  const goalsNoteId = useId()
+  const pastNoteId = useId()
+  const messagesNoteId = useId()
+  const asyncNoteId = useId()
+  const asyncDisabled = controlDisabled || asyncBlock !== null
+  const asyncDescribedBy = asyncBlock ? asyncNoteId : undefined
 
   function selectCustomPolicy() {
     if (!isRecommended) return
@@ -84,6 +151,21 @@ export function RuntimePolicySettings({
   function changeTodo(enabled: boolean) {
     if (!value) return
     onValueChange(updateTodo(value, enabled))
+  }
+
+  function changeReference(change: ReferencePolicyV1) {
+    if (!value) return
+    onValueChange(updateReference(value, change))
+  }
+
+  function changeGoals(enabled: boolean) {
+    if (!value) return
+    onValueChange(updateGoals(value, enabled))
+  }
+
+  function changeAsyncSubagent(agentId: string, next: AsyncSubagentV1 | null) {
+    if (!value) return
+    onValueChange(updateAsyncSubagent(value, agentId, next))
   }
 
   function changeSummarization(mode: RuntimePolicyV1['summarization']) {
@@ -138,11 +220,161 @@ export function RuntimePolicySettings({
             <div className="flex items-center justify-between gap-3">
               <p className="moldy-ui-caption text-muted-foreground">{t('todo.description')}</p>
               <Switch
+                disabled={controlDisabled}
                 checked={value?.todo.enabled ?? true}
                 onCheckedChange={changeTodo}
                 aria-label={t('todo.label')}
               />
             </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="font-medium">{t('pastConversations.title')}</span>
+            <div className="flex items-center justify-between gap-3">
+              <p className="moldy-ui-caption text-muted-foreground">
+                {t('pastConversations.description')}
+              </p>
+              <Switch
+                disabled={controlDisabled || pastBlock !== null}
+                checked={value?.reference?.past_conversations ?? true}
+                onCheckedChange={(enabled) => changeReference({ past_conversations: enabled })}
+                aria-label={t('pastConversations.label')}
+                aria-describedby={pastBlock ? pastNoteId : undefined}
+              />
+            </div>
+            {pastBlock ? (
+              <SettingBlockNote id={pastNoteId} block={pastBlock} className="moldy-ui-caption" />
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="font-medium">{t('conversationMessages.title')}</span>
+            <div className="flex items-center justify-between gap-3">
+              <p className="moldy-ui-caption text-muted-foreground">
+                {t('conversationMessages.description')}
+              </p>
+              <Switch
+                disabled={controlDisabled || messagesBlock !== null}
+                checked={value?.reference?.conversation_messages ?? false}
+                onCheckedChange={(enabled) => changeReference({ conversation_messages: enabled })}
+                aria-label={t('conversationMessages.label')}
+                aria-describedby={messagesBlock ? messagesNoteId : undefined}
+              />
+            </div>
+            {messagesBlock ? (
+              <SettingBlockNote
+                id={messagesNoteId}
+                block={messagesBlock}
+                className="moldy-ui-caption"
+              />
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="font-medium">{t('goals.title')}</span>
+            <div className="flex items-center justify-between gap-3">
+              <p className="moldy-ui-caption text-muted-foreground">{t('goals.description')}</p>
+              <Switch
+                disabled={controlDisabled || goalsBlock !== null}
+                checked={value?.goals?.enabled ?? true}
+                onCheckedChange={changeGoals}
+                aria-label={t('goals.label')}
+                aria-describedby={goalsBlock ? goalsNoteId : undefined}
+                data-testid="runtime-policy-goals"
+              />
+            </div>
+            {goalsBlock ? (
+              <SettingBlockNote id={goalsNoteId} block={goalsBlock} className="moldy-ui-caption" />
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="font-medium">{t('asyncSubagents.title')}</span>
+            <p className="moldy-ui-caption text-muted-foreground">
+              {t('asyncSubagents.description')}
+            </p>
+            {asyncBlock ? (
+              <SettingBlockNote id={asyncNoteId} block={asyncBlock} className="moldy-ui-caption" />
+            ) : null}
+            {subAgents.length === 0 ? (
+              <p className="moldy-ui-caption text-muted-foreground">{t('asyncSubagents.empty')}</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {subAgents.map((agent) => {
+                  const entry = value?.async_subagents?.agents[agent.id]
+                  const strategyId = `runtime-policy-async-strategy-${agent.id}`
+                  return (
+                    <li
+                      key={agent.id}
+                      className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background p-2"
+                      data-testid={`async-subagent-${agent.id}`}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="min-w-0 truncate font-medium">{agent.name}</span>
+                        <span className="flex shrink-0 items-center gap-2 moldy-ui-caption">
+                          {t('asyncSubagents.allow')}
+                          <Switch
+                            disabled={asyncDisabled}
+                            aria-describedby={asyncDescribedBy}
+                            checked={Boolean(entry)}
+                            onCheckedChange={(allowed) =>
+                              changeAsyncSubagent(
+                                agent.id,
+                                allowed ? { ...DEFAULT_ASYNC_SUBAGENT } : null,
+                              )
+                            }
+                            aria-label={t('asyncSubagents.allowLabel', { name: agent.name })}
+                          />
+                        </span>
+                      </div>
+                      {entry ? (
+                        <>
+                          <div className="flex items-center justify-between gap-3 moldy-ui-caption">
+                            {t('asyncSubagents.notifyParent')}
+                            <Switch
+                              disabled={asyncDisabled}
+                              aria-describedby={asyncDescribedBy}
+                              checked={entry.notify_parent !== false}
+                              onCheckedChange={(notify) =>
+                                changeAsyncSubagent(agent.id, { ...entry, notify_parent: notify })
+                              }
+                              aria-label={t('asyncSubagents.notifyParentLabel', {
+                                name: agent.name,
+                              })}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-3 moldy-ui-caption">
+                            <label htmlFor={strategyId}>{t('asyncSubagents.updateStrategy')}</label>
+                            <select
+                              id={strategyId}
+                              aria-label={t('asyncSubagents.updateStrategyLabel', {
+                                name: agent.name,
+                              })}
+                              className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                              disabled={asyncDisabled}
+                              aria-describedby={asyncDescribedBy}
+                              value={
+                                entry.update_strategy === 'interrupt' ? 'interrupt' : 'enqueue'
+                              }
+                              onChange={(event) =>
+                                changeAsyncSubagent(agent.id, {
+                                  ...entry,
+                                  update_strategy:
+                                    event.target.value === 'interrupt' ? 'interrupt' : 'enqueue',
+                                })
+                              }
+                            >
+                              <option value="enqueue">{t('asyncSubagents.enqueue')}</option>
+                              <option value="interrupt">{t('asyncSubagents.interrupt')}</option>
+                            </select>
+                          </div>
+                        </>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </div>
 
           <fieldset className="flex flex-col gap-2">

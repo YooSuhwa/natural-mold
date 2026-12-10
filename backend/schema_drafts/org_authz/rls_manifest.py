@@ -82,8 +82,6 @@ PLATFORM_ONLY: Final = frozenset(
         "_m11_tool_backfill_provenance",
         "_m9_migrated_connections",
         "agent_creation_sessions",
-        # LangGraph creates these outside Alembic. Only the trusted checkpoint
-        # adapter may access them after checking conversation tenant/ownership.
         "checkpoints",
         "checkpoint_blobs",
         "checkpoint_writes",
@@ -118,9 +116,6 @@ class ChildRule:
     catalog_read: bool = False
 
 
-# Every parent is checked, including secondary links that could otherwise be
-# reassigned to a foreign tenant while leaving the primary owner unchanged.
-# Nullable links are checked when present; the non-null owner is never optional.
 CHILDREN: Final = MappingProxyType(
     {
         "agent_mcp_tools": ChildRule(

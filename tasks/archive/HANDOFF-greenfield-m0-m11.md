@@ -4,7 +4,7 @@
 **브랜치**: `feature/greenfield-credentials`
 **작업일**: 2026-04-29 ~ 2026-04-30 (2 세션, 11 마일스톤)
 **팀**: 사티아(PO) + 피차이 + 젠슨 + 베조스 + 팀쿡 + 저커버그 (TTH 사일로)
-**참조**: `PLAN.md`, `CHECKPOINT.md`, `docs/design-docs/adr-009-greenfield-credentials.md`
+**참조**: `PLAN.md`, `fcbfd39c8:CHECKPOINT.md`, `docs/design-docs/adr-009-greenfield-credentials.md`
 
 ## 마일스톤 진행 (M0~M10)
 
@@ -132,7 +132,7 @@
 
 ---
 
-## 7. 배운 점 (progress.txt 발췌)
+## 7. 배운 점 (3e6db53c8:progress.txt 발췌)
 
 ### M2 — Credential 도메인
 - aiosqlite는 FK CASCADE 자동 enforce 안 함 — PostgreSQL 환경에서만 검증
@@ -176,7 +176,7 @@ b87664e [chore] M0+M1: 거버넌스 + 브랜딩 검증 + Cipher V2
 gh pr create \
   --base main \
   --title "Credential / Tools / Skills 그린필드 리라이트" \
-  --body-file HANDOFF.md
+  --body-file tasks/archive/HANDOFF-greenfield-m0-m11.md
 ```
 
 **라벨**: `breaking-change`, `database-migration`, `frontend`, `backend`, `security`

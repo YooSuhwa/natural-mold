@@ -5,19 +5,17 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ExitResourceType = Literal["agent", "skill", "tool", "mcp_server", "credential"]
+ExitResourceType = Literal["agent", "skill", "tool", "mcp_server", "credential", "room"]
 ExitAction = Literal["transfer", "delete"]
 
 
 class OwnedResource(BaseModel):
     resource_type: str
     resource_id: UUID
-    name: str
-    archived: bool = False  # agents in the trash stay with their owner (10.7 "보관")
+    name: str | None
+    archived: bool = False
     transferable: bool = True
-    blocked_by: dict[str, object] | None = None  # 409 transfer_blocked details, if any
-    # The caller may move it now via E-01 transfer (``can_govern``); the removal itself
-    # transfers it either way. Legacy: only the owner governs, so an admin cannot.
+    blocked_by: dict[str, object] | None = None
     can_transfer_now: bool = False
 
 
@@ -38,9 +36,9 @@ class MemberExitPreview(BaseModel):
     grants: list[HeldGrant]
     group_ids: list[UUID]
     roles: list[str]
-    trigger_ids: list[UUID]  # active, paused on removal
-    deployment_ids: list[UUID]  # active, disabled on removal
-    api_key_ids: list[UUID]  # unrevoked, revoked on removal
+    trigger_ids: list[UUID]
+    deployment_ids: list[UUID]
+    api_key_ids: list[UUID]
 
 
 class ExitResolution(BaseModel):
@@ -48,14 +46,14 @@ class ExitResolution(BaseModel):
 
     resource_type: ExitResourceType
     resource_id: UUID
-    action: ExitAction = "transfer"  # delete: credentials only; agents are archived first
+    action: ExitAction = "transfer"
     new_owner_id: UUID | None = None
 
 
 class MemberRemoval(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    reason: str = Field(min_length=1, max_length=500)  # governance audit reason (10.7)
+    reason: str = Field(min_length=1, max_length=500)
     resolutions: list[ExitResolution] = Field(default_factory=list, max_length=500)
 
 

@@ -13,7 +13,10 @@ function appendParam(
 export const auditApi = {
   listEvents: (filters: AuditEventListParams = {}) => {
     const params = new URLSearchParams()
-    appendParam(params, 'scope', filters.scope ?? 'mine')
+    const scope = filters.scope ?? 'mine'
+    const company = typeof scope === 'object'
+    if (company) params.set('view', 'summary')
+    else params.set('scope', scope)
     appendParam(params, 'limit', filters.limit ?? 50)
     appendParam(params, 'cursor', filters.cursor)
     appendParam(params, 'action', filters.action)
@@ -26,7 +29,9 @@ export const auditApi = {
     appendParam(params, 'run_id', filters.run_id)
     appendParam(params, 'created_from', filters.created_from)
     appendParam(params, 'created_to', filters.created_to)
-    const query = params.toString()
-    return apiFetch<AuditEventPage>(`/api/audit-events${query ? `?${query}` : ''}`)
+    const path = company
+      ? `/api/tenants/${encodeURIComponent(scope.tenantId)}/audit-events`
+      : '/api/audit-events'
+    return apiFetch<AuditEventPage>(`${path}?${params}`)
   },
 }

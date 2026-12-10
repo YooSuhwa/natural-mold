@@ -23,14 +23,11 @@ interface TransferOwnershipDialogProps {
   resourceType: ShareResourceType
   resourceId: string
   resourceName: string
-  /** Current owner: never offered as the new owner. */
   ownerId: string
-  /** Owners may keep a manager grant; governors must give a reason (10.7). */
   isOwner: boolean
   onTransferred?: () => void
 }
 
-/** S17 ownership transfer over the E-01 `POST …/transfer` API. */
 export function TransferOwnershipDialog(props: TransferOwnershipDialogProps) {
   const t = useTranslations('sharing.transferDialog')
   return (
@@ -64,9 +61,9 @@ function TransferBody({
   const [error, setError] = useState<string | null>(null)
 
   const snapshot = backend.snapshot
-  // Fail closed: no submit until the access list proves the caller may govern.
   const canGovern = snapshot?.canGovern === true && backend.transfer !== null
-  const reasonMissing = !isOwner && reason.trim().length === 0
+  const acceptsReason = resourceType !== 'room'
+  const reasonMissing = acceptsReason && !isOwner && reason.trim().length === 0
   const delegations = snapshot?.delegations?.length ?? 0
 
   async function run() {
@@ -75,7 +72,7 @@ function TransferBody({
     try {
       await backend.transfer({
         new_owner_id: owner.id,
-        reason: reason.trim() || null,
+        ...(acceptsReason && { reason: reason.trim() || null }),
         keep_manager: isOwner && keepManager,
       })
       toast.success(tTransfer('done', { name: owner.displayName }))
@@ -112,6 +109,7 @@ function TransferBody({
             ) : (
               <PrincipalPicker
                 types={['user']}
+                freshSearch={resourceType === 'room'}
                 excludeKeys={new Set([principalKey('user', ownerId)])}
                 label={tTransfer('newOwner')}
                 onPick={setOwner}
@@ -127,18 +125,20 @@ function TransferBody({
                 <span id={keepId}>{tTransfer('keepManager')}</span>
               </div>
             ) : null}
-            <div className="space-y-1.5">
-              <label htmlFor={reasonId} className="text-sm">
-                {isOwner ? tTransfer('reasonOptional') : tTransfer('reasonRequired')}
-              </label>
-              <Textarea
-                id={reasonId}
-                value={reason}
-                maxLength={500}
-                aria-required={!isOwner}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </div>
+            {acceptsReason ? (
+              <div className="space-y-1.5">
+                <label htmlFor={reasonId} className="text-sm">
+                  {isOwner ? tTransfer('reasonOptional') : tTransfer('reasonRequired')}
+                </label>
+                <Textarea
+                  id={reasonId}
+                  value={reason}
+                  maxLength={500}
+                  aria-required={!isOwner}
+                  onChange={(event) => setReason(event.target.value)}
+                />
+              </div>
+            ) : null}
             {delegations > 0 ? (
               <p className="text-xs text-muted-foreground">
                 {t('delegations', { count: delegations })}

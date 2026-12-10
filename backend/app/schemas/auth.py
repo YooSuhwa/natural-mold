@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 from typing import Literal
 
 from pydantic import (
@@ -15,6 +14,8 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from app.schemas.timestamp import UtcDatetime
 
 AvatarMode = Literal["auto", "initials", "image"]
 EditableAvatarMode = Literal["auto", "initials"]
@@ -32,8 +33,6 @@ class RegisterRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     invitation_token: SecretStr | None = Field(default=None, min_length=1, max_length=256)
     display_name: str | None = Field(None, min_length=1, max_length=80)
-    # Legacy web clients used ``name``. Keep accepting it while the frontend
-    # switches copy to "display name".
     name: str | None = Field(None, min_length=1, max_length=100)
 
     @field_validator("display_name", "name")
@@ -82,8 +81,8 @@ class UserResponse(BaseModel):
     avatar_image_url: str | None = None
     is_super_user: bool
     is_active: bool = True
-    created_at: datetime
-    last_login_at: datetime | None = None
+    created_at: UtcDatetime
+    last_login_at: UtcDatetime | None = None
 
 
 class ProfileUpdateRequest(BaseModel):

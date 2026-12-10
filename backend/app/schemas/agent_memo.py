@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from hashlib import sha256
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from app.schemas.memory import (
     MAX_MEMORY_CONTENT_LENGTH,
@@ -15,8 +16,11 @@ from app.schemas.memory import (
 )
 
 MAX_AGENT_MEMO_LENGTH = 20000
-# Shown when proposing: the agent's editors read the proposed text (11.8).
 MEMO_PROPOSAL_AUDIENCE: Literal["agent_editors"] = "agent_editors"
+
+
+def memo_revision(content: str) -> str:
+    return sha256(content.encode("utf-8")).hexdigest()
 
 
 def _strip(value: str | None) -> str | None:
@@ -31,7 +35,12 @@ def _strip(value: str | None) -> str | None:
 class AgentMemoOut(BaseModel):
     agent_id: uuid.UUID
     content: str
-    enabled: bool  # served to runs (11.8 per-agent switch; new agents start off)
+    enabled: bool
+
+    @computed_field
+    @property
+    def revision(self) -> str:
+        return memo_revision(self.content)
 
 
 class AgentMemoUpdate(BaseModel):
@@ -39,6 +48,7 @@ class AgentMemoUpdate(BaseModel):
 
     content: str | None = Field(default=None, max_length=MAX_AGENT_MEMO_LENGTH)
     enabled: bool | None = None
+    expected_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
     def _something(self) -> AgentMemoUpdate:
@@ -77,5 +87,6 @@ class AgentMemoProposalOut(BaseModel):
     created_at: datetime
     resolved_at: datetime | None = None
     visible_to: Literal["agent_editors"] = MEMO_PROPOSAL_AUDIENCE
+    flags: dict[str, bool] = Field(default_factory=dict)
 
     model_config = ConfigDict(from_attributes=True)

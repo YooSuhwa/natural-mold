@@ -205,7 +205,7 @@ async def test_retry_needs_csrf_and_sync_then_makes_the_row_due_and_audits(
         assert (await client.post(f"{BASE}/failures/{missing}/retry")).status_code == 404
     row = await db.get(AuthzOutbox, failing, populate_existing=True)
     assert row is not None
-    assert row.next_attempt_at.replace(tzinfo=UTC) <= datetime.now(UTC)  # SQLite: naive
+    assert row.next_attempt_at.replace(tzinfo=UTC) <= datetime.now(UTC)
     assert row.attempts == 12 and row.processed_at is None
     events = list(await db.scalars(select(AuditEvent)))
     found = sorted((e.outcome, e.reason_code or "", e.target_id or "") for e in events)

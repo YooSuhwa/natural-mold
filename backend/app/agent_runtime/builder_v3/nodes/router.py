@@ -41,7 +41,7 @@ _SYSTEM_PROMPT = (
     " - middlewares: 미들웨어 추천 변경\n"
     " - prompt: 시스템 프롬프트 수정\n"
     " - image: 에이전트 이미지 변경\n\n"
-    "응답 형식: {\"target\": \"<label>\", \"reason\": \"<짧은 설명>\"}"
+    '응답 형식: {"target": "<label>", "reason": "<짧은 설명>"}'
 )
 
 
@@ -74,7 +74,6 @@ async def router(state: BuilderState) -> Command:
             },
         )
 
-    # 모호 → ask_user fallback
     answer = interrupt(
         {
             "type": "ask_user",
@@ -90,7 +89,7 @@ async def router(state: BuilderState) -> Command:
     )
 
     text = str(answer or "").lower()
-    fallback_target = "phase3_recommend_tools"  # 가장 흔한 케이스
+    fallback_target = "phase3_recommend_tools"
     if "이름" in text or "설명" in text or "intent" in text:
         fallback_target = "phase2_analyze_intent"
     elif "도구" in text or "tool" in text:

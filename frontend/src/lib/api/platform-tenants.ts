@@ -14,10 +14,6 @@ import type {
 
 const BASE = '/api/admin/tenants'
 
-/**
- * Backend `etag(updated_at)` is the quoted `isoformat()` (`+00:00`), while JSON carries
- * `Z`; echo the server form or the mutation answers `stale_version`.
- */
 export function tenantVersionHeader(updatedAt: string): Record<string, string> {
   return { 'If-Match': `"${updatedAt.replace(/Z$/, '+00:00')}"` }
 }
@@ -34,7 +30,6 @@ function post<T>(path: string, updatedAt: string | null, body?: unknown): Promis
   })
 }
 
-/** Operator company API (plan 9.7, S03/S04): SUPER and SaaS only, platform scope. */
 export const platformTenantsApi = {
   installation: () => apiFetch<PlatformInstallation>('/api/me/installation'),
   list: (query: PlatformTenantQuery = {}) => {

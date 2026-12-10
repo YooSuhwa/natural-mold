@@ -14,6 +14,7 @@ from app.authz.agent_projection_scope import (
     AgentPresentation,
     load_agent_presentation,
     mcp_link_scope,
+    personal_agent_activity_scope,
     projection_options,
     tool_link_scope,
 )
@@ -25,6 +26,7 @@ from app.authz.private_actor import (
 )
 from app.authz.scoping import private_scope_predicate
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
+from app.models.conversation import Conversation
 from app.models.mcp_tool import AgentMcpToolLink
 from app.models.model import Model
 from app.models.skill import AgentSkillLink
@@ -57,9 +59,6 @@ async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
     """
 
     await require_private_actor(db, context)
-    from sqlalchemy import func
-
-    from app.models.conversation import Conversation
 
     last_used_subq = (
         select(
@@ -67,7 +66,7 @@ async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
             func.max(Conversation.updated_at).label("last_used_at"),
             func.coalesce(func.sum(Conversation.unread_count), 0).label("unread_count"),
         )
-        .where(private_scope_predicate(Conversation, context))
+        .where(personal_agent_activity_scope(context))
         .group_by(Conversation.agent_id)
         .subquery()
     )
@@ -77,7 +76,6 @@ async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
         .outerjoin(last_used_subq, Agent.id == last_used_subq.c.agent_id)
         .where(
             private_scope_predicate(Agent, context),
-            # Hidden runtime rows (skill builder 등) never surface in lists.
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
             Agent.archived_at.is_(None),
         )
@@ -88,7 +86,6 @@ async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
     rows = result.all()
     agents: list[Agent] = []
     for agent, last_used, unread_count in rows:
-        # Stash on the ORM instance — picked up by ``_agent_to_response``.
         agent._last_used_at = last_used  # noqa: SLF001 — deliberate stash, read by _agent_to_response
         agent._unread_count = int(unread_count or 0)  # noqa: SLF001
         agents.append(agent)
@@ -106,7 +103,6 @@ async def list_agent_summaries(
 
     await require_private_actor(db, context)
     scope = agent_scope if agent_scope is not None else private_scope_predicate(Agent, context)
-    from app.models.conversation import Conversation
 
     user_agent_ids = (
         select(Agent.id)
@@ -125,7 +121,7 @@ async def list_agent_summaries(
             func.coalesce(func.sum(Conversation.unread_count), 0).label("unread_count"),
         )
         .where(Conversation.agent_id.in_(select(user_agent_ids.c.id)))
-        .where(private_scope_predicate(Conversation, context))
+        .where(personal_agent_activity_scope(context))
         .group_by(Conversation.agent_id)
         .subquery()
     )
@@ -219,11 +215,10 @@ async def get_agent(db: AsyncSession, agent_id: uuid.UUID, context: OrgContext) 
         agent = result.scalar_one_or_none()
         if agent is None:
             return None
-        from app.models.conversation import Conversation
 
         unread_result = await db.execute(
             select(func.coalesce(func.sum(Conversation.unread_count), 0)).where(
-                Conversation.agent_id == agent_id, private_scope_predicate(Conversation, context)
+                Conversation.agent_id == agent_id, personal_agent_activity_scope(context)
             )
         )
         agent_with_unread = cast(Any, agent)

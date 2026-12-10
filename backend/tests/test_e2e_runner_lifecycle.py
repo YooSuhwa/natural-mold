@@ -11,15 +11,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_test_runner as runner  # noqa: E402
-from e2e_cleanup_checker import ManifestValidationError, validate_payload  # noqa: E402
-from e2e_runner_contract import build_e2e_dsns  # noqa: E402
-from e2e_runner_export import ExportFile, ExportReceipt  # noqa: E402
-from e2e_runner_process import ProcessResult  # noqa: E402
-from e2e_runner_runtime import E2eResources, ProvisioningError  # noqa: E402
-from e2e_runner_scenario import cleanup_passed, live_egress_passed  # noqa: E402
-from postgres_manifest_io import RunnerInterrupted  # noqa: E402
-from postgres_runner_runtime import OwnedContainer  # noqa: E402
+import e2e_test_runner as runner
+from e2e_cleanup_checker import ManifestValidationError, validate_payload
+from e2e_runner_contract import build_e2e_dsns
+from e2e_runner_export import ExportFile, ExportReceipt
+from e2e_runner_process import ProcessResult
+from e2e_runner_runtime import E2eResources, ProvisioningError
+from e2e_runner_scenario import cleanup_passed, live_egress_passed
+from postgres_manifest_io import RunnerInterrupted
+from postgres_runner_runtime import OwnedContainer
 
 
 def _resources(tmp_path: Path) -> E2eResources:

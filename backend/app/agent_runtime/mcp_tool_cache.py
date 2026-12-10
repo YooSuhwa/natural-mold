@@ -68,10 +68,10 @@ def _store(key: str, tools: list[BaseTool], tags: frozenset[str], ttl_seconds: f
 def _clone_tool(tool: BaseTool) -> BaseTool:
     try:
         return tool.model_copy(deep=True)
-    except Exception:  # noqa: BLE001
+    except Exception:
         try:
             return tool.model_copy()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return tool
 
 

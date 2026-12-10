@@ -1,4 +1,4 @@
-# progress.txt — feature/credentials-field-keys-cache (백로그 C)
+# tasks/archive/progress-backlog-c.txt — feature/credentials-field-keys-cache (백로그 C)
 
 팀 공유 메모리. 이전 작업의 progress는 `tasks/archive/progress-backlog-b.txt`로 아카이브됨.
 

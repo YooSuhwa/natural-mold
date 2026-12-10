@@ -15,39 +15,51 @@ from typing import Any, Final, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.conversation_run import ConversationRun
+from app.authz.conversation_run_scope import (
+    origin_conversation_scope,
+    origin_envelope_scope,
+    run_parent_conversation_scope,
+)
+from app.exceptions import ConflictError
+from app.models.agent_api import AgentApiRun
+from app.models.agent_trigger_run import AgentTriggerRun
+from app.models.conversation import Conversation
+from app.models.conversation_run import RUN_OPERATIONS, ConversationRun
 
-RunPath = Literal["chat", "trigger", "api", "channel", "subagent"]
+RunPath = Literal["chat", "trigger", "api", "channel", "subagent", "workflow"]
 
 
 @dataclass(frozen=True, slots=True)
 class MemoryPathAccess:
-    user_scope: bool  # the runner's personal global memory
-    agent_scope: bool  # the runner's memory for this agent
-    write_tools: bool  # memory write tools may be attached
-    memo_mount: bool  # legacy mode: AGENTS.md mounted as a writable memory source
+    user_scope: bool
+    agent_scope: bool
+    write_tools: bool
+    memo_mount: bool
 
 
 _ACCESS: Final[dict[str, MemoryPathAccess]] = {
     "chat": MemoryPathAccess(True, True, True, True),
-    # The trigger owner's agent memory; personal global memory never reaches a schedule.
     "trigger": MemoryPathAccess(False, True, True, False),
-    # An external caller, a channel or a child agent sees no personal memory and writes none.
     "api": MemoryPathAccess(False, False, False, False),
     "channel": MemoryPathAccess(False, False, False, False),
     "subagent": MemoryPathAccess(False, False, False, False),
+    "workflow": MemoryPathAccess(False, True, False, False),
 }
 _CLOSED: Final = MemoryPathAccess(False, False, False, False)
 
-# ``conversation_runs.run_source`` (principal vocabulary) → path.
 _RUN_SOURCES: Final[dict[str, RunPath]] = {
     "CHAT": "chat",
     "TRIGGER": "trigger",
     "API": "api",
     "CHANNEL": "channel",
     "SUBAGENT": "subagent",
+    "WORKFLOW": "workflow",
 }
 _MAX_CHAIN: Final = 64
+
+
+def unsupported_run_source() -> ConflictError:
+    return ConflictError("UNSUPPORTED_RUN_SOURCE", "The run's execution source cannot be verified.")
 
 
 def memory_access(path: str) -> MemoryPathAccess:
@@ -65,30 +77,73 @@ def allowed_scopes_for(path: str, allowed: str) -> str | None:
     return "user" if user else "agent" if agent else None
 
 
-async def origin_run_path(db: AsyncSession, run: ConversationRun) -> RunPath:
-    """The path of the first run in ``run``'s resume chain (``parent_run_id`` links).
-
-    A chain that cannot be followed to its start (a missing parent, a cycle, an overlong
-    chain) reads as ``channel``: no personal memory rather than a guessed chat run.
-    """
+async def origin_run(db: AsyncSession, run: ConversationRun) -> ConversationRun | None:
+    """The first run in ``run``'s resume chain (``parent_run_id`` links), or ``None`` when
+    the chain cannot be followed to its start (a missing parent, a cycle, an overlong one)."""
     current = run
     seen: set[uuid.UUID] = set()
     while current.parent_run_id is not None:
+        if current.run_source is not None and current.run_source not in _RUN_SOURCES:
+            raise unsupported_run_source()
         seen.add(current.id)
         if current.parent_run_id in seen or len(seen) >= _MAX_CHAIN:
-            return "channel"
+            return None
         parent = (
             await db.execute(
-                select(ConversationRun).where(ConversationRun.id == current.parent_run_id)
+                select(ConversationRun)
+                .join(Conversation, run_parent_conversation_scope())
+                .where(ConversationRun.id == current.parent_run_id, origin_conversation_scope(run))
             )
         ).scalar_one_or_none()
         if parent is None:
-            return "channel"
+            return None
         current = parent
-    return _RUN_SOURCES.get(current.run_source or "", "chat")
+    return current
 
 
-# A tool result that brings no outside text into the conversation (5.3-1).
+async def origin_run_path(db: AsyncSession, run: ConversationRun) -> RunPath:
+    """The path of the first run in ``run``'s resume chain.
+
+    A broken chain reads as ``channel``: no personal memory rather than a guessed chat run.
+    """
+    first = await origin_run(db, run)
+    if first is None:
+        return "channel"
+    if first.run_source is not None:
+        path = _RUN_SOURCES.get(first.run_source)
+        if path is None:
+            raise unsupported_run_source()
+        return path
+
+    if first.invoker_type is not None or first.source not in RUN_OPERATIONS:
+        raise unsupported_run_source()
+    legacy = (
+        await db.execute(
+            select(
+                Conversation.source,
+                AgentApiRun.id,
+                AgentTriggerRun.id,
+                origin_envelope_scope(AgentApiRun),
+                origin_envelope_scope(AgentTriggerRun)
+                & (AgentTriggerRun.agent_id == first.agent_id),
+            )
+            .select_from(Conversation)
+            .outerjoin(AgentApiRun, AgentApiRun.conversation_run_id == first.id)
+            .outerjoin(AgentTriggerRun, AgentTriggerRun.conversation_run_id == first.id)
+            .where(origin_conversation_scope(first))
+        )
+    ).one_or_none()
+    if legacy is not None:
+        conversation_source, api, trigger, valid_api, valid_trigger = legacy
+        if api and not trigger and valid_api:
+            return "api"
+        if trigger and not api and valid_trigger:
+            return "trigger"
+        if not api and not trigger and conversation_source in {"ui", "draft", "side_chat"}:
+            return "chat"
+    raise unsupported_run_source()
+
+
 INTERNAL_TOOLS: Final = frozenset(
     {
         "propose_memory",
@@ -131,6 +186,7 @@ __all__ = [
     "RunPath",
     "allowed_scopes_for",
     "memory_access",
+    "origin_run",
     "origin_run_path",
     "state_has_outside_content",
 ]

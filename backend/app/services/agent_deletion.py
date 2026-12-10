@@ -28,6 +28,7 @@ from app.services.agent_execution_owner import (
     stage_participant_cancel_intents,
 )
 from app.services.agent_lifecycle_locks import lock_agent_tree
+from app.services.room_agent_bindings import retire_room_agent
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +86,7 @@ async def stage_agent_archive(
     """Stage the complete durable archive mutation without committing."""
     locked_agent = (
         await db.execute(
-            select(Agent.id, Agent.archived_at)
+            select(Agent.id, Agent.org_id, Agent.tenant_id, Agent.archived_at)
             .where(Agent.id == request.agent_id)
             .with_for_update(of=Agent)
         )
@@ -94,15 +95,18 @@ async def stage_agent_archive(
         raise agent_not_found()
     archived_at = locked_agent.archived_at or request.archived_at
     if archived_at.tzinfo is not None:
-        # An agent archived before reads back timezone-aware from PostgreSQL; the naive
-        # UTC columns below (queue_paused_at, run inputs, share links, triggers) made asyncpg
-        # refuse it, so re-deleting an archived agent with conversations was a 500.
         archived_at = archived_at.astimezone(UTC).replace(tzinfo=None)
     if locked_agent.archived_at is None:
         await db.execute(
             update(Agent)
             .where(Agent.id == request.agent_id, Agent.archived_at.is_(None))
             .values(archived_at=archived_at, archived_by=request.actor_user_id)
+        )
+        await retire_room_agent(
+            db,
+            agent_id=request.agent_id,
+            org_id=locked_agent.org_id,
+            tenant_id=locked_agent.tenant_id,
         )
 
     conversation_ids = tuple(
@@ -203,7 +207,7 @@ async def delete_agent(db: AsyncSession, agent: Agent, context: OrgContext) -> N
 
     F-02: no app route calls it; it does not commit, so its queued delegation revokes
     stay on the session for the caller's ``commit_and_apply`` (or the outbox worker)."""
-    mark_org_writer(db)  # archive may revoke: any prefix takes the org row FOR UPDATE
+    mark_org_writer(db)
     await lock_archive_target(db, agent.id, context.user_id)
     await resolve_private_actor(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)

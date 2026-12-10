@@ -63,7 +63,6 @@ async def _seed_basic() -> dict[str, uuid.UUID]:
         yesterday = today - timedelta(days=1)
         two_days = today - timedelta(days=2)
 
-        # Per-user: one row per day.
         for d, ti, to_, cost in [
             (two_days, 100, 50, "0.0010"),
             (yesterday, 200, 100, "0.0020"),
@@ -80,8 +79,6 @@ async def _seed_basic() -> dict[str, uuid.UUID]:
                 )
             )
 
-        # Per-agent / per-model axes come from the user's own billed usage (F-14);
-        # another caller's usage on the same agent must not show up.
         noon = datetime.combine(today, time(12))
         for agent, caller, tokens_in, tokens_out, cost in [
             (agent_a, user.id, 300, 150, "0.0030"),
@@ -119,7 +116,6 @@ async def test_user_axis_returns_three_days(client: AsyncClient) -> None:
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert len(data) == 3
-    # Sorted oldest → newest
     assert data[0]["date"] < data[-1]["date"]
     assert data[-1]["total_tokens_in"] == 400
     assert data[-1]["target_id"] is None
@@ -131,7 +127,6 @@ async def test_agent_axis_group_by_target_resolves_labels(client: AsyncClient) -
     resp = await client.get("/api/usage/daily?target_kind=agent&group_by=target")
     assert resp.status_code == 200, resp.text
     data = resp.json()
-    # Two agent rows on today.
     today = date_type.today().isoformat()
     today_rows = [r for r in data if r["date"] == today]
     assert len(today_rows) == 2
@@ -151,10 +146,9 @@ async def test_model_axis_scoped_through_agent(client: AsyncClient) -> None:
     data = resp.json()
     today = date_type.today().isoformat()
     today_rows = [r for r in data if r["date"] == today]
-    # Both models should appear with their display names.
     labels = {row["target_label"] for row in today_rows}
     assert "GPT-4o" in labels and "Claude Sonnet" in labels
-    assert sum(row["total_tokens_in"] for row in today_rows) == 400  # own usage only
+    assert sum(row["total_tokens_in"] for row in today_rows) == 400
 
 
 @pytest.mark.asyncio
@@ -167,7 +161,7 @@ async def test_window_filters_apply(client: AsyncClient) -> None:
     )
     assert resp.status_code == 200
     data = resp.json()
-    assert len(data) == 2  # excluded the 2-days-ago row
+    assert len(data) == 2
 
 
 @pytest.mark.asyncio
@@ -205,7 +199,51 @@ async def test_user_isolation(client: AsyncClient) -> None:
     resp = await client.get("/api/usage/daily?target_kind=user")
     assert resp.status_code == 200
     data = resp.json()
-    # Only the test user's three rows; the foreign 99999 row is hidden.
     assert all(row["total_tokens_in"] != 99999 for row in data)
-    # Use seeds variable so flake8 stays happy.
     assert seeds["user_id"] == TEST_USER_ID
+
+
+@pytest.mark.asyncio
+async def test_my_daily_filters_billed_organization_on_every_axis(client: AsyncClient) -> None:
+    from sqlalchemy import update
+
+    from tests.authz.d04_support import OTHER_ORG_ID
+
+    seeds = await _seed_basic()
+    today = date_type.today()
+    async with TestSession() as db:
+        await db.execute(
+            update(DailySpendUser).values(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID)
+        )
+        db.add(
+            DailySpendUser(
+                date=today,
+                user_id=TEST_USER_ID,
+                tenant_id=TEST_TENANT_ID,
+                org_id=OTHER_ORG_ID,
+                total_cost_usd=Decimal("9"),
+                request_count=1,
+            )
+        )
+        await db.execute(update(TokenUsage).values(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID))
+        await db.execute(
+            update(TokenUsage)
+            .where(TokenUsage.agent_id == seeds["agent_b"])
+            .values(org_id=OTHER_ORG_ID)
+        )
+        await db.commit()
+    for axis, expected in [("user", 0.004), ("agent", 0.003), ("model", 0.003)]:
+        for group in ("date", "target"):
+            params = {
+                "target_kind": axis,
+                "group_by": group,
+                "from": today.isoformat(),
+                "to": today.isoformat(),
+            }
+            rows = await client.get("/api/me/usage/daily", params=params)
+            assert rows.status_code == 200
+            assert [row["total_cost_usd"] for row in rows.json()] == [expected]
+    old = await client.get(
+        "/api/usage/daily", params={"target_kind": "user", "from": today.isoformat()}
+    )
+    assert old.json()[0]["total_cost_usd"] == 9.004

@@ -70,7 +70,7 @@ describe('OrganizationSwitcher', () => {
 
     const trigger = await screen.findByTestId('organization-switcher-trigger')
     expect(trigger).toHaveTextContent('Alpha')
-    expect(trigger).toHaveTextContent('Hancom')
+    expect(trigger).toHaveTextContent('Sample Company')
 
     await userEvent.click(trigger)
     expect(await screen.findByText('사용할 수 없는 회사')).toBeInTheDocument()
@@ -109,7 +109,7 @@ describe('OrganizationSwitcher with a single organization', () => {
     renderSwitcher()
     const current = await screen.findByTestId('organization-switcher-current')
     expect(current).toHaveTextContent('Alpha')
-    expect(current).toHaveTextContent('Hancom')
+    expect(current).toHaveTextContent('Sample Company')
     expect(screen.queryByTestId('organization-switcher-trigger')).not.toBeInTheDocument()
   })
 })

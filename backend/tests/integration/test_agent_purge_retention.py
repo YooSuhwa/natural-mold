@@ -51,7 +51,6 @@ from tests.integration.agent_purge_retention_assertions import (
 async def test_native_purge_preserves_exact_two_owner_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: a complete two-owner graph, independently owned key, Agent files, and offload bytes.
     async with registered_lifecycle_fixture(monkeypatch) as fixture:
         graph = fixture.graph
         before = await assert_lifecycle_graph(fixture.sessions, graph)
@@ -133,7 +132,6 @@ async def test_native_purge_preserves_exact_two_owner_history(
                 assert archived.status_code == 204, archived.text
             await acknowledge_archived_runs(fixture)
 
-            # When: the active direct org-admin completes typed-name purge.
             async with actor_client(fixture, fixture.actors.direct_org_admin_id) as (client, csrf):
                 purged = await client.post(
                     f"/api/agents/{graph.root_agent_id}/purge",
@@ -143,7 +141,6 @@ async def test_native_purge_preserves_exact_two_owner_history(
             assert purged.status_code == 200, purged.text
             assert projection_calls == 3
 
-            # Then: exact retained identities and byte hashes survive in a fresh session.
             async with fixture.sessions() as db:
                 conversations = tuple(
                     await db.scalars(

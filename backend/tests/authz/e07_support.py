@@ -96,7 +96,7 @@ async def set_limit(db: AsyncSession, *, allow_system_models: bool) -> None:
 @contextmanager
 def enforced(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[OwnerStore]:
     """Serve the routes in enforce mode against a fake tuple store."""
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
+    monkeypatch.setattr("app.database.async_session", TestSession)
     store = OwnerStore()
     service = AuthzService(store, mode="enforce")
 

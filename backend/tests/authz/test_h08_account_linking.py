@@ -89,7 +89,7 @@ async def test_unverified_password_account_needs_one_password_login_to_link(
     identities = await _identities()
     assert [(i.user_id, i.subject) for i in identities] == [(bob, "subject-1")]
     first, second = await _tokens(bob)
-    assert first.revoked_at is not None  # the older session ended on attach
+    assert first.revoked_at is not None
     assert second.revoked_at is None and second.auth_method == f"sso:{TEST_TENANT_ID}"
 
 

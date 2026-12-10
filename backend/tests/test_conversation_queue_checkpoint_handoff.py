@@ -14,7 +14,6 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 
 @pytest.mark.asyncio
 async def test_committed_tool_result_survives_cancellation_handoff_without_replay() -> None:
-    # Given a real checkpointed graph whose tool node completed before model work blocked.
     tool_calls = 0
     blocked = anyio.Event()
 
@@ -70,7 +69,6 @@ async def test_committed_tool_result_survives_cancellation_handoff_without_repla
         for message in committed.values["messages"]
     )
 
-    # When cancellation ends the blocked execution and a correction uses the same thread.
     first.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await first
@@ -79,7 +77,6 @@ async def test_committed_tool_result_survives_cancellation_handoff_without_repla
         config,
     )
 
-    # Then checkpoint state is handed off and the completed tool effect is not replayed.
     assert tool_calls == 1
     assert any(
         isinstance(message, ToolMessage) and message.content == "durable tool result"

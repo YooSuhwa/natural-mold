@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.guardrails import policy
 from app.guardrails.pinning import RUN_METADATA_KEY, pin_run_guardrails
+from app.guardrails.templates import rules_to_json, snapshot_from_json
 from app.guardrails.tool_risk import DEFAULT_ACTIONS
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -29,6 +30,8 @@ from tests.authz.d05_support import TEST_ORG_ID
 from tests.authz.e09_support import MEMBER, TENANT, acting_as, actions, make_admin
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession, seed_agent
+from tests.test_guardrail_middleware import SECRET, _model, _stored
+from tests.test_guardrail_middleware import _run as run_guarded_agent
 
 POLICY = f"{TENANT}/guardrails"
 TEMPLATES = f"{POLICY}/templates"
@@ -81,9 +84,6 @@ def _version(template: dict[str, Any]) -> dict[str, str]:
 
 def _ids(rules: Any) -> set[str]:
     return {rule.id for rule in rules.rules} if rules else set()
-
-
-# --- resolution ---------------------------------------------------------------------------
 
 
 async def test_without_a_company_policy_the_installation_default_applies(
@@ -178,9 +178,6 @@ async def test_hidden_agents_are_not_guarded(db: AsyncSession) -> None:
     await _set_policy(mode="enforced", default_template="builtin:kr-default")
     async with TestSession() as check:
         assert await policy.resolve(check, TEST_TENANT_ID, agent, "builder") is None
-
-
-# --- company API ------------------------------------------------------------------------
 
 
 async def test_members_read_and_only_admins_change_the_policy(
@@ -302,9 +299,6 @@ async def test_members_cannot_create_templates(client: AsyncClient) -> None:
     assert response.status_code == 403
 
 
-# --- agent API ----------------------------------------------------------------------------
-
-
 async def test_an_agent_chooses_a_template_and_sees_what_its_next_run_gets(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -362,9 +356,6 @@ async def test_another_users_agent_is_not_found(client: AsyncClient, db: AsyncSe
     response = await client.get(f"/api/agents/{agent.id}/guardrails")
 
     assert response.status_code == 404
-
-
-# --- pinning ------------------------------------------------------------------------------
 
 
 async def _run(db: AsyncSession, agent_id: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
@@ -432,7 +423,7 @@ async def test_a_running_turn_keeps_its_rules_and_the_next_turn_gets_the_new_pol
         await _new_run(db, conversation_id, agent), conversation_id, agent, False
     )
 
-    assert resumed.template == "builtin:kr-default"  # an approval answered: the old rules
+    assert resumed.template == "builtin:kr-default"
     assert next_turn.template == "builtin:kr-observe"
 
 
@@ -520,7 +511,11 @@ async def test_an_earlier_version_is_published_again_as_the_next_one(
     v1 = (await client.post(f"{url}/publish", headers=_version(created))).json()
     rules = v1["draft_rules"]
     next(rule for rule in rules if rule["id"] == "secrets")["action"] = "warn"
-    edited = (await client.patch(url, json={"rules": rules}, headers=_version(v1))).json()
+    edited = (
+        await client.patch(
+            url, json={"rules": rules, "replace_warning_history": True}, headers=_version(v1)
+        )
+    ).json()
     v2 = (await client.post(f"{url}/publish", headers=_version(edited))).json()
 
     current = await client.post(f"{url}/revert", json={"version": 2}, headers=_version(v2))
@@ -531,14 +526,28 @@ async def test_an_earlier_version_is_published_again_as_the_next_one(
     assert current.json()["error"]["code"] == "GUARDRAIL_TEMPLATE_VERSION_CURRENT"
     assert missing.status_code == 404
     assert reverted.status_code == 200, reverted.text
+    assert v2["replace_warning_history"] is True
+    assert reverted.json()["replace_warning_history"] is False
     assert reverted.json()["published_version"] == 3
     secrets = {r["id"]: r["action"] for r in reverted.json()["draft_rules"]}["secrets"]
     assert secrets == "block"
     async with TestSession() as check:
         rules_now = await policy.template_rules(check, TEST_TENANT_ID, created["ref"])
     assert rules_now is not None and rules_now.version == 3
+    snapshot = rules_to_json(rules_now)
+    assert snapshot["template"] == created["ref"]
+    for pinned, expected in (
+        (snapshot, "되돌리기"),
+        ({k: v for k, v in snapshot.items() if k != "display_name"}, "회사 가드레일"),
+    ):
+        agent, config, _ = await run_guarded_agent(
+            _model(), SECRET, rules=snapshot_from_json(pinned)
+        )
+        notice = str((await _stored(agent, config))[-1].content)
+        assert expected in notice and created["ref"] not in notice
     assert {r.id: r.action for r in rules_now.rules}["secrets"] == "block"
     versions = (await client.get(f"{url}/versions")).json()
+    assert [v["replace_warning_history"] for v in versions] == [False, True, False]
 
     def secrets_action(rules: list[dict[str, Any]]) -> str:
         return {r["id"]: r["action"] for r in rules}["secrets"]

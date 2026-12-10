@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import denials
 from app.authz.delegation_accounts import delegated_accounts
-from app.authz.org_administrators import active_administrators
+from app.authz.org_administrators import active_administrators, active_org_users
 from app.authz.org_context import OrgContext
 from app.authz.principal_names import user_display_names
 from app.authz.service import AuthzService
@@ -29,8 +29,10 @@ from app.schemas.grant import AccessEntry, AccessList, PrincipalView
 _SOURCE = {"user": "direct", "group": "group", "organization": "organization"}
 
 
-async def _company_admins(db: AsyncSession, tenant_id: UUID) -> set[UUID]:
-    found = await db.scalars(
+async def _company_admins(
+    db: AsyncSession, tenant_id: UUID, *, organization: Organization | None = None
+) -> set[UUID]:
+    query = (
         select(TenantRoleGrant.user_id)
         .join(
             TenantMember,
@@ -45,7 +47,9 @@ async def _company_admins(db: AsyncSession, tenant_id: UUID) -> set[UUID]:
             User.is_active.is_(True),
         )
     )
-    return set(found)
+    if organization is not None:
+        query = query.where(TenantRoleGrant.user_id.in_(active_org_users(organization)))
+    return set(await db.scalars(query))
 
 
 async def _group_names(db: AsyncSession, ids: set[UUID]) -> dict:
@@ -69,19 +73,20 @@ async def _group_sizes(db: AsyncSession, ids: set[UUID]) -> dict[UUID, int]:
 async def access_list(
     db: AsyncSession, authz: AuthzService, ctx: OrgContext, kind: ShareType, resource_id: UUID
 ) -> AccessList:
-    row = await authorize_target(db, authz, ctx, kind, resource_id, "can_revoke")
+    row = await authorize_target(db, authz, ctx, kind, resource_id, "can_revoke", access="read")
     owner = row.user_id
-    if owner is None:  # unreachable: load_target refuses owner-less rows
+    if owner is None:
         raise denials.not_found()
     grants = await share_grants(db, ctx, kind, row.id)
     organization = await db.get(Organization, ctx.org_id)
-    governors = await _company_admins(db, ctx.tenant_id)
+    governors = await _company_admins(
+        db, ctx.tenant_id, organization=organization if kind.name == "room" else None
+    )
     if organization is not None:
         governors |= await active_administrators(db, organization)
     governors.discard(owner)
     users = {g.principal_id for g in grants if g.principal_type == "user"} | governors | {owner}
     groups = {g.principal_id for g in grants if g.principal_type == "group"}
-    # The profile name, not the registration name (a renamed owner showed "E2E User").
     user_names = await user_display_names(db, users)
     group_names, sizes = await _group_names(db, groups), await _group_sizes(db, groups)
     org_name = organization.name if organization is not None else None
@@ -126,8 +131,7 @@ async def access_list(
         )
         for uid in sorted(governors, key=str)
     ]
-    permissions = await my_share_permissions(authz, ctx, kind, row)
-    # D17 list for whoever can share (E-06); governors/managers without can_share see none.
+    permissions = await my_share_permissions(db, authz, ctx, kind, row)
     sharer = kind.name == "agent" and "can_share" in permissions
     delegations = await delegated_accounts(db, row.id) if sharer else []
     return AccessList.model_validate(

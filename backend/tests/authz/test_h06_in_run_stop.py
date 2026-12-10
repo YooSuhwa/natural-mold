@@ -57,7 +57,7 @@ def _cfg(agent_id: UUID | None, root_agent_id: UUID | None = None) -> SimpleName
 async def test_guard_is_installed_whenever_a_tier_of_the_subject_has_a_limit(
     db: AsyncSession, agent_id: UUID
 ) -> None:
-    assert await with_usage_guard(["m"], _cfg(agent_id)) == ["m"]  # no limit anywhere
+    assert await with_usage_guard(["m"], _cfg(agent_id)) == ["m"]
     await set_agent_limit(db, agent_id, "5")
     _, guard = await with_usage_guard(["m"], _cfg(agent_id))
     assert isinstance(guard, UsageLimitGuardMiddleware)
@@ -67,10 +67,10 @@ async def test_guard_is_installed_whenever_a_tier_of_the_subject_has_a_limit(
 
 async def test_child_runtime_uses_the_root_agent_tier(db: AsyncSession, agent_id: UUID) -> None:
     child = (await add_agent(db)).id
-    await set_agent_limit(db, agent_id, "5")  # the root's limit, not the child's
+    await set_agent_limit(db, agent_id, "5")
     (guard,) = await with_usage_guard([], _cfg(child, root_agent_id=agent_id))
     assert isinstance(guard, UsageLimitGuardMiddleware) and guard.subject.agent_id == agent_id
-    assert await with_usage_guard([], _cfg(child)) == []  # a child limit-free on its own
+    assert await with_usage_guard([], _cfg(child)) == []
 
 
 async def test_a_failing_lookup_installs_no_guard(
@@ -117,9 +117,16 @@ async def test_run_stops_before_the_next_model_call_once_the_limit_is_reached(
     assert model.calls == 1
     assert isinstance(messages[-2], ToolMessage) and messages[-2].content == "done q"
     assert isinstance(messages[-1], AIMessage) and messages[-1].content == STOP_MESSAGE
-    assert messages[-1].additional_kwargs["moldy_stop"] == {
+    stop = messages[-1].additional_kwargs["moldy_stop"]
+    assert stop["resets_at"] and stop["retry_at"] == stop["resets_at"]
+    assert stop == {
         "code": "quota_exceeded",
         "scope": "agent",
+        "kind": "monthly_spend",
+        "resets_at": stop["resets_at"],
+        "blocking_reasons": ["agent"],
+        "recovery": "reset",
+        "retry_at": stop["resets_at"],
     }
 
 

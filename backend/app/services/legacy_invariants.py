@@ -23,8 +23,8 @@ LegacyCheck = tuple[str, str]
 
 
 def collect_legacy_checks(
-    dialect_name: str,  # noqa: ARG001 — kept for signature compatibility
-    column_exists: Callable[[str, str], bool],  # noqa: ARG001
+    dialect_name: str,
+    column_exists: Callable[[str, str], bool],
 ) -> list[LegacyCheck]:
     """Return an empty list of preflight checks.
 

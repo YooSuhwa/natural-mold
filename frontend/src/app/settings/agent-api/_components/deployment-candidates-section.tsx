@@ -15,10 +15,6 @@ interface CandidatesQuery {
   refetch: () => unknown
 }
 
-/**
- * Deployment candidates (plan 13.9 "배포 생성은 can_deploy 에이전트만 후보"): the server
- * answers `CANDIDATES(agent, can_deploy)`, so the list is shown exactly as returned.
- */
 export function DeploymentCandidatesSection({
   candidates,
   deploymentByAgent,

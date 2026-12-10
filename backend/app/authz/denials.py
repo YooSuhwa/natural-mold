@@ -5,13 +5,14 @@ attached where 8.4 allows them, so a hidden resource never says which
 permission was missing.
 """
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
 
 from app.authz.error_codes import authorization_error
 from app.exceptions import AppError
 
-QuotaKind = Literal["members", "monthly_spend", "concurrent_runs", "rate"]
+QuotaKind = Literal["members", "monthly_spend", "weekly_spend", "concurrent_runs", "rate"]
 QuotaScope = Literal["tenant", "org", "user", "agent"]
 
 
@@ -46,10 +47,17 @@ def quota_exceeded(
     limit: int | float | None = None,
     used: int | float | None = None,
     resets_at: datetime | None = None,
+    blocking_reasons: Sequence[str] | None = None,
+    recovery: str | None = None,
+    retry_at: datetime | None = None,
 ) -> AppError:
     details: dict[str, object] = {"kind": kind, "scope": scope}
     optional = {"limit": limit, "used": used, "resets_at": resets_at}
     details.update({key: value for key, value in optional.items() if value is not None})
+    if blocking_reasons is not None:
+        details.update(
+            blocking_reasons=list(blocking_reasons), recovery=recovery, retry_at=retry_at
+        )
     return authorization_error("quota_exceeded", details)
 
 

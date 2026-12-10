@@ -11,13 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-# output: what the model answers, streamed to the user and stored (plan stage ⑤).
-# ``input``: the user's new message, before the model (①; block or warn only).
 Stage = Literal["input", "llm_send", "tool_args", "tool_result", "output"]
-# ``approval``: ask the user before the tool runs (③ tool arguments only, rule packs only).
 Action = Literal["block", "approval", "redact", "hash", "pseudonymize", "mask", "warn"]
 
-# The strongest action wins when rules overlap on one span.
 ACTION_STRENGTH: dict[Action, int] = {
     "warn": 0,
     "mask": 1,
@@ -27,8 +23,11 @@ ACTION_STRENGTH: dict[Action, int] = {
     "approval": 5,
     "block": 6,
 }
-# A rule naming ``kr_model`` also accepts what its rules fallback found (model_pack).
 PACK_FAMILIES: dict[str, frozenset[str]] = {"kr_model": frozenset({"kr_model", "kr"})}
+
+
+def matches_pack(packs: tuple[str, ...], pack: str) -> bool:
+    return pack in packs or any(pack in PACK_FAMILIES.get(name, ()) for name in packs)
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,13 +36,8 @@ class Rule:
     packs: tuple[str, ...]
     stages: frozenset[Stage]
     action: Action
-    # None: every entity the packs report.
     entities: frozenset[str] | None = None
-    # pseudonymize only: tools get the original value back (a mail tool needs the real
-    # name); False leaves the pseudonym in their arguments (plan §3.3.1).
     restore_for_tools: bool = False
-    # pseudonymize only: "tag" (<<PERSON_1>>, default) or "natural" (a made-up Korean name
-    # with the same final consonant, so particles stay right; other entities stay tags).
     pseudonym_style: Literal["tag", "natural"] = "tag"
 
     def matches(self, entity: str, pack: str, stage: Stage) -> bool:
@@ -51,7 +45,7 @@ class Rule:
             return False
         if self.entities is not None and entity not in self.entities:
             return False
-        return any(pack in PACK_FAMILIES.get(name, frozenset({name})) for name in self.packs)
+        return matches_pack(self.packs, pack)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +53,16 @@ class RuleSet:
     template: str
     version: int
     rules: tuple[Rule, ...]
+    replace_warning_history: bool = False
+    display_name: str | None = None
+
+    @property
+    def notice_name(self) -> str:
+        if self.display_name:
+            return self.display_name
+        if self.template.startswith("company:"):
+            return "회사 가드레일"
+        return self.template.removeprefix("builtin:")
 
     def packs_for(self, stage: Stage) -> tuple[str, ...]:
         names = {name for rule in self.rules if stage in rule.stages for name in rule.packs}
@@ -86,10 +90,6 @@ _IDS = frozenset(
 )
 
 BUILTIN_TEMPLATES: dict[str, RuleSet] = {
-    # Secrets never leave and are replaced if the model writes one; identifiers are replaced
-    # before a model, a tool result or the user sees them; contacts keep their last digits;
-    # names and addresses reach the model as pseudonyms and come back as the real values
-    # in answers and tool arguments (plan §3.3.1).
     "kr-default": RuleSet(
         "kr-default",
         4,
@@ -112,7 +112,6 @@ BUILTIN_TEMPLATES: dict[str, RuleSet] = {
             Rule("people-output", ("kr_model",), _OUT, "warn", frozenset({"PERSON", "ADDRESS"})),
         ),
     ),
-    # kr-default with natural pseudonyms for people (plan §3.3.1).
     "kr-natural": RuleSet(
         "kr-natural",
         2,
@@ -136,8 +135,6 @@ BUILTIN_TEMPLATES: dict[str, RuleSet] = {
             Rule("people-output", ("kr_model",), _OUT, "warn", frozenset({"PERSON", "ADDRESS"})),
         ),
     ),
-    # High-sensitivity work (HR, finance, health): identifiers and secrets stop the call
-    # before anything leaves; contacts are replaced; names and addresses become pseudonyms.
     "kr-strict": RuleSet(
         "kr-strict",
         1,
@@ -165,8 +162,6 @@ BUILTIN_TEMPLATES: dict[str, RuleSet] = {
             Rule("people-output", ("kr_model",), _OUT, "warn", frozenset({"PERSON", "ADDRESS"})),
         ),
     ),
-    # Language-neutral basics without the Korean packs or the model service: secrets, and
-    # email, card and IP values from the common pack.
     "common-basic": RuleSet(
         "common-basic",
         1,
@@ -178,7 +173,6 @@ BUILTIN_TEMPLATES: dict[str, RuleSet] = {
             Rule("contacts", ("common",), _SEND_OUT, "mask", frozenset({"EMAIL", "IP"})),
         ),
     ),
-    # Observation mode: every finding recorded, nothing changed.
     "kr-observe": RuleSet(
         "kr-observe",
         3,

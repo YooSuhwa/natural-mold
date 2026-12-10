@@ -7,7 +7,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.agent import Agent
+from app.models.agent import AGENT_RUNTIME_PROFILE_SKILL_BUILDER, Agent
 from app.models.agent_api import AgentApiKey, AgentDeployment
 from app.models.agent_trigger import AgentTrigger
 from app.models.audit_event import AuditEvent
@@ -74,7 +74,7 @@ async def test_preview_lists_what_the_removal_settles_and_stops(
     assert [(o["resource_type"], o["resource_id"]) for o in body["owned"]] == [
         ("agent", str(agent.id))
     ]
-    assert body["owned"][0]["blocked_by"] is None  # the leaver's own entry points stop
+    assert body["owned"][0]["blocked_by"] is None
     assert [g["resource_id"] for g in body["grants"]] == [str(shared.id)]
     assert body["group_ids"] == [str(group)]
     assert (body["trigger_ids"], body["deployment_ids"], body["api_key_ids"]) == (
@@ -83,7 +83,7 @@ async def test_preview_lists_what_the_removal_settles_and_stops(
         [str(key.id)],
     )
     assert body["is_last_admin"] is False
-    assert await _member_status() == "active"  # read only
+    assert await _member_status() == "active"
 
 
 async def test_owned_resources_block_removal_and_are_listed(
@@ -98,6 +98,31 @@ async def test_owned_resources_block_removal_and_are_listed(
     assert await _member_status() == "active"
 
 
+async def test_member_can_leave_with_a_private_skill_builder(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    private = await add_agent(db, owner=OTHER_USER_ID)
+    private.runtime_profile = AGENT_RUNTIME_PROFILE_SKILL_BUILDER
+    await db.commit()
+    visible = await add_agent(db, owner=OTHER_USER_ID)
+
+    preview = await client.get(f"{MEMBERS}/{OTHER_USER_ID}/exit-preview")
+    assert preview.status_code == 200, preview.text
+    assert [resource["resource_id"] for resource in preview.json()["owned"]] == [str(visible.id)]
+    blocked = await delete(client)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["details"] == {"resources": {"agent": [str(visible.id)]}}
+
+    response = await remove(
+        client, {"reason": "left", "resolutions": [_transfer("agent", visible.id)]}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["transferred"] == [str(visible.id)]
+    assert await _member_status() == "removed"
+    await db.refresh(private)
+    assert private.user_id == OTHER_USER_ID
+
+
 async def test_removal_transfers_stops_entry_points_and_revokes_grants(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -105,7 +130,7 @@ async def test_removal_transfers_stops_entry_points_and_revokes_grants(
     agent = await add_agent(db, owner=OTHER_USER_ID)
     agent_row = await db.get(Agent, agent.id)
     assert agent_row is not None
-    agent_row.llm_credential_id = credential.id  # moves with the agent: credentials first
+    agent_row.llm_credential_id = credential.id
     await db.commit()
     trigger, deployment, key = await add_entry_points(db, agent)
     shared = await add_tool(db)
@@ -131,7 +156,7 @@ async def test_removal_transfers_stops_entry_points_and_revokes_grants(
     assert stopped_trigger.status == "paused"  # type: ignore[attr-defined]
     assert stopped_deployment.status == "disabled"  # type: ignore[attr-defined]
     assert revoked_key.revoked_at is not None  # type: ignore[attr-defined]
-    assert [g.state for g in await grants(shared.id)] == ["revoking"]  # until OpenFGA applies
+    assert [g.state for g in await grants(shared.id)] == ["revoking"]
     revoke = await audit_event(shared.id, "grant.revoke")
     assert revoke.event_metadata is not None and revoke.event_metadata["member_exit"] is True
     transfer = await audit_event(agent.id, "ownership.transfer")
@@ -207,7 +232,7 @@ async def test_resolution_must_name_a_resource_the_leaver_owns_and_a_member(
     assert not_owned.json()["error"]["details"] == {"reason": "not_owned"}
     item = {**_transfer("tool", theirs.id), "new_owner_id": str(FOREIGN_USER_ID)}
     outsider = await remove(client, {"reason": "x", "resolutions": [item]})
-    assert outsider.status_code == 422  # the new owner must be an active member (D21)
+    assert outsider.status_code == 422
     assert (await _get(Tool, theirs.id)).user_id == OTHER_USER_ID  # type: ignore[union-attr]
     assert await _member_status() == "active"
 

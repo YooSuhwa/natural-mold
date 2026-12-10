@@ -70,7 +70,6 @@ async def test_private_source_item_cannot_be_installed_across_current_company(
     assert own_agent.status_code == (404 if foreign else 200), own_agent.text
     detail = await agent_case.client.get(f"/api/marketplace/items/{item_id}")
     assert detail.status_code == (404 if foreign else 200), detail.text
-    # When the same exact item ID is submitted to the actual installer under B/A.
     installed = await agent_case.client.post(
         f"/api/marketplace/items/{item_id}/install",
         json={},

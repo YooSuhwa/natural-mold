@@ -14,7 +14,6 @@ class GuardrailModelSettingOut(BaseModel):
 
     enabled: bool
     url: str
-    # "environment": nothing saved, GUARDRAIL_PII_MODEL_URL applies; "saved": the row below.
     source: Literal["environment", "saved"]
     environment_url: str
     credential_id: uuid.UUID | None = None
@@ -25,7 +24,6 @@ class GuardrailModelSettingOut(BaseModel):
 class GuardrailModelSettingUpdate(BaseModel):
     enabled: bool
     url: str = Field(default="", max_length=2048)
-    # A system ``http_bearer`` credential; None sends GUARDRAIL_PII_MODEL_API_KEY, if set.
     credential_id: uuid.UUID | None = None
 
 
@@ -41,3 +39,11 @@ class GuardrailModelProbeOut(BaseModel):
     latency_ms: int | None = None
     model: str | None = None
     findings: int | None = None
+
+
+class RequiredDetectorReadiness(BaseModel):
+    """Readiness for companies that require the Korean detector in web conversations."""
+
+    status: Literal["ready", "paused"]
+    required_model: str
+    admission_budget_ms: int

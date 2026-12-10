@@ -4,6 +4,7 @@ import { useCanPublishMarketplace } from '@/components/marketplace/use-marketpla
 import { Activity, ChevronRight, Server } from 'lucide-react'
 
 import { StatusChip } from '@/components/shared/status-chip'
+import { RegistrationBadge } from '@/features/registration/components/registration-badge'
 import { ResourceShareButton, SharedWithMeBadge } from '@/components/sharing/resource-share-button'
 import { Button } from '@/components/ui/button'
 import {
@@ -34,9 +35,7 @@ type McpServerCardProps = {
   readonly onPublish: (server: McpServer) => void
   readonly onCheckNow: (id: string) => void
   readonly checking: boolean
-  /** Server `can_edit`: health check (a test) is hidden from runners (plan 13.9). */
   readonly canEdit: boolean
-  /** Server `can_share`: marketplace publication. */
   readonly canShare: boolean
   readonly myPermissions?: readonly string[]
 }
@@ -87,6 +86,7 @@ export function McpServerCard({
           variant={healthEntry?.status ?? server.status}
           className={resourceStatusChipClassName}
         />
+        <RegistrationBadge state={server.registration_state} />
       </ResourceListCard.StatusRow>
 
       <ResourceListCard.MetaRow>

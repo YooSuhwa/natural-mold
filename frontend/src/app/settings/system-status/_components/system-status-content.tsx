@@ -23,11 +23,6 @@ const VERDICT_CLASS: Record<SystemVerdict, string> = {
 
 const VERDICT_ICON = { ok: CircleCheck, warning: CircleAlert, error: CircleX } as const
 
-/**
- * 시스템 구성 (plan §11, D49): this installation's components against its install profile,
- * the job workers and the queue. Platform operators only; the backend enforces it, this guard
- * only avoids 403 noise for a bookmarked URL.
- */
 export function SystemStatusContent() {
   const t = useTranslations('systemStatus')
   const router = useRouter()

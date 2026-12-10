@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.observability.conversation_privacy import protect_chat_observability
+
 
 def _run_scope(cfg: Any) -> tuple[str | None, str | None]:
     context = getattr(cfg, "org_context", None)
@@ -37,7 +39,7 @@ def _metadata_for_run(cfg: Any, *, run_id: str, source: str) -> dict[str, Any]:
     model_id = getattr(cfg, "model_id", None)
     checkpoint_id = getattr(cfg, "checkpoint_id", None)
     tenant_id, org_id = _run_scope(cfg)
-    return {
+    metadata = {
         "langfuse_user_id": str(user_id) if user_id else None,
         "langfuse_session_id": str(conversation_id) if conversation_id else None,
         "langfuse_tags": _tags_for_run(cfg, source=source),
@@ -57,3 +59,7 @@ def _metadata_for_run(cfg: Any, *, run_id: str, source: str) -> dict[str, Any]:
         ),
         "moldy_source": source,
     }
+    if protect_chat_observability(cfg, source=source):
+        metadata.pop("moldy_agent_name")
+        metadata.pop("moldy_model_id")
+    return metadata

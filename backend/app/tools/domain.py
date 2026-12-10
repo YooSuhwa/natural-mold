@@ -10,12 +10,15 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from app.tools.parameters import FieldDef
 from app.tools.risk import DecisionType, ToolRiskLevel, risk_metadata_dict
+
+if TYPE_CHECKING:
+    from app.tenancy.limit_usage import Subject
 
 
 @dataclass
@@ -32,10 +35,9 @@ class ToolRunContext:
     parameters: dict[str, Any]
     credentials: dict[str, Any] | None
     http_client: httpx.AsyncClient
+    search_actor: Subject | None = None
 
 
-# A runner is a coroutine that performs the side-effect and returns an
-# arbitrary JSON-serializable value (string, dict, list).
 ToolRunner = Callable[[ToolRunContext], Awaitable[Any]]
 
 
@@ -49,9 +51,6 @@ class ToolDefinition:
     icon_id: str | None = None
     category: str = "general"
     parameters: list[FieldDef] = field(default_factory=list)
-    # Credential definition keys this tool can use. An empty list means the
-    # tool does not require a credential. The first entry is treated as the
-    # preferred default by the UI.
     credential_definition_keys: list[str] = field(default_factory=list)
     risk_level: ToolRiskLevel | str = ToolRiskLevel.READ_ONLY
     requires_approval: bool | None = None

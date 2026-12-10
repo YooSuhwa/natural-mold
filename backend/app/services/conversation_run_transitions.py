@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.run_metrics_types import TerminalRunState
@@ -21,13 +21,25 @@ from app.authz.conversation_run_scope import (
     lock_executable_run,
     owned_run_predicate,
 )
+from app.authz.room_execution_context import RoomExecutionContext
+from app.authz.worker_conversation_scope import WorkerConversationTarget, load_worker_conversation
+from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
+from app.chat_recovery.model_attempts import new_model_attempt_budget
 from app.config import settings
+from app.conversation_runs.room_controls import supports_room_controls
 from app.database import TenantScoped
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
+from app.observability.conversation_privacy import private_chat_diagnostics
 from app.services import conversation_run_service
-from app.services.cancel_deferred import finish_then_cancel
+from app.services.conversation_run_fence import (
+    RunFence,
+    RunOwnershipLost,
+    claim_run_owner,
+    current_run_fence,
+    lock_run_fence,
+)
 from app.services.conversation_run_metrics_service import persist_run_metrics_and_usage
 from app.services.conversation_run_task_registry import (
     _CANCEL_POLL_SECONDS,
@@ -37,6 +49,14 @@ from app.services.conversation_run_task_registry import (
     _tenant_session,
     worker_attr,
 )
+from app.services.independent_job_notifications import lock_job_for_terminal, project_job_terminal
+from app.services.partial_model_output import (
+    PARTIAL_OUTPUT_KEY,
+    PARTIAL_STREAM_ERROR,
+    PartialOutput,
+)
+from app.services.run_feature_settings import configure_run_steering
+from app.services.run_state_observer import observe_run_state
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
@@ -68,14 +88,38 @@ async def _transition(
     error_message: str | None = None,
     cancellation_ack_worker_id: str | None = None,
     allow_workerless_cancellation_ack: bool = False,
+    require_unstarted: bool = False,
     run_metrics: RunMetricsAccumulator,
     model_name: str,
     terminal_event_for_status: Callable[[TerminalRunState], dict[str, Any]] | None = None,
     tenant: TenantScoped,
     llm_credential_scope: str | None = None,
+    partial_output: PartialOutput | None = None,
+    fork_target: WorkerConversationTarget | None = None,
+    persist_resume_outputs: Callable[[AsyncSession], Awaitable[None]] | None = None,
 ) -> tuple[ConversationRun | None, TerminalRunState]:
     async with _tenant_session(tenant) as session:
-        run = await session.get(ConversationRun, run_id, with_for_update=True)
+        fork_conversation = (
+            await load_worker_conversation(session, fork_target)
+            if fork_target is not None and status in {"completed", "interrupted"}
+            else None
+        )
+        job = (
+            await lock_job_for_terminal(session, run_id)
+            if status in {"completed", "interrupted"}
+            else None
+        )
+        fence = current_run_fence()
+        if fence is not None:
+            if run_id != fence.run_id:
+                raise RunOwnershipLost("Mismatched terminal run")
+            run = await lock_run_fence(session, fence, allow_canceling=True)
+        else:
+            run = await session.get(ConversationRun, run_id, with_for_update=True)
+            if run is not None and run.owner_generation > 0:
+                raise RunOwnershipLost("Missing terminal ownership")
+        if require_unstarted and (run is None or run.status != "queued" or run.worker_instance_id):
+            raise RunOwnershipLost("Run already claimed")
         if run is None:
             return None, status
         effective_status = _effective_terminal_status(
@@ -99,6 +143,14 @@ async def _transition(
                     append_terminal_event=terminal_event is None,
                     terminal_event=terminal_event,
                 )
+            if (
+                fork_conversation is not None
+                and fork_target is not None
+                and effective_status in {"completed", "interrupted"}
+            ):
+                from app.services.ag_ui_fork_branch import adopt_fork_branch
+
+                await adopt_fork_branch(session, fork_conversation, fork_target.context, run)
             await conversation_run_service.transition_run(
                 session,
                 run,
@@ -110,6 +162,19 @@ async def _transition(
                 cancellation_ack_worker_id=cancellation_ack_worker_id,
                 allow_workerless_cancellation_ack=allow_workerless_cancellation_ack,
             )
+            if (
+                effective_status == "failed"
+                and error_code == PARTIAL_STREAM_ERROR
+                and partial_output
+            ):
+                run.metadata_json = {
+                    **(run.metadata_json or {}),
+                    PARTIAL_OUTPUT_KEY: partial_output.model_dump(mode="json"),
+                }
+            if effective_status == "completed" and persist_resume_outputs is not None:
+                await persist_resume_outputs(session)
+            if job is not None:
+                await project_job_terminal(session, run, job)
             await persist_run_metrics_and_usage(
                 session,
                 run=run,
@@ -120,10 +185,11 @@ async def _transition(
             await session.commit()
         except ValueError:
             await session.rollback()
-            logger.exception(
+            logger.error(
                 "invalid conversation run transition run_id=%s status=%s",
                 run_id,
                 effective_status,
+                exc_info=not private_chat_diagnostics(),
             )
             raise
         return run, effective_status
@@ -152,6 +218,12 @@ async def _transition_to_running(
     *,
     worker_instance_id: str,
     start: bool = True,
+    require_owner_fence: bool = False,
+    recovery_config: AgentConfig | None = None,
+    recovery_model_attempt_limit: int | None = None,
+    room_clock_id: uuid.UUID | None = None,
+    room_news: tuple[uuid.UUID, uuid.UUID] | None = None,
+    room_peer_stamp: str | None = None,
 ) -> tuple[ConversationRun | None, bool]:
     """``queued -> running`` 전이 시도. ``(run, started)`` 반환.
 
@@ -172,6 +244,8 @@ async def _transition_to_running(
                 ),
             )
         except AppError:
+            if isinstance(target.conversation.context, RoomExecutionContext):
+                raise
             run = await session.scalar(
                 select(ConversationRun)
                 .where(
@@ -194,21 +268,66 @@ async def _transition_to_running(
         run = await lock_executable_run(session, target)
         if run is None:
             return None, False
-        # ``start=False`` (prepared lease probe): classify without starting.
         if run.status != "queued" or not start:
             return run, False
+        from app.services.conversation_goal_worker import automatic_run_can_start
+
+        if not await automatic_run_can_start(session, run, target.conversation.context):
+            return run, False
+        if isinstance(target.conversation.context, RoomExecutionContext) and supports_room_controls(
+            target.conversation.context.control_version
+        ):
+            from app.agent_runtime.room_clock_approval import bind_run_clock
+            from app.agent_runtime.room_peer_tool import bind_run_peers
+            from app.services.room_run_news_selection import bind_configured_room_news
+
+            bind_run_peers(run, room_peer_stamp)
+            bind_run_clock(run, room_clock_id)
+            await bind_configured_room_news(session, run, target.conversation.context, room_news)
         await conversation_run_service.transition_run(
             session,
             run,
             "running",
             worker_instance_id=worker_instance_id,
         )
+        if (
+            recovery_config is not None
+            and run.source in {"chat", "start"}
+            and run.runtime_materialized_at is None
+            and run.org_id
+            and run.tenant_id
+        ):
+            configure_run_steering(run, recovery_config)
+            digest = recovery_runtime_digest(recovery_config)
+            if digest is not None:
+                run.recovery_runtime_digest = digest
+                if recovery_config.attachment_inputs is not None:
+                    run.metadata_json = {**(run.metadata_json or {}), ATTACHMENT_LOADER: 1}
+                if recovery_model_attempt_limit is not None:
+                    run.recovery_model_attempts = new_model_attempt_budget(
+                        recovery_model_attempt_limit
+                    )
+                require_owner_fence = True
+        if require_owner_fence or isinstance(target.conversation.context, RoomExecutionContext):
+            claim_run_owner(run, worker_instance_id)
         await session.commit()
         return run, True
 
 
 def _heartbeat_interval_seconds() -> float:
-    return max(1.0, min(30.0, settings.chat_run_stale_after_seconds / 3))
+    from app.conversation_runs.site import serving_runs
+
+    stale = settings.chat_run_stale_after_seconds
+    if serving_runs():
+        stale = min(stale, settings.chat_run_job_lease_seconds)
+    return max(1.0, min(30.0, stale / 3))
+
+
+def _enrolled_heartbeat_seconds(general: float) -> float:
+    """An enrolled run is taken over sooner than other runs go stale: beat within a third."""
+    from app.chat_recovery.timing import takeover_seconds
+
+    return min(general, max(1.0, takeover_seconds() / 3))
 
 
 async def _heartbeat_until_terminal(
@@ -218,17 +337,30 @@ async def _heartbeat_until_terminal(
     interval = worker_attr("_heartbeat_interval_seconds")()
     next_heartbeat = time.monotonic()
 
-    async def poll() -> bool:
-        """One poll/beat; ``True`` ends the heartbeat."""
+    async def poll() -> float | None:
         nonlocal next_heartbeat
         async with _tenant_session(tenant) as session:
-            run = await session.get(ConversationRun, run_id)
+            fence = current_run_fence()
+            if fence is not None:
+                try:
+                    run = await lock_run_fence(session, fence, allow_canceling=True)
+                except RunOwnershipLost:
+                    registry.request_cancel(run_id, reason="ownership_lost")
+                    return None
+            else:
+                run = (
+                    await session.execute(
+                        select(
+                            ConversationRun.status,
+                            ConversationRun.is_active,
+                            ConversationRun.cancel_reason,
+                        ).where(ConversationRun.id == run_id)
+                    )
+                ).one_or_none()
             if run is None or not run.is_active:
-                # Terminalized elsewhere (archive cascade, stale sweep of another
-                # worker): stop the local task; the run finalizes nothing new.
                 if run is not None:
                     registry.request_cancel(run_id, reason="stop")
-                return True
+                return None
             if run.status == "canceling":
                 reason = (
                     cast(CancelReason, run.cancel_reason)
@@ -236,29 +368,35 @@ async def _heartbeat_until_terminal(
                     else "stop"
                 )
                 registry.request_cancel(run_id, reason=reason)
-                return True
+                return None
             if time.monotonic() >= next_heartbeat:
                 alive = await conversation_run_service.heartbeat_run(session, run_id)
                 await session.commit()
                 if not alive:
-                    return True
-                next_heartbeat = time.monotonic() + interval
-        return False
+                    return None
+                next_heartbeat = time.monotonic() + (
+                    interval if fence is None else _enrolled_heartbeat_seconds(interval)
+                )
+        return next_heartbeat
 
-    while True:
-        await asyncio.sleep(_CANCEL_POLL_SECONDS)
-        # The run's finally cancels this task; a cancel never tears a poll mid-statement.
-        if await finish_then_cancel(poll()):
-            return
+    await observe_run_state(run_id, poll, poll_seconds=_CANCEL_POLL_SECONDS)
 
 
-async def _persist_shutdown_intent(run_ids: list[uuid.UUID]) -> None:
+async def _persist_shutdown_intent(run_ids: list[uuid.UUID | RunFence]) -> None:
     """Platform by design: one shutdown write for this worker's runs of every company."""
     if not run_ids:
         return
     async with _session_factory()() as session:
-        for run_id in run_ids:
-            run = await session.get(ConversationRun, run_id, with_for_update=True)
+        for ownership in run_ids:
+            if isinstance(ownership, RunFence):
+                try:
+                    run = await lock_run_fence(session, ownership)
+                except RunOwnershipLost:
+                    continue
+            else:
+                run = await session.get(ConversationRun, ownership, with_for_update=True)
+                if run is not None and run.owner_generation > 0:
+                    continue
             if run is not None and run.status in {"queued", "running"}:
                 await conversation_run_service.request_cancel_run(
                     session,

@@ -24,22 +24,15 @@ type PendingChange =
   | { kind: 'choose'; model: MemoryVectorModel; count: number; recounted: boolean }
   | { kind: 'off' }
 
-/** Memories to embed again for `target`: only the current model's vectors are counted. */
 function reembedCount(status: MemoryVectorStatus, target: MemoryVectorModel): number {
   return status.model?.id === target.id ? status.total - status.embedded : status.total
 }
 
-/** The server's count from a `MEMORY_VECTOR_COUNT_CHANGED` message ("…(12개)…"). */
 function countFromMessage(message: string): number | null {
   const match = /(\d+)/.exec(message)
   return match ? Number(match[1]) : null
 }
 
-/**
- * Plan 15 Q14 "기억 검색 벡터 모델": off or one registered embedding model, chosen for the
- * company (a personal tenant's owner sees the same item). Changing it re-embeds the
- * memories after a confirmation that names how many; keyword recall carries on meanwhile.
- */
 export function MemoryVectorCard() {
   const t = useTranslations('appSettings.memory.vector')
   const status = useMemoryVectorStatus()
@@ -47,7 +40,6 @@ export function MemoryVectorCard() {
   const { data: user } = useSession()
   const [pending, setPending] = useState<PendingChange | null>(null)
   const data = status.data
-
   function handleSelect(value: string) {
     if (!data) return
     if (value === OFF) {
@@ -74,7 +66,6 @@ export function MemoryVectorCard() {
         },
         onError: async (error) => {
           if (error instanceof ApiError && error.code === 'MEMORY_VECTOR_COUNT_CHANGED') {
-            // The count moved under us: re-read and ask again with the server's number.
             const fresh = await status.refetch()
             const serverCount = countFromMessage(error.message)
             const next = serverCount ?? (fresh.data ? reembedCount(fresh.data, model) : count)
@@ -210,10 +201,18 @@ function VectorState({ status }: { status: MemoryVectorStatus }) {
             : t('jobQueued')}
         </p>
       ) : null}
-      {status.model && !status.floor_measured ? (
-        <p className="text-muted-foreground" data-testid="memory-vector-unmeasured">
-          {t('floorUnmeasured')}
-        </p>
+      {status.model ? (
+        status.quality_floor != null ? (
+          <p className="text-muted-foreground">
+            {t('qualityFloor', {
+              floor: formatDisplayNumber(status.quality_floor, { maximumFractionDigits: 8 }),
+            })}
+          </p>
+        ) : (
+          <p className="text-muted-foreground" data-testid="memory-vector-unmeasured">
+            {t('floorUnmeasured')}
+          </p>
+        )
       ) : null}
       {status.other_vectors > 0 ? (
         <p className="text-muted-foreground" data-testid="memory-vector-other">

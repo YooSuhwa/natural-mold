@@ -39,9 +39,6 @@ async def _ensure_test_user(db: AsyncSession):
         await db.commit()
 
 
-# -- POST --------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_create_model_minimum_fields(client: AsyncClient) -> None:
     response = await client.post(
@@ -102,12 +99,7 @@ async def test_create_model_duplicate_returns_409(client: AsyncClient, db: Async
             "display_name": "Dup",
         },
     )
-    # SQLite without a unique index will accept it; PostgreSQL raises.
-    # The router translates IntegrityError to 409 — both paths land here.
     assert response.status_code in (201, 409)
-
-
-# -- GET ---------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -152,9 +144,6 @@ async def test_list_models_returns_agent_count(client: AsyncClient, db: AsyncSes
     assert matching and matching[0]["agent_count"] == 1
 
 
-# -- PATCH -------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_patch_model_updates_pricing(client: AsyncClient, db: AsyncSession) -> None:
     model = Model(provider="openai", model_name="gpt-4o", display_name="GPT-4o")
@@ -171,7 +160,6 @@ async def test_patch_model_updates_pricing(client: AsyncClient, db: AsyncSession
     assert response.status_code == 200
     body = response.json()
     assert body["supports_reasoning"] is True
-    # Decimal round-trips through whatever JSON form FastAPI picks.
     from decimal import Decimal
 
     assert Decimal(str(body["cost_per_input_token"])) == Decimal("0.0000025")
@@ -181,9 +169,6 @@ async def test_patch_model_updates_pricing(client: AsyncClient, db: AsyncSession
 async def test_patch_model_404(client: AsyncClient) -> None:
     response = await client.patch(f"/api/models/{uuid.uuid4()}", json={"display_name": "x"})
     assert response.status_code == 404
-
-
-# -- DELETE ------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -225,12 +210,6 @@ async def test_delete_in_use_model_409(client: AsyncClient, db: AsyncSession) ->
 async def test_delete_model_404(client: AsyncClient) -> None:
     response = await client.delete(f"/api/models/{uuid.uuid4()}")
     assert response.status_code == 404
-
-
-# -- discover-models endpoint -----------------------------------------------
-
-
-# -- is_visible --------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -366,9 +345,6 @@ async def test_create_hidden_default_returns_422(client: AsyncClient) -> None:
         },
     )
     assert response.status_code == 422
-
-
-# -- discover-models endpoint ------------------------------------------------
 
 
 @pytest.mark.asyncio

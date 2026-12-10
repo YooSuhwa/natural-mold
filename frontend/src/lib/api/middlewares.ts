@@ -1,5 +1,3 @@
-// Middleware catalog (read-only). Backend exposes `/api/middlewares`.
-
 import { apiFetch } from './client'
 
 export interface MiddlewareRegistryItem {
@@ -10,8 +8,8 @@ export interface MiddlewareRegistryItem {
   category: 'context' | 'planning' | 'safety' | 'reliability' | 'provider' | string
   config_schema: Record<string, unknown>
   provider_specific: string | null
-  /** Replaced by another feature (`pii` → `guardrails`): not offered for new agents. */
   superseded_by?: string | null
+  disabled_reason?: string | null
 }
 
 export const middlewaresApi = {

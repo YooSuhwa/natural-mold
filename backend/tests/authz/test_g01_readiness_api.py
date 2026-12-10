@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
+from app.models.agent import Agent
+from app.models.model import Model
 from app.models.tool import Tool
 from app.models.user import User
 from app.services import readiness_cache, readiness_service
@@ -96,7 +98,7 @@ async def test_a_runner_sees_counts_for_what_it_cannot_see(
     assert connect["credential"] == {
         "mode": "per_user",
         "status": "missing",
-        "definition_key": "http_bearer",  # G-04: the type the caller connects
+        "definition_key": "http_bearer",
     }
 
 
@@ -144,19 +146,61 @@ async def test_summary_is_cached_until_a_watched_change_commits(
         return response.json()[str(agent.id)]["overall"]
 
     assert await overall() == "ready"
-    async with TestSession() as other:  # not a readiness input: the cache holds
+    async with TestSession() as other:
         user = await other.get(User, CALLER)
         assert user is not None
         user.name = "renamed"
         await other.commit()
     assert await overall() == "ready" and len(calls) == 1
-    async with TestSession() as other:  # bulk UPDATE of a watched table invalidates
+    async with TestSession() as other:
         await other.execute(update(Tool).where(Tool.id == tool.id).values(enabled=False))
         await other.commit()
     assert await overall() == "limited" and len(calls) == 2
-    async with TestSession() as other:  # ORM flush of a watched row invalidates
+    async with TestSession() as other:
         row = await other.get(Tool, tool.id)
         assert row is not None
         row.enabled = True
         await other.commit()
     assert await overall() == "ready" and len(calls) == 3
+
+
+async def test_summary_follows_a_middleware_change(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A middleware that stops the run is a readiness input: the cache does not hide it."""
+    agent = await add_agent(db, owner=CALLER)
+
+    async def overall() -> str:
+        body = {"agent_ids": [str(agent.id)]}
+        response = await client.post("/api/agents/readiness-summary", json=body)
+        return response.json()[str(agent.id)]["overall"]
+
+    assert await overall() == "ready"
+    async with TestSession() as other:
+        row = await other.get(Agent, agent.id)
+        assert row is not None
+        row.middleware_configs = [{"type": "shell_tool", "params": {}}]
+        await other.commit()
+    assert await overall() == "limited"
+
+
+async def test_summary_follows_a_model_provider_change(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OpenAI moderation fails the run once the agent's model is no longer OpenAI."""
+    agent = await add_agent(db, owner=CALLER)
+    agent.middleware_configs = [{"type": "openai_moderation", "params": {}}]
+    await db.commit()
+
+    async def overall() -> str:
+        body = {"agent_ids": [str(agent.id)]}
+        response = await client.post("/api/agents/readiness-summary", json=body)
+        return response.json()[str(agent.id)]["overall"]
+
+    assert await overall() == "ready"
+    async with TestSession() as other:
+        model = await other.get(Model, agent.model_id)
+        assert model is not None
+        model.provider = "anthropic"
+        await other.commit()
+    assert await overall() == "blocked"

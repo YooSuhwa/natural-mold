@@ -44,7 +44,7 @@ def level_permission(kind: ShareType, level: str) -> str:
 
 
 def check_requestable(kind: ShareType, level: str) -> None:
-    if level not in kind.levels or RANK[level] > RANK["editor"]:
+    if kind.name == "room" or level not in kind.levels or RANK[level] > RANK["editor"]:
         raise invalid("level")
 
 

@@ -5,10 +5,17 @@ import { CheckCircle2Icon, SparklesIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import Image from 'next/image'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, type ReactNode } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { Suspense, useEffect, type ReactNode } from 'react'
 
+import { OfficeSproutFrame } from '@/components/auth/OfficeSproutFrame'
 import { SESSION_QUERY_KEY } from '@/lib/auth/session'
+import {
+  finishOfficeLogin,
+  officeReturnPath,
+  rememberOfficeReturn,
+  takeOfficeReturn,
+} from '@/lib/auth/office-return'
 import { getAuthPageSession } from '@/lib/auth/auth-page-session'
 import type { User } from '@/lib/types/user'
 
@@ -16,6 +23,17 @@ const AUTH_STAR_COUNT = 5
 const AUTH_AVATAR_COUNT = 3
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
+  return (
+    <Suspense fallback={null}>
+      <AuthShell>{children}</AuthShell>
+    </Suspense>
+  )
+}
+
+function AuthShell({ children }: { children: ReactNode }) {
+  const params = useSearchParams()
+  const officeReturn = officeReturnPath(params.get('callbackUrl'))
+  const authTabQuery = officeReturn ? '?' + new URLSearchParams({ callbackUrl: officeReturn }) : ''
   const pathname = usePathname()
   const router = useRouter()
   const t = useTranslations()
@@ -34,14 +52,32 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
   })
 
   useEffect(() => {
-    if (user) router.replace('/')
+    if (user && !finishOfficeLogin()) router.replace('/')
   }, [user, router])
+
+  useEffect(() => {
+    if (params.get('sso_link') === 'pending') return
+    if (params.has('sso_error')) {
+      const retry = takeOfficeReturn()
+      if (retry && !officeReturn) {
+        const query = new URLSearchParams(params.toString())
+        query.set('callbackUrl', retry)
+        router.replace(pathname + '?' + query)
+      }
+    } else {
+      rememberOfficeReturn(null)
+    }
+    const cancel = (event: PageTransitionEvent) => {
+      if (event.persisted) rememberOfficeReturn(null)
+    }
+    window.addEventListener('pageshow', cancel)
+    return () => window.removeEventListener('pageshow', cancel)
+  }, [params, pathname, officeReturn, router])
 
   if (user) return null
 
   return (
     <div className="auth-shell">
-      {/* Sparkle stars */}
       {Array.from({ length: AUTH_STAR_COUNT }).map((_, i) => (
         <SparklesIcon
           key={`star-${i}`}
@@ -51,11 +87,11 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         />
       ))}
 
-      {/* Top bar */}
       <header className="auth-topbar">
         <div className="auth-brand">
           <Image
             src="/logo.webp"
+            unoptimized
             alt="Moldy"
             width={30}
             height={30}
@@ -66,9 +102,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      {/* Main */}
       <main className="auth-main">
-        {/* Hero — visible on large screens only */}
         <div className="auth-hero hidden lg:flex">
           <span className="auth-category">
             <span className="auth-category-dot" />
@@ -118,30 +152,13 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        {/* Card column */}
         <div className="auth-card-column">
-          <div className="auth-card-wrap">
-            {/* Floating mascot */}
-            <div aria-hidden className="auth-mascot">
-              <div className="auth-mascot-halo" />
-              <Image
-                src="/moldy-mascot.webp"
-                alt=""
-                width={170}
-                height={170}
-                className="auth-mascot-image"
-                draggable={false}
-                priority
-              />
-            </div>
-
-            {/* Card */}
+          <CardFrame officeLogin={isLogin && Boolean(officeReturn)}>
             <div className="auth-card">
-              {/* Tab switcher */}
               <div data-tab={isLogin ? 'login' : 'register'} role="tablist" className="auth-tabs">
                 <span className="auth-tab-indicator" aria-hidden />
                 <Link
-                  href="/login"
+                  href={'/login' + authTabQuery}
                   role="tab"
                   aria-selected={isLogin}
                   data-active={isLogin}
@@ -150,7 +167,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
                   {t('auth.login.submit')}
                 </Link>
                 <Link
-                  href="/register"
+                  href={'/register' + authTabQuery}
                   role="tab"
                   aria-selected={!isLogin}
                   data-active={!isLogin}
@@ -162,11 +179,32 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
 
               {children}
             </div>
-          </div>
+          </CardFrame>
         </div>
       </main>
 
       <footer className="auth-footer">{t('auth.hero.copyright')}</footer>
+    </div>
+  )
+}
+
+function CardFrame({ officeLogin, children }: { officeLogin: boolean; children: ReactNode }) {
+  if (officeLogin) return <OfficeSproutFrame>{children}</OfficeSproutFrame>
+  return (
+    <div className="auth-card-wrap">
+      <div aria-hidden className="auth-mascot">
+        <div className="auth-mascot-halo" />
+        <Image
+          src="/moldy-mascot.webp"
+          alt=""
+          width={170}
+          height={170}
+          className="auth-mascot-image"
+          draggable={false}
+          priority
+        />
+      </div>
+      {children}
     </div>
   )
 }

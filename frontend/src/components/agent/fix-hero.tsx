@@ -8,7 +8,6 @@ interface FixHeroProps {
   subtitle: string
   suggestions: string[]
   onSuggestionClick?: (suggestion: string) => void
-  /** 있으면 이미지로 hero 표시. 없으면 보라 점선원 + 렌치 (Fix 편집 모드 default) */
   imageSrc?: string
 }
 

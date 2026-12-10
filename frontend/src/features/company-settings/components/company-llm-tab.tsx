@@ -21,7 +21,6 @@ import {
 } from '@/lib/hooks/use-tenant-catalog'
 import type { TenantCredential, TenantLlmSetting } from '@/lib/types/tenant-admin'
 
-/** S07 "서비스 LLM": per role, follow the platform default or override with a company key. */
 export function CompanyLlmTab({ tenantId }: { tenantId: string }) {
   const t = useTranslations('orgAdmin.companySettings.llm')
   const errorMessage = useOrgErrorMessage()

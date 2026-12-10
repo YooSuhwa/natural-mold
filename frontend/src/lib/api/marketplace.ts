@@ -1,6 +1,3 @@
-// Marketplace API client. Wraps `app/routers/marketplace.py` endpoints.
-// Authentication + CSRF handled by `apiFetch`.
-
 import { apiFetch } from './client'
 import type { MarketplaceAclList } from '@/lib/types/marketplace-acl'
 import type {
@@ -58,7 +55,6 @@ function buildSearch(filters?: MarketplaceListFilters): string {
 }
 
 export const marketplaceApi = {
-  // ---- Catalog ----
   list: (filters?: MarketplaceListFilters) =>
     apiFetch<MarketplaceItem[]>(`/api/marketplace/items${buildSearch(filters)}`),
 
@@ -73,7 +69,6 @@ export const marketplaceApi = {
   getVersion: (versionId: string) =>
     apiFetch<MarketplaceVersionDetail>(`/api/marketplace/versions/${versionId}`),
 
-  // ---- Install / update / uninstall ----
   install: (itemId: string, body: InstallMarketplaceItemBody) =>
     apiFetch<MarketplaceInstallation>(`/api/marketplace/items/${itemId}/install`, {
       method: 'POST',
@@ -92,7 +87,6 @@ export const marketplaceApi = {
       { method: 'DELETE' },
     ),
 
-  // ---- Publish / manage ----
   publishFromSkill: (skillId: string, body: PublishSkillBody) =>
     apiFetch<MarketplaceItem>(`/api/marketplace/items/from-skill/${skillId}`, {
       method: 'POST',
@@ -141,7 +135,6 @@ export const marketplaceApi = {
       body: JSON.stringify(body),
     }),
 
-  /** Named recipients (managers only); the item itself carries only their ids. */
   listACL: (itemId: string) => apiFetch<MarketplaceAclList>(`/api/marketplace/items/${itemId}/acl`),
 
   removeACLEntry: (itemId: string, userId: string) =>
@@ -159,9 +152,6 @@ export const marketplaceApi = {
       method: 'POST',
     }),
 
-  // ---- Admin (super_user) ----
-  // `disable` (owner+super) uses the public route above. `setListed` is
-  // super_user only and toggles catalog search visibility (PRD §11.7).
   adminSetListed: (itemId: string, isListed: boolean) =>
     apiFetch<MarketplaceItem>(`/api/marketplace/admin/items/${itemId}/listed`, {
       method: 'POST',
@@ -186,10 +176,6 @@ export const agentBlueprintApi = {
       body: JSON.stringify(body),
     }),
 }
-
-// ---------------------------------------------------------------------------
-// Skill credential bindings (per-skill — ADR-017 Slice D, lives under /api/skills)
-// ---------------------------------------------------------------------------
 
 export const skillCredentialApi = {
   listRequirements: (skillId: string) =>

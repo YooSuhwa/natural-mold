@@ -26,9 +26,11 @@ from app.authz.reconcile import (
     ReconcileReport,
     Sessions,
     TupleStore,
+    reconcile_authz,
     reconcile_sessions,
     reconcile_store,
 )
+from app.authz.service import AuthzService
 from app.config import settings
 
 
@@ -76,7 +78,13 @@ def _print(report: ReconcileReport, as_json: bool) -> None:
             print(f"  {name}: {key}")
 
 
-async def sync(args: Arguments, store: TupleStore, sessions: Sessions | None = None) -> int:
+async def sync(
+    args: Arguments,
+    store: TupleStore,
+    sessions: Sessions | None = None,
+    *,
+    authz: AuthzService | None = None,
+) -> int:
     """``rebuild``/``reconcile``: dry run unless ``--apply``; repairs go through the outbox.
 
     Held tuples (recent outbox activity or revocation markers) are reported but never
@@ -90,9 +98,10 @@ async def sync(args: Arguments, store: TupleStore, sessions: Sessions | None = N
         tenant_id=args.tenant,
         org_id=args.org,
         drain=True,
+        authz=authz,
     )
     _print(report, args.as_json)
-    failed = report.failed or report.skipped  # skipped: another repair holds the lock
+    failed = report.failed or report.skipped
     return 1 if (report.diff and mode == "dry_run") or failed else 0
 
 
@@ -122,26 +131,33 @@ async def run(args: Arguments) -> int:
                 raise ValueError("Set MIGRATION_DATABASE_URL to the migrated installation database")
             engine = create_async_engine(settings.migration_database_url)
             try:
-
-                def sessions() -> AsyncSession:
-                    return AsyncSession(engine)
+                sessions = reconcile_sessions(lambda: AsyncSession(engine))
 
                 async with OpenFgaClient(sdk_configuration(settings)) as sdk:
                     async with sessions() as db:
                         with anyio.fail_after(30):
                             result = await bootstrap(db, sdk, settings)
                             await db.commit()
-                    sdk.set_store_id(result.store_id)  # fill writes to the model just pinned
+                    sdk.set_store_id(result.store_id)
                     sdk.set_authorization_model_id(result.model_id)
                     store = FgaClient(sdk, settings.openfga_timeout_ms)
-                    report = await reconcile_store(sessions, store, mode="fill", drain=True)
+                    report = await reconcile_store(
+                        sessions,
+                        store,
+                        mode="fill",
+                        drain=True,
+                        authz=reconcile_authz(store, settings, sessions),
+                    )
                 print(BootstrapOutput(model=result, tuples=report).model_dump_json())
             finally:
                 await engine.dispose()
         case "rebuild" | "reconcile":
             _require_pinned_model()
             async with open_client(settings) as client:
-                return await sync(args, client)
+                sessions = reconcile_sessions()
+                return await sync(
+                    args, client, sessions, authz=reconcile_authz(client, settings, sessions)
+                )
         case "check":
             _require_pinned_model()
             query = CheckQuery(user=args.user, relation=args.relation, object=args.object)
@@ -159,7 +175,7 @@ async def run(args: Arguments) -> int:
             tree = TypeAdapter(dict[str, JsonValue]).validate_python(result.tree.to_dict())
             print(TypeAdapter(dict[str, JsonValue]).dump_json(tree).decode())
         case "catalog-fanout":
-            if args.actor is None:  # argparse requires it; direct callers must pass it too
+            if args.actor is None:
                 raise ValueError("--actor is required")
             result = await backfill_catalog_fanout(
                 reconcile_sessions(), args.actor, tenant_id=args.tenant, org_id=args.org

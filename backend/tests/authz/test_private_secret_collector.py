@@ -105,7 +105,6 @@ async def test_foreign_request_scope_is_rejected_before_secret_lookup(
 async def test_same_org_peer_agent_secret_is_not_collected_through_owned_conversation(
     db: AsyncSession, collector_case: CollectorCase, private_scopes: PrivateScopes
 ) -> None:
-    # Given an owned conversation referencing another member's private Agent in the same org.
     scope = private_scopes.first
     peer = User(id=uuid4(), email="collector-peer@example.com", name="Peer")
     db.add(peer)
@@ -139,9 +138,7 @@ async def test_same_org_peer_agent_secret_is_not_collected_through_owned_convers
     peer_agent.llm_credential_id = credential.id
     collector_case.conversation.agent_id = peer_agent.id
     await db.commit()
-    # When read-time redaction collects resources for the conversation's direct owner.
     secrets = await collect_conversation_secret_values(db, collector_case.conversation, scope)
-    # Then another member's private credential is never read through the malformed link.
     assert "dummy-peer-collector-secret" not in secrets
 
 

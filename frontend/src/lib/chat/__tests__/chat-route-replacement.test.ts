@@ -36,7 +36,6 @@ describe('conversationIdFromChatPath', () => {
   })
 
   it('percent-encoded agentId도 raw 세그먼트로 비교한다(디코드된 비교가 아님)', () => {
-    // route param의 agentId는 보통 이미 디코드된 값이라, raw 세그먼트가 다르면 null.
     expect(
       conversationIdFromChatPath('/agents/agent%201/conversations/conv-1', 'agent 1'),
     ).toBeNull()
@@ -97,7 +96,6 @@ describe('isChatRouteReplacedEvent', () => {
 
 describe('replaceChatRouteWithoutRemount', () => {
   beforeEach(() => {
-    // jsdom 시작 경로를 알려진 값으로 고정해 상대 경로 해석을 안정화한다.
     window.history.replaceState(null, '', '/agents/agent-1/conversations/new')
   })
 
@@ -111,9 +109,6 @@ describe('replaceChatRouteWithoutRemount', () => {
 
     replaceChatRouteWithoutRemount(path)
 
-    // 회귀: state 인자는 반드시 null이어야 한다(OLD URL의 stale state 재사용 금지).
-    // 또한 History.prototype이 아닌 window.history.replaceState(Next monkey-patch
-    // wrapper)를 거쳐야 App Router 캐시/pathname이 동기화된다.
     expect(replaceStateSpy).toHaveBeenCalledWith(null, '', path)
   })
 
@@ -183,7 +178,6 @@ describe('clearChatRouteReplacement', () => {
 
     expect(events).toHaveLength(1)
     expect(events[0]?.type).toBe(CHAT_ROUTE_CLEARED_EVENT)
-    // cleared 이벤트는 replaced 이벤트가 아니다.
     expect(isChatRouteReplacedEvent(events[0] as Event)).toBe(false)
   })
 

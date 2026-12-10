@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasDeepAgentsState, selectDeepAgentsState } from '../deepagents-state'
+import { hasDeepAgentsState, selectDeepAgentsState } from '@/lib/chat/deepagents-state'
 
 describe('selectDeepAgentsState', () => {
   it('normalizes todo statuses and labels from loose state values', () => {

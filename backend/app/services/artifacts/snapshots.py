@@ -47,9 +47,6 @@ async def snapshot_output_dir(
     previous: ArtifactSnapshot | None = None,
     hash_files: bool = True,
 ) -> ArtifactSnapshot:
-    # Call-time facade lookup: tests monkeypatch artifact_service._sha256_file
-    # to observe hashing; a top-level import of the concrete module would
-    # early-bind and silently bypass that patch.
     from app.services.artifact_service import _sha256_file
 
     base_dir = Path(base_dir)

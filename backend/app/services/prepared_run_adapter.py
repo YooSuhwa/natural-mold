@@ -40,6 +40,7 @@ from app.agent_runtime.prepared_run_input_policy import (
     unsupported,
 )
 from app.agent_runtime.prepared_run_inputs import PreparationInputs
+from app.agent_runtime.room_text_surface import configure_room_text
 from app.agent_runtime.runtime.memory_context import (
     load_memory_context_in,
     memory_write_policy_in,
@@ -50,17 +51,21 @@ from app.agent_runtime.runtime_preparation_support import RuntimePreparationBind
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
-from app.authz.organization_execution_proof import live_proof
+from app.authz.organization_execution_proof import execution_scope, live_proof
+from app.authz.room_execution_context import RoomExecutionContext
+from app.child_tasks.persistence import has_open_child_tasks
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found
+from app.feature_settings import child_instructions_allowed
 from app.guardrails.approval import has_approval_rules
-from app.guardrails.pinning import run_guardrails
+from app.guardrails.pinning import admission_policy_for_run, run_guardrails
 from app.guardrails.run import effective_rules, guardrail_versions
 from app.models.conversation_run import ConversationRun
 from app.services import chat_service
 from app.services.chat.attachment_inputs import conversation_has_attachments
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.prepared_run_children import resolve_prepared_children
+from app.services.run_feature_settings import configure_run_steering
 
 ResolveConfig = Callable[[AsyncSession, ConversationRun], Awaitable[AgentConfig]]
 
@@ -71,6 +76,12 @@ def chat_config_resolver(
     """The chat/queue ``AgentConfig`` path, minus legacy child compilation."""
 
     async def resolve(db: AsyncSession, run: ConversationRun) -> AgentConfig:
+        origin = await origin_run_path(db, run)
+        gate = (
+            admission_policy_for_run(run.metadata_json, context.tenant_id)
+            if isinstance(context, RoomExecutionContext)
+            else None
+        )
         cfg = await resolve_agent_context(
             db,
             run.conversation_id,
@@ -78,8 +89,13 @@ def chat_config_resolver(
             context=context,
             checkpoint_id=checkpoint_id,
             include_subagents=False,
+            room_text_policy=gate if gate is not None and gate.surface == "room_text" else None,
         )
-        cfg.run_path = await origin_run_path(db, run)  # plan 15 (5.2): a resume keeps its origin
+        from app.services.conversation_goal_worker import configure_goal_runtime
+
+        await configure_goal_runtime(db, run, cfg)
+        cfg.run_path = origin
+        configure_run_steering(run, cfg)
         return cfg
 
     return resolve
@@ -103,11 +119,12 @@ class PreparedRunRequest:
 
 
 def _require_locked(
-    db: AsyncSession, run: ConversationRun, agent_ids: Collection[uuid.UUID]
+    db: AsyncSession, run: ConversationRun, agent_ids: Collection[uuid.UUID], context: OrgContext
 ) -> None:
     proof = live_proof(db)
     if (
         proof is None
+        or proof.scope != execution_scope(context)
         or not proof.cursor.holds(LockClass.RUN, run.id)
         or not proof.cursor.holds(LockClass.CONVERSATION, run.conversation_id)
         or not all(proof.cursor.holds(LockClass.AGENT_LIFECYCLE, a) for a in agent_ids)
@@ -116,8 +133,11 @@ def _require_locked(
 
 
 def _execution_metadata(cfg: AgentConfig, display_names: dict[str, str]) -> AgentConfig:
+    input_rate, output_rate = cfg.stream_token_rates
     return dataclasses.replace(
         cfg,
+        cost_per_input_token=input_rate,
+        cost_per_output_token=output_rate,
         api_key=None,
         base_url=None,
         provider_api_keys=None,
@@ -148,11 +168,23 @@ class PreparedRunResolver:
         request = self._request
         if run.agent_id is None:
             raise agent_not_found()
-        _require_locked(db, run, (run.agent_id,))
+        _require_locked(db, run, (run.agent_id,), request.context)
+        room = isinstance(request.context, RoomExecutionContext)
+        if isinstance(request.context, RoomExecutionContext) and (
+            request.context.run_id != run.id
+            or request.context.conversation_id != run.conversation_id
+            or request.context.agent_id != run.agent_id
+            or request.is_trigger_mode
+        ):
+            raise agent_not_found()
         await load_agent_tree_for_execution(
             db, AgentExecutionTarget(run.agent_id, request.context, run=True)
         )
         cfg = await request.resolve_config(db, run)
+        if (room or cfg.room_execution) and (
+            cfg.org_context != request.context or cfg.run_path != "chat"
+        ):
+            raise agent_not_found()
         bindings = self._bindings()
         trigger = request.is_trigger_mode
         require_lease_supported(
@@ -164,8 +196,6 @@ class PreparedRunResolver:
         if await conversation_has_attachments(
             db, conversation_id=run.conversation_id, context=request.context
         ):
-            # 1A expands attachment references per model call from live upload rows;
-            # the lease has no frozen copy of them yet.
             raise unsupported("attachment_input")
         pinned = await run_guardrails(
             db,
@@ -175,10 +205,34 @@ class PreparedRunResolver:
             runtime_profile=cfg.runtime_profile,
         )
         cfg.guardrail_rules, cfg.tool_risk = pinned.rules, pinned.tool_risk
+        cfg.conversation_gate = (
+            pinned.conversation_gate if cfg.run_path in {"chat", "channel"} else None
+        )
+        configure_room_text(cfg)
+        if cfg.room_controls_enabled and (room_context := cfg.room_execution) is not None:
+            from app.agent_runtime.room_clock_approval import bind_run_clock, selected_clock_id
+            from app.agent_runtime.room_news_connection import (
+                configure_room_news,
+                selected_room_news,
+            )
+            from app.agent_runtime.room_peer_tool import (
+                bind_run_peers,
+                configure_room_peers,
+                peer_target_stamp,
+            )
+            from app.services.room_run_news_selection import bind_configured_room_news
+
+            await configure_room_peers(db, cfg)
+            bind_run_peers(run, peer_target_stamp(room_context.tenant_id, cfg.room_peer_targets))
+            await configure_room_news(db, cfg)
+            news = selected_room_news(cfg.tools_config)
+            await bind_configured_room_news(db, run, room_context, news)
+            if news is not None:
+                raise unsupported("middleware:connection_guard")
+            bind_run_clock(run, selected_clock_id(cfg.tools_config))
         cfg.guardrail_resolved = True
         rules = effective_rules(cfg)
         if has_approval_rules(rules):
-            # Approval rules are interrupt_on predicates, which frozen inputs cannot hold.
             raise unsupported("guardrail_policy")
         model = lease_model_spec(
             provider=cfg.provider,
@@ -194,7 +248,12 @@ class PreparedRunResolver:
         if conversation is None or conversation.agent is None:
             raise agent_not_found()
         agent = conversation.agent
-        _require_locked(db, run, {agent.id, *(link.sub_agent_id for link in agent.sub_agent_links)})
+        _require_locked(
+            db,
+            run,
+            {agent.id, *(link.sub_agent_id for link in agent.sub_agent_links)},
+            request.context,
+        )
         resolved = await resolve_prepared_children(
             db,
             agent,
@@ -204,14 +263,37 @@ class PreparedRunResolver:
             write_policy=self._memory.write_policy,
         )
         cfg.secret_values |= resolved.secret_values
-        cfg.memory_run_id = str(run.id)  # plan 15 (5.4): recall keyed by the resume chain
+        cfg.memory_run_id = str(run.id)
         memory_prompt, recalled = await self._memory.context(cfg, db)
-        # A lease carries no ``search_memory`` yet (it would need a snapshot-safe tool).
+        read_scopes = cfg.memory_search_scopes
         cfg.memory_search_scopes = None
+        from app.agent_runtime.runtime.memory_context import memory_tiers_prompt
+
+        tiers = memory_tiers_prompt(
+            read_scopes=read_scopes,
+            write_scopes=None,
+            recall=cfg.memory_recall_block is not None,
+            search=False,
+            shared_memo="read" if "<shared_agent_notes>" in memory_prompt else None,
+        )
+        if tiers:
+            memory_prompt = f"{memory_prompt}\n\n{tiers}" if memory_prompt else tiers
+        cfg.past_conversations = False
+        cfg.async_subagents = ()
+        cfg.conversation_messages = False
         cfg.recalled_memories = recalled or None
         names = {child.runtime_name: child.display_name for child in resolved.children}
         self.execution_cfg = _execution_metadata(cfg, names)
         refs = [f"llm_credential:{cfg.llm_credential_id}"] if cfg.llm_credential_id else []
+        track_child_tasks = False
+        if resolved.children and cfg.run_path == "chat" and not trigger and not room:
+            track_child_tasks = await child_instructions_allowed(db, request.context) or (
+                run.source == "resume"
+                and run.parent_run_id is not None
+                and await has_open_child_tasks(
+                    db, context=request.context, conversation_id=run.conversation_id
+                )
+            )
         return build_preparation_inputs(
             PreparedRunSources(
                 cfg=cfg,
@@ -222,11 +304,17 @@ class PreparedRunResolver:
                 children=tuple(resolved.children),
                 memory_prompt=memory_prompt,
                 is_trigger_mode=trigger,
+                track_child_tasks=track_child_tasks,
                 secret_reference_ids=(*refs, *resolved.reference_ids),
                 versions={
                     "agent_updated_at": agent.updated_at.isoformat() if agent.updated_at else "",
                     "runtime_policy_hash": cfg.runtime_policy.policy_hash,
                     **guardrail_versions(rules, cfg.tool_risk),
+                    **(
+                        {"conversation_gate": cfg.conversation_gate.version}
+                        if cfg.conversation_gate
+                        else {}
+                    ),
                     **resolved.versions,
                 },
                 run_id=str(run.id),

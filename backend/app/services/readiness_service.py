@@ -15,12 +15,13 @@ are wrong; else ``ready``. The LLM model is always required.
 ``agent#can_view_config`` sees the items
 it must act on (``connect_by_me`` with the resource id, ``owner_must_connect`` with the
 service name only); every other item is a count per (kind, required, result) without ids
-or names.
+or names, each agent's resource counted once (required when any of its items is).
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -50,7 +51,6 @@ from app.services.readiness_items import BLOCKING, LinkAssessor, ReadinessItem, 
 class Readiness:
     agent: Agent
     items: tuple[ReadinessItem, ...]
-    # Agents (root and one-hop children) whose configuration the caller may view.
     visible: frozenset[UUID] = frozenset()
 
     @property
@@ -63,7 +63,8 @@ class Readiness:
 
     @property
     def counts(self) -> dict[str, int]:
-        return dict(Counter(item.result for item in self.items))
+        """Per result, each agent's resource once (the summary badge's numbers)."""
+        return dict(Counter(result for _, _, result in _counted(self.items)))
 
 
 def overall_of(items: tuple[ReadinessItem, ...] | list[ReadinessItem]) -> str:
@@ -75,6 +76,18 @@ def overall_of(items: tuple[ReadinessItem, ...] | list[ReadinessItem]) -> str:
     if any(item.result != "ready" for item in items):
         return "limited"
     return "ready"
+
+
+def _counted(items: Iterable[ReadinessItem]) -> list[tuple[str, bool, str]]:
+    """(kind, required, result) once per agent's resource and result, ``required`` when any
+    of its items is (a server's missing tools are an item apart: ``mcp_servers``). Items
+    without an id (middleware) count one by one."""
+    rows: dict[object, tuple[str, bool, str]] = {}
+    for index, item in enumerate(items):
+        key = index if item.id is None else (item.agent_id, item.kind, item.id, item.result)
+        required = item.required or (key in rows and rows[key][1])
+        rows[key] = (item.kind, required, item.result)
+    return list(rows.values())
 
 
 def chat_identity(agent: Agent, context: OrgContext) -> AgentRunIdentity:
@@ -103,8 +116,9 @@ async def agent_items(
     items += [await assess.tool(link) for link in agent.tool_links]
     items += await assess.mcp_servers()
     items += [assess.skill(link) for link in agent.skill_links]
+    items += assess.middlewares()
     if not root:
-        return items  # runs are one hop deep
+        return items
     for link in agent.sub_agent_links:
         item = assess.sub_agent(link)
         items.append(item)
@@ -113,7 +127,8 @@ async def agent_items(
         child = link.sub_agent
         child_identity = derive_child_agent_run_identity(identity, child)
         for child_item in await agent_items(db, authz, context, child, child_identity, root=False):
-            child_item.required = child_item.required and item.required
+            fails_run = child_item.kind == "middleware" and child_item.required
+            child_item.required = child_item.required and (item.required or fails_run)
             items.append(child_item)
     return items
 
@@ -164,6 +179,8 @@ def _shown(item: ReadinessItem, *, full: bool) -> dict[str, Any]:
     if item.credential is not None and (full or item.result == "connect_by_me"):
         body["credential"] = item.credential
     body["action"] = item.action
+    if item.missing_tools:
+        body["missing_tools"] = sorted(item.missing_tools)
     return body
 
 
@@ -171,14 +188,14 @@ def present(readiness: Readiness) -> dict[str, Any]:
     """The 12.3 body (also the ``409 agent_not_ready`` details for G-02). Each item is shown
     by its own agent's ``can_view_config`` (a child's settings may be hidden)."""
     items: list[dict[str, Any]] = []
-    counted: Counter[tuple[str, bool, str]] = Counter()
+    hidden: list[ReadinessItem] = []
     for item in readiness.items:
         full = item.agent_id in readiness.visible
         if full or item.result in ("connect_by_me", "owner_must_connect"):
             items.append(_shown(item, full=full))
         else:
-            counted[(item.kind, item.required, item.result)] += 1
-    for (kind, required, result), count in counted.items():
+            hidden.append(item)
+    for (kind, required, result), count in Counter(_counted(hidden)).items():
         action = action_for(result, None)
         items.append(
             {"kind": kind, "count": count, "required": required, "result": result}
@@ -189,7 +206,7 @@ def present(readiness: Readiness) -> dict[str, Any]:
         "identity_mode": readiness.agent.identity_mode,
         "items": items,
     }
-    if readiness.can_view_config:  # G-04: the chat gate matches a 409 to its agent
+    if readiness.can_view_config:
         body["agent_id"] = str(readiness.agent.id)
     return body
 
@@ -214,7 +231,7 @@ async def summaries(
             except AppError as error:
                 if error.status not in (403, 404):
                     raise
-                cached = readiness_cache.HIDDEN  # cached too: same answer, same cost
+                cached = readiness_cache.HIDDEN
             readiness_cache.put(key, cached)
         if cached is not readiness_cache.HIDDEN:
             out[str(agent_id)] = cached

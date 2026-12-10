@@ -12,6 +12,7 @@ from app import dependencies
 from app.agent_runtime.memory_paths import allowed_scopes_for
 from app.authz.memory_agent_access import agent_edit_context
 from app.authz.org_context import OrgContext
+from app.authz.org_control import OrgControlTarget, load_org_write_control
 from app.authz.policies import PRIVATE, RES, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
@@ -136,11 +137,11 @@ async def get_agent_memory_settings(
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> AgentMemorySettingsOut:
-    scope = await agent_edit_context(db, authz, context, agent_id)  # F-09: can_edit holders
+    scope = await agent_edit_context(db, authz, context, agent_id)
     settings = await memory_service.get_agent_settings(db, agent_id, scope)
     if settings is None:
         raise agent_not_found()
-    return AgentMemorySettingsOut.model_validate(settings)
+    return await _agent_settings_out(db, settings, scope)
 
 
 @router.patch(
@@ -157,12 +158,23 @@ async def update_agent_memory_settings(
     _csrf: None = Depends(verify_csrf),
     authz: AuthzService = Depends(get_authz),
 ) -> AgentMemorySettingsOut:
-    owner = await agent_edit_context(db, authz, context, agent_id)  # F-09: editors too
+    owner = await agent_edit_context(db, authz, context, agent_id)
     update = memory_service.update_agent_settings
     settings = await update(db, agent_id, owner, payload, actor=context)
     if settings is None:
         raise agent_not_found()
-    return AgentMemorySettingsOut.model_validate(settings)
+    return await _agent_settings_out(db, settings, owner)
+
+
+async def _agent_settings_out(
+    db: AsyncSession, settings: object, scope: OrgContext
+) -> AgentMemorySettingsOut:
+    from app.services.agent_memory_settings import company_records_ceiling
+
+    out = AgentMemorySettingsOut.model_validate(settings)
+    return out.model_copy(
+        update={"company_records_ceiling": await company_records_ceiling(db, scope.tenant_id)}
+    )
 
 
 @router.get("/api/memories", response_model=list[MemoryRecordOut])
@@ -196,7 +208,6 @@ async def create_memory(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
 ) -> MemoryRecordOut:
-    # A person typed it on the memory screens: ``user_stated`` (plan 15, 5.3-1), still checked.
     result = await memory_writes.write_memory(
         db,
         context=context,
@@ -562,51 +573,62 @@ async def reject_memory_proposal(
     return MemoryProposalOut.model_validate(proposal)
 
 
-# Plan 15 (PR-B2, 5.12): "내 프로필" and "작업 메모"; 5.9: the recall preview.
-
-
 def _profile_out(view: memory_profile.ProfileView) -> MemoryProfileOut:
     return MemoryProfileOut(
         kind=view.kind,
         agent_id=view.agent_id,
+        trigger_id=view.trigger_id,
         lines=[
             MemoryProfileLineOut(
                 id=line.id,
                 text=line.text,
                 origin=line.origin
-                if line.origin in ("user", "pinned", "consolidation")
+                if line.origin in ("user", "pinned", "consolidation", "schedule")
                 else "user",
                 sources=list(line.sources),
                 readable=line.id in view.readable,
+                section=_section_out(line.section) if view.kind == "trigger_memo" else None,
             )
             for line in view.lines
         ],
         tokens=view.tokens,
-        budget_tokens=memory_profile.PROFILE_BUDGET_TOKENS,
+        budget_tokens=view.budget,
         version=view.version,
     )
+
+
+def _section_out(value: str | None) -> Literal["recent", "basics", "tips"]:
+    return value if value in ("recent", "tips") else "basics"
 
 
 @router.get("/api/me/memory-profile", response_model=MemoryProfilesOut)
 @authz_policy(PRIVATE("memory_profile_docs"))
 async def get_memory_profile(
     agent_id: uuid.UUID | None = Query(default=None),
+    trigger_id: uuid.UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
 ) -> MemoryProfilesOut:
     user_view = await memory_profile.view(db, context, "user_profile", None)
-    work = None
+    work = trigger = None
     if agent_id is not None:
         await memory_profile.agent_for(db, context, "work_memo", agent_id)
         work = _profile_out(await memory_profile.view(db, context, "work_memo", agent_id))
-    return MemoryProfilesOut(user_profile=_profile_out(user_view), work_memo=work)
+    if trigger_id is not None:
+        owner = await memory_profile.trigger_agent(db, context, trigger_id)
+        trigger = _profile_out(
+            await memory_profile.view(db, context, "trigger_memo", owner, trigger_id)
+        )
+    return MemoryProfilesOut(
+        user_profile=_profile_out(user_view), work_memo=work, trigger_memo=trigger
+    )
 
 
 @router.put("/api/me/memory-profile/{kind}", response_model=MemoryProfileOut)
 @authz_policy(PRIVATE("memory_profile_docs"))
 async def update_memory_profile(
-    kind: Literal["user_profile", "work_memo"],
+    kind: Literal["user_profile", "work_memo", "trigger_memo"],
     payload: MemoryProfileUpdate,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
@@ -618,8 +640,9 @@ async def update_memory_profile(
         context,
         kind=kind,
         agent_id=payload.agent_id,
-        texts=[(line.id, line.text) for line in payload.lines],
+        texts=[(line.id, line.text, line.section) for line in payload.lines],
         expected_version=payload.version,
+        trigger_id=payload.trigger_id,
     )
     return _profile_out(view)
 
@@ -715,9 +738,6 @@ async def preview_memory_recall(
     )
 
 
-# Plan 15 Q14: the company memory vector model (company admins; a personal tenant's owner).
-
-
 def _vector_model(model: memory_vectors.VectorModel) -> MemoryVectorModelOut:
     return MemoryVectorModelOut(
         id=model.id,
@@ -739,6 +759,8 @@ def _vector_out(result: memory_vectors.VectorStatus, *, can_manage: bool) -> Mem
         job_state=result.job_state,
         job_progress=result.job_progress,
         floor_measured=result.floor_measured,
+        recall_mode=result.recall_mode,
+        quality_floor=result.quality_floor,
         can_manage=can_manage,
     )
 
@@ -751,7 +773,7 @@ async def get_memory_vector(
     context: OrgContext = Depends(get_org_context),
 ) -> MemoryVectorStatusOut:
     admin = await load_tenant_admin_context(db, user, TenantAdminTarget(context.tenant_id))
-    result = await memory_vectors.status(db, admin.tenant)
+    result = await memory_vectors.status(db, admin.tenant, org_id=context.org_id)
     return _vector_out(result, can_manage="can_manage_tenant" in admin.permissions)
 
 
@@ -764,8 +786,15 @@ async def put_memory_vector(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
 ) -> MemoryVectorStatusOut:
+    if payload.expected_org_id is not None and payload.expected_org_id != context.org_id:
+        raise ValidationError("MEMORY_ORGANIZATION_CHANGED", "현재 조직을 다시 확인해 주세요")
+    recall_only = payload.recall_mode is not None and not payload.drop_vectors
+    if recall_only:
+        await load_org_write_control(
+            db, user, OrgControlTarget(context.org_id, "can_manage_policy"), context.tenant_id
+        )
     admin = await load_tenant_admin_context(
-        db, user, TenantAdminTarget(context.tenant_id, permission="can_manage_tenant")
+        db, user, TenantAdminTarget(context.tenant_id, None if recall_only else "can_manage_tenant")
     )
     result = await memory_vectors.change(
         db,
@@ -774,11 +803,9 @@ async def put_memory_vector(
         model_id=payload.model_id,
         confirm_count=payload.confirm_count,
         drop_vectors=payload.drop_vectors,
+        recall_mode=payload.recall_mode,
     )
-    return _vector_out(result, can_manage=True)
-
-
-# Plan 15 (Q9, 5.11, 5.6): the company memory policy (company admins; a personal owner).
+    return _vector_out(result, can_manage="can_manage_tenant" in admin.permissions)
 
 
 def _tenant_policy_out(tenant: Any, *, can_manage: bool) -> MemoryTenantPolicyOut:

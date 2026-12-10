@@ -13,13 +13,15 @@ import logging
 import secrets
 import uuid
 from collections.abc import AsyncGenerator
+from contextlib import nullcontext
 from dataclasses import dataclass
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import InvalidTokenError, decode_token
+from app.auth.jwt import InvalidTokenError, access_expiry_for_subject, decode_token
 from app.authz.org_context import OrgContext, resolve_org_context
 from app.config import settings
 from app.database import (
@@ -61,8 +63,6 @@ class CurrentUser:
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    # Unbound company session (B-13): ``get_org_context`` binds it once the
-    # caller's company is resolved; every later transaction re-applies it.
     session = tenant_session(None)
     try:
         yield session
@@ -78,11 +78,6 @@ async def get_identity_db(db: AsyncSession = Depends(get_db)) -> AsyncSession:
     """
     await bind_identity(db)
     return db
-
-
-# ---------------------------------------------------------------------------
-# Token extraction
-# ---------------------------------------------------------------------------
 
 
 def _extract_access_token(request: Request) -> str | None:
@@ -102,11 +97,6 @@ def _extract_access_token(request: Request) -> str | None:
     return None
 
 
-# ---------------------------------------------------------------------------
-# Current user
-# ---------------------------------------------------------------------------
-
-
 async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
     try:
         payload = decode_token(token, expected_type="access")
@@ -117,7 +107,7 @@ async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
     except (TypeError, ValueError):
         return None
     with db.no_autoflush:
-        async with identity_scope(db, user_id):  # I-06: token user before any company
+        async with identity_scope(db, user_id):
             user = await user_service.get_by_id(db, user_id)
     if user is None or not user.is_active:
         return None
@@ -150,6 +140,17 @@ async def get_current_user(
     return user
 
 
+def access_expires_at(request: Request, user_id: uuid.UUID) -> int:
+    """Bind a long-lived read to the expiration of its original authenticated credential."""
+    token = _extract_access_token(request)
+    if token:
+        try:
+            return access_expiry_for_subject(token, user_id)
+        except InvalidTokenError:
+            pass
+    raise AppError(code="not_authenticated", message="인증이 필요합니다", status=401)
+
+
 async def get_current_user_optional(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -180,7 +181,7 @@ async def get_org_context(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> OrgContext:
-    async with identity_scope(db, user.id):  # I-06: own memberships before the company
+    async with identity_scope(db, user.id):
         context = await resolve_org_context(
             db,
             user,
@@ -257,8 +258,6 @@ async def owned_conversation(
     ``dependencies=[Depends(owned_conversation)]`` for a pure ownership gate.
     """
 
-    # Function-local: chat_service pulls in the runtime/model graph, importing
-    # it at module load would cycle back through dependencies.
     from app.authz.conversation_scope import load_private_conversation
     from app.error_codes import conversation_not_found
 
@@ -268,9 +267,21 @@ async def owned_conversation(
     return conv
 
 
-# ---------------------------------------------------------------------------
-# CSRF
-# ---------------------------------------------------------------------------
+OwnedConversation = Annotated[Conversation, Depends(owned_conversation)]
+
+
+async def _chat_submission_conversation(
+    request: Request, conversation: OwnedConversation
+) -> AsyncGenerator[Conversation, None]:
+    """Keep the bounded scheduling priority through the private HTTP stream."""
+    transport = getattr(request.app.state, "room_timeline", None)
+    with nullcontext() if transport is None else transport.hub.capacity.private_submission():
+        yield conversation
+
+
+ChatSubmissionConversation = Annotated[
+    Conversation, Depends(_chat_submission_conversation, scope="request")
+]
 
 
 _CSRF_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})

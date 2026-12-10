@@ -19,12 +19,12 @@ from deepagents.backends.protocol import (
     WriteResult,
 )
 from deepagents.backends.utils import (
-    _get_backend_read_file_type,
     check_empty_content,
     perform_string_replacement,
     slice_read_response,
 )
 
+from app.agent_runtime.deepagents_private import _get_backend_read_file_type
 from app.agent_runtime.offload_storage_cleanup import conversation_mutation_lock
 from app.agent_runtime.offload_storage_fd import (
     nofollow_flags,

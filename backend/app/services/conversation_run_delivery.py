@@ -5,10 +5,15 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Collection
 from typing import Any, Literal
 
+from sqlalchemy import or_, select
+
 from app.agent_runtime import event_names
+from app.agent_runtime.chat_steer_model_delivery import steer_message_id
 from app.agent_runtime.event_broker import BrokeredEvent, EventBroker
+from app.agent_runtime.memory_paths import origin_run
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD
 from app.authz.worker_conversation_scope import (
     WorkerConversationTarget,
@@ -16,11 +21,22 @@ from app.authz.worker_conversation_scope import (
 )
 from app.database import TenantScoped
 from app.dependencies import CurrentUser
+from app.guardrails.conversation_copies import REFUSED_INPUT_PREVIEW
+from app.guardrails.detectors import mask_secret_spans
 from app.marketplace.redaction import replace_secret_values
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_steer import ConversationRunSteer
+from app.models.organization import Tenant
 from app.services import conversation_run_service, thread_branch_service
 from app.services import conversation_stream_service as stream_service
 from app.services.conversation_audit_service import record_conversation_run_audit
+from app.services.conversation_run_fence import (
+    RunOwnershipLost,
+    current_run_fence,
+    lock_current_output,
+)
+from app.services.conversation_run_queue_payload import refused_payload, refused_text_digest
 from app.services.conversation_run_task_registry import (
     _tenant_session,
     worker_attr,
@@ -84,7 +100,7 @@ def _redact_run_error_message(text: str, secret_values: set[str]) -> str | None:
     """실패 런의 error_message를 값 기반 마스킹 후 저장용으로 정리한다.
 
     run에 주입된 credential 값이 예외 텍스트에 echo되는 케이스를 exact-substring
-    치환으로 가린다(ADR-021 / CLAUDE.md redaction 규칙). run-secret ContextVar는
+    치환으로 가린다(ADR-021). run-secret ContextVar는
     스트림 종료 시 이미 reset되므로 cfg.secret_values를 명시적으로 넘긴다.
     """
     masked = replace_secret_values(
@@ -93,25 +109,35 @@ def _redact_run_error_message(text: str, secret_values: set[str]) -> str | None:
     return masked or None
 
 
+async def _publish_owner_events(ctx: StreamCtx, events: list[BrokeredEvent]) -> None:
+    stored = [dict(event) for event in events]
+    fenced = current_run_fence() is not None
+    if fenced:
+        await ctx.persist_cb(stored)
+    for event in events:
+        ctx.broker.publish_nowait(event)
+    if not fenced:
+        await ctx.persist_cb(stored)
+    ctx.trace_sink.extend(stored)
+
+
 async def _publish_error(ctx: StreamCtx, message: str) -> None:
-    compat_seq = 0
-    parsed_events: list[dict[str, Any]] = []
+    events: list[BrokeredEvent] = []
     for chunk in stream_service.error_sse_pair(message):
-        compat_seq = _publish_yielded_chunk_if_needed(
-            ctx,
-            chunk,
-            compat_seq,
-            parsed_events,
-        )
-    if parsed_events:
-        await ctx.persist_cb(parsed_events)
-        ctx.trace_sink.extend(parsed_events)
+        for event_name, event_id, data in _parse_sse_chunk(chunk):
+            events.append(
+                {
+                    "id": event_id or f"{ctx.run_id}-compat-{len(events) + 1}",
+                    "event": event_name,
+                    "data": data,
+                }
+            )
+    if events:
+        await _publish_owner_events(ctx, events)
 
 
 async def _publish_message_end(ctx: StreamCtx, *, status: str) -> None:
     event_id = f"{ctx.run_id}-{status}"
-    # cancel 직후 CancelledError 가 다시 도착하면 같은 terminal event 를 두 번
-    # publish/persist 할 수 있다 — 직전 event 와 같은 id 면 no-op.
     if ctx.broker.last_event_id == event_id:
         return
     event: BrokeredEvent = {
@@ -119,10 +145,7 @@ async def _publish_message_end(ctx: StreamCtx, *, status: str) -> None:
         "event": event_names.MESSAGE_END,
         "data": {"usage": {}, "content": "", "status": status},
     }
-    ctx.broker.publish_nowait(event)
-    persisted_event: dict[str, Any] = dict(event)
-    await ctx.persist_cb([persisted_event])
-    ctx.trace_sink.append(persisted_event)
+    await _publish_owner_events(ctx, [event])
 
 
 async def _publish_stale(ctx: StreamCtx, *, reason: str) -> None:
@@ -136,10 +159,7 @@ async def _publish_stale(ctx: StreamCtx, *, reason: str) -> None:
             "last_event_id": ctx.broker.last_event_id,
         },
     }
-    ctx.broker.publish_nowait(event)
-    persisted_event: dict[str, Any] = dict(event)
-    await ctx.persist_cb([persisted_event])
-    ctx.trace_sink.append(persisted_event)
+    await _publish_owner_events(ctx, [event])
 
 
 def _audit_action_for_terminal_status(status: conversation_run_service.RunStatus) -> str | None:
@@ -165,6 +185,20 @@ async def _record_run_audit(
     tenant: TenantScoped,
 ) -> None:
     async with _tenant_session(tenant) as session:
+        company = await session.scalar(
+            select(Tenant.id)
+            .where(Tenant.id == tenant.tenant_id)
+            .with_for_update(read=True, key_share=True)
+        )
+        if company is None:
+            raise RunOwnershipLost("Chat run company is unavailable")
+        await lock_current_output(
+            session,
+            conversation_id=run.conversation_id,
+            run_id=run.id,
+            allow_canceling=True,
+            allow_terminal=status != "running",
+        )
         await record_conversation_run_audit(
             session,
             action=action,
@@ -193,7 +227,7 @@ async def _activate_latest_branch_leaf_if_needed(
                 str(target.conversation_id),
                 active_checkpoint_id=None,
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.warning(
                 "failed to resolve latest branch leaf after %s run conversation_id=%s",
                 moldy_source,
@@ -260,6 +294,14 @@ async def _backfill_turn_attachments(
     from app.services import chat_service
 
     async with _tenant_session(target.context) as session:
+        fence = current_run_fence()
+        if fence is not None:
+            await lock_current_output(
+                session,
+                conversation_id=target.conversation_id,
+                run_id=fence.run_id,
+                allow_terminal=True,
+            )
         conversation = await load_worker_conversation(session, target)
         if conversation is None:
             return
@@ -273,6 +315,76 @@ async def _backfill_turn_attachments(
             conversation_id=conversation.id,
             context=target.context,
         )
+        await session.commit()
+
+
+async def _forget_refused_input(
+    target: WorkerConversationTarget,
+    run_id: uuid.UUID,
+    refused_preview: str | None = "",
+    steer_message_ids: Collection[str] = (),
+) -> None:
+    """Drop the copies of a refused request kept outside the conversation history.
+
+    The run's input preview feeds memory recall and consolidation, and a first message
+    becomes the conversation title; neither may keep what a guardrail or the provider
+    refused. The history itself keeps what the user wrote.
+    """
+    from app.services.chat.chat_execution_preparation import conversation_title_from_content
+
+    async with _tenant_session(target.context) as session:
+        run = await session.get(ConversationRun, run_id)
+        conversation = await load_worker_conversation(session, target)
+        if run is None or conversation is None:
+            return
+        run = await origin_run(session, run) or run
+        runs = [run] if refused_preview is not None else []
+        if run.source == "regenerate" and refused_preview:
+            matches = await session.scalars(
+                select(ConversationRun).where(
+                    ConversationRun.conversation_id == conversation.id,
+                    ConversationRun.input_preview == refused_preview,
+                    ConversationRun.id != run.id,
+                )
+            )
+            runs.extend(matches)
+        queued_inputs = await session.scalars(
+            select(ConversationRunInput).where(
+                ConversationRunInput.conversation_id == conversation.id,
+                ConversationRunInput.run_id.in_([item.id for item in runs]),
+            )
+        )
+        bound_inputs = list(queued_inputs)
+        for queued in bound_inputs:
+            queued.input_payload = refused_payload(queued.id, queued.input_payload)
+        bound_ids = {item.id for item in bound_inputs}
+        if steer_message_ids or bound_ids:
+            steers = await session.scalars(
+                select(ConversationRunSteer).where(
+                    ConversationRunSteer.conversation_id == conversation.id,
+                    or_(
+                        ConversationRunSteer.run_id == run_id,
+                        ConversationRunSteer.run_id == run.id,
+                        ConversationRunSteer.queued_input_id.in_(bound_ids),
+                    ),
+                )
+            )
+            for steer in steers:
+                if (
+                    steer_message_id(steer.id) not in steer_message_ids
+                    and steer.queued_input_id not in bound_ids
+                ):
+                    continue
+                masked = mask_secret_spans(steer.text)
+                if masked != steer.text:
+                    steer.refused_text_digest = refused_text_digest(steer.id, steer.text)
+                    steer.text = masked
+        for item in runs:
+            if item.input_preview and conversation.title == conversation_title_from_content(
+                item.input_preview
+            ):
+                conversation.title = "새 대화"
+            item.input_preview = REFUSED_INPUT_PREVIEW
         await session.commit()
 
 

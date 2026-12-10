@@ -1,14 +1,12 @@
 import type { Page } from '@playwright/test'
-import { API_BASE, apiDeleteOk, apiPostJson, expect, isRecord, test } from './fixtures'
+import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, isRecord, test } from './fixtures'
 import {
   FINAL_TEXT,
   NOTES_FILE,
   REPORT_FILE,
   approveExecuteInSkill,
-  commandMethod,
   expectFinalTextVisible,
   normalizeArtifactList,
-  records,
   sendMessage,
   setupLangGraphV3Agent,
   stringField,
@@ -16,6 +14,7 @@ import {
   waitForArtifact,
   waitForRunStatus,
 } from './langgraph-v3-helpers'
+import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
 import { waitForThreadStateText } from './langgraph-v3-state-helpers'
 
 const FRONTEND =
@@ -35,12 +34,19 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
     .toBe(true)
 }
 
-test.describe('LangGraph v3 chat runtime', () => {
+async function expectRestoredSubagentResult(page: Page): Promise<void> {
+  const details = page
+    .getByRole('button', { name: /서브 에이전트 세부 정보 열기|Open sub-agent details/ })
+    .first()
+  await expect(details).toBeVisible({ timeout: 15_000 })
+  await details.click()
+  const childRail = page.getByRole('complementary')
+  await expect(childRail.getByText('E2E subagent scoped result ready.').first()).toBeVisible()
+  await childRail.getByRole('button', { name: 'Close panel' }).click()
+}
+
+test.describe('AG-UI chat runtime', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
 
   test('streams DeepAgents state, subagents, artifacts, usage, replay, and share chips', async ({
     page,
@@ -49,10 +55,12 @@ test.describe('LangGraph v3 chat runtime', () => {
     errors,
   }) => {
     test.setTimeout(180_000)
+    page.setDefaultTimeout(15_000)
     const setup = await setupLangGraphV3Agent(request)
     const runStartCommands: string[] = []
     page.on('request', (req) => {
-      if (commandMethod(req) === 'run.start') runStartCommands.push(req.url())
+      const input = readAgUiRunInput(req, setup.conversationId)
+      if (input && !input.resume?.length) runStartCommands.push(req.url())
     })
 
     try {
@@ -74,10 +82,6 @@ test.describe('LangGraph v3 chat runtime', () => {
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
         timeout: 30_000,
       })
-      // pending 인터럽트 상태의 리로드 — raw execute_in_skill pill은 승인 카드가
-      // 대표하므로 숨겨지고(stripInterruptedRawToolCalls), 카드 헤드라인이 승인
-      // 대상 스킬명을 보여준다(resolveApprovalToolName). 승인 완료 후 리로드의
-      // SkillExecutionToolUI pill 계약은 captures-wave2-scenario가 검증한다.
       await expect(page.getByText('docx-document').last()).toBeVisible({ timeout: 30_000 })
       expect(runStartCommands).toHaveLength(1)
 
@@ -86,22 +90,20 @@ test.describe('LangGraph v3 chat runtime', () => {
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
       await waitForArtifact(request, setup.conversationId, NOTES_FILE)
       await expectFinalTextVisible(page)
-      await expect(page.getByText(setup.childRuntimeName).first()).toBeVisible()
-      await expect(page.getByText('E2E subagent scoped result ready.').first()).toBeVisible()
+      await test.step('open the restored subagent details', () => expectRestoredSubagentResult(page))
 
       await page.setViewportSize(MOBILE_VIEWPORT)
       await expectNoHorizontalOverflow(page)
       await page.setViewportSize(DESKTOP_VIEWPORT)
 
       const { reportArtifactButton } = await normalizeArtifactList(page, REPORT_FILE, NOTES_FILE)
-      // Preview rendering does not await the separate opened-record mutation.
-      // Finish its response body before reload can cancel a pending POST.
       const [openedResponse] = await Promise.all([
         page.waitForResponse(
           (response) =>
             response.request().method() === 'POST' &&
             response.url().startsWith(`${API_BASE}/api/artifacts/`) &&
             /^\/api\/artifacts\/[^/]+\/opened$/.test(new URL(response.url()).pathname),
+          { timeout: 15_000 },
         ),
         reportArtifactButton.click(),
       ])
@@ -146,15 +148,18 @@ test.describe('LangGraph v3 chat runtime', () => {
       await expect
         .poll(reportArtifactIsOpenOrListed, { timeout: 20_000, intervals: [500, 1000] })
         .toBe(true)
+      await test.step('restore the delegated result after a completed conversation reload', () =>
+        expectRestoredSubagentResult(page),
+      )
       expect(runStartCommands).toHaveLength(1)
 
-      const history = await apiPostJson(
+      const history = await apiGetJson(
         request,
-        `${API_BASE}/api/conversations/${setup.conversationId}/langgraph/threads/${setup.conversationId}/history`,
-        setup.csrfHeaders,
-        { limit: 1 },
+        `${API_BASE}/api/conversations/${setup.conversationId}/ag-ui/history-page?turns=1`,
       )
-      expect(records(history, 'thread history').length).toBe(1)
+      expect(history).toMatchObject({
+        history: { messages: expect.arrayContaining([expect.objectContaining({ role: 'user' })]) },
+      })
 
       const share = await apiPostJson(
         request,
@@ -165,9 +170,21 @@ test.describe('LangGraph v3 chat runtime', () => {
       const anonymous = await browser.newContext({ storageState: { cookies: [], origins: [] } })
       try {
         const publicPage = await anonymous.newPage()
+        const conversationRequests: string[] = []
+        publicPage.on('request', (outgoing) => {
+          const { pathname } = new URL(outgoing.url())
+          if (pathname.startsWith('/api/conversations/')) conversationRequests.push(pathname)
+        })
         await publicPage.goto(`${FRONTEND}/shared/${stringField(share, 'share_token', 'share')}`)
         await expect(publicPage.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 20_000 })
-        await expect(publicPage.getByText(setup.childRuntimeName).first()).toBeVisible()
+        const sharedChildChip = publicPage.getByRole('button', { name: setup.childRuntimeName, exact: true })
+        await expect(sharedChildChip).toBeVisible()
+        await expect(publicPage.getByText('E2E subagent scoped result ready.')).toHaveCount(0)
+        await expect(publicPage.locator('textarea[data-moldy-composer-input]')).toHaveCount(0)
+        await publicPage.reload()
+        await expect(publicPage.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 20_000 })
+        await expect(sharedChildChip).toBeVisible()
+        expect(conversationRequests).toEqual([])
       } finally {
         await anonymous.close()
       }
@@ -180,13 +197,32 @@ test.describe('LangGraph v3 chat runtime', () => {
     }
   })
 
-  test('stops an active run through the official SDK cancel endpoint', async ({
+  test('stops an active run through the conversation cancel endpoint', async ({
     page,
     request,
     errors,
   }) => {
     test.setTimeout(90_000)
     const setup = await setupLangGraphV3Agent(request)
+    const agUiPath = `/api/conversations/${setup.conversationId}/ag-ui/`
+    const failedAgUiRequests: {
+      pathname: string
+      method: string
+      errorText: string | undefined
+      afterCancelClick: boolean
+    }[] = []
+    let cancelClicked = false
+    page.on('requestfailed', (req) => {
+      const { pathname } = new URL(req.url())
+      if (pathname.startsWith(agUiPath)) {
+        failedAgUiRequests.push({
+          pathname,
+          method: req.method(),
+          errorText: req.failure()?.errorText,
+          afterCancelClick: cancelClicked,
+        })
+      }
+    })
 
     try {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
@@ -196,9 +232,10 @@ test.describe('LangGraph v3 chat runtime', () => {
       const cancelResponsePromise = page.waitForResponse(
         (response) =>
           response.request().method() === 'POST' &&
-          response.url().includes(`/threads/${setup.conversationId}/runs/${runId}/cancel`),
+          response.url().includes(`/api/conversations/${setup.conversationId}/runs/${runId}/cancel`),
       )
 
+      cancelClicked = true
       await page.locator('[data-moldy-stop-button="true"]').click()
       const cancelResponse = await cancelResponsePromise
       expect(cancelResponse.ok()).toBeTruthy()
@@ -209,7 +246,18 @@ test.describe('LangGraph v3 chat runtime', () => {
       })
 
       expect(errors.console).toEqual([])
-      expect(errors.network).toEqual([])
+      for (const failure of failedAgUiRequests) {
+        expect(failure).toEqual({
+          pathname: `${agUiPath}runs`,
+          method: 'POST',
+          errorText: 'net::ERR_ABORTED',
+          afterCancelClick: true,
+        })
+      }
+      const networkErrors = errors.network
+      const detachedAfterCancel =
+        failedAgUiRequests.length === 1 && networkErrors.includes('api_request_abort')
+      expect(networkErrors).toEqual(detachedAfterCancel ? ['api_request_abort'] : [])
     } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)

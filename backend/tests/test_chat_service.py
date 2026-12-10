@@ -59,11 +59,6 @@ async def _seed(db: AsyncSession) -> uuid.UUID:
     return agent.id
 
 
-# ---------------------------------------------------------------------------
-# list_conversations
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_list_conversations_empty(db: AsyncSession):
     agent_id = await _seed(db)
@@ -83,14 +78,8 @@ async def test_list_conversations_with_data(db: AsyncSession):
 
     convs = await list_conversations(db, agent_id, context=unit_context(TEST_USER_ID))
     assert len(convs) == 2
-    # Most recent first (order by updated_at desc)
     assert convs[0].title == "Second"
     assert convs[1].title == "First"
-
-
-# ---------------------------------------------------------------------------
-# create_conversation
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -132,11 +121,6 @@ async def test_create_conversation_flushes_without_committing(db: AsyncSession):
     assert persisted is None
 
 
-# ---------------------------------------------------------------------------
-# get_conversation
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_conversation_found(db: AsyncSession):
     agent_id = await _seed(db)
@@ -159,19 +143,12 @@ async def test_get_conversation_not_found(db: AsyncSession) -> None:
     assert result is None
 
 
-# ---------------------------------------------------------------------------
-# maybe_set_auto_title
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_auto_title_from_first_user_message(db: AsyncSession):
     """First user message auto-generates conversation title from '새 대화'."""
     agent_id = await _seed(db)
     await db.commit()
-    conv = await create_conversation(
-        db, agent_id, context=unit_context(TEST_USER_ID)
-    )  # title="새 대화"
+    conv = await create_conversation(db, agent_id, context=unit_context(TEST_USER_ID))
     assert conv.title == "새 대화"
 
     await maybe_set_auto_title(
@@ -216,12 +193,7 @@ async def test_auto_title_no_change_when_already_set(db: AsyncSession):
 
     updated = await get_conversation(db, conv.id, unit_context(TEST_USER_ID))
     assert updated is not None
-    assert updated.title == "Custom Title"  # unchanged
-
-
-# ---------------------------------------------------------------------------
-# save_token_usage
-# ---------------------------------------------------------------------------
+    assert updated.title == "Custom Title"
 
 
 @pytest.mark.asyncio
@@ -244,11 +216,6 @@ async def test_save_token_usage(db: AsyncSession):
     assert usage.completion_tokens == 50
     assert usage.total_tokens == 150
     assert usage.id is not None
-
-
-# ---------------------------------------------------------------------------
-# Pending HITL file-write approval hydration
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -323,7 +290,7 @@ async def test_hydrates_pending_write_file_interrupt_from_trace_chunks(db: Async
     )
     await db.commit()
 
-    await chat_service._hydrate_pending_interrupt_tool_calls(  # noqa: SLF001
+    await chat_service._hydrate_pending_interrupt_tool_calls(
         db,
         conversation_id=conv.id,
         responses=[response],
@@ -413,7 +380,7 @@ async def test_hydrates_pending_write_file_interrupt_from_protocol_trace(db: Asy
     )
     await db.commit()
 
-    await chat_service._hydrate_pending_interrupt_tool_calls(  # noqa: SLF001
+    await chat_service._hydrate_pending_interrupt_tool_calls(
         db,
         conversation_id=conv.id,
         responses=[response],
@@ -505,7 +472,7 @@ async def test_does_not_hydrate_completed_write_file_interrupt(db: AsyncSession)
     )
     await db.commit()
 
-    await chat_service._hydrate_pending_interrupt_tool_calls(  # noqa: SLF001
+    await chat_service._hydrate_pending_interrupt_tool_calls(
         db,
         conversation_id=conv.id,
         responses=[assistant_response, tool_response],
@@ -581,7 +548,7 @@ async def test_hydrates_interrupt_only_on_matching_tool_call_response(db: AsyncS
     )
     await db.commit()
 
-    await chat_service._hydrate_pending_interrupt_tool_calls(  # noqa: SLF001
+    await chat_service._hydrate_pending_interrupt_tool_calls(
         db,
         conversation_id=conv.id,
         responses=[datetime_response, write_response],
@@ -633,7 +600,7 @@ def test_redacts_response_tool_calls_before_exposure():
         created_at=datetime.now(UTC).replace(tzinfo=None),
     )
 
-    chat_service._redact_response_tool_calls([response])  # noqa: SLF001
+    chat_service._redact_response_tool_calls([response])
 
     assert "SECRET_VALUE" not in repr(response.tool_calls)
     assert response.tool_calls == [
@@ -651,11 +618,6 @@ def test_redacts_response_tool_calls_before_exposure():
             },
         }
     ]
-
-
-# ---------------------------------------------------------------------------
-# get_agent_with_tools
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

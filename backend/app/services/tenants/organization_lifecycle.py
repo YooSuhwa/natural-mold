@@ -13,6 +13,7 @@ transaction. Restore applies stale ``If-Match``, then archived state, then the
 it never changes ``is_default`` and never re-enables or replays work.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from uuid import UUID
@@ -23,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.authz import audit_actions
 from app.authz.error_codes import authorization_error
 from app.authz.execution_lock_cursor import ExecutionProofError
+from app.authz.room_membership_sync import sync_room_boundaries
 from app.authz.tenant_org_write_locks import lock_tenant_org_write
 from app.exceptions import AppError
 from app.models.organization import Organization
@@ -46,7 +48,6 @@ async def _locked_target(
     mutation: TenantOrganizationMutation, context: TenantAdminContext, org_id: UUID
 ) -> Organization:
     db = mutation.db
-    # HTML plan API table: archive/restore require can_create_org (company admin).
     await load_tenant_admin_context(
         db, context.actor, TenantAdminTarget(context.tenant.id, "can_create_org")
     )
@@ -111,8 +112,6 @@ async def archive_organization(
             raise authorization_error("default_organization_archive_forbidden")
         require_current_version(organization, mutation.expected_version)
         if organization.status != "active":
-            # Archived or suspended rows are not archivable (restore must never
-            # loosen a suspension), and the admin already passed authorization.
             raise authorization_error("organization_unavailable")
         if payload.confirm_name != organization.name:
             raise authorization_error("organization_archive_name_mismatch")
@@ -125,6 +124,7 @@ async def archive_organization(
         organization.status = "archived"
         organization.archived_at = archived_at
         bump_version(organization)
+        await sync_room_boundaries(db, organization.tenant_id, org_id=organization.id)
         await _record(mutation, context, organization, audit_actions.ORG_ARCHIVE)
         await db.commit()
     except (AppError, SQLAlchemyError, ExecutionProofError):
@@ -132,8 +132,8 @@ async def archive_organization(
         raise
     _stop_local_runs(failed_run_ids)
     try:
-        _unschedule(paused_trigger_ids)
-    except Exception:  # noqa: BLE001 - the archive is committed; never turn it into a 500
+        await asyncio.to_thread(_unschedule, paused_trigger_ids)
+    except Exception:
         logger.exception("archive unschedule failed org_id=%s", org_id)
     return await _summary(mutation, organization)
 
@@ -151,7 +151,7 @@ def _stop_local_runs(run_ids: tuple[UUID, ...]) -> None:
     for run_id in run_ids:
         try:
             registry.request_cancel(run_id, reason="stop")
-        except Exception:  # noqa: BLE001 - best effort after commit
+        except Exception:
             logger.exception("archive local run cancel failed run_id=%s", run_id)
 
 
@@ -176,6 +176,7 @@ async def restore_organization(
         require_current_version(organization, mutation.expected_version)
         restore_archive_metadata(organization)
         bump_version(organization)
+        await sync_room_boundaries(db, organization.tenant_id, org_id=organization.id)
         await _record(mutation, context, organization, audit_actions.ORG_RESTORE)
         await db.commit()
     except (AppError, SQLAlchemyError):

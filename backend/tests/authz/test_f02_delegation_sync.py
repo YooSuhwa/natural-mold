@@ -25,7 +25,7 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.conftest import engine as test_engine
 
-ALL_SOURCES = ["CHAT", "TRIGGER", "CHANNEL", "SUBAGENT", "API"]
+ALL_SOURCES = ["CHAT", "TRIGGER", "CHANNEL", "SUBAGENT", "API", "WORKFLOW"]
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +60,7 @@ async def test_create_writes_one_grant_per_link_and_mcp_server_once(
     second = McpTool(server_id=server.id, name="second", input_schema={})
     db.add(second)
     await db.commit()
-    seed_agent = await add_agent(db)  # only for its model id
+    seed_agent = await add_agent(db)
     body = {
         "name": "N",
         "system_prompt": "p",
@@ -81,7 +81,7 @@ async def test_create_writes_one_grant_per_link_and_mcp_server_once(
         ("skill", skill.id),
         ("mcp_server", server.id),
         ("agent", sub.id),
-    }  # four objects for five links: the two MCP tools share their server (10.6)
+    }
     assert {(g.relation, g.granted_by, g.org_id) for g in grants.values()} == {
         ("consumer", TEST_USER_ID, TEST_ORG_ID)
     }
@@ -91,7 +91,7 @@ async def test_create_writes_one_grant_per_link_and_mcp_server_once(
         {"allowed_sources": ALL_SOURCES},
     )
     assert mcp.source_link == {"link": "agent_mcp_tools"}
-    assert await outbox_count() > before  # tuples queued in every mode (applied after commit)
+    assert await outbox_count() > before
     assert await _delegators(AgentMcpToolLink, AgentMcpToolLink.agent_id, agent_id) == {
         TEST_USER_ID
     }
@@ -118,8 +118,8 @@ async def test_update_grants_new_links_revokes_removed_and_keeps_shared_servers(
     body = {"tool_ids": [str(keep.id)], "mcp_tool_ids": [str(first.id)]}
     assert (await client.put(path, json=body)).status_code == 200
     grants = await _delegations(agent.id)
-    assert set(grants) == {("tool", keep.id), ("mcp_server", server.id)}  # server still used
-    assert grants[("tool", keep.id)].id == kept.id  # unchanged, not re-granted
+    assert set(grants) == {("tool", keep.id), ("mcp_server", server.id)}
+    assert grants[("tool", keep.id)].id == kept.id
     closed = {
         **await _delegations(agent.id, "revoking"),
         **await _delegations(agent.id, "revoked"),
@@ -128,7 +128,7 @@ async def test_update_grants_new_links_revokes_removed_and_keeps_shared_servers(
     assert "delegation.revoke" in await audit_actions(drop.id)
 
     assert (await client.put(path, json={"mcp_tool_ids": []})).status_code == 200
-    assert set(await _delegations(agent.id)) == {("tool", keep.id)}  # last server tool gone
+    assert set(await _delegations(agent.id)) == {("tool", keep.id)}
 
 
 async def test_kept_links_keep_delegator_required_and_status(
@@ -172,8 +172,6 @@ async def test_kept_links_keep_delegator_required_and_status(
             .all()
         )
     assert positions == {other.id: 0, sub.id: 1}
-    # only the row created by this save is stamped and granted; links made before F-02
-    # without a grant are left for the F-03 validator to report
     assert await _delegators(AgentSubAgentLink, AgentSubAgentLink.parent_agent_id, agent.id) == {
         None,
         TEST_USER_ID,
@@ -187,7 +185,7 @@ async def test_the_org_row_is_locked_before_any_link_agent_or_grant_write(
     agent, tool = await add_agent(db), await add_tool(db)
     statements: list[str] = []
 
-    def record(_conn, _cursor, statement, *_args) -> None:  # noqa: ANN001
+    def record(_conn, _cursor, statement, *_args) -> None:
         statements.append(" ".join(statement.split()))
 
     engine = test_engine.sync_engine

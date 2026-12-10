@@ -62,7 +62,7 @@ async def load_thread_history_response(
     if conversation.agent_lifecycle_state == "purged":
         if db is None:
             return []
-        from app.services.conversation_history_service import read_purged_history_content
+        from app.services.conversation_history_content import read_purged_history_content
 
         content = await read_purged_history_content(db, conversation)
         retained = [
@@ -114,7 +114,10 @@ async def update_thread_state_response(
     user: CurrentUser,
     context: OrgContext,
 ) -> ThreadStateResponse:
+    from app.services.ag_ui_delivery_scope import require_mutable_branch
+
     await require_executable_conversation(db, conversation.id, context)
+    await require_mutable_branch(db, conversation.id)
     cfg = await resolve_agent_context(
         db,
         conversation.id,
@@ -147,8 +150,6 @@ async def update_thread_state_response(
             db, ConversationBranchMutation(conversation.id, context, checkpoint_id)
         )
         await db.commit()
-    # ADR-021 C2 — cfg was already resolved above; reuse its eager secret set
-    # to mask the returned state values (this endpoint runs outside any run).
     secrets = tuple(collect_cfg_secret_values(cfg))
     return await _snapshot_state_response(conversation, updated, secret_values=secrets)
 

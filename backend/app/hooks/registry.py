@@ -12,6 +12,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from app.observability.conversation_privacy import private_chat_diagnostics
+
 if TYPE_CHECKING:
     from app.hooks.base import CustomHook, HookContext, HookResult
 
@@ -29,8 +31,6 @@ class HookRegistry:
     def __init__(self) -> None:
         self._hooks: list[CustomHook] = []
 
-    # -- Registration --------------------------------------------------------
-
     def register(self, hook: CustomHook) -> None:
         existing = {h.name: idx for idx, h in enumerate(self._hooks)}
         if hook.name in existing:
@@ -46,17 +46,17 @@ class HookRegistry:
 
         self._hooks.clear()
 
-    # -- Dispatch ------------------------------------------------------------
-
     async def run_pre(self, ctx: HookContext) -> None:
         for hook in self._hooks:
             if not hook.enabled:
                 continue
             try:
                 await hook.async_pre_call_hook(ctx)
-            except Exception:  # noqa: BLE001 — failure isolation
+            except Exception:
                 logger.warning(
-                    "pre-call hook %s raised; continuing", hook.name, exc_info=True
+                    "pre-call hook %s raised; continuing",
+                    hook.name,
+                    exc_info=not private_chat_diagnostics(),
                 )
 
     async def run_post(self, ctx: HookContext, result: HookResult) -> None:
@@ -65,24 +65,31 @@ class HookRegistry:
                 continue
             try:
                 await hook.async_post_call_hook(ctx, result)
-            except Exception:  # noqa: BLE001 — failure isolation
+            except Exception:
                 logger.warning(
-                    "post-call hook %s raised; continuing", hook.name, exc_info=True
+                    "post-call hook %s raised; continuing",
+                    hook.name,
+                    exc_info=not private_chat_diagnostics(),
                 )
 
     async def run_failure(self, ctx: HookContext, error: Exception) -> None:
+        if private_chat_diagnostics():
+            from app.agent_runtime.run_error_codes import protected_stream_error
+
+            error = protected_stream_error(error)
         for hook in self._hooks:
             if not hook.enabled:
                 continue
             try:
                 await hook.async_failure_hook(ctx, error)
-            except Exception:  # noqa: BLE001 — failure isolation
+            except Exception:
                 logger.warning(
-                    "failure hook %s raised; continuing", hook.name, exc_info=True
+                    "failure hook %s raised; continuing",
+                    hook.name,
+                    exc_info=not private_chat_diagnostics(),
                 )
 
 
-# Module-global singleton — imported by the runtime + builtin hooks.
 hooks = HookRegistry()
 
 

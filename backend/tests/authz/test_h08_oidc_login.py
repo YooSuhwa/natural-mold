@@ -110,7 +110,6 @@ async def test_existing_member_on_verified_domain_is_linked_without_jit(
 async def test_platform_operator_account_is_never_auto_linked(
     raw_client: AsyncClient, db: AsyncSession
 ) -> None:
-    # test@test.com is the fixture's super user and an active member of the company.
     await verified_domain(db, "test.com")
     connection = await seed_connection(db, jit_enabled=True)
     with idp_installed(MockIdp(claims={"email": "test@test.com"})) as idp:
@@ -134,7 +133,6 @@ async def test_unknown_user_without_jit_is_not_invited(
 async def test_unverified_domain_account_is_never_auto_linked(
     raw_client: AsyncClient, db: AsyncSession
 ) -> None:
-    # other@test.com exists, but test.com is not a verified domain of this company.
     connection = await seed_connection(db, jit_enabled=True)
     with idp_installed(MockIdp(claims={"email": "other@test.com"})) as idp:
         response = await oidc_login(raw_client, idp, connection)

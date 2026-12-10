@@ -16,15 +16,12 @@ import { useCompanySharedCredentials, useCredentials } from '@/lib/hooks/use-cre
 import { StatusChip } from '@/components/shared/status-chip'
 
 interface CredentialPickerProps {
-  /** Restrict the picker to credentials matching one of these definition keys. */
   definitionKeys?: string[]
   value?: string | null
   onChange: (id: string | null) => void
   disabled?: boolean
   placeholder?: string
-  /** Allow `(none)` selection. */
   clearable?: boolean
-  /** Also offer the company shared keys designated to my organization (tool/MCP shared accounts). */
   includeCompany?: boolean
 }
 
@@ -60,10 +57,6 @@ export function CredentialPicker({
       disabled={disabled || isLoading}
     >
       <SelectTrigger className="w-full">
-        {/* base-ui Select can't auto-extract a label from JSX children of
-            SelectItem, so it falls back to the raw value (UUID). The
-            function-children form receives the current value and lets us
-            render the correct human label ourselves. */}
         <SelectValue placeholder={placeholderText}>
           {(selected) => {
             if (!selected || selected === '__none__') return placeholderText

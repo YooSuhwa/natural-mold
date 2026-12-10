@@ -1,3 +1,4 @@
+import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test'
 
 import {
@@ -11,10 +12,9 @@ import {
   test,
   type CsrfHeaders,
 } from './fixtures'
-import { records, sendMessageForRun, stringField, waitForRunStatus } from './langgraph-v3-helpers'
+import { readOwnedChatMessages, resultsForStoredToolCall } from './helpers/chat-history-evidence'
+import { sendMessageForRun, stringField, waitForRunStatus } from './langgraph-v3-helpers'
 
-const SCRIPTED_PROVIDER = 'e2e_scripted'
-const SCRIPTED_MODEL = 'document-artifact-scripted'
 const TODO_POLICY_MARKER = 'E2E_RUNTIME_TODO_POLICY'
 const TODO_POLICY_FINAL = 'E2E runtime Todo policy validation complete.'
 const TODO_POLICY_TOOL_CALL_ID_PREFIX = 'call_e2e_runtime_todo_policy_turn'
@@ -59,59 +59,6 @@ function runtimePolicy(todoEnabled: boolean) {
 
 function todoPolicyToolCallId(markerTurn: number): string {
   return `${TODO_POLICY_TOOL_CALL_ID_PREFIX}_${markerTurn}`
-}
-
-function toolCallIdsForName(value: unknown, toolName: string): readonly string[] {
-  if (Array.isArray(value)) {
-    return value.flatMap((item) => toolCallIdsForName(item, toolName))
-  }
-  if (!isRecord(value)) return []
-
-  const ids: string[] = []
-  if (Array.isArray(value.tool_calls)) {
-    for (const toolCall of value.tool_calls) {
-      if (isRecord(toolCall) && toolCall.name === toolName && typeof toolCall.id === 'string') {
-        ids.push(toolCall.id)
-      }
-    }
-  }
-  for (const child of Object.values(value)) ids.push(...toolCallIdsForName(child, toolName))
-  return ids
-}
-
-function toolResultsForCall(value: unknown, toolCallId: string): readonly string[] {
-  if (Array.isArray(value)) return value.flatMap((item) => toolResultsForCall(item, toolCallId))
-  if (!isRecord(value)) return []
-
-  const results: string[] = []
-  if (
-    value.type === 'tool' &&
-    value.tool_call_id === toolCallId &&
-    typeof value.content === 'string'
-  ) {
-    results.push(value.content)
-  }
-  if (
-    value.event === 'tool_call_result' &&
-    isRecord(value.data) &&
-    value.data.tool_call_id === toolCallId &&
-    typeof value.data.result === 'string'
-  ) {
-    results.push(value.data.result)
-  }
-  for (const child of Object.values(value)) {
-    results.push(...toolResultsForCall(child, toolCallId))
-  }
-  return results
-}
-
-async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = records(await apiGetJson(request, `${API_BASE}/api/models`), 'models')
-  const model = models.find(
-    (row) => row.provider === SCRIPTED_PROVIDER && row.model_name === SCRIPTED_MODEL,
-  )
-  if (!model) throw new Error('E2E scripted model is not seeded')
-  return stringField(model, 'id', 'scripted model')
 }
 
 async function createTodoPolicyAgent(
@@ -183,14 +130,15 @@ async function runPolicyEvidence(
   return { hash, source }
 }
 
-async function runtimeToolEvidence(
-  request: APIRequestContext,
-  conversationId: string,
-): Promise<unknown> {
-  const encodedConversationId = encodeURIComponent(conversationId)
-  return apiGetJson(
-    request,
-    `${API_BASE}/api/conversations/${encodedConversationId}/langgraph/threads/${encodedConversationId}/state`,
+function writeTodosCallIds(messages: Record<string, unknown>[]): string[] {
+  return messages.flatMap((message) =>
+    Array.isArray(message.tool_calls)
+      ? message.tool_calls.flatMap((call: unknown) =>
+          isRecord(call) && call.name === 'write_todos' && typeof call.id === 'string'
+            ? [call.id]
+            : [],
+        )
+      : [],
   )
 }
 
@@ -204,11 +152,11 @@ async function expectWriteTodosTrace(
     await expect
       .poll(
         async () => {
-          const evidence = await runtimeToolEvidence(request, conversationId)
-          const callIds = toolCallIdsForName(evidence, 'write_todos')
+          const messages = await readOwnedChatMessages(request, conversationId)
+          const callIds = writeTodosCallIds(messages)
           return (
             callIds.includes(expectedCallId) &&
-            toolResultsForCall(evidence, expectedCallId).length > 0
+            resultsForStoredToolCall(messages, expectedCallId).length > 0
           )
         },
         {
@@ -218,9 +166,9 @@ async function expectWriteTodosTrace(
       )
       .toBe(true)
   }
-  const evidence = await runtimeToolEvidence(request, conversationId)
-  const callIds = toolCallIdsForName(evidence, 'write_todos')
-  const results = toolResultsForCall(evidence, expectedCallId)
+  const messages = await readOwnedChatMessages(request, conversationId)
+  const callIds = writeTodosCallIds(messages)
+  const results = resultsForStoredToolCall(messages, expectedCallId)
   if (expected) {
     expect(callIds).toContain(expectedCallId)
     expect(results.length).toBeGreaterThan(0)
@@ -232,10 +180,6 @@ async function expectWriteTodosTrace(
 
 test.describe('stored runtime Todo policy E2E', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
 
   test('keeps an enabled conversation snapshot after agent policy changes and omits Todo in a new off conversation', async ({
     page,

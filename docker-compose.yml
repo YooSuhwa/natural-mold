@@ -1,22 +1,3 @@
-# Local quickstart: `docker compose up -d --build` brings up the whole stack with
-# no .env editing (docs/docker-quickstart.md). Startup order:
-#
-#   openfga-postgres -> openfga-migrate -> openfga ----------------------+
-#   postgres + init-secrets -> migrate (alembic) -> authz-bootstrap -----+-> backend -> frontend
-#   init-secrets + skill-sandbox-image -> opensandbox ---------------------+
-#   pii-model-fetch -> pii-detector (guardrail Korean model pack; the backend falls back
-#   to its rules pack while it is missing)
-#
-# Settings precedence inside the backend containers, highest first:
-#   1. the `environment:` blocks below (shell / root .env interpolation)
-#   2. backend/.env, when present (env_file)
-#   3. files generated in the moldy_runtime volume, used only for variables still
-#      unset or empty after 1 and 2: ENCRYPTION_KEYS and JWT_SECRET (init-secrets,
-#      created once and reused; SKILL_SANDBOX_API_KEY is added to an older file),
-#      OPENFGA_STORE_ID and OPENFGA_MODEL_ID
-#      (authz-bootstrap, refreshed on every `up`).
-# Shared or production installs set real OpenFGA secrets in the root .env and
-# layer docker-compose.tls.yml on top (docs/operator-setup.md section 7).
 
 x-openfga-datastore-uri: &openfga-datastore-uri postgres://openfga:${OPENFGA_DB_PASSWORD:-moldy-dev-openfga-db}@openfga-postgres:5432/openfga?sslmode=disable
 
@@ -24,17 +5,12 @@ x-backend-build: &backend-build
   context: .
   dockerfile: backend/Dockerfile
 
-# extra_ca: an optional CA bundle for networks that inspect TLS (MOLDY_BUILD_EXTRA_CA); the
-# build uses it to reach the PyTorch CPU index and does not keep it in the image.
 x-pii-detector-build: &pii-detector-build
   context: .
   dockerfile: docker/pii-detector/Dockerfile
   secrets:
     - extra_ca
 
-# Fills unset/empty variables from the generated runtime files, then runs the
-# service command. MOLDY_DEMO_SCRIPTED_MODEL=true turns on the keyless scripted
-# chat model (dev only; the backend ignores it with APP_ENV=production).
 x-backend-entrypoint: &backend-entrypoint
   - sh
   - -c
@@ -55,32 +31,30 @@ x-backend-entrypoint: &backend-entrypoint
 
 x-backend-environment: &backend-environment
   APP_ENV: ${APP_ENV:-dev}
-  # Point at the `postgres` service, not localhost — these override whatever
-  # backend/.env sets for local (uv) development.
   DATABASE_URL: postgresql+asyncpg://moldy:moldy@postgres:5432/moldy
   DATABASE_URL_SYNC: postgresql://moldy:moldy@postgres:5432/moldy
   OPENFGA_API_URL: http://openfga:8080
   OPENFGA_API_TOKEN: ${OPENFGA_API_TOKEN:-moldy-dev-openfga-token}
   AUTHZ_MODE: ${AUTHZ_MODE:-legacy}
   DB_RLS_ENABLED: ${DB_RLS_ENABLED:-false}
-  # Object storage (app/storage/object_store.py): local disk by default; STORAGE_BACKEND=s3
-  # with the `s3` profile uses the bundled SeaweedFS, or point the URL and keys elsewhere.
   STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
   STORAGE_S3_ENDPOINT_URL: ${STORAGE_S3_ENDPOINT_URL:-http://s3:8333}
   STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-moldy}
   STORAGE_S3_CREATE_BUCKET: ${STORAGE_S3_CREATE_BUCKET:-true}
-  # Shared MCP runtime (mcp-runtime/); empty turns the backend's runtime calls off.
   MCP_RUNTIME_URL: ${MCP_RUNTIME_URL-http://mcp-runtime:8096}
-  # D10: external MCP servers are reached only through the runtime's gateway relay.
-  # Server URLs then resolve from the mcp-runtime container. false connects directly.
   MCP_GATEWAY_ENABLED: ${MCP_GATEWAY_ENABLED:-true}
-  # Install profile the operator's system status checks against (minimal, external_api,
-  # gpu, kubernetes, airgapped); it changes no behaviour by itself.
   INSTALL_PROFILE: ${INSTALL_PROFILE:-minimal}
 
-# Secrets (ENCRYPTION_KEYS, JWT_SECRET, optional LLM keys) may come from
-# backend/.env — the same file the local-dev workflow creates. Optional: without
-# it the generated runtime files are used. `environment:` wins over this file.
+x-run-environment: &run-environment
+  <<: *backend-environment
+  MOLDY_DEMO_SCRIPTED_MODEL: ${MOLDY_DEMO_SCRIPTED_MODEL:-false}
+  SKILL_SANDBOX_ENABLED: ${SKILL_SANDBOX_ENABLED:-true}
+  SKILL_SANDBOX_DOMAIN: opensandbox:8090
+  SKILL_SANDBOX_USE_SERVER_PROXY: "true"
+  SKILL_SANDBOX_IMAGE: moldy-skill-sandbox:local
+  GUARDRAIL_PII_MODEL_URL: ${GUARDRAIL_PII_MODEL_URL-http://pii-detector:8095}
+  OPENSEARCH_URL: ${OPENSEARCH_URL-}
+
 x-backend-env-file: &backend-env-file
   - path: ./backend/.env
     required: false
@@ -90,7 +64,6 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: openfga
-      # Dev default, reachable only inside the Compose network (no host port).
       POSTGRES_PASSWORD: ${OPENFGA_DB_PASSWORD:-moldy-dev-openfga-db}
       POSTGRES_DB: openfga
     volumes:
@@ -119,13 +92,10 @@ services:
       OPENFGA_DATASTORE_ENGINE: postgres
       OPENFGA_DATASTORE_URI: *openfga-datastore-uri
       OPENFGA_AUTHN_METHOD: preshared
-      # Dev default, reachable only inside the Compose network. The TLS overlay
-      # refuses to start without a real value.
       OPENFGA_AUTHN_PRESHARED_KEYS: ${OPENFGA_API_TOKEN:-moldy-dev-openfga-token}
       OPENFGA_PLAYGROUND_ENABLED: "false"
       OPENFGA_METRICS_ENABLED: "true"
     healthcheck:
-      # gRPC health stays plaintext under the TLS overlay (it enables HTTP TLS only).
       test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:8081"]
       interval: 5s
       timeout: 5s
@@ -134,10 +104,7 @@ services:
       openfga-migrate:
         condition: service_completed_successfully
     restart: unless-stopped
-    # No host ports: FGA API and metrics are available only in the Compose network.
 
-  # postgres:16-alpine plus the pgvector extension (docker/postgres), for the knowledge search
-  # index (feature plan v2 순번 5). Same Alpine base, so existing data volumes stay valid.
   postgres:
     build:
       context: .
@@ -159,10 +126,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # One-shot: generate ENCRYPTION_KEYS, JWT_SECRET and SKILL_SANDBOX_API_KEY into
-  # the moldy_runtime volume on first run; later runs keep the existing values, so
-  # credentials stay decryptable and sessions survive restarts, and only add a key
-  # the file does not have yet. `down -v` deletes it.
   init-secrets:
     build: *backend-build
     entrypoint: ["python", "-c"]
@@ -196,8 +159,6 @@ services:
     volumes:
       - moldy_runtime:/run/moldy
 
-  # Builds the image every skill sandbox starts from (docker/skill-sandbox); the
-  # opensandbox server starts containers from it, so it only has to exist locally.
   skill-sandbox-image:
     build:
       context: .
@@ -205,12 +166,6 @@ services:
     image: moldy-skill-sandbox:local
     entrypoint: ["true"]
 
-  # Isolated skill execution (docs/design-docs/skill-sandbox-docker.md): one
-  # throwaway sandbox container per execute_in_skill call. It starts containers
-  # through the Docker socket, which gives this service control of the Docker host;
-  # it publishes no host port and the backend reaches it inside the Compose network.
-  # Sandboxes run on Docker's default bridge (egress policy works only there); the
-  # server joins that network at start to reach them, so the backend does not.
   opensandbox:
     build:
       context: .
@@ -234,7 +189,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-      # The first start pulls the execd and egress images (start.py).
       start_period: 300s
     depends_on:
       init-secrets:
@@ -243,9 +197,6 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
-  # One-shot: download the pinned schift-ko-pii-v7 checkpoint (docker/pii-detector/
-  # model_files.py) into the pii_model volume on first run. A failed download exits 0 so
-  # the stack still starts; see docs/docker-quickstart.md to copy a downloaded folder in.
   pii-model-fetch:
     build: *pii-detector-build
     image: moldy-pii-detector:local
@@ -253,8 +204,6 @@ services:
     volumes:
       - pii_model:/models
 
-  # Guardrail Korean model pack (docs/design-docs/guardrail-minimum-plan.md §2). It loads
-  # only the pinned files, publishes no host port, and gets no secrets.
   pii-detector:
     image: moldy-pii-detector:local
     volumes:
@@ -274,8 +223,6 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
-  # One-shot: Alembic owns the schema (there is no create_all), so the database
-  # is migrated before the backend's lifespan seed queries it. Idempotent.
   migrate:
     build: *backend-build
     entrypoint: *backend-entrypoint
@@ -290,10 +237,6 @@ services:
       init-secrets:
         condition: service_completed_successfully
 
-  # One-shot `authz bootstrap` (org-authz plan 15.1): find or create the store,
-  # deploy the model (reused when unchanged), write the expected tuples, and pin
-  # the ids into moldy_runtime/openfga.env so the outbox/reconcile jobs schedule
-  # once AUTHZ_MODE leaves legacy. Ids pinned in backend/.env take precedence.
   authz-bootstrap:
     build: *backend-build
     entrypoint: *backend-entrypoint
@@ -329,9 +272,6 @@ services:
       openfga:
         condition: service_healthy
 
-  # Korean text analysis for memory recall (Nori; memory-policy-plan 5.4-11), only with
-  # `--profile search`, then OPENSEARCH_URL=http://opensearch:9200. Analysis only: no index,
-  # no memory text. Without it the backend uses its particle and ending suffix list.
   opensearch:
     build:
       context: .
@@ -352,8 +292,6 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # Bundled S3-compatible storage (SeaweedFS, Apache-2.0; decision D19), only with
-  # `--profile s3`. Credentials come from init-secrets; it publishes no host port.
   s3:
     image: chrislusf/seaweedfs:4.48
     profiles: ["s3"]
@@ -379,9 +317,6 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
-  # Shared MCP runtime (mcp-runtime/, plan §7.3, decision D09): serves Moldy-defined MCP
-  # servers (Spore, Taproot) behind run tokens the backend signs. Stateless; no host port.
-  # It reads only MCP_RUNTIME_TOKEN_SECRET from the generated secrets, not the session key.
   mcp-runtime:
     build:
       context: .
@@ -389,7 +324,6 @@ services:
       secrets:
         - extra_ca
     image: moldy-mcp-runtime:local
-    # Root only to read the root-only secrets file, then the server runs as uid 1000.
     user: "0:0"
     entrypoint:
       - sh
@@ -417,10 +351,7 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
-  # Generic background jobs (app/jobs): a separate process that claims due jobs from the
-  # jobs table and runs them in each job's company session. More replicas share the
-  # queue safely (FOR UPDATE SKIP LOCKED); a stopped worker's jobs are taken again.
-  worker:
+  worker: &job-worker
     build: *backend-build
     entrypoint: *backend-entrypoint
     command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker"]
@@ -444,23 +375,13 @@ services:
     ports:
       - "${MOLDY_BACKEND_PORT:-8001}:8000"
     environment:
-      <<: *backend-environment
+      <<: *run-environment
       CHECKPOINTER_POOL_MIN_SIZE: ${CHECKPOINTER_POOL_MIN_SIZE:-4}
       CHECKPOINTER_POOL_MAX_SIZE: ${CHECKPOINTER_POOL_MAX_SIZE:-20}
+      PROJECTS_ROOMS_OFFICE_ENABLED: ${PROJECTS_ROOMS_OFFICE_ENABLED:-false}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:${MOLDY_FRONTEND_PORT:-3000},http://127.0.0.1:${MOLDY_FRONTEND_PORT:-3000}}
-      MOLDY_DEMO_SCRIPTED_MODEL: ${MOLDY_DEMO_SCRIPTED_MODEL:-false}
-      # Skill scripts run in throwaway sandboxes; false runs them in this container.
-      SKILL_SANDBOX_ENABLED: ${SKILL_SANDBOX_ENABLED:-true}
-      SKILL_SANDBOX_DOMAIN: opensandbox:8090
-      SKILL_SANDBOX_USE_SERVER_PROXY: "true"
-      SKILL_SANDBOX_IMAGE: moldy-skill-sandbox:local
-      # Empty runs the guardrail Korean rules pack only.
-      GUARDRAIL_PII_MODEL_URL: ${GUARDRAIL_PII_MODEL_URL-http://pii-detector:8095}
-      # Empty uses the suffix list for Korean memory terms (`--profile search` adds Nori).
-      OPENSEARCH_URL: ${OPENSEARCH_URL-}
     env_file: *backend-env-file
     volumes:
-      # Persist skills, uploads, artifacts, and agent images across recreation.
       - backend_data:/app/data
       - moldy_runtime:/run/moldy:ro
     healthcheck:
@@ -473,7 +394,7 @@ services:
       timeout: 5s
       retries: 30
       start_period: 20s
-    depends_on:
+    depends_on: &run-dependencies
       postgres:
         condition: service_healthy
       openfga:
@@ -482,10 +403,15 @@ services:
         condition: service_completed_successfully
       authz-bootstrap:
         condition: service_completed_successfully
-      # Not healthy: without the server only skill scripts fail; chat still works.
       opensandbox:
         condition: service_started
     restart: unless-stopped
+
+  run-worker:
+    <<: *job-worker
+    command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker", "--types", "conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run"]
+    environment: *run-environment
+    depends_on: *run-dependencies
 
   frontend:
     build:
@@ -495,16 +421,12 @@ services:
         # NEXT_PUBLIC_* is inlined into the browser bundle at build time, so the
         # API URL must be set HERE — a runtime env var alone never reaches the
         # client. Override for remote deploys, e.g. https://api.example.com.
-        # Changing it (or MOLDY_BACKEND_PORT) needs `up -d --build`.
+        # Changing the URL or MOLDY_BACKEND_PORT needs `up -d --build`.
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${MOLDY_BACKEND_PORT:-8001}}
-        NEXT_PUBLIC_CHAT_RUNTIME: ${NEXT_PUBLIC_CHAT_RUNTIME:-langgraph_v3}
     ports:
       - "${MOLDY_FRONTEND_PORT:-3000}:3000"
     environment:
-      # Kept in step with the build arg. The Next server itself never calls the
-      # backend; pages fetch it from the browser.
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${MOLDY_BACKEND_PORT:-8001}}
-      NEXT_PUBLIC_CHAT_RUNTIME: ${NEXT_PUBLIC_CHAT_RUNTIME:-langgraph_v3}
     healthcheck:
       test:
         - CMD
@@ -525,10 +447,8 @@ volumes:
   postgres_data:
   backend_data:
   openfga_data:
-  # Generated secrets.env and openfga.env (see init-secrets and authz-bootstrap).
   moldy_runtime:
   opensandbox_data:
-  # The pinned schift-ko-pii-v7 checkpoint (pii-model-fetch).
   pii_model:
 
 secrets:

@@ -1,19 +1,20 @@
 import type { ReactNode } from 'react'
 import { ScopedIntlProvider } from '@/i18n/scoped-messages'
 
-// `credentials`/`shared`: the S23 connection dialog creates a credential in place (G-04).
 const AGENT_MESSAGE_NAMESPACES = [
   'agent',
   'chat',
+  'approvals',
   'model',
   'skill',
   'usage',
   'credentials',
   'shared',
-  // The agent guardrail card shares rule, action and stage names with company settings.
   'guardrails',
-  // The emergency stop button of the agent settings (plan 17.4).
   'emergencyStop',
+  'workflows',
+  'toolApproval',
+  'featureSettings',
 ] as const
 
 export default function AgentsLayout({ children }: { children: ReactNode }) {

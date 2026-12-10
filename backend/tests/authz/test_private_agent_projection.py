@@ -39,7 +39,6 @@ async def test_http_agent_projection_never_exposes_foreign_private_children(
     surface: Literal["detail", "list", "publish"],
     moved: bool,
 ) -> None:
-    # Given: production Agent creation, active same-user memberships and valid A child.
     assert SOURCE_PATH.is_relative_to(EXPECTED_ROOT)
     own, foreign = private_scopes.first, private_scopes.second
     marker = "F4_DUMMY_PRIVATE_CHILD_" + kind
@@ -120,7 +119,6 @@ async def test_http_agent_projection_never_exposes_foreign_private_children(
             )
         ).one()
         assert persisted == (foreign.org_id, foreign.tenant_id)
-    # When: the actual HTTP projection executes with selected A and its still-owned Agent.
     if surface == "publish":
         csrf = agent_case.client.cookies.get("moldy_csrf")
         assert csrf is not None
@@ -132,7 +130,6 @@ async def test_http_agent_projection_never_exposes_foreign_private_children(
         assert response.status_code == (404 if moved else 201), response.text
         return
     response = await agent_case.client.get(endpoint)
-    # Then: normal graph works; surviving foreign children must be denied or omitted.
     if moved:
         assert marker not in response.text
     else:

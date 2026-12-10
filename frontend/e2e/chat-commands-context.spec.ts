@@ -11,26 +11,16 @@ import {
   test,
 } from './fixtures'
 import { sendMessageForRun, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import { fixtureRunInput, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
 function runStartResourceContext(request: Request): readonly unknown[] | null {
-  if (request.method() !== 'POST') return null
-  const raw = request.postData()
-  if (!raw || !raw.includes('"run.start"')) return null
-  let body: unknown
-  try {
-    body = JSON.parse(raw)
-  } catch {
-    throw new Error('Matched run.start request was not valid JSON')
-  }
-  if (!isRecord(body) || body.method !== 'run.start') return null
-  if (!isRecord(body.params) || !isRecord(body.params.input)) {
-    throw new Error('Matched run.start request did not contain params.input')
-  }
-  const refs = body.params.input.resource_context
-  if (refs === undefined) return null
-  if (!Array.isArray(refs)) throw new Error('run.start resource_context was not an array')
-  return refs
+  const input = readAgUiRunInput(request)
+  if (!input || !isRecord(input.forwardedProps) || !isRecord(input.forwardedProps.moldy)) return null
+  const context = input.forwardedProps.moldy.resourceContext
+  if (!isRecord(context)) return null
+  if (!Array.isArray(context.resources)) throw new Error('AG-UI context resources were not an array')
+  return context.resources
 }
 
 async function attachedFileId(
@@ -66,10 +56,7 @@ async function attachedFileId(
 
 test.describe('Chat commands and authoritative resource context', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
+
 
   test('executes a real command, links a file snapshot, and rejects a non-owner', async ({
     page,
@@ -242,20 +229,12 @@ test.describe('Chat commands and authoritative resource context', () => {
         throw new Error('Foreign conversation create did not return an id')
       }
       const denied = await foreign.post(
-        `/api/conversations/${foreignConversation.id}/langgraph/threads/${foreignConversation.id}/commands`,
+        `/api/conversations/${foreignConversation.id}/ag-ui/runs`,
         {
           headers: foreignHeaders,
-          data: {
-            id: 1,
-            method: 'run.start',
-            params: {
-              assistant_id: foreignAgentId,
-              input: {
-                messages: [{ role: 'user', content: 'Denied cross-owner context.' }],
-                resource_context: [{ kind: 'file', id: fileId }],
-              },
-            },
-          },
+          data: fixtureRunInput(foreignConversation.id, 'Denied cross-owner context.', {
+            moldy: { resourceContext: { resources: [{ kind: 'file', id: fileId }] } },
+          }),
         },
       )
       expect(denied.status()).toBe(404)

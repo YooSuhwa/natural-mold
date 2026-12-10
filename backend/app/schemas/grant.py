@@ -7,8 +7,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 PrincipalType = Literal["user", "group", "organization"]
-ShareLevel = Literal["consumer", "viewer", "editor", "manager"]
-AccessLevel = Literal["consumer", "viewer", "editor", "manager", "owner", "governor"]
+ShareLevel = Literal["consumer", "viewer", "member", "editor", "manager"]
+AccessLevel = Literal["consumer", "viewer", "member", "editor", "manager", "owner", "governor"]
 AccessSource = Literal["owner", "direct", "group", "organization", "governance"]
 SharePermission = Literal["can_share", "can_revoke", "can_govern"]
 
@@ -30,8 +30,8 @@ class GrantCreate(BaseModel):
 
     principal: PrincipalRef
     level: ShareLevel
-    expires_at: datetime | None = None  # agents only (10.2)
-    confirm_delegation: bool = False  # D17: delegated account resources acknowledged
+    expires_at: datetime | None = None
+    confirm_delegation: bool = False
 
 
 class GrantView(BaseModel):
@@ -41,6 +41,15 @@ class GrantView(BaseModel):
     expires_at: datetime | None
     granted_by: UUID | None
     granted_at: datetime
+
+
+class RoomGrantResult(GrantView):
+    projection_status: Literal["pending", "confirmed"]
+
+
+class RoomGrantProjection(BaseModel):
+    grant_id: UUID
+    projection_status: Literal["pending", "confirmed", "denied"]
 
 
 class GrantList(BaseModel):
@@ -64,13 +73,13 @@ class DelegatedAccount(BaseModel):
     name: str
     credential_id: UUID
     credential_name: str
-    owner_name: str | None = None  # ``None``: a company credential, or an unknown owner
+    owner_name: str | None = None
 
 
 class AccessList(BaseModel):
     items: list[AccessEntry]
     my_permissions: list[SharePermission]
-    delegations: list[DelegatedAccount] = []  # agents only: shown before sharing (E-06)
+    delegations: list[DelegatedAccount] = []
 
 
 class OwnershipTransfer(BaseModel):
@@ -78,7 +87,7 @@ class OwnershipTransfer(BaseModel):
 
     new_owner_id: UUID
     reason: str | None = Field(default=None, max_length=500)
-    keep_manager: bool = False  # leave the previous owner a manager grant (S17)
+    keep_manager: bool = False
 
 
 class OwnershipTransferResult(BaseModel):

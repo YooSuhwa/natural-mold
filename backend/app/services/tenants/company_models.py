@@ -34,6 +34,7 @@ from app.services.tenants.catalog_common import (
     record,
     require_company_orgs,
 )
+from app.services.tenants.prompt_cache import cache_setting
 from app.tenancy.admin_context import TenantAdminContext
 
 
@@ -74,6 +75,7 @@ async def list_company_models(db: AsyncSession, context: TenantAdminContext) -> 
         .order_by(Model.display_name, Model.id)
     )
     return TenantModelList(
+        prompt_cache=await cache_setting(db, context.tenant),
         items=tuple(model_view(row, tier) for row in rows),
         allow_system_models=tier.allow_system_models,
     )
@@ -100,7 +102,7 @@ async def _check_fields(db: AsyncSession, tenant: Tenant, model: Model) -> None:
     credential = model.default_credential_id
     if credential is not None and await setting_credential(db, credential, tenant=tenant) is None:
         raise authorization_error("not_found")
-    if model.is_default:  # one default per company
+    if model.is_default:
         await db.execute(
             update(Model)
             .where(Model.tenant_id == tenant.id, Model.id != model.id)
@@ -131,7 +133,7 @@ async def update_company_model(
     model = await _company_model(mutation.db, tenant, model_id)
     platform = model.tenant_id is None
     fields = payload.model_fields_set - {"allowed_org_ids"}
-    if platform and fields:  # a platform model is the operator's; the company only narrows
+    if platform and fields:
         raise authorization_error("permission_required")
     for name in sorted(fields):
         setattr(model, name, getattr(payload, name))

@@ -65,13 +65,12 @@ AfterAuthorized = Callable[[Item], Awaitable[None]]
 SOURCES: dict[str, GatedResource[Skill] | GatedResource[Agent] | GatedResource[McpServer]] = {
     "skill": GatedResource("skill", Skill, "can_use", skill_not_found),
     "agent": GatedResource("agent", Agent, "can_run", agent_not_found, False),
-    # Platform servers are catalog fanout targets, never publish sources (D-05 404 kept).
     "mcp": replace(MCP_SERVER, platform=False),
 }
 
 
 def view_rule(item: Item, user: CurrentUser) -> Verdict:
-    return Verdict.ALLOW  # the legacy view loader already hid what the caller may not see
+    return Verdict.ALLOW
 
 
 def install_rule(item: Item, user: CurrentUser) -> Verdict:
@@ -117,7 +116,7 @@ def item_org(row: Item | None, ctx: OrgContext) -> UUID | None:
     if row is None:
         return None
     if row.org_id is None and row.tenant_id is None and row.is_system:
-        return ctx.org_id  # platform: allowed_org/tenant fanout decides
+        return ctx.org_id
     if row.tenant_id != ctx.tenant_id:
         return None
     if row.org_id == ctx.org_id or (
@@ -182,7 +181,7 @@ class ItemGate:
         return loaded
 
     async def _enforce(self, item_id: UUID) -> Item:
-        await require_private_actor(self.db, self.ctx)  # active member of the current org
+        await require_private_actor(self.db, self.ctx)
         if self.moderation is not None:
             record = self.permission == "can_manage"
             moderated = await super_moderation(
@@ -262,7 +261,7 @@ class CatalogGate:
 
     def list_predicate(self, *, public_listed_only: bool) -> ColumnElement[bool]:
         owned = _owned(self.ctx)
-        clauses = [or_(owned, Item.visibility != "unlisted")]  # unlisted: direct link only
+        clauses = [or_(owned, Item.visibility != "unlisted")]
         if public_listed_only:
             clauses.append(or_(owned, Item.visibility != "public", Item.is_listed.is_(True)))
         return and_(*clauses)

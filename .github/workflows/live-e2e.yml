@@ -9,12 +9,11 @@ concurrency:
 
 jobs:
   live-manual:
-    # Pinned: Playwright has no Chromium build for ubuntu-latest (26.04) yet.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@v2
@@ -27,7 +26,7 @@ jobs:
         run: bun run --cwd frontend playwright install --with-deps chromium
       - name: Govern skips
         run: bun run --cwd frontend lint:e2e-skips
-      - name: Run the configured live allowlist
+      - name: Run the exact four-case live allowlist
         env:
           E2E_LLM_BASE_URL: ${{ secrets.E2E_LLM_BASE_URL }}
           E2E_LLM_API_KEY: ${{ secrets.E2E_LLM_API_KEY }}
@@ -39,7 +38,7 @@ jobs:
         run: >-
           backend/.venv/bin/python scripts/check-isolation-cleanup.py
           .omo/evidence/project-restart-consolidated-roadmap/ci-live-manual.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: live-manual-redacted
           path: |

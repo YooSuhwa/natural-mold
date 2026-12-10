@@ -39,7 +39,7 @@ async def require_agent_ready(
     service = authz or current_authz()
     if not runtime_access_enforced(service):
         return
-    from app.services import readiness_service  # call time: chat run prep imports this module
+    from app.services import readiness_service
 
     readiness = await readiness_service.assess_agent(db, service, context, agent_id)
     if readiness.overall == "blocked":
@@ -65,7 +65,7 @@ def abandons_run(answers: Iterable[object]) -> bool:
 
 
 def _abandons(answer: object) -> bool:
-    if decision_of(answer) == "cancel":  # ends the run (``jump_to=end``)
+    if decision_of(answer) == "cancel":
         return True
     decisions = answer.get("decisions") if isinstance(answer, Mapping) else None
     return (

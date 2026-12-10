@@ -21,9 +21,11 @@ from app.authz.org_context import OrgContext
 from app.exceptions import ConflictError, ValidationError
 from app.models.agent import Agent
 from app.models.memory import AgentMemorySettings, MemoryProposal
-from app.schemas.agent_memo import MAX_AGENT_MEMO_LENGTH
+from app.models.organization import Tenant
+from app.schemas.agent_memo import MAX_AGENT_MEMO_LENGTH, memo_revision
 from app.services import audit_service, memory_service
 from app.services.agent_memo_files import commit_then_write, memo_path, read_memo
+from app.services.memory_policy import tenant_memory_policy
 from app.services.memory_service import AGENT_MEMO_SCOPE
 
 __all__ = ["memo_path", "read_memo"]
@@ -70,7 +72,7 @@ async def _audit(
         target_name_snapshot=agent.name,
         target_owner_user_id=agent.user_id,
         outcome="success",
-        metadata=metadata,  # ids, sizes and the switch only, never memo text
+        metadata=metadata,
     )
 
 
@@ -81,6 +83,7 @@ async def update_memo(
     agent: Agent,
     content: str | None,
     enabled: bool | None = None,
+    expected_revision: str | None = None,
 ) -> tuple[str, bool]:
     if content is not None:
         memory_service.validate_memory_text(content)
@@ -92,7 +95,19 @@ async def update_memo(
         await db.commit()
         text = read_memo(agent.id)
     else:
-        text = await commit_then_write(agent.id, lambda _current: content, db.commit)
+
+        def render(current: str) -> str:
+            if expected_revision is not None and memo_revision(current) != expected_revision:
+                raise ConflictError(
+                    "AGENT_MEMO_CHANGED", "공유 메모가 변경되었습니다. 다시 확인해 주세요"
+                )
+            return content
+
+        try:
+            text = await commit_then_write(agent.id, render, db.commit)
+        except ConflictError:
+            await db.rollback()
+            raise
     return text, await memo_enabled(db, agent.id)
 
 
@@ -105,10 +120,19 @@ async def create_memo_proposal(
     reason: str | None,
     conversation_id: uuid.UUID | None,
 ) -> MemoryProposal:
-    memory_service.validate_memory_text(content)
+    checked = memory_service.with_check(
+        memory_service.MemoryShape(), memory_service.check_text(content)
+    )
     memory_service.validate_memory_text(reason)
     if not await memo_enabled(db, agent.id):
         raise _disabled()
+    settings = await db.scalar(
+        select(Tenant.settings).where(Tenant.id == context.tenant_id).with_for_update(read=True)
+    )
+    if settings is None or not tenant_memory_policy(settings).shared_memo_proposals:
+        raise ConflictError(
+            "AGENT_MEMO_PROPOSALS_DISABLED", "회사가 공유 메모 제안을 꺼 두었습니다"
+        )
     await memory_service.validate_source_conversation(
         db, conversation_id=conversation_id, context=context, shared=shared_ids(agent, context)
     )
@@ -124,6 +148,9 @@ async def create_memo_proposal(
         scope=AGENT_MEMO_SCOPE,
         content=content,
         reason=reason,
+        subject=checked.subject,
+        sensitivity=checked.sensitivity,
+        flags=dict(checked.flags or {}),
     )
     db.add(proposal)
     try:
@@ -192,7 +219,7 @@ async def decide_memo_proposal(
     if approve:
         try:
             await commit_then_write(agent.id, lambda now: _appended(now, final), db.commit)
-        except ValidationError:  # over the size cap: nothing was committed or written
+        except ValidationError:
             await db.rollback()
             raise
     else:

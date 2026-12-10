@@ -8,25 +8,12 @@ import { useIsToolGroupChild } from './tool-group-child-context'
 import { useChatConversationId } from '@/components/chat/conversation-context'
 import { API_BASE } from '@/lib/api/client'
 
-// ──────────────────────────────────────────────
-// SkillExecutionToolUI — execute_in_skill 전용 리치 pill (W2-4/6).
-//
-// 역할 분담: stdout은 moldy.ui_data terminal 카드가, 생성 파일 미리보기는
-// artifact 카드가 담당한다. 이 pill은 "어떤 스킬이 무슨 커맨드를 실행했고
-// 어떤 파일을 냈는가"의 요약 + 파일 링크만 책임진다.
-//
-// 라이브 런에서 HITL 승인 카드가 뜨는 동안 raw pill은
-// stripInterruptedRawToolCalls로 숨겨진다 — 이 카드가 주로 보이는 지점은
-// 리로드된 대화와 HITL이 꺼진(허용된) 실행이다.
-// ──────────────────────────────────────────────
-
 interface SkillExecutionArgs {
   skill_directory?: string
   command?: string
   [key: string]: unknown
 }
 
-/** skill_directory 가상 경로에서 스킬 이름(마지막 세그먼트)을 뽑는다. */
 export function skillNameFromDirectory(directory: unknown): string | null {
   if (typeof directory !== 'string') return null
   const segments = directory.split('/').filter(Boolean)
@@ -34,7 +21,6 @@ export function skillNameFromDirectory(directory: unknown): string | null {
   return last && last !== 'skills' ? last : null
 }
 
-/** 결과 문자열 끝의 `OUTPUT_FILES: a.md, b.png` 계약 라인에서 파일명 목록 추출. */
 export function outputFilesFromResult(result: unknown): string[] {
   if (typeof result !== 'string') return []
   const marker = 'OUTPUT_FILES:'
@@ -128,8 +114,6 @@ function SkillExecutionRender({
   )
 }
 
-export function SkillExecutionToolUI(
-  props: ToolCallMessagePartProps<SkillExecutionArgs, unknown>,
-) {
+export function SkillExecutionToolUI(props: ToolCallMessagePartProps<SkillExecutionArgs, unknown>) {
   return <SkillExecutionRender {...props} />
 }

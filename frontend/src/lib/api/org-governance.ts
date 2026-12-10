@@ -1,4 +1,5 @@
-import { apiFetch } from './client'
+import { throwApiError } from './errors'
+import { apiFetch, apiFetchResponse } from './client'
 import { organizationVersionHeader } from './organizations'
 import type { DirectoryPage, DirectoryQuery } from '@/lib/types/organization'
 import type {
@@ -12,8 +13,20 @@ import type {
   OrgRetentionUpdate,
   OrgRetentionView,
   OrgRetentionWrite,
+  ResearchSearchPolicy,
+  ResearchSearchPolicyView,
   UsageLimitView,
+  VersionedUsageLimit,
+  MemberLimitChanges,
 } from '@/lib/types/org-governance'
+
+async function readPolicy(path: string): Promise<VersionedUsageLimit> {
+  const response = await apiFetchResponse(path)
+  if (!response.ok) await throwApiError(response, 'UNKNOWN_ERROR')
+  const view: UsageLimitView = await response.json()
+  const tag = response.headers.get('ETag')
+  return { ...view, version: tag?.match(/^"([^"]+)"$/)?.[1] ?? null }
+}
 
 function orgPath(orgId: string): string {
   return `/api/orgs/${encodeURIComponent(orgId)}`
@@ -27,11 +40,6 @@ function pageQuery(query: DirectoryQuery): string {
   return qs ? `?${qs}` : ''
 }
 
-/**
- * Organization governance (plan 9.7, S08–S11). Versioned writes echo the
- * organization version (`OrganizationView.updated_at`): retention, limits and
- * catalog policy are all stored on the organization row.
- */
 export const orgGovernanceApi = {
   getRetention: (orgId: string) => apiFetch<OrgRetentionView>(`${orgPath(orgId)}/retention`),
   putRetention: (orgId: string, data: OrgRetentionUpdate, version: string) =>
@@ -41,23 +49,35 @@ export const orgGovernanceApi = {
       body: JSON.stringify(data),
     }),
 
-  getLimits: (orgId: string) => apiFetch<UsageLimitView>(`${orgPath(orgId)}/limits`),
-  putMemberDefault: (orgId: string, defaultMemberLimit: string | null, version: string) =>
+  getResearchSearch: (orgId: string) =>
+    apiFetch<ResearchSearchPolicyView>(`${orgPath(orgId)}/research-search-policy`),
+  putResearchSearch: (orgId: string, data: ResearchSearchPolicy, version: string) =>
+    apiFetch<ResearchSearchPolicyView>(`${orgPath(orgId)}/research-search-policy`, {
+      method: 'PUT',
+      headers: organizationVersionHeader(version),
+      body: JSON.stringify(data),
+    }),
+
+  getLimits: (orgId: string) => readPolicy(`${orgPath(orgId)}/limits`),
+  putMemberDefault: (orgId: string, limits: MemberLimitChanges, version: string) =>
     apiFetch<UsageLimitView>(`${orgPath(orgId)}/limits`, {
       method: 'PUT',
       headers: organizationVersionHeader(version),
-      body: JSON.stringify({ default_member_limit: defaultMemberLimit }),
+      body: JSON.stringify({
+        default_member_limit: limits.month,
+        default_member_weekly_limit: limits.week,
+      }),
     }),
   getUserLimit: (orgId: string, userId: string) => {
     const params = new URLSearchParams({ scope: 'user', id: userId, org_id: orgId })
-    return apiFetch<UsageLimitView>(`/api/usage-limits?${params.toString()}`)
+    return readPolicy(`/api/usage-limits?${params.toString()}`)
   },
-  putUserLimit: (orgId: string, userId: string, limit: string | null, version: string) => {
+  putUserLimit: (orgId: string, userId: string, limits: MemberLimitChanges, version: string) => {
     const params = new URLSearchParams({ scope: 'user', id: userId, org_id: orgId })
     return apiFetch<UsageLimitView>(`/api/usage-limits?${params.toString()}`, {
       method: 'PUT',
       headers: organizationVersionHeader(version),
-      body: JSON.stringify({ monthly_spend_limit: limit }),
+      body: JSON.stringify({ monthly_spend_limit: limits.month, weekly_spend_limit: limits.week }),
     })
   },
 

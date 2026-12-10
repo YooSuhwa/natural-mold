@@ -5,9 +5,14 @@ WORKDIR /app
 RUN npm install --global bun@1.4.5
 
 COPY package.json bun.lock bunfig.toml ./
+COPY frontend/package.json ./frontend/package.json
+COPY office/package.json ./office/package.json
+COPY packages/room-client/package.json ./packages/room-client/package.json
+COPY packages/design-tokens/package.json ./packages/design-tokens/package.json
 COPY backend/skill-node/package.json ./backend/skill-node/package.json
 COPY vendor/ ./vendor/
-RUN bun install --frozen-lockfile --prod --filter @moldy/skill-node-runtime --ignore-scripts
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    BUN_CONFIG_HTTP_IDLE_TIMEOUT=30 bun install --network-concurrency 8 --frozen-lockfile --prod --filter @moldy/skill-node-runtime --ignore-scripts
 
 FROM node:26.15.0-slim AS node-runtime
 

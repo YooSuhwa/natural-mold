@@ -59,15 +59,17 @@ def test_mcp_call_time_checks_allowed_hosts_https_and_the_token_resource(
     assert "another MCP server" in str(mcp_destination_error(issued_elsewhere))
     own_resource = _config(hosts=["mcp.example.com"], credentials={"resource": MCP_URL})
     assert mcp_destination_error(own_resource) is None
-    assert mcp_destination_error({"mcp_server_url": "http://x"}) is None  # no credential
+    assert mcp_destination_error({"mcp_server_url": "http://x"}) is None
     missing = {"mcp_server_url": MCP_URL, "credentials": {"token": "t"}}
-    assert "destination missing" in str(mcp_destination_error(missing))  # fail closed
+    assert "destination missing" in str(mcp_destination_error(missing))
 
 
 async def test_blocked_mcp_tools_become_stubs_and_never_connect() -> None:
-    allowed, stubs = split_blocked([_config(hosts=["elsewhere.example.com"])])
+    config = _config(hosts=["elsewhere.example.com"])
+    allowed, stubs = split_blocked([config])
     assert allowed == []
-    [stub] = stubs
+    [(blocked_config, stub)] = stubs
+    assert blocked_config is config
     assert "cannot send its credential" in await stub.ainvoke({})
 
 
@@ -114,9 +116,9 @@ def test_owner_own_run_needs_a_chat_by_the_owner_on_their_account() -> None:
 
     assert owner_own_run(ident("chat", "o"), "o", "o")
     assert owner_own_run(ident("subagent", "o"), "o", "o")
-    assert not owner_own_run(ident("chat", "caller"), "o", "caller")  # shared agent
+    assert not owner_own_run(ident("chat", "caller"), "o", "caller")
     assert not owner_own_run(ident("trigger", None), "o", "o")
-    assert not owner_own_run(ident("channel", "o"), "o", "o")  # API
+    assert not owner_own_run(ident("channel", "o"), "o", "o")
     assert not owner_own_run(None, "o", "o")
 
 
@@ -172,7 +174,7 @@ async def test_mcp_registration_refuses_credentialed_http_and_remembers_https_ho
     assert refused.value.status_code == 422
 
     plain = McpServerCreate(name="p", transport="streamable_http", url="http://localhost:9/mcp")
-    await mcp_service.create_server(db, context=context, data=plain)  # no credential: as before
+    await mcp_service.create_server(db, context=context, data=plain)
 
     data.url = MCP_URL
     server = await mcp_service.create_server(db, context=context, data=data)
@@ -183,9 +185,9 @@ async def test_mcp_registration_refuses_credentialed_http_and_remembers_https_ho
     with pytest.raises(HTTPException):
         await mcp_service.update_server(db, server=server, context=context, data=update)
 
-    server.url = "http://legacy.example.com/mcp"  # registered before F-11
+    server.url = "http://legacy.example.com/mcp"
     await db.flush()
-    renamed = McpServerUpdate(name="renamed")  # unrelated PATCH is not blocked
+    renamed = McpServerUpdate(name="renamed")
     await mcp_service.update_server(db, server=server, context=context, data=renamed)
 
 

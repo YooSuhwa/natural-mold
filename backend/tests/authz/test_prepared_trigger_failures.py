@@ -13,7 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import agent_stream_runner, credential_resolution
 from app.agent_runtime.credential_resolution import LLMCredentialRequiredError
 from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
+from app.config import settings
 from app.exceptions import AppError
+from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
 from app.models.conversation_run import ConversationRun
 from app.services.conversation_run_state import request_cancel_run
@@ -40,7 +42,6 @@ async def test_credential_lost_after_acceptance_fails_run_and_next_fire_proceeds
     restore = credential_resolution.resolve_llm_api_key_for_agent
 
     async def deleted(*_a: Any, **_k: Any) -> str:
-        # The credential is deleted between acceptance and the locked config build.
         raise LLMCredentialRequiredError()
 
     monkeypatch.setattr(credential_resolution, "resolve_llm_api_key_for_agent", deleted)
@@ -96,7 +97,6 @@ async def test_app_error_during_dispatch_takes_the_legacy_app_error_branch(
     await tkit.execute(seeded)
 
     (run,) = await tkit.trigger_runs(seeded)
-    # Legacy ``except AppError``: no finish_trigger_run, only the run projection.
     assert (run.status, run.error_message, run.finished_at) == ("failed", None, None)
     conversation_run = await tkit.conversation_run(run.conversation_run_id)
     assert conversation_run.status == "failed"
@@ -150,21 +150,21 @@ async def test_child_identity_error_records_the_legacy_message(
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "pre-existing: legacy build_subagents_config raises MissingGreenlet for a "
-        "linked child (child.model lazy-loads after the agent-tree reload); also "
-        "reproduces with the flag off"
-    ),
-)
+@pytest.mark.parametrize("prepared", [True, False], ids=["fallback", "legacy"])
 async def test_unsupported_fallback_with_child_runs_legacy(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prepared: bool
 ) -> None:
     seeded = await tkit.seed_trigger(db, stored_policy=False, with_child=True)
+    agent = await db.get(Agent, seeded.graph.agent_id)
+    assert agent is not None
+    agent.model_params = {"recursion_limit": 50}
+    await db.commit()
     harness = tkit.install(monkeypatch, tmp_path, seeded, _scripts(seeded))
+    monkeypatch.setattr(settings, "prepared_run_lease_enabled", prepared)
 
     await tkit.execute(seeded)
 
     (run,) = await tkit.trigger_runs(seeded)
     assert run.status == "success" and harness.legacy_invokes == [tkit.INPUT]
+    assert harness.legacy_children == ["Researcher"]
+    assert harness.at_activation == [] and kit.SENDS == []

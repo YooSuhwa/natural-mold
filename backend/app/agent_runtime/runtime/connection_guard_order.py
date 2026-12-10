@@ -20,14 +20,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from deepagents.graph import _merge_fs_interrupt_on
-from deepagents.middleware._fs_interrupt import _build_interrupt_on_from_permissions
 from langchain.agents.middleware import HumanInTheLoopMiddleware
 from langchain.agents.middleware.human_in_the_loop import InterruptOnConfig
 from langchain_core.messages import ToolMessage
 from langchain_core.messages.tool import ToolCall
 
-from app.agent_runtime.runtime.connection_guard import ConnectionGuardMiddleware
+from app.agent_runtime.deepagents_private import (
+    _build_interrupt_on_from_permissions,
+    _merge_fs_interrupt_on,
+)
+from app.agent_runtime.runtime.connection_guard import GUARD_NAME, ConnectionGuardMiddleware
 
 HITL_SLOT = "HumanInTheLoopMiddleware"
 APPROVAL_NAME = "GuardedApprovalMiddleware"
@@ -53,6 +55,20 @@ class GuardedApprovalMiddleware(HumanInTheLoopMiddleware):
         return super()._should_interrupt(tool_call, config, state, runtime)
 
 
+def _interactive_guard(middleware: Sequence[Any]) -> ConnectionGuardMiddleware | None:
+    guard = next((m for m in middleware if isinstance(m, ConnectionGuardMiddleware)), None)
+    return guard if guard is not None and guard.policy.interactive else None
+
+
+def _merged(
+    interrupt_on: dict[str, Any] | bool | None, permissions: Sequence[Any] | None
+) -> dict[str, Any] | None:
+    explicit = interrupt_on if isinstance(interrupt_on, dict) else None
+    return _merge_fs_interrupt_on(
+        _build_interrupt_on_from_permissions(list(permissions or [])), explicit
+    )
+
+
 def order_connection_guard[T](
     middleware: T,
     *,
@@ -66,18 +82,58 @@ def order_connection_guard[T](
 
     if not isinstance(middleware, list | tuple):
         return middleware
-    guard = next((m for m in middleware if isinstance(m, ConnectionGuardMiddleware)), None)
-    if guard is None or not guard.policy.interactive:
+    guard = _interactive_guard(middleware)
+    if guard is None:
         return middleware
-    explicit = interrupt_on if isinstance(interrupt_on, dict) else None
-    merged = _merge_fs_interrupt_on(
-        _build_interrupt_on_from_permissions(list(permissions or [])), explicit
-    )
+    merged = _merged(interrupt_on, permissions)
     if merged is None:
-        return middleware  # no approval step: the guard keeps its own slot
+        return middleware
     guard.take_slot(HITL_SLOT)
     rest = [m for m in middleware if m is not guard]
     return [*rest, GuardedApprovalMiddleware(interrupt_on=merged), guard]
 
 
-__all__ = ["APPROVAL_NAME", "GuardedApprovalMiddleware", "HITL_SLOT", "order_connection_guard"]
+def settle_connection_guard_approval[T](
+    middleware: T,
+    *,
+    interrupt_on: dict[str, Any] | bool | None,
+    permissions: Sequence[Any] | None,
+) -> T | list[Any]:
+    """Rebuild the guarded approval step from the run's *final* approval policy.
+
+    ``order_connection_guard`` runs before company tool risk, tool approval modes,
+    guardrail approval rules and unattended mode rewrite ``interrupt_on``. Because the
+    guard holds the HITL slot, Deep Agents' own approval step (built from the final
+    policy) never runs, so the guarded step must carry that final policy. It keeps its
+    stack position. Every step in between only appends or replaces in place.
+    """
+    if not isinstance(middleware, list | tuple):
+        return middleware
+    guard = _interactive_guard(middleware)
+    if guard is None:
+        return middleware
+    merged = _merged(interrupt_on, permissions)
+    index = next(
+        (i for i, m in enumerate(middleware) if isinstance(m, GuardedApprovalMiddleware)), None
+    )
+    if index is None:
+        if merged is None:
+            return middleware
+        guard.take_slot(HITL_SLOT)
+        at = list(middleware).index(guard)
+        return [*middleware[:at], GuardedApprovalMiddleware(interrupt_on=merged), *middleware[at:]]
+    if merged is None:
+        guard.take_slot(GUARD_NAME)
+        return [m for i, m in enumerate(middleware) if i != index]
+    settled = list(middleware)
+    settled[index] = GuardedApprovalMiddleware(interrupt_on=merged)
+    return settled
+
+
+__all__ = [
+    "APPROVAL_NAME",
+    "GuardedApprovalMiddleware",
+    "HITL_SLOT",
+    "order_connection_guard",
+    "settle_connection_guard_approval",
+]

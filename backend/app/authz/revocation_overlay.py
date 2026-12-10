@@ -19,9 +19,12 @@ Markers of other organizations never apply. A storage failure or timeout raises
 ``AuthzUnavailable`` so it can never turn into an allow.
 """
 
-from collections.abc import Callable, Sequence
+from collections import defaultdict
+from collections.abc import Callable, Collection, Sequence
 from contextlib import AbstractAsyncContextManager
+from itertools import batched
 from typing import Protocol
+from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -80,26 +83,47 @@ class DbRevocationOverlay:
         async with self._sessions() as db:
             return await count_pending(db)
 
-    async def blocked(self, p: Principal, objs: Sequence[str]) -> frozenset[str]:
-        if not objs:
-            return frozenset()
+    async def _markers(
+        self, org_id: UUID, subjects: Collection[str], objs: Collection[str]
+    ) -> Sequence[tuple[str, str, str]]:
         try:
             if not await self._hint.any_pending(self._count):
-                return frozenset()
+                return ()
             async with self._sessions() as db:
                 rows = await db.execute(
                     select(
                         AuthzRevocation.scope, AuthzRevocation.subject, AuthzRevocation.object
                     ).where(
-                        AuthzRevocation.org_id == p.org_id,
+                        AuthzRevocation.org_id == org_id,
                         AuthzRevocation.finalized_at.is_(None),
                         or_(
-                            AuthzRevocation.subject.in_(sorted(p.revocation_subjects())),
-                            AuthzRevocation.object.in_(sorted(set(objs))),
+                            AuthzRevocation.subject.in_(subjects), AuthzRevocation.object.in_(objs)
                         ),
                     )
                 )
-                found = [(row[0], row[1], row[2]) for row in rows.all()]
+                return rows.tuples().all()
         except _STORAGE_FAILURES as error:
             raise AuthzUnavailable("revocation_overlay") from error
-        return blocked_objects(found, p, objs)
+
+    async def blocked(self, p: Principal, objs: Sequence[str]) -> frozenset[str]:
+        if not objs:
+            return frozenset()
+        return blocked_objects(
+            await self._markers(p.org_id, p.revocation_subjects(), objs), p, objs
+        )
+
+    async def blocked_principals(self, principals: set[Principal], obj: str) -> set[Principal]:
+        """Apply the same marker rules to many viewers of one object in bounded reads."""
+        return {p for p, _ in await self.blocked_pairs({(p, obj) for p in principals})}
+
+    async def blocked_pairs(self, pairs: set[tuple[Principal, str]]) -> set[tuple[Principal, str]]:
+        by_org: dict[UUID, list[tuple[Principal, str]]] = defaultdict(list)
+        for principal, obj in pairs:
+            by_org[principal.org_id].append((principal, obj))
+        blocked: set[tuple[Principal, str]] = set()
+        for org_id, members in by_org.items():
+            for group in batched(members, 256):
+                subjects = {s for member, _ in group for s in member.revocation_subjects()}
+                rows = await self._markers(org_id, subjects, tuple({obj for _, obj in group}))
+                blocked.update((p, obj) for p, obj in group if blocked_objects(rows, p, (obj,)))
+        return blocked

@@ -5,8 +5,6 @@ import {
   AssistantSideChatProvider,
   useAssistantSideChat,
 } from '@/components/agent/assistant-side-chat-provider'
-import type { AssistantPanelSession } from '@/components/agent/assistant-panel'
-import type { Message } from '@/lib/types'
 import { reconnectStateAtom, sessionTokenUsageAtom } from '@/lib/stores/chat-store'
 import { render, screen, userEvent, waitFor } from '../../test-utils'
 
@@ -17,6 +15,7 @@ const testState = vi.hoisted(() => ({
   sessionLoading: false,
   sessionFetched: true,
   replace: vi.fn(),
+  conversations: new Map<string, number>(),
 }))
 
 vi.mock('next/navigation', () => ({
@@ -44,12 +43,14 @@ vi.mock('@/components/agent/assistant-panel', async () => {
     AssistantPanel: ({
       agentId,
       onClose,
-      session,
+      panel,
     }: {
       agentId: string
       onClose?: () => void
-      session: AssistantPanelSession
+      panel: string
     }) => {
+      const key = `${testState.userId}:${agentId}:${panel}`
+      const [count, setCount] = useState(() => testState.conversations.get(key) ?? 0)
       const setReconnectState = useSetAtom(reconnectStateAtom)
       const setSessionTokenUsage = useSetAtom(sessionTokenUsageAtom)
       const simulateSideRuntimeEffect = () => {
@@ -61,21 +62,16 @@ vi.mock('@/components/agent/assistant-panel', async () => {
         <div
           data-testid="retained-assistant-panel"
           data-agent-id={agentId}
-          data-message-count={session.messages.length}
-          data-session-id={session.sessionId}
+          data-message-count={count}
+          data-session-id={key}
         >
           <button
             type="button"
             autoFocus
-            onClick={() =>
-              session.onMessagesCommit([
-                {
-                  id: `message-${session.messages.length + 1}`,
-                  role: 'assistant',
-                  content: 'side message',
-                } as Message,
-              ])
-            }
+            onClick={() => {
+              testState.conversations.set(key, count + 1)
+              setCount(count + 1)
+            }}
           >
             commit side message
           </button>
@@ -156,6 +152,7 @@ function renderSideChat(mainStore = createStore()) {
 
 describe('AssistantSideChatProvider', () => {
   beforeEach(() => {
+    testState.conversations.clear()
     testState.isMobile = false
     testState.pathname = '/agents/agent-1/settings'
     testState.userId = 'user-1'
@@ -195,14 +192,13 @@ describe('AssistantSideChatProvider', () => {
       await user.click(screen.getByRole('button', { name: 'open page dialog' }))
       await user.type(screen.getByRole('textbox', { name: 'page draft' }), 'keep this draft')
 
-      // A same-account session refresh must not replace already interactive page children.
       view.rerender(tree())
       expect(screen.getByRole('dialog', { name: 'page dialog' })).toBeInTheDocument()
       expect(screen.getByRole('textbox', { name: 'page draft' })).toHaveValue('keep this draft')
     },
   )
 
-  it('로그아웃하면 page와 보관한 사이드 세션을 제거하고 로그인으로 이동한다', async () => {
+  it('로그아웃하면 사이드 패널을 닫고 로그인으로 이동한다', async () => {
     const user = userEvent.setup()
     const mainStore = createStore()
     const view = renderSideChat(mainStore)
@@ -228,8 +224,8 @@ describe('AssistantSideChatProvider', () => {
     testState.userId = 'user-1'
     view.rerender(tree())
     await user.click(screen.getByRole('button', { name: 'open agent one' }))
-    expect(screen.getByTestId('retained-assistant-panel')).toHaveAttribute('data-message-count', '0')
-    expect(screen.getByTestId('retained-assistant-panel')).not.toHaveAttribute(
+    expect(screen.getByTestId('retained-assistant-panel')).toHaveAttribute('data-message-count', '1')
+    expect(screen.getByTestId('retained-assistant-panel')).toHaveAttribute(
       'data-session-id',
       firstSessionId,
     )

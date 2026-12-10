@@ -1,37 +1,27 @@
 'use client'
 
+import { useState } from 'react'
+import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { BudgetSheet } from '@/components/usage/budget-sheet'
+import { MemberBudget } from '@/components/usage/member-budget'
+import { useMyUsageBudget } from '@/lib/hooks/use-my-usage'
 import { formatContextWindow } from '@/lib/utils/provider'
 import { formatCompactCount, formatDisplayNumber } from '@/lib/utils/display-format'
 import type { TokenUsageBreakdown } from '@/lib/types'
 
-// ──────────────────────────────────────────────
-// ContextWindowGauge — 컴포저 하단의 "컨텍스트 창 사용량" 표시(클로드코드式).
-//
-// 점유량 = 최신 assistant 턴의 ``prompt_tokens`` 단독. LangChain 1.x에서
-// input_tokens는 cache 토큰을 모두 포함한 총 input이므로 cache_*를 더하지 않는다
-// (더하면 이중계상). 한도 = model.context_window.
-//
-// context_window가 null인 모델은 숨기지 않고 "비활성" 상태로 — muted/점선 ring +
-// 다른 색 + 호버 시 한도 미설정 안내. (사용량 표시 불가임을 명확히.)
-// ──────────────────────────────────────────────
-
 interface ContextWindowGaugeProps {
-  /** 가장 최근 assistant 턴 usage (점유량은 prompt_tokens). 첫 턴 전이면 null. */
   readonly usage: TokenUsageBreakdown | null
-  /** 모델 컨텍스트 창 한도(토큰). null이면 비활성. */
   readonly contextWindow: number | null | undefined
-  /** 게이지 옆에 함께 표시할 모델명. */
   readonly modelName?: string
 }
 
-// 14px ring. r=6 → circumference 2π·6 ≈ 37.699.
 const RING_RADIUS = 6
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
-/** 사용자 지정: 80%↑ 경고색, 95%↑ 위험색. 그 미만은 중립. */
 function levelColorClass(hasLimit: boolean, percent: number): string {
   if (!hasLimit) return 'text-muted-foreground/50'
   if (percent >= 95) return 'text-status-danger'
@@ -40,6 +30,10 @@ function levelColorClass(hasLimit: boolean, percent: number): string {
 }
 
 export function ContextWindowGauge({ usage, contextWindow, modelName }: ContextWindowGaugeProps) {
+  const [open, setOpen] = useState(false)
+  const mobile = useIsMobile()
+  const budget = useMyUsageBudget(open)
+  const labels = useTranslations('usage.memberBudget')
   const t = useTranslations('chat.contextWindow')
   const hasLimit = typeof contextWindow === 'number' && contextWindow > 0
   const promptTokens = usage?.prompt_tokens ?? 0
@@ -81,72 +75,74 @@ export function ContextWindowGauge({ usage, contextWindow, modelName }: ContextW
           {formatContextWindow(contextWindow)} · {roundedPercent}%
         </span>
       ) : (
-        <span className="text-muted-foreground/50">{t('disabledShort')}</span>
+        <span className="text-muted-foreground/50">{labels('unknownShort')}</span>
       )}
     </span>
   )
 
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={(triggerProps) => {
-          const { className, ...props } = triggerProps
-          return (
-            <button
-              {...props}
-              type="button"
-              className={cn(
-                className,
-                'flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 moldy-ui-micro text-muted-foreground',
-              )}
-              aria-label={
-                hasLimit
-                  ? t('percentAria', { percent: roundedPercent })
-                  : t('disabledAria')
-              }
-            >
-              {modelName ? (
-                // 좁은 컴포저(패널 폭 < @md)에서는 모델명을 숨겨 게이지·비용이
-                // 빡빡하지 않게 — 넓을 때만 모델명 표시(긴 이름은 truncate).
-                <span className="hidden min-w-0 items-center gap-1.5 @md:flex">
-                  <span className="max-w-40 truncate font-medium text-foreground/70">
-                    {modelName}
-                  </span>
-                  <span className="shrink-0 text-muted-foreground/50" aria-hidden>
-                    ·
-                  </span>
-                </span>
-              ) : null}
-              {ring}
-            </button>
-          )
-        }}
-      />
-      <TooltipContent
-        role="tooltip"
-        side="top"
-        align="end"
-        sideOffset={6}
-        className="moldy-popover block w-60 max-w-none bg-popover p-2.5 moldy-ui-caption text-popover-foreground"
-      >
-        {hasLimit ? (
-          <>
-            <div className="mb-1 flex items-center justify-between border-b pb-1.5 text-foreground">
-              <span className="font-medium">{t('label')}</span>
-              <span className="tabular-nums text-muted-foreground">{roundedPercent}%</span>
-            </div>
-            <div className="tabular-nums text-muted-foreground">
-              {formatDisplayNumber(promptTokens, { locale: 'en-US' })} /{' '}
-              {formatDisplayNumber(contextWindow as number, { locale: 'en-US' })}
-            </div>
-            {percent >= 80 ? (
-              <div className={cn('mt-1.5 border-t pt-1.5', colorClass)}>{t('compactHint')}</div>
-            ) : null}
-          </>
-        ) : (
-          <div className="text-muted-foreground">{t('disabled')}</div>
+  const context = !hasLimit
+    ? labels('unknownContext')
+    : usage === null
+      ? labels('beforeFirst')
+      : labels('contextUsed', {
+          used: formatDisplayNumber(promptTokens, { locale: 'en-US' }),
+          limit: formatDisplayNumber(contextWindow, { locale: 'en-US' }),
+          percent: roundedPercent,
+        })
+  const trigger = (
+    <button
+      type="button"
+      aria-label={labels('open', { context })}
+      className="flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 moldy-ui-micro text-muted-foreground"
+    >
+      {modelName && (
+        <span className="hidden max-w-40 truncate font-medium text-muted-foreground @md:block">
+          {modelName}
+        </span>
+      )}
+      {ring}
+    </button>
+  )
+  const content = (detail: boolean) => (
+    <>
+      <div className="space-y-1 border-b pb-3">
+        <p className="text-sm font-semibold">{t('label')}</p>
+        <p className="text-sm tabular-nums">{context}</p>
+        {hasLimit && percent >= 80 && (
+          <p className={cn('text-xs', colorClass)}>{t('compactHint')}</p>
         )}
-      </TooltipContent>
-    </Tooltip>
+      </div>
+      <MemberBudget query={budget} detail={detail} />
+      {detail && (
+        <Link
+          className="block text-sm font-medium text-primary-strong"
+          href="/settings/usage"
+          onClick={() => setOpen(false)}
+        >
+          {labels('settings')}
+        </Link>
+      )}
+    </>
+  )
+  if (mobile)
+    return (
+      <BudgetSheet trigger={trigger} open={open} onOpenChange={setOpen}>
+        {content}
+      </BudgetSheet>
+    )
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={trigger} />
+      <PopoverContent
+        align="end"
+        side="top"
+        className="max-h-(--available-height) w-80 space-y-3 overflow-y-auto p-4"
+      >
+        <PopoverTitle className="font-heading text-base font-semibold">
+          {labels('panelTitle')}
+        </PopoverTitle>
+        {content(true)}
+      </PopoverContent>
+    </Popover>
   )
 }

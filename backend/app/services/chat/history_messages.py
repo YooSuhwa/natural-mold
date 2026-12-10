@@ -6,12 +6,16 @@ from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
+from langchain_core.messages import AnyMessage
+from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.message_utils import parse_msg_id
+from app.authz.message_feedback_scope import owned_feedback_predicate
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.guardrails.history import has_refusal_record, is_block_notice, viewer_copy
 from app.models.conversation import Conversation
 from app.models.message_attachment import MessageAttachment
 from app.models.message_feedback import MessageFeedback
@@ -20,9 +24,11 @@ from app.schemas.conversation import (
     MessageFeedbackBrief,
     MessageResponse,
 )
+from app.schemas.conversation_graph_input import agent_inbox_metadata, public_steer_metadata
 from app.schemas.conversation_history import JsonValue
 from app.services.artifact_service import list_conversation_artifacts_by_message_id
-from app.services.conversation_history_service import read_purged_history_content
+from app.services.conversation_history_content import read_purged_history_content
+from app.services.conversation_steer_history import restore_legacy_steers
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +37,7 @@ class RetainedMessageReadRequest:
     conversation: Conversation
     user_id: UUID | None
     context: OrgContext
+    audience: Literal["owner", "viewer", "model"] = "owner"
 
 
 async def load_retained_messages(request: RetainedMessageReadRequest) -> list[MessageResponse]:
@@ -39,14 +46,45 @@ async def load_retained_messages(request: RetainedMessageReadRequest) -> list[Me
     conversation = request.conversation
     content = await read_purged_history_content(db, conversation)
     checkpoint_rows = [row for row in content.checkpoints if isinstance(row, dict)]
-    raw_messages = [row for row in content.messages if isinstance(row, dict)]
+    raw_messages = await restore_legacy_steers(
+        db,
+        conversation,
+        request.context,
+        [row for row in content.messages if isinstance(row, dict)],
+    )
+    hidden_notices: set[int] = set()
+    protected: set[int] = set()
+    first_restricted = len(raw_messages)
+    branch_records = []
+    if request.audience != "owner":
+        adapter = TypeAdapter(AnyMessage)
+        for checkpoint in checkpoint_rows:
+            entries = checkpoint.get("messages")
+            for raw in entries if isinstance(entries, list) else ():
+                if isinstance(raw, dict) and raw.get("response_metadata"):
+                    record = adapter.validate_python(raw)
+                    if has_refusal_record(record):
+                        branch_records.append(record)
+    if request.audience != "owner" and (
+        branch_records or any(raw.get("response_metadata") for raw in raw_messages)
+    ):
+        messages = TypeAdapter(list[AnyMessage]).validate_python(raw_messages)
+        for index, (original, projected) in enumerate(
+            zip(messages, viewer_copy(messages, branch_records=branch_records), strict=True)
+        ):
+            if original is not projected or has_refusal_record(original):
+                first_restricted = min(first_restricted, index)
+                protected.add(index)
+            if original is not projected:
+                raw_messages[index] = projected.model_dump(mode="json")
+            if request.audience == "model" and is_block_notice(original):
+                hidden_notices.add(index)
     feedback = (
         {
             row.message_id: row.rating
             for row in await db.scalars(
                 select(MessageFeedback).where(
-                    MessageFeedback.user_id == request.user_id,
-                    MessageFeedback.conversation_id == conversation.id,
+                    owned_feedback_predicate(conversation.id, request.user_id),
                 )
             )
         }
@@ -79,6 +117,8 @@ async def load_retained_messages(request: RetainedMessageReadRequest) -> list[Me
     responses: list[MessageResponse] = []
     previous_id: UUID | None = None
     for index, raw in enumerate(raw_messages):
+        if index in hidden_notices:
+            continue
         raw_id = raw.get("id")
         runtime_id = raw_id if isinstance(raw_id, str) else None
         message_id = parse_msg_id(runtime_id, conversation.id, index)
@@ -118,6 +158,10 @@ async def load_retained_messages(request: RetainedMessageReadRequest) -> list[Me
             runtime_message_id=runtime_id,
             conversation_id=conversation.id,
             role=_message_role(raw.get("type")),
+            is_inbox_input=_message_role(raw.get("type")) == "user"
+            and agent_inbox_metadata(raw.get("response_metadata")),
+            is_steer=_message_role(raw.get("type")) == "user"
+            and public_steer_metadata(raw.get("response_metadata")),
             content=_text_content(raw.get("content")),
             tool_calls=tool_calls,
             tool_call_id=raw_tool_call_id if isinstance(raw_tool_call_id, str) else None,
@@ -144,7 +188,11 @@ async def load_retained_messages(request: RetainedMessageReadRequest) -> list[Me
             ),
             branch_total=len(sibling_pairs) if len(sibling_pairs) > 1 else None,
         )
-        for key in linked_keys:
+        if index >= first_restricted:
+            response.withhold_unprojected_trace()
+        if index in protected:
+            response.withhold_unprojected_artifacts()
+        for key in linked_keys if index not in protected else ():
             if key in feedback:
                 response.feedback = MessageFeedbackBrief(rating=feedback[key])
             if key in attachments:

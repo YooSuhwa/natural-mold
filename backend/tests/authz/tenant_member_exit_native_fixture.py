@@ -143,7 +143,6 @@ async def cleanup_company(
 ) -> None:
     try:
         async with sessions() as db:
-            # Company/org audit rows reference the company and its organizations (RESTRICT).
             await db.execute(delete(AuditEvent).where(AuditEvent.tenant_id == fixture.tenant_id))
             await db.execute(delete(Skill).where(Skill.tenant_id == fixture.tenant_id))
             await db.execute(

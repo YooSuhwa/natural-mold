@@ -5,6 +5,7 @@ Collected from the company's rows before anything is deleted:
 * conversations: checkpoints, internal offloads, attachment blobs and the local artifact
   tree, removed through the retention cleanup (``retention.conversations.clean_up_files``);
 * attachments staged without a conversation;
+* Room file object keys, including unlinked leases in object storage;
 * agents: the avatar directory and the runtime ``agents/<id>`` directory;
 * skills: the company skill's own storage directory (only a directory named after the
   skill id, so a shared or system package directory is never touched);
@@ -13,8 +14,8 @@ Collected from the company's rows before anything is deleted:
   uploads, artifacts and ``data_root`` (skills, skill revisions, company marketplace
   version snapshots) — guarded so a symlinked or escaping folder is never followed.
 
-Removal is idempotent and best effort (a failure is logged); the purge removes files
-before rows, so a rerun after a failure finds the same targets again.
+The purge records these targets before deleting rows. Object storage cleanup is
+idempotent; an unsuccessful delete leaves the receipt pending for the next run.
 """
 
 import logging
@@ -34,6 +35,7 @@ from app.config import settings
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.message_attachment import MessageAttachment
+from app.models.room_file import RoomFileObject
 from app.models.skill import Skill
 from app.models.tenant_export import TenantExport
 from app.services.agent_image_paths import agent_image_dir
@@ -42,6 +44,7 @@ from app.services.retention.conversations import (
     _artifact_root,
     clean_up_files,
 )
+from app.storage.object_store import delete_room_file_object, get_object_store
 from app.storage.paths import TENANTS_DIR, resolve_data_path
 
 logger = logging.getLogger(__name__)
@@ -50,11 +53,12 @@ logger = logging.getLogger(__name__)
 @dataclass(slots=True)
 class CompanyFiles:
     conversations: list[DeletedConversation] = field(default_factory=list)
-    attachments: list[tuple[UUID, Path]] = field(default_factory=list)  # every attachment
-    agent_dirs: list[tuple[str, Path]] = field(default_factory=list)  # (archive name, dir)
+    attachments: list[tuple[UUID, Path]] = field(default_factory=list)
+    room_objects: list[tuple[UUID, UUID]] = field(default_factory=list)
+    agent_dirs: list[tuple[str, Path]] = field(default_factory=list)
     skill_dirs: list[tuple[UUID, Path]] = field(default_factory=list)
     exports: list[Path] = field(default_factory=list)
-    company_dirs: list[tuple[str, Path]] = field(default_factory=list)  # (root name, dir)
+    company_dirs: list[tuple[str, Path]] = field(default_factory=list)
 
 
 def files_to_json(files: CompanyFiles) -> dict[str, list[list[str]]]:
@@ -65,6 +69,7 @@ def files_to_json(files: CompanyFiles) -> dict[str, list[list[str]]]:
             for c in files.conversations
         ],
         "attachments": [[str(i), str(p)] for i, p in files.attachments],
+        "room_objects": [[str(room), str(obj)] for room, obj in files.room_objects],
         "agent_dirs": [[name, str(p)] for name, p in files.agent_dirs],
         "skill_dirs": [[str(i), str(p)] for i, p in files.skill_dirs],
         "exports": [[str(p)] for p in files.exports],
@@ -82,6 +87,7 @@ def files_from_json(raw: Mapping[str, Any]) -> CompanyFiles:
             for row in rows("conversations")
         ],
         attachments=[(UUID(i), Path(p)) for i, p in rows("attachments")],
+        room_objects=[(UUID(room), UUID(obj)) for room, obj in rows("room_objects")],
         agent_dirs=[(name, Path(p)) for name, p in rows("agent_dirs")],
         skill_dirs=[(UUID(i), Path(p)) for i, p in rows("skill_dirs")],
         exports=[Path(row[0]) for row in rows("exports")],
@@ -100,7 +106,7 @@ def _skill_dir(skill_id: UUID, storage_path: str | None) -> Path | None:
     path = local_path(storage_path) if storage_path else None
     if path is None:
         return None
-    target = path.parent if path.suffix else path  # text skills: .../<id>/SKILL.md
+    target = path.parent if path.suffix else path
     return target if target.name == str(skill_id) else None
 
 
@@ -142,6 +148,12 @@ async def company_files(db: AsyncSession, tenant_id: UUID) -> CompanyFiles:
             found.attachments.append((row.id, path))
         if row.conversation_id is not None:
             by_conversation.setdefault(row.conversation_id, []).append(row.storage_path)
+    room_objects = await db.execute(
+        select(RoomFileObject.room_id, RoomFileObject.id).where(
+            RoomFileObject.tenant_id == tenant_id
+        )
+    )
+    found.room_objects = [(room, obj) for room, obj in room_objects]
     conversations = await db.execute(
         select(Conversation.id, Conversation.user_id).where(Conversation.tenant_id == tenant_id)
     )
@@ -168,10 +180,19 @@ async def company_files(db: AsyncSession, tenant_id: UUID) -> CompanyFiles:
     return found
 
 
+def _room_object(path: Path) -> bool:
+    """The reserved key space can remain on disk after a storage-root change."""
+    return any(
+        parent.name == "file-objects" and parent.match(f"{TENANTS_DIR}/*/rooms/*/file-objects")
+        for parent in path.parents
+    )
+
+
 def export_entries(files: CompanyFiles) -> Iterator[tuple[str, Path]]:
     """``(archive name, file)`` for every regular file the export carries."""
     for attachment_id, path in files.attachments:
-        yield f"files/attachments/{attachment_id}/{path.name}", path
+        if not _room_object(path.resolve()):
+            yield f"files/attachments/{attachment_id}/{path.name}", path
     roots: list[tuple[str, Path | None]] = [
         (f"files/artifacts/{item.conversation_id}", _artifact_root(item.conversation_id))
         for item in files.conversations
@@ -184,8 +205,11 @@ def export_entries(files: CompanyFiles) -> Iterator[tuple[str, Path]]:
         if root is None or not root.is_dir():
             continue
         for path in sorted(root.rglob("*")):
-            if path.is_file() and not path.is_symlink() and path.resolve() not in seen:
-                seen.add(path.resolve())  # a company-folder file is exported once
+            canonical = path.resolve()
+            if canonical in seen or _room_object(canonical):
+                continue
+            if path.is_file() and not path.is_symlink():
+                seen.add(canonical)
                 yield f"{prefix}/{path.relative_to(root).as_posix()}", path
 
 
@@ -208,27 +232,27 @@ def export_root(tenant_id: UUID) -> Path | None:
     return local_path(f"tenant_exports/{tenant_id}")
 
 
-async def remove_company_files(files: CompanyFiles) -> None:
+async def remove_company_files(files: CompanyFiles, *, tenant_id: UUID) -> None:
+    for room_id, object_id in files.room_objects:
+        await delete_room_file_object(
+            get_object_store(), tenant_id=tenant_id, room_id=room_id, object_id=object_id
+        )
     for item in files.conversations:
-        await clean_up_files(item)  # checkpoints, offloads, attachments, artifact tree
+        await clean_up_files(item)
     paths = [path for _, path in files.attachments]
     paths += [path for _, path in files.agent_dirs]
     paths += [path for _, path in files.skill_dirs]
     paths += files.exports
     await run_sync(_remove_all, paths)
-    await run_sync(_remove_company_dirs, files.company_dirs)
+    await run_sync(_remove_company_dirs, files.company_dirs, tenant_id)
 
 
-def _remove_company_dirs(dirs: list[tuple[str, Path]]) -> None:
+def _remove_company_dirs(dirs: list[tuple[str, Path]], tenant_id: UUID) -> None:
     """Re-check each recorded folder (receipt JSON is replayed) before removing it."""
     roots = {root.resolve() for _, root in _storage_roots()}
     for _name, path in dirs:
         root = path.parent.parent
         if root not in roots:
-            continue
-        try:
-            tenant_id = UUID(path.name)
-        except ValueError:
             continue
         if company_dir(root, tenant_id) == path:
             _remove(path)

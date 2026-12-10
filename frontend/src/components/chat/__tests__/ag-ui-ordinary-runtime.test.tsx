@@ -1,0 +1,567 @@
+import * as navigation from 'next/navigation'
+import { cleanup } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
+import {
+  installChatApi,
+  docxInterruptId,
+  docxIssuerId,
+  threadId,
+  question,
+  answer,
+  nativeId,
+  nativeQuestion,
+  confirmName,
+} from '../../../../tests/ag-ui/ordinary-chat-api'
+import { csrfStore } from '@/lib/auth/csrf'
+import {
+  queuedInput,
+  queueList,
+} from '@/lib/chat/message-queue/__tests__/server-message-queue-test-fixtures'
+import { MoldyAgUiAgent } from '@/lib/ag-ui/moldy-agent'
+import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
+
+function openChat() {
+  return render(
+    <AgUiRuntimeSection
+      agentId="synthetic-agent"
+      conversationId={threadId}
+      serverMessages={[]}
+      serverLatestRun={null}
+      onRuntimeStatusChange={vi.fn()}
+      onStreamEnd={vi.fn()}
+      threadProps={{ conversationId: threadId, emptyContent: '대화를 시작하세요' }}
+    />,
+  )
+}
+
+async function expectIssuerDecision(label: '거부됨' | '승인됨') {
+  const badge = await screen.findByText(label)
+  expect(badge).toBeVisible()
+  expect(badge.closest('[data-moldy-message-role="assistant"]')).toHaveAttribute(
+    'data-moldy-wire-message-id',
+    docxIssuerId,
+  )
+  expect(screen.queryByRole('button', { name: '거부' })).not.toBeInTheDocument()
+}
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  csrfStore.clear()
+})
+
+it.each([
+  { initial: false, accepted: false },
+  { initial: true, accepted: true },
+  { initial: false, accepted: true },
+])(
+  'waits for server-approved user text with initial policy $initial and admission policy $accepted',
+  async ({ initial, accepted }) => {
+    csrfStore.set('synthetic-csrf')
+    installChatApi({ textOnly: true })
+    const fetchFixture = globalThis.fetch
+    const version = 'c'.repeat(64)
+    let published = initial
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await fetchFixture(input, init)
+      const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+        .pathname
+      if (path.endsWith('/ag-ui/snapshot') && published)
+        return Response.json({ ...(await response.json()), outputPolicyVersion: version })
+      if (path.endsWith('/ag-ui/runs') && accepted)
+        response.headers.set('X-Moldy-Output-Policy-Version', version)
+      return response
+    })
+    const release = Promise.withResolvers<void>()
+    const originalRun = MoldyAgUiAgent.prototype.runAgent
+    const run = vi.spyOn(MoldyAgUiAgent.prototype, 'runAgent').mockImplementation(async function (
+      this: MoldyAgUiAgent,
+      ...args
+    ) {
+      await release.promise
+      return originalRun.apply(this, args)
+    })
+    const user = userEvent.setup()
+    const raw = 'synthetic-optimistic@example.test'
+    openChat()
+    await user.type(await screen.findByRole('textbox'), raw)
+    await waitFor(() => expect(screen.getByRole('button', { name: '전송' })).toBeEnabled())
+    published = accepted
+    await user.keyboard('{Enter}')
+    try {
+      await waitFor(() => expect(run).toHaveBeenCalledOnce())
+      expect(document.querySelector('[data-moldy-message-role="user"]')).toBeNull()
+      expect(document.body).not.toHaveTextContent(raw)
+      await user.keyboard('{ArrowUp}')
+      expect(screen.getByRole('textbox')).not.toHaveValue(raw)
+    } finally {
+      release.resolve()
+    }
+    await waitFor(() => expect(screen.getByText(question)).toBeVisible())
+    expect(document.body).not.toHaveTextContent(raw)
+  },
+)
+
+it.each([
+  {
+    status: 422,
+    code: 'CONVERSATION_GATE_POLICY_BLOCKED',
+    notice: '개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요.',
+  },
+  {
+    status: 503,
+    code: 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE',
+    notice: '개인정보 보호 검사를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.',
+  },
+])(
+  'keeps an inline privacy notice for a rejected send ($status) until acceptance',
+  async ({ status, code, notice }) => {
+    csrfStore.set('synthetic-csrf')
+    installChatApi({ textOnly: true })
+    const fetchFixture = globalThis.fetch
+    let reject = true
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+      if (reject && url.pathname.endsWith('/ag-ui/runs') && init?.method === 'POST') {
+        return Response.json(
+          {
+            error: {
+              code,
+              message: 'synthetic-private-marker',
+            },
+          },
+          { status },
+        )
+      }
+      return fetchFixture(input, init)
+    })
+    const user = userEvent.setup()
+    openChat()
+    const composer = await screen.findByRole('textbox')
+    await waitFor(() => expect(composer).toBeEnabled())
+    await user.type(composer, question + '{Enter}')
+    expect(await screen.findByText(notice)).toHaveAttribute('role', 'status')
+    expect(document.body).not.toHaveTextContent('synthetic-private-marker')
+    reject = false
+    await user.clear(composer)
+    await user.type(composer, '안녕')
+    expect(screen.getByText(notice)).toBeVisible()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText(answer)).toBeVisible()
+    expect(screen.queryByText(notice)).toBeNull()
+  },
+)
+
+it('withholds a new chat during a privacy check outage and reopens it when history is authorized', async () => {
+  const api = installChatApi()
+  const fetchFixture = globalThis.fetch
+  let available = false
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (!available && url.pathname.endsWith('/ag-ui/snapshot')) {
+      return Response.json(
+        { error: { code: 'CONVERSATION_GATE_TIMEOUT', message: 'synthetic-private-marker' } },
+        { status: 503 },
+      )
+    }
+    return fetchFixture(input, init)
+  })
+  openChat()
+  expect(await screen.findByText(/대화를 안전하게 표시할 수 있는지/)).toBeVisible()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.queryByText('이 대화를 열 수 없어요.')).toBeNull()
+  expect(document.body).not.toHaveTextContent('synthetic-private-marker')
+  available = true
+  await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
+  expect(screen.queryByText(/대화를 안전하게 표시할 수 있는지/)).toBeNull()
+  expect(api.commands).toHaveLength(0)
+})
+
+it('shows the stale notice for an empty transcript only when its failed run is selected', async () => {
+  installChatApi()
+  const fetchFixture = globalThis.fetch
+  const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
+  let selectedRun = failedRun
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await fetchFixture(input, init)
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (!url.pathname.endsWith('/ag-ui/snapshot')) return response
+    return Response.json({
+      ...(await response.json()),
+      runId: failedRun,
+      runStatus: 'stale',
+      errorCode: 'worker_lost',
+      failedPhysicalRunId: failedRun,
+      latestPhysicalRunId: failedRun,
+      selectedPhysicalRunId: selectedRun,
+    })
+  })
+  const first = openChat()
+  expect(await screen.findByText(/응답이 끊어져 일부가 누락/)).toBeVisible()
+  expect(screen.queryByText('대화를 시작하세요')).not.toBeInTheDocument()
+  first.unmount()
+
+  selectedRun = '80dc9daa-96b0-4d45-9810-13163c2cf715'
+  openChat()
+  await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
+  expect(screen.queryByText(/응답이 끊어져 일부가 누락/)).not.toBeInTheDocument()
+  expect(screen.getByText('대화를 시작하세요')).toBeVisible()
+})
+
+it.each([
+  ['model_refused', /모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요/],
+  ['CONVERSATION_GATE_DETECTOR_UNAVAILABLE', /개인정보 보호 검사를 완료하지 못했어요/],
+  ['CONVERSATION_GATE_POLICY_BLOCKED', /개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요/],
+] as const)('shows the %s notice only on the selected failed run', async (code, notice) => {
+  const api = installChatApi()
+  const fetchFixture = globalThis.fetch
+  const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
+  const protectedFailure = code.startsWith('CONVERSATION_GATE_')
+  let selectedRun = failedRun
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await fetchFixture(input, init)
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (protectedFailure && url.pathname.endsWith('/run-inputs'))
+      return Response.json(
+        queueList([
+          queuedInput({ conversation_id: threadId, run_id: failedRun, status: 'claimed' }),
+        ]),
+      )
+    if (!url.pathname.endsWith('/ag-ui/snapshot')) return response
+    return Response.json({
+      ...(await response.json()),
+      ...(protectedFailure && { outputPolicyVersion: 'c'.repeat(64) }),
+      runId: failedRun,
+      runStatus: 'failed',
+      errorCode: code,
+      failedPhysicalRunId: failedRun,
+      latestPhysicalRunId: failedRun,
+      selectedPhysicalRunId: selectedRun,
+    })
+  })
+
+  const first = openChat()
+  const failureMessages = await screen.findAllByText(notice)
+  expect(failureMessages[0]).toBeVisible()
+  if (code === 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE')
+    expect(await screen.findByRole('button', { name: '다시 시도' })).toBeEnabled()
+  if (code === 'CONVERSATION_GATE_POLICY_BLOCKED')
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()
+  expect(screen.queryByText('대화를 시작하세요')).not.toBeInTheDocument()
+  first.unmount()
+
+  const reads = api.snapshotReads.mock.calls.length
+  selectedRun = '80dc9daa-96b0-4d45-9810-13163c2cf715'
+  openChat()
+  await waitFor(() => expect(api.snapshotReads.mock.calls.length).toBeGreaterThan(reads))
+  await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
+  expect(screen.queryAllByText(notice)).toHaveLength(0)
+})
+
+it('sends once, reopens the pending approval by GET, then resumes the current interrupt from the chat card', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi()
+  const user = userEvent.setup()
+  const first = openChat()
+  await waitFor(() => expect(api.snapshotReads).toHaveBeenCalled())
+  await user.type(await screen.findByRole('textbox'), question + '{Enter}')
+  expect(await screen.findByRole('button', { name: '승인' })).toBeVisible()
+  expect(api.commands).toHaveLength(1)
+  expect(api.commands[0].messages).toMatchObject([{ role: 'user', content: question }])
+  first.unmount()
+
+  api.rotateApproval()
+  const beforeReload = api.snapshotReads.mock.calls.length
+  openChat()
+  const approve = await screen.findByRole('button', { name: '승인' })
+  expect(api.snapshotReads.mock.calls.length).toBeGreaterThan(beforeReload)
+  expect(api.writes).toHaveLength(1)
+  await user.click(approve)
+  await waitFor(() => expect(screen.getByText(answer)).toBeVisible())
+  const chatRunPath = '/api/conversations/' + threadId + '/ag-ui/runs'
+  await waitFor(() =>
+    expect(api.writes).toEqual([
+      chatRunPath,
+      chatRunPath,
+      '/api/conversations/' + threadId + '/followup-suggestion',
+    ]),
+  )
+  expect(api.commands[1]).toMatchObject({
+    threadId,
+    messages: [],
+    resume: [
+      {
+        interruptId: 'current-approved-identity',
+        status: 'resolved',
+        payload: { decisions: [{ type: 'approve' }] },
+      },
+    ],
+  })
+  expect(api.commands[1].runId).not.toBe(api.commands[0].runId)
+})
+
+it('shows a live user supplement between two answers and restores the same order', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi({ textOnly: true, withSteer: true })
+  const first = openChat()
+  await userEvent.setup().type(await screen.findByRole('textbox'), question + '{Enter}')
+  const assertBubbles = async () => {
+    await waitFor(() => {
+      const firstAnswer = screen
+        .getByText('첫 답변입니다.')
+        .closest<HTMLElement>('[data-moldy-message-role]')
+      const supplement = screen
+        .getByText('표로 정리해줘')
+        .closest<HTMLElement>('[data-moldy-message-role]')
+      const lastAnswer = screen.getByText(answer).closest<HTMLElement>('[data-moldy-message-role]')
+      if (!firstAnswer || !supplement || !lastAnswer) throw new Error('Missing chat bubble')
+      expect(firstAnswer).toHaveAttribute('data-moldy-message-role', 'assistant')
+      expect(supplement).toHaveAttribute('data-moldy-message-role', 'user')
+      expect(supplement).toHaveTextContent('보충')
+      for (const reply of [firstAnswer, lastAnswer]) {
+        expect(within(reply).getByRole('button', { name: '도움이 됨' })).toBeInTheDocument()
+        expect(within(reply).getByRole('button', { name: '도움이 안 됨' })).toBeInTheDocument()
+      }
+      expect(within(firstAnswer).queryByRole('button', { name: '재생성' })).not.toBeInTheDocument()
+      expect(within(lastAnswer).getByRole('button', { name: '재생성' })).toBeInTheDocument()
+      expect(lastAnswer).toHaveAttribute('data-moldy-message-role', 'assistant')
+      expect(
+        firstAnswer.compareDocumentPosition(supplement) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(
+        supplement.compareDocumentPosition(lastAnswer) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    })
+  }
+  try {
+    await assertBubbles()
+  } finally {
+    api.finishStream()
+  }
+  await waitFor(() => expect(api.observedCompletedSnapshot).toHaveBeenCalled())
+  first.unmount()
+  openChat()
+  await assertBubbles()
+})
+
+it('replays another tab’s running answer without submitting a run or generating a new suggestion', async () => {
+  const api = installChatApi({ activeRunId: 'original-active-run' })
+  openChat()
+  await waitFor(() => {
+    expect(api.snapshotReads.mock.calls.length).toBeGreaterThan(1)
+    expect(screen.getByText(question)).toBeVisible()
+    expect(screen.getByText(answer)).toBeVisible()
+  })
+  expect(api.streamReads).toEqual(['original-active-run'])
+  expect(api.commands).toHaveLength(0)
+  expect(api.writes).toEqual([])
+})
+
+it('offers a native answer only after its checkpoint commits and applies the first click once', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi({ delayNativeCheckpoint: true })
+  const user = userEvent.setup()
+  openChat()
+  await waitFor(() => expect(api.snapshotReads).toHaveBeenCalled())
+  await user.type(await screen.findByRole('textbox'), question + '{Enter}')
+
+  await waitFor(() => expect(api.observedRunningCheckpoint).toHaveBeenCalled())
+  const premature = screen.queryByRole('button', { name: confirmName })
+  if (premature) expect(premature).toBeDisabled()
+  expect(api.writes).toEqual(['/api/conversations/' + threadId + '/ag-ui/runs'])
+  expect(api.appliedResponses).toEqual([])
+
+  api.commitInterrupt()
+  await waitFor(() => expect(screen.getByRole('button', { name: confirmName })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: confirmName }))
+
+  const expected = {
+    decisions: [
+      {
+        type: 'respond',
+        message: JSON.stringify({ mode: 'option_list', selection: [], labels: [] }),
+      },
+    ],
+  }
+  await waitFor(() => expect(screen.getByText(answer)).toBeVisible())
+  expect(api.commands).toHaveLength(2)
+  expect(api.commands[0].messages).toMatchObject([{ role: 'user', content: question }])
+  expect(api.commands[1]).toMatchObject({
+    threadId,
+    messages: [],
+    resume: [{ interruptId: nativeId, status: 'resolved', payload: expected }],
+  })
+  expect(api.appliedResponses).toEqual([expected])
+  const runPath = '/api/conversations/' + threadId + '/ag-ui/runs'
+  await waitFor(() =>
+    expect(api.writes).toEqual([
+      runPath,
+      runPath,
+      '/api/conversations/' + threadId + '/followup-suggestion',
+    ]),
+  )
+})
+
+it('keeps an expired native question read-only when reopening its committed checkpoint', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi({ delayNativeCheckpoint: true })
+  const origin = openChat()
+  await waitFor(() => expect(api.snapshotReads).toHaveBeenCalled())
+  await userEvent.setup().type(await screen.findByRole('textbox'), question + '{Enter}')
+  await waitFor(() => expect(api.observedRunningCheckpoint).toHaveBeenCalled())
+  origin.unmount()
+  api.commitInterrupt(true)
+  openChat()
+  await waitFor(() => expect(api.observedInterruption).toHaveBeenCalled())
+  expect(await screen.findByText(nativeQuestion.question)).toBeVisible()
+  const expiredControl = screen.queryByRole('button', { name: confirmName })
+  if (expiredControl) expect(expiredControl).toBeDisabled()
+  expect(api.appliedResponses).toEqual([])
+  expect(api.writes).toEqual(['/api/conversations/' + threadId + '/ag-ui/runs'])
+})
+
+it('rejects the captured execute_in_skill request only after confirmation', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi()
+  const user = userEvent.setup()
+  const original = openChat()
+  await user.type(await screen.findByRole('textbox'), question + '{Enter}')
+  expect(await screen.findByText(/승인이 필요합니다/)).toBeVisible()
+  const reason = '합성 문서를 생성할 필요가 없습니다.'
+  await user.click(await screen.findByRole('button', { name: '거부' }))
+  await user.type(screen.getByRole('textbox', { name: '거부 사유' }), reason)
+  expect(api.commands).toHaveLength(1)
+  await user.click(screen.getByRole('button', { name: '거부 확인' }))
+  await waitFor(() => expect(api.commands).toHaveLength(2))
+  expect(api.commands[1].resume).toEqual([
+    {
+      interruptId: docxInterruptId,
+      status: 'resolved',
+      payload: { decisions: [{ type: 'reject', message: reason }] },
+    },
+  ])
+  await waitFor(() => expect(api.observedCompletedSnapshot).toHaveBeenCalled())
+  expect(await screen.findByText(answer)).toBeVisible()
+  await expectIssuerDecision('거부됨')
+  original.unmount()
+  const before = api.snapshotReads.mock.calls.length
+  const reopened = openChat()
+  await waitFor(() => expect(api.snapshotReads.mock.calls.length).toBeGreaterThan(before))
+  await expectIssuerDecision('거부됨')
+  reopened.unmount()
+
+  api.withholdDecisionEvidence()
+  openChat()
+  expect(await screen.findByText(answer)).toBeVisible()
+  expect(screen.queryByText('거부됨')).not.toBeInTheDocument()
+  expect(api.commands).toHaveLength(2)
+})
+
+it('grants later calls only on explicit request and approves the current tool call separately', async () => {
+  csrfStore.set('synthetic-csrf')
+  vi.spyOn(navigation, 'useParams').mockReturnValue({ agentId: 'synthetic-agent' })
+  const api = installChatApi()
+  const normalFetch = globalThis.fetch
+  const tool = 'builtin:execute_in_skill'
+  const grants: { id: string; tool_name: string; created_at: string }[] = []
+  const requests: unknown[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+      .pathname
+    if (path === '/api/agents/synthetic-agent/tool-approval' && (init?.method ?? 'GET') === 'GET')
+      return Response.json({
+        settings: null,
+        company_actions: {},
+        company_always_ask: [],
+        tools: [
+          {
+            key: tool,
+            name: 'execute_in_skill',
+            grantable: true,
+            locked: false,
+            cells: [],
+            level: 'code_execution',
+          },
+        ],
+      })
+    if (path === '/api/conversations/' + threadId + '/tool-grants') {
+      if ((init?.method ?? 'GET') === 'GET') return Response.json(grants)
+      if (init?.method === 'POST') {
+        const body: unknown = JSON.parse(String(init.body))
+        requests.push(body)
+        expect(body).toEqual({ tool })
+        const grant = {
+          id: 'ca703cb1-3781-4256-af8a-39a4b994bb6c',
+          tool_name: tool,
+          created_at: '2026-11-27T03:00:00Z',
+        }
+        grants.push(grant)
+        return Response.json(grant, { status: 201 })
+      }
+    }
+    return normalFetch(input, init)
+  })
+  const user = userEvent.setup()
+  openChat()
+  await user.type(await screen.findByRole('textbox'), question + '{Enter}')
+  const grant = await screen.findByRole('button', { name: '이 대화 동안 이 도구는 묻지 않기' })
+  expect(api.commands).toHaveLength(1)
+  expect(requests).toHaveLength(0)
+  await user.click(grant)
+  expect(await screen.findByRole('region', { name: '이 대화에서 허용한 도구' })).toHaveTextContent(
+    'execute_in_skill',
+  )
+  expect(requests).toEqual([{ tool }])
+  expect(api.commands).toHaveLength(1)
+  await user.click(screen.getByRole('button', { name: '승인' }))
+  await waitFor(() => expect(api.commands).toHaveLength(2))
+  expect(api.commands[1].resume).toEqual([
+    {
+      interruptId: docxInterruptId,
+      status: 'resolved',
+      payload: { decisions: [{ type: 'approve' }] },
+    },
+  ])
+  await waitFor(() => expect(api.observedCompletedSnapshot).toHaveBeenCalled())
+  await expectIssuerDecision('승인됨')
+})
+
+it('preserves a draft until the selected history permits an explicit send', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi()
+  const original = globalThis.fetch
+  const release = Promise.withResolvers<void>()
+  const begun = vi.fn()
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if ((init?.method ?? 'GET') === 'GET' && url.pathname.endsWith('/ag-ui/snapshot')) {
+      begun()
+      await release.promise
+    }
+    return original(input, init)
+  })
+  try {
+    openChat()
+    await waitFor(() => expect(begun).toHaveBeenCalled())
+    const user = userEvent.setup()
+    const textarea = await screen.findByRole('textbox')
+    expect(textarea).toBeEnabled()
+    await user.type(textarea, question + '{Enter}')
+    expect(textarea).toHaveValue(question)
+    const send = screen.getByRole('button', { name: '전송' })
+    expect(send).toBeDisabled()
+    expect(api.commands).toHaveLength(0)
+    release.resolve()
+    await waitFor(() => expect(send).toBeEnabled())
+    expect(textarea).toHaveValue(question)
+    expect(api.commands).toHaveLength(0)
+    await user.click(textarea)
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(api.commands).toHaveLength(1))
+    expect(api.commands[0].messages).toMatchObject([{ role: 'user', content: question }])
+  } finally {
+    release.resolve()
+  }
+})

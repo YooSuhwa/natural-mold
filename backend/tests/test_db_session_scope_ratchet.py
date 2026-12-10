@@ -17,7 +17,6 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1] / "app"
 DATABASE = APP / "database.py"
-# ``company_session`` (H-07) picks tenant_session or platform_session for a skill's company.
 SCOPED = frozenset(
     {
         "tenant_session",
@@ -27,32 +26,57 @@ SCOPED = frozenset(
         "company_session",
     }
 )
-# I-06: ``platform_scope`` (one pre-company lookup) and ``bind_platform`` (verified
-# operator request sessions) carry pinned reasons like the platform factories.
 SESSION_BINDERS = frozenset({"platform_scope", "bind_platform"})
 PLATFORM = frozenset({"platform_session", "platform_sessions"}) | SESSION_BINDERS
 
-# reason -> plan anchor. 8.9 rows are platform by design; "interim" rows are
-# platform today because the per-row tenant split belongs to the named task.
 PLATFORM_REASONS: dict[str, str] = {
     "seed.startup": "8.9 start-up data: platform data only at boot",
     "scheduler.trigger_reconcile": "8.9 scheduler: leader reads job definitions",
+    "rooms.membership_recovery": "R23: leader confirms due local owner membership across tenants",
+    "rooms.due_schedules": "Scan due trigger IDs and bind each occurrence to its original owner.",
+    "rooms.webhook_lookup": "Authenticate a Room hook token before entering its tenant scope.",
+    "rooms.plan_recovery": "Scan due Room plan routing IDs and bind each write to its requester.",
+    "rooms.command_recovery": "Rooms 3-2: scan due command routing IDs across companies, "
+    "then advance each command in its actor's tenant session",
+    "rooms.peer_recovery": "List receipt and actor IDs for parked parents; "
+    "admit each child in its requester tenant.",
+    "rooms.assignment_recovery": "Rooms 3-2: scan assignment routing ids across tenants; "
+    "dispatch in each requester's tenant session",
     "scheduler.trigger_dispatch": "8.9 scheduler: resolve the trigger row's company",
     "scheduler.retention_gc": "8.9 scheduler: retention cleanup is platform",
+    "rooms.status_projection": "Rooms 3-3: discover routing IDs for scoped status publication",
+    "rooms.result_recovery": "Rooms 3-3: discover run IDs, read answers only in the tenant",
+    "rooms.progress_projection": "Rooms 3-3: discover committed positions of active Room owners",
+    "rooms.assignment_lifecycle": "Rooms 3-2: list work routing ids, settle within original tenant",
     "scheduler.run_sweep": "8.9 scheduler: stale-run sweep is platform",
     "scheduler.credential_rotation": "8.9 encryption keys: instance key rotation",
     "scheduler.health_check": "8.9 health checks: health_check_history is platform-write (I-06)",
+    "scheduler.independent_job_approvals": "F05: list pending job routing IDs across companies; "
+    "checkpoints and inbox items are processed in each owner’s tenant session",
+    "scheduler.conversation_replies": "C3: list the ids of ended runs that owe a reply to "
+    "another conversation, across companies; each is sent in its owner's tenant session",
+    "scheduler.async_task_results": "C1: list the ids of background tasks whose end has not "
+    "been settled, across companies; each is settled in its owner's tenant session",
+    "scheduler.async_task_turns": "C1: list the jobs of background task runs that wait "
+    "for a turn, across companies; each parent's turns are handed out in its owner's "
+    "tenant session",
     "scheduler.approval_expiry": "순번 13 approvals: lists due requests of every company; "
     "each is handled in its own company session",
     "scheduler.mcp_health": "8.9 MCP poll: lists companies, polls catalog rows (I-06)",
     "marketplace.k_skill_sync": "8.9 marketplace system items, K-skill sync",
-    # TODO(8.9 company overrides): once system_llm_settings gains tenant rows,
-    # this read must filter ``tenant_id IS NULL`` (or move to a tenant session).
     "system_llm.resolve": "8.9 system LLM: platform default (company override later)",
     "memory.embedding_model": "순번 15 Q14: a company's memory embedding model may be a "
     "platform model with a platform credential",
     "guardrail.model_settings": "8.9 instance-wide guardrail model service setting",
     "jobs.worker": "순번 5 job worker: claims due jobs of every company; runs each in its own",
+    "scheduler.chat_notifications": "F03: discover only companies with due inbox notices; "
+    "deliver inside each company session",
+    "workflow.chat_resume": "workflow tools: leader lists ended runs a chat waits for, of every "
+    "company; each is resumed in its own company session",
+    "workflow.schedule_sweep": "workflow schedules: leader lists due schedules of every company; "
+    "each fires in its own company session",
+    "workflow.webhook": "workflow webhooks: find the webhook by its public address before any "
+    "company is known (the token then picks the company and runner)",
     "audit.platform_event": "8.9 audit: platform events (denied before a company)",
     "skill_evaluation.reconcile": "8.9 restart: leader lists companies of interrupted runs (H-07)",
     "skill_evaluation.system_skill": "8.9 system skills have no company: platform scope (H-07)",
@@ -82,19 +106,16 @@ PLATFORM_REASONS: dict[str, str] = {
     "oauth.callback_state": "I-06 OAuth callback state row picks its credential's company",
 }
 
-# Unbound company sessions fail closed under RLS. The request session is bound
-# by ``get_org_context``; the rest are derived reads whose company is not yet
-# threaded through and must be bound before I-06 enables policies.
 UNBOUND_TENANT_SITES: Counter[str] = Counter(
     {
         "dependencies.py": 1,
     }
 )
 
-# (file, call) -> count. 8.8: advisory-lock leader election and migrations.
 ENGINE_ALLOWLIST: Counter[tuple[str, str]] = Counter(
     {
         ("scheduler.py", "engine.connect"): 1,
+        ("jobs/wake.py", "engine.connect"): 1,
         ("services/skill_evaluation_worker_leader.py", "engine.connect"): 1,
         ("authz/cli.py", "create_async_engine"): 1,
         ("authz/cli.py", "AsyncSession"): 1,
@@ -105,8 +126,6 @@ ENGINE_ALLOWLIST: Counter[tuple[str, str]] = Counter(
 ENGINE_CALLS = frozenset(
     {"AsyncSession", "Session", "async_sessionmaker", "sessionmaker", "create_async_engine"}
 )
-# SQL text: is_local must be the literal ``true`` (not ``false`` nor a bind
-# parameter); ``SET [LOCAL] app.*`` is never used.
 SESSION_SETTING = re.compile(
     r"set_config\(\s*'[^']*'\s*,[^,)]*,(?!\s*true\s*\))[^)]*\)|\bSET\s+(LOCAL\s+)?app\.", re.I
 )
@@ -139,7 +158,7 @@ def _is_raw(node: ast.AST, raw: frozenset[str]) -> bool:
         return node.id in raw
     if isinstance(node, ast.Attribute):
         return node.attr in raw
-    if isinstance(node, ast.Call):  # call-time lookups: stream_attr("async_session")
+    if isinstance(node, ast.Call):
         return any(isinstance(a, ast.Constant) and a.value in raw for a in node.args)
     return False
 
@@ -151,7 +170,7 @@ def _callee(node: ast.Call) -> str:
 
 def _violations(rel: str, tree: ast.Module, raw: frozenset[str]) -> list[str]:
     allowed: set[int] = set()
-    for node in tree.body:  # module-level patch-surface aliases
+    for node in tree.body:
         if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
             allowed.add(id(node.value))
     for node in ast.walk(tree):
@@ -183,7 +202,7 @@ def test_platform_sessions_name_a_documented_reason() -> None:
     for rel, tree, _source in _sources():
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and _callee(node) in PLATFORM:
-                index = 1 if _callee(node) in SESSION_BINDERS else 0  # (session, reason)
+                index = 1 if _callee(node) in SESSION_BINDERS else 0
                 reason = node.args[index] if len(node.args) > index else None
                 if not (isinstance(reason, ast.Constant) and reason.value in PLATFORM_REASONS):
                     found.append(f"{rel}:{node.lineno}: {ast.unparse(node)}")

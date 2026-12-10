@@ -62,9 +62,7 @@ async def binding_roots(
 async def test_same_owner_foreign_credential_binding_is_rejected(
     db: AsyncSession, binding_roots: tuple[Skill, Credential], private_scopes: PrivateScopes
 ) -> None:
-    # Given a private Skill and a same-owner Credential in another company.
     skill, credential = binding_roots
-    # When the credential is proposed as a private Skill binding.
     with pytest.raises(AppError) as rejected:
         await bindings.upsert_binding(
             db,
@@ -73,14 +71,12 @@ async def test_same_owner_foreign_credential_binding_is_rejected(
             requirement_key="credential",
             credential_id=credential.id,
         )
-    # Then the foreign credential is treated exactly like a missing credential.
     assert rejected.value.status == 404
 
 
 async def test_foreign_binding_does_not_satisfy_required_setup(
     db: AsyncSession, binding_roots: tuple[Skill, Credential], private_scopes: PrivateScopes
 ) -> None:
-    # Given a malformed persisted binding to a same-owner foreign credential.
     skill, credential = binding_roots
     db.add(
         SkillCredentialBinding(
@@ -92,16 +88,13 @@ async def test_foreign_binding_does_not_satisfy_required_setup(
         )
     )
     await db.flush()
-    # When installation readiness is projected for the Skill's company.
     missing = await bindings.missing_required_keys(db, skill=skill, context=private_scopes.first)
-    # Then the foreign credential does not mark the installation ready.
     assert missing == ["credential"]
 
 
 async def test_quality_projection_excludes_foreign_skill_and_credential(
     db: AsyncSession, binding_roots: tuple[Skill, Credential], private_scopes: PrivateScopes
 ) -> None:
-    # Given a private Skill with an invalid foreign Credential reference.
     skill, credential = binding_roots
     db.add(
         SkillCredentialBinding(
@@ -113,12 +106,10 @@ async def test_quality_projection_excludes_foreign_skill_and_credential(
         )
     )
     await db.flush()
-    # When quality metadata is requested in each company context.
     own = await quality.build_skill_quality_map(db, skills=[skill], context=private_scopes.first)
     foreign = await quality.build_skill_quality_map(
         db, skills=[skill], context=private_scopes.second
     )
-    # Then invalid credentials stay missing and foreign Skill metadata is absent.
     assert own[skill.id].health.state == "needs_credentials"
     assert foreign == {}
 
@@ -126,7 +117,6 @@ async def test_quality_projection_excludes_foreign_skill_and_credential(
 async def test_foreign_agent_link_is_excluded_from_private_skill_usage_count(
     db: AsyncSession, binding_roots: tuple[Skill, Credential], private_scopes: PrivateScopes
 ) -> None:
-    # Given a malformed link from another organization's same-owner Agent.
     skill, _credential = binding_roots
     context = private_scopes.second
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
@@ -144,9 +134,7 @@ async def test_foreign_agent_link_is_excluded_from_private_skill_usage_count(
     await db.flush()
     db.add(AgentSkillLink(agent_id=agent.id, skill_id=skill.id))
     await db.flush()
-    # When usage count is requested in the Skill's organization.
     counts = await quality.agent_link_counts_by_skill(
         db, skill_ids=[skill.id], context=private_scopes.first
     )
-    # Then the foreign Agent does not count as local usage.
     assert counts == {}

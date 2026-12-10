@@ -26,7 +26,6 @@ class MoldySandbox(BaseSandbox):
         self._sandbox = sandbox
         self._default_timeout = default_timeout
         self._workdir = workdir
-        # execd rejects a working_directory that does not exist yet.
         sandbox.commands.run(f"mkdir -p {workdir}")
 
     @property

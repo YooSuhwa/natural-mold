@@ -5,8 +5,6 @@ import { getMessages, getTimeZone } from 'next-intl/server'
 type Messages = Record<string, unknown>
 
 export const ROOT_MESSAGE_NAMESPACES = [
-  // The retained assistant side chat is mounted by AppLayout, outside the
-  // agent route provider, and renders the same thread/tool surfaces.
   'agent',
   'chat',
   'model',
@@ -15,24 +13,16 @@ export const ROOT_MESSAGE_NAMESPACES = [
   'appSettings',
   'auth',
   'common',
-  // ExportDialog is reachable from the chat navigator (root layout shell), like
-  // ShareDialog — so its messages live at the root, outside the chat page scope.
   'conversationExport',
   'metadata',
   'nav',
-  // The S25 bell sits in the sidebar utility footer on every screen (plan 13.8).
   'notifications',
-  // S21 readiness badge/panel and the S23 per-user connection dialog open from agent
-  // cards, the chat screen and the in-chat auth card (plan 13.1).
   'readiness',
-  // `share` lives at the root because the ShareDialog is only reachable from the
-  // global chat navigator (in the root layout shell), which is outside the chat
-  // page's own message scope — see chat-navigator / use-conversation-row-actions.
+  'roomsList',
   'share',
-  // ResourceShareDialog opens from cards and detail screens of every resource
-  // family (agents, skills, tools, MCP, credentials, marketplace) — plan 13.1.
   'sharing',
   'sidebar',
+  'toolApproval',
 ] as const
 
 export type MessageNamespace = string

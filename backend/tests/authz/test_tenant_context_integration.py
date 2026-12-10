@@ -15,7 +15,7 @@ pytestmark = pytest.mark.integration
 
 
 async def test_other_transaction_status_and_membership_changes_are_fresh_in_same_session() -> None:
-    async with async_organization_lab() as lab:
+    async with async_organization_lab(at_head=True) as lab:
         engine = create_async_engine(lab.engine.url.set(drivername="postgresql+asyncpg"))
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         try:
@@ -29,14 +29,12 @@ async def test_other_transaction_status_and_membership_changes_are_fresh_in_same
                 await db.commit()
                 actor = CurrentUser(id=user.id, email=user.email, name=user.name)
                 assert (await resolve_tenant_context(db, actor, tenant.id)).roles == ("admin",)
-                # Given: this long-lived session already has the active company in its identity map.
                 assert tenant.status == "active"
                 async with sessions() as other:
                     await other.execute(
                         sa.update(Tenant).where(Tenant.id == tenant.id).values(status="suspended")
                     )
                     await other.commit()
-                # When: another transaction suspends it after the context's first resolution.
                 with pytest.raises(AppError) as suspended:
                     await resolve_tenant_context(db, actor, tenant.id)
                 assert (suspended.value.status, suspended.value.code) == (403, "tenant_suspended")
@@ -53,7 +51,6 @@ async def test_other_transaction_status_and_membership_changes_are_fresh_in_same
                         .values(status="removed")
                     )
                     await other.commit()
-                # Then: membership removal is denied despite the surviving role and ORM object.
                 with pytest.raises(AppError) as removed:
                     await resolve_tenant_context(db, actor, tenant.id)
                 assert removed.value.status == 404

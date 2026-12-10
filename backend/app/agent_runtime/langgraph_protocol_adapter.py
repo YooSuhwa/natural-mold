@@ -4,6 +4,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
+from langchain_core.messages import ToolMessage
+
+from app.agent_runtime.filesystem_permissions import FILESYSTEM_PERMISSION_DENIED
 from app.agent_runtime.langgraph_reasoning_redaction import redact_private_reasoning
 from app.agent_runtime.langgraph_tool_event_synthesis import synthesize_tool_events_from_values
 from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_protocol_event
@@ -210,8 +213,6 @@ def _serialize_value(value: Any) -> Any:
         return {str(key): _serialize_value(item) for key, item in value.items()}
     if isinstance(value, Sequence) and not isinstance(value, str | bytes | bytearray):
         return [_serialize_value(item) for item in value]
-    # Before the dataclass branch: langgraph 1.2.19 added ``Interrupt.response_schema``
-    # (possibly a class), and the wire contract is ``{value, id}``.
     interrupt = _serialize_interrupt_like(value)
     if interrupt is not None:
         return interrupt
@@ -257,6 +258,12 @@ def _serialize_message_like(value: Any) -> dict[str, Any] | None:
         "response_metadata": getattr(value, "response_metadata", None),
         "usage_metadata": getattr(value, "usage_metadata", None),
     }
+    if (
+        isinstance(value, ToolMessage)
+        and value.status == "error"
+        and value.content == FILESYSTEM_PERMISSION_DENIED
+    ):
+        fields["status"] = value.status
     if all(item is None for item in fields.values()):
         return None
     return {key: _serialize_value(item) for key, item in fields.items() if item is not None}

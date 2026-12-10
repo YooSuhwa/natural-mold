@@ -22,13 +22,16 @@ from postgres_company_suite import (  # noqa: E402
     company_selection_gaps,
 )
 from postgres_runner_contract import build_lane_dsns  # noqa: E402
-from postgres_runner_runtime import run_test_child  # noqa: E402
+from postgres_runner_runtime import QUEUE_CONCURRENCY_TARGETS, run_test_child  # noqa: E402
 
 from tests.integration_marker_scan import integration_modules, is_integration_module  # noqa: E402
 
-# Marker-detected integration modules at the B11/B12 planning baseline 6d5323ee.
 BASELINE = Path(__file__).with_name("postgres_integration_baseline.txt")
 BASELINE_SHA256 = "72619a4eed475c657037fae82497f85737b4584f2fa8896546e5a75e3af2602a"
+_RETIRED_CHAT_INTEGRATION_MODULES = {
+    "tests/integration/test_broker_dual_write.py",
+    "tests/integration/test_stream_resume.py",
+}
 _AMBIENT = (
     "DATABASE_URL",
     "DATABASE_URL_SYNC",
@@ -57,16 +60,18 @@ def test_marker_scan_detects_integration_modules(path: str, source: str, expecte
     assert is_integration_module(path, source) is expected
 
 
-def test_registry_lists_every_new_integration_module_exactly_once() -> None:
+def test_named_lanes_cover_every_new_integration_module() -> None:
     baseline = set(BASELINE.read_text().splitlines())
     current = integration_modules(BACKEND_ROOT)
     new_files = current - baseline
     assert len(COMPANY_ADMINISTRATION_MODULES) == len(set(COMPANY_ADMINISTRATION_MODULES))
     assert len(COMPANY_ADMINISTRATION_TARGETS) == len(set(COMPANY_ADMINISTRATION_TARGETS))
-    missing = new_files - set(COMPANY_ADMINISTRATION_MODULES)
-    orphan = set(COMPANY_ADMINISTRATION_MODULES) - new_files
+    queue_modules = {target.partition("::")[0] for target in QUEUE_CONCURRENCY_TARGETS}
+    registered = set(COMPANY_ADMINISTRATION_MODULES) | (queue_modules - baseline)
+    missing = new_files - registered
+    orphan = registered - new_files
     assert (sorted(missing), sorted(orphan)) == ([], [])
-    assert baseline <= current
+    assert baseline - current == _RETIRED_CHAT_INTEGRATION_MODULES
 
 
 def test_runner_child_uses_only_the_fixed_argv(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,7 +108,7 @@ def test_shell_entrypoint_rejects_caller_supplied_paths(tmp_path: Path) -> None:
         ["company-administration", "--manifest", manifest, "-k", "x"],
         ["company-admin", "--manifest", manifest],
     ):
-        result = subprocess.run(  # noqa: S603 - fixed repository script
+        result = subprocess.run(
             ["/bin/bash", str(script), *argv], capture_output=True, text=True, check=False
         )
         assert result.returncode == 64, argv
@@ -122,7 +127,7 @@ def test_fixed_argv_collects_every_target_without_skip_or_deselection() -> None:
     environment = {key: value for key, value in os.environ.items() if key not in _AMBIENT}
     environment["MOLDY_DISABLE_ENV_FILE"] = "true"
     argv = company_administration_argv(str(BACKEND_ROOT / ".venv/bin/pytest"))
-    result = subprocess.run(  # noqa: S603 - fixed registry argv
+    result = subprocess.run(
         [*argv[:2], "--collect-only", "-p", "no:cacheprovider", *argv[2:]],
         cwd=BACKEND_ROOT,
         env=environment,

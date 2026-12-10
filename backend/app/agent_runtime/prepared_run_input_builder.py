@@ -17,9 +17,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
+from langchain.agents.middleware import AgentMiddleware
+
+from app.agent_runtime.chat_steer_middleware import root_steer_middleware
 from app.agent_runtime.lease_model_factory import LeaseModelSpec
 from app.agent_runtime.message_utils import RuntimeMessage, convert_to_langchain_messages
+from app.agent_runtime.omitted_media import OmittedMediaMiddleware
 from app.agent_runtime.prepared_run_input_policy import unsupported
 from app.agent_runtime.prepared_run_inputs import PreparationInputs, PreparedGuardrails
 from app.agent_runtime.prepared_run_tool_inputs import (
@@ -27,11 +32,25 @@ from app.agent_runtime.prepared_run_tool_inputs import (
     merged_origins,
     prepared_tool_set,
 )
+from app.agent_runtime.room_credentials import RoomActorPolicy, prepared_actor_policies
+from app.agent_runtime.runtime.goal_run import (
+    GOAL_READ_BUILTINS,
+    GoalRunMiddleware,
+    goal_setup_allowed,
+    readable_goal_tool_configs,
+)
+from app.agent_runtime.runtime.interrupts import saved_interrupt_on
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
+from app.agent_runtime.runtime.middleware_slots import root_input_stack
+from app.agent_runtime.runtime.model_refusal import (
+    ProviderRefusalMiddleware,
+    RefusalNoticeMiddleware,
+)
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
+from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
 from app.agent_runtime.runtime.shared_memo import memo_governed
-from app.agent_runtime.runtime_config import AgentConfig
-from app.agent_runtime.runtime_preparation import _without_stored_filesystem_interrupts
+from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
+from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.runtime_snapshot_catalog import SnapshotCatalogBuilder
 from app.approvals.unattended import strip_builtin_defaults
@@ -39,6 +58,7 @@ from app.guardrails.events import RunScope, parse_uuid
 from app.guardrails.run import effective_rules
 from app.guardrails.tool_risk import interrupts_for
 from app.storage.paths import run_data_path_or_none
+from app.tools.keys import ref_from_config
 from app.tools.risk import risk_from_tool_config, unattended_interrupt_policy
 
 _STORED_SKILL_RULES = (
@@ -50,9 +70,6 @@ _STORED_SKILL_RULES = (
     "available subagent types 중 하나여야 합니다."
 )
 
-# Deep Agents' ``DeltaChannel`` state channels (``messages``, filesystem
-# ``files``): a resume/continuation replays their history, so the seed captures
-# it in the preparation window. Pinned to the compiled graph by a test.
 DELTA_CHANNELS: tuple[str, ...] = ("files", "messages")
 
 
@@ -67,6 +84,8 @@ class PreparedChildSource:
     model: LeaseModelSpec
     tool_configs: tuple[Mapping[str, Any], ...] = ()
     middleware_configs: tuple[Mapping[str, Any], ...] = ()
+    agent_id: UUID | None = None
+    room_actor_policy: RoomActorPolicy | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +98,7 @@ class PreparedRunSources:
     children: tuple[PreparedChildSource, ...] = ()
     memory_prompt: str = ""
     is_trigger_mode: bool = False
+    track_child_tasks: bool = False
     secret_reference_ids: tuple[str, ...] = ()
     versions: Mapping[str, str] | None = None
     run_id: str | None = None
@@ -108,7 +128,9 @@ def _stored(cfg: AgentConfig) -> bool:
 
 
 def _write_allowed(cfg: AgentConfig) -> bool:
-    return not _stored(cfg) or cfg.runtime_policy.effective.filesystem.mode == "artifact_write"
+    return not cfg.room_text_only and (
+        not _stored(cfg) or cfg.runtime_policy.effective.filesystem.mode == "artifact_write"
+    )
 
 
 def _prompt(base: str, cfg: AgentConfig, bindings: RuntimePreparationBindings) -> str:
@@ -140,7 +162,7 @@ def _freeze_skills(cfg: AgentConfig, builder: SnapshotCatalogBuilder) -> str | N
 
 
 def _freeze_agents_md(cfg: AgentConfig, data_dir: Path, builder: SnapshotCatalogBuilder) -> list:
-    if not cfg.agent_id or memo_governed():  # F-09: governed memo is prompt-only
+    if not cfg.agent_id or memo_governed():
         return []
     source = data_dir / "agents" / cfg.agent_id / "AGENTS.md"
     if not source.is_file():
@@ -159,7 +181,7 @@ def _interrupts(
         include_ask_user=any(tool.name == "ask_user" for tool in tools.tools),
         is_trigger_mode=trigger,
     )
-    return _without_stored_filesystem_interrupts(policy) if stored else policy
+    return stored_interrupt_policy(policy, configs) if stored else policy
 
 
 def _refuse_unattended_approvals(
@@ -195,7 +217,14 @@ def _refuse_unattended_approvals(
             raise unsupported("unattended_approval")
     for config in root.mcp_configs:
         risk = risk_from_tool_config(dict(config))
-        allowed = cfg.tool_risk is not None and cfg.tool_risk.action(risk.risk_level) != "approval"
+        name = str(config.get("mcp_tool_name") or config.get("name") or "")
+        allowed = (
+            cfg.tool_risk is not None
+            and cfg.tool_risk.action(risk.risk_level) in ("allow", "block")
+            and not cfg.tool_risk.always_asks(
+                ref_from_config({"definition_key": "mcp", **config}, name=name)
+            )
+        )
         if risk.requires_approval and not allowed:
             raise unsupported("unattended_approval")
 
@@ -245,11 +274,33 @@ def build_preparation_inputs(
 
     cfg = sources.cfg
     trigger = sources.is_trigger_mode
+    if cfg.goal_followup and not goal_setup_allowed(
+        cfg.runtime_profile, cfg.middleware_configs or []
+    ):
+        raise unsupported("goal_followup_runtime_restricted")
     builder = SnapshotCatalogBuilder()
-    skills_prefix = _freeze_skills(cfg, builder)
+    skills_prefix = None if cfg.goal_followup else _freeze_skills(cfg, builder)
     memory = _freeze_agents_md(cfg, sources.data_dir, builder)
     prompt = _prompt(cfg.system_prompt, cfg, bindings)
-    if not trigger:
+    from app.agent_runtime.tools.room_question import (
+        room_ask_user,
+        room_ask_user_with_multiple_choices,
+    )
+    from app.conversation_gate.room_plan import room_write_todos
+    from app.conversation_gate.room_question_fields import room_question_runtime_enabled
+
+    interactive = not (trigger or cfg.independent_job or cfg.room_text_only)
+    question_tool = bindings.ask_user_tool if interactive else None
+    if (
+        not trigger
+        and not cfg.independent_job
+        and cfg.room_controls_enabled
+        and room_question_runtime_enabled(cfg.conversation_gate)
+    ):
+        question_tool = (
+            room_ask_user_with_multiple_choices if cfg.extended_room_controls else room_ask_user
+        )
+    if interactive:
         prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
     if skills_prefix is not None:
         prompt += _STORED_SKILL_RULES
@@ -263,26 +314,65 @@ def build_preparation_inputs(
         *bindings.build_skill_dependency_tool_configs(
             agent_skills=cfg.agent_skills or [],
             existing_tool_configs=cfg.tools_config,
-            user_id=cfg.user_id,
+            user_id=str(cfg.org_context.user_id),
             agent_id=cfg.agent_id,
+            org_id=str(cfg.org_context.org_id),
+            tenant_id=str(cfg.org_context.tenant_id),
         ),
     ]
+    from app.agent_runtime.room_peer_tool import RoomPeerTool
+
+    peer_tool = RoomPeerTool.for_config(cfg) if not trigger and not cfg.independent_job else None
     root_tools = prepared_tool_set(
-        configs,
+        readable_goal_tool_configs(configs) if cfg.goal_followup else configs,
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,
         stored_policy=_stored(cfg),
-        ask_user_tool=None if trigger else bindings.ask_user_tool,
+        ask_user_tool=question_tool,
+        peer_tool=peer_tool,
     )
-    children, child_tools, child_sets = _child_specs(sources, bindings)
+    allow_children = not (cfg.goal_followup or cfg.independent_job)
+    children, child_tools, child_sets = (
+        _child_specs(sources, bindings) if allow_children else ([], {}, [])
+    )
     if trigger or cfg.unattended_approval is not None:
         _refuse_unattended_approvals(sources, bindings, root_tools, child_sets)
+    goal_middleware: list[AgentMiddleware[Any, Any, Any]] = []
+    if cfg.goal_context or cfg.goal_followup:
+        readers = [
+            tool
+            for tool, origin in zip(root_tools.tools, root_tools.origins, strict=True)
+            if origin.source == "builtin" and origin.key in GOAL_READ_BUILTINS
+        ]
+        goal_middleware.append(
+            GoalRunMiddleware(
+                cfg.thread_id, cfg.goal_context, automatic=cfg.goal_followup, read_tools=readers
+            )
+        )
     output = sources.run_root / "output"
     output.mkdir(parents=True, exist_ok=True)
     conversation_prefix = f"/conversations/{cfg.thread_id}"
-    # Same write surface as the stored policy: inspect mode gets no write route.
     writes = _write_allowed(cfg)
+    root_middleware = root_input_stack(
+        room_instructions=RoomInstructionMiddleware.for_config(cfg),
+        prepared_goal=goal_middleware,
+        omitted_media=[OmittedMediaMiddleware()] if cfg.run_path == "chat" else (),
+        steer=root_steer_middleware(
+            cfg, run_id=sources.run_id, is_trigger_mode=trigger, prepared_output_root=output
+        ),
+        memory_recall=[MemoryRecallMiddleware(cfg.memory_recall_block)]
+        if cfg.memory_recall_block
+        else (),
+    )
     return PreparationInputs(
+        room_actor_policies=prepared_actor_policies(
+            cfg, sources.children if allow_children else ()
+        ),
+        conversation_gate=cfg.conversation_gate if cfg.run_path in ("chat", "channel") else None,
+        private_summary_history=cfg.room_execution is not None
+        or (isinstance(cfg, OrganizationChatConfig) and cfg.run_path == "chat"),
+        independent_job=cfg.independent_job,
+        room_context=cfg.room_execution,
         thread_id=cfg.thread_id,
         system_prompt=prompt,
         messages=tuple(convert_to_langchain_messages(sources.messages_history)),
@@ -292,16 +382,31 @@ def build_preparation_inputs(
         writable_roots={conversation_prefix: output} if writes else {},
         forbidden_root=sources.data_dir,
         artifacts_root=conversation_prefix if writes else None,
-        tools=root_tools.tools,
+        tools=(*root_tools.tools, room_write_todos)
+        if question_tool is room_ask_user_with_multiple_choices
+        else root_tools.tools,
+        preloaded_resources={peer_tool.name: [p[0] for p in cfg.room_peer_targets]}
+        if peer_tool
+        else {},
         tool_origins=merged_origins([root_tools, *child_sets]),
         mcp_configs=root_tools.mcp_configs,
         subagents=tuple(children),
-        custom_middleware=(EmptyContentRetryMiddleware(max_retries=1),),
-        root_middleware=(
-            (MemoryRecallMiddleware(cfg.memory_recall_block),) if cfg.memory_recall_block else ()
+        custom_middleware=(
+            RefusalNoticeMiddleware(),
+            EmptyContentRetryMiddleware(max_retries=1),
+            ProviderRefusalMiddleware(),
         ),
+        root_middleware=tuple(root_middleware),
         mcp_interrupts=not trigger,
+        saved_interrupt_on=saved_interrupt_on(cfg.middleware_configs),
         child_tools=child_tools,
+        child_task_agents={
+            f"root/{child.runtime_name}": child.agent_id
+            for child in sources.children
+            if child.agent_id is not None
+        }
+        if allow_children and sources.track_child_tasks
+        else {},
         interrupt_on=_interrupts(
             cfg.middleware_configs,
             root_tools,

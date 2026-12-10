@@ -53,6 +53,7 @@ def outbound_http_client(
     ssrf_guard: bool = False,
     follow_redirects: bool = False,
     same_host_redirects: bool = False,
+    environment_proxies: bool = True,
     headers: dict[str, str] | None = None,
     auth: httpx.Auth | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -77,13 +78,14 @@ def outbound_http_client(
         elif network_backend is not None:
             pin(direct, network_backend)
         transport = direct
-        mounts = _proxy_mounts(
-            lambda proxy: GuardTransport(
-                httpx.AsyncHTTPTransport(verify=ctx, proxy=proxy),
-                https_only=https_only,
-                literal_check=ssrf_guard,
+        if environment_proxies:
+            mounts = _proxy_mounts(
+                lambda proxy: GuardTransport(
+                    httpx.AsyncHTTPTransport(verify=ctx, proxy=proxy),
+                    https_only=https_only,
+                    literal_check=ssrf_guard,
+                )
             )
-        )
     hooks: dict[str, list[Any]] = {}
     if same_host_redirects:
         hooks["response"] = [_same_host_redirects_only]

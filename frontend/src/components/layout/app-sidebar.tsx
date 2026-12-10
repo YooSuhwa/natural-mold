@@ -10,6 +10,7 @@ import {
   PlusIcon,
   ServerIcon,
   StoreIcon,
+  WorkflowIcon,
   WrenchIcon,
 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -22,6 +23,7 @@ import {
 } from '@/components/layout/app-sidebar-collapsible-nav-item'
 import { ChatNavigator } from '@/components/layout/chat-navigator'
 import { OrganizationSwitcher } from '@/components/layout/organization-switcher'
+import { ProjectsNav, useProjectsNav } from '@/components/layout/projects-nav'
 import { SidebarBrandHeader } from '@/components/layout/sidebar-brand-header'
 import { SidebarUtilityFooter } from '@/components/layout/sidebar-utility-footer'
 import {
@@ -47,11 +49,12 @@ export function AppSidebar() {
 
   const [featuresExpanded, setFeaturesExpanded] = useAtom(featuresExpandedAtom)
   const pendingApprovals = usePendingApprovalCount().data?.count ?? 0
+  const projects = useProjectsNav(pathname)
 
   const buildItems = [
     { label: t('nav.templates'), href: '/agents/new/template', icon: LayoutTemplateIcon, badge: 0 },
     { label: t('nav.marketplace'), href: '/marketplace', icon: StoreIcon, badge: 0 },
-    // 승인함 (plan 17.2): requests waiting for my decision from every run.
+    { label: t('nav.workflows'), href: '/workflows', icon: WorkflowIcon, badge: 0 },
     { label: t('nav.approvals'), href: '/approvals', icon: InboxIcon, badge: pendingApprovals },
   ]
 
@@ -80,7 +83,6 @@ export function AppSidebar() {
       <SidebarContent className="min-h-0 px-1">
         <OrganizationSwitcher />
 
-        {/* New Agent Button */}
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
@@ -98,12 +100,12 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
 
+        {projects && <ProjectsNav {...projects} />}
         <SidebarSeparator />
         <ChatNavigator />
 
         <SidebarSeparator />
 
-        {/* Build group — Templates, Marketplace, Approvals */}
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu className="gap-1">
@@ -133,7 +135,6 @@ export function AppSidebar() {
 
         <SidebarSeparator />
 
-        {/* Features group — Tools, MCP servers, Skills */}
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu className="gap-1">

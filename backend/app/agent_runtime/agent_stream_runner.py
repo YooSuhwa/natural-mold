@@ -14,13 +14,14 @@ import asyncio
 import time
 import uuid as _uuid
 from collections.abc import AsyncGenerator, Sequence
-from contextlib import nullcontext
+from contextlib import aclosing, nullcontext
 from datetime import UTC, datetime
 from typing import Any
 
 from app.agent_runtime.agent_invoke_runner import (
     _execute_agent_invoke_inner,
     execute_agent_invoke,
+    execute_agent_invoke_structured,
     execute_prepared_agent_invoke,
 )
 from app.agent_runtime.agent_stream_execution import (
@@ -40,14 +41,13 @@ from app.agent_runtime.streaming import StreamErrorRecord, stream_agent_response
 from app.hooks import HookContext, HookResult, hooks
 from app.observability.langfuse import LangfuseTraceRecord, build_langfuse_run_context
 
-# Legacy import names kept on the facade (patching stdlib names here does not reach moved bodies).
 __all__ = ["HookContext", "HookResult", "UTC", "asyncio", "content_to_text", "datetime"]
 __all__ += ["_execute_agent_invoke_inner", "_hook_ctx_for_agent", "_hook_result_from_usage"]
 __all__ += ["_prepare_agent", "_stream_with_secrets", "build_langfuse_run_context"]
-__all__ += ["execute_agent_invoke", "hooks", "nullcontext", "project_offload_egress_data"]
+__all__ += ["execute_agent_invoke", "execute_agent_invoke_structured", "hooks", "nullcontext"]
+__all__ += ["project_offload_egress_data"]
 __all__ += ["redact_protocol_data", "reset_run_secrets", "set_run_secrets"]
 __all__ += ["stream_agent_response", "time", "_uuid"]
-# Opt-in prepared-lease (Task 10 I20) entry points used by I16-I19.
 __all__ += ["_run_prepared_agent_stream", "execute_prepared_agent_invoke"]
 
 
@@ -64,7 +64,7 @@ async def execute_agent_stream(
     artifact_recorder: Any | None = None,
     moldy_source: str = "chat",
     langfuse_sink: list[LangfuseTraceRecord] | None = None,
-    run_metrics: Any | None = None,  # noqa: ARG001 - run worker passes it; legacy runs record none
+    run_metrics: Any | None = None,
 ) -> AsyncGenerator[str, None]:
     """스트리밍 실행 (채팅용).
 
@@ -81,31 +81,12 @@ async def execute_agent_stream(
     파이프라인. router가 주입하면 dual-write + partial flush 활성화.
     """
 
-    # dict input — fork-edit가 Overwrite({"messages": [...]}) 같은 형태로
-    # state 채널을 직접 덮어쓸 때 사용. 이 경우 _prepare_agent는 lc_messages
-    # 변환을 건너뛰고(빈 리스트), stream_input으로 dict를 그대로 흘려보낸다.
-    if isinstance(messages_history, dict):
-        async for chunk in _run_agent_stream(
-            cfg,
-            messages_history=[],
-            stream_input=messages_history,
-            trace_sink=trace_sink,
-            msg_id_sink=msg_id_sink,
-            error_sink=error_sink,
-            broker=broker,
-            persist_callback=persist_callback,
-            run_id=run_id,
-            artifact_recorder=artifact_recorder,
-            moldy_source=moldy_source,
-            langfuse_sink=langfuse_sink,
-        ):
-            yield chunk
-        return
-
-    async for chunk in _run_agent_stream(
+    stream = _run_agent_stream(
         cfg,
-        messages_history=messages_history,
-        stream_input=_USE_PREPPED_LC_MESSAGES,
+        messages_history=[] if isinstance(messages_history, dict) else messages_history,
+        stream_input=messages_history
+        if isinstance(messages_history, dict)
+        else _USE_PREPPED_LC_MESSAGES,
         trace_sink=trace_sink,
         msg_id_sink=msg_id_sink,
         error_sink=error_sink,
@@ -115,8 +96,10 @@ async def execute_agent_stream(
         artifact_recorder=artifact_recorder,
         moldy_source=moldy_source,
         langfuse_sink=langfuse_sink,
-    ):
-        yield chunk
+    )
+    async with aclosing(stream):
+        async for chunk in stream:
+            yield chunk
 
 
 async def resume_agent_stream(
@@ -132,7 +115,7 @@ async def resume_agent_stream(
     artifact_recorder: Any | None = None,
     moldy_source: str = "resume",
     langfuse_sink: list[LangfuseTraceRecord] | None = None,
-    run_metrics: Any | None = None,  # noqa: ARG001 - run worker passes it; legacy runs record none
+    run_metrics: Any | None = None,
 ) -> AsyncGenerator[str, None]:
     """인터럽트 재개 스트리밍 (HiTL resume)."""
     from langgraph.types import Command

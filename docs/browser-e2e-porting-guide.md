@@ -1,70 +1,10 @@
 # 실제 브라우저 기반 E2E 도입 가이드
 
-이 문서는 Moldy의 현재 E2E 구성을 다른 프로젝트로 옮길 때 필요한 것과 작업 순서를
-정리한다. 기준 소스는 다음 파일들이다.
-
-- `frontend/playwright.config.mts`
-- `frontend/e2e/global-setup.mjs`
-- `frontend/e2e/fixtures.ts`
-- `frontend/e2e/smoke.spec.ts`
-- `frontend/e2e/*.spec.ts`
-- `backend/app/seed/e2e_user.py`
-- `backend/app/main.py`
-- `backend/app/config.py`
-- `backend/.env.example`
-- `frontend/.env.example`
-- `frontend/.gitignore`
-
-목표는 단순 DOM 단위 테스트가 아니라, 실제 브라우저에서 실제 dev server를 띄우고,
-로그인된 세션으로 주요 메뉴를 이동하며, 필요하면 화면 이미지를 캡처해 공유할 수
-있는 운영 가능한 E2E 체계를 만드는 것이다.
-
----
+다른 프로젝트에 로그인 세션, 테스트 서버, 캡처 절차를 이식할 때 쓰는 가이드다.
 
 ## Moldy의 현재 구조
 
-Moldy는 Playwright를 프론트엔드 패키지에 둔다. `frontend/package.json`에는 아래
-스크립트가 있다.
-
-```json
-{
-  "test:e2e": "playwright test",
-  "test:e2e:ui": "playwright test --ui"
-}
-```
-
-`frontend/playwright.config.mts`가 테스트 실행 시 서버를 함께 띄운다.
-
-- `E2E_FRONTEND_PORT` 기본값은 `3000`
-- `E2E_BACKEND_PORT` 기본값은 `8001`
-- `E2E_BASE_URL` 기본값은 `http://localhost:<frontendPort>`
-- `E2E_API_BASE_URL` 기본값은 `http://localhost:<backendPort>`
-- 백엔드는 `CORS_ALLOWED_ORIGINS`를 현재 frontend origin에 맞춰 실행
-- 프론트엔드는 `NEXT_PUBLIC_API_BASE_URL`을 현재 backend URL에 맞춰 실행
-- `reuseExistingServer: true`라서 이미 켜진 서버가 있으면 재사용
-
-핵심은 frontend port, backend port, CORS origin, API base URL을 한 묶음으로
-움직이는 것이다. 이 네 값이 어긋나면 브라우저 쿠키, CSRF, CORS, API 요청이 서로
-다른 서버를 보는 것처럼 실패한다.
-
-`frontend/e2e/global-setup.mjs`는 브라우저마다 로그인 폼을 반복하지 않는다.
-대신 Playwright API client로 한 번 로그인하고, 성공한 cookie storage를
-`frontend/e2e/.auth/user.json`에 저장한다.
-
-현재 인증 흐름은 다음 순서다.
-
-1. `POST /api/auth/login`
-2. 실패하면 `POST /api/auth/register`
-3. `409 Conflict`이면 다시 `POST /api/auth/login`
-4. 성공하면 `api.storageState({ path: authFile })`
-5. Playwright config의 `use.storageState`가 모든 테스트 브라우저에 주입
-
-Moldy는 백엔드에도 E2E 계정 bootstrap을 둔다. `backend/app/seed/e2e_user.py`는
-`E2E_SEED_USER_ENABLED=true`일 때 로컬 전용 테스트 사용자를 만들거나 갱신한다.
-단, `APP_ENV=production`이면 항상 스킵한다. 이 계정은 Moldy의 admin 권한이 필요한
-화면까지 검증할 수 있도록 `is_super_user=True`로 생성된다.
-
----
+실행 명령은 [프론트엔드 스크립트](../frontend/package.json), 레인별 포트와 DB 조합은 [레인 계약 테스트](../frontend/scripts/e2e-lane-contract.test.mjs)에서 확인한다. [Playwright 설정](../frontend/playwright.config.mts)과 [global setup](../frontend/e2e/global-setup.mjs)이 로그인 상태를 브라우저에 전달한다.
 
 ## 다른 프로젝트에 필요한 구성요소
 

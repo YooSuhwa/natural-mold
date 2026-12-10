@@ -43,6 +43,7 @@ RESOURCE_TYPES = (
     "db_query_tool",
     "workflow",
     "llm_model",
+    "room",
 )
 RELATIONS = (
     "consumer",
@@ -53,6 +54,7 @@ RELATIONS = (
     "explorer",
     "blocked",
     "allowed_org",
+    "member",
 )
 
 
@@ -86,6 +88,12 @@ class ResourceGrant(Identity, Base):
             _in("resource_type", RESOURCE_TYPES), name="ck_resource_grants_resource_type"
         ),
         CheckConstraint(_in("relation", RELATIONS), name="ck_resource_grants_relation"),
+        CheckConstraint(
+            "(resource_type <> 'room' AND relation <> 'member') OR "
+            "(resource_type = 'room' AND principal_type IN ('user','group') "
+            "AND relation IN ('member','editor','manager'))",
+            name="ck_resource_grants_room_roles",
+        ),
         CheckConstraint(
             "principal_type IN ('user','group','organization','agent')",
             name="ck_resource_grants_principal_type",
@@ -255,5 +263,4 @@ class AuthzShadowDiff(Identity, Created, Base):
     count: Mapped[int] = mapped_column(Integer, server_default="1")
 
 
-# The model-version contract lives with the bootstrap CLI; register it for create_all/autogen.
 authz_model_versions = model_versions.to_metadata(Base.metadata)

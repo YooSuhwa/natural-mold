@@ -108,7 +108,7 @@ async def test_prepared_task_short_circuits_stock_handler_and_generic_leaf_guard
     assert tools_by_name["task"].args_schema is TaskToolSchema
     assert ("root/researcher", response_variant_id(Findings)) in runnables
 
-    spies = PostMarkerSpies(monkeypatch)  # the marker: no compilation from here on
+    spies = PostMarkerSpies(monkeypatch)
     result = await graph.ainvoke(
         {"messages": [("user", "hi")]}, {"configurable": {FORMAT_KEY: Findings}}
     )

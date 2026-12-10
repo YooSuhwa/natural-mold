@@ -16,7 +16,6 @@ type SkillEvaluationRunDetailProps = {
   readonly currentSkillContentHash?: string | null
   readonly isLoading?: boolean
   readonly run: SkillEvaluationRun | null
-  /** 케이스 피드백 활성화용 — 없으면 피드백 컨트롤은 렌더하지 않는다. */
   readonly skillId?: string | null
 }
 
@@ -83,8 +82,6 @@ function usageItems(run: SkillEvaluationRun, t: ReturnType<typeof useTranslation
   const usage = run.usage
   if (!usage?.measured) return []
   const tokens = (usage.tokens_in ?? 0) + (usage.tokens_out ?? 0)
-  // tokens_measured=false → the model made calls but reported no usage_metadata,
-  // so 0 is "unknown", not a real count (unknown ≠ zero, same as cost).
   const tokensUnknown = usage.tokens_measured === false
   return [
     t('usageLine.modelCalls', { count: usage.model_calls ?? 0 }),
@@ -186,9 +183,6 @@ export function SkillEvaluationRunDetail({
               const evidence = jsonPreview(record?.evidence)
               return (
                 <article
-                  // Scope the key to the run so unsaved case-feedback draft
-                  // state can't bleed across runs (unnamed cases share the
-                  // fallback "Case N" title, which would otherwise collide).
                   key={`${run.id}-${index}`}
                   className="rounded-lg border border-border/60 p-3"
                 >

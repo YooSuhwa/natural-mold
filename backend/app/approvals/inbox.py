@@ -1,7 +1,7 @@
 """Deciding outside the chat: the approval inbox and the expiry sweep (plan 17.2).
 
 An inbox decision goes through the very path the chat card's answer takes
-(``_handle_input_respond_command``): the same allow-list check, the restoration of masked
+(``resume_conversation``): the same allow-list check, the restoration of masked
 arguments, the execution proof (company and organization membership, agent lifecycle),
 the resumed run and the compare-and-set on the request, only with ``channel="inbox"``.
 Before that, the request must still be pending and unexpired, and the run's checkpoint
@@ -14,18 +14,19 @@ an hour from expiry notify their decider once.
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final
 
 from fastapi import Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.approvals import service
+from app.approvals import registrations, service
+from app.approvals.independent_visibility import independent_job_approval_is_current
 from app.approvals.recording import INBOX_LINK
 from app.approvals.waiters import abandon_best_effort
 from app.authz.conversation_scope import load_private_conversation
@@ -37,13 +38,14 @@ from app.exceptions import AppError
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.user import User
+from app.services.conversation_run_steers import resuming_without_decision, review_held_steers
 
 logger = logging.getLogger(__name__)
 
 EXPIRED_MESSAGE: Final = "승인 요청이 만료되어 실행하지 않았습니다."
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class InboxError(Exception):
     code: str
     message: str
@@ -53,43 +55,42 @@ class InboxError(Exception):
         return AppError(self.code, self.message, status=self.status)
 
 
-def _protocol(name: str) -> Any:
-    """Patchable collaborators of the chat protocol, read at call time (tests patch them)."""
-    from app.routers import conversation_agent_protocol, conversation_agent_protocol_commands
-
-    module = (
-        conversation_agent_protocol
-        if name == "start_conversation_run"
-        else (conversation_agent_protocol_commands)
-    )
-    return getattr(module, name)
-
-
 async def _pending_value(
-    db: AsyncSession, conversation: Conversation, context: OrgContext, interrupt_id: str
+    db: AsyncSession, conversation: Conversation, context: OrgContext, row: ApprovalRequest
 ) -> Any | None:
-    from app.routers.conversation_agent_protocol_interrupts import (
-        interrupts_from_tasks,
-        load_pending_interrupt_tasks,
-    )
+    from app.services.conversation_pending_interrupts import load_pending_interrupt_tasks
 
     tasks = await load_pending_interrupt_tasks(
         db, conversation, user_id=context.user_id, context=context
     )
-    found = next((i for i in interrupts_from_tasks(tasks) if i["id"] == interrupt_id), None)
-    return None if found is None else found["value"]
+    for task in tasks:
+        if task["id"] != str(row.run_id):
+            continue
+        for interrupt in task["interrupts"]:
+            if interrupt["id"] == row.interrupt_id:
+                return interrupt["value"]
+    return None
 
 
 async def close(db: AsyncSession, row: ApprovalRequest, reason: str) -> None:
     """Retire a pending request whose run no longer waits for it (no decision made)."""
-    await db.execute(
+    closed = await db.scalar(
         update(ApprovalRequest)
         .where(ApprovalRequest.id == row.id, ApprovalRequest.status == "pending")
         .values(status="canceled", reason=reason, decided_at=service.now())
+        .returning(ApprovalRequest.id)
         .execution_options(synchronize_session=False)
     )
+    if closed is None:
+        return
+    await review_held_steers(db, row.run_id, row.interrupt_id)
+    if row.room_assignment_id is not None and row.run_id is not None:
+        from app.services.room_followup_review import mark_followup_review
+
+        await mark_followup_review(
+            db, assignment_id=row.room_assignment_id, source_run_id=row.run_id, placement="held"
+        )
     await db.commit()
-    # Nothing resumes: the schedule or API run waiting on it ends instead of waiting forever.
     await abandon_best_effort(SessionTenant(row.tenant_id), [row.id])
 
 
@@ -112,41 +113,35 @@ async def _respond(
     request: Request | None,
     channel: str,
 ) -> None:
-    from app.routers.conversation_agent_protocol_contracts import (
-        AgentCommandParams,
-        AgentCommandRequest,
-    )
-    from app.routers.conversation_protocol_fork import _handle_input_respond_command
-    from app.services import chat_service
+    from app.schemas.conversation_resume import InputRespondParams
+    from app.services import chat_service, conversation_resume_execution
+    from app.services.conversation_resume_validation import ResumeRefused
 
     await chat_service.require_executable_conversation(db, conversation.id, context)
-    command = AgentCommandRequest(
-        id=f"approval:{row.id}",
-        method="input.respond",
-        params=AgentCommandParams(
-            interrupt_id=row.interrupt_id,
-            namespace=list(row.namespace or []),
-            response={"decisions": [dict(d) for d in decisions]},
-        ),
-    )
-    response = await _handle_input_respond_command(
-        conversation=conversation,
-        command=command,
-        request=request,
-        db=db,
-        user=user,
-        context=context,
-        start_run=_protocol("start_conversation_run"),
-        executor_fn=_protocol("resume_agent_stream_langgraph"),
-        approval_channel=channel,
-    )
-    body = json.loads(bytes(response.body))
-    if body.get("type") == "error":
-        error = body.get("error") or {}
-        status = response.status_code if response.status_code >= 400 else 409
-        raise InboxError(
-            str(error.get("code") or "resume_refused"), str(error.get("message")), status
+    value = await _pending_value(db, conversation, context, row)
+    if value is None or service.args_digest(value) != row.args_digest:
+        if channel == "inbox":
+            await close(db, row, "no_longer_pending" if value is None else "arguments_changed")
+        raise InboxError("approval_stale", "the run no longer waits for the reviewed arguments")
+    try:
+        await conversation_resume_execution.resume_conversation(
+            conversation=conversation,
+            params=InputRespondParams(
+                interrupt_id=row.interrupt_id,
+                namespace=list(row.namespace or []),
+                response={"decisions": [dict(d) for d in decisions]},
+            ),
+            request_id=f"approval:{row.id}",
+            request=request,
+            db=db,
+            user=user,
+            context=context,
+            approval_channel=channel,
+            approval_run_id=row.run_id,
         )
+    except ResumeRefused as exc:
+        status = exc.status_code if exc.status_code >= 400 else 409
+        raise InboxError(exc.code, exc.message, status) from exc
 
 
 async def decide(
@@ -160,23 +155,36 @@ async def decide(
 ) -> ApprovalRequest:
     """The decider's answer from the inbox; resumes the run (``InboxError`` otherwise)."""
     row = await db.get(ApprovalRequest, approval_id)
-    if row is None or row.decider_user_id != user.id:
+    if row is None or not await _decides(db, row, user, context):
+        raise InboxError("approval_not_found", "approval request not found", 404)
+    if not await independent_job_approval_is_current(db, row, context):
         raise InboxError("approval_not_found", "approval request not found", 404)
     if row.status != "pending":
         raise InboxError("approval_stale", f"the approval request is already {row.status}")
     if service.aware(row.expires_at) <= service.now():
         raise InboxError("approval_expired", "the approval request has expired")
     _check_decisions(row, decisions)
-    conversation = await load_private_conversation(db, row.conversation_id, context)
-    if conversation is None:  # access revoked, or another organization's request
+    if row.source == "room":
+        from app.approvals.room_waits import decide_room_approval
+
+        try:
+            await decide_room_approval(db, row, decisions=decisions, actor=context)
+        except AppError as exc:
+            if exc.status in (403, 404):
+                raise InboxError("approval_not_found", "approval request not found", 404) from exc
+            raise
+        await db.commit()
+        await db.refresh(row)
+        return row
+    if row.kind == "registration":
+        return await _decide_registration(db, row, decisions, user=user)
+    if row.kind == "business":
+        return await _decide_business(db, row, decisions, user=user, context=context)
+    if row.conversation_id is None:
         raise InboxError("approval_not_found", "approval request not found", 404)
-    value = await _pending_value(db, conversation, context, row.interrupt_id)
-    if value is None:
-        await close(db, row, "no_longer_pending")
-        raise InboxError("approval_stale", "the run no longer waits for this request")
-    if service.args_digest(value) != row.args_digest:
-        await close(db, row, "arguments_changed")
-        raise InboxError("approval_stale", "the tool arguments changed since the request")
+    conversation = await load_private_conversation(db, row.conversation_id, context)
+    if conversation is None:
+        raise InboxError("approval_not_found", "approval request not found", 404)
     await _respond(
         db,
         row=row,
@@ -191,7 +199,79 @@ async def decide(
     return row
 
 
-# --- expiry sweep and the "about to expire" notice ---------------------------------
+async def _decides(
+    db: AsyncSession, row: ApprovalRequest, user: CurrentUser, context: OrgContext
+) -> bool:
+    """A registration is decided by administrators, anything else by its one decider."""
+    if row.kind == "registration":
+        return await registrations.can_decide(db, row, context)
+    return row.decider_user_id == user.id
+
+
+async def _decide_registration(
+    db: AsyncSession,
+    row: ApprovalRequest,
+    decisions: Sequence[Mapping[str, Any]],
+    *,
+    user: CurrentUser,
+) -> ApprovalRequest:
+    """A tool or MCP server a member registered (tool-governance-plan 3.7)."""
+    if len(decisions) != 1:
+        raise InboxError("invalid_decision", "one decision per registration", 422)
+    decision = decisions[0]
+    try:
+        await registrations.decide(
+            db,
+            row,
+            decision=str(decision.get("type")),
+            message=decision.get("message"),
+            actor_id=user.id,
+        )
+    except registrations.RegistrationStale as exc:
+        await db.commit()
+        raise InboxError("approval_stale", str(exc)) from exc
+    except service.ApprovalStale as exc:
+        await db.rollback()
+        raise InboxError("approval_stale", f"the approval request is already {exc.status}") from exc
+    await db.commit()
+    await db.refresh(row)
+    if row.resource_type == "mcp_server":
+        from app.agent_runtime.mcp_cache import clear_mcp_tool_cache
+
+        await clear_mcp_tool_cache()
+    return row
+
+
+async def _decide_business(
+    db: AsyncSession,
+    row: ApprovalRequest,
+    decisions: Sequence[Mapping[str, Any]],
+    *,
+    user: CurrentUser,
+    context: OrgContext,
+) -> ApprovalRequest:
+    """A workflow approval node (순번 23): one decision, the run continues (no resume)."""
+    from app.workflows import approvals as workflow_approvals
+
+    if row.org_id != context.org_id or len(decisions) != 1:
+        raise InboxError("approval_not_found", "approval request not found", 404)
+    decision = decisions[0]
+    try:
+        await workflow_approvals.decide(
+            db,
+            row,
+            decision=str(decision.get("type")),
+            comment=decision.get("message"),
+            actor_id=user.id,
+        )
+    except service.ApprovalStale as exc:
+        await db.rollback()
+        raise InboxError("approval_stale", f"the approval request is already {exc.status}") from exc
+    except workflow_approvals.AnswerRequired as exc:
+        raise InboxError("answer_required", "an answer is required", 422) from exc
+    await db.commit()
+    await db.refresh(row)
+    return row
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,17 +280,20 @@ class _Due:
     tenant_id: uuid.UUID
     org_id: uuid.UUID | None
     subject_user_id: uuid.UUID
-    conversation_id: uuid.UUID
+    conversation_id: uuid.UUID | None
+    expires_at: datetime
 
 
-async def _due(kind: str) -> list[_Due]:
+async def _due(kind: str, *, after: tuple[datetime, uuid.UUID] | None = None) -> list[_Due]:
     async with platform_session("scheduler.approval_expiry", maker=async_session) as db:
         rows = await (
-            service.due_for_expiry(db) if kind == "expiry" else service.due_for_notice(db)
+            service.due_for_expiry(db)
+            if kind == "expiry"
+            else service.due_for_notice(db, after=after)
         )
         found = await db.execute(
             select(Conversation.id, Conversation.org_id).where(
-                Conversation.id.in_({row.conversation_id for row in rows})
+                Conversation.id.in_({r.conversation_id for r in rows if r.conversation_id})
             )
         )
         orgs: dict[uuid.UUID, uuid.UUID | None] = {cid: org for cid, org in found.tuples()}  # noqa: C416
@@ -218,9 +301,10 @@ async def _due(kind: str) -> list[_Due]:
             _Due(
                 r.id,
                 r.tenant_id,
-                orgs.get(r.conversation_id) or r.org_id,
+                (orgs.get(r.conversation_id) if r.conversation_id else None) or r.org_id,
                 r.subject_user_id,
                 r.conversation_id,
+                r.expires_at,
             )
             for r in rows
         ]
@@ -233,6 +317,38 @@ async def _subject(db: AsyncSession, user_id: uuid.UUID) -> CurrentUser | None:
     return CurrentUser(id=user.id, email=user.email, name=user.name)
 
 
+async def _expire_room(db: AsyncSession, row: ApprovalRequest, context: OrgContext) -> None:
+    from app.approvals.room_waits import decide_room_approval, retire_unresumable
+
+    approval_id = row.id
+    rejections = [{"type": "reject"} for _ in row.actions]
+    try:
+        await decide_room_approval(db, row, decisions=rejections, actor=context, expiry=True)
+    except (InboxError, AppError) as exc:
+        if exc.status >= 500:
+            raise
+        revoked = exc.status in (403, 404)
+        await db.rollback()
+        refreshed = await db.get(ApprovalRequest, approval_id)
+        if refreshed is None:
+            return
+        row = refreshed
+        if not await retire_unresumable(db, row, revoked=revoked):
+            return
+    if row.status == "expired":
+        await notify(
+            db,
+            kind="approval.decided",
+            recipients=[row.decider_user_id],
+            tenant_id=row.tenant_id,
+            org_id=row.org_id,
+            target=Target("approval_request", row.id, row.agent_name),
+            payload={"status": "expired", "source": row.source},
+            link=INBOX_LINK,
+        )
+    await db.commit()
+
+
 async def _expire_one(due: _Due) -> None:
     if due.org_id is None:
         return
@@ -241,12 +357,29 @@ async def _expire_one(due: _Due) -> None:
         row = await db.get(ApprovalRequest, due.id)
         if row is None or row.status != "pending":
             return
+        if row.source == "room":
+            await _expire_room(db, row, context)
+            return
+        if not await independent_job_approval_is_current(db, row, context):
+            await close(db, row, "independent_job_unavailable")
+            return
+        if row.kind == "business":
+            from app.workflows import approvals as workflow_approvals
+
+            await workflow_approvals.expire(db, row)
+            await db.commit()
+            return
+        if row.kind == "registration":
+            await registrations.expire(db, row)
+            await db.commit()
+            return
         user = await _subject(db, due.subject_user_id)
         conversation: Conversation | None = None
         if user is not None:
             try:
-                conversation = await load_private_conversation(db, due.conversation_id, context)
-            except AppError:  # the subject lost access meanwhile: nothing to resume
+                if due.conversation_id is not None:
+                    conversation = await load_private_conversation(db, due.conversation_id, context)
+            except AppError:
                 await db.rollback()
         rejections = [{"type": "reject", "message": EXPIRED_MESSAGE} for _ in row.actions]
         resumable = conversation is not None and all(
@@ -254,22 +387,22 @@ async def _expire_one(due: _Due) -> None:
         )
         try:
             if resumable and user is not None and conversation is not None:
-                # The agent hears the rejection and finishes its turn.
-                await _respond(
-                    db,
-                    row=row,
-                    conversation=conversation,
-                    decisions=rejections,
-                    user=user,
-                    context=context,
-                    request=None,
-                    channel="expiry",
-                )
+                with resuming_without_decision():
+                    await _respond(
+                        db,
+                        row=row,
+                        conversation=conversation,
+                        decisions=rejections,
+                        user=user,
+                        context=context,
+                        request=None,
+                        channel="expiry",
+                    )
         except (InboxError, AppError) as exc:
             logger.info("expired approval %s not resumed: %s", due.id, exc)
             await db.rollback()
         await db.refresh(row)
-        if row.status == "pending":  # nothing resumed: end the request on its own
+        if row.status == "pending" and row.run_id is not None:
             await service.claim(
                 db,
                 service.Claim(
@@ -279,6 +412,9 @@ async def _expire_one(due: _Due) -> None:
                     None,
                 ),
             )
+        if row.status != "expired":
+            return
+        await review_held_steers(db, row.run_id, row.interrupt_id)
         await notify(
             db,
             kind="approval.decided",
@@ -304,20 +440,64 @@ async def expire_due() -> int:
     return handled
 
 
+async def _expiring_requests() -> AsyncIterator[_Due]:
+    after = None
+    while batch := await _due("notice", after=after):
+        for due in batch:
+            yield due
+        after = (batch[-1].expires_at, batch[-1].id)
+
+
 async def notify_expiring() -> int:
     sent = 0
-    for due in await _due("notice"):
+    async for due in _expiring_requests():
         async with tenant_session(
             SessionTenant(due.tenant_id, due.subject_user_id), maker=async_session
         ) as db:
             row = await db.get(ApprovalRequest, due.id)
             if row is None or row.status != "pending" or row.expiring_notified_at is not None:
                 continue
-            row.expiring_notified_at = service.now()
+            if row.kind == "tool" and due.org_id is not None:
+                context = OrgContext(
+                    org_id=due.org_id, tenant_id=due.tenant_id, user_id=due.subject_user_id
+                )
+                try:
+                    current = await independent_job_approval_is_current(db, row, context)
+                except AppError as exc:
+                    if exc.status < 500:
+                        raise
+                    logger.warning(
+                        "Approval permission check will retry for approval_id=%s", due.id
+                    )
+                    continue
+                if not current:
+                    if row.source == "room":
+                        continue
+                    await close(db, row, "independent_job_unavailable")
+                    continue
+            stamp = service.now()
+            claimed = await db.scalar(
+                update(ApprovalRequest)
+                .where(
+                    ApprovalRequest.id == row.id,
+                    ApprovalRequest.status == "pending",
+                    ApprovalRequest.expires_at > stamp,
+                    ApprovalRequest.expiring_notified_at.is_(None),
+                )
+                .values(expiring_notified_at=stamp)
+                .returning(ApprovalRequest.id)
+                .execution_options(synchronize_session=False)
+            )
+            if claimed is None:
+                continue
             await notify(
                 db,
                 kind="approval.expiring",
-                recipients=[row.decider_user_id],
+                recipients=(
+                    await registrations.deciders(db, row)
+                    if row.kind == "registration"
+                    else [row.decider_user_id]
+                ),
                 tenant_id=row.tenant_id,
                 org_id=row.org_id,
                 target=Target("approval_request", row.id, row.agent_name),
@@ -331,7 +511,13 @@ async def notify_expiring() -> int:
 
 async def sweep() -> dict[str, int]:
     """The leader's minute job: notices first, then expiries."""
-    return {"notified": await notify_expiring(), "expired": await expire_due()}
+    from app.approvals.room_questions import expire_due_questions
+
+    return {
+        "notified": await notify_expiring(),
+        "expired": await expire_due(),
+        "questions_expired": await expire_due_questions(),
+    }
 
 
 __all__ = [

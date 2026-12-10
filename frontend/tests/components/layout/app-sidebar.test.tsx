@@ -2,20 +2,8 @@ import { render, screen, userEvent } from '../../test-utils'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { mockAgentSummaryList } from '../../mocks/fixtures'
 
-vi.mock('next/link', () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: {
-    children: React.ReactNode
-    href: string
-    [key: string]: unknown
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
+vi.mock('next/link', async () => ({
+  default: (await import('../../mocks/next-link')).NextLinkMock,
 }))
 
 const mockUseAgentSummaries = vi.fn()
@@ -59,7 +47,6 @@ vi.mock('jotai', async (importOriginal) => {
   }
 })
 
-// Mock the sidebar UI components to avoid base-ui complexity
 vi.mock('@/components/ui/sidebar', () => ({
   Sidebar: ({ children, ...props }: { children: React.ReactNode }) => (
     <aside data-testid="sidebar" {...props}>
@@ -82,21 +69,27 @@ vi.mock('@/components/ui/sidebar', () => ({
   SidebarMenuButton: ({
     children,
     render: renderProp,
+    isActive,
     ...props
   }: {
     children: React.ReactNode
+    isActive?: boolean
     render?: React.ReactElement
     [key: string]: unknown
   }) => {
     if (renderProp && typeof renderProp === 'object' && 'props' in renderProp) {
       const linkProps = renderProp.props as React.AnchorHTMLAttributes<HTMLAnchorElement>
       return (
-        <a {...linkProps} {...props}>
+        <a data-active={isActive} {...linkProps} {...props}>
           {children}
         </a>
       )
     }
-    return <button {...(props as React.ButtonHTMLAttributes<HTMLButtonElement>)}>{children}</button>
+    return (
+      <button data-active={isActive} {...(props as React.ButtonHTMLAttributes<HTMLButtonElement>)}>
+        {children}
+      </button>
+    )
   },
   SidebarMenuItem: ({ children }: { children: React.ReactNode }) => <li>{children}</li>,
   SidebarMenuBadge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -106,21 +99,27 @@ vi.mock('@/components/ui/sidebar', () => ({
   SidebarMenuSubButton: ({
     children,
     render: renderProp,
+    isActive,
     ...props
   }: {
     children: React.ReactNode
+    isActive?: boolean
     render?: React.ReactElement
     [key: string]: unknown
   }) => {
     if (renderProp && typeof renderProp === 'object' && 'props' in renderProp) {
       const linkProps = renderProp.props as React.AnchorHTMLAttributes<HTMLAnchorElement>
       return (
-        <a {...linkProps} {...props}>
+        <a data-active={isActive} {...linkProps} {...props}>
           {children}
         </a>
       )
     }
-    return <button {...(props as React.ButtonHTMLAttributes<HTMLButtonElement>)}>{children}</button>
+    return (
+      <button data-active={isActive} {...(props as React.ButtonHTMLAttributes<HTMLButtonElement>)}>
+        {children}
+      </button>
+    )
   },
   SidebarSeparator: () => <hr />,
   useSidebar: () => sidebarMocks.useSidebar(),
@@ -146,14 +145,17 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuSeparator: () => <hr />,
 }))
 
-// The switcher needs OrgContextProvider (mounted by AppLayout); it has its own
-// tests in organization-switcher.test.tsx and org-switch-reset.test.tsx.
 vi.mock('@/components/layout/organization-switcher', () => ({
   OrganizationSwitcher: () => null,
 }))
 
 vi.mock('@/components/layout/chat-navigator', () => ({
   ChatNavigator: () => <div data-testid="chat-navigator">에이전트</div>,
+}))
+
+vi.mock('@/components/layout/projects-nav', () => ({
+  useProjectsNav: () => ({}),
+  ProjectsNav: () => <nav aria-label="Projects" />,
 }))
 
 describe('AppSidebar', () => {
@@ -226,7 +228,9 @@ describe('AppSidebar', () => {
 
     render(<AppSidebar />)
 
-    await user.click(screen.getByRole('link', { name: '새 에이전트' }))
+    const newAgentLink = screen.getByRole('link', { name: '새 에이전트' })
+    newAgentLink.addEventListener('click', (event) => event.preventDefault(), { once: true })
+    await user.click(newAgentLink)
 
     expect(sidebarMocks.setOpen).toHaveBeenCalledWith(true)
   })
@@ -305,6 +309,18 @@ describe('AppSidebar', () => {
     expect(navigator.compareDocumentPosition(templates) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
+  })
+
+  it('places Projects between New Agent and the agent navigator', () => {
+    render(<AppSidebar />)
+    const newAgent = screen.getByRole('link', { name: '새 에이전트' })
+    const projects = screen.getByRole('navigation', { name: 'Projects' })
+    const agents = screen.getByTestId('chat-navigator')
+
+    expect(
+      newAgent.compareDocumentPosition(projects) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(projects.compareDocumentPosition(agents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('does not render legacy recent-agent skeletons in the shell', () => {

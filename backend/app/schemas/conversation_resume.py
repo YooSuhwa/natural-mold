@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+import json
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 
 class Decision(BaseModel):
@@ -22,9 +23,8 @@ class Decision(BaseModel):
     """
 
     type: Literal["approve", "edit", "reject", "respond"]
-    edited_action: dict[str, Any] | None = None  # type=edit 시 필수
-    message: str | None = None  # type=respond 시 필수, type=reject 시 선택
-    # auth_required only (G-06): the re-ask being answered, so a stale one is refused.
+    edited_action: dict[str, Any] | None = None
+    message: str | None = None
     attempt: int | None = None
 
     @model_validator(mode="after")
@@ -40,3 +40,42 @@ class ResumeRequest(BaseModel):
     """HiTL resume 요청. LangChain ``HITLResponse`` 호환 표준 wire."""
 
     decisions: list[Decision]
+
+
+def _canonical_sdk_response(response: Any) -> Any:
+    """The JS SDK emits both spellings of edited_action on the wire."""
+    if not isinstance(response, dict) or not isinstance(response.get("decisions"), list):
+        return response
+    decisions = []
+    for decision in response["decisions"]:
+        if (
+            isinstance(decision, dict)
+            and decision.get("type") == "edit"
+            and "editedAction" in decision
+            and "edited_action" in decision
+            and json.dumps(decision["editedAction"], sort_keys=True)
+            == json.dumps(decision["edited_action"], sort_keys=True)
+        ):
+            decision = {key: value for key, value in decision.items() if key != "editedAction"}
+        decisions.append(decision)
+    return {**response, "decisions": decisions}
+
+
+ProtocolInterruptResponse = Annotated[Any, AfterValidator(_canonical_sdk_response)]
+
+
+class InputRespondEntry(BaseModel):
+    model_config = ConfigDict(extra="allow", frozen=True)
+
+    namespace: list[str] = Field(default_factory=list)
+    interrupt_id: str
+    response: ProtocolInterruptResponse
+
+
+class InputRespondParams(BaseModel):
+    model_config = ConfigDict(extra="allow", frozen=True)
+
+    namespace: list[str] | None = None
+    interrupt_id: str | None = None
+    response: ProtocolInterruptResponse = None
+    responses: list[InputRespondEntry] | None = Field(default=None, min_length=1)

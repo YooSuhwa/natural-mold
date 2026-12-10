@@ -10,6 +10,7 @@ sync methods and copy/delete/prune are denied with ``checkpoint_lineage_denied``
 
 from __future__ import annotations
 
+import asyncio
 import copy
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from typing import Any, NoReturn
@@ -37,6 +38,7 @@ class _Lineage:
 
     def __init__(self) -> None:
         self.owned: dict[str, list[str]] = {}
+        self.pending: dict[tuple[str, str], asyncio.Event] = {}
         self.seed_writes: dict[str, list[tuple[str, Sequence[tuple[str, Any]]]]] = {}
 
 
@@ -74,8 +76,6 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
     def get_next_version(self, current: str | None, channel: None) -> str:
         return self._upstream.get_next_version(current, channel)
 
-    # -- lineage checks -----------------------------------------------------
-
     def _scope(self, config: RunnableConfig | None) -> tuple[str, str | None]:
         configurable = (config or {}).get("configurable") or {}
         if configurable.get("thread_id") != self._seed.thread_id:
@@ -108,8 +108,6 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
             }
         }
 
-    # -- reads --------------------------------------------------------------
-
     async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
         namespace, checkpoint_id = self._scope(config)
         if checkpoint_id is None:
@@ -130,7 +128,7 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
         self,
         config: RunnableConfig | None,
         *,
-        filter: dict[str, Any] | None = None,  # noqa: A002 - BaseCheckpointSaver signature
+        filter: dict[str, Any] | None = None,
         before: RunnableConfig | None = None,
         limit: int | None = None,
     ) -> AsyncIterator[CheckpointTuple]:
@@ -141,8 +139,6 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
         if namespace in self._seed.entries:
             ids.append(self._seed.entries[namespace].checkpoint_id)
         if before is not None:
-            # Subgraph replay asks for the newest checkpoint before the fork
-            # point; only this lease's own lineage can answer (others: empty).
             bound = (before.get("configurable") or {}).get("checkpoint_id")
             if not isinstance(bound, str):
                 raise CheckpointLineageDeniedError("list")
@@ -199,8 +195,6 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
             result[name] = entry
         return result
 
-    # -- writes -------------------------------------------------------------
-
     async def aput(
         self,
         config: RunnableConfig,
@@ -213,16 +207,27 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
             self._is_seed(namespace, parent_id) or self._is_owned(namespace, parent_id)
         ):
             raise CheckpointLineageDeniedError("parent")
+        pending = self._lineage.pending
         if parent_id is None and (
-            self._lineage.owned.get(namespace) or namespace in self._seed.entries
+            self._lineage.owned.get(namespace)
+            or namespace in self._seed.entries
+            or any(ns == namespace for ns, _ in pending)
         ):
             raise CheckpointLineageDeniedError("parent")
-        stored = await self._upstream.aput(config, checkpoint, metadata, new_versions)
-        stored_id = stored.get("configurable", {}).get("checkpoint_id")
-        if not isinstance(stored_id, str):
+        checkpoint_id = checkpoint["id"]
+        key = (namespace, checkpoint_id)
+        if not isinstance(checkpoint_id, str) or key in pending:
             raise CheckpointLineageDeniedError("stored")
-        self._lineage.owned.setdefault(namespace, []).append(stored_id)
-        return stored
+        completed = pending[key] = asyncio.Event()
+        try:
+            stored = await self._upstream.aput(config, checkpoint, metadata, new_versions)
+            if self._scope(stored) != key:
+                raise CheckpointLineageDeniedError("stored")
+            self._lineage.owned.setdefault(namespace, []).append(checkpoint_id)
+            return stored
+        finally:
+            del pending[key]
+            completed.set()
 
     async def aput_writes(
         self,
@@ -232,6 +237,10 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
         task_path: str = "",
     ) -> None:
         namespace, checkpoint_id = self._scope(config)
+        if checkpoint_id is not None:
+            pending = self._lineage.pending.get((namespace, checkpoint_id))
+            if pending is not None:
+                await pending.wait()
         if not (
             self._is_seed(namespace, checkpoint_id) or self._is_owned(namespace, checkpoint_id)
         ):
@@ -240,13 +249,11 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
         if self._is_seed(namespace, checkpoint_id):
             self._lineage.seed_writes.setdefault(namespace, []).append((task_id, list(writes)))
 
-    # -- denied surface -----------------------------------------------------
-
     def _deny(self, *_args: Any, **_kwargs: Any) -> NoReturn:
         raise CheckpointLineageDeniedError("method")
 
-    get_tuple = list = put = put_writes = delete_thread = delete_for_runs = _deny  # type: ignore[assignment]
-    copy_thread = prune = get_delta_channel_history = _deny  # type: ignore[assignment]
+    get_tuple = list = put = put_writes = delete_thread = delete_for_runs = _deny
+    copy_thread = prune = get_delta_channel_history = _deny
 
     async def adelete_thread(self, thread_id: str) -> None:
         self._deny()

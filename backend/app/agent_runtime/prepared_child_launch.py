@@ -38,9 +38,6 @@ OPERATION_KIND = "orchestration_admission"
 CHILD_NOT_PREPARED = "child_launch_not_prepared"
 CHILD_DUPLICATE = "child_launch_duplicate"
 LEASE_TERMINAL = "prepared_run_lease_missing"
-# Closed lease IDs kept to reject late reservations; bounded so a long-lived worker
-# does not grow without limit (I24 L1). An evicted (old) lease is still refused by
-# the registry/permit, which no longer holds it.
 CLOSED_LEASE_CAP = 4096
 
 
@@ -155,6 +152,7 @@ class ChildLaunchReservation:
 
     key: ChildLaunchKey
     _ledger: ChildLaunchLedger = field(repr=False)
+    room_work: bool = field(default=False, kw_only=True)
 
     def launch(self, start: Callable[[], Coroutine[Any, Any, Any]]) -> asyncio.Task[Any]:
         return self._ledger.launch(self.key, start)
@@ -230,7 +228,9 @@ class PreparedChildLaunchAdmission:
             if claimed:
                 self._ledger.release(key)
             raise
-        return ChildLaunchReservation(key, self._ledger)
+        return ChildLaunchReservation(
+            key, self._ledger, room_work=self._lease.binding.room_context is not None
+        )
 
 
 _ledger = ChildLaunchLedger()

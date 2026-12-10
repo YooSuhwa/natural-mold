@@ -85,10 +85,6 @@ def issue(
     return jwt.encode(claims, _secret(), algorithm=ALGORITHM)
 
 
-# --- sealed upstream (relay tokens; D10) ------------------------------------------------
-# The external MCP server's URL and headers (credentials included) never travel readable:
-# AES-256-GCM with a key derived from the shared secret (HKDF-SHA256, its own ``info``) and
-# the token id as associated data. mcp-runtime's ``tokens.open_upstream`` is the other side.
 RELAY: Final = "relay"
 _RELAY_INFO: Final = b"moldy-mcp-relay-v1"
 _NONCE_BYTES: Final = 12

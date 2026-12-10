@@ -30,10 +30,6 @@ function slugify(text: string, index: number): string {
   return slug ? `${slug}-${index}` : `heading-${index}`
 }
 
-/**
- * Parse markdown content for ATX-style headings (`#`, `##`, ...).
- * Skips heading-like lines inside fenced code blocks (``` or ~~~).
- */
 function extractHeadings(content: string): OutlineHeading[] {
   if (!content) return []
 
@@ -107,7 +103,6 @@ export function OutlinePanelContent({ payload }: Props) {
               <button
                 type="button"
                 onClick={() => {
-                  // Placeholder — scroll target not yet implemented (P0-1 작업자가 마무리)
                   if (typeof window !== 'undefined') {
                     window.dispatchEvent(
                       new CustomEvent('moldy:outline-jump', {

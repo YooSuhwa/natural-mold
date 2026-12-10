@@ -20,7 +20,6 @@ vi.mock('next/link', () => ({
 
 const mockReplace = vi.fn()
 
-// Override: needs named ``mockReplace`` spy for redirect-assertion tests.
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: mockReplace }),
 }))
@@ -37,7 +36,6 @@ vi.mock('@/lib/api/conversations', () => ({
   },
 }))
 
-// Mock React.use() for params Promise
 vi.mock('react', async () => {
   const actual = await vi.importActual('react')
   return {

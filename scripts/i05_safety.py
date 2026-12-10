@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-# Ports of stateful backends (PostgreSQL, PgBouncer, MySQL, Redis, Mongo, Kafka).
 DB_PORTS = frozenset({5432, 5433, 5434, 5435, 6432, 3306, 6379, 27017, 9092})
 LOCAL_NAMES = frozenset({"localhost", "localhost.localdomain"})
 SECRET_KEYS = frozenset({"password", "token", "api_key", "secret", "bearer", "cookie"})

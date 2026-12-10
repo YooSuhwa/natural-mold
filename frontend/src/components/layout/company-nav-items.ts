@@ -1,5 +1,6 @@
 import {
   BuildingIcon,
+  ClipboardListIcon,
   ScaleIcon,
   ServerCogIcon,
   ShieldCheckIcon,
@@ -12,10 +13,6 @@ import type { TenantAccess } from '@/lib/types/tenant-admin'
 
 type Translate = (key: string) => string
 
-/**
- * Company settings entries (S05–S07, S30). Fail closed: nothing shows until the caller's
- * company authority is known. Plain members only read the company policies and guardrails.
- */
 export function companyNavItems(
   access: TenantAccess | undefined,
   t: Translate,
@@ -38,12 +35,18 @@ export function companyNavItems(
     icon: ShieldCheckIcon,
   }
   if (access === 'member') return [policies, guardrails]
-  if (access === 'auditor') return [overview, policies, guardrails]
+  const audit: SidebarNavItemConfig = {
+    href: '/settings/company/audit',
+    label: t('nav.companyAudit'),
+    icon: ClipboardListIcon,
+  }
+  if (access === 'auditor') return [overview, policies, guardrails, audit]
   return [
     overview,
     { href: '/settings/company/members', label: t('nav.companyMembers'), icon: UserCogIcon },
     policies,
     guardrails,
+    audit,
     { href: '/settings/company/models', label: t('nav.companyModels'), icon: ServerCogIcon },
     { href: '/settings/company/sso', label: t('nav.companySso'), icon: ShieldIcon },
   ]

@@ -54,11 +54,11 @@ async def finish_blocked_trigger_run(
     conversation: Conversation | None = None,
     thread_id: str | None = None,
 ) -> None:
-    typed = not _legacy()  # legacy keeps the plain failed run (F-03 message only)
+    typed = not _legacy()
     status = "skipped" if reason in TRANSIENT else "failed"
     code = getattr(error, "code", None)
     announce = typed and status == "failed" and await _previous_reason(db, trigger, run) != reason
-    if announce:  # one audit + notification per streak of the same reason
+    if announce:
         await record_run_blocked(
             db,
             invoker="schedule",
@@ -102,27 +102,38 @@ def dispatch_failure_reason(error: BaseException) -> str | None:
 
 
 async def record_blocked_claim(
-    db: AsyncSession, trigger_uuid: uuid.UUID, error: BaseException, *, force: bool
+    db: AsyncSession,
+    trigger_uuid: uuid.UUID,
+    error: BaseException,
+    *,
+    force: bool,
+    firing_id: uuid.UUID | None = None,
 ) -> AgentTriggerRun | None:
     """A claim-time denial outside legacy becomes a BLOCKED run; ``None`` = skip."""
     reason = dispatch_reason(error)
     if reason is None:
         return None
-    await db.rollback()  # nothing of the refused claim is kept (locks released)
+    await db.rollback()
     trigger = await db.scalar(
         select(AgentTrigger)
         .where(AgentTrigger.id == trigger_uuid)
-        .with_for_update()  # serialise with a concurrent fire/run-now before the check
+        .with_for_update()
         .execution_options(populate_existing=True)
     )
     if trigger is None or (trigger.status != "active" and not force):
         return None
+    if firing_id is not None:
+        accepted = await db.get(AgentTriggerRun, firing_id)
+        if accepted is not None:
+            return accepted
     in_flight = await schedule.find_in_flight_run(db, trigger_uuid)
     if in_flight is not None:
         if force:
             raise schedule.TriggerRunInFlightError(in_flight.id)
         return None
-    run = await schedule.start_trigger_run(db, trigger, source="run_now" if force else "scheduled")
+    run = await schedule.start_trigger_run(
+        db, trigger, source="run_now" if force else "scheduled", firing_id=firing_id
+    )
     logger.warning("Trigger %s blocked at dispatch: %s", trigger_uuid, reason)
     await finish_blocked_trigger_run(db, trigger=trigger, run=run, reason=reason, error=error)
     await db.refresh(run)

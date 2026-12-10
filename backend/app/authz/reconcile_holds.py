@@ -29,7 +29,7 @@ _KEY_CHUNK = 500
 @dataclass(frozen=True, slots=True)
 class Partition:
     label: str
-    tenant_id: UUID | None = None  # None: platform rows, claims every unclaimed tuple
+    tenant_id: UUID | None = None
     org_id: UUID | None = None
 
 

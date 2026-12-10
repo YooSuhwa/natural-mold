@@ -7,8 +7,10 @@ child, records them in the lease digest, and still falls back for approval rules
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -21,6 +23,7 @@ from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.config import settings
 from app.guardrails.pinning import RUN_METADATA_KEY
 from app.guardrails.rules import BUILTIN_TEMPLATES, Rule, RuleSet
+from app.guardrails.run import guardrail_versions
 from app.guardrails.templates import rules_to_json
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Tenant
@@ -80,15 +83,14 @@ async def test_a_guarded_run_stays_on_the_lease_and_blocks_a_secret(
         db, tmp_path, monkeypatch, f"이 키로 호출해: {SECRET}"
     )
 
-    # Probe without the guardrail, final pass with it, for the root and the children.
     assert [kwargs.get("guard") is not None for kwargs in roots] == [False, True]
     assert [kwargs.get("guard") is not None for kwargs in children] == [False, True]
     (material,) = materials
     assert "guardrails" in material.versions
     result = await invoke_prepared(handle_for(lease))
     reply = result["messages"][-1]
-    assert "가드레일 정책(secrets)" in str(reply.content)
-    assert seeded.root_model not in kit.SENDS  # the model was never called
+    assert "비밀값이" in str(reply.content) and "kr-default" in str(reply.content)
+    assert seeded.root_model not in kit.SENDS
     await get_prepared_run_registry().terminalize(seeded.run_id)
 
 
@@ -143,7 +145,7 @@ async def test_the_company_tool_risk_reaches_the_lease(
     lease, _ = await akit.materialize(seeded, prepare, _scripts(seeded), kit.FakeMcpServer())
 
     root_tools = set(lease.runnable.nodes["tools"].bound.tools_by_name)
-    assert "lookup" not in root_tools  # the MCP tool is an external change
+    assert "lookup" not in root_tools
     assert "ask_user" in root_tools
     await get_prepared_run_registry().terminalize(seeded.run_id)
 
@@ -155,12 +157,18 @@ async def test_a_chat_turn_keeps_the_rules_it_was_pinned_to(
     kit.fresh_registry(monkeypatch)
     akit.patch_keys(monkeypatch)
     seeded = await akit.seed(db)
-    await _set_company(db, seeded, {"mode": "off"})  # changed after the turn was pinned
+    await _set_company(db, seeded, {"mode": "off"})
     run = await db.get(ConversationRun, seeded.run_id)
     assert run is not None
+    digest = Mock(wraps=prepared_run_participants.compute_prepared_run_digest)
+    monkeypatch.setattr(prepared_run_participants, "compute_prepared_run_digest", digest)
+    legacy = replace(
+        BUILTIN_TEMPLATES["kr-default"], template="company:51a40134-6998-4780-8196-754da5067028"
+    )
+    named = replace(legacy, display_name="상담 자료 보호")
     run.metadata_json = {
         **(run.metadata_json or {}),
-        RUN_METADATA_KEY: {"rules": rules_to_json(BUILTIN_TEMPLATES["kr-default"])},
+        RUN_METADATA_KEY: {"rules": rules_to_json(named)},
     }
     await db.commit()
     prepare = akit.resolver(
@@ -170,7 +178,11 @@ async def test_a_chat_turn_keeps_the_rules_it_was_pinned_to(
     lease, _ = await akit.materialize(seeded, prepare, _scripts(seeded), kit.FakeMcpServer())
     result = await invoke_prepared(handle_for(lease))
 
-    assert "가드레일 정책(secrets)" in str(result["messages"][-1].content)
+    notice = str(result["messages"][-1].content)
+    assert "비밀값이" in notice and "상담 자료 보호" in notice
+    digest.assert_called_once()
+    material = digest.call_args.args[0]
+    assert material.versions["guardrails"] == guardrail_versions(legacy, None)["guardrails"]
     await get_prepared_run_registry().terminalize(seeded.run_id)
 
 
@@ -219,3 +231,41 @@ async def test_every_compiled_child_gets_the_guardrail_and_tool_risk(
         kinds = {type(m) for m in spec["middleware"]}
         assert GuardrailMiddleware in kinds and ToolRiskMiddleware in kinds
     await get_prepared_run_registry().terminalize(seeded.run_id)
+
+
+@pytest.mark.asyncio
+async def test_without_guardrails_every_lease_summarizer_reads_refusals_as_placeholders(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A provider refusal is recorded without a guardrail too; no summary call resends it."""
+    import deepagents.graph as deepagents_graph
+    import deepagents.middleware.subagents as deepagents_subagents
+
+    from app.guardrails.middleware import (
+        SUMMARIZATION_MIDDLEWARE_NAME,
+        RefusalCopySummarizationMiddleware,
+    )
+
+    monkeypatch.setattr(settings, "guardrail_default_template", "")
+    stacks: list[list[Any]] = []
+    for module in (deepagents_graph, deepagents_subagents):
+        original = module.create_agent
+
+        def capture(*args: Any, _original: Any = original, **kwargs: Any) -> Any:
+            stacks.append(list(kwargs["middleware"]))
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(module, "create_agent", capture)
+
+    lease, seeded, _, _ = await _materialize(db, tmp_path, monkeypatch, "hi")
+
+    summarizers = [
+        item
+        for stack in stacks
+        for item in stack
+        if getattr(item, "name", None) == SUMMARIZATION_MIDDLEWARE_NAME
+    ]
+    assert len(summarizers) >= 3
+    assert all(isinstance(item, RefusalCopySummarizationMiddleware) for item in summarizers)
+    await get_prepared_run_registry().terminalize(seeded.run_id)
+    assert lease is not None

@@ -21,6 +21,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.approvals import registrations
+from app.authz import registration
 from app.authz.candidates import candidate_predicate
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import (
@@ -43,8 +45,6 @@ from app.services import audit_service
 from app.tools.execution_scope import ToolRunOptions, ToolRunTarget
 from app.tools.registry import registry as tool_registry
 from app.tools.runner import ToolRunResult, run_tool
-
-# -- Queries -------------------------------------------------------------------
 
 
 async def load_owned(
@@ -76,7 +76,6 @@ async def load_owned(
 async def _reload(
     db: AsyncSession, tool_id: uuid.UUID, context: OrgContext, authz: AuthzService | None
 ) -> Tool:
-    # Legacy/shadow keep the owner reload; enforced callers were gated by the router.
     if authz is None or not authz.enforces("tool"):
         return await load_owned(db, tool_id, context)
     row = await db.get(Tool, tool_id)
@@ -116,15 +115,13 @@ async def list_tools(
     )
 
 
-# -- Mutations -------------------------------------------------------------------
-
-
 async def create_tool(
     db: AsyncSession, *, context: OrgContext, data: ToolCreate, authz: AuthzService | None = None
 ) -> Tool:
     await resolve_private_actor(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     )
+    admitted = await registration.admit(db, context, "tool")
     if tool_registry.get(data.definition_key) is None:
         raise HTTPException(status_code=400, detail=f"unknown definition '{data.definition_key}'")
     await require_credential_use(
@@ -144,6 +141,8 @@ async def create_tool(
     )
     db.add(tool)
     await db.flush()
+    if admitted.needs_review:
+        await registrations.hold(db, tool, actor_id=context.user_id)
     return tool
 
 
@@ -195,9 +194,6 @@ async def run_tool_instance(
     return result
 
 
-# -- Side effects ----------------------------------------------------------------
-
-
 async def record_tool_audit(
     db: AsyncSession,
     *,
@@ -225,9 +221,6 @@ async def record_tool_audit(
     )
 
 
-# -- Assistant/builder catalog ---------------------------------------------------
-
-
 async def get_tools_catalog(db: AsyncSession, context: OrgContext) -> list[dict[str, Any]]:
     """Return the user's available items: ``Tool`` + ``McpTool`` + ``Skill``.
 
@@ -240,7 +233,7 @@ async def get_tools_catalog(db: AsyncSession, context: OrgContext) -> list[dict[
     tool_rows = await db.execute(
         resource_candidates(
             select(Tool.id, Tool.name, Tool.description, Tool.definition_key), Tool, context
-        )
+        ).where(Tool.registration_state == "approved")
     )
     items: list[dict[str, Any]] = [
         {
@@ -263,7 +256,11 @@ async def get_tools_catalog(db: AsyncSession, context: OrgContext) -> list[dict[
             McpServer.name.label("server_name"),
         )
         .join(McpServer, McpServer.id == McpTool.server_id)
-        .where(private_scope_predicate(McpServer, context), McpTool.review_state == "approved")
+        .where(
+            private_scope_predicate(McpServer, context),
+            McpTool.review_state == "approved",
+            McpServer.registration_state == "approved",
+        )
     )
     items.extend(
         {

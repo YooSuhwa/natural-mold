@@ -1,10 +1,5 @@
 import type { Page } from '@playwright/test'
 
-/**
- * U-01 platform operator screens need DEPLOYMENT_MODE=multi_tenant, which the scripted
- * lanes do not set. The screens are then played over `page.route` with the backend shapes
- * (`AdminTenantDetail`, `UsageLimitView`, installation capabilities).
- */
 
 const now = Date.now()
 const iso = (days: number) => new Date(now - days * 86_400_000).toISOString()

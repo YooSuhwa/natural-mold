@@ -1,6 +1,6 @@
 # 작업 인계 — feature/w3-out-m3-get-stream (M3 + M4 + 리뷰 fix)
 
-> 새 세션 진입: 본 파일 + `progress.txt` 마지막 4-5 섹션 + `~/.claude/plans/1-ux-quirky-canyon.md`.
+> 새 세션 진입: 본 파일 + `7c73a546b:progress.txt` 마지막 4-5 섹션 + `~/.claude/plans/1-ux-quirky-canyon.md`.
 > 설계: `docs/design-docs/adr-011-sse-stream-resume.md`.
 > ⚠️ 첫 작업: 브랜치 머지 여부 확인 → main 이면 `/sync` 후 M5.
 

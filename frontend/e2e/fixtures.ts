@@ -2,6 +2,7 @@ import { recordFailureUiEvidence } from './helpers/failure-ui-evidence'
 import {
   test as base,
   expect,
+  type Page,
   type APIRequestContext,
   type APIResponse,
   type Request,
@@ -17,20 +18,38 @@ import {
   classifyResponseFailure,
   isExpectedNextRscPrefetchAbort,
   isExpectedApiReadNavigationAbort,
-  deferredApiReadAbortCode,
+  deferredDocumentAbortCode,
   collectNetworkFailureCodes,
   createDocumentCommitTracker,
   shouldDeferApiReadAbort,
   recordNetworkFailure,
+  type DeferredDocumentAbort,
+  type DocumentReplacement,
   type NetworkFailureCode,
 } from './helpers/network-failure-diagnostic'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
+import { installCompletedAgUiResponseObserver } from './helpers/ag-ui-complete-response'
+import { observeHistoryRecovery } from './helpers/history-recovery'
+import { hasAcceptedAgUiFetch } from './helpers/ag-ui-stream-acceptance'
 import { waitForAgentRunsBeforeDelete } from './helpers/agent-cleanup'
+
+export async function dismissWelcomeDialogs(page: Page) {
+  await page.addInitScript(
+    ({ onboarding, welcome }) => {
+      if (window.top !== window) return
+      sessionStorage.setItem(onboarding, '1')
+      sessionStorage.setItem(welcome, '1')
+    },
+    { onboarding: ONBOARDING_DISMISSED_FLAG, welcome: SUPER_USER_WELCOMED_FLAG },
+  )
+}
 
 type ErrorCollector = {
   console: string[]
   page: string[]
   network: NetworkFailureCode[]
+  confirmFailedStream(threadId: string, runId: string, physicalRunId: string): boolean
+  confirmStaleReattachment(threadId: string, runId: string, physicalRunId: string): boolean
 }
 
 const E2E_USER = {
@@ -51,7 +70,6 @@ export const E2E_PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
 
 export type CsrfHeaders = Record<string, string>
-// Browser responses and APIRequestContext responses share this read-only contract.
 type JsonResponse = Pick<APIResponse, 'ok' | 'status' | 'text' | 'json'>
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -135,15 +153,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
   ],
   authMock: [
     async ({ page }, use) => {
-      // Resource journeys start after onboarding. Fresh throwaway users must
-      // not open a modal over their settings, regardless of the host timezone.
-      await page.addInitScript(
-        ({ onboarding, welcome }) => {
-          sessionStorage.setItem(onboarding, '1')
-          sessionStorage.setItem(welcome, '1')
-        },
-        { onboarding: ONBOARDING_DISMISSED_FLAG, welcome: SUPER_USER_WELCOMED_FLAG },
-      )
+      await dismissWelcomeDialogs(page)
       if (process.env.PW_SKIP_BACKEND === '1') {
         await page.route('**/api/auth/me', (route) => route.fulfill({ json: E2E_USER }))
       }
@@ -152,26 +162,53 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
     { auto: true },
   ],
   errors: async ({ page }, use, testInfo) => {
+    const history = observeHistoryRecovery(API_BASE)
+    const consoleErrors: { text: string; url: string }[] = []
+    const successfulReads = new Map<string, number>()
+    const requestRoutes = new WeakMap<Request, number>()
+    let routeVersion = 0
+    let pathname = new URL(page.url()).pathname
     const persistentNetworkCodes: NetworkFailureCode[] = []
-    const deferredApiReadAborts: Array<{
-      readonly input: Parameters<typeof classifyRequestFailure>[0]
-      readonly startNavigationGeneration: number
-      readonly url: string
-    }> = []
+    const deferredDocumentAborts: Array<DeferredDocumentAbort & { readonly url: string }> = []
+    const completedResponses = await installCompletedAgUiResponseObserver(page, API_BASE)
+    const acceptedAgUiRuns = new WeakMap<Request, { physical: boolean }>()
+    const navigations = new WeakMap<Request, DocumentReplacement>()
     const errors: ErrorCollector = {
-      console: [],
+      get console() {
+        const recovered = history.conflicts
+          .filter((item) => item.requiresSnapshot && item.restored)
+          .map((item) => item.url)
+        return consoleErrors
+          .filter(({ text, url }) => {
+            const index = recovered.indexOf(url)
+            if (
+              index < 0 ||
+              text !==
+                'Failed to load resource: the server responded with a status of 409 (Conflict)'
+            )
+              return true
+            recovered.splice(index, 1)
+            return false
+          })
+          .map((item) => item.text)
+      },
       page: [],
+      confirmFailedStream: (threadId, runId, physicalRunId) =>
+        completedResponses.confirmFailedStream(threadId, runId, physicalRunId),
+      confirmStaleReattachment: (threadId, runId, physicalRunId) =>
+        completedResponses?.confirmStaleReattachment(threadId, runId, physicalRunId) ?? false,
       get network(): NetworkFailureCode[] {
         return collectNetworkFailureCodes(
-          persistentNetworkCodes,
-          deferredApiReadAborts,
+          history.conflicts.some((item) => !item.requiresSnapshot || !item.restored)
+            ? [...persistentNetworkCodes, 'api_response_failure']
+            : persistentNetworkCodes,
+          deferredDocumentAborts,
           documentCommits.generation,
         )
       },
     }
     const mainFrameRequestGenerations = new WeakMap<Request, number>()
     let mainFrameNavigationGeneration = 0
-    // Deferred API-read aborts are judged by committed documents (see the tracker).
     const documentCommits = createDocumentCommitTracker()
     const requestDocumentGenerations = new WeakMap<Request, number>()
 
@@ -185,23 +222,49 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
       if (observation === undefined) return
       mainFrameNavigationGeneration = observation.navigationGeneration
       requestDocumentGenerations.set(request, documentCommits.generation)
-      if (observation.mainFrameNavigationBegan) documentCommits.navigationRequested()
+      requestRoutes.set(request, routeVersion)
+      if (observation.mainFrameNavigationBegan)
+        navigations.set(request, documentCommits.navigationRequested())
     })
     page.on('framenavigated', (frame) => {
-      if (frame === page.mainFrame()) documentCommits.frameNavigated()
+      if (frame !== page.mainFrame()) return
+      const nextPath = new URL(page.url()).pathname
+      if (pathname !== nextPath) routeVersion++
+      pathname = nextPath
+      if (documentCommits.latestNavigation?.committed === false) {
+        for (const abort of deferredDocumentAborts) abort.completedInCurrentDocument?.()
+      }
+      documentCommits.frameNavigated()
     })
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
         const text = msg.text()
         if (!isKnownBenignConsoleError(text)) {
-          errors.console.push(text)
+          consoleErrors.push({ text, url: msg.location().url })
         }
       }
     })
     page.on('pageerror', (err) => errors.page.push(err.message))
     page.on('response', (response) => {
+      const request = response.request()
+      if (
+        requestDocumentGenerations.has(request) &&
+        hasAcceptedAgUiFetch(request, response, API_BASE)
+      ) {
+        const physical = Boolean(new Headers(response.headers()).get('X-Moldy-Run-Id')?.trim())
+        acceptedAgUiRuns.set(request, { physical })
+      }
       const status = response.status()
       const url = response.url()
+      if (
+        requestDocumentGenerations.has(request) &&
+        request.resourceType() === 'fetch' &&
+        !response.fromServiceWorker()
+      ) {
+        if (request.method() === 'GET' && status >= 200 && status < 300)
+          successfulReads.set(url, (successfulReads.get(url) ?? 0) + 1)
+        if (history.observe(response)) return
+      }
       if (status >= 400 && !isExpectedNonOkResponse(url, status)) {
         recordNetworkFailure(
           persistentNetworkCodes,
@@ -219,6 +282,8 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
       }
     })
     page.on('requestfailed', (req) => {
+      const failedNavigation = navigations.get(req)
+      if (failedNavigation) documentCommits.navigationFailed(failedNavigation)
       const requestStartNavigationGeneration = mainFrameRequestGenerations.get(req)
       const requestStartDocumentGeneration = requestDocumentGenerations.get(req)
       requestDocumentGenerations.delete(req)
@@ -229,15 +294,45 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
       )
       const url = req.url()
       const errorText = req.failure()?.errorText ?? 'unknown'
-      const expectedStreamDetach =
-        errorText.includes('net::ERR_ABORTED') &&
-        /\/api\/conversations\/[^/]+\/(messages|messages\/resume|runs\/[^/]+\/stream(?:\?.*)?|langgraph\/threads\/[^/]+\/stream\/events)$/.test(
-          url,
+      const acceptance = acceptedAgUiRuns.get(req)
+      acceptedAgUiRuns.delete(req)
+      const acceptedRunReplacement =
+        acceptance &&
+        errorText === 'net::ERR_ABORTED' &&
+        nextStaticChunkProvenance.startedBeforeCurrentMainFrameNavigation
+          ? documentCommits.latestNavigation
+          : undefined
+      let delivered = false
+      const routeAtStart = requestRoutes.get(req)
+      const readsAtAbort = successfulReads.get(url) ?? 0
+      const canceledQuery =
+        req.method() === 'GET' &&
+        req.resourceType() === 'fetch' &&
+        nextStaticChunkProvenance.isMainFrame &&
+        errorText === 'net::ERR_ABORTED' &&
+        new URL(url).origin === new URL(API_BASE).origin &&
+        /^\/api\/conversations\/[^/]+\/(?:independent-jobs|child-tasks|inbox|steers|ag-ui\/(?:history-page|snapshot))$/.test(
+          new URL(url).pathname,
         )
-      const expectedSdkCancelAbort =
-        errorText.includes('net::ERR_ABORTED') &&
-        req.method() === 'POST' &&
-        /\/threads\/[^/]+\/runs\/[^/]+\/cancel(?:\?.*)?$/.test(url)
+      const completedInCurrentDocument =
+        canceledQuery && routeAtStart !== undefined
+          ? () =>
+              routeVersion > routeAtStart ||
+              documentCommits.generation > (requestStartDocumentGeneration ?? Infinity) ||
+              (successfulReads.get(url) ?? 0) > readsAtAbort
+          : acceptance?.physical &&
+              completedResponses &&
+              errorText === 'net::ERR_ABORTED' &&
+              nextStaticChunkProvenance.isMainFrame &&
+              !nextStaticChunkProvenance.startedBeforeCurrentMainFrameNavigation &&
+              requestStartDocumentGeneration === documentCommits.generation
+            ? () => {
+                if (requestStartDocumentGeneration === documentCommits.generation)
+                  delivered = completedResponses.hasCompleted(req)
+                return delivered
+              }
+            : undefined
+      completedInCurrentDocument?.()
       const expectedRouteTransitionAbort =
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'GET' &&
@@ -253,33 +348,15 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
           /\/api\/conversations\/[^/]+\/pinned-summary(?:\?.*)?$/.test(url) ||
           /\/api\/conversations\/[^/]+\/run-message-links(?:\?.*)?$/.test(url) ||
           /\/api\/conversations\/[^/]+\/run-inputs(?:\?.*)?$/.test(url) ||
-          /\/api\/conversations\/[^/]+\/langgraph\/threads\/[^/]+\/state(?:\?.*)?$/.test(url) ||
           /\/api\/agents\/[^/]+(?:$|\/conversations(?:\/page)?(?:\?.*)?$)/.test(url))
-      // Follow-up generation is an auxiliary request started after a completed
-      // turn. An explicit page reload can cancel it before navigation finishes.
-      // Only suppress the browser transport abort; HTTP failures are still
-      // captured by the response listener above.
       const expectedFollowupTransitionAbort =
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'POST' &&
         /\/api\/conversations\/[^/]+\/followup-suggestion(?:\?.*)?$/.test(url)
-      const expectedLangGraphSdkTransitionAbort =
-        errorText.includes('net::ERR_ABORTED') &&
-        req.method() === 'POST' &&
-        (/\/threads\/[^/]+\/history(?:\?.*)?$/.test(url) ||
-          /\/api\/conversations\/[^/]+\/langgraph\/threads\/[^/]+\/commands(?:\?.*)?$/.test(url))
       const expectedBranchSwitchAbort =
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'POST' &&
         /\/api\/conversations\/[^/]+\/messages\/switch-branch(?:\?.*)?$/.test(url)
-      // Owner DELETE on a conversation-scoped resource (deleting the conversation,
-      // or revoking its share link): the server completes the DELETE (confirmed by
-      // a follow-up GET that returns 404), but the in-flight client request is
-      // observed to abort around completion — a benign transport artifact,
-      // mirroring the GET route-transition aborts. The functional outcome is still
-      // asserted server-side via the 404 poll, so this only suppresses the
-      // transport-level ERR_ABORTED, never a real 4xx/5xx (those surface via the
-      // response handler above).
       const expectedConversationDeleteAbort =
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'DELETE' &&
@@ -323,11 +400,8 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
           },
           API_BASE,
           expectedApiReadNavigationAbort ||
-            expectedStreamDetach ||
-            expectedSdkCancelAbort ||
             expectedRouteTransitionAbort ||
             expectedFollowupTransitionAbort ||
-            expectedLangGraphSdkTransitionAbort ||
             expectedBranchSwitchAbort ||
             expectedConversationDeleteAbort ||
             expectedNextStaticChunkAbort ||
@@ -335,17 +409,16 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         )
       if (
         !url.includes('favicon') &&
-        !expectedStreamDetach &&
-        !expectedSdkCancelAbort &&
         !expectedRouteTransitionAbort &&
         !expectedFollowupTransitionAbort &&
-        !expectedLangGraphSdkTransitionAbort &&
         !expectedBranchSwitchAbort &&
         !expectedConversationDeleteAbort &&
         !expectedNextStaticChunkAbort &&
         !expectedNextRscPrefetchAbort &&
         !expectedApiReadNavigationAbort &&
-        !apiReadAbortCandidate
+        !apiReadAbortCandidate &&
+        !acceptedRunReplacement &&
+        !completedInCurrentDocument
       ) {
         recordNetworkFailure(
           persistentNetworkCodes,
@@ -372,17 +445,20 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
           })
         }
       }
-      if (apiReadAbortCandidate) {
+      if (apiReadAbortCandidate || acceptedRunReplacement || completedInCurrentDocument) {
         if (requestStartDocumentGeneration !== undefined) {
-          deferredApiReadAborts.push({
+          deferredDocumentAborts.push({
             startNavigationGeneration: requestStartDocumentGeneration,
+            replacement: acceptedRunReplacement,
+            completedInCurrentDocument,
             url,
             input: {
               errorText,
               method: req.method(),
               resourceType: req.resourceType(),
               ...nextStaticChunkProvenance,
-              startedBeforeCurrentMainFrameNavigation: false,
+              startedBeforeCurrentMainFrameNavigation:
+                nextStaticChunkProvenance.startedBeforeCurrentMainFrameNavigation,
               requestUrl: url,
               currentPageUrl: page.url(),
             },
@@ -393,11 +469,20 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
 
     await use(errors)
 
-    // Finalize deferred candidates after all request/navigation events have
-    // arrived. A later main-frame navigation proves prior-document provenance;
-    // otherwise retain the real abort code.
-    for (const candidate of deferredApiReadAborts) {
-      const code = deferredApiReadAbortCode(candidate, documentCommits.generation)
+    for (const conflict of history.conflicts) {
+      if (conflict.requiresSnapshot && conflict.restored) continue
+      recordNetworkFailure(persistentNetworkCodes, testInfo.annotations, 'api_response_failure')
+      testInfo.annotations.push({
+        type: 'moldy.response-failure.v1',
+        description: JSON.stringify({
+          pathname: new URL(conflict.url).pathname,
+          method: 'GET',
+          status: 409,
+        }),
+      })
+    }
+    for (const candidate of deferredDocumentAborts) {
+      const code = deferredDocumentAbortCode(candidate, documentCommits.generation)
       if (code !== undefined) {
         recordNetworkFailure(persistentNetworkCodes, testInfo.annotations, code)
         testInfo.annotations.push({
@@ -415,7 +500,8 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
       }
     }
 
-    // Auto-verify: no JS exceptions after each test
+    completedResponses?.dispose()
+
     expect(errors.page, 'JS exceptions detected').toEqual([])
   },
 })

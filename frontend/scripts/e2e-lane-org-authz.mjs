@@ -1,4 +1,3 @@
-/** Opt-in control for the org-authz specs (skip-manifest condition E2E_ORG_AUTHZ). */
 export const ORG_AUTHZ_OPT_IN = 'E2E_ORG_AUTHZ'
 
 export function validateOrgAuthzOptIn(lane, project, environment) {

@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -19,10 +20,13 @@ import {
 import { ArrowDownIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { ChatSearchOverlay } from '@/components/chat/chat-search-overlay'
+import { Button } from '@/components/ui/button'
 import { MissionControlBar } from '@/components/chat/mission-control-bar'
+import { DelegatedChildTasks } from '@/components/chat/delegated-child-tasks'
 import { SubagentTeamStrip } from '@/components/chat/subagent-team-strip'
 import { MemoryRecallChip } from '@/components/chat/memory-recall-chip'
 import { ExcludedCapabilitiesBanner } from '@/components/chat/excluded-capabilities-banner'
+import { ConversationToolGrantChips } from '@/features/tool-approval/components/conversation-tool-grants'
 import { ReconnectIndicator } from '@/components/chat/reconnect-indicator'
 import { ChatConversationContext } from '@/components/chat/conversation-context'
 import {
@@ -39,12 +43,13 @@ import {
 import { isThreadViewportAtBottom } from '@/components/chat/scroll-bottom'
 import { cn } from '@/lib/utils'
 import type { User } from '@/lib/types/user'
-import type { DeepAgentsStateSnapshot } from '@/lib/chat/langgraph-runtime/deepagents-state'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-model'
+import type { DeepAgentsStateSnapshot } from '@/lib/chat/deepagents-state'
+import type { RunActivity } from '@/lib/chat/activity-types'
 import type { ChatCommandActions } from '@/lib/chat/commands/chat-command-types'
 import type { SkillBrief } from '@/lib/types'
 import 'katex/dist/katex.min.css'
 import { useSideChat } from '@/components/chat/side-chat/side-chat-context'
+import { CanceledRunSummary } from '@/components/chat/run-summary'
 import './markdown-styles.css'
 
 export { GenericToolFallback } from '@/components/chat/tool-ui/generic-tool-ui'
@@ -54,7 +59,11 @@ export {
 } from '@/components/chat/assistant-message-parts'
 
 export interface AssistantThreadProps {
+  enableBranchActions?: boolean
+  readOnlyConversation?: boolean
   threadHeader?: ReactNode
+  loadOlderHistory?: (all?: boolean) => Promise<boolean>
+  olderHistoryDisabled?: boolean
   agentImageUrl?: string | null
   agentImagePublicAsset?: boolean
   agentName?: string
@@ -70,12 +79,19 @@ export interface AssistantThreadProps {
   activities?: readonly RunActivity[]
   deepAgentsState?: DeepAgentsStateSnapshot
   enableAttachments?: boolean
+  enableComposerResources?: boolean
   enableMessageQueue?: boolean
+  enableRunSteer?: boolean
   conversationId?: string
-  variant?: 'default' | 'builder'
+  variant?: 'default' | 'builder' | 'room'
+  roomEntryAnchored?: boolean
+  roomLatestMessageId?: string
+  renderRoomMessage?: (id: string) => ReactNode
   builderModelLabel?: string
   builderAgentSubtitle?: string
   composerHint?: ReactNode
+  composer?: ReactNode
+  transcriptLabel?: string
   dictationAvailability?: DictationAvailability
   onDictationStart?: () => void
   commandActions?: ChatCommandActions
@@ -85,7 +101,11 @@ export interface AssistantThreadProps {
 }
 
 export function AssistantThread({
+  readOnlyConversation = false,
+  enableBranchActions = true,
   threadHeader,
+  loadOlderHistory,
+  olderHistoryDisabled,
   agentImageUrl,
   agentImagePublicAsset = false,
   agentName,
@@ -101,12 +121,19 @@ export function AssistantThread({
   activities = [],
   deepAgentsState,
   enableAttachments = false,
+  enableComposerResources = true,
   enableMessageQueue = false,
+  enableRunSteer = false,
   conversationId,
   variant = 'default',
+  renderRoomMessage,
+  roomEntryAnchored,
+  roomLatestMessageId,
   builderModelLabel,
   builderAgentSubtitle,
   composerHint,
+  composer,
+  transcriptLabel,
   dictationAvailability,
   onDictationStart,
   commandActions,
@@ -116,10 +143,16 @@ export function AssistantThread({
 }: AssistantThreadProps) {
   const sideChat = useSideChat()
   const tPage = useTranslations('chat.page')
+  const [olderHistoryStatus, setOlderHistoryStatus] = useState<'idle' | 'loading' | 'failed'>(
+    'idle',
+  )
   const isBuilder = variant === 'builder'
+  const isRoom = variant === 'room'
   const [isViewportAtBottom, setIsViewportAtBottom] = useState(true)
+  const roomFollowsLatest = useRef(!roomEntryAnchored)
   const handleViewportScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const nextIsAtBottom = isThreadViewportAtBottom(event.currentTarget)
+    roomFollowsLatest.current = nextIsAtBottom
     setIsViewportAtBottom((current) => (current === nextIsAtBottom ? current : nextIsAtBottom))
   }, [])
   const dynamicContextValue = useMemo<AssistantThreadDynamicContextValue>(
@@ -131,6 +164,8 @@ export function AssistantThread({
       builderAgentSubtitle,
       deepAgentsState,
       isBuilder,
+      enableBranchActions,
+      readOnlyConversation,
       showMessageTimestamp,
       user,
     }),
@@ -142,24 +177,42 @@ export function AssistantThread({
       builderAgentSubtitle,
       deepAgentsState,
       isBuilder,
+      enableBranchActions,
+      readOnlyConversation,
       showMessageTimestamp,
       user,
     ],
   )
   const [searchQuery, setSearchQuery] = useState<string | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    if (isRoom && roomLatestMessageId && roomFollowsLatest.current && viewport) {
+      viewport.scrollTop = viewport.scrollHeight
+    }
+  }, [isRoom, roomLatestMessageId])
+  const openTranscriptSearch = useCallback(
+    async (query: string) => {
+      if (!isRoom && loadOlderHistory && !olderHistoryDisabled) {
+        setOlderHistoryStatus('loading')
+        setOlderHistoryStatus((await loadOlderHistory(true)) ? 'idle' : 'failed')
+      }
+      setSearchQuery(query)
+    },
+    [isRoom, loadOlderHistory, olderHistoryDisabled],
+  )
 
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
         if (viewportRef.current?.offsetParent == null) return
         event.preventDefault()
-        setSearchQuery('')
+        void openTranscriptSearch('')
       }
     }
     window.addEventListener('keydown', handleGlobalKeyDown)
     return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-  }, [])
+  }, [openTranscriptSearch])
 
   return (
     <AssistantThreadDynamicContext.Provider value={dynamicContextValue}>
@@ -172,14 +225,31 @@ export function AssistantThread({
           }
         >
           {threadHeader}
-          {!isBuilder && deepAgentsState && deepAgentsState.todos.length > 0 ? (
-            <MissionControlBar todos={deepAgentsState.todos} />
-          ) : null}
-          {!isBuilder ? <SubagentTeamStrip /> : null}
-          {!isBuilder ? <MemoryRecallChip /> : null}
-          {!isBuilder ? <ExcludedCapabilitiesBanner /> : null}
+          {!isRoom && !isBuilder && (
+            <>
+              {deepAgentsState && deepAgentsState.todos.length > 0 && (
+                <MissionControlBar todos={deepAgentsState.todos} />
+              )}
+              {conversationId ? (
+                <DelegatedChildTasks conversationId={conversationId} />
+              ) : (
+                <SubagentTeamStrip />
+              )}
+              <MemoryRecallChip />
+              <ExcludedCapabilitiesBanner />
+              <ConversationToolGrantChips />
+            </>
+          )}
           <ThreadPrimitive.Viewport
             ref={viewportRef}
+            autoScroll={isRoom ? false : undefined}
+            scrollToBottomOnRunStart={isRoom ? false : undefined}
+            scrollToBottomOnInitialize={isRoom ? false : undefined}
+            scrollToBottomOnThreadSwitch={isRoom ? false : undefined}
+            data-room-read-viewport={isRoom ? true : undefined}
+            tabIndex={isRoom ? 0 : undefined}
+            role={transcriptLabel ? 'region' : undefined}
+            aria-label={transcriptLabel}
             className="min-h-0 flex-1 overflow-y-auto"
             onScroll={handleViewportScroll}
           >
@@ -203,16 +273,68 @@ export function AssistantThread({
                 isBuilder ? 'max-w-4xl space-y-6' : 'max-w-3xl space-y-4',
               )}
             >
+              {loadOlderHistory && (
+                <div className="flex flex-col items-center gap-2">
+                  <Button
+                    type="button"
+                    data-testid="chat-load-older-messages"
+                    size="sm"
+                    variant="outline"
+                    disabled={olderHistoryDisabled || olderHistoryStatus === 'loading'}
+                    onClick={async () => {
+                      const viewport = viewportRef.current
+                      const anchor =
+                        isRoom && viewport
+                          ? [
+                              ...viewport.querySelectorAll<HTMLElement>(
+                                'article[data-moldy-message-id]',
+                              ),
+                            ].find(
+                              (row) =>
+                                row.getBoundingClientRect().bottom >
+                                viewport.getBoundingClientRect().top,
+                            )
+                          : undefined
+                      const oldOffset = anchor?.getBoundingClientRect().top
+                      const currentHeight = viewport?.scrollHeight ?? 0
+                      const currentTop = viewport?.scrollTop ?? 0
+                      setOlderHistoryStatus('loading')
+                      if (await loadOlderHistory()) {
+                        setOlderHistoryStatus('idle')
+                        requestAnimationFrame(() => {
+                          if (!viewport || viewportRef.current !== viewport) return
+                          if (anchor?.isConnected && oldOffset !== undefined)
+                            viewport.scrollTop += anchor.getBoundingClientRect().top - oldOffset
+                          else if (!isRoom)
+                            viewport.scrollTop = currentTop + viewport.scrollHeight - currentHeight
+                        })
+                      } else setOlderHistoryStatus('failed')
+                    }}
+                  >
+                    {tPage(
+                      olderHistoryStatus === 'loading' ? 'loadingOlderHistory' : 'loadOlderHistory',
+                    )}
+                  </Button>
+                  {olderHistoryStatus === 'failed' && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {tPage('olderHistoryFailed')}
+                    </p>
+                  )}
+                </div>
+              )}
               <ThreadPrimitive.Messages>
                 {({ message }) => {
-                  const Component = message.composer.isEditing
-                    ? ASSISTANT_THREAD_MESSAGE_COMPONENTS.UserEditComposer
-                    : message.role === 'user'
-                      ? ASSISTANT_THREAD_MESSAGE_COMPONENTS.UserMessage
-                      : ASSISTANT_THREAD_MESSAGE_COMPONENTS.AssistantMessage
+                  if (isRoom) return <>{renderRoomMessage?.(message.id)}</>
+                  const Component =
+                    message.composer.isEditing && enableBranchActions && !readOnlyConversation
+                      ? ASSISTANT_THREAD_MESSAGE_COMPONENTS.UserEditComposer
+                      : message.role === 'user'
+                        ? ASSISTANT_THREAD_MESSAGE_COMPONENTS.UserMessage
+                        : ASSISTANT_THREAD_MESSAGE_COMPONENTS.AssistantMessage
                   return <Component />
                 }}
               </ThreadPrimitive.Messages>
+              {!isRoom && <CanceledRunSummary />}
             </div>
             <ThreadPrimitive.ViewportFooter className="pointer-events-none sticky bottom-0 z-10 flex justify-center pb-2">
               <ScrollToBottomButton isAtBottom={isViewportAtBottom} />
@@ -221,35 +343,40 @@ export function AssistantThread({
           {dataUI?.map((DataComponent, index) => (
             <DataComponent key={`data-${index}`} />
           ))}
-          <ReconnectIndicator />
-          {isBuilder ? (
-            <Suspense fallback={<BuilderComposerFallback />}>
-              <BuilderComposer modelLabel={builderModelLabel} />
-            </Suspense>
-          ) : (
-            <div className="mx-auto w-full max-w-3xl px-4 pb-4">
-              {composerHint}
-              <ThreadComposer
-                modelName={modelName}
-                showTokenBar={showTokenBar}
-                showContextGauge={showContextGauge}
-                contextWindow={contextWindow}
-                compact={compact}
-                enableAttachments={enableAttachments}
-                enableMessageQueue={enableMessageQueue}
-                focusKey={conversationId}
-                dictationAvailability={dictationAvailability}
-                onDictationStart={onDictationStart}
-                commandActions={{
-                  ...commandActions,
-                  openTranscriptSearch: (argument) => setSearchQuery(argument),
-                }}
-                linkedSkills={linkedSkills}
-                retryLastFailedInput={retryLastFailedInput}
-                resourceContextResetKey={resourceContextResetKey}
-              />
-            </div>
-          )}
+          {!isRoom && <ReconnectIndicator />}
+          {readOnlyConversation || (isRoom && !composer)
+            ? null
+            : (composer ??
+              (isBuilder ? (
+                <Suspense fallback={<BuilderComposerFallback />}>
+                  <BuilderComposer modelLabel={builderModelLabel} />
+                </Suspense>
+              ) : (
+                <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+                  {composerHint}
+                  <ThreadComposer
+                    modelName={modelName}
+                    showTokenBar={showTokenBar}
+                    showContextGauge={showContextGauge}
+                    contextWindow={contextWindow}
+                    compact={compact}
+                    enableAttachments={enableAttachments}
+                    enableComposerResources={enableComposerResources}
+                    enableMessageQueue={enableMessageQueue}
+                    enableRunSteer={enableRunSteer}
+                    focusKey={conversationId}
+                    dictationAvailability={dictationAvailability}
+                    onDictationStart={onDictationStart}
+                    commandActions={{
+                      ...commandActions,
+                      openTranscriptSearch: (argument) => void openTranscriptSearch(argument),
+                    }}
+                    linkedSkills={linkedSkills}
+                    retryLastFailedInput={retryLastFailedInput}
+                    resourceContextResetKey={resourceContextResetKey}
+                  />
+                </div>
+              )))}
         </ThreadPrimitive.Root>
       </ChatConversationContext.Provider>
     </AssistantThreadDynamicContext.Provider>

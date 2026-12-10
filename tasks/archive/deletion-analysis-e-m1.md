@@ -10,7 +10,7 @@
 
 ## 분석 원칙
 
-ADR-008 §이행 전략(M1~M6 마이그레이션 테이블) + `progress.txt` 파일 경계를 기준으로 M1에서 "제거 또는 단순화"할 수 있는 항목을 식별한다. M1은 신규 추가 전용 마일스톤이므로 **drive-by 삭제는 금지**. 발견한 legacy 자산은 모두 후속 마일스톤 티켓으로 분리한다.
+ADR-008 §이행 전략(M1~M6 마이그레이션 테이블) + `tasks/archive/progress-backlog-e-m1.txt` 파일 경계를 기준으로 M1에서 "제거 또는 단순화"할 수 있는 항목을 식별한다. M1은 신규 추가 전용 마일스톤이므로 **drive-by 삭제는 금지**. 발견한 legacy 자산은 모두 후속 마일스톤 티켓으로 분리한다.
 
 ---
 
@@ -87,7 +87,7 @@ M1 스코프(`connections` 테이블 신설 + CRUD API + 신규 테스트)는 �
 
 5. **Alembic `m8_add_connections` downgrade 완전성 (젠슨용 가이드)**
    - 제안: `downgrade()`에서 인덱스 drop → 테이블 drop 순. SQLite 호환을 위해 인덱스 drop은 `op.drop_index(..., table_name="connections")` 명시.
-   - 근거: 백로그 C progress.txt 학습 — SQLite에서 `op.batch_alter_table`/`drop_index` 명시 필요. 왕복 검증(`upgrade → downgrade → upgrade`) 필수.
+   - 근거: 백로그 C tasks/archive/progress-backlog-c.txt 학습 — SQLite에서 `op.batch_alter_table`/`drop_index` 명시 필요. 왕복 검증(`upgrade → downgrade → upgrade`) 필수.
    - 조치: 젠슨이 S3 작성 시 upgrade/downgrade 모두 테스트하고 CHECKPOINT 검증 커맨드 통과 확인.
 
 ---

@@ -70,7 +70,6 @@ def _normalize_provider_name(name: str) -> str:
 
 
 def upgrade() -> None:
-    # 1) tools.connection_id 컬럼 + FK
     op.add_column(
         "tools",
         sa.Column("connection_id", sa.Uuid(), nullable=True),
@@ -84,10 +83,6 @@ def upgrade() -> None:
         ondelete="SET NULL",
     )
 
-    # 2) 이관 추적 테이블 — downgrade에서 "m9가 만든 connection"만 안전히
-    # 삭제할 수 있도록 출처 기록. user-facing `extra_config`에 sentinel을
-    # 박으면 `ConnectionExtraConfig(extra="forbid")` 재검증에 걸려
-    # GET/PATCH가 깨진다. 따라서 별도 테이블로 분리.
     op.create_table(
         "_m9_migrated_connections",
         sa.Column(
@@ -98,7 +93,6 @@ def upgrade() -> None:
         ),
     )
 
-    # 3) mcp_servers → connections 이관
     bind = op.get_bind()
 
     servers = bind.execute(
@@ -112,8 +106,6 @@ def upgrade() -> None:
     if not servers:
         return
 
-    # credential 조회 batch — server별 N+1 SELECT 방지. auth_config가 비어있고
-    # credential_id가 달린 server가 존재하는 경우에만 수행.
     credential_ids_needed = {s[6] for s in servers if (not s[5]) and s[6] is not None}
     credentials_by_id: dict[uuid.UUID, tuple] = {}
     if credential_ids_needed:
@@ -123,8 +115,6 @@ def upgrade() -> None:
         rows = bind.execute(stmt, {"ids": list(credential_ids_needed)}).fetchall()
         credentials_by_id = {r[0]: (r[1], r[2]) for r in rows}
 
-    # (user_id, provider_name) scope 내 충돌을 추적. 기존 connections에도
-    # 동일 scope의 row가 있을 수 있으므로 미리 로드.
     existing = bind.execute(
         sa.text("SELECT user_id, provider_name FROM connections WHERE type = 'mcp'")
     ).fetchall()
@@ -143,8 +133,6 @@ def upgrade() -> None:
         status = server[7] or "active"
         created_at = server[8] or datetime.now(UTC).replace(tzinfo=None)
 
-        # auth_config 는 dict 가정. asyncpg + JSON 컬럼은 dict로 반환되지만,
-        # 문자열로 떨어지는 드라이버 경우를 방어.
         if isinstance(auth_config, str):
             try:
                 auth_config = json.loads(auth_config) if auth_config else {}
@@ -161,17 +149,6 @@ def upgrade() -> None:
             provider_name = f"{base}_{suffix}"[:50]
         taken.add((str(user_id), provider_name))
 
-        # env_vars 결정 로직 (auth 누락 regression 방지):
-        # 1) mcp_servers.auth_config가 dict이면 legacy 평문으로 그대로 이관
-        #    (런타임은 env_var_resolver에서 관용 + 경고)
-        # 2) auth_config 비어있고 credential 연결된 server는 기존
-        #    resolve_server_auth 동작을 유지하기 위해 credentials.field_keys
-        #    (ADR-007) 또는 data_encrypted 복호화로 키를 유도 → 템플릿 자동 생성
-        # 3) credential도 auth_config도 없으면 빈 env_vars로 이관 (정상)
-        # 4) credential은 있으나 키를 복구 못 한 경우 → 이 server는 **migrate
-        #    스킵** (connections row + tools.connection_id 모두 미생성). 기존
-        #    mcp_servers row와 tools.mcp_server_id가 그대로 남아 런타임
-        #    legacy fallback 경로로 계속 동작 (Codex 8차 adversarial F1)
         credential_auth_recoverable = True
         if auth_config:
             env_vars_out = auth_config
@@ -187,15 +164,10 @@ def upgrade() -> None:
                         field_keys_raw = None
                 if isinstance(field_keys_raw, list) and field_keys_raw:
                     field_keys_list = [str(k) for k in field_keys_raw]
-                # else: legacy data_encrypted decrypt fallback removed in M5
-                # along with ``app.services.encryption``. Surviving rows
-                # without field_keys take the legacy mcp_server_id path below.
 
             if field_keys_list:
                 env_vars_out = {k: f"${{credential.{k}}}" for k in field_keys_list}
             else:
-                # 복구 실패 → 이관하지 않고 legacy path 유지. connection 생성
-                # 자체를 건너뛰어 tools.connection_id가 설정되지 않게 한다.
                 import logging
 
                 logging.getLogger("alembic.m9").warning(
@@ -213,7 +185,6 @@ def upgrade() -> None:
             env_vars_out = {}
 
         if not credential_auth_recoverable:
-            # scope taken에서 provider_name 반납 (이 server는 connection 미생성)
             taken.discard((str(user_id), provider_name))
             continue
 
@@ -251,13 +222,11 @@ def upgrade() -> None:
         )
         server_to_connection[server_id] = connection_id
 
-        # 이관 추적: downgrade에서 이 row만 정확히 지울 수 있도록 기록
         bind.execute(
             sa.text("INSERT INTO _m9_migrated_connections (connection_id) VALUES (:id)"),
             {"id": connection_id},
         )
 
-    # 4) tools.mcp_server_id → tools.connection_id 매핑
     for server_id, connection_id in server_to_connection.items():
         bind.execute(
             sa.text("UPDATE tools SET connection_id = :cid WHERE mcp_server_id = :sid"),
@@ -268,16 +237,9 @@ def upgrade() -> None:
 def downgrade() -> None:
     bind = op.get_bind()
 
-    # tools.mcp_server_id 는 upgrade에서 그대로 유지했으므로 역매핑 불필요.
-    # connection_id FK/컬럼만 제거.
     op.drop_constraint("fk_tools_connection_id", "tools", type_="foreignkey")
     op.drop_column("tools", "connection_id")
 
-    # upgrade에서 만든 connections만 제거. `_m9_migrated_connections`
-    # 추적 테이블의 row 기반이라 사용자가 수동으로 만든 type='mcp'
-    # connection은 보존. 추적 테이블 자체도 그 뒤 drop.
-    # 이전 m9 버전이 적용된 DB(추적 테이블 없음)에서도 안전하게 downgrade
-    # 되도록 테이블 존재 여부를 먼저 확인한다.
     tracking_exists = bind.execute(
         sa.text(
             "SELECT 1 FROM information_schema.tables WHERE table_name = '_m9_migrated_connections'"

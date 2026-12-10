@@ -187,7 +187,7 @@ Connection으로 흡수 후 drop. 데이터는 마이그레이션으로 이관 (
   - `agent_tools.config` drop (inline override)
 - legacy fallback 코드 제거 (credential_service의 `resolve_server_auth`, `tool.credential_id` 분기)
 - 타입/주석 정리 (`lib/types/index.ts`에서 deprecated 필드 제거)
-- HANDOFF.md 업데이트 — E 완료, 다음 작업 = 멀티 유저 인증
+- 9597bc6cf:HANDOFF.md 업데이트 — E 완료, 다음 작업 = 멀티 유저 인증
 
 ---
 
@@ -270,7 +270,7 @@ pnpm lint && pnpm build
 - **M5**: 프론트 중심 — `frontend` 에이전트 또는 단독.
 - **M6**: Cleanup — 작지만 회귀 위험 크므로 QA에 집중.
 
-각 마일스톤 완료 시 HANDOFF.md 갱신 + 다음 마일스톤 문서 링크.
+각 마일스톤 완료 시 9597bc6cf:HANDOFF.md 갱신 + 다음 마일스톤 문서 링크.
 
 ---
 
@@ -280,5 +280,5 @@ pnpm lint && pnpm build
 - [ ] `backend/tests/` 신규 + 회귀 전체 PASS
 - [ ] `frontend/` lint + build PASS
 - [ ] 프론트/백 타입 동기화
-- [ ] HANDOFF.md 진행 상태 반영
+- [ ] 9597bc6cf:HANDOFF.md 진행 상태 반영
 - [ ] ADR-008 상태 업데이트 (필요 시)

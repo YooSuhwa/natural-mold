@@ -5,7 +5,6 @@ export interface ChipInfo {
   kind: ChipKind
   status: ChipStatus
   title: string
-  /** 보조 라벨 — 도구는 결과 길이/개수, plan은 todos 카운트 등. */
   meta?: string | undefined
 }
 

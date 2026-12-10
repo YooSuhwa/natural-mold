@@ -13,6 +13,7 @@ import {
   resetGovernanceMocks,
 } from './org-admin-mocks'
 
+vi.mock('@/lib/auth/session', () => ({ useSession: () => ({ data: { id: 'admin' } }) }))
 vi.mock('@/lib/api/organizations', async () => (await import('./org-admin-mocks')).orgApiMock)
 vi.mock(
   '@/lib/api/org-governance',
@@ -158,11 +159,19 @@ describe('OrgMembersContent invitations and limits (S10/S11)', () => {
     api.putUserLimit.mockResolvedValue(makeLimitView({ scope: 'user', id: 'u1' }))
     render(<OrgMembersContent />)
 
-    await userEvent.click(await screen.findByRole('button', { name: '월 한도' }))
+    await userEvent.click(await screen.findByRole('button', { name: '사용 한도' }))
     const dialog = await screen.findByRole('dialog')
-    await userEvent.type(await within(dialog).findByLabelText('월 한도(USD)'), '30')
+    await userEvent.click(await within(dialog).findByRole('checkbox', { name: '개인 월간 한도' }))
+    await userEvent.type(within(dialog).getByLabelText('개인 월간 한도 금액(USD)'), '30')
     await userEvent.click(within(dialog).getByRole('button', { name: '저장' }))
-    await waitFor(() => expect(api.putUserLimit).toHaveBeenCalledWith('org-1', 'u1', '30', 'v7'))
+    await waitFor(() =>
+      expect(api.putUserLimit).toHaveBeenCalledWith(
+        'org-1',
+        'u1',
+        { month: '30' },
+        'policy-version',
+      ),
+    )
     expect(api.getUserLimit).toHaveBeenCalledWith('org-1', 'u1')
   })
 
@@ -172,7 +181,7 @@ describe('OrgMembersContent invitations and limits (S10/S11)', () => {
     render(<OrgMembersContent />)
     expect(await screen.findByText('Kim')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '구성원 초대' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '월 한도' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '사용 한도' })).not.toBeInTheDocument()
     expect(api.listInvitations).not.toHaveBeenCalled()
   })
 

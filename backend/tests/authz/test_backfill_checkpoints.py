@@ -46,7 +46,6 @@ async def test_new_optional_checkpoint_identity_blocks_rollback(
     prepared_connection: AsyncConnection,
     name: CheckpointName,
 ) -> None:
-    # Given: an optional physical checkpoint table exists before the migration.
     connection = prepared_connection
     table = checkpoint_table(name)
     await connection.run_sync(table.create)
@@ -65,10 +64,8 @@ async def test_new_optional_checkpoint_identity_blocks_rollback(
         column.name: (2 if column.name in ("idx", "v") else "new") for column in table.primary_key
     }
     await connection.execute(sa.insert(table).values(**added))
-    # When: post-m82 graph state has no declared FK but does have a new identity.
     with pytest.raises(ValueError, match=f"m82.*{name}"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: rollback preserves original company scope and both checkpoint rows.
     await assert_scopes_preserved(connection)
     assert await connection.scalar(sa.select(sa.func.count()).select_from(table)) == 2
 
@@ -76,7 +73,6 @@ async def test_new_optional_checkpoint_identity_blocks_rollback(
 async def test_reparented_checkpoint_key_blocks_rollback(
     prepared_connection: AsyncConnection,
 ) -> None:
-    # Given: checkpoint identity is unchanged but its parent checkpoint reference changes.
     connection = prepared_connection
     table = checkpoint_table("checkpoints")
     await connection.run_sync(table.create)
@@ -90,9 +86,7 @@ async def test_reparented_checkpoint_key_blocks_rollback(
     )
     await connection.run_sync(execute, m82.upgrade)
     await connection.execute(sa.update(table).values(parent_checkpoint_id="new-parent"))
-    # When: only reference keys, rather than payload bytes, are compared.
     with pytest.raises(ValueError, match="m82.*checkpoints"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: no parent scope is changed by the rejected rollback.
     await assert_scopes_preserved(connection)
     assert await connection.scalar(sa.select(table.c.parent_checkpoint_id)) == "new-parent"

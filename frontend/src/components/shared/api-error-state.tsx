@@ -8,11 +8,10 @@ import { AlertCircleIcon, LockKeyholeIcon, SearchXIcon } from 'lucide-react'
 import { PermissionRequiredState } from '@/components/access-requests/permission-required-state'
 import { ReadinessDialog } from '@/components/readiness/readiness-dialog'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { mapApiErrorToUiState, type ApiErrorUiKind } from '@/lib/api/client'
+import { ApiError, mapApiErrorToUiState, type ApiErrorUiKind } from '@/lib/api/client'
 import type { RequestLevel, RequestableType } from '@/lib/types/access-request'
 import { cn } from '@/lib/utils'
 
-/** i18n key under `common.apiError` per kind. */
 export const API_ERROR_MESSAGE_KEY: Record<ApiErrorUiKind, string> = {
   unauthenticated: 'unauthenticated',
   permission_required: 'permissionRequired',
@@ -26,6 +25,11 @@ export const API_ERROR_MESSAGE_KEY: Record<ApiErrorUiKind, string> = {
   unknown: 'unknown',
 }
 
+const API_ERROR_CODE_MESSAGE_KEY: Record<string, string | undefined> = {
+  registration_not_approved: 'registrationNotApproved',
+  registration_review_required: 'registrationReviewRequired',
+}
+
 export interface ApiErrorResource {
   type: RequestableType
   id: string
@@ -35,18 +39,11 @@ export interface ApiErrorResource {
 
 interface ApiErrorStateProps {
   error: unknown
-  /** The resource the screen shows: a 403 `permission_required` offers an access request. */
   resource?: ApiErrorResource
   onRetry?: () => void
-  /** Extra actions (e.g. back to the list). */
   children?: ReactNode
 }
 
-/**
- * The shared screen-level error (plan 13.1): 401, 403 `permission_required` (H-01 request
- * access), `capability_required`, `org_access_denied`, 404, 409 `agent_not_ready`
- * (S21 panel), 429 `quota_exceeded`, 503 `authz_unavailable`, anything else.
- */
 export function ApiErrorState({ error, resource, onRetry, children }: ApiErrorStateProps) {
   const t = useTranslations('common.apiError')
   const ui = mapApiErrorToUiState(error)
@@ -111,10 +108,11 @@ export function ApiErrorState({ error, resource, onRetry, children }: ApiErrorSt
   )
 }
 
-/** Toast text for a failed mutation: the shared message, or `fallback` for unknown errors. */
 export function useApiErrorMessage(): (error: unknown, fallback: string) => string {
   const t = useTranslations('common.apiError')
   return (error, fallback) => {
+    const code = error instanceof ApiError ? API_ERROR_CODE_MESSAGE_KEY[error.code] : undefined
+    if (code) return t(`codes.${code}`)
     const { kind } = mapApiErrorToUiState(error)
     return kind === 'unknown' ? fallback : t(`${API_ERROR_MESSAGE_KEY[kind]}.description`)
   }

@@ -49,8 +49,6 @@ def _embedded_ipv4(ip: IPAddress) -> ipaddress.IPv4Address | None:
 
 
 def is_blocked_address(ip: IPAddress) -> bool:
-    # ``is_global`` is False for private, loopback, link-local (169.254.169.254 metadata),
-    # reserved, unspecified and carrier-grade NAT ranges; multicast is excluded explicitly.
     embedded = _embedded_ipv4(ip)
     if embedded is not None and is_blocked_address(embedded):
         return True
@@ -100,6 +98,11 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
         )
         self._resolver = resolver or system_resolver
 
+    async def _addresses(self, host: str, port: int) -> list[str]:
+        if private_allowed(host):
+            return [host]
+        return await public_addresses(normalize_host(host), port, self._resolver)
+
     async def connect_tcp(
         self,
         host: str,
@@ -107,15 +110,13 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
         timeout: float | None = None,  # noqa: ASYNC109 — httpcore backend interface
         **kwargs: Any,
     ) -> httpcore.AsyncNetworkStream:
-        if private_allowed(host):
-            return await self._inner.connect_tcp(host, port, timeout, **kwargs)
         last: Exception | None = None
-        for address in await public_addresses(normalize_host(host), port, self._resolver):
+        for address in await self._addresses(host, port):
             try:
                 return await self._inner.connect_tcp(address, port, timeout, **kwargs)
             except (httpcore.ConnectError, httpcore.ConnectTimeout, OSError) as exc:
                 last = exc
-        if last is None:  # unreachable: public_addresses never returns an empty list
+        if last is None:
             raise OutboundBlockedError(f"host '{host}' has no address to dial")
         raise last
 
@@ -135,7 +136,7 @@ def pin(transport: httpx.AsyncHTTPTransport, backend: httpcore.AsyncNetworkBacke
     """Install ``backend`` on the transport's pool (httpx exposes no parameter for it)."""
 
     pool = transport._pool  # noqa: SLF001
-    if not hasattr(pool, "_network_backend"):  # fail loudly if httpcore changes layout
+    if not hasattr(pool, "_network_backend"):
         raise RuntimeError("httpcore connection pool has no _network_backend")
     pool._network_backend = backend  # noqa: SLF001
 
@@ -162,7 +163,13 @@ class GuardTransport(httpx.AsyncBaseTransport):
             raise OutboundBlockedError(f"scheme '{url.scheme}' is not allowed")
         if self._literal_check and is_ip_literal(host) and not private_allowed(host):
             _public(host, [host])
-        return await self._inner.handle_async_request(request)
+        omit_cookies = request.extensions.get("moldy_omit_cookies") is True
+        if omit_cookies:
+            request.headers.pop("Cookie", None)
+        response = await self._inner.handle_async_request(request)
+        if omit_cookies:
+            response.headers.pop("Set-Cookie", None)
+        return response
 
     async def aclose(self) -> None:
         await self._inner.aclose()

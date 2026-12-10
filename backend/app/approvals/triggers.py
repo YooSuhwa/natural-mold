@@ -74,7 +74,7 @@ async def _end(
 async def settle(run_id: uuid.UUID, status: str, context: OrgContext) -> None:
     """End the schedule run a resumed run answered (no-op for every other run)."""
     if status == "interrupted":
-        return  # waiting again: the new requests carry the schedule run on
+        return
     async with tenant_session(context, maker=async_session) as db:
         row = (
             await db.execute(
@@ -89,7 +89,7 @@ async def settle(run_id: uuid.UUID, status: str, context: OrgContext) -> None:
         if row is None or row.trigger_run_id is None:
             return
         trigger_run = await db.get(AgentTriggerRun, row.trigger_run_id, with_for_update=True)
-        if trigger_run is None or trigger_run.status != WAITING:
+        if trigger_run is None or trigger_run.status != WAITING or row.conversation_id is None:
             return
         expired = row.status == "expired"
         outcome = "success" if status == "completed" and not expired else "failed"
@@ -122,7 +122,7 @@ async def abandon(tenant: TenantScoped, request_ids: Iterable[uuid.UUID]) -> Non
             if await still_pending(db, ApprovalRequest.trigger_run_id == trigger_run_id):
                 continue
             trigger_run = await db.get(AgentTriggerRun, trigger_run_id, with_for_update=True)
-            if trigger_run is None or trigger_run.status != WAITING:
+            if trigger_run is None or trigger_run.status != WAITING or row.conversation_id is None:
                 continue
             reason = row.reason or "approval_canceled"
             await _end(

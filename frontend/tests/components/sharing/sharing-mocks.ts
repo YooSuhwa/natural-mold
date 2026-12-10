@@ -5,6 +5,7 @@ export const grantsApiMock = {
     list: vi.fn(),
     create: vi.fn(),
     access: vi.fn(),
+    roomProjection: vi.fn(),
     transfer: vi.fn(),
     revoke: vi.fn(),
   },
@@ -52,7 +53,6 @@ export function accessList(overrides: Partial<AccessList> = {}): AccessList {
   }
 }
 
-/** Fail the test on any React / Base UI accessibility or prop warning. */
 export function trapConsole() {
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)

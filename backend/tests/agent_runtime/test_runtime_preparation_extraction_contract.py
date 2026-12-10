@@ -113,7 +113,9 @@ async def test_preparation_bindings_are_resolved_at_call_time(
     monkeypatch.setattr(builder, "_append_e2e_ui_data_demo_tool", append_named("ui-data"))
     monkeypatch.setattr(builder, "_memory_write_policy_for_run", memory_policy)
     monkeypatch.setattr(builder, "build_memory_tools", lambda **_kwargs: [memory_tool])
-    monkeypatch.setattr(builder, "_resolve_middleware_model_params", lambda configs, _keys: configs)
+    monkeypatch.setattr(
+        builder, "_resolve_middleware_model_params", lambda configs, _keys, **_route: configs
+    )
     monkeypatch.setattr(
         builder,
         "_build_default_reliability_middleware",
@@ -182,7 +184,6 @@ async def test_preparation_bindings_are_resolved_at_call_time(
     assert "<i>" not in trigger.system_prompt
     assert "memory-context" in calls
     assert "interrupt:True:False" in calls
-    # 17.3: a trigger builds the attended policy too, then applies it unattended.
     assert "interrupt:False:False" in calls
 
 

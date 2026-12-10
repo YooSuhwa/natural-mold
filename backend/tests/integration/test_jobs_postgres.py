@@ -15,10 +15,13 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app import database
+from app.authz.org_context import OrgContext
 from app.config import settings
+from app.conversation_runs.triggers import scheduled_request
 from app.database import SessionTenant, platform_session, tenant_session
 from app.jobs import service
 from app.models.job import Job
+from app.scheduler import build_trigger_schedule_fingerprint
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 
 pytestmark = pytest.mark.integration
@@ -83,10 +86,13 @@ async def test_two_workers_never_take_the_same_job(lab: RlsLab, app_maker: Maker
         taken: list[UUID] = []
         while True:
             async with platform_session("jobs.worker", maker=app_maker) as db:
-                claim = await service.claim(db, worker_id=worker, types=("test.pg",), lease={})
-            if claim is None:
+                claims, full_batch = await service.claim_batch(
+                    db, worker_id=worker, types=("test.pg",), lease={}, limit=2
+                )
+            assert len(claims) <= 2
+            taken.extend(claim.job_id for claim in claims)
+            if not full_batch:
                 return taken
-            taken.append(claim.job_id)
 
     first, second = await asyncio.gather(take("w1"), take("w2"))
 
@@ -108,8 +114,57 @@ async def test_a_company_session_sees_only_its_own_jobs(lab: RlsLab, app_maker: 
     async with tenant_session(SessionTenant(lab.tenant_a, None), maker=app_maker) as db:
         assert await db.get(Job, job_a) is not None
         assert await db.get(Job, job_b) is None
-        # Company A's session cannot finish company B's job even with the right claim.
         assert not await service.succeed(db, job_b, "w1", {"x": 1})
     async with tenant_session(SessionTenant(lab.tenant_b, None), maker=app_maker) as db:
         row = await db.get(Job, job_b)
         assert row is not None and row.state == "running"
+
+
+async def test_reconciled_date_waits_for_the_first_commit_and_returns_its_job(
+    lab: RlsLab, app_maker: Maker
+) -> None:
+    context = OrgContext(_org(lab, lab.tenant_a), lab.tenant_a, uuid4())
+    trigger = uuid4()
+
+    def firing(day: int) -> service.EnqueueRequest:
+        schedule = build_trigger_schedule_fingerprint(
+            "one_time", {"scheduled_at": f"2030-01-{day:02d}T10:00:00Z"}
+        )
+        return scheduled_request(trigger, schedule)
+
+    async with (
+        platform_session("scheduler.trigger_dispatch", maker=app_maker) as first,
+        platform_session("scheduler.trigger_dispatch", maker=app_maker) as second,
+    ):
+        pid = await second.scalar(sa.text("SELECT pg_backend_pid()"))
+        first_pid = await first.scalar(sa.text("SELECT pg_backend_pid()"))
+        original = await service.enqueue(first, context, firing(1), actor_id=None)
+        original_id = original.id
+        async with asyncio.TaskGroup() as tasks:
+            replay = tasks.create_task(service.enqueue(second, context, firing(1), actor_id=None))
+            try:
+                async with asyncio.timeout(10):
+                    while True:
+                        with lab.admin.connect() as observer:
+                            blockers = observer.scalar(
+                                sa.text("SELECT pg_blocking_pids(:pid)"), {"pid": pid}
+                            )
+                        if first_pid in blockers:
+                            break
+                        if replay.done():
+                            assert replay.result().id == original_id, "duplicate scheduled date"
+                            pytest.fail("second admission completed before the first commit")
+                        await asyncio.sleep(0.01)
+            finally:
+                await first.commit()
+        assert replay.result().id == original_id
+        rescheduled = await service.enqueue(second, context, firing(2), actor_id=None)
+        assert rescheduled.id != original_id
+        rescheduled_id = rescheduled.id
+        await second.commit()
+        assert set(
+            await second.scalars(sa.select(Job.id).where(Job.resource_id == str(trigger)))
+        ) == {
+            original_id,
+            rescheduled_id,
+        }

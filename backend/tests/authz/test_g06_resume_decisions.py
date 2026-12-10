@@ -1,7 +1,7 @@
 """G-06: resume decisions are checked on the server before the graph (plan 11.5).
 
 Done-when: decisions outside the pending interrupt's allow-list are refused with a
-typed 4xx and no resume run (protocol ``input.respond`` and REST ``/messages/resume``);
+typed 4xx and no resume run on the AG-UI command endpoint;
 allowed decisions — including a name-less ``edit`` (edit-by-index) and the AD-4
 ``scope: "session"`` approve — still pass.
 """
@@ -14,15 +14,14 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.routers.conversation_resume_decisions import decision_problem
+from app.services.conversation_resume_decisions import decision_problem
 from tests.authz.g03_support import (
+    ag_ui_resume_input,
     approval_payload,
     auth_payload,
-    commands_url,
-    respond_command,
     resume_runs,
     seed_conversation,
-    seed_interrupted,
+    seed_native_interrupt,
 )
 
 AUTH, HITL = auth_payload(attempt=2), approval_payload()
@@ -79,14 +78,14 @@ def test_approval_allows_each_actions_whitelist_and_name_less_edit(response: Any
 @pytest.mark.parametrize(
     "response",
     [
-        _d({"type": "edit", "edited_action": {"args": {}}}, {"type": "approve"}),  # skill: no edit
+        _d({"type": "edit", "edited_action": {"args": {}}}, {"type": "approve"}),
         _d({"type": "respond", "message": "x"}, {"type": "approve"}),
-        _d({"type": "approve"}),  # count mismatch
+        _d({"type": "approve"}),
         _d({"type": "approve"}, {"type": "approve"}, {"type": "approve"}),
-        _d({"type": "approve"}, {"type": "edit"}),  # edit without edited_action.args
+        _d({"type": "approve"}, {"type": "edit"}),
         _d({"type": "approve", "tool": "x"}, {"type": "approve"}),
         _d({"type": "reject", "scope": "session"}, {"type": "approve"}),
-        {"type": "approve"},  # not the decisions envelope
+        {"type": "approve"},
     ],
 )
 def test_approval_refuses_decisions_outside_the_allow_list(response: Any) -> None:
@@ -98,13 +97,6 @@ def test_unreadable_review_config_fails_closed_and_other_interrupts_pass() -> No
     broken = {"action_requests": [{"name": "a"}], "review_configs": [{"action_name": "a"}]}
     assert decision_problem(_d({"type": "approve"}), broken) is not None
     assert decision_problem({"answer": "x"}, {"type": "ask_user", "question": "?"}) is None
-
-
-def _no_worker(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fail(**_kwargs: Any) -> None:
-        raise AssertionError("a refused resume must not start a run")
-
-    monkeypatch.setattr("app.routers.conversation_agent_protocol.start_conversation_run", fail)
 
 
 @pytest.mark.asyncio
@@ -121,7 +113,7 @@ def _no_worker(monkeypatch: pytest.MonkeyPatch) -> None:
         (AUTH, _d({"type": "respond", "message": "retry", "attempt": 1}), 409, "STALE_INTERRUPT"),
     ],
 )
-async def test_input_respond_refuses_before_any_resume_run(
+async def test_ag_ui_refuses_invalid_answers_before_any_resume_run(
     client: AsyncClient,
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
@@ -131,57 +123,25 @@ async def test_input_respond_refuses_before_any_resume_run(
     code: str,
 ) -> None:
     conversation = await seed_conversation(db)
-    await seed_interrupted(db, conversation, payload)
-    _no_worker(monkeypatch)
+    iid = await seed_native_interrupt(db, conversation, monkeypatch, payload)
+    result = await client.post(
+        f"/api/conversations/{conversation.id}/ag-ui/runs",
+        json=ag_ui_resume_input(conversation.id, response, iid),
+    )
 
-    result = await client.post(commands_url(conversation), json=respond_command(response))
-
-    assert result.status_code == status
+    assert result.status_code == status, result.text
     assert result.json()["error"]["code"] == code
     assert await resume_runs(db, conversation) == []
 
 
 @pytest.mark.asyncio
-async def test_rest_resume_refuses_a_decision_outside_the_allow_list(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    conversation = await seed_conversation(db)
-    await seed_interrupted(db, conversation, approval_payload())
-
-    async def fail(**_kwargs: Any) -> None:
-        raise AssertionError("a refused resume must not start a run")
-
-    monkeypatch.setattr("app.routers.chat_resume_entries.start_conversation_run", fail)
-    body = _d({"type": "edit", "edited_action": {"args": {}}}, {"type": "approve"})
-    result = await client.post(f"/api/conversations/{conversation.id}/messages/resume", json=body)
-
-    assert result.status_code == 422
-    assert result.json()["error"]["code"] == "INVALID_RESUME_DECISION"
-    assert await resume_runs(db, conversation) == []
-
-
-@pytest.mark.asyncio
-async def test_rest_resume_stale_checks_the_auth_attempt(
+async def test_legacy_trace_cannot_authorize_reexecution_on_its_own(
     client: AsyncClient, db: AsyncSession
-) -> None:
-    conversation = await seed_conversation(db)
-    await seed_interrupted(db, conversation, auth_payload(1), auth_payload(2))
-    body = _d({"type": "respond", "message": "retry", "attempt": 1})
-    result = await client.post(f"/api/conversations/{conversation.id}/messages/resume", json=body)
-
-    assert result.status_code == 409
-    assert result.json()["error"]["code"] == "STALE_INTERRUPT"
-    assert await resume_runs(db, conversation) == []
-
-
-@pytest.mark.asyncio
-async def test_rest_resume_checks_a_legacy_trace_interrupt_too(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.agent_runtime import event_names
     from app.models.message_event import MessageEvent
 
-    conversation = await seed_conversation(db)  # no interrupted run row: legacy trace only
+    conversation = await seed_conversation(db)
     db.add(
         MessageEvent(
             conversation_id=conversation.id,
@@ -192,16 +152,11 @@ async def test_rest_resume_checks_a_legacy_trace_interrupt_too(
     )
     await db.commit()
 
-    async def checkpoint(_config: Any, *_saver: Any) -> list[dict[str, Any]]:
-        return [{"interrupt_id": "cp-1", "payload": approval_payload(), "namespace": []}]
-
-    monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol_interrupts.interrupt_payloads_from_checkpointer",
-        checkpoint,
+    result = await client.post(
+        f"/api/conversations/{conversation.id}/ag-ui/runs",
+        json=ag_ui_resume_input(conversation.id, _d({"type": "reject"}), "cp-1"),
     )
-    body = _d({"type": "edit", "edited_action": {"args": {}}}, {"type": "approve"})
-    result = await client.post(f"/api/conversations/{conversation.id}/messages/resume", json=body)
 
-    assert result.status_code == 422
-    assert result.json()["error"]["code"] == "INVALID_RESUME_DECISION"
+    assert result.status_code == 409, result.text
+    assert result.json()["error"]["code"] == "STALE_INTERRUPT"
     assert await resume_runs(db, conversation) == []

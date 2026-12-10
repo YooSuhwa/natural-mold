@@ -170,7 +170,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Only this revision writes migration-kind marketplace grants; the ACL was never touched.
     op.get_bind().execute(
         sa.delete(_grants).where(
             _grants.c.resource_type == "marketplace_item", _grants.c.grant_kind == "migration"

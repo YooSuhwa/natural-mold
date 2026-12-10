@@ -16,12 +16,7 @@ function decision(id: string, action: 'approve' | 'deny' | 'cancel', body: objec
   })
 }
 
-/** Access request API (plan 9.7 "접근 요청", S18; H-01). */
 export const accessRequestsApi = {
-  /**
-   * `undefined` is the 202 answer: the server never says whether the resource exists or
-   * whether a request was recorded (plan 8.4). A view means a real (or the pending) request.
-   */
   create: (body: AccessRequestCreate) =>
     apiFetch<AccessRequestView | undefined>(BASE, { method: 'POST', body: JSON.stringify(body) }),
   list: (box: RequestBox, cursor?: string | null) => {

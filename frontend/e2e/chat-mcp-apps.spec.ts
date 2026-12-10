@@ -10,7 +10,11 @@ import {
   test,
   type CsrfHeaders,
 } from './fixtures'
-import { startMcpAppsFixture, type McpAppsFixture } from './helpers/mcp-apps-fixture'
+import {
+  servePinnedMcpAppShim,
+  startMcpAppsFixture,
+  type McpAppsFixture,
+} from './helpers/mcp-apps-fixture'
 import {
   isKnownShimRequestFailure,
   unexpectedMcpAppsBrowserErrors,
@@ -110,6 +114,57 @@ function isToolCallProxyResponse(response: Response, seeded: SeededMcpApp): bool
   return isRecord(body) && body.method === 'tools/call'
 }
 
+function expectRestoredWidget(snapshot: unknown, seeded: SeededMcpApp, bindingId: string) {
+  if (
+    !isRecord(snapshot) ||
+    !Array.isArray(snapshot.messages) ||
+    !Array.isArray(snapshot.messageLinks)
+  ) {
+    throw new Error('The chat snapshot is missing its public messages or links')
+  }
+  const messages = snapshot.messages.filter(isRecord)
+  const widgets = messages.filter(
+    (row) => row.role === 'activity' && row.activityType === 'moldy.mcp_app',
+  )
+  expect(widgets).toHaveLength(1)
+  const widget = widgets[0]
+  if (!widget || !isRecord(widget.content)) throw new Error('Expected a bound MCP App pointer')
+  const publicToolCallId = requiredString(widget.content, 'public_tool_call_id')
+  expect(publicToolCallId).not.toBe(seeded.toolCallId)
+  expect(widget.content).toMatchObject({
+    run_id: seeded.runId,
+    binding_id: bindingId,
+    tool_call_id: seeded.toolCallId,
+  })
+  for (const privateField of [
+    'mcp_app',
+    'structured_content',
+    'structuredContent',
+    'result_meta',
+  ]) {
+    expect(widget.content).not.toHaveProperty(privateField)
+  }
+  const issuer = messages.find(
+    (row) =>
+      row.role === 'assistant' &&
+      Array.isArray(row.toolCalls) &&
+      row.toolCalls.some((call: unknown) => isRecord(call) && call.id === publicToolCallId),
+  )
+  if (!issuer) throw new Error('The widget has no matching public tool issuance')
+  expect(messages).toContainEqual(
+    expect.objectContaining({ role: 'tool', toolCallId: publicToolCallId }),
+  )
+  expect(snapshot.messageLinks).toContainEqual(
+    expect.objectContaining({
+      messageId: widget.id,
+      physicalRunId: seeded.runId,
+      parentMessageId: issuer.id,
+      parentToolCallId: publicToolCallId,
+    }),
+  )
+  return publicToolCallId
+}
+
 test.describe('Chat MCP Apps', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
   test.skip(
@@ -118,11 +173,14 @@ test.describe('Chat MCP Apps', () => {
   )
 
   test('rehydrates a real bound app and proxies its widget tool call', async ({
+    baseURL,
     page,
     request,
     errors,
   }, testInfo) => {
     test.setTimeout(60_000)
+    if (!baseURL) throw new Error('MCP Apps E2E requires a configured frontend URL')
+    const shimRequests = await servePinnedMcpAppShim(page, new URL(baseURL).origin)
     const consoleErrors: ConsoleErrorObservation[] = []
     const requestFailures: RequestFailureObservation[] = []
     page.on('console', (message) => {
@@ -134,7 +192,6 @@ test.describe('Chat MCP Apps', () => {
       try {
         frameUrl = request_.frame().url()
       } catch {
-        // Requests without a frame remain observable and fail classification below.
       }
       requestFailures.push({
         url: request_.url(),
@@ -166,7 +223,32 @@ test.describe('Chat MCP Apps', () => {
       expect(JSON.stringify(appSeed.artifact)).not.toContain('Authorization')
       expect(JSON.stringify(appSeed.artifact)).not.toContain(fixture.url)
 
-      await page.goto(`/agents/${appSeed.agentId}/conversations/${appSeed.conversationId}`)
+      const conversationPath = `/api/conversations/${appSeed.conversationId}`
+      const widgetPath = `${conversationPath}/runs/${appSeed.runId}/mcp-apps/${encodeURIComponent(appSeed.toolCallId)}`
+      const bindingId = requiredString(mcpApp, 'binding_id')
+      const privateReads: string[] = []
+      page.on('response', (response) => {
+        const url = new URL(response.url())
+        if (
+          response.ok() &&
+          response.request().method() === 'GET' &&
+          url.pathname === widgetPath
+        ) {
+          privateReads.push(url.searchParams.get('binding_id') ?? '')
+        }
+      })
+      const waitForSnapshot = () =>
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' &&
+            new URL(response.url()).pathname === `${conversationPath}/ag-ui/history-page`,
+        )
+      const [snapshot] = await Promise.all([
+        waitForSnapshot(),
+        page.goto(`/agents/${appSeed.agentId}/conversations/${appSeed.conversationId}`),
+      ])
+      expect(snapshot.ok()).toBe(true)
+      const publicToolCallId = expectRestoredWidget((await snapshot.json()).history, appSeed, bindingId)
       const app = page.locator(`[data-mcp-app-resource="${RESOURCE_URI}"]`)
       await expect(app).toBeVisible({ timeout: 20_000 })
 
@@ -174,6 +256,8 @@ test.describe('Chat MCP Apps', () => {
       await expect(appFrame).toHaveCount(1, { timeout: 20_000 })
       const frame = appFrame.contentFrame()
       await expect(frame.getByText('Weather: 23 C')).toBeVisible({ timeout: 20_000 })
+      expect(privateReads).toContain(bindingId)
+      expect(shimRequests()).toBeGreaterThan(0)
       const [toolResponse] = await Promise.all([
         page.waitForResponse((response) => isToolCallProxyResponse(response, appSeed)),
         frame.getByRole('button', { name: 'Refresh weather' }).click(),
@@ -194,6 +278,42 @@ test.describe('Chat MCP Apps', () => {
         path: screenshotPath,
         contentType: 'image/png',
       })
+      await apiDeleteOk(
+        request,
+        `${API_BASE}/api/mcp-servers/${appSeed.mcpServerId}`,
+        csrfHeaders,
+      )
+      seeded = null
+      const [restored] = await Promise.all([waitForSnapshot(), page.reload()])
+      expect(restored.ok()).toBe(true)
+      const { history: body } = await restored.json()
+      if (!isRecord(body) || !Array.isArray(body.messages))
+        throw new Error('Missing restored messages')
+      expect(body.messages).not.toContainEqual(
+        expect.objectContaining({ activityType: 'moldy.mcp_app' }),
+      )
+      expect(body.messages).toContainEqual(
+        expect.objectContaining({ role: 'tool', toolCallId: publicToolCallId }),
+      )
+      const genericTool = page
+        .getByRole('button')
+        .filter({ has: page.getByText('weather', { exact: true }) })
+      await expect(genericTool).toBeVisible()
+      await expect(app).toHaveCount(0)
+      const denied = await request.get(`${API_BASE}${widgetPath}`, {
+        params: { binding_id: bindingId },
+      })
+      expect(denied.status()).toBe(404)
+      testInfo.annotations.push({
+        type: 'moldy.mcp-apps-authorization.v1',
+        description: JSON.stringify({
+          refreshToolStatus: toolResponse.status(),
+          restoredSnapshotStatus: restored.status(),
+          genericToolVisible: await genericTool.isVisible(),
+          revokedFrameCount: await app.count(),
+          revokedResultStatus: denied.status(),
+        }),
+      })
       const unexpectedErrors = unexpectedMcpAppsBrowserErrors(
         consoleErrors,
         requestFailures,
@@ -206,8 +326,6 @@ test.describe('Chat MCP Apps', () => {
       expect(unexpectedErrors).toEqual({ consoleErrors: [], requestFailures: [] })
       expect(errors.console).toEqual(consoleErrors.map((error) => error.text))
       expect(errors.page).toEqual([])
-      // Optional shim telemetry varies by network availability. Account for
-      // only the narrowly classified shim failures in the shared collector.
       const shimFailureCodes = requestFailures
         .filter((failure) => isKnownShimRequestFailure(failure, new URL(page.url()).origin))
         .map((failure) =>

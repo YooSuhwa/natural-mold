@@ -14,9 +14,12 @@ from typing import Any, Literal
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.conversation_runs.site import current_lease_loss
+from app.services.conversation_run_fence import RunFence
+
 logger = logging.getLogger("app.services.conversation_run_worker")
 
-CancelReason = Literal["stop", "steer", "shutdown"]
+CancelReason = Literal["stop", "steer", "shutdown", "ownership_lost"]
 _CANCEL_POLL_SECONDS = 0.25
 
 
@@ -50,16 +53,33 @@ class RunTaskRegistry:
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
         self._cancel_reasons: dict[uuid.UUID, CancelReason] = {}
         self._finishing: set[uuid.UUID] = set()
+        self._fences: dict[uuid.UUID, RunFence] = {}
 
     def start(self, run_id: uuid.UUID, task: asyncio.Task[None]) -> None:
+        lost = current_lease_loss(run_id)
+        if lost is not None and lost.is_set():
+            task.cancel()
+            return
         existing = self._tasks.get(run_id)
         if existing is not None and not existing.done():
             task.cancel()
             raise RunTaskAlreadyRegisteredError(f"run task already exists: {run_id}")
+        if existing is not None:
+            self.discard(run_id)
         self._tasks[run_id] = task
 
+        async def stop_on_lease_loss(signal: asyncio.Event) -> None:
+            await signal.wait()
+            if self.get(run_id) is task:
+                self.request_cancel(run_id, reason="ownership_lost")
+
+        watcher = asyncio.create_task(stop_on_lease_loss(lost)) if lost is not None else None
+
         def _discard(done_task: asyncio.Task[None]) -> None:
-            self.discard(run_id)
+            if watcher is not None:
+                watcher.cancel()
+            if self._tasks.get(run_id) is done_task:
+                self.discard(run_id)
             with contextlib.suppress(asyncio.CancelledError):
                 exc = done_task.exception()
                 if exc is not None:
@@ -78,6 +98,9 @@ class RunTaskRegistry:
             raise RunTaskRegistrationError("no current task is available for registration")
         self.start(run_id, task)
         return task
+
+    def bind_fence(self, fence: RunFence) -> None:
+        self._fences[fence.run_id] = fence
 
     def get(self, run_id: uuid.UUID) -> asyncio.Task[None] | None:
         return self._tasks.get(run_id)
@@ -98,7 +121,12 @@ class RunTaskRegistry:
 
     def request_cancel(self, run_id: uuid.UUID, *, reason: CancelReason) -> bool:
         task = self._tasks.get(run_id)
-        if task is None or task.done() or run_id in self._finishing:
+        if (
+            task is None
+            or task.done()
+            or run_id in self._finishing
+            or self._cancel_reasons.get(run_id) == "ownership_lost"
+        ):
             return False
         self._cancel_reasons[run_id] = reason
         if task.cancelling() == 0:
@@ -110,17 +138,22 @@ class RunTaskRegistry:
 
     def discard(self, run_id: uuid.UUID) -> None:
         self._tasks.pop(run_id, None)
+        self._fences.pop(run_id, None)
         self._cancel_reasons.pop(run_id, None)
         self._finishing.discard(run_id)
 
     async def shutdown(self, timeout_seconds: float = 10.0) -> None:
         items = [(run_id, task) for run_id, task in self._tasks.items() if not task.done()]
+        owned = [item for item in items if self.cancel_reason(item[0]) != "ownership_lost"]
         try:
-            await worker_attr("_persist_shutdown_intent")([run_id for run_id, _task in items])
+            await worker_attr("_persist_shutdown_intent")(
+                [self._fences.get(run_id, run_id) for run_id, _task in owned]
+            )
         except SQLAlchemyError:
             logger.exception("failed to persist conversation run shutdown intent")
-        for run_id, _task in items:
-            self.request_cancel(run_id, reason="shutdown")
+        for run_id, task in owned:
+            if self.get(run_id) is task:
+                self.request_cancel(run_id, reason="shutdown")
         tasks = [task for _, task in items]
         if tasks:
             try:
@@ -133,6 +166,3 @@ class RunTaskRegistry:
                     "timed out waiting for %d conversation run task(s) during shutdown",
                     len(tasks),
                 )
-        self._tasks.clear()
-        self._cancel_reasons.clear()
-        self._finishing.clear()

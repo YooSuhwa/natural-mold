@@ -18,7 +18,7 @@ from app.database import SCOPE_INFO_KEY, SessionTenant, bind_tenant
 
 
 def is_unbound(db: AsyncSession) -> bool:
-    info = getattr(db, "info", None)  # test doubles may not carry a dict
+    info = getattr(db, "info", None)
     return isinstance(info, dict) and info.get(SCOPE_INFO_KEY) is None
 
 

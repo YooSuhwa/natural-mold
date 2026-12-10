@@ -23,7 +23,13 @@ from app.models.conversation_run import ConversationRun
 from app.models.mcp_server import McpServer
 from app.models.notification import Notification
 from tests.authz.e09_support import OUTSIDER, acting_as, make_admin, seed_outsider
-from tests.authz.g03_support import approval_payload, seed_conversation, seed_interrupted
+from tests.authz.g03_support import (
+    ag_ui_resume_input,
+    ag_ui_run_input,
+    approval_payload,
+    seed_conversation,
+    seed_interrupted,
+)
 from tests.authz.unit_scope_fixture import TEST_ORG_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
@@ -40,7 +46,7 @@ async def _agent_with_work(db: AsyncSession) -> tuple[Conversation, dict[str, An
     )
     assert interrupted is not None
     interrupted.tenant_id, interrupted.org_id = conversation.tenant_id, conversation.org_id
-    other = await seed_conversation(db)  # a second conversation of a second agent
+    other = await seed_conversation(db)
     running = ConversationRun(
         conversation_id=other.id,
         agent_id=agent_id,
@@ -126,7 +132,6 @@ async def test_stopping_an_agent_blocks_first_then_stops_everything_it_has_going
         "canceled",
         "emergency_stop",
     )
-    # The same target again is the same stop.
     again = await _stop(client, "agent", work["agent_id"])
     assert again.json()["id"] == body["id"]
 
@@ -141,12 +146,14 @@ async def test_a_stopped_agent_starts_nothing_new_not_even_a_resume(
     with pytest.raises(AppError) as refused:
         await emergency.refuse_run(db, tenant_id=conversation.tenant_id, agent_id=work["agent_id"])
     assert refused.value.code == emergency.STOPPED_CODE
-    resume = await client.post(
-        f"/api/conversations/{conversation.id}/messages/resume",
-        json={"decisions": [{"type": "approve"}, {"type": "approve"}]},
-    )
-    assert resume.status_code == 409
-    assert resume.json()["error"]["code"] == emergency.STOPPED_CODE
+    path = f"/api/conversations/{conversation.id}/ag-ui/runs"
+    for body in (
+        ag_ui_run_input(conversation.id),
+        ag_ui_resume_input(conversation.id, {"decisions": [{"type": "approve"}] * 2}),
+    ):
+        refused_http = await client.post(path, json=body)
+        assert refused_http.status_code == 409, refused_http.text
+        assert refused_http.json()["error"]["code"] == emergency.STOPPED_CODE
 
 
 @pytest.mark.asyncio
@@ -183,7 +190,6 @@ async def test_someone_unrelated_cannot_stop_an_agent_but_a_company_admin_can(
         allowed = await _stop(client, "agent", work["agent_id"])
     assert allowed.status_code == 201, allowed.text
 
-    # The owner hears about a stop someone else made.
     async with TestSession() as check:
         [note] = list(
             await check.scalars(
@@ -210,7 +216,7 @@ async def test_a_release_needs_a_reason_restores_the_deployments_and_keeps_sched
         deployment = await check.get(AgentDeployment, work["deployment"])
         trigger = await check.get(AgentTrigger, work["trigger"])
     assert deployment is not None and deployment.status == "active"
-    assert trigger is not None and trigger.status == "paused"  # its owner resumes it
+    assert trigger is not None and trigger.status == "paused"
     await emergency.refuse_run(db, tenant_id=conversation.tenant_id, agent_id=work["agent_id"])
     assert (await client.get(URL)).json()["items"] == []
     history = (await client.get(f"{URL}?active=false")).json()["items"]
@@ -225,7 +231,6 @@ async def test_only_the_owner_or_a_company_admin_releases(
 
     _conversation, work = await _agent_with_work(db)
     await seed_outsider(db)
-    # An organization admin of the agent's organization may stop it, not release it.
     db.add(
         OrganizationRoleGrant(
             org_id=TEST_ORG_ID,

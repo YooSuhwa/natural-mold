@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { TokenUsageBreakdown } from '@/lib/types'
-import { render, screen } from '../../../../tests/test-utils'
+import budget from '../../../../tests/fixtures/member-usage-limits.json'
+import { render, screen, userEvent } from '../../../../tests/test-utils'
 import { ContextWindowGauge } from '../context-window-gauge'
+
+vi.mock('@/lib/hooks/use-my-usage', () => ({
+  useMyUsageBudget: () => ({ data: budget, isError: false }),
+}))
 
 function usage(over: Partial<TokenUsageBreakdown>): TokenUsageBreakdown {
   return {
@@ -15,10 +20,13 @@ function usage(over: Partial<TokenUsageBreakdown>): TokenUsageBreakdown {
 
 describe('ContextWindowGauge', () => {
   it('점유량은 prompt_tokens 단독 — cache_*를 더하지 않는다', () => {
-    // prompt 700k + cache 300k. cache를 더하면 100%가 되지만 prompt 단독이라 70%.
     render(
       <ContextWindowGauge
-        usage={usage({ prompt_tokens: 700000, cache_creation_tokens: 200000, cache_read_tokens: 100000 })}
+        usage={usage({
+          prompt_tokens: 700000,
+          cache_creation_tokens: 200000,
+          cache_read_tokens: 100000,
+        })}
         contextWindow={1000000}
         modelName="claude-sonnet-4-6"
       />,
@@ -54,14 +62,36 @@ describe('ContextWindowGauge', () => {
 
   it('context_window null: 숨기지 않고 비활성 + "한도 미설정" 표시', () => {
     render(
-      <ContextWindowGauge usage={usage({ prompt_tokens: 500000 })} contextWindow={null} modelName="scripted" />,
+      <ContextWindowGauge
+        usage={usage({ prompt_tokens: 500000 })}
+        contextWindow={null}
+        modelName="scripted"
+      />,
     )
     const trigger = screen.getByRole('button')
-    expect(trigger).toBeInTheDocument() // 숨기지 않음
-    expect(trigger.textContent).toContain('한도 미설정')
-    expect(trigger).toHaveAttribute('aria-label', '컨텍스트 한도 미설정')
-    // 점유율(%) 텍스트는 없다.
+    expect(trigger).toBeInTheDocument()
+    expect(trigger.textContent).toContain('미설정')
+    expect(trigger).toHaveAttribute(
+      'aria-label',
+      '컨텍스트와 사용 한도 열기 · 컨텍스트 크기 미설정',
+    )
     expect(trigger.textContent).not.toContain('%')
+  })
+
+  it('링을 키보드로 열어 현재 조직의 두 잔액을 읽고 닫는다', async () => {
+    const user = userEvent.setup()
+    render(<ContextWindowGauge usage={usage({ prompt_tokens: 96000 })} contextWindow={400000} />)
+    const ring = screen.getByRole('button', { name: /96,000.*400,000.*24%/ })
+    ring.focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText('$7.50 남음')).toBeVisible()
+    expect(screen.getByText('$37.50 남음')).toBeVisible()
+    expect(screen.getByRole('link', { name: '설정에서 사용량 보기' })).toHaveAttribute(
+      'href',
+      '/settings/usage',
+    )
+    await user.keyboard('{Escape}')
+    expect(ring).toHaveFocus()
   })
 
   it('usage null(첫 턴 전): 0%로 빈 상태', () => {

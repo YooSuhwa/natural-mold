@@ -119,8 +119,6 @@ async def test_resolver_rejects_other_users_explicit(db: AsyncSession) -> None:
     result = await resolve_credential_for_model(
         db, model, other_cred.id, unit_context(TEST_USER_ID)
     )
-    # Explicit-but-invalid does NOT silently fall through to default — the
-    # mismatch usually indicates stale UI state and we want it surfaced.
     assert result is None
 
 
@@ -193,3 +191,60 @@ def test_pick_default_for_provider_falls_back_to_first() -> None:
 
 def test_pick_default_for_provider_empty_list() -> None:
     assert pick_default_for_provider([], "openai") is None
+
+
+@pytest.mark.asyncio
+async def test_each_fallback_route_needs_its_own_permitted_key(db: AsyncSession) -> None:
+    from app.agent_runtime.credential_access import AgentCredentialAccess
+    from app.agent_runtime.fallback_credentials import bind_fallback_credentials
+    from app.agent_runtime.identity import (
+        AgentRunSource,
+        make_agent_runtime_name,
+        resolve_agent_run_identity,
+    )
+    from app.models.agent import Agent
+
+    context = unit_context(TEST_USER_ID)
+    primary = _make_model()
+    cred = await _make_credential(db, TEST_USER_ID, definition_key="anthropic", name="secondary")
+    target = Model(
+        provider="anthropic",
+        model_name="test-route",
+        display_name="Secondary",
+        default_credential_id=cred.id,
+    )
+    db.add_all([primary, target])
+    await db.flush()
+    agent = Agent(id=uuid.uuid4(), user_id=TEST_USER_ID, model=primary)
+    access = AgentCredentialAccess(
+        context,
+        resolve_agent_run_identity(
+            agent_id=agent.id,
+            agent_owner_user_id=TEST_USER_ID,
+            caller_user_id=TEST_USER_ID,
+            runtime_name=make_agent_runtime_name(agent.id),
+            identity_mode="fixed",
+            source=AgentRunSource.CHAT,
+        ),
+    )
+    entry = {
+        "provider": target.provider,
+        "model_name": target.model_name,
+        "base_url": target.base_url,
+        "model_id": str(target.id),
+    }
+
+    bound = await bind_fallback_credentials(db, [entry], agent, access)
+    assert bound == [{**entry, "api_key": "sk-secondary"}]
+    target.base_url = "https://different.test/v1"
+    entry["base_url"] = target.base_url
+    cred.allowed_hosts = ["api.anthropic.com"]
+    await db.flush()
+    assert await bind_fallback_credentials(db, [entry], agent, access) == [
+        {**entry, "api_key": None}
+    ]
+    target.default_credential_id = None
+    await db.flush()
+    assert await bind_fallback_credentials(db, [entry], agent, access) == [
+        {**entry, "api_key": None}
+    ]

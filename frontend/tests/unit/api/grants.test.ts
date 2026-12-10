@@ -38,6 +38,24 @@ describe('grantsApi', () => {
       ['/api/grants/grant-1', { method: 'DELETE' }],
     ])
   })
+
+  it('checks room grants and access with the server even if the browser has cached an earlier reply', async () => {
+    await grantsApi.access('room', 'room-1')
+    await grantsApi.list('room', 'room-1')
+    expect(apiFetch.mock.calls).toEqual([
+      ['/api/resources/room/room-1/access', { cache: 'no-store' }],
+      ['/api/resources/room/room-1/grants', { cache: 'no-store' }],
+    ])
+  })
+
+  it('reads the exact persisted grant generation when confirming room access', async () => {
+    const { signal } = new AbortController()
+    await grantsApi.roomProjection('r/1', 'g/1', '2026-12-03T04:00:00.123456+09:00', signal)
+    expect(apiFetch).toHaveBeenCalledWith(
+      '/api/resources/room/r%2F1/grants/g%2F1/projection?granted_at=2026-12-03T04%3A00%3A00.123456%2B09%3A00',
+      { cache: 'no-store', signal },
+    )
+  })
 })
 
 describe('AppError details', () => {

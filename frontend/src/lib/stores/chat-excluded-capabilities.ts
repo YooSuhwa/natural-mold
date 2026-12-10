@@ -1,16 +1,5 @@
 import { atom } from 'jotai'
 
-/**
- * F-06 / plan 13.6 — capabilities the run's access plan left out, per conversation.
- *
- * The backend ships `moldy.excluded_capabilities` once at run start (v3 custom channel,
- * legacy SSE event) with per-(type, reason) counts only — never resource ids — and only
- * when something was excluded. So every run start (v3 `running`, legacy `message_start`)
- * clears the notice: a later clean run hides the banner. Runs are remembered in arrival
- * order; a replay of an older run (reload/reconnect) never resurrects its notice over a
- * newer run, and a replay of the latest run keeps the user's dismissal.
- */
-
 export type ExcludedCapabilityReason = 'broken' | 'denied'
 
 export interface ExcludedCapabilityGroup {
@@ -26,14 +15,12 @@ export interface ExcludedCapabilitiesNotice {
 }
 
 export interface ConversationExclusions {
-  /** Run ids seen in arrival order (bounded). */
   readonly runs: readonly string[]
   readonly notice: ExcludedCapabilitiesNotice | null
 }
 
 const MAX_RUNS = 50
 
-/** Legacy panels without a conversation (assistant panel, test chat) share one slot. */
 export const NO_CONVERSATION_SCOPE = '__no_conversation__'
 
 export function excludedCapabilitiesScope(conversationId: string | null | undefined): string {
@@ -48,7 +35,6 @@ function withRun(entry: ConversationExclusions, runId: string): ConversationExcl
   return { runs: [...entry.runs, runId].slice(-MAX_RUNS), notice: null }
 }
 
-/** A run started: a new run clears the notice; a replayed (already seen) run is a no-op. */
 export const startExcludedCapabilitiesRunAtom = atom(
   null,
   (get, set, payload: { conversationId: string | null | undefined; runId: string }) => {
@@ -67,7 +53,6 @@ export const setExcludedCapabilitiesAtom = atom(
     set,
     payload: {
       conversationId: string | null | undefined
-      /** The run the event belongs to; `undefined` = the latest run seen. */
       runId: string | undefined
       groups: readonly ExcludedCapabilityGroup[]
     },
@@ -77,7 +62,7 @@ export const setExcludedCapabilitiesAtom = atom(
     let entry = current[scope] ?? EMPTY
     const latest = entry.runs.at(-1)
     const runId = payload.runId ?? latest ?? 'unknown-run'
-    if (entry.runs.includes(runId) && runId !== latest) return // older run's replay
+    if (entry.runs.includes(runId) && runId !== latest) return
     if (!entry.runs.includes(runId)) entry = withRun(entry, runId)
     const previous = entry.notice
     const dismissed = previous?.runKey === runId ? previous.dismissed : false

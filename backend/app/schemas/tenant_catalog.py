@@ -39,13 +39,25 @@ class TenantModelView(BaseModel):
     is_default: bool
     is_visible: bool
     default_credential_id: uuid.UUID | None
-    company_enabled: bool  # platform → company tiers keep it
-    requires_company_key: bool  # platform model while platform keys are not allowed
-    allowed_org_ids: OrgIds | None  # None = every organization (platform models only)
+    company_enabled: bool
+    requires_company_key: bool
+    allowed_org_ids: OrgIds | None
+
+
+class PromptCacheSetting(BaseModel):
+    org_ids: OrgIds
+    source: Literal["installation", "company"]
+    updated_at: datetime
+
+
+class PromptCacheUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    org_ids: OrgIds | None
 
 
 class TenantModelList(BaseModel):
     model_config = ConfigDict(frozen=True)
+    prompt_cache: PromptCacheSetting
     items: tuple[TenantModelView, ...]
     allow_system_models: bool
 
@@ -109,12 +121,12 @@ class TenantLlmSettingUpdate(BaseModel):
 class TenantLlmSettingView(BaseModel):
     model_config = ConfigDict(frozen=True)
     role: str
-    inherits: bool  # no company override: the platform default applies (when allowed)
+    inherits: bool
     credential_id: uuid.UUID | None
     credential_name: str | None
     provider: str | None
     model_name: str | None
-    configured: bool  # the effective slot resolves to a credential and a model
+    configured: bool
 
 
 class TenantLlmSettingsView(BaseModel):

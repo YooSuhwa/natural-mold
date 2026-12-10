@@ -258,3 +258,38 @@ async def test_api_compat_surface_uses_one_durable_owner(
     assert durable_runs[0].status == "completed"
     participants = tuple(await db.scalars(select(ConversationRunAgent)))
     assert [(row.agent_id_snapshot, row.role) for row in participants] == [(agent.id, "root")]
+
+
+async def test_direct_stream_disconnect_before_response_headers_settles_admission(
+    db, monkeypatch
+) -> None:
+    from starlette.types import Message
+
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
+    _agent, deployment, key, _cleartext = await _seed_deployed_agent_with_key(db)
+    principal = ApiKeyPrincipal(
+        key=key, user_id=key.user_id, context=await resolve_api_key_actor(db, key)
+    )
+    response = await _run_stream_response(
+        request=AgentRunRequest(
+            agent_id=deployment.public_id,
+            input=AgentRunInput(messages=[{"role": "user", "content": "Hello"}]),
+        ),
+        db=db,
+        principal=principal,
+        thread_id=None,
+    )
+
+    async def disconnected(_message: Message) -> None:
+        raise OSError("HTTP client disconnected")
+
+    with pytest.raises(OSError, match="disconnected"):
+        await response.stream_response(disconnected)
+
+    db.expire_all()
+    envelope = await db.scalar(select(AgentApiRun))
+    assert envelope is not None and envelope.status == "canceled"
+    execution = await db.get(ConversationRun, envelope.conversation_run_id)
+    assert execution is not None and execution.cancellation_acknowledged_at is not None

@@ -12,10 +12,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_failure_diagnostics as diagnostics  # noqa: E402
-import e2e_runner_playwright as playwright  # noqa: E402
-from e2e_cleanup_export import validate_export  # noqa: E402
-from postgres_cleanup_checker import ManifestValidationError  # noqa: E402
+import e2e_failure_diagnostics as diagnostics
+import e2e_runner_playwright as playwright
+from e2e_cleanup_export import validate_export
+from postgres_cleanup_checker import ManifestValidationError
 
 
 def _sha256(content: bytes) -> str:
@@ -105,7 +105,6 @@ def _set_untrusted_status(rejection: dict[str, object]) -> None:
 
 
 def test_execution_parse_reports_only_unexpected_terminal_failures(tmp_path: Path) -> None:
-    # Given actual and expected Playwright failures in one execution receipt.
     receipt = tmp_path / "execution.json"
     receipt.write_text(
         json.dumps(
@@ -162,10 +161,8 @@ def test_execution_parse_reports_only_unexpected_terminal_failures(tmp_path: Pat
         )
     )
 
-    # When the richer execution parser reads the receipt.
     execution = playwright.parse_playwright_execution_json(receipt)
 
-    # Then only the unexpected failure can enter sanitized export diagnostics.
     assert len(execution.nodes) == 2
     assert [
         (item.node_id, item.status, item.location, item.network_failure_codes)
@@ -247,7 +244,6 @@ def test_failure_diagnostic_serializer_rejects_location_for_another_safe_spec() 
 
 
 def test_execution_parse_bounds_unexpected_failure_diagnostics(tmp_path: Path) -> None:
-    # Given more unexpected results than the failure-export policy permits.
     receipt = tmp_path / "execution.json"
     receipt.write_text(
         json.dumps(
@@ -274,21 +270,15 @@ def test_execution_parse_bounds_unexpected_failure_diagnostics(tmp_path: Path) -
         )
     )
 
-    # When diagnostics are parsed.
-    with pytest.raises(playwright.PlaywrightReceiptError, match="unexpected_outcome_limit"):
-        playwright.parse_playwright_execution_json(receipt)
-
-    # Then unbounded failed-test metadata cannot reach the persistent export.
+    report = playwright.parse_playwright_execution_json(receipt)
+    assert len(report.nodes) == report.unexpected_failure_count == 17
+    assert len(report.unexpected_outcomes) == diagnostics.MAX_FAILURE_DIAGNOSTICS
 
 
 def test_validate_export_accepts_manifest_only_sanitized_source_rejection(tmp_path: Path) -> None:
-    # Given an empty export whose manifest records only allowlisted failure metadata.
     export = _write_fallback_export(tmp_path, _source_rejection())
 
-    # When the independent export checker validates it.
     validate_export(export, "scripted-full", tmp_path)
-
-    # Then the failed run retains safe diagnostics without retaining raw artifacts.
 
 
 def test_validate_export_accepts_manifest_only_rejection_without_failed_tests(
@@ -332,16 +322,12 @@ def test_validate_export_accepts_manifest_only_rejection_without_failed_tests(
 def test_validate_export_rejects_untrusted_source_rejection_metadata(
     tmp_path: Path, mutate: Callable[[dict[str, object]], None]
 ) -> None:
-    # Given one malformed source-rejection field or an excessive diagnostic list.
     rejection = _source_rejection()
     mutate(rejection)
     export = _write_fallback_export(tmp_path, rejection)
 
-    # When the checker reads the persisted manifest-only export.
     with pytest.raises(ManifestValidationError):
         validate_export(export, "scripted-full", tmp_path)
-
-    # Then unknown rules, unsafe paths, extra fields, and untrusted diagnostics fail closed.
 
 
 @pytest.mark.parametrize("mutation", ["omitted", "mismatch"])
@@ -364,7 +350,6 @@ def test_validate_export_requires_receipt_manifest_rejection_parity(
 def test_validate_export_rejects_source_rejection_with_persisted_raw_artifact(
     tmp_path: Path,
 ) -> None:
-    # Given a source-rejection manifest that also declares an otherwise valid raw artifact.
     rejection = _source_rejection()
     export = _write_fallback_export(tmp_path, rejection)
     directory = tmp_path / str(export["export_directory"])
@@ -389,8 +374,21 @@ def test_validate_export_rejects_source_rejection_with_persisted_raw_artifact(
     export["manifest"] = manifest_file
     export["files"] = [manifest_file, artifact]
 
-    # When the persistent export is validated.
     with pytest.raises(ManifestValidationError):
         validate_export(export, "scripted-full", tmp_path)
 
-    # Then manifest-only fallback cannot accidentally retain a raw diagnostic file.
+
+@pytest.mark.parametrize("invalid_total", [True, 16, 19, "17"])
+def test_overflow_total_is_bounded_by_verified_test_ids(invalid_total: object) -> None:
+    payload = {
+        "status": "failed",
+        "executed_ids": [str(i) for i in range(18)],
+        "unexpected_failure_count": 17,
+    }
+    assert diagnostics.validated_failure_count(payload, 16) == 17
+    with pytest.raises(diagnostics.FailureDiagnosticError):
+        diagnostics.validated_failure_count(
+            {**payload, "unexpected_failure_count": invalid_total}, 16
+        )
+    with pytest.raises(diagnostics.FailureDiagnosticError):
+        diagnostics.validated_failure_count({**payload, "status": "passed"}, 16)

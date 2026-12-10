@@ -13,11 +13,13 @@ import {
   test,
   expect,
 } from './fixtures'
+import {
+  restoreCompanyPolicy,
+  saveCompanyPolicy,
+  type SavedCompanyPolicy,
+} from './helpers/company-guardrails'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// Company guardrails (guardrail-minimum-plan.md §3.4) on a real backend: the E2E user is
-// its company's admin. Sets the policy, makes a company template, edits and publishes it.
-// Screens are kept under output/captures/guardrails for review.
 const CAPTURE_DIR = path.join('..', 'output', 'captures', 'guardrails')
 
 async function capture(page: Page, name: string, fullPage = true): Promise<void> {
@@ -58,25 +60,33 @@ async function putPolicy(
 test.describe('Company guardrails (company admin)', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
+  let saved: SavedCompanyPolicy | undefined
+  test.beforeAll(async ({ request }) => {
+    saved = await saveCompanyPolicy(request)
+  })
+  test.afterAll(async ({ request }) => {
+    if (saved) await restoreCompanyPolicy(request, saved)
+  })
+
   test('sets an enforced policy and publishes a company template', async ({ page }) => {
     const csrf = await loginApi(page.request)
     const tenantId = await homeTenant(page)
     const policyUrl = `${API_BASE}/api/tenants/${tenantId}/guardrails`
     const name = `고객 상담 ${Date.now()}`
-    // Start from "agents choose" whatever an earlier run left.
     await putPolicy(page, policyUrl, csrf, {
       mode: 'open',
       default_template: null,
       locked_rules: [],
     })
-    // Tall enough for the settings pane, which scrolls inside the page.
     await page.setViewportSize({ width: 1280, height: 1900 })
 
     await page.goto('/settings/company/guardrails')
-    await expect(page.getByRole('button', { name: '강제' })).toBeEnabled({ timeout: 20_000 })
+    await expect(page.getByRole('button', { name: '강제', exact: true })).toBeEnabled({
+      timeout: 20_000,
+    })
     await capture(page, '01-company-guardrails.png')
 
-    await page.getByRole('button', { name: '강제' }).click()
+    await page.getByRole('button', { name: '강제', exact: true }).click()
     await page.getByLabel('기본 템플릿').click()
     await page.getByRole('option', { name: /kr-default/ }).click()
     const locks = page.getByRole('group', { name: '잠근 규칙' })
@@ -115,7 +125,10 @@ test.describe('Company guardrails (company admin)', () => {
     await expect(
       page.getByRole('listitem').filter({ hasText: name }).getByText('v1', { exact: true }),
     ).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByRole('button', { name: '강제' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: '강제', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
     await expect(secrets).toBeChecked()
     await capture(page, '05-template-published.png')
 

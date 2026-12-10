@@ -2,7 +2,7 @@
 
 **역할**: 저커버그 (TTH 프론트엔드 사일로)
 **작업 디렉토리**: `/Users/chester/dev/ref/natural-mold/frontend/`
-**참조**: ADR-010, sheet-deletion-analysis.md, progress.txt 2026-05-01 섹션
+**참조**: ADR-010, sheet-deletion-analysis.md, tasks/archive/2026-05-06-service-llm-key/progress.txt 2026-05-01 섹션
 
 ---
 
@@ -71,7 +71,7 @@
 
 **검증**: `pnpm build`. 토큰 추가만 했으니 통과 예상. `--primary` 변경은 기존 사용처에 시각 영향 있지만 빌드는 통과해야 함.
 
-**파괴적 변경 노트**: `bg-primary text-white` 같은 가정이 깨지는 사용처는 본 스토리에서 건드리지 않고 progress.txt에 메모. Sprint 2(S4/S5)에서 일괄 처리.
+**파괴적 변경 노트**: `bg-primary text-white` 같은 가정이 깨지는 사용처는 본 스토리에서 건드리지 않고 tasks/archive/2026-05-06-service-llm-key/progress.txt에 메모. Sprint 2(S4/S5)에서 일괄 처리.
 
 ### Phase 3 — UI 베이스 컴포넌트 정비
 
@@ -126,9 +126,9 @@
 
 ## 완료 보고 (사티아)
 
-1. AUDIT.log에 한 줄 추가:
+1. ed6ba503f:AUDIT.log에 한 줄 추가:
    `[ISO시간] zuckerberg S3_DONE 토큰+베이스 정비+DialogShell 6개 신규 — pnpm build PASS`
-2. progress.txt에 패턴 1-3줄:
+2. tasks/archive/2026-05-06-service-llm-key/progress.txt에 패턴 1-3줄:
    - shadcn dialog/sheet 실제 export 시그니처
    - globals.css `@theme inline` 매핑 시 주의점 (있으면)
    - 파괴적 변경(`--primary`) 사이드 이펙트 (있으면 위치)

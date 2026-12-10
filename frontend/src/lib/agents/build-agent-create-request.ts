@@ -1,7 +1,9 @@
 import type {
+  Agent,
   AgentCreateRequest,
   AgentIdentityMode,
   MiddlewareConfigEntry,
+  ModelParams,
   RuntimePolicyV1,
 } from '@/lib/types'
 
@@ -20,24 +22,34 @@ type AgentCreateRequestInput = {
   topP: number
   maxTokens: number
   openerQuestions?: string[]
-  /**
-   * `undefined` keeps legacy create callers byte-for-byte compatible;
-   * `null` explicitly asks the server for its recommended policy.
-   */
   runtimePolicy?: RuntimePolicyV1 | null
+  saved?: Pick<Agent, 'middleware_configs' | 'model_params'>
 }
 
-/**
- * Build the existing agent-create request used by manual and visual creation.
- *
- * Untouched legacy callers omit `runtime_policy`. The manual-create advanced
- * control passes either an explicit recommended `null` or a complete policy.
- */
+export function buildMiddlewareConfigs(
+  types: Iterable<string>,
+  savedConfigs: readonly MiddlewareConfigEntry[] | null | undefined,
+): MiddlewareConfigEntry[] {
+  return Array.from(types).flatMap((type) => {
+    const saved = (savedConfigs ?? []).filter((config) => config.type === type)
+    if (saved.length === 0) return [{ type, params: {} }]
+    return saved.map((config) => ({ type, params: structuredClone(config.params ?? {}) }))
+  })
+}
+
+export function buildModelParams(
+  values: { temperature: number; topP: number; maxTokens: number },
+  saved: ModelParams | null | undefined,
+): ModelParams {
+  return {
+    ...structuredClone(saved ?? {}),
+    temperature: values.temperature,
+    top_p: values.topP,
+    max_tokens: values.maxTokens,
+  }
+}
+
 export function buildAgentCreateRequest(input: AgentCreateRequestInput): AgentCreateRequest {
-  const middleware_configs: MiddlewareConfigEntry[] = Array.from(input.middlewareTypes, (type) => ({
-    type,
-    params: {},
-  }))
   const request: AgentCreateRequest = {
     name: input.name,
     description: input.description,
@@ -48,12 +60,11 @@ export function buildAgentCreateRequest(input: AgentCreateRequestInput): AgentCr
     mcp_tool_ids: Array.from(input.mcpToolIds),
     skill_ids: Array.from(input.skillIds),
     sub_agent_ids: Array.from(input.subAgentIds),
-    middleware_configs,
-    model_params: {
-      temperature: input.temperature,
-      top_p: input.topP,
-      max_tokens: input.maxTokens,
-    },
+    middleware_configs: buildMiddlewareConfigs(
+      input.middlewareTypes,
+      input.saved?.middleware_configs,
+    ),
+    model_params: buildModelParams(input, input.saved?.model_params),
   }
   if (input.openerQuestions !== undefined) {
     request.opener_questions = input.openerQuestions

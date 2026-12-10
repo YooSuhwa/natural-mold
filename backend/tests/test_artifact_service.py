@@ -555,7 +555,6 @@ async def test_library_lists_batch_load_summary_metadata(tmp_path: Path) -> None
         normalized = " ".join(statement.upper().split())
         if not normalized.startswith("SELECT"):
             return
-        # Bound artifact batching separately from current account/membership reads.
         if " FROM USERS " in normalized or " FROM ORGANIZATIONS " in normalized:
             return
         select_statements.append(statement)

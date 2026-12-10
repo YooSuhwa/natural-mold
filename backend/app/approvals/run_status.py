@@ -42,7 +42,7 @@ class RunStatusItem:
     completed_at: datetime | None
 
 
-def _state_filter(state: RunState):  # noqa: ANN202 - SQL expression
+def _state_filter(state: RunState):
     if state == "running":
         return ConversationRun.status.in_(RUN_ACTIVE_STATUSES)
     if state == "failed":

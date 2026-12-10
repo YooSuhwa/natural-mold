@@ -33,6 +33,7 @@ from app.config import settings
 
 if TYPE_CHECKING:
     from opensandbox import Sandbox
+    from opensandbox.config import ConnectionConfig
     from opensandbox.models.sandboxes import NetworkPolicy
 
 logger = logging.getLogger(__name__)
@@ -43,8 +44,6 @@ _STARTED = "/workspace/.moldy-started"
 SANDBOX_UID = 1000
 MAX_OUTPUT_FILE_BYTES = 52_428_800
 MAX_OUTPUT_TOTAL_BYTES = 209_715_200
-# Seconds the sandbox outlives the command, so a backend that dies mid-run still
-# leaves a sandbox the server expires on its own.
 _LIFETIME_MARGIN_SECONDS = 120
 _INTERNAL_RANGES = (
     "0.0.0.0/8",
@@ -59,8 +58,6 @@ _INTERNAL_RANGES = (
     "fe80::/10",
 )
 _DOMAIN = re.compile(r"^(\*\.)?([a-z0-9-]{1,63}\.)+[a-z]{2,63}$")
-# Skills that keep a workspace outside the conversation (OpenWiki clones into the
-# shared ``workspaces`` directory). A throwaway sandbox cannot hold it yet.
 HOST_WORKSPACE_SKILLS = frozenset({"openwiki"})
 
 
@@ -107,8 +104,6 @@ def network_policy(domains: Sequence[str]) -> NetworkPolicy:
 
     if not domains:
         return NetworkPolicy(defaultAction="deny", egress=[])
-    # Rules are evaluated in order: an allowed name resolving to an internal address
-    # still hits a deny first.
     rules = [NetworkRule(action="deny", target=cidr) for cidr in _INTERNAL_RANGES]
     rules += [NetworkRule(action="allow", target=domain) for domain in domains]
     return NetworkPolicy(defaultAction="deny", egress=rules)
@@ -118,6 +113,7 @@ def network_policy(domains: Sequence[str]) -> NetworkPolicy:
 def trace_span(run_id: str | None, metadata: dict[str, Any]) -> Iterator[Any]:
     """A ``sandbox`` span on the run's Langfuse trace; nothing when tracing is off."""
     from app.observability import langfuse
+    from app.observability.langfuse_context import without_exception_details
 
     span_cm = None
     if run_id is not None and langfuse.is_langfuse_enabled():
@@ -129,16 +125,16 @@ def trace_span(run_id: str | None, metadata: dict[str, Any]) -> Iterator[Any]:
                 trace_context={"trace_id": langfuse._trace_id_for_run(client, run_id)},  # noqa: SLF001
                 metadata=metadata,
             )
-        except Exception:  # noqa: BLE001 - tracing never fails the run
+        except Exception:
             logger.debug("sandbox trace span not started", exc_info=True)
     if span_cm is None:
         yield None
         return
-    with span_cm as span:
+    with without_exception_details(span_cm) as span:
         yield span
 
 
-def _read_tree(root: Path, limit: int) -> list[tuple[str, bytes]]:
+def read_skill_tree(root: Path, limit: int) -> list[tuple[str, bytes]]:
     """Regular files under ``root`` (no symlinks), failing before ``limit`` bytes."""
     files: list[tuple[str, bytes]] = []
     total = 0
@@ -192,15 +188,17 @@ async def run_in_sandbox(
     args: list[str],
     *,
     skill_dir: Path,
-    output_dir: Path,
+    output_dir: Path | None,
     env: dict[str, str],
     timeout_seconds: float,
     domains: Sequence[str],
 ) -> SkillRunResult:
     from opensandbox.exceptions import SandboxException
 
-    skill_files = await asyncio.to_thread(_read_tree, skill_dir, settings.skill_max_package_bytes)
-    outputs = await asyncio.to_thread(_read_outputs, output_dir)
+    skill_files = await asyncio.to_thread(
+        read_skill_tree, skill_dir, settings.skill_max_package_bytes
+    )
+    outputs = await asyncio.to_thread(_read_outputs, output_dir) if output_dir is not None else None
     try:
         sandbox = await _create(timeout_seconds, domains)
     except SandboxException as exc:
@@ -208,8 +206,8 @@ async def run_in_sandbox(
         raise SkillSandboxError("skill sandbox is unavailable.") from exc
     try:
         await _upload(sandbox, skill_files, outputs)
-        run = await _run(sandbox, args, env, timeout_seconds)
-        if run.returncode is not None:
+        run = await run_command(sandbox, args, env, timeout_seconds)
+        if run.returncode is not None and output_dir is not None:
             await _download(sandbox, output_dir)
         return SkillRunResult(
             run.stdout, run.stderr, run.returncode, run.timed_out, sandbox_id=sandbox.id
@@ -218,23 +216,26 @@ async def run_in_sandbox(
         logger.warning("skill sandbox run failed: %s", type(exc).__name__)
         raise SkillSandboxError("skill sandbox stopped before the command finished.") from exc
     finally:
-        # A cancelled run must still delete its sandbox.
         await asyncio.shield(_discard(sandbox))
 
 
-async def _create(timeout_seconds: float, domains: Sequence[str]) -> Sandbox:
-    from opensandbox import Sandbox
+def connection_config(timeout_seconds: float) -> ConnectionConfig:
     from opensandbox.config import ConnectionConfig
 
-    connection = ConnectionConfig(
+    return ConnectionConfig(
         api_key=settings.skill_sandbox_api_key or None,
         domain=settings.skill_sandbox_domain,
         use_server_proxy=settings.skill_sandbox_use_server_proxy,
         request_timeout=timedelta(seconds=timeout_seconds + 60),
     )
+
+
+async def _create(timeout_seconds: float, domains: Sequence[str]) -> Sandbox:
+    from opensandbox import Sandbox
+
     return await Sandbox.create(
         settings.skill_sandbox_image,
-        connection_config=connection,
+        connection_config=connection_config(timeout_seconds),
         network_policy=network_policy(domains),
         resource={"cpu": settings.skill_sandbox_cpu, "memory": settings.skill_sandbox_memory},
         metadata={"app": "moldy", "kind": "execute_in_skill"},
@@ -244,30 +245,33 @@ async def _create(timeout_seconds: float, domains: Sequence[str]) -> Sandbox:
 
 
 async def _upload(
-    sandbox: Sandbox, skill_files: list[tuple[str, bytes]], outputs: list[tuple[str, bytes]]
+    sandbox: Sandbox, skill_files: list[tuple[str, bytes]], outputs: list[tuple[str, bytes]] | None
 ) -> None:
     from opensandbox.models.filesystem import WriteEntry
 
     entries = [WriteEntry(path=f"{SKILL_DIR}/{rel}", data=data) for rel, data in skill_files]
-    entries += [WriteEntry(path=f"{OUTPUT_DIR}/{name}", data=data) for name, data in outputs]
+    entries += [WriteEntry(path=f"{OUTPUT_DIR}/{name}", data=data) for name, data in outputs or ()]
     if entries:
         await sandbox.files.write_files(entries)
-    # execd rejects a missing working directory; the stamp marks what the command wrote.
+    ownership = f"chown -R {SANDBOX_UID}:{SANDBOX_UID} /workspace"
+    if outputs is None:
+        ownership = (
+            f"chown 0:0 /workspace {OUTPUT_DIR} && chmod 0755 /workspace && "
+            f"chmod 0555 {OUTPUT_DIR} && chown -R {SANDBOX_UID}:{SANDBOX_UID} {SKILL_DIR}"
+        )
     prepared = await sandbox.commands.run(
-        f"mkdir -p {SKILL_DIR} {OUTPUT_DIR} && touch {_STARTED} && "
-        f"chown -R {SANDBOX_UID}:{SANDBOX_UID} /workspace"
+        f"mkdir -p {SKILL_DIR} {OUTPUT_DIR} && touch {_STARTED} && {ownership}"
     )
     if prepared.exit_code != 0:
         raise SkillSandboxError("skill sandbox could not prepare the workspace.")
 
 
-async def _run(
+async def run_command(
     sandbox: Sandbox, args: list[str], env: dict[str, str], timeout_seconds: float
 ) -> SkillRunResult:
     from opensandbox.models.execd import RunCommandOpts
 
     started = asyncio.get_running_loop().time()
-    # execd v1.1 takes shell text only; every argument is quoted.
     execution = await sandbox.commands.run(
         shlex.join(sandbox_argv(args)),
         opts=RunCommandOpts(
@@ -312,9 +316,9 @@ async def _download(sandbox: Sandbox, output_dir: Path) -> None:
 async def _discard(sandbox: Sandbox) -> None:
     try:
         await sandbox.kill()
-    except Exception:  # noqa: BLE001 - the server expires it after its lifetime
+    except Exception:
         logger.warning("skill sandbox delete failed: %s", sandbox.id, exc_info=True)
     try:
         await sandbox.close()
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.debug("skill sandbox close failed", exc_info=True)

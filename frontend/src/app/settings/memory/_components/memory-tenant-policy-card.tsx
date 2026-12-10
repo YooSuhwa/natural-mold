@@ -18,12 +18,16 @@ import type { MemoryApprovalMode, MemoryTenantPolicy, MemoryTenantPolicyValues }
 import { APPROVAL_MODES } from './approval-mode-chooser'
 import { SelectField } from './memory-form-fields'
 
-const SWITCHES = ['consolidation_enabled', 'channel_personal_memory', 'contacts_allowed'] as const
+const SWITCHES = [
+  'consolidation_enabled',
+  'channel_personal_memory',
+  'contacts_allowed',
+  'shared_memo_proposals',
+] as const
 type SwitchKey = (typeof SWITCHES)[number]
 type PolicyKey = keyof MemoryTenantPolicyValues
 const KEYS: readonly PolicyKey[] = ['default_mode', 'allowed_modes', ...SWITCHES]
 
-/** Allowed modes in the chooser's order, so order alone never reads as a change. */
 function ordered(modes: MemoryApprovalMode[]): MemoryApprovalMode[] {
   return APPROVAL_MODES.filter((mode) => modes.includes(mode))
 }
@@ -35,10 +39,6 @@ function sameValue(key: PolicyKey, a: MemoryTenantPolicyValues, b: MemoryTenantP
   return a[key] === b[key]
 }
 
-/**
- * The tenant memory policy (plan 15, 5.11, Q9): allowed and default approval modes and the
- * tenant switches. Company and personal tenants share the keys; only the defaults differ.
- */
 export function MemoryTenantPolicyCard() {
   const t = useTranslations('appSettings.memory.tenantPolicy')
   const tMode = useTranslations('appSettings.memory.mode')
@@ -96,7 +96,6 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
     return values[key] ? t('on') : t('off')
   }
 
-  /** "기본값: …" when the shown value differs from the tenant kind's default. */
   function defaultNote(key: PolicyKey): ReactNode {
     if (sameValue(key, shown, policy.defaults)) return null
     return (
@@ -109,10 +108,23 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
     )
   }
 
+  function notice(key: PolicyKey): ReactNode {
+    if (key !== 'shared_memo_proposals') return null
+    return (
+      <span
+        className="block text-xs text-muted-foreground"
+        data-testid="tenant-policy-notice-shared_memo_proposals"
+      >
+        {t('fields.shared_memo_proposals.notice')}
+      </span>
+    )
+  }
+
   function help(key: PolicyKey): ReactNode {
     return (
       <>
         {t(`fields.${key}.help`)}
+        {notice(key)}
         {defaultNote(key)}
       </>
     )
@@ -124,7 +136,6 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
         checked ? [...prev.allowed_modes, mode] : prev.allowed_modes.filter((m) => m !== mode),
       )
       if (allowed.length === 0) return prev
-      // The default must stay among the allowed modes (MEMORY_POLICY_DEFAULT_NOT_ALLOWED).
       const defaultMode = allowed.includes(prev.default_mode) ? prev.default_mode : allowed[0]
       return { ...prev, allowed_modes: allowed, default_mode: defaultMode }
     })
@@ -159,6 +170,7 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
             >
               <dt className="text-xs text-muted-foreground">{t(`fields.${key}.label`)}</dt>
               <dd className="text-sm font-medium text-foreground">{format(key, shown)}</dd>
+              {notice(key)}
               {defaultNote(key)}
             </div>
           ))}
@@ -206,7 +218,7 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
         </div>
       </fieldset>
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-2">
         {SWITCHES.map((key: SwitchKey) => (
           <FormFieldShell
             key={key}

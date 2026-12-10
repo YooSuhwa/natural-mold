@@ -1,5 +1,6 @@
 'use client'
 
+import { usageQueryKeys } from '@/lib/query-keys/usage'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { orgGovernanceApi } from '@/lib/api/org-governance'
 import { organizationQueryKeys } from '@/lib/query-keys/organizations'
@@ -9,12 +10,15 @@ import type {
   CatalogOverride,
   InvitationCreate,
   OrgRetentionUpdate,
+  ResearchSearchPolicy,
 } from '@/lib/types/org-governance'
+import { useSession } from '@/lib/auth/session'
+import type { MemberLimitChanges } from '@/lib/types/org-governance'
 import { requiredQueryValue } from './required-query-value'
 
-// Keys live under `org-admin/<orgId>` so an org switch purges them and every
-// org write (which bumps the organization version) refetches them.
 const keys = {
+  researchSearch: (orgId: string) =>
+    [...organizationQueryKeys.orgAll(orgId), 'research-search'] as const,
   retention: (orgId: string | null | undefined) =>
     [...organizationQueryKeys.orgAll(orgId), 'retention'] as const,
   limits: (orgId: string | null | undefined) =>
@@ -47,16 +51,35 @@ export function useOrgRetention(orgId: string | null | undefined) {
   return useOrgQuery(keys.retention(orgId), orgId, orgGovernanceApi.getRetention)
 }
 
+export function useResearchSearch(orgId: string) {
+  return useOrgQuery(keys.researchSearch(orgId), orgId, orgGovernanceApi.getResearchSearch)
+}
+
+export function useSaveResearchSearch(orgId: string) {
+  return useGovernanceWrite(
+    orgId,
+    ({ data, version }: { data: ResearchSearchPolicy; version: string }) =>
+      orgGovernanceApi.putResearchSearch(orgId, data, version),
+  )
+}
+
 export function useOrgLimits(orgId: string | null | undefined, enabled = true) {
-  return useOrgQuery(keys.limits(orgId), orgId, orgGovernanceApi.getLimits, enabled)
+  const user = useSession().data
+  return useOrgQuery(
+    [...keys.limits(orgId), user?.id],
+    orgId,
+    orgGovernanceApi.getLimits,
+    enabled && !!user,
+  )
 }
 
 export function useOrgUserLimit(orgId: string | null | undefined, userId: string | null) {
+  const user = useSession().data
   return useOrgQuery(
-    keys.userLimit(orgId, userId),
+    [...keys.userLimit(orgId, userId), user?.id],
     orgId,
     (id) => orgGovernanceApi.getUserLimit(id, requiredQueryValue(userId, 'user id')),
-    !!userId,
+    !!userId && !!user,
   )
 }
 
@@ -89,14 +112,16 @@ export function useOrgInvitations(orgId: string | null | undefined, query: Direc
   )
 }
 
-/** Every governance write bumps the organization version: refetch the org subtree. */
 function useGovernanceWrite<Variables, Result>(
   orgId: string,
   mutationFn: (variables: Variables) => Promise<Result>,
+  refreshUsage = false,
 ) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn,
+    onSuccess: () =>
+      refreshUsage ? qc.invalidateQueries({ queryKey: usageQueryKeys.personal }) : undefined,
     onSettled: () => qc.invalidateQueries({ queryKey: organizationQueryKeys.orgAll(orgId) }),
   })
 }
@@ -112,16 +137,18 @@ export function useSaveOrgRetention(orgId: string) {
 export function useSaveMemberDefaultLimit(orgId: string) {
   return useGovernanceWrite(
     orgId,
-    ({ limit, version }: { limit: string | null; version: string }) =>
+    ({ limit, version }: { limit: MemberLimitChanges; version: string }) =>
       orgGovernanceApi.putMemberDefault(orgId, limit, version),
+    true,
   )
 }
 
 export function useSaveUserLimit(orgId: string) {
   return useGovernanceWrite(
     orgId,
-    ({ userId, limit, version }: { userId: string; limit: string | null; version: string }) =>
+    ({ userId, limit, version }: { userId: string; limit: MemberLimitChanges; version: string }) =>
       orgGovernanceApi.putUserLimit(orgId, userId, limit, version),
+    true,
   )
 }
 

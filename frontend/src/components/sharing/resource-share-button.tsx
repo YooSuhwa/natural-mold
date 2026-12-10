@@ -14,15 +14,11 @@ import { canShareResource, isSharedWithMe } from './share-permissions'
 
 type ResourceShareButtonProps = Omit<ResourceShareDialogProps, 'open' | 'onOpenChange'> & {
   className?: string
-  /** Icon-only trigger for dense cards (the accessible name keeps the resource name). */
   compact?: boolean
-  /** Row owner (legacy gate: only the owner shares). */
   ownerId?: string | null
-  /** Shadow/enforce `my_permissions`, when the row carries them. */
   myPermissions?: readonly string[] | null
 }
 
-/** Opens `ResourceShareDialog`; hidden unless the caller may share (plan 13.4, 13.12). */
 export function ResourceShareButton({
   className,
   compact,
@@ -52,7 +48,6 @@ export function ResourceShareButton({
   )
 }
 
-/** "공유받음" marker for rows owned by someone else (plan 13.4); text, not color only. */
 export function SharedWithMeBadge({
   ownerId,
   className,

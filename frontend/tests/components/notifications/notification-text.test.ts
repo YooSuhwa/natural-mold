@@ -73,6 +73,16 @@ describe('notificationText mcp_tool.review_needed', () => {
 
 describe('notificationText approval inbox and emergency stop', () => {
   it.each([
+    ['approval.requested', '승인이 필요한 룸 작업이 있어요'],
+    ['approval.expiring', '룸 작업의 승인 기한이 곧 끝나요'],
+    ['approval.decided', '룸 작업의 승인 요청이 처리됐어요'],
+  ])('uses generic room copy for %s without exposing the actor or target', (kind, expected) => {
+    const note = grant({ kind, payload: { source: 'room' } })
+    expect(notificationText(note, t)).toBe(expected)
+    expect(notificationText({ ...note, target: null }, t)).toBe('이 알림의 대상을 열 수 없어요')
+  })
+
+  it.each([
     ['approval.requested', '메일 비서이(가) 승인을 기다려요'],
     ['approval.expiring', '메일 비서의 승인 요청이 곧 만료돼요'],
     ['approval.decided', '메일 비서의 승인 요청이 만료되어 거절됐어요'],
@@ -99,5 +109,17 @@ describe('notificationText memory.consolidation_stopped', () => {
       link: '/settings/memory',
     })
     expect(notificationText(item, t)).toBe('기억 정리가 24시간 안에 세 번 실패해 멈췄어요')
+  })
+})
+
+describe('chat work transitions', () => {
+  it.each([
+    ['chat_goal.completed', '목표를 완료했어요'],
+    ['chat_goal.blocked', '목표를 계속 진행하려면 확인이 필요해요'],
+    ['chat_task.completed', '백그라운드 작업이 끝났어요'],
+  ])('represents %s using only visible state', (kind, message) => {
+    const note = grant({ kind, actor: null, payload: { file: 'confidential' } })
+    expect(notificationText(note, t)).toBe(message)
+    expect(notificationText({ ...note, target: null }, t)).toBe('이 알림의 대상을 열 수 없어요')
   })
 })

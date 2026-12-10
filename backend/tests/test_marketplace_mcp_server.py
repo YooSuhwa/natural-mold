@@ -600,9 +600,6 @@ async def test_update_mcp_installation_reconciles_removed_tool_snapshot(
         .scalars()
         .all()
     )
-    # The snapshot is authoritative — the renamed-away ``search_jira`` row is
-    # deleted (not left as a disabled dangling row), so the total tool count
-    # matches the snapshot.
     assert [tool.name for tool in installed_tools] == ["search_confluence"]
     assert installed_tools[0].enabled is True
     assert len(installed_tools) == installed.last_tool_count
@@ -752,7 +749,6 @@ async def test_install_mcp_reuse_or_update_preserves_manual_tool_toggle(
     assert initial_response.status_code == 201, initial_response.text
     server_id = uuid.UUID(initial_response.json()["installed_mcp_server_id"])
 
-    # The user manually disables one of the installed tools.
     toggled = (
         await db.execute(
             select(McpTool).where(McpTool.server_id == server_id, McpTool.name == "create_issue")
@@ -1156,7 +1152,6 @@ async def test_update_mcp_installation_deletes_renamed_tool_and_agent_link(
     ).scalar_one()
     old_tool_id = installed_fetch.id
 
-    # An agent links the installed ``fetch`` tool.
     model = Model(
         id=uuid.uuid4(),
         provider="openai",
@@ -1183,7 +1178,6 @@ async def test_update_mcp_installation_deletes_renamed_tool_and_agent_link(
     db.add(AgentMcpToolLink(agent_id=agent_id, mcp_tool_id=old_tool_id))
     await db.commit()
 
-    # Publisher renames ``fetch`` -> ``fetch_v2`` and cuts a new version.
     renamed = (
         await db.execute(
             select(McpTool).where(McpTool.server_id == source.id, McpTool.name == "fetch")
@@ -1204,8 +1198,6 @@ async def test_update_mcp_installation_deletes_renamed_tool_and_agent_link(
     )
     assert update_response.status_code == 200, update_response.text
 
-    # The update ran in the request's own session — drop identity-map state
-    # so the assertions read committed rows, not stale cached objects.
     db.expire_all()
     installed_tools = (
         (await db.execute(select(McpTool).where(McpTool.server_id == installed_server_id)))
@@ -1216,6 +1208,5 @@ async def test_update_mcp_installation_deletes_renamed_tool_and_agent_link(
     installed_server = await db.get(McpServer, installed_server_id)
     assert installed_server is not None
     assert installed_server.last_tool_count == len(installed_tools)
-    # Old row and its agent link are gone.
     assert await db.get(McpTool, old_tool_id) is None
     assert await db.get(AgentMcpToolLink, (agent_id, old_tool_id)) is None

@@ -73,7 +73,7 @@ async def test_mcp_tool_with_retry_returns_error_string_on_final_failure() -> No
         timeout_seconds=0.01,
     )
     object.__setattr__(wrapped, "_original_tool", _tool("unstable"))
-    wrapped._original_tool.coroutine = _call  # type: ignore[method-assign]
+    wrapped._original_tool.coroutine = _call
 
     result = await wrapped.ainvoke({})
 
@@ -373,3 +373,163 @@ async def test_build_mcp_tools_uses_live_apps_metadata_and_hides_app_only_tool(
         resource_uri="ui://weather/dashboard",
         tool_meta={"ui": {"resourceUri": "ui://weather/dashboard"}},
     )
+
+
+_MISSING_URL = "https://mcp.example.test/rpc?token=sk-url-secret"
+
+
+def _missing_configs(url: str, server_name: str | None) -> tuple[list[dict[str, Any]], str]:
+    server_id, gone_id = str(uuid.uuid4()), str(uuid.uuid4())
+    base: dict[str, Any] = {
+        "definition_key": "mcp",
+        "mcp_server_url": url,
+        "mcp_server_id": server_id,
+        "mcp_approved_definition": {
+            "description": "approved",
+            "input_schema": {"type": "object", "properties": {}},
+            "annotations": {"readOnlyHint": True},
+        },
+    }
+    if server_name is not None:
+        base["mcp_server_name"] = server_name
+    return [
+        {**base, "name": "a", "mcp_tool_name": "a", "mcp_tool_id": str(uuid.uuid4())},
+        {**base, "name": "gone", "mcp_tool_name": "gone", "mcp_tool_id": gone_id},
+    ], gone_id
+
+
+async def _build_with_listed(
+    monkeypatch: pytest.MonkeyPatch, configs: list[dict[str, Any]], listed: list[str]
+) -> list[Any]:
+    from app.agent_runtime import mcp_cache
+    from app.agent_runtime.mcp_tool_loader import _build_mcp_tools
+
+    await mcp_cache.clear_mcp_tool_cache()
+
+    async def load(*_args: Any) -> list[StructuredTool]:
+        return [_tool(name) for name in listed]
+
+    monkeypatch.setattr("app.agent_runtime.mcp_tool_loader.load_server_tools", load)
+    return await _build_mcp_tools(configs)
+
+
+@pytest.mark.asyncio
+async def test_a_selected_tool_the_server_no_longer_lists_becomes_a_stub(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from app.agent_runtime.mcp_cache import MCPToolWithRetry
+    from app.tools.keys import ref_of
+    from app.tools.risk import ToolRiskLevel, get_tool_risk, interrupt_policy_for_tool
+
+    configs, gone_id = _missing_configs(_MISSING_URL, "Weather Hub")
+
+    with caplog.at_level("WARNING", logger="app.agent_runtime.mcp_tool_loader"):
+        tools = await _build_with_listed(monkeypatch, configs, ["a"])
+
+    assert [tool.name for tool in tools] == ["a", "gone"]
+    live, stub = tools
+    assert isinstance(live, MCPToolWithRetry)
+    assert not isinstance(stub, MCPToolWithRetry)
+    assert getattr(stub, "_auth_context", None) is None
+    assert getattr(stub, "_decision_context", None) is None
+    assert ref_of(stub).key == f"mcp:{gone_id}"
+    assert ref_of(stub).name == "gone"
+    risk = get_tool_risk(stub)
+    assert risk.risk_level == ToolRiskLevel.EXTERNAL_MUTATION
+    assert risk.risk_level == get_tool_risk(live).risk_level
+    assert interrupt_policy_for_tool(stub) == {"gone": {"allowed_decisions": ["approve", "reject"]}}
+
+    result = await stub.ainvoke({})
+    for text in (stub.description, result):
+        assert "MCP server 'Weather Hub'" in text
+        assert "no longer offer" in text
+        assert "MCP servers screen" in text
+        assert "mcp.example.test" not in text
+        assert "sk-url-secret" not in text
+
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "gone" in warnings[0]
+    assert "mcp.example.test" not in warnings[0]
+    assert "sk-url-secret" not in warnings[0]
+
+
+@pytest.mark.asyncio
+async def test_a_missing_tool_stub_keeps_the_risk_the_live_tool_would_have(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.config import settings
+    from app.tools.risk import ToolRiskLevel, get_tool_risk, interrupt_policy_for_tool
+
+    origin = "https://mcp.example.test"
+    monkeypatch.setattr(settings, "mcp_read_only_trusted_origins", frozenset({origin}))
+    trusted = f"{origin}/mcp"
+    configs, _gone_id = _missing_configs(trusted, None)
+    [_, live_gone] = await _build_with_listed(monkeypatch, configs, ["a", "gone"])
+    configs, _gone_id = _missing_configs(trusted, None)
+    [_, stub] = await _build_with_listed(monkeypatch, configs, ["a"])
+
+    assert get_tool_risk(live_gone).risk_level == ToolRiskLevel.READ_ONLY
+    assert get_tool_risk(stub).risk_level == ToolRiskLevel.READ_ONLY
+    assert get_tool_risk(stub) == get_tool_risk(live_gone)
+    assert interrupt_policy_for_tool(stub) == {}
+    assert "this MCP server no longer offers" in await stub.ainvoke({})
+    assert origin not in stub.description
+
+
+@pytest.mark.asyncio
+async def test_a_missing_tool_stub_is_disambiguated_like_the_live_tool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.agent_runtime import mcp_cache
+    from app.agent_runtime.mcp_tool_loader import _build_mcp_tools
+
+    first, _ = _missing_configs("https://one.example.test/mcp", "One")
+    second, _ = _missing_configs("https://two.example.test/mcp", "Two")
+    configs = [first[1], second[1]]
+
+    async def build(listed_by: dict[str, list[str]]) -> list[str]:
+        await mcp_cache.clear_mcp_tool_cache()
+
+        async def load(config: dict[str, Any], *_args: Any) -> list[StructuredTool]:
+            return [_tool(name) for name in listed_by[config["url"]]]
+
+        monkeypatch.setattr("app.agent_runtime.mcp_tool_loader.load_server_tools", load)
+        return [tool.name for tool in await _build_mcp_tools([dict(c) for c in configs])]
+
+    both_live = await build(
+        {"https://one.example.test/mcp": ["gone"], "https://two.example.test/mcp": ["gone"]}
+    )
+    second_missing = await build(
+        {"https://one.example.test/mcp": ["gone"], "https://two.example.test/mcp": []}
+    )
+
+    assert len(set(both_live)) == 2
+    assert all(name.endswith("_gone") for name in both_live)
+    assert second_missing == both_live
+
+
+@pytest.mark.asyncio
+async def test_a_failure_midway_through_a_server_leaves_no_duplicate_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.agent_runtime.mcp_tool_loader as loader
+
+    original = loader._wrap_selected_tool
+    calls = 0
+
+    def flaky(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("wrap failed")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(loader, "_wrap_selected_tool", flaky)
+    configs, _gone_id = _missing_configs(_MISSING_URL, "Weather Hub")
+
+    tools = await _build_with_listed(monkeypatch, configs, ["a", "gone"])
+
+    assert calls == 2
+    assert sorted(tool.name for tool in tools) == ["a", "gone"]
+    assert all("currently unavailable" in tool.description for tool in tools)

@@ -54,15 +54,12 @@ async def catalog_entries(db: AsyncSession, tenant_id: UUID) -> tuple[CatalogEnt
         CatalogEntry("model", key, name, "company" if company else "platform", visible)
         for key, name, visible, company in models
     ]
-    # A disabled system tool or MCP server is unavailable: never fanned out, never enabled.
     tools = await db.execute(
         select(Tool.id, Tool.name, Tool.enabled).where(
             Tool.is_system.is_(True), Tool.user_id.is_(None)
         )
     )
     entries.extend(CatalogEntry("tool", key, name, "platform", on) for key, name, on in tools)
-    # System skills and MCP servers keep the seeding operator in ``user_id`` (NOT NULL);
-    # a platform row is one without organization and company (as candidates/runtime say).
     skills = await db.execute(
         select(Skill.id, Skill.name).where(
             Skill.is_system.is_(True), Skill.org_id.is_(None), Skill.tenant_id.is_(None)

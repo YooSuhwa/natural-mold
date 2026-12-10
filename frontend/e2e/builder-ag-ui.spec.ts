@@ -1,0 +1,222 @@
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import { API_BASE, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
+
+const snapshot = z.object({
+  threadId: z.string(),
+  runStatus: z.string().nullable(),
+  interrupts: z.array(z.object({ id: z.string(), reason: z.string() }).passthrough()),
+})
+
+for (const failures of [1, 3]) {
+  test(`restores the builder and opens the saved agent after ${failures} failed status lookup(s)`, async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(90_000)
+    await loginApi(request)
+    const prompt = 'Create a Korean assistant called Visitor Guide.'
+    const started: string[] = []
+    const resumed: string[] = []
+    const legacy: string[] = []
+    page.on('request', (outgoing) => {
+      if (outgoing.method() !== 'POST') return
+      const path = new URL(outgoing.url()).pathname
+      if (path.endsWith('/ag-ui/runs')) {
+        const body = z.object({ resume: z.array(z.unknown()).optional() }).parse(outgoing.postDataJSON())
+        if (body.resume?.length) resumed.push(path)
+        else started.push(path)
+      }
+      if (/^\/api\/builder\/[^/]+\/messages/.test(path)) legacy.push(path)
+    })
+    const params = new URLSearchParams({ initialMessage: prompt, requestId: randomUUID() })
+    await page.goto('/agents/new/conversational?' + params)
+    await expect(page).toHaveURL(/[?]sessionId=/)
+    const sessionId = new URL(page.url()).searchParams.get('sessionId')
+    expect(sessionId).toBeTruthy()
+    const url = `${API_BASE}/api/conversations/${sessionId}/ag-ui/snapshot?display=true`
+    await expect.poll(async () => snapshot.parse(await apiGetJson(request, url)).runStatus).toBe(
+      'interrupted',
+    )
+    await expect(page.locator('form').filter({ has: page.locator('textarea[data-moldy-composer-input]') })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('main').getByText(prompt, { exact: true })).toBeVisible()
+    await expect(page.getByText('진행 상황').first()).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('main').getByText(prompt, { exact: true })).toHaveCount(1)
+    await expect(page.getByText('진행 상황').first()).toBeVisible()
+    const options = page.getByRole('listbox')
+    await options.getByRole('option').first().click()
+    await page.getByRole('button', { name: '다음', exact: true }).click()
+    await options.getByRole('option', { name: '전문적으로' }).click()
+    await page.getByRole('button', { name: '다음', exact: true }).click()
+    await options.getByRole('option', { name: '자세한 설명' }).click()
+    await page.getByRole('button', { name: '완료', exact: true }).click()
+    await expect(page.getByText('도구 추천', { exact: true }).first()).toBeVisible()
+    await page.reload()
+    for (const title of ['도구 추천', '미들웨어 추천', '시스템 프롬프트']) {
+      await expect(page.getByText(title, { exact: true }).first()).toBeVisible()
+      await page.getByRole('button', { name: '승인하고 진행', exact: true }).click()
+    }
+    let completedReads = 0
+    await page.route(`**/api/builder/${sessionId}`, async (route) => {
+      const response = await route.fetch()
+      if (route.request().method() === 'GET' && (await response.json()).status === 'completed') {
+        if (++completedReads <= failures) {
+          await route.fulfill({ status: 503, json: { detail: 'Temporary status lookup failure' } })
+          return
+        }
+      }
+      await route.fulfill({ response })
+    })
+    await page.getByRole('button', { name: '최종 승인', exact: true }).click()
+    if (failures === 3) {
+      const retry = page.getByRole('alert').getByRole('button', { name: '다시 시도', exact: true })
+      await expect(retry).toBeVisible({ timeout: 15_000 })
+      expect(completedReads).toBe(3)
+      await retry.click()
+    }
+    const completed = z.object({ status: z.literal('completed'), agent_id: z.string().uuid() })
+    const resource = `${API_BASE}/api/builder/${sessionId}`
+    await expect
+      .poll(async () => completed.safeParse(await apiGetJson(request, resource)).success, { timeout: 30_000 })
+      .toBe(true)
+    const agent = completed.parse(await apiGetJson(request, resource))
+    await expect(page).toHaveURL(/\/agents\/[\da-f-]+\/conversations\/new/, { timeout: 15_000 })
+    expect(new URL(page.url()).pathname).toBe(`/agents/${agent.agent_id}/conversations/new`)
+    expect(completedReads).toBe(failures + 1)
+    await expect(page.locator(`[data-sidebar="sidebar"] a[href="/agents/${agent.agent_id}"]`)).toBeVisible()
+    const path = `/api/conversations/${sessionId}/ag-ui/runs`
+    expect(started).toEqual([path])
+    expect(resumed).toEqual(Array<string>(5).fill(path))
+    expect(legacy).toEqual([])
+  })
+}
+
+test('runs the conversational builder through AG-UI and resumes its saved questions and reviews', async ({
+  request,
+}) => {
+  test.setTimeout(90_000)
+  const csrf = await loginApi(request)
+  const prompt = 'Create a Korean assistant that greets new visitors.'
+  const response = await apiPostJson(request, `${API_BASE}/api/builder`, csrf, {
+    user_request: prompt,
+    client_request_id: randomUUID(),
+  })
+  const { id: sessionId } = z.object({ id: z.string().uuid() }).parse(response)
+  const bound = await request.put(`${API_BASE}/api/builder/${sessionId}/conversation`, {
+    headers: csrf,
+  })
+  expect(bound.status()).toBe(200)
+  expect((await bound.json()).conversation_id).toBe(sessionId)
+  const chat = `${API_BASE}/api/conversations/${sessionId}/ag-ui`
+
+  function input(
+    messages: readonly object[],
+    resume?: readonly { interruptId: string; status: string; payload: object }[],
+    runId: string = randomUUID(),
+  ) {
+    return {
+      threadId: sessionId,
+      runId,
+      state: {},
+      messages,
+      tools: [],
+      context: [],
+      forwardedProps: {},
+      ...(resume ? { resume } : {}),
+    }
+  }
+
+  async function run(
+    messages: readonly object[],
+    resume?: readonly { interruptId: string; status: string; payload: object }[],
+    runId: string = randomUUID(),
+  ) {
+    const result = await request.post(chat + '/runs', {
+      headers: csrf,
+      data: input(messages, resume, runId),
+    })
+    const wire = await result.text()
+    expect(result.ok(), wire).toBeTruthy()
+    expect(wire).toContain('"type":"RUN_STARTED"')
+    if (!wire.includes('"type":"RUN_FINISHED"')) {
+      const recovery = await request.get(chat + '/snapshot?display=true')
+      const decoded = snapshot.safeParse(await recovery.json())
+      const state = decoded.success
+        ? { status: decoded.data.runStatus, interrupts: decoded.data.interrupts.map((i) => i.reason) }
+        : { status: recovery.status() }
+      expect(wire, `Saved recovery state: ${JSON.stringify(state)}`).toContain('"type":"RUN_FINISHED"')
+    }
+    return wire
+  }
+
+  const firstRunId = `agent-builder-initial:${sessionId}`
+  const initial = [{ id: firstRunId, role: 'user', content: prompt }]
+  await run(initial, undefined, firstRunId)
+  await run(initial, undefined, firstRunId)
+  const question = snapshot.parse(await apiGetJson(request, chat + '/snapshot?display=true'))
+  expect(question).toMatchObject({
+    threadId: sessionId,
+    runStatus: 'interrupted',
+    interrupts: [{ id: expect.any(String), reason: 'moldy.ask_user' }],
+  })
+  const pick = (id: string, type: string, message?: string) => ({
+    interruptId: id,
+    status: 'resolved',
+    payload: { decisions: [{ type, ...(message ? { message } : {}) }] },
+  })
+  await run([], [pick(question.interrupts[0].id, 'respond', 'Greet Builder')])
+
+  const review = snapshot.parse(await apiGetJson(request, chat + '/snapshot?display=true'))
+  expect(review).toMatchObject({
+    runStatus: 'interrupted',
+    interrupts: [{
+      id: expect.any(String),
+      reason: 'moldy.tool_approval',
+      metadata: { moldy: { action_requests: [{ name: 'builder_review', args: { phase: 3 } }] } },
+    }],
+  })
+  expect(review.interrupts[0].id).not.toBe(question.interrupts[0].id)
+  const stale = await request.post(chat + '/runs', {
+    headers: csrf,
+    data: input([], [pick(question.interrupts[0].id, 'respond', 'Stale answer')]),
+  })
+  expect(stale.status()).toBe(409)
+  await run([], [pick(review.interrupts[0].id, 'approve')])
+
+  const nextReview = snapshot.parse(await apiGetJson(request, chat + '/snapshot?display=true'))
+  expect(nextReview.interrupts[0]).toMatchObject({
+    metadata: { moldy: { action_requests: [{ args: { phase: 4 } }] } },
+  })
+  expect(nextReview.interrupts[0].id).not.toBe(review.interrupts[0].id)
+  await run([], [pick(nextReview.interrupts[0].id, 'approve')])
+
+  async function openReview() {
+    const saved = snapshot.parse(await apiGetJson(request, chat + '/snapshot?display=true'))
+    expect(saved.runStatus).toBe('interrupted')
+    return z.object({
+      id: z.string(),
+      metadata: z.object({ moldy: z.object({
+        action_requests: z.tuple([z.object({ args: z.object({ phase: z.number() }) })]),
+      }) }),
+    }).parse(saved.interrupts[0])
+  }
+  const promptReview = await openReview()
+  expect(promptReview.metadata.moldy.action_requests[0].args.phase).toBe(5)
+  await run([], [pick(promptReview.id, 'approve')])
+  let finalReview = await openReview()
+  if (finalReview.metadata.moldy.action_requests[0].args.phase === 6) {
+    await run([], [pick(finalReview.id, 'respond', 'skip')])
+    finalReview = await openReview()
+  }
+  expect(finalReview.metadata.moldy.action_requests[0].args.phase).toBe(8)
+  const finalRunId = randomUUID()
+  const finalAnswer = [pick(finalReview.id, 'approve')]
+  await run([], finalAnswer, finalRunId)
+  const completed = z.object({ status: z.literal('completed'), agent_id: z.string().uuid() }).parse(
+    await apiGetJson(request, `${API_BASE}/api/builder/${sessionId}`),
+  )
+  await run([], finalAnswer, finalRunId)
+  expect(await apiGetJson(request, `${API_BASE}/api/builder/${sessionId}`)).toMatchObject(completed)
+  expect((await request.get(`${API_BASE}/api/agents/${completed.agent_id}`)).status()).toBe(200)
+})

@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MissionControlBar } from '../mission-control-bar'
-import type { DeepAgentTodo } from '@/lib/chat/langgraph-runtime/deepagents-state'
+import type { DeepAgentTodo } from '@/lib/chat/deepagents-state'
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string, params?: Record<string, unknown>) =>
@@ -25,7 +25,6 @@ describe('MissionControlBar', () => {
     render(<MissionControlBar todos={TODOS} />)
     expect(screen.getByText(/tasks\.progress\(1\/3\).*tasks\.current/)).toBeInTheDocument()
     expect(screen.getByText('tasks.title')).toHaveClass('shrink-0')
-    // 접힌 기본 상태 — 개별 todo 행은 보이지 않는다.
     expect(screen.queryByText('quickstart.md 작성')).not.toBeInTheDocument()
   })
 

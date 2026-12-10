@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any, Literal, cast
 
@@ -42,6 +43,7 @@ from app.schemas.agent_lifecycle import (
     AgentRestoreResponse,
 )
 from app.schemas.skill import SkillBrief
+from app.schemas.workflow import AgentWorkflowTool, AgentWorkflowToolsUpdate
 from app.services import (
     agent_access_views,
     agent_service,
@@ -57,6 +59,7 @@ from app.services.agent_update_service import linked_targets
 from app.services.conversation_run_worker import get_run_task_registry
 from app.services.image_preview import get_or_create_image_preview_async
 from app.tools.registry import registry as tool_registry
+from app.workflows import chat_tool as workflow_chat_tool
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
 middleware_router = APIRouter(tags=["middlewares"])
@@ -93,7 +96,6 @@ def _agent_to_response(agent: Agent) -> AgentResponse:
             try:
                 fallback_ids.append(uuid.UUID(str(raw)))
             except (TypeError, ValueError):
-                # Skip malformed legacy entries; surface only valid UUIDs.
                 continue
     return AgentResponse(
         id=agent.id,
@@ -102,9 +104,6 @@ def _agent_to_response(agent: Agent) -> AgentResponse:
         name=agent.name,
         description=agent.description,
         system_prompt=agent.system_prompt,
-        # ``agent.model`` may be None when the FK target was deleted (legacy
-        # rows from before the m18 wipe). The schema accepts None and the
-        # frontend prompts re-binding instead of crashing the agents list.
         model=agent.model if agent.model is not None else None,
         tools=[
             ToolBrief(
@@ -161,9 +160,6 @@ def _agent_to_response(agent: Agent) -> AgentResponse:
         template_id=agent.template_id,
         created_at=agent.created_at,
         updated_at=agent.updated_at,
-        # Set by ``list_agents`` (max conversations.updated_at). For single-row
-        # endpoints the attribute is missing → schema defaults to None and the
-        # sidebar falls back to ``updated_at`` for sort.
         last_used_at=getattr(agent, "_last_used_at", None),
         unread_count=getattr(agent, "_unread_count", 0),
     )
@@ -254,8 +250,18 @@ async def create_agent(
         },
     )
     created = await on_resource_created(db, agent, mode=authz.mode)
-    await commit_and_apply(db, authz, created)  # with F-02 delegations (8.6 item 2)
+    await commit_and_apply(db, authz, created)
     return await _present(db, authz, context, agent.id)
+
+
+@router.get("/creation-access", status_code=204)
+@authz_policy(CAP("cap_create_agent"))
+async def agent_creation_access(
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> Response:
+    await authz.require_cap(context, "cap_create_agent", legacy=True)
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/{agent_id}", response_model=AgentDetail)
@@ -299,7 +305,7 @@ async def update_agent(
             "system_prompt_changed": "system_prompt" in data.model_fields_set,
         },
     )
-    await commit_and_apply(db, authz)  # F-02 delegation tuples right after commit
+    await commit_and_apply(db, authz)
     return await _present(db, authz, context, updated.id)
 
 
@@ -351,7 +357,7 @@ async def delete_agent(
             raise
         raise agent_not_found() from error
     result = await archive_agent(db, user, agent_id)
-    await commit_and_apply(db)  # F-02: the archived subagent links' delegation revokes
+    await commit_and_apply(db)
     registry = get_run_task_registry()
     for intent in result.cancel_intents:
         notify_local_owner(intent, registry)
@@ -359,7 +365,7 @@ async def delete_agent(
         from app.scheduler import remove_trigger_job
 
         for trigger_id in result.disabled_trigger_ids:
-            remove_trigger_job(trigger_id)
+            await asyncio.to_thread(remove_trigger_job, trigger_id)
 
 
 @router.post("/{agent_id}/restore", response_model=AgentRestoreResponse)
@@ -395,6 +401,43 @@ async def purge_archived_agent(
     )
     response.status_code = 200 if receipt.state == "completed" else 202
     return receipt
+
+
+@router.get("/{agent_id}/workflow-tools", response_model=list[AgentWorkflowTool])
+@authz_policy(RES("agent", "can_run", param="agent_id", min_visible="can_run"))
+async def list_agent_workflow_tools(
+    agent_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+):
+    """Published workflows this agent may call in chat (workflow-tool-plan 3.1)."""
+    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_run")
+    _require_standard_profile(agent)
+    return [
+        AgentWorkflowTool(**vars(link))
+        for link in await workflow_chat_tool.list_links(db, context, agent.id)
+    ]
+
+
+@router.put("/{agent_id}/workflow-tools", response_model=list[AgentWorkflowTool])
+@authz_policy(RES("agent", "can_edit", param="agent_id", min_visible="can_run"))
+async def set_agent_workflow_tools(
+    agent_id: uuid.UUID,
+    body: AgentWorkflowToolsUpdate,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
+):
+    """Replace them; each must be the person's published workflow (owners only, T6)."""
+    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
+    _require_standard_profile(agent)
+    links = await workflow_chat_tool.set_links(db, context, agent.id, body.workflow_ids)
+    await db.commit()
+    return [AgentWorkflowTool(**vars(link)) for link in links]
 
 
 @router.post("/{agent_id}/image", response_model=GenerateImageResponse)
@@ -436,10 +479,6 @@ async def get_agent_image(
     else:
         target = resolve_agent_image_path(agent.image_path, agent_id=agent.id)
     if target is None:
-        # Agent has no readable image — silent 204 keeps the browser console
-        # clean (AgentAvatar falls back to the BotIcon). Do not mutate the DB
-        # from this read path: a transient worktree/CWD mismatch must not erase
-        # an otherwise valid avatar reference.
         return Response(status_code=204)
     if variant == "preview":
         preview = await get_or_create_image_preview_async(

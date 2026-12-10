@@ -27,8 +27,6 @@ class RolloutReceipt(BaseModel):
 def require_rollout_receipt(*, stabilization: bool) -> None:
     context = op.get_context()
     if context.opts.get("org_authz_disposable_validation") is True:
-        # Explicit prototype bypass accepts only memory SQLite or owned lane/lab
-        # DB prefixes. This is never evidence of production observation.
         connection = op.get_bind()
         if connection.dialect.name == "sqlite" and connection.engine.url.database in (
             None,

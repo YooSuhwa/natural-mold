@@ -7,7 +7,6 @@ import { Input } from '@/components/ui/input'
 
 export type LimitKind = 'members' | 'spend' | 'runs'
 
-/** Empty = no limit (`null`); otherwise a number ≥ 0 (0 blocks use, S04 검증). */
 export function parseLimit(
   text: string,
   kind: LimitKind,

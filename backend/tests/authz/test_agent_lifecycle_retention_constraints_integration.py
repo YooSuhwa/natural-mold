@@ -16,33 +16,37 @@ pytestmark = pytest.mark.integration
 async def test_native_constraints_and_retention_boundaries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a real migrated PostgreSQL graph with every retained Agent reference.
     async with registered_lifecycle_fixture(monkeypatch) as fixture:
         graph = fixture.graph
         async with fixture.sessions() as db:
             foreign_keys = await db.execute(
                 text(
-                    "SELECT tc.table_name, kcu.column_name, rc.delete_rule, "
+                    "SELECT tc.table_name, kcu.column_name, parent.table_name, rc.delete_rule, "
                     "columns.is_nullable FROM information_schema.table_constraints tc "
                     "JOIN information_schema.key_column_usage kcu "
                     "ON tc.constraint_name=kcu.constraint_name "
                     "AND tc.constraint_schema=kcu.constraint_schema "
+                    "AND tc.table_name=kcu.table_name "
                     "JOIN information_schema.referential_constraints rc "
                     "ON tc.constraint_name=rc.constraint_name "
                     "AND tc.constraint_schema=rc.constraint_schema "
+                    "JOIN information_schema.table_constraints parent "
+                    "ON parent.constraint_name=rc.unique_constraint_name "
+                    "AND parent.constraint_schema=rc.unique_constraint_schema "
                     "JOIN information_schema.columns columns "
                     "ON columns.table_schema=tc.table_schema "
                     "AND columns.table_name=tc.table_name "
                     "AND columns.column_name=kcu.column_name "
-                    "WHERE tc.constraint_type='FOREIGN KEY'"
+                    "WHERE tc.constraint_type='FOREIGN KEY' "
+                    "AND parent.constraint_type='PRIMARY KEY' "
+                    "AND parent.table_name IN ('agents','conversations')"
                 )
             )
             fk_contract = {
-                (str(table), str(column)): (str(rule), str(nullable))
-                for table, column, rule, nullable in foreign_keys.tuples()
+                (str(table), str(column), str(parent)): (str(rule), str(nullable))
+                for table, column, parent, rule, nullable in foreign_keys.tuples()
             }
 
-            # When invalid lifecycle, participant, binding, receipt and snapshot states are tried.
             with pytest.raises(IntegrityError, match="ck_conversations_agent_lifecycle_binding"):
                 async with db.begin_nested():
                     await db.execute(
@@ -110,7 +114,6 @@ async def test_native_constraints_and_retention_boundaries(
                         },
                     )
 
-            # Then the catalog keeps retained references nullable SET NULL and roots CASCADE.
             for table_name in (
                 "conversation_artifacts",
                 "conversation_run_inputs",
@@ -118,18 +121,22 @@ async def test_native_constraints_and_retention_boundaries(
                 "mcp_app_invocation_bindings",
                 "token_usages",
             ):
-                assert fk_contract[(table_name, "agent_id")] == ("SET NULL", "YES")
+                assert fk_contract[(table_name, "agent_id", "agents")] == ("SET NULL", "YES")
             for table_name in (
                 "conversation_artifacts",
                 "conversation_run_inputs",
                 "conversation_runs",
                 "mcp_app_invocation_bindings",
             ):
-                assert fk_contract[(table_name, "conversation_id")] == ("CASCADE", "NO")
-            # i24 (memory plan 5.6): a background job's model call has no conversation.
-            assert fk_contract[("token_usages", "conversation_id")] == ("CASCADE", "YES")
+                assert fk_contract[(table_name, "conversation_id", "conversations")] == (
+                    "CASCADE",
+                    "NO",
+                )
+            assert fk_contract[("token_usages", "conversation_id", "conversations")] == (
+                "CASCADE",
+                "YES",
+            )
 
-            # When the fixture Agent is physically removed after its Conversations are detached.
             await db.execute(
                 text(
                     "UPDATE conversations SET agent_id=NULL, agent_lifecycle_state='purged', "
@@ -143,7 +150,6 @@ async def test_native_constraints_and_retention_boundaries(
             )
             await db.commit()
 
-            # Then history remains detached while operational deployment/trigger rows are gone.
             retained_nulls = await db.execute(
                 text(
                     "SELECT "
@@ -177,14 +183,12 @@ async def test_native_constraints_and_retention_boundaries(
             )
             assert retained_nulls.one() == (3, 3, 1, 1, 1, 1, 1, 0, 0)
 
-            # When the Conversation retention root is deleted.
             await db.execute(
                 text("DELETE FROM conversations WHERE id=:conversation_id"),
                 {"conversation_id": graph.conversation_ids[0]},
             )
             await db.commit()
 
-            # Then its descendants are removed by Conversation CASCADE.
             descendants = await db.execute(
                 text(
                     "SELECT "

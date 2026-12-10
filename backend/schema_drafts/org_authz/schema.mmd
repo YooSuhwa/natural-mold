@@ -17,8 +17,6 @@ erDiagram
   users ||--o{ user_identities : links
   organizations ||--o{ resource_grants : scopes
   organizations ||--o{ authz_revocations : denies
-  %% authz_outbox.source_table/source_id is a polymorphic source, not a grant FK.
-  %% authz_shadow_diffs contains scalar check context, not a model-version FK.
   organizations ||--o{ resource_credential_bindings : scopes
   credentials ||--o{ resource_credential_bindings : restricts
   organizations ||--o{ access_requests : scopes
@@ -38,6 +36,3 @@ erDiagram
   organizations ||--o{ conversations : scopes
   users ||--o{ conversations : owns
   agents |o--o{ conversations : agent_SET_NULL_preserves_history
-  %% Composite organization/tenant FK applies to every org-scoped table.
-  %% Diagram shows physical FKs; tuple edges and polymorphic IDs are in event_contract.json.
-  %% m90 removes marketplace_item_acl and legacy favorite/shared columns; m91 drops authz_shadow_diffs.

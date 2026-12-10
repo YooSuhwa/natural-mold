@@ -56,7 +56,7 @@ async def poll_mcp_servers_health(
             counters["checked"] += 1
             try:
                 probe = await mcp_discovery.test_server(db, server)
-            except Exception as exc:  # noqa: BLE001 — keep the sweep alive
+            except Exception as exc:
                 logger.exception("mcp health poll failed for server %s", server.id)
                 server.health_status = "error"
                 server.health_polled_at = polled_at
@@ -102,7 +102,7 @@ async def poll_mcp_health_by_company(
         totals = await poll_mcp_servers_health(
             session_factory=platform, company=McpServer.tenant_id.is_(None)
         )
-    except Exception:  # noqa: BLE001 — the catalog never blocks the companies
+    except Exception:
         logger.exception("mcp health poll failed for platform catalog servers")
     for tenant_id in sorted(t for t in tenants if t is not None):
         try:
@@ -110,7 +110,7 @@ async def poll_mcp_health_by_company(
                 session_factory=company_sessions(tenant_id),
                 company=McpServer.tenant_id == tenant_id,
             )
-        except Exception:  # noqa: BLE001 — isolate companies
+        except Exception:
             logger.exception("mcp health poll failed for company %s", tenant_id)
             continue
         totals = {name: totals[name] + counters[name] for name in totals}

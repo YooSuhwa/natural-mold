@@ -11,6 +11,7 @@ ADR-018 상대경로 계약(``storage/paths``)을 따른다.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import tempfile
 import uuid
@@ -25,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
+from app.error_codes import file_not_found
 from app.models.skill_builder_session import SkillBuilderSession
 from app.schemas.skill_builder import SkillDraftFile, SkillDraftFileRole
 from app.skills.display_limits import DISPLAY_TEXT_SNIFF_BYTES, MAX_DISPLAY_TEXT_BYTES
@@ -38,15 +40,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# 사용자 시험 입력 전용 디렉토리 — 스킬 패키지 콘텐츠가 아니므로 어댑터
-# (검증/zip 수거)에서 제외한다.
 INPUTS_DIR = "inputs"
 
-# GC가 삭제할 수 있는 세션 상태 (스펙 AD-2): active/confirming은 보존.
 GC_DELETABLE_STATUSES = ("completed", "abandoned")
 
-# 어댑터가 파일 하나에서 읽는 최대 바이트 — 검증 입력 폭주 방어.
-# 표시-계층 상한 정본은 app.skills.display_limits — 리비전 뷰어와 lockstep.
 _MAX_ADAPTER_FILE_BYTES = MAX_DISPLAY_TEXT_BYTES
 
 
@@ -91,7 +88,7 @@ def seed_workspace_from_skill(skill: Skill, session_id: uuid.UUID) -> str:
         target.mkdir(parents=True, exist_ok=True)
         return storage_path
 
-    src = resolve_company_data_path(skill.storage_path, skill.tenant_id)  # I-08 fail closed
+    src = resolve_company_data_path(skill.storage_path, skill.tenant_id)
     if not src.exists():
         logger.warning(
             "skill draft seed skipped — source missing: skill=%s path=%s",
@@ -108,9 +105,47 @@ def seed_workspace_from_skill(skill: Skill, session_id: uuid.UUID) -> str:
     return storage_path
 
 
+def _stable_input_paths(
+    storage_path: str, attachments: Sequence[MessageAttachment]
+) -> list[tuple[Path, Path, Path]]:
+    workspace = resolve_workspace_dir(storage_path)
+    inputs_dir = workspace / INPUTS_DIR
+    if workspace != Path(settings.data_root).resolve() / storage_path or inputs_dir.is_symlink():
+        raise file_not_found()
+    files: list[tuple[Path, Path, Path]] = []
+    for attachment in attachments:
+        src = upload_data_path(attachment.storage_path, attachment.tenant_id)
+        name = Path(attachment.filename).name or "upload"
+        prefix = attachment.id.hex + "-"
+        name = name.encode("utf-8")[: 255 - len(prefix)].decode("utf-8", "ignore")
+        destination = inputs_dir / (prefix + name)
+        if not src.is_file() or destination.is_symlink():
+            raise file_not_found()
+        files.append((src, destination, inputs_dir / f".{attachment.id.hex}.part"))
+    return files
+
+
+def _copy_stable_input(src: Path, destination: Path, staging: Path) -> Path:
+    """The locked upload owns its staging name, including after an interrupted write."""
+    staging.unlink(missing_ok=True)
+    if destination.is_file():
+        return destination
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as tmp, src.open("rb") as blob:
+            shutil.copyfileobj(blob, tmp)
+        os.link(staging, destination)
+    finally:
+        staging.unlink(missing_ok=True)
+    return destination
+
+
 def copy_attachments_to_inputs(
     storage_path: str,
     attachments: Sequence[MessageAttachment],
+    *,
+    stable_names: bool = False,
 ) -> list[str]:
     """대화 첨부 blob을 ``<workspace>/inputs/``로 **복사**한다 (마운트 금지, §6-3).
 
@@ -119,11 +154,14 @@ def copy_attachments_to_inputs(
     없으면 건너뛴다 (orphan GC와의 경합 허용).
     """
 
+    if stable_names:
+        files = _stable_input_paths(storage_path, attachments)
+        return [f"{INPUTS_DIR}/{_copy_stable_input(*paths).name}" for paths in files]
     inputs_dir = resolve_workspace_dir(storage_path) / INPUTS_DIR
     inputs_dir.mkdir(parents=True, exist_ok=True)
     copied: list[str] = []
     for attachment in attachments:
-        src = upload_data_path(attachment.storage_path, attachment.tenant_id)  # I-08
+        src = upload_data_path(attachment.storage_path, attachment.tenant_id)
         if not src.is_file():
             logger.warning(
                 "attachment copy skipped — blob missing: attachment=%s path=%s",
@@ -131,7 +169,6 @@ def copy_attachments_to_inputs(
                 src,
             )
             continue
-        # 파일명 새니타이즈: 경로 성분 제거(traversal 차단) + 빈 이름 방어.
         safe_name = Path(attachment.filename).name or f"attachment-{attachment.id}"
         destination = inputs_dir / safe_name
         counter = 1
@@ -370,8 +407,6 @@ def binary_secret_scan_issues(
                 continue
             target = temp_root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            # head-only 복사 — filename 스캐너는 이름만, content 스캐너는 head만
-            # 읽으므로(secret_scan._check_content) 그 이상 복사는 낭비다.
             with path.open("rb") as source, target.open("wb") as sink:
                 sink.write(source.read(_MAX_CONTENT_SCAN_BYTES))
             copied = True
@@ -418,8 +453,10 @@ async def copy_conversation_attachments_to_inputs(
     db: AsyncSession,
     *,
     storage_path: str,
+    conversation_id: uuid.UUID,
     attachment_ids: Sequence[uuid.UUID],
     context: OrgContext,
+    stable_names: bool = False,
 ) -> list[str]:
     """run 시작 시 방금 링크된 첨부를 ``inputs/``로 복사한다 (소유권 필터 포함)."""
 
@@ -429,11 +466,14 @@ async def copy_conversation_attachments_to_inputs(
 
     result = await db.execute(
         select(MessageAttachment).where(
-            MessageAttachment.id.in_(list(attachment_ids)),
+            MessageAttachment.id.in_(attachment_ids),
+            MessageAttachment.conversation_id == conversation_id,
             private_scope_predicate(MessageAttachment, context),
         )
     )
-    return copy_attachments_to_inputs(storage_path, list(result.scalars()))
+    return copy_attachments_to_inputs(
+        storage_path, list(result.scalars()), stable_names=stable_names
+    )
 
 
 def build_skill_draft_brief(session: SkillBuilderSession) -> dict[str, object]:
@@ -471,7 +511,6 @@ def build_skill_draft_brief(session: SkillBuilderSession) -> dict[str, object]:
         except SkillMetadataError:
             slug = None
 
-    # 검증 레일 상태 카드용 요약 (M7 — 목업 "Credential 필요 여부" 행).
     from app.skills.moldy_metadata import (
         credential_requirements_from_metadata,
         load_moldy_metadata,
@@ -550,14 +589,11 @@ async def _mark_dead_sessions_abandoned(db: AsyncSession, *, cutoff: datetime) -
     ``draft_workspace_path IS NOT NULL``로 스코프를 좁힌다.
     """
 
-    # 의미상 "재-마킹 금지" = 삭제 가능 상태와 동일 집합 — divergence 방지 재사용.
     terminal = GC_DELETABLE_STATUSES
     dead_clause = and_(
         SkillBuilderSession.conversation_id.is_(None),
         SkillBuilderSession.updated_at < cutoff,
     )
-    # abandon_days <= 0 은 idle 규칙 비활성(대화가 살아 있으면 무기한 보존) —
-    # max(1)로 강제하면 운영자가 0(끄기)을 의도했을 때 1일로 둔갑한다.
     if settings.skill_draft_abandon_days > 0:
         abandon_cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(
             days=settings.skill_draft_abandon_days
@@ -602,7 +638,7 @@ async def _gc_orphan_workspace_dirs(db: AsyncSession, *, cutoff: datetime) -> in
                 select(SkillBuilderSession.id).where(SkillBuilderSession.id == session_id)
             )
             if exists is not None:
-                continue  # 살아있는 세션 — 상태 기준 GC가 담당.
+                continue
         try:
             if entry.stat().st_mtime > cutoff_ts:
                 continue

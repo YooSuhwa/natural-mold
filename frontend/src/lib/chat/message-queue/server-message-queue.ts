@@ -1,4 +1,6 @@
 import type { AppendMessage, ExternalThreadQueueAdapter } from '@assistant-ui/react'
+import { ApiError } from '@/lib/api/errors'
+import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 
 import type {
   ConversationRunInput,
@@ -7,6 +9,7 @@ import type {
 import { editableInputFromMessage, queueItemFromInput } from './queue-message-projection'
 import type {
   QueueOperationState,
+  QueueRunStartAcceptance,
   ServerMessageQueueController,
   ServerMessageQueueOptions,
   ServerMessageQueueSnapshot,
@@ -41,12 +44,9 @@ export function shouldRouteComposerToServerQueue(
 export function createServerMessageQueue(
   options: ServerMessageQueueOptions,
 ): ServerMessageQueueController {
-  let callbacks = {
-    submit: options.submit,
-    createRequestId: options.createRequestId,
-    onClaimedRun: options.onClaimedRun,
-  }
+  let callbacks: Parameters<ServerMessageQueueController['updateCallbacks']>[0] = options
   let serverInputs: readonly ConversationRunInput[] = []
+  let latestListRequest = 0
   let queuePaused = false
   let lastOperation: QueueOperationState = { kind: 'idle' }
   let reconciliationError: string | null = null
@@ -75,6 +75,9 @@ export function createServerMessageQueue(
     lastOperation = operation
     emit()
   }
+  const recordAcceptance = (requestId: string, receipt: QueueRunStartAcceptance) => {
+    setOperation(claimedRuns.recordAccepted(receipt, requestId))
+  }
   const failUnknownInput = (inputId: string): void => {
     setOperation({ kind: 'failed', requestId: inputId, message: `Unknown queue item ${inputId}` })
   }
@@ -89,35 +92,60 @@ export function createServerMessageQueue(
   const applyList = (list: ConversationRunInputList): void => {
     queuePaused = list.queue_paused
     reconciliationError = null
-    if (lastOperation.kind === 'reconciling') {
-      const reconciled = reconciledQueueOperation(lastOperation, list)
-      if (reconciled.accepted) rejectedSubmission = null
-      lastOperation = reconciled.operation
-    }
     applyInputs(list.items)
+  }
+  const readList = async (): Promise<ConversationRunInput | null> => {
+    const version = ++latestListRequest
+    const operation = lastOperation
+    const resolving = operation.kind === 'reconciling'
+    const inputId =
+      resolving && callbacks.resolveRequestInputId
+        ? await callbacks.resolveRequestInputId(operation.requestId)
+        : undefined
+    const list = await options.api.list(options.conversationId)
+    let accepted: ConversationRunInput | undefined
+    if (resolving) {
+      accepted = list.items.find((row) =>
+        inputId === undefined ? row.client_request_id === operation.requestId : row.id === inputId,
+      )
+      if (inputId && !accepted) throw new Error('The accepted queue row is not visible yet')
+      if (lastOperation === operation && version === latestListRequest) {
+        const reconciled = reconciledQueueOperation(operation, accepted)
+        if (reconciled.accepted) rejectedSubmission = null
+        lastOperation = reconciled.operation
+      }
+    }
+    if (version === latestListRequest) applyList(list)
+    return accepted ?? null
   }
   const submit = async (
     message: AppendMessage,
     strategy: 'enqueue' | 'interrupt',
+    requestId = callbacks.createRequestId(),
   ): Promise<void> => {
-    const requestId = callbacks.createRequestId()
     setOperation({ kind: 'sending', requestId })
     try {
       const accepted = await callbacks.submit(message, { strategy, requestId })
       rejectedSubmission = null
-      setOperation(claimedRuns.recordAccepted(accepted, requestId))
+      recordAcceptance(requestId, accepted)
       try {
-        applyList(await options.api.list(options.conversationId))
+        await readList()
       } catch (error) {
         reconciliationError = errorMessage(error)
         emit()
       }
     } catch (error) {
+      const gate = error instanceof ApiError && conversationGateFailure(error.code)
+      if (gate) {
+        rejectedSubmission = null
+        setOperation({ kind: 'failed', requestId, message: gate.code })
+        return
+      }
       rejectedSubmission = { message, strategy }
       const failureMessage = errorMessage(error)
       lastOperation = { kind: 'reconciling', requestId }
       try {
-        applyList(await options.api.list(options.conversationId))
+        await readList()
         if (snapshot.lastOperation.kind === 'failed') {
           lastOperation = { kind: 'failed', requestId, message: failureMessage }
           emit()
@@ -158,8 +186,8 @@ export function createServerMessageQueue(
     updateCallbacks: (nextCallbacks) => {
       callbacks = nextCallbacks
     },
-    enqueue: (message) => submit(message, 'enqueue'),
-    steer: (message) => submit(message, 'interrupt'),
+    enqueue: (message, requestId) => submit(message, 'enqueue', requestId),
+    steer: (message, requestId) => submit(message, 'interrupt', requestId),
     edit: async (inputId, message) => {
       const input = serverInputs.find((item) => item.id === inputId && item.status === 'pending')
       if (!input) {
@@ -215,17 +243,16 @@ export function createServerMessageQueue(
     },
     refresh: async () => {
       try {
-        applyList(await options.api.list(options.conversationId))
+        await readList()
       } catch (error) {
         reconciliationError = errorMessage(error)
         emit()
       }
     },
+    recordAcceptance,
     reconcileRequest: async (requestId) => {
       setOperation({ kind: 'reconciling', requestId })
-      const list = await options.api.list(options.conversationId)
-      applyList(list)
-      return list.items.find((input) => input.client_request_id === requestId) ?? null
+      return readList()
     },
     dismissRejectedSubmission: () => {
       rejectedSubmission = null

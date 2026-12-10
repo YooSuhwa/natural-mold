@@ -70,8 +70,6 @@ describe('organization hooks', () => {
     await act(() => result.current.mutateAsync('org-2'))
 
     expect(meOrganizationsApi.setActive).toHaveBeenCalledWith('org-2')
-    // Purging before the org subtree unmounts would let mounted observers
-    // refetch previous-org keys; see org-switch-reset.test.tsx.
     expect(queryClient.getQueryData(['agents'])).toEqual(['agent-from-org-1'])
     const mine = queryClient.getQueryData<OrganizationSummary[]>(organizationQueryKeys.mine)
     expect(mine?.map((org) => org.is_active)).toEqual([true, false])

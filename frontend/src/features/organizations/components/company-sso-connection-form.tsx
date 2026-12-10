@@ -22,7 +22,6 @@ const LDAP_FIELDS = [
 type Field = (typeof OIDC_FIELDS)[number] | (typeof LDAP_FIELDS)[number]
 const SECRET_FIELDS: ReadonlySet<Field> = new Set(['client_secret', 'bind_password'])
 
-/** New connection (saved as a draft). SAML-only IdPs connect through Keycloak (15.2.2). */
 export function CompanySsoConnectionForm({
   tenantId,
   onDone,

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.interfaces import LoaderOption
@@ -14,7 +14,7 @@ from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate, resource_candidates
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.skill import AgentSkillLink, Skill
@@ -25,6 +25,11 @@ from app.models.tool import AgentToolLink, Tool
 class AgentPresentation:
     agent: Agent
     unread_count: int
+
+
+def personal_agent_activity_scope(context: OrgContext) -> ColumnElement[bool]:
+    """A room assignment uses its requester's identity without becoming personal activity."""
+    return and_(private_scope_predicate(Conversation, context), Conversation.source != ROOM_SOURCE)
 
 
 def tool_link_scope(context: OrgContext) -> ColumnElement[bool]:
@@ -56,9 +61,6 @@ def projection_options(context: OrgContext) -> tuple[LoaderOption, ...]:
         ),
         selectinload(Agent.skill_links.and_(skill_scope)).selectinload(AgentSkillLink.skill),
     )
-    # A child can also be a root in the same list. Refresh its direct
-    # relationships with the same scope so joined population cannot leave
-    # that root with expired presentation attributes in the async serializer.
     return (
         *direct,
         selectinload(Agent.sub_agent_links.and_(subagent_scope))
@@ -88,7 +90,7 @@ async def load_agent_presentation(
                 select(func.coalesce(func.sum(Conversation.unread_count), 0))
                 .where(
                     Conversation.agent_id == agent_id,
-                    private_scope_predicate(Conversation, viewer or context),
+                    personal_agent_activity_scope(viewer or context),
                 )
                 .execution_options(autoflush=False)
             )

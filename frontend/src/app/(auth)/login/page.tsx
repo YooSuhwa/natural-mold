@@ -64,7 +64,6 @@ function LoginPageInner() {
 }
 
 export default function LoginPage() {
-  // useSearchParams must be wrapped in Suspense for static prerender.
   return (
     <Suspense fallback={null}>
       <LoginPageInner />

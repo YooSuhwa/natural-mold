@@ -1,7 +1,7 @@
 """SaaS operator company suspension and resume (parent Task 13).
 
-Only ``tenants.status``/``updated_at`` change, together with one audit event in
-the same transaction. Memberships, role grants, refresh tokens, organizations,
+The status, Room membership periods and audit event change in the same
+transaction. Memberships, role grants, refresh tokens, organizations,
 triggers, deployments and accepted running work are never touched: suspension
 is enforced by the fresh request-time checks (``ensure_tenant_active``,
 ``resolve_org_context`` and the Task-10 execution prefix), which deny every new
@@ -31,6 +31,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.authz import audit_actions
 from app.authz.error_codes import authorization_error
+from app.authz.room_membership_sync import sync_room_boundaries
 from app.exceptions import AppError
 from app.models.organization import Tenant
 from app.schemas.admin_tenant import AdminTenantDetail
@@ -80,6 +81,7 @@ async def change_platform_tenant_status(
             raise authorization_error("tenant_status_conflict")
         tenant.status = transition.target
         tenant.updated_at = bump_timestamp(tenant.updated_at)
+        await sync_room_boundaries(db, tenant.id)
         await audit_service.record_event(
             db,
             actor_type="user",

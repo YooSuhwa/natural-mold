@@ -4,6 +4,7 @@ import json
 import uuid
 from datetime import UTC as _FIXTURE_UTC
 from datetime import datetime as _fixture_datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -33,8 +34,14 @@ from tests.agent_runtime.runtime_contract_helpers import (
     contract_diff_paths,
     load_contract_fixture,
 )
-from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
-from tests.conftest import TEST_USER_ID
+from tests.authz.unit_scope_fixture import (
+    TEST_ORG_ID,
+    TEST_TENANT_ID,
+    ensure_unit_scope,
+    unit_context,
+)
+from tests.conftest import TEST_USER_ID, override_get_current_user
+from tests.test_ag_ui_command_http import detached_reader as detached_reader
 
 _CONVERSATION_ID = uuid.UUID("10000000-0000-0000-0000-000000000008")
 _RUN_ID = "40000000-0000-0000-0000-000000000008"
@@ -56,6 +63,32 @@ class _DeltaCheckpointer:
             ],
         }
 
+    def _row(self, config: dict[str, Any]) -> SimpleNamespace:
+        checkpoint_id = config["configurable"]["checkpoint_id"]
+        return SimpleNamespace(
+            config=config,
+            checkpoint={
+                "id": checkpoint_id,
+                "channel_values": {},
+                "channel_versions": {"messages": 1},
+            },
+            parent_config=(
+                {"configurable": {**config["configurable"], "checkpoint_id": "ck-before-edit"}}
+                if checkpoint_id == "ck-regenerate-leaf"
+                else None
+            ),
+            metadata={},
+        )
+
+    async def alist(self, config: dict[str, Any]):
+        for checkpoint_id in reversed(self.messages):
+            yield self._row(
+                {"configurable": {**config["configurable"], "checkpoint_id": checkpoint_id}}
+            )
+
+    async def aget_tuple(self, config: dict[str, Any]) -> SimpleNamespace:
+        return self._row(config)
+
     async def aget_delta_channel_history(
         self, *, config: dict[str, Any], channels: list[str]
     ) -> dict[str, Any]:
@@ -65,6 +98,7 @@ class _DeltaCheckpointer:
 
 
 async def _seed_conversation(db: AsyncSession) -> Conversation:
+    await ensure_unit_scope(db, await override_get_current_user())
     user = await db.get(User, TEST_USER_ID)
     if user is None:
         db.add(User(id=TEST_USER_ID, email="branch-replay@test.dev", name="Branch Replay"))
@@ -104,14 +138,17 @@ async def _seed_conversation(db: AsyncSession) -> Conversation:
     return conversation
 
 
-def _command(checkpoint_id: str, messages: list[dict[str, str]]) -> dict[str, Any]:
+def _command(
+    conversation_id: uuid.UUID, operation: str, checkpoint_id: str, messages: list[dict[str, str]]
+) -> dict[str, Any]:
     return {
-        "id": f"command-{checkpoint_id}",
-        "method": "run.start",
-        "params": {
-            "checkpoint": {"checkpoint_id": checkpoint_id},
-            "input": {"messages": messages},
-        },
+        "threadId": str(conversation_id),
+        "runId": f"command-{checkpoint_id}",
+        "messages": messages,
+        "state": {},
+        "context": [],
+        "tools": [],
+        "forwardedProps": {"moldy": {"operation": operation, "checkpointId": checkpoint_id}},
     }
 
 
@@ -126,61 +163,50 @@ async def _collect_branch_manifest(
     async def capture_start(**kwargs: Any) -> None:
         started.append(kwargs)
 
+    async def capture_manifest() -> tuple[ConversationRun, dict[str, Any]]:
+        delivery = started[-1]
+        run = await db.get(ConversationRun, delivery["run_id"])
+        assert run is not None
+        messages = delivery["input_payload"]["messages"]
+        assert isinstance(messages, Overwrite)
+        return run, {
+            "checkpoint_id": delivery["cfg"].checkpoint_id,
+            "messages": [message.content for message in messages.value],
+            "moldy_source": delivery["moldy_source"],
+            "persisted_source": run.source,
+        }
+
     monkeypatch.setattr(
         "app.agent_runtime.checkpointer.get_checkpointer",
         lambda: _DeltaCheckpointer(),
     )
     monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol.start_conversation_run",
+        "app.services.conversation_run_queue_worker.start_conversation_run",
         capture_start,
     )
-    url = f"/api/conversations/{conversation.id}/langgraph/threads/{conversation.id}/commands"
+    url = f"/api/conversations/{conversation.id}/ag-ui/runs"
     edit_response = await client.post(
         url,
         json=_command(
+            conversation.id,
+            "edit",
             "ck-before-edit",
             [{"role": "user", "content": "edited question", "id": "user-edited"}],
         ),
     )
-    assert edit_response.status_code == 200
-    edit_run = await db.get(
-        ConversationRun,
-        uuid.UUID(edit_response.json()["result"]["run_id"]),
-    )
-    assert edit_run is not None
-    edit_input = started[-1]["input_payload"]["messages"]
-    assert isinstance(edit_input, Overwrite)
-    edit_manifest = {
-        "checkpoint_id": started[-1]["cfg"].checkpoint_id,
-        "messages": [message.content for message in edit_input.value],
-        "moldy_source": started[-1]["moldy_source"],
-        "persisted_source": edit_run.source,
-    }
+    assert edit_response.status_code == 200, edit_response.text
+    edit_run, edit_manifest = await capture_manifest()
     edit_run.status = "completed"
     edit_run.is_active = False
     await db.commit()
 
     regenerate_response = await client.post(
         url,
-        json=_command("ck-regenerate-leaf", []),
+        json=_command(conversation.id, "regenerate", "ck-regenerate-leaf", []),
     )
-    assert regenerate_response.status_code == 200
-    regenerate_run = await db.get(
-        ConversationRun,
-        uuid.UUID(regenerate_response.json()["result"]["run_id"]),
-    )
-    assert regenerate_run is not None
-    regenerate_input = started[-1]["input_payload"]["messages"]
-    assert isinstance(regenerate_input, Overwrite)
-    return {
-        "edit": edit_manifest,
-        "regenerate": {
-            "checkpoint_id": started[-1]["cfg"].checkpoint_id,
-            "messages": [message.content for message in regenerate_input.value],
-            "moldy_source": started[-1]["moldy_source"],
-            "persisted_source": regenerate_run.source,
-        },
-    }
+    assert regenerate_response.status_code == 200, regenerate_response.text
+    _, regenerate_manifest = await capture_manifest()
+    return {"edit": edit_manifest, "regenerate": regenerate_manifest}
 
 
 def _redaction_event() -> dict[str, Any]:
@@ -274,8 +300,10 @@ async def test_runtime_branch_replay_contract_matches_checked_fixture(
     client: AsyncClient,
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
+    detached_reader: list[str],
 ) -> None:
     branch = await _collect_branch_manifest(client, db, monkeypatch)
+    assert detached_reader == ["command-ck-before-edit", "command-ck-regenerate-leaf"]
     replay = await _collect_replay_manifest(db)
 
     assert_contract_matches("runtime_branch_replay_v1.json", {**branch, "replay": replay})

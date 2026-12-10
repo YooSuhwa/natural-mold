@@ -40,6 +40,7 @@ from app.agent_runtime.lease_bound_tool import LeaseBoundToolMiddleware
 from app.agent_runtime.lease_dispatch_permit import SessionFactory
 from app.agent_runtime.lease_snapshot_backend import LeaseSnapshotBackend
 from app.agent_runtime.mcp_preparation import prepare_mcp_tools
+from app.agent_runtime.prepared_child_controls import prepared_child_controls
 from app.agent_runtime.prepared_child_launch import PreparedChildLaunchAdmission
 from app.agent_runtime.prepared_run_compile import (
     PreparedCompileError,
@@ -71,11 +72,14 @@ from app.agent_runtime.prepared_run_support import (
 )
 from app.agent_runtime.prepared_subagent_catalog import ROOT_PATH, build_prepared_child_catalog
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
+from app.agent_runtime.runtime.usage_guard import UsageLimitGuardMiddleware, configured_guard
 from app.agent_runtime.runtime_config import PreparedRunBinding
 from app.agent_runtime.runtime_effective_capabilities import tool_node_names
 from app.agent_runtime.tool_access_policy import ToolOrigin
+from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
 from app.guardrails.run import guard_for
 from app.tenancy.checkpoint_audit import run_configurable
+from app.tenancy.limits import Subject
 
 Trace = Callable[[str], None]
 
@@ -106,12 +110,16 @@ async def materialize_prepared_lease(
             child_node_names=inputs.checkpoint_child_nodes,
             delta_channels=inputs.delta_channels,
         )
+        saver = protect_checkpointer(
+            saver, inputs.conversation_gate, thread_id=inputs.thread_id, run_id=str(binding.run_id)
+        )
         backend = LeaseSnapshotBackend(
             inputs.snapshot_catalog,
             run_root=inputs.run_root,
             writable_roots=inputs.writable_roots,
             forbidden_root=inputs.forbidden_root,
             artifacts_root=inputs.artifacts_root,
+            room_context=binding.room_context,
         )
         trace("snapshot_seed")
         mcp = await prepare_mcp_tools(
@@ -151,6 +159,7 @@ async def materialize_prepared_lease(
             "projector": PreparedStateProjector(),
             "interrupt_on": mcp_interrupt_on(inputs, mcp),
             "skills": inputs.skills,
+            "private_summary_history": inputs.private_summary_history,
         }
         root_common = {
             **common,
@@ -159,10 +168,10 @@ async def materialize_prepared_lease(
             "system_prompt": inputs.system_prompt,
             "catalog": catalog,
             "memory": inputs.memory,
+            "conversation_gate": inputs.conversation_gate,
+            "room": binding.room_context,
         }
         child_common = {**common, "parent_middleware": inputs.custom_middleware}
-        # Tool risk shapes the tool surface, so the probe applies it too; the guardrail
-        # middleware (records, checks) is installed in the final pass only.
         guarding = inputs.guardrails
         tool_risk = guarding.tool_risk if guarding is not None else None
         guard = (
@@ -213,6 +222,7 @@ async def materialize_prepared_lease(
             unbound_lease(run_binding),
             token=token,
             digest=digest,
+            room_actor_policies=MappingProxyType(dict(inputs.room_actor_policies)),
             tool_access=MappingProxyType(tool_access),
             descriptor_ids=descriptor_ids,
         )
@@ -228,11 +238,23 @@ async def materialize_prepared_lease(
             path: LeaseBoundToolMiddleware(lease, census, session_factory=session_factory)
             for path, census in censuses.items()
         }
+        controls = prepared_child_controls(
+            inputs.child_task_agents, lease=lease, catalog=catalog, session_factory=session_factory
+        )
+        subject = Subject(binding.tenant_id, binding.org_id, binding.user_id, binding.agent_id)
+        root_budget = await configured_guard(
+            subject, sessions=session_factory, room=binding.room_context
+        )
+        child_budget = (
+            UsageLimitGuardMiddleware(subject, sessions=session_factory) if root_budget else None
+        )
         trace("install_interceptors")
         runnables, _final_specs = compile_children(
             catalog,
             admission_factory=lambda: admission,
             guards=guards,
+            usage_guard=child_budget,
+            child_controls=controls,
             compile_child=seams.compile_child,
             guard=guard,
             tool_risk=tool_risk,
@@ -242,25 +264,32 @@ async def materialize_prepared_lease(
         root = compile_root(
             runnables=runnables,
             admission_factory=lambda: admission,
-            app_middleware=(guards[ROOT_PATH], *inputs.custom_middleware, *inputs.root_middleware),
+            app_middleware=(
+                guards[ROOT_PATH],
+                *((root_budget,) if root_budget else ()),
+                *inputs.custom_middleware,
+                *inputs.root_middleware,
+            ),
             checkpointer=saver,
+            child_controls=controls,
             guard=guard,
             tool_risk=tool_risk,
             **root_common,
         )
+        if isinstance(saver, ProtectedCheckpointSaver):
+            saver.bind_graph(root, memory_sources=inputs.memory)
         trace("compile_root")
         if tool_node_names(root) != surfaces[ROOT_PATH] or any(
             runnable_tool_names(runnable) != surfaces[child_id]
             for (child_id, _variant), runnable in runnables.items()
         ):
             raise PreparedCompileError("effective_surface_changed")
-        # I-06: the run's company lands in checkpoint metadata for the tenant cross-check.
         configurable = run_configurable(inputs.thread_id, binding.run_id, binding.tenant_id)
         if inputs.checkpoint_id:
             configurable["checkpoint_id"] = inputs.checkpoint_id
         lease = replace(
             lease,
-            runnable=root,
+            runnable=root.bind(durability="sync"),
             child_runnables=runnables,
             messages=inputs.messages,
             config=MappingProxyType({"configurable": configurable}),

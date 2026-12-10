@@ -1,3 +1,5 @@
+import { userMessageBubble } from './message-bubble'
+import { scriptedModelId } from './helpers/scripted-model'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { APIRequestContext, Page } from '@playwright/test'
@@ -13,7 +15,6 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import {
-  records,
   sendMessage,
   setupLangGraphV3Agent,
   waitForActiveRun,
@@ -30,17 +31,6 @@ const DESKTOP_VIEWPORT = { width: 1366, height: 900 } as const
 
 async function capture(page: Page, filename: string): Promise<void> {
   await page.screenshot({ path: path.join(CAPTURE_DIR, filename), fullPage: true })
-}
-
-async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = records(await apiGetJson(request, `${API_BASE}/api/models`), 'models')
-  const model = models.find(
-    (row) => row.provider === 'e2e_scripted' && row.model_name === 'document-artifact-scripted',
-  )
-  if (!model) throw new Error('E2E scripted model is not seeded')
-  const id = model.id
-  if (typeof id !== 'string') throw new Error('E2E scripted model id is invalid')
-  return id
 }
 
 async function createSimpleAgent(
@@ -190,7 +180,7 @@ test.describe('Live chat surface captures', () => {
     const prompt = 'Create an agent named SurfaceBot that summarizes product feedback.'
     await page.goto(`/agents/new/conversational?initialMessage=${encodeURIComponent(prompt)}`)
     await expect(page.getByText(/세션 #/)).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByText(prompt).first()).toBeVisible()
+    await expect(userMessageBubble(page, prompt).first()).toBeVisible()
 
     await waitForBodySignal(
       page,
@@ -214,7 +204,7 @@ test.describe('Live chat surface captures', () => {
       await page.goto(`/agents/${agentId}/settings`)
       const prompt = '현재 에이전트 설정을 읽고 개선할 점을 한 문장으로 알려줘.'
       await fillAndSendComposer(page, prompt)
-      await expect(page.getByText(prompt).first()).toBeVisible()
+      await expect(userMessageBubble(page, prompt).first()).toBeVisible()
 
       await waitForBodySignal(
         page,

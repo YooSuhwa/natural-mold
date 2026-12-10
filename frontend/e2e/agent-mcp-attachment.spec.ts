@@ -13,7 +13,7 @@ import {
 } from './fixtures'
 import { startMcpAppsFixture } from './helpers/mcp-apps-fixture'
 import { captureResourcePage } from './helpers/capture-resource-page'
-import { isSeededScriptedModel } from './helpers/scripted-model'
+import { scriptedModelId } from './helpers/scripted-model'
 
 const idSchema = z.object({ id: z.string() })
 const agentSchema = z.object({ mcp_tools: z.array(idSchema) })
@@ -49,7 +49,6 @@ test('discovered MCP tool attaches, survives reload and detaches from agent sett
       .parse(await apiPostJson(request, `${API_BASE}/api/mcp-servers/${serverId}/discover`, csrf))
     const weather = discovered.tools.find((tool) => tool.name === 'weather')
     if (!weather?.pending_version) throw new Error('Local MCP discovery did not return weather')
-    // D11: a discovered tool waits for the server manager's review before it can be attached.
     expect(weather.review_state).toBe('pending')
     const attachable = z
       .array(idSchema)
@@ -61,15 +60,11 @@ test('discovered MCP tool attaches, survives reload and detaches from agent sett
       csrf,
       { decision: 'approve', fingerprint: weather.pending_version.fingerprint },
     )
-    const models = z
-      .array(idSchema.extend({ provider: z.string(), model_name: z.string() }))
-      .parse(await apiGetJson(request, `${API_BASE}/api/models`))
-    const model = models.find(isSeededScriptedModel)
-    if (!model) throw new Error('Scripted model is not seeded')
+    const modelId = await scriptedModelId(request)
     agentId = idSchema.parse(
       await apiPostJson(request, `${API_BASE}/api/agents`, csrf, {
         name: `E2E MCP agent ${randomUUID()}`,
-        model_id: model.id,
+        model_id: modelId,
         system_prompt: 'Use weather.',
       }),
     ).id

@@ -54,7 +54,6 @@ async function waitForRunStartResponse(
   return acceptedResponse(response)
 }
 
-/** Arms a generic run.start response waiter before invoking the user action. */
 export async function waitForAcceptedRunStartResponse(
   page: Page,
   action: () => Promise<void>,
@@ -62,7 +61,6 @@ export async function waitForAcceptedRunStartResponse(
   return waitForRunStartResponse(page, action, isGenericRunStart)
 }
 
-/** Arms a conversation-scoped run.start response waiter before invoking the user action. */
 export async function waitForAcceptedRunStart(
   page: Page,
   conversationId: string,

@@ -18,12 +18,12 @@ from deepagents.backends.protocol import (
 )
 from deepagents.backends.utils import (
     MAX_VIDEO_INPUT_BYTES,
-    _get_backend_read_file_type,
     check_empty_content,
     perform_string_replacement,
     slice_read_response,
 )
 
+from app.agent_runtime.deepagents_private import _get_backend_read_file_type
 from app.agent_runtime.runtime_filesystem_secure_fd import (
     atomic_replace_private,
     open_verified_directory,

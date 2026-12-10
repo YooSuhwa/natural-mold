@@ -6,30 +6,14 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeftIcon, FolderOpenIcon, HammerIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
-import { ChatRuntimeSection } from '@/components/chat/chat-runtime-section'
+import { MoldyChat } from '@/components/chat/moldy-chat'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useSession } from '@/lib/auth/session'
 import { skillQueryKeys } from '@/lib/query-keys/skills'
 import { cn } from '@/lib/utils'
-import { moldyAttachmentAdapter } from '@/lib/chat/attachment-adapter'
-import { conversationKeys, useMessagesEnvelope } from '@/lib/hooks/use-conversations'
 import { skillBuilderKeys, useSkillBuilderSession } from '@/lib/hooks/use-skill-builder'
-import type { Message, SSEEvent } from '@/lib/types'
-import { SkillBuilderAutoRequest, resolveAutoFirstMessage } from './skill-builder-auto-request'
 import { SkillBuilderRail, type RailMode } from './skill-builder-rail'
-import { SkillBuilderTryHint } from './skill-builder-try-hint'
-
-const EMPTY_MESSAGES: Message[] = []
-
-/**
- * 빌더는 v3(langgraph) 전용 — `useLangGraphRuntime`을 항상 켜므로 legacy
- * SSE 경로는 도달 불가. prop 계약 충족용 스텁.
- */
-async function* builderLegacyStreamUnsupported(): AsyncGenerator<SSEEvent> {
-  throw new Error('skill builder chat requires the langgraph_v3 runtime')
-}
 
 export function SkillBuilderChatClient({
   builderSessionId,
@@ -38,29 +22,17 @@ export function SkillBuilderChatClient({
 }) {
   const t = useTranslations('skill.builderChat')
   const queryClient = useQueryClient()
-  const { data: user } = useSession()
   const { data: session, isLoading, isError } = useSkillBuilderSession(builderSessionId)
   const [railMode, setRailMode] = useState<RailMode>('status')
 
   const conversationId = session?.conversation_id ?? null
   const agentId = session?.agent_id ?? null
-  const { data: envelope } = useMessagesEnvelope(conversationId ?? '', Boolean(conversationId))
-  const messages = envelope?.messages ?? EMPTY_MESSAGES
-  // Phase 1.5 — 다이얼로그의 user_request를 첫 진입 시 자동 전송 (리로드/기존
-  // run 이력에는 발화하지 않는 서버 진실 가드).
-  const autoRequestText = resolveAutoFirstMessage(session, envelope)
-
   const handleStreamEnd = useCallback(() => {
-    // finalize/validate가 세션 상태·skills 목록을 바꿀 수 있다 — 런 종료 시 재조회.
-    if (conversationId) {
-      queryClient.invalidateQueries({ queryKey: conversationKeys.messages(conversationId) })
-    }
     queryClient.invalidateQueries({ queryKey: skillBuilderKeys.detail(builderSessionId) })
     queryClient.invalidateQueries({ queryKey: skillBuilderKeys.files(builderSessionId) })
     queryClient.invalidateQueries({ queryKey: skillQueryKeys.all })
-  }, [builderSessionId, conversationId, queryClient])
+  }, [builderSessionId, queryClient])
 
-  // React Compiler가 자동 메모이즈 — 수동 useMemo는 컴파일러 추론과 충돌한다.
   const emptyContent = (
     <div className="mx-auto max-w-xl space-y-3 py-10 text-center">
       <HammerIcon className="mx-auto size-8 text-muted-foreground" />
@@ -117,7 +89,6 @@ export function SkillBuilderChatClient({
           <Badge variant="outline" className="shrink-0">
             {session.mode === 'improve' ? t('modeImprove') : t('modeCreate')}
           </Badge>
-          {/* 목업 헤더 헬퍼 — 모드별 안내 문구 */}
           <span className="hidden min-w-0 truncate text-xs text-muted-foreground lg:inline">
             {session.mode === 'improve' ? t('helperImprove') : t('helperCreate')}
           </span>
@@ -140,26 +111,11 @@ export function SkillBuilderChatClient({
           </span>
         </header>
 
-        <ChatRuntimeSection
-          activeConversationId={conversationId}
-          activeRun={envelope?.active_run ?? null}
-          agentId={agentId}
-          agentName={t('title')}
-          attachmentAdapter={moldyAttachmentAdapter}
-          composerHint={
-            <>
-              <SkillBuilderAutoRequest text={autoRequestText} />
-              <SkillBuilderTryHint />
-            </>
-          }
+        <MoldyChat
+          preset="skillBuilder"
+          sessionId={builderSessionId}
           emptyContent={emptyContent}
-          latestRun={envelope?.latest_run ?? null}
-          messages={messages}
-          onRuntimeStatusChange={() => undefined}
           onStreamEnd={handleStreamEnd}
-          streamFn={builderLegacyStreamUnsupported}
-          useLangGraphRuntime
-          user={user}
         />
       </section>
 

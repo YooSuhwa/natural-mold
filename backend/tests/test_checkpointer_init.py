@@ -10,10 +10,6 @@ import pytest
 
 import app.agent_runtime.checkpointer as mod
 
-# ---------------------------------------------------------------------------
-# init_checkpointer
-# ---------------------------------------------------------------------------
-
 
 def _install_fake_checkpointer_modules(monkeypatch, pool_cls: type, saver_cls: type) -> None:
     class PsycopgPoolModule(ModuleType):
@@ -28,8 +24,13 @@ def _install_fake_checkpointer_modules(monkeypatch, pool_cls: type, saver_cls: t
     aio_module.AsyncPostgresSaver = saver_cls
     monkeypatch.setitem(sys.modules, "psycopg_pool", psycopg_pool_module)
     monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres.aio", aio_module)
-    # Fake pools have no connections; I-06's migration-version probe is covered elsewhere.
     monkeypatch.setattr(mod, "_needs_setup", AsyncMock(return_value=True))
+    gate = AsyncMock()
+    gate.transaction = MagicMock()
+    gate.execute.return_value.fetchone.return_value = (True,)
+    connection = MagicMock()
+    connection.__aenter__.return_value = gate
+    monkeypatch.setattr("psycopg.AsyncConnection.connect", AsyncMock(return_value=connection))
 
 
 @pytest.mark.asyncio
@@ -47,17 +48,14 @@ async def test_checkpointer_module_globals_wiring():
     mock_saver = AsyncMock()
 
     try:
-        # Reset module globals
         mod._pool = None
         mod._checkpointer = None
 
-        # Simulate the assignments init_checkpointer would make
         mod._pool = mock_pool
         await mock_pool.open()
         mod._checkpointer = mock_saver
         await mock_saver.setup()
 
-        # Verify pool was opened and saver was set up
         mock_pool.open.assert_awaited_once()
         mock_saver.setup.assert_awaited_once()
         assert mod._pool is mock_pool
@@ -102,6 +100,7 @@ async def test_init_checkpointer_passes_configured_pool_bounds(monkeypatch):
         assert pool_kwargs["max_size"] == 12
         assert pool_kwargs["open"] is False
         assert pool_kwargs["kwargs"] == {"autocommit": True, "prepare_threshold": 0}
+        assert pool_kwargs["check"] is mod._check_connection
         assert isinstance(mod._pool, FakePool)
         assert mod._pool.opened is True
         assert isinstance(mod._checkpointer, FakeSaver)
@@ -270,31 +269,19 @@ async def test_shutdown_checkpointer_preserves_owner_when_close_fails():
         mod._checkpointer = orig_cp
 
 
-# ---------------------------------------------------------------------------
-# delete_thread — with pool
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_delete_thread_with_pool():
     """delete_thread executes DELETE queries when pool is available."""
     orig_pool = mod._pool
     orig_cp = mod._checkpointer
 
-    # mock_conn.execute() is awaitable
     mock_conn = AsyncMock()
 
-    # conn.transaction() returns a sync context manager (psycopg)
-    # but in the code it's used as `async with conn.transaction():`
-    # AsyncMock handles this — but we need transaction() to return
-    # an async context manager, not a coroutine.
     mock_tx = MagicMock()
     mock_tx.__aenter__ = AsyncMock(return_value=None)
     mock_tx.__aexit__ = AsyncMock(return_value=False)
-    # transaction() is called as a regular function, not awaited
     mock_conn.transaction = MagicMock(return_value=mock_tx)
 
-    # pool.connection() returns an async context manager
     mock_conn_cm = MagicMock()
     mock_conn_cm.__aenter__ = AsyncMock(return_value=mock_conn)
     mock_conn_cm.__aexit__ = AsyncMock(return_value=False)
@@ -307,7 +294,6 @@ async def test_delete_thread_with_pool():
 
         await mod.delete_thread("thread-abc")
 
-        # Verify that 3 DELETE queries were executed
         assert mock_conn.execute.await_count == 3
     finally:
         mod._pool = orig_pool

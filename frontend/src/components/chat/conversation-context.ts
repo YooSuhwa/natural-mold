@@ -4,6 +4,8 @@ import { createContext, useContext } from 'react'
 
 export const ChatConversationContext = createContext<string | null>(null)
 
+export const ChatWorkCommandConversationContext = createContext<string | null>(null)
+
 export function useChatConversationId(): string | null {
   return useContext(ChatConversationContext)
 }

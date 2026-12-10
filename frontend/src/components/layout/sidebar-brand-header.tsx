@@ -21,6 +21,7 @@ export function SidebarBrandHeader({ brandLabel, homeHref, toggleLabel }: Sideba
         <Link href={homeHref} aria-label={brandLabel} className="flex items-center gap-2">
           <Image
             src="/logo.webp"
+            unoptimized
             alt={brandLabel}
             width={32}
             height={32}
@@ -46,6 +47,7 @@ export function SidebarBrandHeader({ brandLabel, homeHref, toggleLabel }: Sideba
         >
           <Image
             src="/logo.webp"
+            unoptimized
             alt={brandLabel}
             width={32}
             height={32}

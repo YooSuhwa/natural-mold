@@ -72,10 +72,8 @@ def slice_events_after[E: Mapping[str, Any]](
         yield evt
 
 
-# Memory-protection caps. APScheduler GC is the primary defense (60s interval,
-# ttl=300s); in-band cap is the burst safeguard between GC ticks.
 _DEFAULT_MAX_BROKERS = 256
-_DEFAULT_MAX_LIVE_AGE_SECONDS = 1800  # 30 min — longer than any reasonable turn
+_DEFAULT_MAX_LIVE_AGE_SECONDS = 1800
 
 
 class EventBroker:
@@ -101,16 +99,17 @@ class EventBroker:
         conversation_id: str | None = None,
     ) -> None:
         self.run_id = run_id
+        self.owner_generation = 0
         self.conversation_id = conversation_id
         self.buffer_size = buffer_size
         self._listener_queue_maxsize = listener_queue_maxsize
         self._buffer: deque[BrokeredEvent] = deque(maxlen=buffer_size)
-        # Sentinel `None` signals close to subscribers blocked on `queue.get()`.
         self._listeners: set[asyncio.Queue[BrokeredEvent | None]] = set()
         self._listener_attached = asyncio.Event()
         self._closed = False
         self._error: Exception | None = None
         self._last_event_id: str | None = None
+        self._published_count = 0
         self.created_at: datetime = datetime.now(UTC).replace(tzinfo=None)
         self.closed_at: datetime | None = None
 
@@ -125,6 +124,11 @@ class EventBroker:
     @property
     def error(self) -> Exception | None:
         return self._error
+
+    @property
+    def published_count(self) -> int:
+        """Include anonymous events as well as events with resumable IDs."""
+        return self._published_count
 
     def has_event_id(self, event_id: str | None) -> bool:
         """Return whether ``event_id`` is still present in the in-memory buffer."""
@@ -147,20 +151,15 @@ class EventBroker:
         if self._closed:
             return
         self._buffer.append(evt)
+        self._published_count += 1
         evt_id = evt.get("id")
         if isinstance(evt_id, str) and evt_id:
             self._last_event_id = evt_id
-        # Snapshot to allow safe mutation during iteration (slow listeners
-        # are removed mid-broadcast).
         for q in list(self._listeners):
             try:
                 q.put_nowait(evt)
             except asyncio.QueueFull:
                 self._listeners.discard(q)
-                # Slow listener detected — disconnect for backpressure
-                # protection. 운영 가시성을 위해 logging (악의적 slow consumer
-                # 감지 + 정상 운영 disconnect 빈도 추적). evt id는 마지막
-                # publish 시점의 SSE id라 대략적 위치 추정 용도.
                 logger.warning(
                     "EventBroker slow listener disconnected run_id=%s "
                     "(queue maxsize=%d). last_event_id=%s",
@@ -168,9 +167,6 @@ class EventBroker:
                     self._listener_queue_maxsize,
                     self._last_event_id,
                 )
-                # Make room for the sentinel so the subscriber's `queue.get()`
-                # eventually wakes up and exits cleanly. Drop one buffered
-                # event — the listener already lost causality.
                 with contextlib.suppress(asyncio.QueueEmpty):
                     q.get_nowait()
                 with contextlib.suppress(asyncio.QueueFull):  # pragma: no cover - defensive
@@ -205,7 +201,6 @@ class EventBroker:
         atomic 보장: ``listeners.add`` 와 ``buffer snapshot`` 사이에 await가
         없어 publish와 subscribe가 단일 task 내에서 race하지 않는다.
         """
-        # Snapshot buffer + register listener under same sync execution.
         queue: asyncio.Queue[BrokeredEvent | None] = asyncio.Queue(
             maxsize=self._listener_queue_maxsize
         )
@@ -213,9 +208,6 @@ class EventBroker:
             self._listeners.add(queue)
             self._listener_attached.set()
         else:
-            # Defensive against future await insertions in this block:
-            # if close() raced with our subscribe entry, ensure subscriber
-            # still receives the sentinel and exits cleanly.
             with contextlib.suppress(asyncio.QueueFull):
                 queue.put_nowait(None)
         snapshot: list[BrokeredEvent] = list(self._buffer)
@@ -229,7 +221,6 @@ class EventBroker:
                     yielded_ids.add(evt_id)
                 yield evt
 
-            # Closed-at-subscribe case: drain buffer only, no live wait.
             if already_closed:
                 return
 
@@ -238,15 +229,6 @@ class EventBroker:
                 if item is None:
                     return
                 evt_id = item.get("id")
-                # Defensive dedup vs buffer snapshot — keep, do not remove.
-                # asyncio single-threaded 이라 ``listeners.add`` 와 ``buffer
-                # snapshot`` 사이에 await 가 없어 race 가 사실상 발생하지 않지만,
-                # (a) 미래에 누군가 그 구간에 await 를 끼워 넣으면 race 윈도우가
-                # 열리고, (b) ``publish_nowait`` 가 sync 라 ``put_nowait`` 직후
-                # 같은 evt 가 buffer snapshot 에도 들어갈 가능성이 ABI 변경 시
-                # 미세하게 생긴다. yielded_ids set 은 평균 turn 200 events
-                # 기준 ~10KB 비용으로 idempotency 를 강제 — invariant 보장이
-                # 비용보다 가치 있다.
                 if isinstance(evt_id, str) and evt_id in yielded_ids:
                     continue
                 yield item
@@ -269,14 +251,18 @@ class EventBroker:
             try:
                 q.put_nowait(None)
             except asyncio.QueueFull:
-                # Subscriber will eventually drain queue and re-enter
-                # `queue.get()` on a now-empty queue, then block. Best-effort:
-                # drop one and retry.
                 with contextlib.suppress(asyncio.QueueEmpty):  # pragma: no cover - defensive
                     q.get_nowait()
                 with contextlib.suppress(asyncio.QueueFull):  # pragma: no cover - defensive
                     q.put_nowait(None)
         self._listeners.clear()
+
+
+def broker_for_run_owner(broker: EventBroker | None, owner_generation: int) -> EventBroker | None:
+    """A local stream belongs to the durable generation that created it."""
+    if broker is None or broker.owner_generation != owner_generation:
+        return None
+    return broker
 
 
 class BrokerRegistry:
@@ -327,10 +313,6 @@ class BrokerRegistry:
         """
         broker = self._brokers.get(run_id)
         if broker is None or broker.is_closed:
-            # 같은 run_id 재사용(closed) 케이스에서 자기 자신을 LRU eviction
-            # 후보로 만들지 않도록 먼저 pop. 그 후 capacity 검사 → 새 broker
-            # 등록. _enforce_capacity가 자기 자신의 dict slot을 evict하는
-            # 우연한 정합성에 의존하지 않게 한다.
             self._brokers.pop(run_id, None)
             self._enforce_capacity()
             broker = EventBroker(
@@ -391,18 +373,12 @@ class BrokerRegistry:
             Number of brokers evicted (closed broker pops only — force-closed
             live brokers는 다음 호출에서 evict).
         """
-        # M-4 fix — created_at/closed_at 은 ``datetime.now(UTC).replace(tzinfo=
-        # None)`` 으로 naive UTC 저장. naive datetime 의 ``.timestamp()`` 는
-        # **로컬 tz 로 해석** (Python docs) 되어 시스템 timezone 이 UTC 가 아니면
-        # cutoff 가 어긋남. naive datetime 끼리 직접 비교하면 timezone 가정과
-        # 무관하게 정확.
         now_dt = datetime.now(UTC).replace(tzinfo=None)
         closed_cutoff_dt = now_dt - timedelta(seconds=ttl_seconds)
         live_cutoff_dt = now_dt - timedelta(seconds=self._max_live_age_seconds)
         to_remove: list[str] = []
         for run_id, broker in self._brokers.items():
             if broker.closed_at is None:
-                # Force-close stale live broker. Will be evicted on next call.
                 if broker.created_at <= live_cutoff_dt:
                     age_seconds = int((now_dt - broker.created_at).total_seconds())
                     logger.warning(
@@ -479,6 +455,4 @@ class BrokerRegistry:
         self._brokers.clear()
 
 
-# Module-level singleton. M2의 streaming.py 통합과 M3의 GET resume endpoint가
-# 같은 인스턴스를 참조한다.
 registry: BrokerRegistry = BrokerRegistry()

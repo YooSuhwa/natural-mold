@@ -97,4 +97,4 @@ def test_cursor_rejects_earlier_class_and_reverse_uuid_but_reuses_exact() -> Non
     with pytest.raises(ExecutionProofError):
         cursor.admit(LockClass.CONVERSATION, uuid.UUID(int=0))
     cursor.record(LockClass.INPUT, high)
-    assert cursor.admit(LockClass.INPUT, low)  # serialized by the held Conversation lock
+    assert cursor.admit(LockClass.INPUT, low)

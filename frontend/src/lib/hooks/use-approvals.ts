@@ -12,6 +12,37 @@ export function useApprovals(status: 'pending' | 'done') {
   return useQuery({
     queryKey: approvalQueryKeys.list(status),
     queryFn: () => approvalsApi.list(status),
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+  })
+}
+
+const RUN_APPROVAL_POLL_MS = 3_000
+
+export function useWorkflowRunApproval(
+  runId: string,
+  status: string,
+  node: string | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: approvalQueryKeys.workflowRun(runId, status, node),
+    queryFn: async () =>
+      (await approvalsApi.list('pending')).items.find((item) => item.workflow_run_id === runId) ??
+      null,
+    enabled,
+    refetchInterval: (query) => (query.state.data ? false : RUN_APPROVAL_POLL_MS),
+  })
+}
+
+const TASK_APPROVAL_POLL_MS = 3_000
+
+export function useTaskApprovals(conversationId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: approvalQueryKeys.tasks(conversationId),
+    queryFn: () => approvalsApi.list('pending', conversationId),
+    enabled,
+    refetchInterval: enabled ? TASK_APPROVAL_POLL_MS : false,
   })
 }
 
@@ -31,6 +62,32 @@ export function useDecideApproval() {
       approvalsApi.decide(id, decisions),
     onSettled: () => qc.invalidateQueries({ queryKey: approvalQueryKeys.all }),
   })
+}
+
+export function useRoomApprovalDecision() {
+  const client = useQueryClient()
+  return async (
+    roomId: string,
+    assignmentId: string,
+    approvalId: string,
+    type: 'approve' | 'reject',
+    signal: AbortSignal,
+  ) => {
+    try {
+      const result = await approvalsApi.decide(approvalId, [{ type }], signal)
+      signal.throwIfAborted()
+      if (
+        result.source !== 'room' ||
+        result.id !== approvalId ||
+        result.room_id !== roomId ||
+        result.assignment_id !== assignmentId ||
+        result.status !== (type === 'approve' ? 'approved' : 'rejected')
+      )
+        throw new Error('Mismatched room approval confirmation')
+    } finally {
+      if (!signal.aborted) void client.invalidateQueries({ queryKey: approvalQueryKeys.all })
+    }
+  }
 }
 
 export function useRunStatus(state: RunState) {

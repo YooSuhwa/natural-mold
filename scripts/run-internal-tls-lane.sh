@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# I-09 TLS integration lane (org-authz plan 15.2.1; done-when "TLS 구성에서 통합 레인 통과").
-#
-#   bash scripts/run-internal-tls-lane.sh
-#
-# Brings up postgres + openfga-postgres + openfga with docker-compose.tls.yml in a
-# throwaway Compose project (fresh certs, loopback-only ports), runs
-# tests/authz/test_i09_tls_lane.py from the host, then removes the
-# project and its volumes. Requires Docker and openssl.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,7 +8,6 @@ pg_port="${MOLDY_TLS_LANE_PG_PORT:-15432}"
 fga_port="${MOLDY_TLS_LANE_FGA_PORT:-18443}"
 python_bin="${MOLDY_GATE_PYTHON:-$root/backend/.venv/bin/python}"
 
-# ca.key goes to a sibling directory that is never mounted into containers.
 bash "$root/scripts/internal-tls-certs.sh" "$run_dir/certs" "$run_dir/ca" >/dev/null
 
 export MOLDY_TLS_CERT_DIR="$run_dir/certs" MOLDY_TLS_KEY_GID="$(id -g)"
@@ -34,7 +25,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-"${compose[@]}" up -d --wait postgres openfga
+"${compose[@]}" up -d --wait --wait-timeout 120 postgres openfga || {
+  "${compose[@]}" ps --all >&2
+  exit 1
+}
 
 ca="$run_dir/certs/ca.crt"
 cd "$root/backend"

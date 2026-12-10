@@ -13,8 +13,6 @@
 [2026-04-24T07:50:00Z] zuckerberg MILESTONE_DONE M4 custom-first-bind → commit 87b173e (pnpm lint 0 warnings, build 15 routes PASS). 스코프 경계 준수.
 [2026-04-24T07:50:00Z] satya M4_ACK M5는 M3 완료 대기 (저커버그 idle).
 [2026-04-24T08:25:00Z] jensen MILESTONE_DONE M3 backend-mcp-legacy-drop → alembic m13_drop_mcp_legacy(preflight + FK + 컬럼 + 테이블 drop) + models/tool.py MCPServer/mcp_server_id/mcp_server 제거 + schemas/tool.py MCPServer* + ToolResponse.mcp_server_id 제거 + services/tool_service.py 6개 MCP CRUD 제거 + services/credential_service.py resolve_server_auth + mcp_server_count 제거 + services/chat_service.py MCP fallback fail-closed (ToolConfigError) + routers/tools.py 4개 mcp-server 라우트 제거 + POST /{tool_id}/test 신설(connection 경유) + error_codes mcp_server_not_found 제거 + legacy_invariants m13 invariant + main.py startup guard 확장 + frontend types CredentialUsage.mcp_server_count 제거. pytest 621 PASS, ruff clean.
-[2026-04-24T08:25:00Z] jensen NOTE_DEV_DB_BLOCKED dev PG에 m9-skip된 stale MCP tools 7건(Hancom-GW 서버) 존재 → m13 preflight가 정확히 abort. credential_auth_recoverable=False였던 이관 실패분이라 backfill 불가; 사티아 결정 필요(삭제 vs 수동 connection 생성). 코드/테스트는 영향 없음.
-[2026-04-25T01:55:00Z] satya DEV_DB_CLEANUP 사용자가 psql로 stale 7 tools + Hancom-GW mcp_server 삭제 완료. stale_mcp_tools=0 확인. m13 round-trip 준비 완료.
 [2026-04-25T02:05:00Z] satya COURSE_CORRECTION M5 저커버그 scope 확인 — MCP 신규 등록 경로(POST /api/tools/mcp-servers)는 M3에서 drop됨. 옵션 1 승인: AddToolDialog MCP 탭 + /connections "연결 추가" 비활성화, useRegisterMCPServer 제거. MCP 신규 등록 UI는 M6.1 이후 후속 PR. 기존 MCP tool credential rotate 경로는 유지.
 [2026-04-25T13:30] 저커버그 MILESTONE_START M5 프론트 MCP re-wire + BindingDialogShell 추출 + MCP 파일 정리
 [2026-04-25T15:45] 저커버그 ESCALATION AddToolDialog MCP 탭 scope 확인 요청 (backend /mcp-server/* drop 여파)
@@ -23,13 +21,13 @@
 [2026-04-25T02:10:00Z] zuckerberg MILESTONE_DONE M5 frontend-mcp-rewire → commit b24ef1b (pnpm lint clean, build 14 pages PASS, residue 0, AddToolDialog MCP 탭 + /connections McpSection 버튼 비활성화, BindingDialogShell 추출, triggerContext 제거)
 [2026-04-25T02:10:00Z] satya M5_ACK 베조스 M6 통합 검증 착수 지시. dev PG round-trip 준비 완료.
 [2026-04-25T08:15:00Z] bezos MILESTONE_DONE M6 integration-verification → tasks/verification-report-e-m6-1.md (판정=GREEN). ruff clean / pytest 621 / lint 0 / build 14 pages / alembic m12↔m13 round-trip PASS / DB schema 3 invariant PASS (mcp_server_id 없음, mcp_servers 없음, FK 2건 only) / backend residue 6건 의도 / frontend residue 0 / PATCH tool 9건 + fail-closed 2건 회귀 PASS / scope creep 0.
-[2026-04-25T08:15:00Z] bezos DELIVERABLES HANDOFF.md 전면 갱신 + tasks/manual-e2e-e-m6-1.md (5 시나리오) + tasks/verification-report-e-m6-1.md. 사용자 다음 작업: 시나리오 1/2 브라우저 확인 + git push + PR 생성.
+[2026-04-25T08:15:00Z] bezos DELIVERABLES 938c598b6:HANDOFF.md 전면 갱신 + tasks/manual-e2e-e-m6-1.md (5 시나리오) + tasks/verification-report-e-m6-1.md. 사용자 다음 작업: 시나리오 1/2 브라우저 확인 + git push + PR 생성.
 [2026-04-25T02:20:00Z] satya FINAL_REVIEW 스태프 엔지니어 승인 가능 — 판정 GREEN 수용. 문서 커밋 + 팀 해산 진행.
 
 [2026-04-26T18:00] satya PROJECT_START "Builder v3 — 8-phase StateGraph + Chat UI 통합"
 [2026-04-26T18:00] satya BRANCH_CREATED feature/builder-v3-state-graph from main@e5876f2
 [2026-04-26T18:00] satya MILESTONE_CREATED M0,M1,M2,M3,M4,M5,M6
-[2026-04-26T18:00] satya MILESTONE_DONE M0 사일로 초기화 (브랜치+CHECKPOINT+progress.txt)
+[2026-04-26T18:00] satya MILESTONE_DONE M0 사일로 초기화 (브랜치+CHECKPOINT+tasks/archive/progress-agent-edit-workbench.txt)
 [2026-04-26T18:15] bezos MILESTONE_DONE M1 deletion-analysis.md 완료 (GREEN, 23K)
 [2026-04-26T18:15] pichai MILESTONE_DONE M2 builder-v3-architecture.md ADR 완료 (GREEN)
 [2026-04-26T18:15] jensen MILESTONE_START M3-1 builder_v3 핵심 인프라 구현
@@ -83,5 +81,5 @@
 [2026-04-28T01:30] satya HOTFIX_ACK 저커버그 MAJOR 2건 fix 완료. dual-save → embedded+controlled hybrid 패턴, TestChatPanel amber MVP 배너. pnpm build/lint PASS. 베조스 재검증 지시.
 [2026-04-28T01:00] bezos VERIFICATION_PASS M7 GREEN — hotfix 재검증 완료 (visual dual-save 해소: embedded+controlled props, test panel banner 추가). 자동 게이트 PASS, MINOR 1건만 이연.
 [2026-04-28T01:00] bezos MILESTONE_DONE M7 통합 검증 GREEN — M8 진행 가능
-[2026-04-28T02:00] satya MILESTONE_DONE M8 HANDOFF.md 갱신 (세션 6 + 세션 5 보존), tasks/lessons.md 신규 작성, 베조스/저커버그 shutdown 요청
+[2026-04-28T02:00] satya MILESTONE_DONE M8 938c598b6:HANDOFF.md 갱신 (세션 6 + 세션 5 보존), tasks/lessons.md 신규 작성, 베조스/저커버그 shutdown 요청
 [2026-04-28T02:00] satya PROJECT_DONE Agent Edit Workbench — 8 마일스톤 모두 done. 자동 게이트 GREEN, MAJOR 0/MINOR 1(이미지 제거 placeholder, follow-up). 사용자 수동 검증 + 커밋/PR 대기.

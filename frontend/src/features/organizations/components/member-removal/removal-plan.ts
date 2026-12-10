@@ -12,9 +12,9 @@ const EXIT_TYPES: readonly ExitResourceType[] = [
   'tool',
   'mcp_server',
   'credential',
+  'room',
 ]
 
-/** `blocked_by` keys that block a transfer (E-01 `transfer_blocked` details). */
 const TRANSFER_BLOCKER_KEYS = ['triggers', 'deployments', 'api_keys', 'credentials'] as const
 export type BlockerKind = (typeof TRANSFER_BLOCKER_KEYS)[number] | 'skill_bindings' | 'other'
 
@@ -25,7 +25,6 @@ export interface Blocker {
 
 export type ActionableResource = OwnedResource & { resource_type: ExitResourceType }
 
-/** A resource the wizard settles (transfer or delete) — or cannot settle. */
 export type RemovalRow =
   | { kind: 'archived'; resource: OwnedResource }
   | { kind: 'unsupported'; resource: OwnedResource }
@@ -55,13 +54,8 @@ function blockerKind(key: string): BlockerKind {
   return (TRANSFER_BLOCKER_KEYS as readonly string[]).includes(key) ? (key as BlockerKind) : 'other'
 }
 
-/**
- * Classify one owned resource (10.7 "구성원 제거"). Personal-account credentials can
- * only be deleted (10.4); skill bindings block only that delete; dependents a transfer
- * cannot carry (another user's trigger, deployment, key) block the resource entirely.
- */
 export function classify(resource: OwnedResource): RemovalRow {
-  if (resource.archived) return { kind: 'archived', resource }
+  if (resource.archived && resource.resource_type === 'agent') return { kind: 'archived', resource }
   if (!isExitType(resource.resource_type)) return { kind: 'unsupported', resource }
   const details = resource.blocked_by ?? {}
   const transferKeys = Object.keys(details).filter(
@@ -94,7 +88,6 @@ export function defaultChoice(row: RemovalRow): RowChoice {
 
 export interface RemovalPlan {
   rows: RemovalRow[]
-  /** Anything the wizard cannot settle: the removal stays closed (fail closed). */
   blocked: boolean
 }
 
@@ -106,7 +99,6 @@ export function planRemoval(preview: MemberExitPreview): RemovalPlan {
   return { rows, blocked }
 }
 
-/** Resolutions for `POST …/removal`, or `null` while a row still lacks a decision. */
 export function buildResolutions(
   plan: RemovalPlan,
   choices: ReadonlyMap<string, RowChoice>,

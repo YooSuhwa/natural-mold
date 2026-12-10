@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.platform_scope import PlatformScope
 from app.config import settings
+from app.conversation_gate import korean_detector
+from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
 from app.credentials.creation import CredentialCreation
 from app.guardrails import model_pack, model_settings
 from app.guardrails.model_pack import MODEL_PACK, detect_texts
@@ -67,9 +69,6 @@ async def _events(db: AsyncSession, action: str) -> list[AuditEvent]:
     return list(found)
 
 
-# --- reading and saving --------------------------------------------------------------
-
-
 async def test_without_a_saved_row_the_environment_applies(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -95,13 +94,12 @@ async def test_saving_overrides_the_environment_and_is_audited(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "guardrail_pii_model_url", ENV_URL)
-    assert (await model_settings.current()).url == ENV_URL  # cached before the change
+    assert (await model_settings.current()).url == ENV_URL
 
     resp = await client.put(BASE, json={"enabled": True, "url": " http://10.0.0.5:8095/ "})
 
     assert resp.status_code == 200, resp.text
     assert (resp.json()["source"], resp.json()["url"]) == ("saved", "http://10.0.0.5:8095/")
-    # Saving clears the cache: the next check already uses the new address.
     assert await model_settings.current() == model_settings.ModelService(
         True, "http://10.0.0.5:8095/", "saved"
     )
@@ -135,6 +133,42 @@ async def test_switching_off_runs_the_rules_pack_even_with_a_service(
     assert resp.status_code == 200
     assert seen == []
     assert findings and {f.pack for f in findings} == {"kr"}
+
+
+async def test_required_web_detector_readiness_uses_the_committed_setting_and_recovers(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    endpoint = f"{BASE}/conversation-readiness"
+    monkeypatch.setattr(settings, "guardrail_pii_model_url", "")
+    disabled = await client.get(endpoint)
+    assert disabled.status_code == 200
+    assert disabled.json() == {
+        "status": "paused",
+        "required_model": korean_detector.MODEL_ID,
+        "admission_budget_ms": round(INSPECTION_TIMEOUT_SECONDS * 1000),
+    }
+    assert disabled.headers["cache-control"] == "no-store"
+
+    available = False
+
+    def strict_sidecar(request: httpx.Request) -> httpx.Response:
+        if not available:
+            raise httpx.ConnectError("offline", request=request)
+        if request.url.path == "/healthz":
+            return httpx.Response(200, json={"model": korean_detector.MODEL_ID})
+        assert request.headers["X-Moldy-Required-Detector"] == korean_detector.MODEL_ID
+        return httpx.Response(200, json={"model": korean_detector.MODEL_ID, "results": [[]]})
+
+    def strict_client(**_: object) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(strict_sidecar))
+
+    monkeypatch.setattr(korean_detector, "guardrail_metadata_session", TestSession)
+    monkeypatch.setattr(korean_detector, "outbound_http_client", strict_client)
+    saved = await client.put(BASE, json={"enabled": True, "url": ENV_URL})
+    assert saved.status_code == 200
+    assert (await client.get(endpoint)).json()["status"] == "paused"
+    available = True
+    assert (await client.get(endpoint)).json()["status"] == "ready"
 
 
 async def test_a_bearer_credential_is_sent_to_the_service(
@@ -214,9 +248,6 @@ async def test_only_a_system_bearer_credential_is_accepted(
     assert await db.get(GuardrailModelSetting, SINGLETON_ID) is None
 
 
-# --- connection test ----------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("handler", "expected"),
     [
@@ -290,9 +321,6 @@ async def test_the_probe_uses_the_chosen_credential_and_does_not_save(
     assert await db.get(GuardrailModelSetting, SINGLETON_ID) is None
 
 
-# --- access and the cache -------------------------------------------------------------
-
-
 @pytest.fixture
 async def non_super_client():
     from httpx import ASGITransport
@@ -320,6 +348,7 @@ async def non_super_client():
 async def test_operator_only(non_super_client: AsyncClient) -> None:
     calls = [
         non_super_client.get(BASE),
+        non_super_client.get(f"{BASE}/conversation-readiness"),
         non_super_client.put(BASE, json={"enabled": False, "url": ""}),
         non_super_client.delete(BASE),
         non_super_client.post(f"{BASE}/test", json={"url": ENV_URL}),
@@ -332,7 +361,7 @@ async def test_other_workers_see_a_change_within_the_cache_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert (await model_settings.current()).source == "environment"
-    async with TestSession() as db:  # another worker saved it
+    async with TestSession() as db:
         db.add(GuardrailModelSetting(id=SINGLETON_ID, enabled=False, url=""))
         await db.commit()
 

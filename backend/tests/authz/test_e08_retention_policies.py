@@ -85,7 +85,7 @@ async def test_shortening_previews_deletions_then_saves_on_confirm(
     assert preview.status_code == 200, preview.text
     assert preview.json()["saved"] is False
     assert preview.json()["preview"]["conversations"] == 2
-    assert preview.json()["policy"]["conversation_days"] is None  # nothing stored
+    assert preview.json()["policy"]["conversation_days"] is None
     assert await _events("policy.retention_update") == []
     confirmed = await _put(client, {**body, "confirm": True})
     assert confirmed.status_code == 200, confirmed.text
@@ -171,3 +171,19 @@ async def test_trash_deadline_is_exposed_only_when_the_sweep_is_on(
     assert await deadline() is None
     monkeypatch.setattr(settings, "retention_sweep_enabled", True)
     assert await deadline() is not None
+
+
+async def test_archive_retention_affects_future_writes_and_survives_old_clients(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert (await client.get(RETENTION)).json()["archive_days"] == 0
+    first = await _put(client, {**DEFAULTS, "archive_days": 7})
+    assert first.json()["policy"]["archive_days"] == 7
+    monkeypatch.setattr(settings, "chat_archive_writes_enabled", False)
+    old = await _put(client, DEFAULTS)
+    assert old.json()["policy"]["archive_days"] == 7
+    assert old.json()["policy"]["archive_writes_available"] is False
+    stopped = await _put(client, {**DEFAULTS, "archive_days": 0})
+    assert stopped.json()["saved"] is True
+    for invalid in (True, -1, 3651):
+        assert (await _put(client, {**DEFAULTS, "archive_days": invalid})).status_code == 422

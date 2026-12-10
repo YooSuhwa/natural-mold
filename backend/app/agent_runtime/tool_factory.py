@@ -24,9 +24,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from langchain_core.tools import BaseTool, StructuredTool
+from langchain_core.tools import BaseTool, StructuredTool, ToolException
+from langgraph.errors import GraphBubbleUp
 from pydantic import BaseModel, Field, create_model
 
+from app.agent_runtime.recovery_read_tool import RecoverySafeReadTool
 from app.agent_runtime.temporal import (
     DEFAULT_TIMEZONE,
     build_temporal_context,
@@ -42,9 +44,12 @@ from app.outbound.destination import (
     bind_destination,
     guarded_destination,
 )
+from app.tenancy.limit_usage import Subject
 from app.tools.domain import ToolDefinition, ToolRunContext
+from app.tools.keys import ToolRef, attach_tool_ref, builtin_key, ref_from_config
 from app.tools.parameters import FieldKind
 from app.tools.registry import registry as tool_registry
+from app.tools.research_errors import RESEARCH_SEARCH_KEYS, public_search_failure
 from app.tools.risk import attach_tool_risk, builtin_tool_risk, risk_from_definition
 
 _KIND_TO_PY_TYPE: dict[FieldKind, type] = {
@@ -105,7 +110,6 @@ def get_tool_http_client() -> httpx.AsyncClient:
 
     global _TOOL_HTTP_CLIENT
     if _TOOL_HTTP_CLIENT is None or getattr(_TOOL_HTTP_CLIENT, "is_closed", False) is True:
-        # SSRF guard with DNS pinning; bound credential destinations checked per hop.
         _TOOL_HTTP_CLIENT = outbound_http_client(
             timeout=settings.tool_call_timeout,
             ssrf_guard=True,
@@ -132,11 +136,6 @@ def reset_tool_http_client_for_tests() -> None:
     _TOOL_HTTP_CLIENT = None
 
 
-# ---------------------------------------------------------------------------
-# Built-in helpers (no API key required)
-# ---------------------------------------------------------------------------
-
-
 def _build_web_search_tool() -> BaseTool:
     from langchain_community.tools import DuckDuckGoSearchResults
 
@@ -152,9 +151,6 @@ def _build_web_search_tool() -> BaseTool:
     )
 
 
-# SEC-1 SSRF guard bounds for the web scraper: agent-supplied URLs are
-# validated per redirect hop, and the body download is capped so a hostile
-# page can't balloon memory before the 4000-char output truncation.
 _SCRAPE_MAX_REDIRECTS = 5
 _SCRAPE_MAX_BODY_BYTES = 2 * 1024 * 1024
 
@@ -229,13 +225,20 @@ def _build_web_scraper_tool() -> BaseTool:
     )
 
 
-def _build_current_datetime_tool() -> BaseTool:
+def _build_current_datetime_tool(
+    tool_type: type[RecoverySafeReadTool] = RecoverySafeReadTool,
+) -> BaseTool:
     async def get_current_datetime() -> str:
         """현재 날짜와 시간, 이번 주말 등 기준 날짜 컨텍스트를 반환합니다."""
 
-        return json.dumps(build_temporal_context(), ensure_ascii=False)
+        result = json.dumps(build_temporal_context(), ensure_ascii=False)
+        if tool_type is not RecoverySafeReadTool:
+            from app.conversation_gate.room_approval_checkpoint import canonical_room_clock_result
 
-    return StructuredTool.from_function(
+            return canonical_room_clock_result(result)
+        return result
+
+    return tool_type.from_function(
         coroutine=get_current_datetime,
         name="current_datetime",
         description=(
@@ -261,7 +264,7 @@ def _build_resolve_relative_date_tool() -> BaseTool:
         )
         return json.dumps(result, ensure_ascii=False)
 
-    return StructuredTool.from_function(
+    return RecoverySafeReadTool.from_function(
         coroutine=resolve_relative_date,
         name="resolve_relative_date",
         description=(
@@ -272,21 +275,6 @@ def _build_resolve_relative_date_tool() -> BaseTool:
     )
 
 
-# E2E-only scripted search tool. Deterministic, no network. The frontend
-# search-group aggregate (domain badges + "출처 N개") reads each grouped
-# tool-call's ``result``; this tool returns ``{"results":[{title,url}, ...]}``
-# whose URLs span multiple domains so the aggregate has real sources to show.
-# Each distinct ``query`` returns a DISTINCT slice of sources, so N consecutive
-# calls with different queries accumulate to a known unique-source count.
-#
-# Source plan (9 unique URLs across 5 unique domains):
-#   slice 0: react.dev, vercel.com, nextjs.org
-#   slice 1: react.dev, typescriptlang.org, developer.mozilla.org
-#   slice 2: vercel.com, nextjs.org, typescriptlang.org
-# Unique URLs = 9 (every path differs), unique domains = 5.
-# Keyed by query so the result is independent of call ordering/concurrency
-# (LangGraph's ToolNode may run async tool calls concurrently). The scripted
-# model emits exactly these three queries.
 E2E_SCRIPTED_SEARCH_TOOL_NAME = "tavily_search"
 _E2E_SCRIPTED_SEARCH_RESULTS: dict[str, tuple[dict[str, str], ...]] = {
     "react routing": (
@@ -311,22 +299,18 @@ _E2E_SCRIPTED_SEARCH_RESULTS: dict[str, tuple[dict[str, str], ...]] = {
         },
     ),
 }
-# W2-2 rich-card fixtures — a curated query that also returns a Tavily-style
-# ``answer`` (summary box), and a ``shop:`` query prefix that returns the Naver
-# shopping ``items`` shape (thumbnail/lprice/mallName). Thumbnails point at
-# frontend public assets so captures render without external network access.
 _E2E_SCRIPTED_SEARCH_ANSWERS: dict[str, str] = {
-    "agentic os 오버뷰": (
-        "에이전틱 OS는 LLM 에이전트가 도구·스킬·메모리를 조합해 스스로 작업을 "
+    "에이전트 실행 환경 오버뷰": (
+        "에이전트 실행 환경는 LLM 에이전트가 도구·스킬·메모리를 조합해 스스로 작업을 "
         "계획하고 실행하는 실행 환경을 뜻합니다. 핵심 구성요소는 오케스트레이터, "
         "도구 레지스트리, 장기 기억입니다."
     ),
 }
 _E2E_SCRIPTED_SEARCH_RICH_RESULTS: dict[str, tuple[dict[str, str], ...]] = {
-    "agentic os 오버뷰": (
+    "에이전트 실행 환경 오버뷰": (
         {
-            "title": "Agentic OS 아키텍처 개요",
-            "url": "https://docs.moldy.example/agentic-os",
+            "title": "에이전트 실행 환경 아키텍처 개요",
+            "url": "https://docs.moldy.example/agent-runtime",
             "content": "오케스트레이터·도구 레지스트리·장기 기억으로 구성된 실행 환경 소개.",
         },
         {
@@ -365,10 +349,6 @@ _E2E_SCRIPTED_SHOP_ITEMS: tuple[dict[str, str], ...] = (
     },
 )
 
-# Domain pool for queries that aren't one of the curated keys above. Lets any
-# E2E fixture (e.g. a second search group with fresh queries) get a deterministic
-# multi-domain result without adding a curated entry. Curated keys keep their
-# exact slices so the E2E_SEARCH_GROUP source math (9 URLs / 5 domains) is stable.
 _E2E_SCRIPTED_SEARCH_DOMAIN_POOL: tuple[str, ...] = (
     "react.dev",
     "vuejs.org",
@@ -387,9 +367,6 @@ def _e2e_scripted_search_slice(query: str) -> list[dict[str, str]]:
     curated = _E2E_SCRIPTED_SEARCH_RESULTS.get(query.strip())
     if curated is not None:
         return [dict(item) for item in curated]
-    # Deterministically pick 3 distinct domains from the pool by hashing the query
-    # (stable md5, not builtin hash() which is PYTHONHASHSEED-randomized), so each
-    # distinct query yields a distinct, run-stable multi-domain result (no network).
     pool = _E2E_SCRIPTED_SEARCH_DOMAIN_POOL
     digest = hashlib.md5(query.strip().encode("utf-8")).hexdigest()  # noqa: S324 (non-crypto)
     start = int(digest, 16) % len(pool)
@@ -406,7 +383,6 @@ def _build_e2e_scripted_search_tool() -> BaseTool:
         """Deterministic E2E search: returns scripted multi-domain results."""
 
         stripped = query.strip()
-        # ``shop:`` prefix → Naver shopping ``items`` shape (W2-2 rich-card fixture).
         if stripped.startswith("shop:"):
             return json.dumps(
                 {
@@ -433,12 +409,6 @@ def _build_e2e_scripted_search_tool() -> BaseTool:
     )
 
 
-# E2E-only generative-UI demo tool. Returns a JSON result carrying ``ui_type``
-# so ``ui_data_from_tool_result`` projects it into a ``moldy.ui_data`` event.
-# Parameterized by ``kind`` so each component type (Phase 1 demo_note, Phase 2
-# data_table/chart/stats/terminal) has a deterministic fixture. Registered only
-# when the scripted model is enabled (see ``runtime_component_builder``), so real
-# deployments never see it.
 E2E_UI_DATA_DEMO_TOOL_NAME = "e2e_ui_data_demo"
 E2E_UI_DATA_DEMO_TEXT = "E2E generative UI demo note."
 E2E_UI_DATA_DEMO_FIXTURES: dict[str, dict[str, Any]] = {
@@ -523,12 +493,8 @@ def create_builtin_tool(definition_key: str) -> BaseTool | None:
     builder = _BUILTIN_BUILDERS.get(definition_key)
     if builder is None:
         return None
-    return attach_tool_risk(builder(), builtin_tool_risk(definition_key))
-
-
-# ---------------------------------------------------------------------------
-# Registry-backed tools
-# ---------------------------------------------------------------------------
+    tool = attach_tool_risk(builder(), builtin_tool_risk(definition_key))
+    return attach_tool_ref(tool, ToolRef(builtin_key(tool.name), tool.name))
 
 
 def _safe_tool_name(raw_name: str, *, fallback: str = "tool") -> str:
@@ -564,9 +530,17 @@ def _safe_uuid(value: Any) -> _uuid.UUID | None:
         return None
 
 
-def _summarize_output(output: Any) -> str | None:
-    """Cap tool output to the first 200 chars for the audit trail."""
+def _summarize_output(definition_key: str, output: Any) -> str | None:
+    """Record only provider/count for research; other tools keep their capped preview."""
 
+    if definition_key in RESEARCH_SEARCH_KEYS:
+        data = output if isinstance(output, dict) else {}
+        provider = "tavily" if definition_key == "tavily_search" else data.get("provider")
+        if provider not in ("tavily", "searxng"):
+            provider = "unknown"
+        results = data.get("results")
+        count = len(results) if isinstance(results, list) else 0
+        return f"provider={provider} results={count}"
     if output is None:
         return None
     text = output if isinstance(output, str) else str(output)
@@ -625,6 +599,20 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
 
     definition_key = tool_config.get("definition_key", "")
 
+    if definition_key == "naver_search_news":
+        from app.agent_runtime.room_news_connection import build_room_news_tool, is_room_news_config
+
+        if is_room_news_config(tool_config):
+            return build_room_news_tool(tool_config)
+
+    if definition_key == "builtin:current_datetime":
+        from app.agent_runtime.room_clock_approval import RoomClockTool, is_room_clock_config
+
+        if is_room_clock_config(tool_config):
+            tool = attach_tool_risk(
+                _build_current_datetime_tool(RoomClockTool), builtin_tool_risk(definition_key)
+            )
+            return attach_tool_ref(tool, ToolRef(builtin_key(tool.name), tool.name))
     builtin = create_builtin_tool(definition_key)
     if builtin is not None:
         return builtin
@@ -644,12 +632,20 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
 
     runner = definition.runner
 
-    # Resolve correlation IDs once — used by every invocation of this tool.
     tool_uuid = _safe_uuid(tool_config.get("tool_id"))
     credential_uuid = _safe_uuid(tool_config.get("credential_id"))
     user_uuid = _safe_uuid(tool_config.get("user_id"))
     tenant_uuid = _safe_uuid(tool_config.get("tenant_id"))
     agent_uuid = _safe_uuid(tool_config.get("agent_id"))
+    org_uuid = _safe_uuid(tool_config.get("org_id"))
+    scope_user_uuid = _safe_uuid(tool_config.get("scope_user_id", user_uuid))
+    search_actor = (
+        Subject(
+            tenant_id=tenant_uuid, org_id=org_uuid, user_id=scope_user_uuid, agent_id=agent_uuid
+        )
+        if tenant_uuid is not None and org_uuid is not None and scope_user_uuid is not None
+        else None
+    )
     tool_display_name = tool_config.get("name") or definition.display_name
 
     async def _invoke(**runtime_args: Any) -> Any:
@@ -672,19 +668,27 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                 parameters=merged,
                 credentials=credentials,
                 http_client=client,
+                search_actor=search_actor,
             )
             with bind_destination(guarded_destination(credentials, destination)):
                 output = await runner(run_ctx)
         except Exception as exc:
+            if definition_key not in RESEARCH_SEARCH_KEYS:
+                if hook_ctx is not None:
+                    await hooks.run_failure(hook_ctx, exc)
+                raise
+            if isinstance(exc, GraphBubbleUp):
+                raise
+            failure = public_search_failure(exc)
             if hook_ctx is not None:
-                await hooks.run_failure(hook_ctx, exc)
-            raise
+                await hooks.run_failure(hook_ctx, failure)
+            raise ToolException(str(failure)) from None
         if hook_ctx is not None:
             await hooks.run_post(
                 hook_ctx,
                 HookResult(
                     duration_ms=int((time.monotonic() - started) * 1000),
-                    output=_summarize_output(output),
+                    output=_summarize_output(definition_key, output),
                 ),
             )
         return output
@@ -705,7 +709,9 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
         name=safe_name,
         description=description,
         args_schema=args_schema,
+        handle_tool_error=definition_key in RESEARCH_SEARCH_KEYS,
     )
+    attach_tool_ref(tool, ref_from_config(tool_config, name=safe_name))
     return attach_tool_risk(tool, risk_from_definition(definition))
 
 

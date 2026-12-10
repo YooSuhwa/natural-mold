@@ -118,10 +118,7 @@ def can_view_item(
         return item.status == "published"
     if item.visibility == "restricted":
         perms = _acl_perms_for(acl_entries or item.acl_entries, user.id)
-        # Any ACL membership grants *visibility*; install needs the install
-        # bit, manage needs the manage bit.
         return bool(perms) and item.status == "published"
-    # visibility == "private"
     return False
 
 
@@ -147,11 +144,8 @@ def can_install_item(
     if item.visibility == "restricted":
         perms = _acl_perms_for(acl_entries or item.acl_entries, user.id)
         return "install" in perms or "manage" in perms
-    # private — only the owner reaches here, and they can install their
-    # own draft for testing.
     if item.visibility == "private":
         return is_owner(item, user)
-    # public, unlisted, system — anyone who can view.
     return True
 
 
@@ -162,9 +156,6 @@ def can_manage_item(item: MarketplaceItem, user: CurrentUser) -> bool:
         return True
     if is_owner(item, user):
         return True
-    # Explicit "manage" ACL grant is an escape hatch for delegated admin
-    # but Phase 1 doesn't expose it via UI — keep the check anyway so
-    # future flows pick it up automatically.
     perms = _acl_perms_for(item.acl_entries, user.id)
     return "manage" in perms
 

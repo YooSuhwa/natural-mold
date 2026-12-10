@@ -30,7 +30,6 @@ class TenantDomain(Identity, Timestamps, Base):
             "status IN ('pending','verified','disabled')", name="ck_tenant_domains_status"
         ),
         PrimaryKeyConstraint(name="pk_tenant_domains"),
-        # H-08: unique once verified; pending claims may compete (one per company).
         UniqueConstraint("tenant_id", "domain", name="uq_tenant_domains_tenant_id"),
         Index(
             "uq_tenant_domains_verified_domain",

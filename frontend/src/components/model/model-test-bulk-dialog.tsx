@@ -1,11 +1,5 @@
 'use client'
 
-/**
- * Bulk test dialog — runs `<ModelConnectionTest>` per selected model in
- * parallel and shows a running tally. Each child posts its own request, so
- * concurrency comes for free; we just bookkeep results.
- */
-
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
 

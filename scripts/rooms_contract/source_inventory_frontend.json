@@ -1,0 +1,637 @@
+[
+  {
+    "file": "frontend/src/app/agents/[agentId]/conversations/[conversationId]/page.tsx",
+    "expression": "(history?.source === 'independent_job' ||",
+    "rooms": "Reject access to a hidden room conversation on the ordinary chat route. The independent-job read-only branch alone does not cover Rooms."
+  },
+  {
+    "file": "frontend/src/app/agents/[agentId]/conversations/[conversationId]/page.tsx",
+    "expression": "const sourceUnavailable = !isDraftConversation && (historyFailed || !history?.source)",
+    "rooms": "Missing provenance disables the ordinary composer. A supplied room origin must still be denied by the ordinary chat API."
+  },
+  {
+    "file": "frontend/src/app/approvals/_components/approvals-page-client.tsx",
+    "expression": "checkingAccess={request.source === 'room' && checkingAccess}",
+    "rooms": "Recheck a room approval before showing its decision controls. Keep the same request's chosen decision while authorization refreshes."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "if (request.source === 'room') {",
+    "rooms": "Handle a room approval before resolving ordinary conversation links or overrides."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "if (!request.room_id || !request.assignment_id || conversationLink === null) return null",
+    "rooms": "Suppress the room link when either public ID is missing or navigation is explicitly disabled. Never fall back to a private conversation."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "return `/projects/${encodeURIComponent(request.room_id)}?assignment=${encodeURIComponent(request.assignment_id)}`",
+    "rooms": "A room approval destination contains only the public room and assignment IDs."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "if (!request.conversation_id) return null",
+    "rooms": "After the room branch returns, ordinary approvals may use their optional conversation ID."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "? `/agents/${request.agent_id}/conversations/${request.conversation_id}`",
+    "rooms": "This ordinary approval destination must never receive a hidden room conversation ID."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "const room = request.source === 'room'",
+    "rooms": "Display the label for a room approval projection independently of the internal CHAT execution source."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "<Badge variant=\"outline\">{t(`source.${request.source}`)}</Badge>",
+    "rooms": "Display the authorized decision source. Room approvals need a room task link or no link; never build a private chat link using the hidden conversation ID."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "request.room_id &&",
+    "rooms": "Only show the scoped clock decision when the pending approval identifies its public room."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "request.assignment_id &&",
+    "rooms": "Require the public assignment as well as the room before showing a room-clock decision."
+  },
+  {
+    "file": "frontend/src/components/chat/message-queue/server-message-queue-panel.tsx",
+    "expression": "item?.source === 'chat' &&",
+    "rooms": "Keep 'chat' as a queue input kind for steer eligibility. Only room commands with a verified assignment may steer room work."
+  },
+  {
+    "file": "frontend/src/components/chat/moldy-chat-options.ts",
+    "expression": "source?: MessagesEnvelope['conversation_source']",
+    "rooms": "Pass the conversation origin through as metadata. A shared Rooms view requires the room projection and membership scope."
+  },
+  {
+    "file": "frontend/src/components/chat/presets/conversation-chat.tsx",
+    "expression": "const source = envelope?.conversation_source",
+    "rooms": "Keep the server origin through history restoration. A room origin must not enter the ordinary conversation composer."
+  },
+  {
+    "file": "frontend/src/components/chat/presets/conversation-chat.tsx",
+    "expression": "source === 'independent_job' ||",
+    "rooms": "The common chat preset cannot authorize room writes by checking the independent-job exclusion. Use the Rooms command path."
+  },
+  {
+    "file": "frontend/src/components/chat/presets/room-chat.tsx",
+    "expression": "if (!signal.aborted) store.clear('error')",
+    "rooms": "Discard stale room data when read authorization or the active scope changes."
+  },
+  {
+    "file": "frontend/src/components/chat/presets/room-chat.tsx",
+    "expression": "store.clear('connecting')",
+    "rooms": "Discard stale room data when read authorization or the active scope changes."
+  },
+  {
+    "file": "frontend/src/components/chat/presets/room-chat.tsx",
+    "expression": "if (store.getSnapshot().resetGeneration !== epoch)",
+    "rooms": "Discard responses or local view state from before the last authority reset."
+  },
+  {
+    "file": "frontend/src/components/chat/presets/room-chat.tsx",
+    "expression": "(assignmentId !== null && item.assignmentId !== assignmentId)",
+    "rooms": "Refuse an answer for another assignment on the active detail page."
+  },
+  {
+    "file": "frontend/src/components/chat/room/room-author-avatar.tsx",
+    "expression": "!isRoomAuthorAvatarRef(roomId, kind, participantId, avatarRef)",
+    "rooms": "Render an avatar only when the identified room participant and URL match."
+  },
+  {
+    "file": "frontend/src/components/chat/room/room-author-avatar.tsx",
+    "expression": "source: string",
+    "rooms": "This local image source has already passed the room participant URL check."
+  },
+  {
+    "file": "frontend/src/components/chat/room/room-composer-routing.ts",
+    "expression": "source: RoomTimelineMessage,",
+    "rooms": "Route a reply from the projected Room message and its explicit assignment."
+  },
+  {
+    "file": "frontend/src/components/chat/room/room-composer-routing.ts",
+    "expression": "const assignment = assignments.find((entry) => entry.id === source.assignmentId)",
+    "rooms": "Find the current follow-up target by the source's explicit assignment."
+  },
+  {
+    "file": "frontend/src/components/chat/room/room-composer-routing.ts",
+    "expression": "(entry) => entry.messageId === source.threadId && entry.canFollowup,",
+    "rooms": "Recognize eligible assignments in the source's original room thread."
+  },
+  {
+    "file": "frontend/src/components/layout/breadcrumb-nav.tsx",
+    "expression": "conversationId,",
+    "rooms": "Accept ordinary chat IDs only in the conversation breadcrumb; a Projects breadcrumb uses a room ID."
+  },
+  {
+    "file": "frontend/src/components/layout/breadcrumb-nav.tsx",
+    "expression": "conversationId: string",
+    "rooms": "The ordinary chat identifier and public room identifier have different destinations and cannot substitute for each other."
+  },
+  {
+    "file": "frontend/src/components/layout/breadcrumb-nav.tsx",
+    "expression": "const conv = conversationPages?.pages .flatMap((page) => page.items) .find((c) => c.id === conversationId)",
+    "rooms": "Look up conversation titles only in ordinary chat lists. A room breadcrumb reads authorized room detail."
+  },
+  {
+    "file": "frontend/src/components/layout/breadcrumb-nav.tsx",
+    "expression": "<ConversationTitle agentId={agentId} conversationId={id} fallback={fallback} />",
+    "rooms": "Mount only for a conversation breadcrumb. Projects routes use the room title renderer."
+  },
+  {
+    "file": "frontend/src/components/layout/chat-navigator-utils.ts",
+    "expression": "conversationId: string | null",
+    "rooms": "The ordinary chat identifier and public room identifier have different destinations and cannot substitute for each other."
+  },
+  {
+    "file": "frontend/src/components/layout/chat-navigator-utils.ts",
+    "expression": "const match = /^\\/agents\\/([^/]+)(?:\\/conversations\\/([^/]+))?/.exec(pathname)",
+    "rooms": "Only the /agents/.../conversations/... path supplies a private conversation ID. A /projects/... path must never match."
+  },
+  {
+    "file": "frontend/src/components/layout/chat-navigator-utils.ts",
+    "expression": "conversationId: match?.[2] ?? null,",
+    "rooms": "Keep the conversation parameter null for Projects routes. Parse the public room ID separately."
+  },
+  {
+    "file": "frontend/src/components/notifications/notification-text.ts",
+    "expression": "return item.payload.source === 'room' && Object.hasOwn(ROOM_APPROVAL_MESSAGES, item.kind)",
+    "rooms": "Use generic localized text only for server-classified room approval notification kinds. Do not expose private tool details in generic notifications."
+  },
+  {
+    "file": "frontend/src/components/notifications/notification-text.ts",
+    "expression": "if (isRoomApprovalNotification(item)) {",
+    "rooms": "Use the generic room or unavailable label before any branch reads work details or actor identity."
+  },
+  {
+    "file": "frontend/src/components/notifications/notifications-bell.tsx",
+    "expression": "items.some((item) => isRoomApprovalNotification(item) || isRoomEventNotification(item))",
+    "rooms": "Hide cached approval and timeline notices until current recipient access is rechecked."
+  },
+  {
+    "file": "frontend/src/components/notifications/notifications-bell.tsx",
+    "expression": "if (isRoomApprovalNotification(item)) {",
+    "rooms": "A menu click may navigate to an authorized room assignment but cannot mark this notice read. Receipt follows the displayed destination."
+  },
+  {
+    "file": "frontend/src/components/notifications/notifications-bell.tsx",
+    "expression": "/^\\/projects\\/[\\w-]+\\?assignment=[\\w-]+$/.test(item.link)",
+    "rooms": "Allow only the internal Projects room/assignment URL in the room notification branch. Never follow a private chat URL or external redirect."
+  },
+  {
+    "file": "frontend/src/components/sharing/resource-share-dialog.tsx",
+    "expression": "backend.surface === 'room' ? entry.source === 'owner' : entry.source !== 'governance',",
+    "rooms": "The room sharing picker excludes the owner and allows a direct grant alongside group access. The grant source does not authorize a hidden conversation."
+  },
+  {
+    "file": "frontend/src/features/rooms/components/room-participants-panel.tsx",
+    "expression": "{person.sources .filter((source) => source !== 'owner') .map((source) => (",
+    "rooms": "These are membership grant sources. Hide the redundant owner badge and use effective room permissions for access."
+  },
+  {
+    "file": "frontend/src/features/schedules/components/schedule-run-list.tsx",
+    "expression": "{run.source === 'run_now' ? labels.runNow : labels.scheduled}",
+    "rooms": "Schedule provenance ('scheduled' or 'run_now') describes a trigger occurrence. Room assignments keep their own execution and scheduling semantics."
+  },
+  {
+    "file": "frontend/src/lib/ag-ui/chat-actions.ts",
+    "expression": "input.source !== 'chat' ||",
+    "rooms": "Ordinary retry accepts a failed chat input in its conversation. Room retries use the room command and current assignment authority."
+  },
+  {
+    "file": "frontend/src/lib/ag-ui/chat-history-types.ts",
+    "expression": "const { conversation_source, messages, total_estimated_cost } = parsed.data",
+    "rooms": "Read the conversation origin from the display envelope. The room timeline consumes recipient-filtered room history."
+  },
+  {
+    "file": "frontend/src/lib/ag-ui/chat-history-types.ts",
+    "expression": "typeof conversation_source === 'string' &&",
+    "rooms": "Wire validation accepts a string. The room endpoint must establish authorization and recipient projection independently."
+  },
+  {
+    "file": "frontend/src/lib/ag-ui/chat-turn-delta.ts",
+    "expression": "snapshot.display?.conversation_source === 'ui' &&",
+    "rooms": "Keep the append optimization limited to private ui histories. Room replay uses the current recipient's cursor and room projection."
+  },
+  {
+    "file": "office/src/office-work-actions.tsx",
+    "expression": "result.id === current.approval.approvalId && result.room_id === roomId &&",
+    "rooms": "Require the confirmed approval to match the open approval and room. The same branch checks the assignment before triggering the office stamp."
+  },
+  {
+    "file": "office/src/room-collaboration.ts",
+    "expression": "origin: AssignmentOrigin;",
+    "rooms": "Link a collaboration to its room assignment, task, attempt and version."
+  },
+  {
+    "file": "office/src/room-collaboration.ts",
+    "expression": "origin: {",
+    "rooms": "Build the assignment reference from a recipient's active row or from a historical row revalidated through the room's office-collaboration endpoint.",
+    "count": 2
+  },
+  {
+    "file": "office/src/scene/room-activity-eligibility.ts",
+    "expression": "origin: Origin,",
+    "rooms": "Check the staff member's current work against the board exchange or handoff before moving them."
+  },
+  {
+    "file": "office/src/scene/room-collaboration-scene.ts",
+    "expression": "origin: OfficeBoardExchange | OfficeHandoff,",
+    "rooms": "Only current, eligible employees can leave their station for an authorized exchange or handoff."
+  },
+  {
+    "file": "packages/room-client/src/room-avatar-ref.ts",
+    "expression": "const path = `/api/rooms/${roomId}/authors/${kind}/${participantId}/avatar`",
+    "rooms": "Build the relative avatar URL from the room and participant identity."
+  },
+  {
+    "file": "packages/room-client/src/room-avatar-ref.ts",
+    "expression": "if (ref === path) return true",
+    "rooms": "Accept the exact current room avatar URL."
+  },
+  {
+    "file": "packages/room-client/src/room-avatar-ref.ts",
+    "expression": "return ref.startsWith(path) && version.length === 19 && /^\\?v=[a-f0-9]{16}$/.test(version)",
+    "rooms": "Permit only the fixed-length hexadecimal version query on that exact room avatar."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "const snapshot = await checkedGet(`${path}/snapshot`, signal, 'application/json')",
+    "rooms": "Fetch only the dedicated Room snapshot, stream or history, with the expected response format."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "const page = readRoomPage(store, await snapshot.json())",
+    "rooms": "Verify scope and authors before storing a room snapshot or opening assignment detail."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "const response = await checkedGet(`${path}/ag-ui?${query}`, signal, 'text/event-stream')",
+    "rooms": "Fetch only the dedicated Room snapshot, stream or history, with the expected response format."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "const signal = signalForOrgScope(currentOrgScope(), path, scope) ?? scope",
+    "rooms": "Cancel the reader or command when the active organization changes."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "store.clear(local.signal.reason instanceof RoomReadDenied ? 'denied' : 'connecting')",
+    "rooms": "Discard stale room data when read authorization or the active scope changes."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "store.clear('denied')",
+    "rooms": "Discard stale room data when read authorization or the active scope changes."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "if (!error.canRetain && (state.resetReason || state.cursor)) store.clear('retrying')",
+    "rooms": "Clear a prior reset or a cursor whose scope cannot be retained when read admission must be retried."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "store.clear('retrying', 'snapshot-required')",
+    "rooms": "Discard the room view and mark the server's requirement for a fresh snapshot before reconnecting."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "store.clear(",
+    "rooms": "Clear the history page on a scope or snapshot error and carry the server's reset reason into the next observation."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "store.clear('retrying')",
+    "rooms": "Discard stale room data when read authorization or the active scope changes.",
+    "count": 2
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "store.clear('error')",
+    "rooms": "Discard stale room data when read authorization or the active scope changes."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "const signal = signalForOrgScope(currentOrgScope(), path, local) ?? local",
+    "rooms": "Cancel the reader or command when the active organization changes."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "store.getSnapshot().resetGeneration === initial.resetGeneration &&",
+    "rooms": "Discard responses or local view state from before the last authority reset."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "store.getSnapshot()[cursor] === position",
+    "rooms": "Apply an adjacent history page only if its directional cursor is still current."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "const response = await checkedGet(`${path}/history?${query}`, signal, 'application/json')",
+    "rooms": "Fetch only the dedicated Room snapshot, stream or history, with the expected response format."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "const page = readRoomPage(scope, await response.json())",
+    "rooms": "Validate recipient-scoped history before rendering."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "else store.clear('denied')",
+    "rooms": "Discard stale room data when read authorization or the active scope changes."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "const path = `${roomPath(roomId)}/commands`",
+    "rooms": "Submit a mutation only through the public room command endpoint."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "const scoped = signalForOrgScope(currentOrgScope(), path, local) ?? local",
+    "rooms": "Cancel the reader or command when the active organization changes."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime",
+    "count": 3,
+    "rooms": "Abort history, inline decisions and read reports when the organization or parent view expires."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "(assignment) => assignment.id === assignmentId && assignment.detailAllowed,",
+    "rooms": "Require a current detail grant for the requested assignment before enabling the decision."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "item.assignmentId === assignmentId &&",
+    "rooms": "Use only the wait attached to the requested assignment."
+  },
+  {
+    "file": "packages/room-client/src/room-command.ts",
+    "expression": "return `mctl1:${operation}:${requestId}`",
+    "rooms": "Room commands use a namespaced operation and stable client request ID."
+  },
+  {
+    "file": "packages/room-client/src/room-command.ts",
+    "expression": "threadId: id.parse(roomId),",
+    "rooms": "Use the public Room ID as the command thread."
+  },
+  {
+    "file": "packages/room-client/src/room-command.ts",
+    "expression": "open.threadId !== threadId ||",
+    "rooms": "Match the opening command frame to the addressed Room."
+  },
+  {
+    "file": "packages/room-client/src/room-command.ts",
+    "expression": "finish.threadId !== threadId ||",
+    "rooms": "Match the closing command frame to the addressed Room."
+  },
+  {
+    "file": "packages/room-client/src/room-command.ts",
+    "expression": "open.runId !== runId ||",
+    "rooms": "Verify the opening command ID against the operation and client request."
+  },
+  {
+    "file": "packages/room-client/src/room-command.ts",
+    "expression": "finish.runId !== runId ||",
+    "rooms": "Verify the closing command ID against the operation and client request."
+  },
+  {
+    "file": "packages/room-client/src/room-command.ts",
+    "expression": "receipt.clientRequestId !== requestId ||",
+    "rooms": "Require the receipt for the same idempotent request."
+  },
+  {
+    "file": "packages/room-client/src/room-command.ts",
+    "expression": "receipt.operation !== operation",
+    "rooms": "Require the receipt for the same operation."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "requireMatch(value.roomId === store.roomId && value.assignmentId === store.assignmentId)",
+    "rooms": "Bind both pages and live event envelopes to the requested room and optional assignment."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "checkScope(store, page)",
+    "rooms": "Validate the HTTP page scope before adopting its roster, cards or messages."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "requireMatch(!store.assignmentId || assignment.id === store.assignmentId)",
+    "rooms": "Reject another assignment in a detail snapshot."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "requireMatch(!store.assignmentId || item.assignmentId === store.assignmentId)",
+    "rooms": "Reject items for a different assignment in both snapshots and live frames."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "requireMatch(!this.ended && !event.subagentRunId)",
+    "rooms": "Accept only top-level Room subscription frames while the stream is open."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "const prefix = 'mroom1:subscribe:'",
+    "rooms": "Use a distinct public subscription ID for each Room observation."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "!this.runId && run.threadId === this.store.roomId && run.runId.startsWith(prefix),",
+    "rooms": "Bind the first subscription frame to the Room and subscription namespace."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "requireMatch(run.threadId === this.store.roomId && run.runId === this.runId)",
+    "rooms": "Require the closing frame to match both the active Room and subscription ID."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "(!this.store.assignmentId || this.store.assignmentId === content.id),",
+    "rooms": "Apply only the assignment card requested by a detail stream."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "checkScope(this.store, data)",
+    "rooms": "Verify the current room and assignment on public message, item and cursor frames.",
+    "count": 3
+  },
+  {
+    "file": "packages/room-client/src/office-room.ts",
+    "expression": "isRoomAuthorAvatarRef(roomId, kind, id, avatarRef))",
+    "rooms": "Keep an office roster avatar reference only when it belongs to the participant and current room."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "checkScope(this.store, scope)",
+    "rooms": "Validate the subscriber's room before marking a room observation as live."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "for (const item of page.items) checkItem(store, item)",
+    "rooms": "Validate assignment ownership and private answer scope for each snapshot item."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "checkItem(this.store, data.item)",
+    "rooms": "Validate the assignment and private answer before staging a live item."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "this.store.apply(this.changes, data.cursor)",
+    "rooms": "Make a bundle visible only when its validated cursor arrives."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "requireMatch(isRoomAuthorAvatarRef(roomId, author.kind, author.id, author.avatarRef))",
+    "rooms": "Validate a roster or message avatar against its current room and author."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "if (item.answer || item.approval)",
+    "rooms": "Check answer and approval controls against the requested assignment."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "requireMatch(store.assignmentId && store.assignmentId === item.assignmentId)",
+    "rooms": "Restrict private wait controls to the matching assignment detail."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "requireMatch(store.assignmentId && progress.assignmentId === store.assignmentId)",
+    "rooms": "Show a progress snapshot only within the matching assignment detail."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "content.assignmentId === this.store.assignmentId &&",
+    "rooms": "Reject a live progress frame for another assignment."
+  },
+  {
+    "file": "frontend/src/lib/agent-prism/trace-adapter.ts",
+    "expression": "agentDescription: trace.source ?? trace.provider,",
+    "rooms": "Trace source here describes the trace to a debugger. Only authorized room projections can supply visible diagnostics."
+  },
+  {
+    "file": "frontend/src/lib/agent-prism/trace-adapter.ts",
+    "expression": "tags: ['moldy', trace.source ?? 'chat', trace.provider],",
+    "rooms": "The legacy 'chat' fallback labels a trace for display. Never use it to infer Rooms access, run path or execution provenance."
+  },
+  {
+    "file": "frontend/src/lib/agent-prism/trace-adapter.ts",
+    "expression": "source: trace.source,",
+    "rooms": "Keep diagnostic metadata scoped to an explicitly authorized room detail view."
+  },
+  {
+    "file": "frontend/src/lib/api/readiness.ts",
+    "expression": "apiFetch<AgentReadiness>(`/api/agents/${encodeURIComponent(agentId)}/readiness?source=CHAT`),",
+    "rooms": "Keep CHAT as execution provenance for readiness. Room membership, agent use, assignment and privacy gates are separate checks."
+  },
+  {
+    "file": "frontend/src/lib/chat/commands/failed-input-retry.ts",
+    "expression": "candidate.source === 'chat' &&",
+    "rooms": "The failed-input shortcut is restricted to ordinary chat queue inputs. Room commands must verify the current assignment before retry."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "result.source !== 'room' ||",
+    "rooms": "Check the returned approval's Room source before completing an inline decision."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "result.id !== approvalId ||",
+    "rooms": "Match the returned decision to the approval that the viewer chose."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "result.room_id !== roomId ||",
+    "rooms": "Match the approval response to the currently displayed room."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "result.assignment_id !== assignmentId ||",
+    "rooms": "Match the approval response to the attempt that requested a decision."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "export function useTaskApprovals(conversationId: string, enabled: boolean) {",
+    "rooms": "The background task drawer scopes its approvals to its own conversation."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "queryKey: approvalQueryKeys.tasks(conversationId),",
+    "rooms": "Keep ordinary task approval cache entries scoped to their conversation."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "queryFn: () => approvalsApi.list('pending', conversationId),",
+    "rooms": "List ordinary pending task approvals by conversation. A Room decision addresses the public room and assignment."
+  },
+  {
+    "file": "frontend/src/lib/types/approval.ts",
+    "expression": "ApprovalView.source: ApprovalSource",
+    "rooms": "Use the server approval source for an authorized decision. Approval list/decision visibility is separate from ordinary conversation read access."
+  },
+  {
+    "file": "frontend/src/lib/types/approval.ts",
+    "expression": "RunStatusView.source: string | null",
+    "rooms": "Exclude hidden assignment conversations from ordinary run status. The public room approval source is separate from run provenance."
+  },
+  {
+    "file": "frontend/src/lib/types/approval.ts",
+    "expression": "export type ApprovalSource = | 'chat' | 'room' | 'trigger' | 'api' | 'subagent' | 'workflow' | 'registration'",
+    "rooms": "Room is a distinct approval source with public room and assignment IDs. The internal assignment's run provenance remains CHAT."
+  },
+  {
+    "file": "frontend/src/lib/types/approval.ts",
+    "expression": "conversation_id: string | null",
+    "rooms": "This nullable field serves ordinary chat approvals and run status. Room projections must suppress the hidden conversation ID.",
+    "count": 2
+  },
+  {
+    "file": "frontend/src/lib/types/index.ts",
+    "expression": "ConversationRun.source: string",
+    "rooms": "This field describes the physical operation. A room start uses chat and a resume uses resume; the server separately records CHAT provenance and the bound assignment."
+  },
+  {
+    "file": "frontend/src/lib/types/index.ts",
+    "expression": "DebugTraceSummary.source: string | null",
+    "rooms": "Trace source is diagnostic metadata. Exposing it requires the room task's detail visibility."
+  },
+  {
+    "file": "frontend/src/lib/types/index.ts",
+    "expression": "conversation_source?: string | null",
+    "rooms": "Keep the wire origin distinct from run provenance. Hidden room history must not be returned by an ordinary conversation endpoint."
+  },
+  {
+    "file": "frontend/src/lib/types/memory.ts",
+    "expression": "run_path: string | null",
+    "rooms": "Keep chat as the memory revision run path when applicable. A room uses explicit execution/memory policy; this audit field grants no personal memory access."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "requireMatch(store.threadId === page.threadId)",
+    "rooms": "Reject a historical page or message outside the requested public Room thread."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "requireMatch(!store.threadId || store.threadId === message.threadId)",
+    "rooms": "Reject a historical page or message outside the requested public Room thread."
+  },
+  {
+    "file": "frontend/src/features/rooms/room-panel-navigation.ts",
+    "expression": "!(source === 'work' || source?.startsWith('agent:'))",
+    "rooms": "Only navigate from an open work list or assignee history in the same room."
+  },
+  {
+    "file": "packages/room-client/src/org-scope-signal.ts",
+    "expression": "return signalForOrgScope(currentOrgScope(), path, signal)",
+    "rooms": "Authenticated Room requests inherit the current organization generation and abort when it changes."
+  }
+]

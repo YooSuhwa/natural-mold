@@ -136,7 +136,9 @@ def test_langfuse_context_builds_metadata_and_trace_record(monkeypatch) -> None:
 
     config = ctx.configure_config({"configurable": {"thread_id": "conv-123"}})
     assert config["configurable"] == {"thread_id": "conv-123"}
-    assert config["callbacks"] and isinstance(config["callbacks"][0], FakeHandler)
+    from app.observability.langfuse_chat import ChatModelObservations
+
+    assert config["callbacks"] and isinstance(config["callbacks"][0], ChatModelObservations)
     assert config["callbacks"][0].trace_id == "run12300000000000000000000000000"
     assert config["metadata"]["moldy_conversation_id"] == "conv-123"
     assert config["metadata"]["moldy_agent_name"] == "Support Assistant"
@@ -272,17 +274,6 @@ async def test_fetch_observations_hides_upstream_http_errors(monkeypatch) -> Non
     assert "/api/public/v2/observations" not in error
 
 
-# ADR-021 M3 — Langfuse capture-time mask integrates run-scoped value masking.
-#
-# Capture-context finding: the SDK applies the ``mask`` callback synchronously
-# when span attributes are set (observation create/update/end in
-# ``langfuse/_client/span.py``), NOT in a deferred flush thread. The LangChain
-# CallbackHandler fires those in the run's async task while
-# ``_run_agent_stream`` holds the run-scoped secret ContextVar (set at
-# agent_stream_runner.py:119, reset in the outer finally after flush at :237).
-# So ``redact_payload`` reads ``get_run_secrets()`` directly — no snapshot.
-
-
 _INJECTED_SECRET = "tok-live-9f3c2b1a7e6d5c4b3a2f1e0d"
 
 
@@ -319,7 +310,6 @@ def test_redact_payload_masks_run_secret_in_nested_payload(monkeypatch) -> None:
         "tool_calls": [
             {"args": {"note": f"calls api with {_INJECTED_SECRET}"}},
         ],
-        # Sensitive key still wins via the existing heuristic.
         "api_key": _INJECTED_SECRET,
     }
 
@@ -340,8 +330,6 @@ def test_redact_payload_keeps_existing_heuristics_alongside_value_mask(monkeypat
 
     _enable_redaction(monkeypatch)
 
-    # ``sk-...`` token is NOT in the run secret set — the heuristic must still
-    # catch it, while the injected value is masked by the value path.
     text = f"used {_INJECTED_SECRET} then sk-ABCDEFGHIJKL01234567"
 
     token = set_run_secrets({_INJECTED_SECRET})
@@ -364,8 +352,6 @@ def test_redact_payload_noop_without_run_secrets(monkeypatch) -> None:
 
     plain = "harmless conversation text with no secrets"
     assert redact_payload(plain) == plain
-    # The injected value is unknown without a run set, so it survives the
-    # value path — and (being opaque, no sk-/hex shape) survives heuristics too.
     assert redact_payload(_INJECTED_SECRET) == _INJECTED_SECRET
 
 
@@ -398,10 +384,156 @@ def test_redact_payload_capture_disabled_path_unchanged(monkeypatch) -> None:
 
     token = set_run_secrets({_INJECTED_SECRET})
     try:
-        # Strings are blanket-redacted on this path; the secret cannot leak and
-        # the behaviour matches the pre-M3 contract.
         assert redact_payload(f"text {_INJECTED_SECRET}") == "[redacted]"
         out = redact_payload({"input": _INJECTED_SECRET, "other": _INJECTED_SECRET})
         assert out == {"input": "[redacted]", "other": "[redacted]"}
     finally:
         reset_run_secrets(token)
+
+
+def test_chat_model_spans_capture_counts_without_graph_content() -> None:
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    from langchain_core.messages import AIMessage, HumanMessage
+    from langchain_core.outputs import ChatGeneration, LLMResult
+
+    from app.observability.langfuse_chat import ChatModelObservations
+
+    client = Mock()
+    handler = ChatModelObservations(client, "trace")
+    run_id = uuid4()
+    private = "owner-only fixture"
+    handler.on_chat_model_start({}, [[HumanMessage(content=private)]], run_id=run_id)
+    counts = {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
+    handler.on_llm_end(
+        LLMResult(
+            generations=[
+                [ChatGeneration(message=AIMessage(content=private, usage_metadata=counts))]
+            ]
+        ),
+        run_id=run_id,
+    )
+    client.start_observation.return_value.update.assert_called_once_with(usage_details=counts)
+    handler.on_chat_model_start({}, [[HumanMessage(content=private)]], run_id=run_id)
+    handler.on_llm_error(ValueError(private), run_id=run_id)
+    assert private not in str(client.mock_calls)
+    assert client.start_observation.return_value.end.call_count == 2
+
+
+def test_chat_exception_reaches_the_caller_without_reaching_the_observation() -> None:
+    from collections.abc import Iterator
+    from contextlib import contextmanager
+
+    from app.observability.langfuse_context import without_exception_details
+
+    exits = []
+
+    @contextmanager
+    def observation() -> Iterator[None]:
+        try:
+            yield
+        except BaseException as exc:
+            exits.append(exc)
+            raise
+        else:
+            exits.append(None)
+
+    with (
+        pytest.raises(ValueError, match="owner-only fixture"),
+        without_exception_details(observation()),
+    ):
+        raise ValueError("owner-only fixture")
+    assert exits == [None]
+
+
+@pytest.mark.parametrize("mode", ["enforce", "observe"])
+async def test_gated_chat_suppresses_ambient_graph_traces_and_provider_bodies(caplog, mode) -> None:
+    import asyncio
+    import logging
+    from unittest.mock import Mock
+
+    from langchain_core.runnables import RunnableLambda
+    from langchain_core.runnables.config import var_child_runnable_config
+    from langchain_core.tracers.context import collect_runs, tracing_v2_callback_var
+    from langsmith import tracing_context
+    from langsmith.utils import tracing_is_enabled
+
+    from app.conversation_gate.policy import CompanyMinimum, GatePolicy
+    from app.observability.conversation_privacy import conversation_trace_scope
+
+    cfg = _cfg()
+    locked_rule = CompanyMinimum("egress", ("common",), ("EMAIL",), "block")
+    cfg.conversation_gate = GatePolicy(cfg.org_context.tenant_id, mode, minimums=(locked_rule,))
+    sdk = logging.getLogger("openai._base_client")
+    entered, resume = asyncio.Event(), asyncio.Event()
+    private_body = "model-only-private@example.test"
+
+    async def protected_chat() -> None:
+        with conversation_trace_scope(cfg, source="chat"):
+            assert tracing_is_enabled() is False
+            assert tracing_v2_callback_var.get() is None
+            assert var_child_runnable_config.get() is None
+            assert await RunnableLambda(str).ainvoke(private_body) == private_body
+            sdk.debug("Request options: %s", private_body)
+            entered.set()
+            await resume.wait()
+
+    ambient_tracer = Mock()
+    tracer = tracing_v2_callback_var.set(ambient_tracer)
+    parent_config = var_child_runnable_config.set({"callbacks": [ambient_tracer]})
+    try:
+        with (
+            caplog.at_level(logging.DEBUG, logger=sdk.name),
+            tracing_context(enabled=True),
+            collect_runs() as collector,
+        ):
+            task = asyncio.create_task(protected_chat())
+            try:
+                await asyncio.wait_for(entered.wait(), timeout=5)
+                with conversation_trace_scope(cfg, source="api"):
+                    assert tracing_is_enabled() is True
+                    assert tracing_v2_callback_var.get() is ambient_tracer
+                    assert var_child_runnable_config.get() == {"callbacks": [ambient_tracer]}
+                    sdk.debug("ordinary API diagnostic")
+            finally:
+                resume.set()
+                await task
+            assert collector.traced_runs == []
+    finally:
+        var_child_runnable_config.reset(parent_config)
+        tracing_v2_callback_var.reset(tracer)
+    assert "ordinary API diagnostic" in caplog.text
+    assert private_body not in caplog.text
+
+
+def test_gated_chat_keeps_free_text_labels_out_of_trace_metadata() -> None:
+    from app.conversation_gate.policy import GatePolicy
+    from app.observability.langfuse_metadata import _metadata_for_run
+
+    marker = "private-label@example.test"
+    cfg = _cfg(agent_name=marker, model_id=marker)
+    cfg.conversation_gate = GatePolicy(cfg.org_context.tenant_id, "enforce")
+    metadata = _metadata_for_run(cfg, run_id="run-123", source="chat")
+    assert marker not in str(metadata)
+    assert metadata["moldy_conversation_id"] == cfg.thread_id
+    assert _metadata_for_run(cfg, run_id="run-123", source="api")["moldy_agent_name"] == marker
+
+
+def test_gated_chat_rejects_process_wide_graph_debug_before_execution(monkeypatch) -> None:
+    from app.conversation_gate.decisions import GateReason, GateRejected
+    from app.conversation_gate.policy import GatePolicy
+    from app.observability import conversation_privacy
+
+    cfg = _cfg()
+    cfg.conversation_gate = GatePolicy(cfg.org_context.tenant_id, "enforce")
+    monkeypatch.setattr(conversation_privacy, "get_debug", lambda: True)
+    with (
+        pytest.raises(GateRejected) as caught,
+        conversation_privacy.conversation_trace_scope(cfg, source="chat"),
+    ):
+        pytest.fail("graph debug must be rejected before it prints any state")
+    assert caught.value.reason == GateReason.WORKER_INCOMPATIBLE
+    cfg.conversation_gate = GatePolicy(cfg.org_context.tenant_id, "off")
+    with conversation_privacy.conversation_trace_scope(cfg, source="chat"):
+        assert not conversation_privacy.private_chat_diagnostics()

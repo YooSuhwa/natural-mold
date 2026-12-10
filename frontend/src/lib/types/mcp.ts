@@ -1,6 +1,6 @@
-// MCP domain types — mirrors backend `app/schemas/mcp.py`.
-
 import type { CredentialMode } from './readiness'
+import type { RegistrationState } from './approval'
+import type { ToolApprovalToolV1 } from './runtime-policy'
 
 export type McpTransport = 'stdio' | 'sse' | 'streamable_http'
 export type McpStatus = 'unknown' | 'connected' | 'auth_needed' | 'unreachable' | 'disabled'
@@ -23,26 +23,34 @@ export interface McpServer {
   last_pinged_at: string | null
   last_tool_count: number | null
   last_error: string | null
-  // S17 backend additions (m26 migration).
   is_system: boolean
   health_status: string | null
   health_polled_at: string | null
   health_message: string | null
+  approval_default?: ToolApprovalToolV1 | null
+  registration_state?: RegistrationState
   created_at: string
   updated_at: string
 }
 
-/** A tool definition waiting for a server manager's review (backend app/mcp/review.py). */
+export interface McpToolBlock {
+  grant_id: string
+  principal_type: 'user' | 'group'
+  principal_id: string
+  display_name: string | null
+  member_count: number | null
+  granted_by: string | null
+  granted_at: string
+}
+
 export interface McpToolPendingVersion {
   description: string
   input_schema: Record<string, unknown>
   annotations: Record<string, unknown>
   metadata: Record<string, unknown>
-  /** The version the manager reviews; sent back so a newer one is not approved unseen. */
   fingerprint: string
 }
 
-/** D11: `pending` and `rejected` tools are hidden from agents. */
 export type McpToolReviewState = 'pending' | 'approved' | 'rejected'
 
 export type McpToolReviewDecision = 'approve' | 'reject'
@@ -55,11 +63,9 @@ export interface McpTool {
   input_schema: Record<string, unknown>
   enabled: boolean
   review_state: McpToolReviewState
-  /** Set on a new tool, or on an approved tool whose server changed it. */
   pending_version: McpToolPendingVersion | null
   reviewed_at: string | null
-  // S17 backend addition — null until first discovery run, refreshed each
-  // probe so we can flag stale (unseen) tools without deleting their row.
+  approval_default?: ToolApprovalToolV1 | null
   last_seen_at: string | null
   created_at: string
   updated_at: string
@@ -109,8 +115,6 @@ export interface McpDiscoverResult {
   error: string | null
 }
 
-// -- Probe (preview without persistence, used by the wizard) ----------------
-
 export interface McpProbeRequest {
   transport?: McpTransport
   url?: string | null
@@ -154,8 +158,6 @@ export interface McpServerWizardData {
   headers: Record<string, string>
 }
 
-// -- M8: Server-Type Registry (one-click catalog) ---------------------------
-
 export interface McpRegistryEntry {
   key: string
   display_name: string
@@ -176,10 +178,6 @@ export interface McpFromRegistryRequest {
   credential_id?: string | null
 }
 
-// -- Import / Export (Claude Desktop compatible) ----------------------------
-
-/** One server entry inside a `{mcpServers: {...}}` JSON file. Mirrors the
- *  Claude Desktop config format with our extensions (`transport`, `credential_id`). */
 export interface McpImportEntry {
   transport?: McpTransport
   command?: string

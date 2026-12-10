@@ -25,22 +25,10 @@ async def _ensure_test_user(db: AsyncSession):
         await db.commit()
 
 
-# ---------------------------------------------------------------------------
-# Registry service
-# ---------------------------------------------------------------------------
-
-
 def test_list_registry_exposes_all_curated_entries() -> None:
     entries = mcp_registry.list_registry()
     keys = {e["key"] for e in entries}
-    assert {"github", "linear", "jira", "slack", "notion"}.issubset(keys)
-    assert {
-        "hancom-gw",
-        "hancom-mile",
-        "hancom-org-chart",
-        "maepsi",
-    }.issubset(keys)
-    assert len(entries) >= 9
+    assert keys == {"github", "linear", "jira", "atlassian-rovo", "slack", "notion"}
 
 
 def test_get_registry_entry_returns_full_payload() -> None:
@@ -77,33 +65,7 @@ def test_stdio_entries_carry_command_and_args() -> None:
     assert slack["transport"] == "stdio"
     assert slack["command"] == "npx"
     assert slack["args"] and slack["args"][0] == "-y"
-    # env_vars use the ``${credential.<field>}`` template syntax.
     assert any("${credential." in v for v in slack["env_vars"].values())
-
-
-def test_local_first_party_entries_use_mcp_secret_where_needed() -> None:
-    gw = mcp_registry.get_registry_entry("hancom-gw")
-    mile = mcp_registry.get_registry_entry("hancom-mile")
-    org = mcp_registry.get_registry_entry("hancom-org-chart")
-    maepsi = mcp_registry.get_registry_entry("maepsi")
-
-    assert gw is not None
-    assert gw["url"] == "http://localhost:18003/mcp"
-    assert gw["credential_definition_key"] == "mcp_secret"
-    assert mile is not None
-    assert mile["url"] == "http://localhost:18004/mcp"
-    assert mile["credential_definition_key"] == "mcp_secret"
-    assert maepsi is not None
-    assert maepsi["url"] == "http://localhost:18001/mcp/"
-    assert maepsi["credential_definition_key"] == "mcp_secret"
-    assert org is not None
-    assert org["url"] == "http://localhost:18002/mcp"
-    assert org["credential_definition_key"] is None
-
-
-# ---------------------------------------------------------------------------
-# Catalog router: GET /api/mcp-server-types
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -112,17 +74,7 @@ async def test_router_lists_registry_entries(client: AsyncClient) -> None:
     assert response.status_code == 200, response.text
     body = response.json()
     keys = {e["key"] for e in body}
-    assert {
-        "github",
-        "linear",
-        "jira",
-        "slack",
-        "notion",
-        "hancom-gw",
-        "hancom-mile",
-        "hancom-org-chart",
-        "maepsi",
-    }.issubset(keys)
+    assert keys == {entry["key"] for entry in mcp_registry.list_registry()}
 
 
 @pytest.mark.asyncio
@@ -141,11 +93,6 @@ async def test_router_unknown_registry_entry_returns_404(
 ) -> None:
     response = await client.get("/api/mcp-server-types/nope")
     assert response.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# Router: POST /api/mcp-servers/from-registry
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -187,7 +134,6 @@ async def test_create_from_registry_stdio_carries_command_and_env(
 async def test_create_from_registry_with_credential(client: AsyncClient, db: AsyncSession) -> None:
     """``credential_id`` is wired through verbatim (FK validity checked at PG)."""
 
-    # Create a credential first via the credentials API so the FK lands valid.
     create = await client.post(
         "/api/credentials",
         json={

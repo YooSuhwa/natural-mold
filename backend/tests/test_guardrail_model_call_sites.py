@@ -23,9 +23,14 @@ MODEL_ENTRY_POINTS = frozenset(
 )
 
 REVIEWED: dict[str, str] = {
+    "services/room_request_routing.py": "guarded: recipient scope and Room text gate",
+    "services/room_routing_model.py": "guarded: checked input and a validated routing decision",
     "agent_runtime/runtime/models.py": "agent runs: GuardrailMiddleware + guarded summarizer",
     "services/followup_service.py": "guarded: _guarded_transcript applies the agent's rules",
     "agent_runtime/assistant/assistant_agent.py": "left out: assistant panel, not an agent run",
+    "agent_runtime/runtime_agent_preparation.py": "uses the existing private Assistant policy",
+    "services/assistant_conversation.py": "selects the Assistant system model without invoking it",
+    "services/workflow_editor_conversation.py": "loads workflow system model configuration only",
     "agent_runtime/skill_builder/agent.py": "left out: skill builder (Moldy's prompts)",
     "services/skill_builder_hidden_agent.py": "left out: skill builder (Moldy's prompts)",
     "routers/skill_builder_support.py": "left out: skill builder availability check",
@@ -39,6 +44,11 @@ REVIEWED: dict[str, str] = {
     "agent_runtime/prepared_run_inputs.py": "lease runs: a guardrail falls back to default",
     "services/memory_consolidation.py": "left out: the person's own checked memories in, "
     "ids and actions out (plan 15, 5.6)",
+    "workflows/ai_edit.py": "left out: workflow AI editing, the person's own request and "
+    "draft in (Moldy's prompt), edit commands the server applies and checks out (W5)",
+    "workflows/node_steps.py": "left out: workflow llm/decision steps on the system model, "
+    "the runner's own published template in (earlier values fenced as data), a schema-checked "
+    "answer out (workflow-nodes-plan N3); agent steps keep their agents' guardrails",
 }
 
 

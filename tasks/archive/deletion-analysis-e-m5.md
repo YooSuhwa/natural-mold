@@ -3,7 +3,7 @@
 **작성자**: 베조스
 **일자**: 2026-04-19
 **스코프**: 프론트엔드 전용 (백엔드 0건 수정)
-**근거**: CHECKPOINT.md §S1, ADR-008, exec-plan §4 M5
+**근거**: tasks/archive/CHECKPOINT-backlog-e-m5.md §S1, ADR-008, exec-plan §4 M5
 
 ---
 

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.execution_lock_cursor import ExecutionLockCursor, ExecutionProofError
 from app.authz.execution_transaction_tracker import TransactionState, current_state
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 
 PROOF_REQUIRED = "execution_proof_required"
 PROOF_STALE = "execution_proof_stale"
@@ -28,6 +29,7 @@ class ExecutionScope:
     tenant_id: UUID
     org_id: UUID
     user_id: UUID
+    room_execution: RoomExecutionContext | None = None
 
 
 @dataclass(eq=False, slots=True)
@@ -69,7 +71,12 @@ class ExecutionTransactionProof:
 
 
 def execution_scope(context: OrgContext) -> ExecutionScope:
-    return ExecutionScope(context.tenant_id, context.org_id, context.user_id)
+    return ExecutionScope(
+        context.tenant_id,
+        context.org_id,
+        context.user_id,
+        context if isinstance(context, RoomExecutionContext) else None,
+    )
 
 
 def live_proof(db: AsyncSession) -> ExecutionTransactionProof | None:

@@ -106,7 +106,7 @@ async def _lock(db: AsyncSession, tenant_id: UUID) -> Tenant:
 
 
 async def _store(db: AsyncSession, tenant: Tenant, state: dict[str, Any]) -> None:
-    tenant.data_keys = state  # reassign so the JSON column change is tracked
+    tenant.data_keys = state
     await db.flush([tenant])
 
 
@@ -182,7 +182,12 @@ async def ensure_active_key(db: AsyncSession, tenant_id: UUID) -> TenantDataKey:
         return _unwrap(tenant_id, active, _usable_entry(state, active))
     if state.get("destroyed_at"):
         raise TenantKeyDestroyedError("company data keys were destroyed")
-    tenant = await _lock(db, tenant_id)
+    return await ensure_locked_active_key(db, await _lock(db, tenant_id))
+
+
+async def ensure_locked_active_key(db: AsyncSession, tenant: Tenant) -> TenantDataKey:
+    """Return or create the active key while the caller holds this tenant FOR UPDATE."""
+    tenant_id = tenant.id
     state = _state(tenant.data_keys)
     active = state.get("active_key_id")
     if isinstance(active, str):
@@ -249,7 +254,7 @@ async def rewrap_all_tenants(session_factory: Callable[[], AsyncSession]) -> int
             async with session_factory() as db:
                 changed += await rewrap_keys(db, tenant_id)
                 await db.commit()
-        except Exception:  # noqa: BLE001 — isolate one company's failure
+        except Exception:
             logger.exception("company data key rewrap failed for tenant %s", tenant_id)
     return changed
 

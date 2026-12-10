@@ -139,7 +139,7 @@ async def add_member(command: TenantMemberWrite, user_id: UUID) -> TenantMemberM
     )
     if user is None:
         raise authorization_error("not_found")
-    await require_member_capacity(command.db, command.tenant_id)  # H-06 member_limit
+    await require_member_capacity(command.db, command.tenant_id)
     sync = await capture_user(command.db, command.tenant_id, user_id, None)
     member = TenantMember(tenant_id=command.tenant_id, user_id=user_id, status="active")
     command.db.add(member)
@@ -170,7 +170,7 @@ async def set_member_status(
         raise authorization_error("last_tenant_admin")
     sync = await capture_user(command.db, command.tenant_id, user_id, None)
     member.status = status
-    await sync.queue(command.db, company_wide=True)  # suspension: a marker in every org
+    await sync.queue(command.db, company_wide=True)
     action = (
         audit_actions.TENANT_MEMBER_SUSPEND
         if status == "suspended"
@@ -208,6 +208,8 @@ async def _commit_member_change(
         context.tenant.updated_at = bump_timestamp(context.tenant.updated_at)
         await audit_service.record_event(
             command.db,
+            tenant_id=command.tenant_id,
+            company_only=True,
             actor_type="user",
             actor_user_id=command.actor.id,
             actor_email_snapshot=command.actor.email,

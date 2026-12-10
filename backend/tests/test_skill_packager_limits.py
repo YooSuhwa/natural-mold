@@ -14,8 +14,6 @@ from app.skills.packager import PackageError, extract_package
 def test_extract_package_rejects_uncompressed_total_beyond_package_limit(
     tmp_path: Path,
 ) -> None:
-    # Given: a highly compressed package whose ZIP bytes fit under the limit
-    # but whose extracted asset payload is larger than the allowed package size.
     zip_bytes = _compressed_zip_with(
         {
             "SKILL.md": _skill_md("oversized-expanded"),
@@ -24,7 +22,6 @@ def test_extract_package_rejects_uncompressed_total_beyond_package_limit(
     )
     assert len(zip_bytes) < 1024
 
-    # When / Then: extraction rejects the expanded total before persisting the package.
     with (
         patch.object(settings, "skill_max_package_bytes", 1024),
         pytest.raises(PackageError, match="package too large after extraction"),

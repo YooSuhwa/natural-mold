@@ -115,7 +115,7 @@ _RUNS = (
 _RUN_OF = "(SELECT r.{col} FROM conversation_runs r WHERE r.id = token_usages.run_id)"
 _CONV_OF = "(SELECT c.{col} FROM conversations c WHERE c.id = token_usages.conversation_id)"
 _CALLER = f"COALESCE({_RUN_OF.format(col='user_id')}, {_CONV_OF.format(col='user_id')})"
-_USAGE = (  # one pass over token_usages
+_USAGE = (
     "UPDATE token_usages SET "
     + ", ".join(
         f"{col} = COALESCE({_RUN_OF.format(col=col)}, {_CONV_OF.format(col=col)})"
@@ -171,7 +171,6 @@ def upgrade() -> None:
     bind = op.get_bind()
     for statement in (*_RUNS, *_USAGE, *_PARTICIPANTS, *_SPEND):
         bind.execute(sa.text(statement), {"yes": True} if ":yes" in statement else {})
-    # Indexes after the backfill, so the UPDATEs do not maintain them row by row.
     for name, table, columns in INDEXES:
         op.create_index(name, table, list(columns))
 
@@ -187,11 +186,11 @@ def _merge_spend(table: str, axis: str) -> None:
     bind = op.get_bind()
     bind.execute(
         sa.text(
-            f"UPDATE {table} SET {sums}, updated_at = (SELECT MAX(x.updated_at) FROM {table} x "  # noqa: S608
+            f"UPDATE {table} SET {sums}, updated_at = (SELECT MAX(x.updated_at) FROM {table} x "
             f"WHERE {same}) WHERE CAST(id AS TEXT) = {keeper}"
         )
     )
-    bind.execute(sa.text(f"DELETE FROM {table} WHERE CAST(id AS TEXT) <> {keeper}"))  # noqa: S608
+    bind.execute(sa.text(f"DELETE FROM {table} WHERE CAST(id AS TEXT) <> {keeper}"))
 
 
 def downgrade() -> None:

@@ -23,6 +23,7 @@ from app.database import (
     bind_tenant,
     platform_session,
     platform_sessions,
+    room_run_projection_tenant,
     tenant_session,
     tenant_sessions,
 )
@@ -124,6 +125,37 @@ async def test_platform_session_sets_platform_scope_only(
     assert calls == [("app.scope", "platform", 1)]
 
 
+async def test_room_run_projection_narrows_and_restores_platform_in_one_transaction(
+    recording_engine: tuple[AsyncEngine, list[tuple[str, str, int]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, calls = recording_engine
+    _open_gate(monkeypatch)
+    maker = async_sessionmaker(engine)
+    async with platform_session("seed.startup", maker=maker) as db:
+        await db.execute(text("SELECT 1"))
+
+        async def failed_projection() -> None:
+            async with room_run_projection_tenant(db, TENANT):
+                assert database.session_tenant(db) == TENANT
+                assert calls[-1] == ("app.scope", "", 1)
+                await db.execute(text("SELECT 1"))
+                raise LookupError
+
+        with pytest.raises(LookupError):
+            await failed_projection()
+        assert database.session_tenant(db) is None
+        assert calls[-3:] == [
+            ("app.tenant_id", "", 1),
+            ("app.user_id", "", 1),
+            ("app.scope", "platform", 1),
+        ]
+    async with tenant_session(SessionTenant(OTHER, USER), maker=maker) as db:
+        with pytest.raises(SessionScopeError):
+            async with room_run_projection_tenant(db, TENANT):
+                pytest.fail("cross-company projection")
+
+
 async def test_unbound_session_sets_nothing_until_bound_then_applies_immediately(
     recording_engine: tuple[AsyncEngine, list[tuple[str, str, int]]],
     monkeypatch: pytest.MonkeyPatch,
@@ -149,7 +181,7 @@ async def test_bind_tenant_refuses_a_second_company(
     engine, _calls = recording_engine
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with tenant_session(SessionTenant(TENANT, USER), maker=maker) as db:
-        await bind_tenant(db, SessionTenant(TENANT, USER))  # identical scope is idempotent
+        await bind_tenant(db, SessionTenant(TENANT, USER))
         with pytest.raises(SessionScopeError, match="already bound"):
             await bind_tenant(db, SessionTenant(OTHER, USER))
         with pytest.raises(SessionScopeError, match="already bound"):

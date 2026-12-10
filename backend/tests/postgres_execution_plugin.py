@@ -144,6 +144,21 @@ def pytest_sessionstart() -> None:
 
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    shard = os.environ.get("MOLDY_PG_SHARD")
+    if shard:
+        shards = ("shard-1", "shard-2", "shard-3", "shard-4")
+        if shard not in shards:
+            raise pytest.UsageError(f"Unknown PostgreSQL shard {shard}")
+        universe = "\n".join(sorted(item.nodeid for item in items))
+        root = Path(os.environ["MOLDY_TEST_RUN_ROOT"])
+        (root / "collection.sha256").write_text(hashlib.sha256(universe.encode()).hexdigest())
+        index = shards.index(shard)
+        items[:] = [
+            item
+            for item in items
+            if hashlib.sha256(item.nodeid.split("::", 1)[0].encode()).digest()[3] % len(shards)
+            == index
+        ]
     _selected[:] = sorted(item.nodeid for item in items)
     _checkpoint("collection")
 

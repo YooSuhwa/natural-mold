@@ -1,53 +1,20 @@
 schema_version: 1
 documents:
-  - path: .agents/skills/deep-agents-core/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/deep-agents-memory/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/deep-agents-orchestration/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/framework-selection/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-dependencies/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-fundamentals/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-middleware/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-rag/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langgraph-fundamentals/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langgraph-human-in-the-loop/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langgraph-persistence/SKILL.md
+  - path: .agents/skills/delete-comment/SKILL.md
+    lifecycle: canonical-current
+    status: current
+  - path: .agents/skills/verify-trigger-admission/SKILL.md
     lifecycle: reference/spec
     status: reference
   - path: AGENTS.md
     lifecycle: canonical-current
     status: current
-  - path: CHECKPOINT.md
-    lifecycle: completed-plan
-    status: completed
   - path: CLAUDE.md
     lifecycle: canonical-current
     status: current
   - path: CONTRIBUTING.md
     lifecycle: canonical-current
     status: current
-  - path: HANDOFF.md
-    lifecycle: historical
-    status: archived
   - path: NOTICES.md
     lifecycle: canonical-current
     status: current
@@ -58,9 +25,6 @@ documents:
     lifecycle: canonical-current
     status: current
   - path: SECURITY.md
-    lifecycle: canonical-current
-    status: current
-  - path: TASKS.md
     lifecycle: canonical-current
     status: current
   - path: backend/README.md
@@ -114,12 +78,36 @@ documents:
   - path: backend/app/seed/system_skill_packages/xlsx-spreadsheet/SKILL.md
     lifecycle: reference/spec
     status: reference
+  - path: backend/evals/chat_archive/REPORT.md
+    lifecycle: generated-evidence
+    status: generated
+  - path: backend/evals/continuous_work/REPORT.md
+    lifecycle: generated-evidence
+    status: generated
+  - path: backend/evals/memory_recall/INDEPENDENT_PROTOCOL.md
+    lifecycle: reference/spec
+    status: reference
+  - path: backend/evals/memory_recall/INDEPENDENT_REPORT.md
+    lifecycle: generated-evidence
+    status: generated
   - path: backend/evals/memory_recall/PREREGISTRATION.md
     lifecycle: reference/spec
     status: reference
   - path: backend/evals/memory_recall/REPORT.md
     lifecycle: generated-evidence
     status: generated
+  - path: backend/evals/memory_writes/PREREGISTRATION.md
+    lifecycle: reference/spec
+    status: reference
+  - path: backend/evals/memory_writes/REPORT.md
+    lifecycle: generated-evidence
+    status: generated
+  - path: backend/evals/workflow_edit/REPORT.md
+    lifecycle: generated-evidence
+    status: generated
+  - path: backend/tests/fixtures/deep-research-0.1.0/SKILL.md
+    lifecycle: reference/spec
+    status: reference
   - path: docs/ARCHITECTURE.md
     lifecycle: canonical-current
     status: current
@@ -134,9 +122,21 @@ documents:
   - path: docs/QUALITY_SCORE.md
     lifecycle: generated-evidence
     status: generated
+  - path: docs/TASKS.md
+    lifecycle: canonical-current
+    status: current
   - path: docs/agent-api.md
     lifecycle: canonical-current
     status: current
+  - path: docs/archive/agent-sessions/CHECKPOINT.md
+    lifecycle: completed-plan
+    status: completed
+  - path: docs/archive/agent-sessions/HANDOFF.md
+    lifecycle: historical
+    status: archived
+  - path: docs/archive/agent-sessions/README.md
+    lifecycle: reference/spec
+    status: reference
   - path: docs/browser-e2e-porting-guide.md
     lifecycle: canonical-current
     status: current
@@ -245,6 +245,54 @@ documents:
     status: accepted
     index: adr
   - path: docs/design-docs/adr-025-memory-tiers-and-run-paths.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-026-workflow-execution.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-029-room-visibility-on-refresh.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-030-chat-navigator-route.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-031-removed-feature-dependencies.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-032-verification-isolation.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-033-deployment-boundaries.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-034-scheduler-leadership.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-035-usage-and-billing.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-036-office-rendering.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-037-skill-authoring-and-evaluation.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-038-model-catalog.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-039-research-search.md
     lifecycle: decision-record
     status: accepted
     index: adr
@@ -359,7 +407,31 @@ documents:
   - path: docs/e2e-coverage.md
     lifecycle: canonical-current
     status: current
+  - path: docs/exec-plans/active/2026-12-02-moldy-web-slack-ingress-pii-plan.html
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/agents-api-plan.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/approval-modes-plan.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/conversation-gate-phase1.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/conversation-gate-phase2.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
   - path: docs/exec-plans/active/memory-policy-plan.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/moldy-office-3d.html
     lifecycle: active-plan
     status: active
     index: active-plan
@@ -368,6 +440,34 @@ documents:
     status: active
     index: active-plan
   - path: docs/exec-plans/active/personal-tenant-sharing-plan.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/projects-rooms.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/tool-governance-plan.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/workflow-loop-plan.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/workflow-nodes-plan.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/workflow-plan.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/workflow-starts-sharing-plan.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/workflow-tool-plan.md
     lifecycle: active-plan
     status: active
     index: active-plan
@@ -464,6 +564,12 @@ documents:
   - path: docs/qa/chat-transcript-stability.md
     lifecycle: reference/spec
     status: reference
+  - path: docs/qa/instruction-ablation/PREREGISTRATION.md
+    lifecycle: generated-evidence
+    status: generated
+  - path: docs/qa/instruction-ablation/REPORT.md
+    lifecycle: generated-evidence
+    status: generated
   - path: docs/refactoring-plan-2026-07.md
     lifecycle: active-plan
     status: active
@@ -525,16 +631,25 @@ documents:
     lifecycle: reference/spec
     status: reference
     index: references
-  - path: frontend/AGENTS.md
-    lifecycle: canonical-current
-    status: current
-  - path: frontend/CLAUDE.md
-    lifecycle: canonical-current
-    status: current
   - path: frontend/DESIGN.md
     lifecycle: reference/spec
     status: reference
   - path: frontend/README.md
+    lifecycle: canonical-current
+    status: current
+  - path: office/README.md
+    lifecycle: canonical-current
+    status: current
+  - path: scripts/ag_ui_acceptance/README.md
+    lifecycle: canonical-current
+    status: current
+  - path: scripts/conversation_gate_verify/README.md
+    lifecycle: canonical-current
+    status: current
+  - path: scripts/rooms_contract/entry_http.md
+    lifecycle: reference/spec
+    status: reference
+  - path: scripts/rooms_verify/README.md
     lifecycle: canonical-current
     status: current
   - path: tasks/archive-multiuser-auth-2026-05/CHECKPOINT.md

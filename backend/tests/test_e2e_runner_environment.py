@@ -9,9 +9,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_runner_environment as environment_module  # noqa: E402
-from e2e_runner_contract import E2eContractError, Project, build_e2e_dsns  # noqa: E402
-from e2e_runner_environment import assert_pinned_node, build_lane_environment  # noqa: E402
+import e2e_runner_environment as environment_module
+from e2e_runner_contract import E2eContractError, Project, build_e2e_dsns
+from e2e_runner_environment import assert_pinned_node, build_lane_environment
 
 
 def _environment(tmp_path: Path, project: Project = "scripted-smoke") -> dict[str, str]:
@@ -19,20 +19,10 @@ def _environment(tmp_path: Path, project: Project = "scripted-smoke") -> dict[st
     return build_lane_environment("scripted", project, dsns, tmp_path)
 
 
-@pytest.mark.parametrize("runtime", ["legacy", "langgraph_v3"])
-def test_valid_chat_runtime_is_forwarded(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, runtime: str
-) -> None:
-    monkeypatch.setenv("NEXT_PUBLIC_CHAT_RUNTIME", runtime)
+def test_transport_override_is_ignored(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("NEXT_PUBLIC_CHAT_RUNTIME", "langgraph_v3")
 
-    assert _environment(tmp_path)["NEXT_PUBLIC_CHAT_RUNTIME"] == runtime
-
-
-def test_invalid_chat_runtime_is_rejected(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("NEXT_PUBLIC_CHAT_RUNTIME", "experimental")
-
-    with pytest.raises(E2eContractError, match="invalid_chat_runtime"):
-        _environment(tmp_path)
+    assert "NEXT_PUBLIC_CHAT_RUNTIME" not in _environment(tmp_path)
 
 
 def test_capture_tour_is_limited_to_scripted_capture(
@@ -99,13 +89,10 @@ def test_server_timezone_matches_the_utc_browser(
 def test_isolated_next_build_directory_uses_dot_next_component(
     tmp_path: Path, project: Project
 ) -> None:
-    # Given: every supported isolated project.
     environment = _environment(tmp_path, project)
 
-    # When: the runner derives its Next output directory.
     build_directory = Path(environment["E2E_NEXT_BUILD_DIR"])
 
-    # Then: Next sees its standard ignored build component and never the watched legacy path.
     assert build_directory == tmp_path / "frontend" / ".next" / project
     assert build_directory.parent.name == ".next"
     assert tmp_path / "frontend" / "next" / project != build_directory
@@ -125,3 +112,15 @@ def test_node_version_guard_is_exact_and_preprovision(
     else:
         with pytest.raises(E2eContractError, match="node_version_mismatch"):
             assert_pinned_node()
+
+
+def test_chat_goal_notifications_only_forward_scripted_full_opt_in(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("E2E_CHAT_GOAL_NOTIFICATIONS", "1")
+    assert _environment(tmp_path, "scripted-full")["E2E_CHAT_GOAL_NOTIFICATIONS"] == "1"
+    with pytest.raises(E2eContractError, match="invalid_chat_goal_notifications"):
+        _environment(tmp_path, "scripted-smoke")
+    monkeypatch.setenv("E2E_CHAT_GOAL_NOTIFICATIONS", "true")
+    with pytest.raises(E2eContractError, match="invalid_chat_goal_notifications"):
+        _environment(tmp_path, "scripted-full")

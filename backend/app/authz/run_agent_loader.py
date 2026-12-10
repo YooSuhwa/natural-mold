@@ -55,7 +55,7 @@ async def authorize_shared_tree(snapshot: AgentTreeSnapshot, context: OrgContext
 
 
 def run_agent_predicate(context: OrgContext, *, shared: bool) -> ColumnElement[bool]:
-    if shared:  # someone else's: only standard agents are ever shared for runs
+    if shared:
         return or_(
             private_scope_predicate(Agent, context),
             and_(

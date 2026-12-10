@@ -1,0 +1,2723 @@
+{
+  "protocol": {
+    "source_commit": "9a70206e5ae23989c13c7a35b96be690ff9b6245",
+    "data_source": "Room baseline row protocol; verify checkout and RLS against stack-proof.json",
+    "replicas": 1,
+    "database": "PostgreSQL 16, RLS enabled with non-bypass runtime role",
+    "main_pool": {
+      "size": 10,
+      "overflow": 20,
+      "timeout_seconds": 30
+    },
+    "protection": [
+      "off",
+      "enforce (company common detector, redact, prohibit original)"
+    ],
+    "workload": "One private conversation owner with multiple simultaneous HTTP read streams",
+    "test_only_http_admission": {
+      "opening_through_first_frame": 4,
+      "total_including_opening": 100,
+      "max_wait_seconds": 4
+    },
+    "arrival_spacing_ms": {
+      "staggered": 120,
+      "simultaneous": 0
+    },
+    "connection_sampling_ms": 250,
+    "phase_seconds": 10,
+    "journal_markers_per_second": 1,
+    "delivery": "pg_xact_commit_timestamp (UTC) to decoded client event on the same loopback host",
+    "host_contention": "Other unit tests ran during early rounds; policy costs cannot be isolated",
+    "historical_reference": "rooms-fact-check-20261202.md, AG-UI 단일 실행 부하 측정 (pre-#420)",
+    "rooms_queue_bytes": null
+  },
+  "coverage": {
+    "status": "complete",
+    "expected_stream_rows": 48,
+    "observed_stream_rows": 48,
+    "expected_solo_rows": 6,
+    "observed_solo_rows": 6,
+    "missing": [],
+    "invalid": [],
+    "failed": []
+  },
+  "totals": {
+    "requested": 1920,
+    "admitted": 1631,
+    "received_all": 1631,
+    "delivered_markers": 16310,
+    "missing_deliveries": 0,
+    "intentional_503": 289,
+    "unexpected_http": 0,
+    "reader_errors": 0
+  },
+  "http": {
+    "200": 1631,
+    "503": 289
+  },
+  "streams": [
+    {
+      "policy": "off",
+      "readers": 0,
+      "admission": "staggered",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 0,
+      "admitted": 0,
+      "received_all": 0,
+      "delivered_markers": 0,
+      "missing_deliveries": 0,
+      "http": {},
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": null,
+        "headers_ms": null,
+        "first_frame_ms": null,
+        "commit_to_client_apply_ms": null
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 0,
+          "select_calls_sum": 0,
+          "seconds_sum": 0.015,
+          "worst_select_per_second": {
+            "value": 0.0,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 2.57,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 107.34,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": null,
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": null,
+          "pool_retrievals": 0,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 16,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 0,
+            "round": 1
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 664,
+          "select_calls_sum": 215,
+          "seconds_sum": 30.021,
+          "worst_select_per_second": {
+            "value": 7.295,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 1.58,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 1.74,
+            "round": 3
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 75,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 17,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 3,
+            "round": 3
+          }
+        },
+        "events": {
+          "sql_calls_sum": 1212,
+          "select_calls_sum": 375,
+          "seconds_sum": 30.021,
+          "worst_select_per_second": {
+            "value": 14.092,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 0.89,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 1.03,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 78,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 17,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 1,
+            "round": 1
+          }
+        }
+      }
+    },
+    {
+      "policy": "off",
+      "readers": 0,
+      "admission": "simultaneous",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 0,
+      "admitted": 0,
+      "received_all": 0,
+      "delivered_markers": 0,
+      "missing_deliveries": 0,
+      "http": {},
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": null,
+        "headers_ms": null,
+        "first_frame_ms": null,
+        "commit_to_client_apply_ms": null
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 0,
+          "select_calls_sum": 0,
+          "seconds_sum": 0.015,
+          "worst_select_per_second": {
+            "value": 0.0,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 0.0,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 85.48,
+            "round": 3
+          },
+          "worst_pool_wait_p95_ms": null,
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": null,
+          "pool_retrievals": 0,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 16,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 0,
+            "round": 1
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 887,
+          "select_calls_sum": 286,
+          "seconds_sum": 30.022,
+          "worst_select_per_second": {
+            "value": 10.492,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 1.67,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 1.37,
+            "round": 3
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 93,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 17,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 1,
+            "round": 3
+          }
+        },
+        "events": {
+          "sql_calls_sum": 1188,
+          "select_calls_sum": 363,
+          "seconds_sum": 30.034,
+          "worst_select_per_second": {
+            "value": 12.291,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 0.62,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 3.13,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 75,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 17,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 1,
+            "round": 1
+          }
+        }
+      }
+    },
+    {
+      "policy": "off",
+      "readers": 10,
+      "admission": "staggered",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 30,
+      "admitted": 30,
+      "received_all": 30,
+      "delivered_markers": 300,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 30
+      },
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 380.206,
+          "round": 2
+        },
+        "headers_ms": {
+          "value": 860.328,
+          "round": 2
+        },
+        "first_frame_ms": {
+          "value": 1104.885,
+          "round": 2
+        },
+        "commit_to_client_apply_ms": {
+          "value": 244.448,
+          "round": 2
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 6149,
+          "select_calls_sum": 4657,
+          "seconds_sum": 4.074,
+          "worst_select_per_second": {
+            "value": 1464.638,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 60.24,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 60.25,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 373,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 19,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 4,
+            "round": 2
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 12150,
+          "select_calls_sum": 8795,
+          "seconds_sum": 30.032,
+          "worst_select_per_second": {
+            "value": 299.249,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 29.925,
+            "round": 2
+          },
+          "worst_api_cpu_percent": {
+            "value": 18.8,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 8.61,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 769,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 17,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 1,
+            "round": 2
+          }
+        },
+        "events": {
+          "sql_calls_sum": 52462,
+          "select_calls_sum": 37644,
+          "seconds_sum": 30.022,
+          "worst_select_per_second": {
+            "value": 1253.897,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 125.39,
+            "round": 3
+          },
+          "worst_api_cpu_percent": {
+            "value": 34.75,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 13.89,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 3582,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 17,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 3,
+            "round": 1
+          }
+        }
+      }
+    },
+    {
+      "policy": "off",
+      "readers": 10,
+      "admission": "simultaneous",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 30,
+      "admitted": 30,
+      "received_all": 30,
+      "delivered_markers": 300,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 30
+      },
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 408.511,
+          "round": 2
+        },
+        "headers_ms": {
+          "value": 534.881,
+          "round": 2
+        },
+        "first_frame_ms": {
+          "value": 554.896,
+          "round": 2
+        },
+        "commit_to_client_apply_ms": {
+          "value": 182.621,
+          "round": 1
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 4406,
+          "select_calls_sum": 3489,
+          "seconds_sum": 1.618,
+          "worst_select_per_second": {
+            "value": 2220.757,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 94.77,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 87.76,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 253,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 19,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 4,
+            "round": 2
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 12598,
+          "select_calls_sum": 9220,
+          "seconds_sum": 30.018,
+          "worst_select_per_second": {
+            "value": 309.202,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 30.92,
+            "round": 2
+          },
+          "worst_api_cpu_percent": {
+            "value": 10.84,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 4.78,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 793,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 17,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 2,
+            "round": 3
+          }
+        },
+        "events": {
+          "sql_calls_sum": 53862,
+          "select_calls_sum": 38542,
+          "seconds_sum": 30.019,
+          "worst_select_per_second": {
+            "value": 1284.378,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 128.438,
+            "round": 2
+          },
+          "worst_api_cpu_percent": {
+            "value": 34.3,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 13.46,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 3693,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 20,
+            "round": 3
+          },
+          "peak_active_connections": {
+            "value": 6,
+            "round": 2
+          }
+        }
+      }
+    },
+    {
+      "policy": "off",
+      "readers": 50,
+      "admission": "staggered",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 150,
+      "admitted": 150,
+      "received_all": 150,
+      "delivered_markers": 1500,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 150
+      },
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 0.024,
+          "round": 2
+        },
+        "headers_ms": {
+          "value": 128.385,
+          "round": 2
+        },
+        "first_frame_ms": {
+          "value": 149.664,
+          "round": 1
+        },
+        "commit_to_client_apply_ms": {
+          "value": 894.552,
+          "round": 3
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 50455,
+          "select_calls_sum": 38495,
+          "seconds_sum": 17.823,
+          "worst_select_per_second": {
+            "value": 2160.662,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 72.01,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 24.56,
+            "round": 3
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 2987,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 17,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 2,
+            "round": 1
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 48713,
+          "select_calls_sum": 36757,
+          "seconds_sum": 30.02,
+          "worst_select_per_second": {
+            "value": 1253.685,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 25.074,
+            "round": 3
+          },
+          "worst_api_cpu_percent": {
+            "value": 47.43,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 28.01,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 57.944,
+            "round": 2
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 57.944,
+            "round": 2
+          },
+          "pool_retrievals": 2995,
+          "blocked_pool_retrievals": 4,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 36,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 17,
+            "round": 2
+          }
+        },
+        "events": {
+          "sql_calls_sum": 132951,
+          "select_calls_sum": 94873,
+          "seconds_sum": 30.02,
+          "worst_select_per_second": {
+            "value": 3255.512,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 65.11,
+            "round": 1
+          },
+          "worst_api_cpu_percent": {
+            "value": 99.5,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 65.09,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 230.53,
+            "round": 2
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 318.759,
+            "round": 2
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 736.156,
+            "round": 2
+          },
+          "pool_retrievals": 9519,
+          "blocked_pool_retrievals": 4426,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 36,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 15,
+            "round": 3
+          }
+        }
+      }
+    },
+    {
+      "policy": "off",
+      "readers": 50,
+      "admission": "simultaneous",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 150,
+      "admitted": 150,
+      "received_all": 150,
+      "delivered_markers": 1500,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 150
+      },
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 3350.031,
+          "round": 1
+        },
+        "headers_ms": {
+          "value": 3695.695,
+          "round": 1
+        },
+        "first_frame_ms": {
+          "value": 3764.077,
+          "round": 1
+        },
+        "commit_to_client_apply_ms": {
+          "value": 815.388,
+          "round": 3
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 40241,
+          "select_calls_sum": 30863,
+          "seconds_sum": 11.402,
+          "worst_select_per_second": {
+            "value": 2749.567,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 98.67,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 78.39,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 2.434,
+            "round": 3
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 138.562,
+            "round": 3
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 227.745,
+            "round": 3
+          },
+          "pool_retrievals": 2387,
+          "blocked_pool_retrievals": 44,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 36,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 5,
+            "round": 1
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 52563,
+          "select_calls_sum": 39515,
+          "seconds_sum": 30.022,
+          "worst_select_per_second": {
+            "value": 1323.907,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 26.478,
+            "round": 2
+          },
+          "worst_api_cpu_percent": {
+            "value": 41.69,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 11.66,
+            "round": 3
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 3212,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 19,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 2,
+            "round": 1
+          }
+        },
+        "events": {
+          "sql_calls_sum": 138187,
+          "select_calls_sum": 98498,
+          "seconds_sum": 30.019,
+          "worst_select_per_second": {
+            "value": 3335.132,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 66.703,
+            "round": 3
+          },
+          "worst_api_cpu_percent": {
+            "value": 99.64,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 49.93,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 194.533,
+            "round": 2
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 266.552,
+            "round": 2
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 641.093,
+            "round": 1
+          },
+          "pool_retrievals": 9879,
+          "blocked_pool_retrievals": 4602,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 36,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 12,
+            "round": 2
+          }
+        }
+      }
+    },
+    {
+      "policy": "off",
+      "readers": 100,
+      "admission": "staggered",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 300,
+      "admitted": 300,
+      "received_all": 300,
+      "delivered_markers": 3000,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 300
+      },
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 498.237,
+          "round": 2
+        },
+        "headers_ms": {
+          "value": 920.569,
+          "round": 2
+        },
+        "first_frame_ms": {
+          "value": 1079.35,
+          "round": 2
+        },
+        "commit_to_client_apply_ms": {
+          "value": 4331.804,
+          "round": 2
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 127951,
+          "select_calls_sum": 97386,
+          "seconds_sum": 38.594,
+          "worst_select_per_second": {
+            "value": 2554.488,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 90.64,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 46.31,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 92.515,
+            "round": 2
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 559.206,
+            "round": 1
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 871.758,
+            "round": 3
+          },
+          "pool_retrievals": 7664,
+          "blocked_pool_retrievals": 522,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 36,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 9,
+            "round": 3
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 75865,
+          "select_calls_sum": 57776,
+          "seconds_sum": 30.021,
+          "worst_select_per_second": {
+            "value": 1961.065,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 19.611,
+            "round": 3
+          },
+          "worst_api_cpu_percent": {
+            "value": 75.02,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 65.84,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 286.146,
+            "round": 2
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 453.633,
+            "round": 1
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 712.064,
+            "round": 2
+          },
+          "pool_retrievals": 4703,
+          "blocked_pool_retrievals": 1077,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 36,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 20,
+            "round": 2
+          }
+        },
+        "events": {
+          "sql_calls_sum": 142265,
+          "select_calls_sum": 99895,
+          "seconds_sum": 30.018,
+          "worst_select_per_second": {
+            "value": 3456.33,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 34.563,
+            "round": 3
+          },
+          "worst_api_cpu_percent": {
+            "value": 99.4,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 38.59,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 683.091,
+            "round": 2
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 846.372,
+            "round": 2
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 2154.246,
+            "round": 3
+          },
+          "pool_retrievals": 10471,
+          "blocked_pool_retrievals": 6194,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 36,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 7,
+            "round": 1
+          }
+        }
+      }
+    },
+    {
+      "policy": "off",
+      "readers": 100,
+      "admission": "simultaneous",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 300,
+      "admitted": 166,
+      "received_all": 166,
+      "delivered_markers": 1660,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 166,
+        "503": 134
+      },
+      "intentional_503": 134,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 4066.561,
+          "round": 2
+        },
+        "headers_ms": {
+          "value": 4097.537,
+          "round": 2
+        },
+        "first_frame_ms": {
+          "value": 4552.528,
+          "round": 1
+        },
+        "commit_to_client_apply_ms": {
+          "value": 922.818,
+          "round": 3
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 46953,
+          "select_calls_sum": 36148,
+          "seconds_sum": 13.359,
+          "worst_select_per_second": {
+            "value": 2820.341,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 98.6,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 75.34,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 122.55,
+            "round": 1
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 122.55,
+            "round": 1
+          },
+          "pool_retrievals": 2779,
+          "blocked_pool_retrievals": 57,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 36,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 7,
+            "round": 1
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 55081,
+          "select_calls_sum": 41561,
+          "seconds_sum": 30.02,
+          "worst_select_per_second": {
+            "value": 1428.029,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 26.445,
+            "round": 3
+          },
+          "worst_api_cpu_percent": {
+            "value": 54.68,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 38.17,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 232.972,
+            "round": 1
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 309.283,
+            "round": 1
+          },
+          "pool_retrievals": 3391,
+          "blocked_pool_retrievals": 24,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 36,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 13,
+            "round": 1
+          }
+        },
+        "events": {
+          "sql_calls_sum": 138360,
+          "select_calls_sum": 98333,
+          "seconds_sum": 30.021,
+          "worst_select_per_second": {
+            "value": 3366.25,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 60.005,
+            "round": 3
+          },
+          "worst_api_cpu_percent": {
+            "value": 99.39,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 43.46,
+            "round": 3
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 280.916,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 350.957,
+            "round": 1
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 735.287,
+            "round": 2
+          },
+          "pool_retrievals": 9928,
+          "blocked_pool_retrievals": 5233,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 36,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 18,
+            "round": 3
+          }
+        }
+      }
+    },
+    {
+      "policy": "enforce",
+      "readers": 0,
+      "admission": "staggered",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 0,
+      "admitted": 0,
+      "received_all": 0,
+      "delivered_markers": 0,
+      "missing_deliveries": 0,
+      "http": {},
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": null,
+        "headers_ms": null,
+        "first_frame_ms": null,
+        "commit_to_client_apply_ms": null
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 0,
+          "select_calls_sum": 0,
+          "seconds_sum": 0.014,
+          "worst_select_per_second": {
+            "value": 0.0,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 0.0,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 83.97,
+            "round": 3
+          },
+          "worst_pool_wait_p95_ms": null,
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": null,
+          "pool_retrievals": 0,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 15,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 0,
+            "round": 1
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 755,
+          "select_calls_sum": 247,
+          "seconds_sum": 30.026,
+          "worst_select_per_second": {
+            "value": 10.787,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 1.72,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 1.39,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 84,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 16,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 1,
+            "round": 2
+          }
+        },
+        "events": {
+          "sql_calls_sum": 1259,
+          "select_calls_sum": 386,
+          "seconds_sum": 30.026,
+          "worst_select_per_second": {
+            "value": 14.889,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 0.59,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 1.02,
+            "round": 3
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 82,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 16,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 1,
+            "round": 1
+          }
+        }
+      }
+    },
+    {
+      "policy": "enforce",
+      "readers": 0,
+      "admission": "simultaneous",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 0,
+      "admitted": 0,
+      "received_all": 0,
+      "delivered_markers": 0,
+      "missing_deliveries": 0,
+      "http": {},
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": null,
+        "headers_ms": null,
+        "first_frame_ms": null,
+        "commit_to_client_apply_ms": null
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 0,
+          "select_calls_sum": 0,
+          "seconds_sum": 0.014,
+          "worst_select_per_second": {
+            "value": 0.0,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 0.0,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 85.15,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": null,
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": null,
+          "pool_retrievals": 0,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 15,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 0,
+            "round": 1
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 661,
+          "select_calls_sum": 217,
+          "seconds_sum": 30.021,
+          "worst_select_per_second": {
+            "value": 7.994,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 1.5,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 1.1,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 76,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 16,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 0,
+            "round": 1
+          }
+        },
+        "events": {
+          "sql_calls_sum": 1207,
+          "select_calls_sum": 369,
+          "seconds_sum": 30.026,
+          "worst_select_per_second": {
+            "value": 12.991,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 0.47,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 1.33,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 76,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 16,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 1,
+            "round": 1
+          }
+        }
+      }
+    },
+    {
+      "policy": "enforce",
+      "readers": 10,
+      "admission": "staggered",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 30,
+      "admitted": 30,
+      "received_all": 30,
+      "delivered_markers": 300,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 30
+      },
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 0.021,
+          "round": 1
+        },
+        "headers_ms": {
+          "value": 426.595,
+          "round": 1
+        },
+        "first_frame_ms": {
+          "value": 458.03,
+          "round": 1
+        },
+        "commit_to_client_apply_ms": {
+          "value": 394.908,
+          "round": 2
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 7142,
+          "select_calls_sum": 5689,
+          "seconds_sum": 3.427,
+          "worst_select_per_second": {
+            "value": 1775.445,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 81.18,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 53.91,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 357,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 16,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 1,
+            "round": 1
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 11951,
+          "select_calls_sum": 8740,
+          "seconds_sum": 30.021,
+          "worst_select_per_second": {
+            "value": 293.597,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 29.36,
+            "round": 1
+          },
+          "worst_api_cpu_percent": {
+            "value": 11.4,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 3.69,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 754,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 16,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 1,
+            "round": 1
+          }
+        },
+        "events": {
+          "sql_calls_sum": 66130,
+          "select_calls_sum": 50871,
+          "seconds_sum": 30.02,
+          "worst_select_per_second": {
+            "value": 1703.639,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 170.364,
+            "round": 1
+          },
+          "worst_api_cpu_percent": {
+            "value": 45.53,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 15.9,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 3671,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 22,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 5,
+            "round": 2
+          }
+        }
+      }
+    },
+    {
+      "policy": "enforce",
+      "readers": 10,
+      "admission": "simultaneous",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 30,
+      "admitted": 30,
+      "received_all": 30,
+      "delivered_markers": 300,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 30
+      },
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 636.17,
+          "round": 3
+        },
+        "headers_ms": {
+          "value": 776.714,
+          "round": 3
+        },
+        "first_frame_ms": {
+          "value": 801.258,
+          "round": 3
+        },
+        "commit_to_client_apply_ms": {
+          "value": 193.801,
+          "round": 1
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 5595,
+          "select_calls_sum": 4605,
+          "seconds_sum": 2.119,
+          "worst_select_per_second": {
+            "value": 2421.001,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 97.94,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 84.1,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 262,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 18,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 2,
+            "round": 1
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 12779,
+          "select_calls_sum": 9307,
+          "seconds_sum": 30.026,
+          "worst_select_per_second": {
+            "value": 315.289,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 31.529,
+            "round": 3
+          },
+          "worst_api_cpu_percent": {
+            "value": 10.91,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 3.77,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 808,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 16,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 2,
+            "round": 1
+          }
+        },
+        "events": {
+          "sql_calls_sum": 66301,
+          "select_calls_sum": 51076,
+          "seconds_sum": 30.022,
+          "worst_select_per_second": {
+            "value": 1702.908,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 170.291,
+            "round": 1
+          },
+          "worst_api_cpu_percent": {
+            "value": 43.29,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 13.89,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 3675,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 17,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 4,
+            "round": 2
+          }
+        }
+      }
+    },
+    {
+      "policy": "enforce",
+      "readers": 50,
+      "admission": "staggered",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 150,
+      "admitted": 150,
+      "received_all": 150,
+      "delivered_markers": 1500,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 150
+      },
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 0.019,
+          "round": 1
+        },
+        "headers_ms": {
+          "value": 157.353,
+          "round": 1
+        },
+        "first_frame_ms": {
+          "value": 201.68,
+          "round": 1
+        },
+        "commit_to_client_apply_ms": {
+          "value": 3422.767,
+          "round": 2
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 56550,
+          "select_calls_sum": 44598,
+          "seconds_sum": 17.824,
+          "worst_select_per_second": {
+            "value": 2511.794,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 75.74,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 24.47,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 2980,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 16,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 3,
+            "round": 1
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 50547,
+          "select_calls_sum": 37993,
+          "seconds_sum": 30.021,
+          "worst_select_per_second": {
+            "value": 1268.649,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 25.373,
+            "round": 1
+          },
+          "worst_api_cpu_percent": {
+            "value": 40.03,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 15.13,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 3101,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 21,
+            "round": 2
+          },
+          "peak_active_connections": {
+            "value": 3,
+            "round": 1
+          }
+        },
+        "events": {
+          "sql_calls_sum": 120551,
+          "select_calls_sum": 99218,
+          "seconds_sum": 30.018,
+          "worst_select_per_second": {
+            "value": 3355.719,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 67.114,
+            "round": 1
+          },
+          "worst_api_cpu_percent": {
+            "value": 100.03,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 35.53,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 385.704,
+            "round": 2
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 426.809,
+            "round": 2
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 1102.323,
+            "round": 3
+          },
+          "pool_retrievals": 5258,
+          "blocked_pool_retrievals": 3415,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 34,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 11,
+            "round": 3
+          }
+        }
+      }
+    },
+    {
+      "policy": "enforce",
+      "readers": 50,
+      "admission": "simultaneous",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 150,
+      "admitted": 144,
+      "received_all": 144,
+      "delivered_markers": 1440,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 144,
+        "503": 6
+      },
+      "intentional_503": 6,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 4002.16,
+          "round": 2
+        },
+        "headers_ms": {
+          "value": 4074.026,
+          "round": 1
+        },
+        "first_frame_ms": {
+          "value": 4140.138,
+          "round": 1
+        },
+        "commit_to_client_apply_ms": {
+          "value": 3306.239,
+          "round": 1
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 44939,
+          "select_calls_sum": 35890,
+          "seconds_sum": 13.242,
+          "worst_select_per_second": {
+            "value": 2887.662,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 98.96,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 71.27,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 95.296,
+            "round": 3
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 95.296,
+            "round": 3
+          },
+          "pool_retrievals": 2327,
+          "blocked_pool_retrievals": 53,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 34,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 9,
+            "round": 2
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 50199,
+          "select_calls_sum": 37689,
+          "seconds_sum": 30.02,
+          "worst_select_per_second": {
+            "value": 1323.792,
+            "round": 1
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 26.476,
+            "round": 1
+          },
+          "worst_api_cpu_percent": {
+            "value": 38.62,
+            "round": 1
+          },
+          "worst_pg_cpu_percent": {
+            "value": 10.83,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 3076,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 16,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 1,
+            "round": 1
+          }
+        },
+        "events": {
+          "sql_calls_sum": 122217,
+          "select_calls_sum": 100469,
+          "seconds_sum": 30.019,
+          "worst_select_per_second": {
+            "value": 3462.219,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 73.664,
+            "round": 2
+          },
+          "worst_api_cpu_percent": {
+            "value": 100.07,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 35.02,
+            "round": 2
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 390.239,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 442.765,
+            "round": 1
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 1561.237,
+            "round": 1
+          },
+          "pool_retrievals": 5354,
+          "blocked_pool_retrievals": 3376,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 34,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 14,
+            "round": 2
+          }
+        }
+      }
+    },
+    {
+      "policy": "enforce",
+      "readers": 100,
+      "admission": "staggered",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 300,
+      "admitted": 300,
+      "received_all": 300,
+      "delivered_markers": 3000,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 300
+      },
+      "intentional_503": 0,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 526.253,
+          "round": 3
+        },
+        "headers_ms": {
+          "value": 1161.926,
+          "round": 3
+        },
+        "first_frame_ms": {
+          "value": 1306.412,
+          "round": 3
+        },
+        "commit_to_client_apply_ms": {
+          "value": 14035.79,
+          "round": 1
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 142121,
+          "select_calls_sum": 111251,
+          "seconds_sum": 38.709,
+          "worst_select_per_second": {
+            "value": 2959.727,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 87.23,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 42.17,
+            "round": 3
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 47.753,
+            "round": 3
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 301.608,
+            "round": 1
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 381.181,
+            "round": 1
+          },
+          "pool_retrievals": 7752,
+          "blocked_pool_retrievals": 428,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 34,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 15,
+            "round": 3
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 81243,
+          "select_calls_sum": 61730,
+          "seconds_sum": 30.02,
+          "worst_select_per_second": {
+            "value": 2190.679,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 21.907,
+            "round": 2
+          },
+          "worst_api_cpu_percent": {
+            "value": 71.97,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 55.83,
+            "round": 3
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 262.671,
+            "round": 3
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 478.122,
+            "round": 3
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 671.418,
+            "round": 1
+          },
+          "pool_retrievals": 5021,
+          "blocked_pool_retrievals": 973,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 34,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 16,
+            "round": 2
+          }
+        },
+        "events": {
+          "sql_calls_sum": 116822,
+          "select_calls_sum": 96528,
+          "seconds_sum": 30.018,
+          "worst_select_per_second": {
+            "value": 3413.679,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 34.137,
+            "round": 3
+          },
+          "worst_api_cpu_percent": {
+            "value": 100.25,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 32.35,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 1316.775,
+            "round": 2
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 1374.649,
+            "round": 2
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 2865.485,
+            "round": 1
+          },
+          "pool_retrievals": 4942,
+          "blocked_pool_retrievals": 3324,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 34,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 6,
+            "round": 3
+          }
+        }
+      }
+    },
+    {
+      "policy": "enforce",
+      "readers": 100,
+      "admission": "simultaneous",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "requested": 300,
+      "admitted": 151,
+      "received_all": 151,
+      "delivered_markers": 1510,
+      "missing_deliveries": 0,
+      "http": {
+        "200": 151,
+        "503": 149
+      },
+      "intentional_503": 149,
+      "unexpected_http": 0,
+      "reader_errors": 0,
+      "worst_p95_ms": {
+        "server_admission_wait_ms": {
+          "value": 4003.115,
+          "round": 1
+        },
+        "headers_ms": {
+          "value": 4036.611,
+          "round": 1
+        },
+        "first_frame_ms": {
+          "value": 4220.468,
+          "round": 2
+        },
+        "commit_to_client_apply_ms": {
+          "value": 3940.141,
+          "round": 2
+        }
+      },
+      "phases": {
+        "open": {
+          "sql_calls_sum": 46977,
+          "select_calls_sum": 37469,
+          "seconds_sum": 12.914,
+          "worst_select_per_second": {
+            "value": 3190.403,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": null,
+          "worst_api_cpu_percent": {
+            "value": 98.86,
+            "round": 3
+          },
+          "worst_pg_cpu_percent": {
+            "value": 73.68,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 212.465,
+            "round": 3
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 212.465,
+            "round": 3
+          },
+          "pool_retrievals": 2425,
+          "blocked_pool_retrievals": 31,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 34,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 13,
+            "round": 1
+          }
+        },
+        "idle": {
+          "sql_calls_sum": 52948,
+          "select_calls_sum": 39777,
+          "seconds_sum": 30.022,
+          "worst_select_per_second": {
+            "value": 1419.978,
+            "round": 2
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 26.826,
+            "round": 1
+          },
+          "worst_api_cpu_percent": {
+            "value": 38.85,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 10.53,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "worst_blocked_pool_wait_p95_ms": null,
+          "worst_pool_wait_max_ms": {
+            "value": 0,
+            "round": 1
+          },
+          "pool_retrievals": 3236,
+          "blocked_pool_retrievals": 0,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 18,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 2,
+            "round": 2
+          }
+        },
+        "events": {
+          "sql_calls_sum": 120480,
+          "select_calls_sum": 99155,
+          "seconds_sum": 30.017,
+          "worst_select_per_second": {
+            "value": 3504.013,
+            "round": 3
+          },
+          "worst_select_per_connected_reader_second": {
+            "value": 70.08,
+            "round": 3
+          },
+          "worst_api_cpu_percent": {
+            "value": 100.15,
+            "round": 2
+          },
+          "worst_pg_cpu_percent": {
+            "value": 39.32,
+            "round": 1
+          },
+          "worst_pool_wait_p95_ms": {
+            "value": 456.824,
+            "round": 2
+          },
+          "worst_blocked_pool_wait_p95_ms": {
+            "value": 549.151,
+            "round": 2
+          },
+          "worst_pool_wait_max_ms": {
+            "value": 1094.149,
+            "round": 2
+          },
+          "pool_retrievals": 5256,
+          "blocked_pool_retrievals": 3358,
+          "pool_timeouts": 0,
+          "peak_connections": {
+            "value": 34,
+            "round": 1
+          },
+          "peak_active_connections": {
+            "value": 14,
+            "round": 1
+          }
+        }
+      }
+    }
+  ],
+  "solo": [
+    {
+      "policy": "off",
+      "rounds": [
+        {
+          "repetition": 1,
+          "turns": 20,
+          "successes": 20,
+          "p95_ms": {
+            "create_conversation_ms": 30.423,
+            "submit_to_headers_ms": 200.442,
+            "submit_to_first_text_ms": 466.313,
+            "submit_to_terminal_ms": 503.204,
+            "update_title_ms": 14.794
+          },
+          "faults": false
+        },
+        {
+          "repetition": 2,
+          "turns": 20,
+          "successes": 20,
+          "p95_ms": {
+            "create_conversation_ms": 32.762,
+            "submit_to_headers_ms": 184.919,
+            "submit_to_first_text_ms": 338.735,
+            "submit_to_terminal_ms": 385.77,
+            "update_title_ms": 11.261
+          },
+          "faults": false
+        },
+        {
+          "repetition": 3,
+          "turns": 20,
+          "successes": 20,
+          "p95_ms": {
+            "create_conversation_ms": 37.359,
+            "submit_to_headers_ms": 235.775,
+            "submit_to_first_text_ms": 630.981,
+            "submit_to_terminal_ms": 699.828,
+            "update_title_ms": 16.507
+          },
+          "faults": false
+        }
+      ],
+      "worst_p95_ms": {
+        "create_conversation_ms": {
+          "value": 37.359,
+          "round": 3
+        },
+        "submit_to_headers_ms": {
+          "value": 235.775,
+          "round": 3
+        },
+        "submit_to_first_text_ms": {
+          "value": 630.981,
+          "round": 3
+        },
+        "submit_to_terminal_ms": {
+          "value": 699.828,
+          "round": 3
+        },
+        "update_title_ms": {
+          "value": 16.507,
+          "round": 3
+        }
+      }
+    },
+    {
+      "policy": "enforce",
+      "rounds": [
+        {
+          "repetition": 1,
+          "turns": 20,
+          "successes": 20,
+          "p95_ms": {
+            "create_conversation_ms": 38.09,
+            "submit_to_headers_ms": 246.315,
+            "submit_to_first_text_ms": 541.324,
+            "submit_to_terminal_ms": 590.932,
+            "update_title_ms": 12.424
+          },
+          "faults": false
+        },
+        {
+          "repetition": 2,
+          "turns": 20,
+          "successes": 20,
+          "p95_ms": {
+            "create_conversation_ms": 36.074,
+            "submit_to_headers_ms": 237.02,
+            "submit_to_first_text_ms": 578.868,
+            "submit_to_terminal_ms": 616.23,
+            "update_title_ms": 14.85
+          },
+          "faults": false
+        },
+        {
+          "repetition": 3,
+          "turns": 20,
+          "successes": 20,
+          "p95_ms": {
+            "create_conversation_ms": 44.567,
+            "submit_to_headers_ms": 366.028,
+            "submit_to_first_text_ms": 614.839,
+            "submit_to_terminal_ms": 654.111,
+            "update_title_ms": 12.836
+          },
+          "faults": false
+        }
+      ],
+      "worst_p95_ms": {
+        "create_conversation_ms": {
+          "value": 44.567,
+          "round": 3
+        },
+        "submit_to_headers_ms": {
+          "value": 366.028,
+          "round": 3
+        },
+        "submit_to_first_text_ms": {
+          "value": 614.839,
+          "round": 3
+        },
+        "submit_to_terminal_ms": {
+          "value": 654.111,
+          "round": 3
+        },
+        "update_title_ms": {
+          "value": 14.85,
+          "round": 2
+        }
+      }
+    }
+  ]
+}

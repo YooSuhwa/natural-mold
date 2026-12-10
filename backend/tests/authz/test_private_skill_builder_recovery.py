@@ -51,16 +51,13 @@ async def recovery_scenario(
 async def test_claim_recovery_keeps_exact_original_scope(
     db: AsyncSession, recovery_scenario: RecoveryScenario
 ) -> None:
-    # Given a committed claim and a matching, foreign or stale persisted target scope.
     with pytest.MonkeyPatch.context() as patches:
         patches.setattr(skill_builder_finalize, "async_session", TestSession)
-        # When recovery opens its independent transaction after caller rollback.
         await skill_builder_finalize._release_confirming_claim(
             db, recovery_scenario.session_id, recovery_scenario.context
         )
     db.expunge_all()
     row = await db.get(SkillBuilderSession, recovery_scenario.session_id)
-    # Then metadata cleanup never resets a same-owner session in another company.
     assert row is not None
     assert row.status == (
         SkillBuilderStatus.REVIEW.value

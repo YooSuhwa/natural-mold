@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Barrier
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from app.agent_runtime.offload_storage import (
     ScopedOffloadStorage,
 )
 from app.agent_runtime.offload_storage_types import OffloadMutationScope
+from app.guardrails.middleware import RefusalCopySummarizationMiddleware
 
 
 def _storage(
@@ -47,7 +49,6 @@ def _actor(value: str = "11111111-1111-4111-8111-111111111111") -> UUID:
 def test_storage_isolates_two_users_siblings_parent_child_and_general_purpose(
     tmp_path: Path,
 ) -> None:
-    # Given
     parent = _storage(tmp_path).for_actor(_actor())
     child = parent.for_actor(_actor("22222222-2222-4222-8222-222222222222"))
     sibling = _storage(tmp_path, conversation="conversation-b").for_actor(_actor())
@@ -55,12 +56,10 @@ def test_storage_isolates_two_users_siblings_parent_child_and_general_purpose(
     general = _storage(tmp_path).for_actor(GENERAL_PURPOSE_ACTOR)
     backends = (parent, child, sibling, other_user, general)
 
-    # When
     for index, backend in enumerate(backends):
         path = f"{backend.artifacts_root}/large_tool_results/shared-leaf"
         assert backend.write(path, str(index)).error is None
 
-    # Then
     parent_path = f"{parent.artifacts_root}/large_tool_results/shared-leaf"
     assert parent.read(parent_path).file_data == {"content": "0", "encoding": "utf-8"}
     assert parent.read(parent_path.replace(parent.artifacts_root, child.artifacts_root)).error
@@ -69,24 +68,20 @@ def test_storage_isolates_two_users_siblings_parent_child_and_general_purpose(
 
 
 def test_resume_reads_prior_run_and_mutates_only_current_run(tmp_path: Path) -> None:
-    # Given
     first = _storage(tmp_path, run="run-1").for_actor(_actor())
     prior_path = f"{first.artifacts_root}/large_tool_results/tool-call"
     assert first.write(prior_path, "prior").error is None
     resumed = _storage(tmp_path, run="run-2").for_actor(_actor())
 
-    # When
     current_path = f"{resumed.artifacts_root}/large_tool_results/current-call"
     assert resumed.write(current_path, "current").error is None
     assert resumed.delete(current_path).error is None
 
-    # Then
     assert resumed.read(prior_path).file_data == {"content": "prior", "encoding": "utf-8"}
     assert first.read(prior_path).file_data == {"content": "prior", "encoding": "utf-8"}
 
 
 def test_two_compactions_keep_history_across_runs(tmp_path: Path) -> None:
-    # Given
     first = _storage(tmp_path, run="run-1").for_actor(_actor())
     path = (
         f"{first.artifacts_root}/conversation_history/session_0123456789abcdef0123456789abcdef.md"
@@ -94,24 +89,20 @@ def test_two_compactions_keep_history_across_runs(tmp_path: Path) -> None:
     assert first.write(path, "first").error is None
     second = _storage(tmp_path, run="run-2").for_actor(_actor())
 
-    # When
     assert second.edit(path, "first", "first\nsecond").error is None
     assert second.edit(path, "second", "second\nthird").error is None
 
-    # Then
     assert second.download_files([path])[0].content == b"first\nsecond\nthird"
     assert first.project_reference(path) == second.project_reference(path)
 
 
 def test_reserved_roots_cannot_be_enumerated_or_forged(tmp_path: Path) -> None:
-    # Given
     backend = _storage(tmp_path).for_actor(_actor())
     path = (
         f"{backend.artifacts_root}/conversation_history/session_0123456789abcdef0123456789abcdef.md"
     )
     assert backend.write(path, "secret").error is None
 
-    # When / Then
     assert backend.ls(backend.artifacts_root).error
     assert backend.glob("**/*", path="/").matches == []
     assert backend.grep("secret", path="/").matches == []
@@ -123,7 +114,6 @@ def test_reserved_roots_cannot_be_enumerated_or_forged(tmp_path: Path) -> None:
 
 
 def test_separate_gc_preserves_history_and_user_artifacts(tmp_path: Path) -> None:
-    # Given
     first = _storage(tmp_path, run="run-1").for_actor(_actor())
     second = _storage(tmp_path, run="run-2").for_actor(_actor())
     prior = f"{first.artifacts_root}/large_tool_results/prior"
@@ -138,11 +128,9 @@ def test_separate_gc_preserves_history_and_user_artifacts(tmp_path: Path) -> Non
     assert second.write(current, "current").error is None
     assert first.write(history, "history").error is None
 
-    # When
     spill_gc = second.gc_spill_conversation(protected_run_ids=frozenset({"run-1"}))
     history_gc = first.gc_history_conversation()
 
-    # Then
     assert (spill_gc.removed_runs, spill_gc.removed_files) == (1, 1)
     assert first.read(prior).file_data
     assert second.read(current).error
@@ -153,7 +141,6 @@ def test_separate_gc_preserves_history_and_user_artifacts(tmp_path: Path) -> Non
 def test_concurrent_spill_gc_claims_one_run_exactly_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     backend = _storage(tmp_path).for_actor(_actor())
     assert (
         backend.write(f"{backend.artifacts_root}/large_tool_results/tool", "secret").error is None
@@ -172,30 +159,24 @@ def test_concurrent_spill_gc_claims_one_run_exactly_once(
 
     monkeypatch.setattr(offload_storage_lifecycle, "conversation_mutation_lock", lock_together)
 
-    # When
     with ThreadPoolExecutor(max_workers=callers) as executor:
         receipts = list(executor.map(lambda _: backend.gc_spill_run(), range(callers)))
 
-    # Then
     assert sorted(receipt.removed_runs for receipt in receipts) == [0] * (callers - 1) + [1]
     assert sum(receipt.removed_files for receipt in receipts) == 1
 
 
 def test_spill_gc_of_absent_run_is_a_zero_receipt(tmp_path: Path) -> None:
-    # Given
     backend = _storage(tmp_path).for_actor(_actor())
 
-    # When
     first = backend.gc_spill_run()
     second = backend.gc_spill_run()
 
-    # Then
     assert (first.removed_runs, first.removed_files) == (1, 0)
     assert (second.removed_runs, second.removed_files) == (0, 0)
 
 
 def test_concurrent_spill_gc_of_different_runs_is_independent(tmp_path: Path) -> None:
-    # Given
     first = _storage(tmp_path, run="run-1").for_actor(_actor())
     second = _storage(tmp_path, run="run-2").for_actor(_actor())
     for index, backend in enumerate((first, second), start=1):
@@ -203,11 +184,9 @@ def test_concurrent_spill_gc_of_different_runs_is_independent(tmp_path: Path) ->
             path = f"{backend.artifacts_root}/large_tool_results/run-{index}-tool-{file_index}"
             assert backend.write(path, f"result-{index}-{file_index}").error is None
 
-    # When
     with ThreadPoolExecutor(max_workers=2) as executor:
         receipts = list(executor.map(lambda backend: backend.gc_spill_run(), (first, second)))
 
-    # Then
     assert sorted((receipt.removed_runs, receipt.removed_files) for receipt in receipts) == [
         (1, 1),
         (1, 2),
@@ -224,18 +203,15 @@ def test_concurrent_spill_gc_of_different_runs_is_independent(tmp_path: Path) ->
 def test_legacy_migration_keeps_source_is_idempotent_and_hashes_content(
     tmp_path: Path, kind: LegacyHistoryKind, filename: str
 ) -> None:
-    # Given
     source = tmp_path / "conversation_history" / filename
     source.parent.mkdir()
     source.write_text("legacy-history")
     verified = frozenset({filename}) if kind is LegacyHistoryKind.SESSION else frozenset()
     backend = _storage(tmp_path, verified_legacy_sessions=verified).for_actor(_actor())
 
-    # When
     first = backend.migrate_legacy_history(kind, source_filename=filename)
     second = backend.migrate_legacy_history(kind, source_filename=filename)
 
-    # Then
     assert first == second
     assert first.content_sha256 == second.content_sha256
     assert source.read_text() == "legacy-history"
@@ -246,7 +222,6 @@ def test_legacy_migration_keeps_source_is_idempotent_and_hashes_content(
 def test_build_agent_scopes_parent_linked_and_general_purpose_actors(
     mock_create: MagicMock, tmp_path: Path
 ) -> None:
-    # Given
     from app.agent_runtime.runtime_component_builder import build_agent
 
     parent = _storage(tmp_path).for_actor(_actor())
@@ -257,12 +232,10 @@ def test_build_agent_scopes_parent_linked_and_general_purpose_actors(
         "_moldy_actor_id": "22222222-2222-4222-8222-222222222222",
     }
 
-    # When
     build_agent(
         FakeListChatModel(responses=["done"]), [], "prompt", backend=parent, subagents=[child]
     )
 
-    # Then
     call = mock_create.call_args.kwargs
     general, linked = call["subagents"]
     assert call["backend"] is parent
@@ -283,4 +256,5 @@ def test_build_agent_scopes_parent_linked_and_general_purpose_actors(
         summary = next(
             item for item in subagent["middleware"] if item.name == "SummarizationMiddleware"
         )
-        assert summary._backend is filesystem.backend
+        assert isinstance(summary, RefusalCopySummarizationMiddleware)
+        assert cast(Any, summary.inner)._backend is filesystem.backend

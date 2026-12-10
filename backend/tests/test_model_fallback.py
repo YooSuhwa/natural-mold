@@ -25,10 +25,6 @@ from app.models.user import User
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 class _FakeChatModel:
     """Stand-in for a LangChain BaseChatModel; behaviour is irrelevant here."""
@@ -46,7 +42,6 @@ def _wire_create_model_failures(*, fail_count: int, recoverable: bool = True) ->
         calls.append((provider, model_name))
         if len(calls) <= fail_count:
             if recoverable:
-                # 401 is the canonical "switch credential" trigger.
                 response = httpx.Response(
                     401, request=httpx.Request("POST", "https://example/v1/chat")
                 )
@@ -84,11 +79,6 @@ async def _seed_credential() -> tuple[uuid.UUID, str]:
     return cred_id, plaintext
 
 
-# ---------------------------------------------------------------------------
-# Recoverable error classifier
-# ---------------------------------------------------------------------------
-
-
 def test_recoverable_classifier_accepts_documented_codes() -> None:
     for status in (401, 403, 404, 408, 409, 429, 500, 502, 503, 504):
         response = httpx.Response(status, request=httpx.Request("POST", "https://example/v1/x"))
@@ -106,11 +96,6 @@ def test_recoverable_classifier_accepts_timeout_and_connection() -> None:
     assert _is_fallback_recoverable(ConnectionError("network"))
 
 
-# ---------------------------------------------------------------------------
-# Executor-side chain walk (DB-free)
-# ---------------------------------------------------------------------------
-
-
 def test_executor_chain_uses_fallback_when_primary_fails() -> None:
     calls, fake = _wire_create_model_failures(fail_count=1)
     cfg = AgentConfig(
@@ -123,7 +108,12 @@ def test_executor_chain_uses_fallback_when_primary_fails() -> None:
         tools_config=[],
         thread_id="t",
         model_fallback_chain=[
-            {"provider": "anthropic", "model_name": "claude-sonnet", "base_url": None}
+            {
+                "provider": "anthropic",
+                "model_name": "claude-sonnet",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            }
         ],
     )
     with patch("app.agent_runtime.runtime_component_builder.create_chat_model", side_effect=fake):
@@ -192,8 +182,18 @@ def test_executor_chain_re_raises_when_all_fail() -> None:
         tools_config=[],
         thread_id="t",
         model_fallback_chain=[
-            {"provider": "anthropic", "model_name": "claude-sonnet", "base_url": None},
-            {"provider": "google", "model_name": "gemini-pro", "base_url": None},
+            {
+                "provider": "anthropic",
+                "model_name": "claude-sonnet",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            },
+            {
+                "provider": "google",
+                "model_name": "gemini-pro",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            },
         ],
     )
     with (
@@ -220,7 +220,12 @@ def test_executor_chain_skips_fallback_for_unrecoverable_errors() -> None:
         tools_config=[],
         thread_id="t",
         model_fallback_chain=[
-            {"provider": "anthropic", "model_name": "claude-sonnet", "base_url": None}
+            {
+                "provider": "anthropic",
+                "model_name": "claude-sonnet",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            }
         ],
     )
     with (
@@ -228,7 +233,6 @@ def test_executor_chain_skips_fallback_for_unrecoverable_errors() -> None:
         pytest.raises(TypeError),
     ):
         _build_model_with_fallback(cfg)
-    # Only the primary attempt — the chain should not advance on programmer errors.
     assert calls == [("openai", "gpt-4o")]
 
 
@@ -266,8 +270,18 @@ def test_executor_builds_primary_and_runtime_fallback_candidates() -> None:
         tools_config=[],
         thread_id="t",
         model_fallback_chain=[
-            {"provider": "anthropic", "model_name": "claude-sonnet", "base_url": None},
-            {"provider": "google", "model_name": "gemini-pro", "base_url": None},
+            {
+                "provider": "anthropic",
+                "model_name": "claude-sonnet",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            },
+            {
+                "provider": "google",
+                "model_name": "gemini-pro",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            },
         ],
     )
 
@@ -303,11 +317,6 @@ def test_default_reliability_middleware_adds_runtime_fallback_and_retry() -> Non
     assert fallback_mw.models[0] is fallback
 
 
-# ---------------------------------------------------------------------------
-# create_chat_model_with_fallback (ORM + audit log)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_with_fallback_records_audit_on_each_attempt() -> None:
     cred_id, _ = await _seed_credential()
@@ -334,10 +343,9 @@ async def test_with_fallback_records_audit_on_each_attempt() -> None:
             org_id=TEST_ORG_ID,
             tenant_id=TEST_TENANT_ID,
         )
-        agent.model = primary  # type: ignore[assignment]
+        agent.model = primary
         db.add_all([primary, fallback, agent])
         await db.commit()
-        # Re-load with the relationship populated.
         from sqlalchemy.orm import selectinload
 
         agent_loaded = (
@@ -369,7 +377,6 @@ async def test_with_fallback_records_audit_on_each_attempt() -> None:
             .scalars()
             .all()
         )
-        # One failure (primary) + one success (fallback) = 2 audit rows.
         assert len(rows) == 2
         successes = [r for r in rows if (r.log_metadata or {}).get("success") is True]
         failures = [r for r in rows if (r.log_metadata or {}).get("success") is False]
@@ -398,7 +405,7 @@ async def test_with_fallback_no_chain_returns_primary() -> None:
             org_id=TEST_ORG_ID,
             tenant_id=TEST_TENANT_ID,
         )
-        agent.model = primary  # type: ignore[assignment]
+        agent.model = primary
         db.add_all([primary, agent])
         await db.commit()
 
@@ -416,7 +423,6 @@ async def test_with_fallback_no_chain_returns_primary() -> None:
             result = await create_chat_model_with_fallback(agent_loaded, db, api_key="sk-test")
         assert isinstance(result, _FakeChatModel)
 
-    # No fallback list → no audit rows
     async with TestSession() as db:
         from sqlalchemy import select
 

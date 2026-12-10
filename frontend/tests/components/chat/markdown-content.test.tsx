@@ -47,7 +47,6 @@ describe('MarkdownContent', () => {
 
   it('renders code blocks', () => {
     const { container } = render(<MarkdownContent content={'```js\nconst x = 1\n```'} />)
-    // SyntaxHighlighter tokenizes code into multiple spans, so check the container text
     expect(container.textContent).toContain('const')
     expect(container.textContent).toContain('x')
     expect(container.textContent).toContain('1')
@@ -118,9 +117,7 @@ describe('MarkdownContent', () => {
   })
 
   it('renders KaTeX math via remark-math + rehype-katex', () => {
-    // inline 수식 — $E=mc^2$
     const { container } = render(<MarkdownContent content={'$E=mc^2$'} />)
-    // rehype-katex가 .katex 클래스를 가진 span을 만든다.
     expect(container.querySelector('.katex')).toBeInTheDocument()
   })
 
@@ -129,13 +126,10 @@ describe('MarkdownContent', () => {
     const { container } = render(
       <MarkdownContent content={`\`\`\`mermaid\n${code}\n\`\`\``} isStreaming />,
     )
-    // 스트리밍 중에는 raw code block으로 떨어진다 (불완전 파싱 방지).
     expect(container.textContent).toContain('graph TD')
   })
 
   it('remark-breaks: 단일 줄바꿈을 <br>로 변환한다', () => {
-    // GitHub markdown 표준은 single newline을 무시(공백)하지만 remarkBreaks가
-    // <br>로 바꿔 LLM의 줄바꿈 의도를 보존한다.
     const content = 'first line\nsecond line'
     const { container } = render(<MarkdownContent content={content} />)
     const br = container.querySelector('br')

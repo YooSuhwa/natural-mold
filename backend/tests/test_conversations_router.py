@@ -2,19 +2,30 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from httpx import AsyncClient
+from fastapi import Request
+from httpx import AsyncClient, Response
+from langgraph.checkpoint.memory import InMemorySaver
 
+from app.agent_runtime import checkpointer
+from app.agent_runtime.langgraph_event_delivery import ProtocolEventDelivery
+from app.agent_runtime.langgraph_lifecycle_events import lifecycle_protocol_event
 from app.agent_runtime.offload_storage import OffloadIdentity, ScopedOffloadStorage
+from app.agent_runtime.protocol_events import stored_protocol_event
 from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY
-from app.agent_runtime.streaming import StreamErrorRecord, format_sse
+from app.agent_runtime.streaming import StreamErrorRecord
+from app.auth.jwt import create_access_token
+from app.config import settings
+from app.credentials.creation import CredentialCreation
 from app.dependencies import CurrentUser
 from app.models.agent import Agent
 from app.models.conversation import Conversation
@@ -23,13 +34,16 @@ from app.models.message_event import MessageEvent
 from app.models.model import Model
 from app.models.tool import AgentToolLink, Tool
 from app.models.user import User
-from app.services import trace_storage
-from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
+from app.services import ag_ui_submission, conversation_run_worker, trace_storage
+from tests.authz.g03_support import ag_ui_run_input
+from tests.authz.unit_scope_fixture import (
+    TEST_ORG_ID,
+    TEST_TENANT_ID,
+    create_test_credential,
+    ensure_unit_scope,
+    unit_context,
+)
 from tests.conftest import TEST_USER_ID, TestSession
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 
 def test_conversation_routes_registered_from_facade():
@@ -44,7 +58,7 @@ def test_conversation_routes_registered_from_facade():
         ("GET", "/api/agents/{agent_id}/conversations"),
         ("POST", "/api/agents/{agent_id}/conversations"),
         ("POST", "/api/agents/{agent_id}/conversations/draft"),
-        ("POST", "/api/agents/{agent_id}/conversations/start"),
+        ("POST", "/api/agents/{agent_id}/conversations/settings-test"),
         ("PATCH", "/api/conversations/{conversation_id}"),
         ("POST", "/api/conversations/{conversation_id}/read"),
         ("DELETE", "/api/conversations/{conversation_id}"),
@@ -52,11 +66,11 @@ def test_conversation_routes_registered_from_facade():
         ("GET", "/api/conversations/{conversation_id}/debug/traces"),
         ("GET", "/api/conversations/{conversation_id}/debug/traces/{trace_id}"),
         ("GET", "/api/conversations/{conversation_id}/messages"),
-        ("GET", "/api/conversations/{conversation_id}/stream"),
-        ("POST", "/api/conversations/{conversation_id}/messages"),
-        ("POST", "/api/conversations/{conversation_id}/messages/resume"),
-        ("POST", "/api/conversations/{conversation_id}/messages/edit"),
-        ("POST", "/api/conversations/{conversation_id}/messages/regenerate"),
+        ("POST", "/api/conversations/{conversation_id}/ag-ui/runs"),
+        ("GET", "/api/conversations/{conversation_id}/ag-ui/stream"),
+        ("GET", "/api/conversations/{conversation_id}/ag-ui/snapshot"),
+        ("GET", "/api/conversations/{conversation_id}/ag-ui/history-page"),
+        ("GET", "/api/conversations/{conversation_id}/ag-ui/turn-delta"),
         ("POST", "/api/conversations/{conversation_id}/messages/switch-branch"),
         ("GET", "/api/conversations/{conversation_id}/files/{file_path:path}"),
     }
@@ -108,6 +122,7 @@ def test_user_display_name_context_skips_legacy_name_fallback():
 async def _seed_agent(
     *,
     with_tools: bool = False,
+    with_credential: bool = False,
     user_id: uuid.UUID = TEST_USER_ID,
     user_email: str = "test@test.com",
     agent_name: str = "Conv Agent",
@@ -133,6 +148,16 @@ async def _seed_agent(
         )
         db.add(agent)
         await db.flush()
+
+        if with_credential:
+            credential = await create_test_credential(
+                db,
+                CredentialCreation(
+                    definition_key="openai", name="Streaming test", data={"api_key": "test-api-key"}
+                ),
+                unit_context(user.id),
+            )
+            agent.llm_credential_id = credential.id
 
         tool_id = None
         if with_tools:
@@ -202,11 +227,6 @@ async def _seed_conversation_with_title(
         db.add(conv)
         await db.commit()
         return conv.id
-
-
-# ---------------------------------------------------------------------------
-# GET /api/agents/{agent_id}/conversations
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -391,8 +411,6 @@ async def test_list_conversations_page_accepts_timezone_aware_cursor(client: Asy
     cursor = first_page.json()["next_cursor"]
     assert cursor
 
-    # Re-encode the cursor with a timezone-aware timestamp ("+00:00" suffix) as
-    # an older/foreign client might send — must normalize, not crash with 500.
     padded = cursor + "=" * (-len(cursor) % 4)
     payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
     payload["timestamp"] = f"{payload['timestamp']}+00:00"
@@ -549,11 +567,6 @@ async def test_list_conversations_agent_not_found(client: AsyncClient):
     assert resp.status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# POST /api/agents/{agent_id}/conversations
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_create_conversation(client: AsyncClient):
     agent_id, _ = await _seed_agent()
@@ -595,15 +608,35 @@ async def test_create_draft_conversation_is_hidden_from_user_lists(client: Async
 
 
 @pytest.mark.asyncio
+async def test_settings_test_conversation_is_stable_and_private(client: AsyncClient):
+    agent_id, _ = await _seed_agent()
+    endpoint = f"/api/agents/{agent_id}/conversations/settings-test"
+    command = {"request_id": str(uuid.uuid4())}
+    created = await client.post(endpoint, json=command)
+    assert created.status_code == 201, created.text
+    repeated = await client.post(endpoint, json=command)
+    assert repeated.status_code == 201
+    conversation = created.json()
+    assert repeated.json()["id"] == conversation["id"]
+    assert conversation["agent_id"] == str(agent_id)
+    other = await client.post(endpoint, json={"request_id": str(uuid.uuid4())})
+    assert other.status_code == 201
+    assert other.json()["id"] != conversation["id"]
+
+    path = f"/api/conversations/{conversation['id']}"
+    assert (await client.get(f"/api/agents/{agent_id}/conversations")).json() == []
+    assert (await client.get("/api/conversations/page")).json()["items"] == []
+    assert (await client.get(path)).status_code == 404
+    assert (await client.get(f"{path}/messages?view=export")).status_code == 404
+    assert (await client.post(f"{path}/share")).status_code == 404
+    assert (await client.post(f"{path}/side-chats")).status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_create_conversation_agent_not_found(client: AsyncClient):
     fake_id = "00000000-0000-0000-0000-000000000099"
     resp = await client.post(f"/api/agents/{fake_id}/conversations", json={})
     assert resp.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# GET /api/conversations/{conversation_id}/messages
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -612,9 +645,8 @@ async def test_list_messages_empty(client: AsyncClient):
     conv_id = await _seed_conversation(agent_id)
 
     async def _empty_alist(_config):
-        # Empty async generator — no checkpoints persisted yet.
         return
-        yield  # pragma: no cover — required to make this a generator
+        yield
 
     with patch("app.agent_runtime.checkpointer.get_checkpointer") as mock_cp:
         mock_cp.return_value.aget_tuple = AsyncMock(return_value=None)
@@ -640,8 +672,6 @@ async def test_list_messages_with_data(client: AsyncClient):
     mock_checkpoint = {"channel_values": {"messages": msgs_list}}
     mock_tuple = type("CT", (), {"checkpoint": mock_checkpoint})()
 
-    # M-CHAT1b — list_messages now drives off ``alist`` (the branch tree
-    # builder). Provide a single checkpoint covering both messages.
     async def _alist(_config):
         yield type(
             "CT",
@@ -783,86 +813,120 @@ async def test_list_messages_conversation_not_found(client: AsyncClient):
     assert resp.status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# POST /api/conversations/{conversation_id}/messages — streaming
-# ---------------------------------------------------------------------------
+def _run_frames(response: Response) -> list[dict[str, Any]]:
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    return [
+        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
+    ]
 
 
-@pytest.mark.asyncio
-async def test_send_message_streaming(client: AsyncClient):
-    agent_id, _ = await _seed_agent()
-    conv_id = await _seed_conversation(agent_id)
-    captured_args: list = []
-
-    async def mock_stream(*args, **kwargs):
-        captured_args.extend(args)
-        yield 'event: message_start\ndata: {"id": "test-msg", "role": "assistant"}\n\n'
-        yield 'event: content_delta\ndata: {"delta": "Hello"}\n\n'
-        yield 'event: message_end\ndata: {"content": "Hello", "usage": {}}\n\n'
-
-    with patch("app.routers.conversation_messages.execute_agent_stream", side_effect=mock_stream):
-        resp = await client.post(
-            f"/api/conversations/{conv_id}/messages",
-            json={"content": "Hi there"},
-        )
-
-    assert resp.status_code == 200
-    assert "text/event-stream" in resp.headers["content-type"]
-    body = resp.text
-    assert "message_start" in body
-    assert "content_delta" in body
-    assert "message_end" in body
-    assert captured_args[0].provider_api_keys == {"openai": "test-api-key"}
-
-
-@pytest.mark.asyncio
-async def test_start_conversation_stream_creates_conversation_and_exposes_id(
-    client: AsyncClient,
-):
-    """Draft UI first message creates a conversation and streams in one request."""
-    from sqlalchemy import select
-
-    agent_id, _ = await _seed_agent()
-    captured_args: list = []
-
-    async def mock_stream(*args, **kwargs):
-        captured_args.extend(args)
-        yield 'event: message_start\ndata: {"id": "test-msg", "role": "assistant"}\n\n'
-        yield 'event: message_end\ndata: {"content": "Reply", "usage": {}}\n\n'
-
-    with patch("app.routers.conversation_messages.execute_agent_stream", side_effect=mock_stream):
-        resp = await client.post(
-            f"/api/agents/{agent_id}/conversations/start",
-            json={"content": "첫 메시지로 제목 만들기"},
+async def _send_chat(client: AsyncClient, cid: uuid.UUID | str, text: str) -> Response:
+    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    async with asyncio.timeout(10):
+        return await client.post(
+            f"/api/conversations/{cid}/ag-ui/runs",
+            json=ag_ui_run_input(cid, messages=[{"role": "user", "id": "turn", "content": text}]),
             headers={"Origin": "http://localhost:3000"},
         )
 
-    assert resp.status_code == 200
-    assert "text/event-stream" in resp.headers["content-type"]
-    conversation_id = resp.headers.get("x-conversation-id")
-    assert conversation_id is not None
-    assert resp.headers.get("x-run-id")
-    exposed_headers = resp.headers.get("access-control-expose-headers", "")
-    assert "X-Conversation-Id" in exposed_headers
-    assert "message_end" in resp.text
 
-    async with TestSession() as db:
-        conv = (
-            await db.execute(
-                select(Conversation).where(Conversation.id == uuid.UUID(conversation_id))
+@pytest.fixture
+def completed_local_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the writer finish before an ASGI reader shares the SQLite connection."""
+    monkeypatch.setattr(checkpointer, "_checkpointer", InMemorySaver())
+    registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="conversation-http-test")
+    monkeypatch.setattr(conversation_run_worker, "_registry", registry)
+    wake = ag_ui_submission.wake_queued_start
+
+    async def wake_and_wait(request: Request, conversation_id: uuid.UUID) -> None:
+        await wake(request, conversation_id)
+        tasks = (registry.get(run_id) for run_id in registry.active_run_ids())
+        await asyncio.gather(*(task for task in tasks if task is not None))
+
+    monkeypatch.setattr(ag_ui_submission, "wake_queued_start", wake_and_wait)
+
+
+@pytest.fixture
+def scripted_chat(monkeypatch: pytest.MonkeyPatch, completed_local_run: None) -> list[Any]:
+    captures = []
+
+    async def executor(cfg, _input, **kwargs):
+        captures.append(cfg)
+        run_id = kwargs["run_id"]
+        thread_id = cfg.thread_id
+        delivery = ProtocolEventDelivery(
+            run_id=run_id,
+            trace_sink=kwargs["trace_sink"],
+            broker=kwargs["broker"],
+            persist_callback=kwargs["persist_callback"],
+        )
+        try:
+            yield await delivery.emit(
+                lifecycle_protocol_event(run_id=run_id, thread_id=thread_id, seq=0, event="running")
             )
-        ).scalar_one()
-    assert conv.agent_id == agent_id
-    assert conv.title == "첫 메시지로 제목 만들기"
-    assert captured_args[0].agent_id == str(agent_id)
+            yield await delivery.emit(
+                stored_protocol_event(
+                    run_id=run_id,
+                    thread_id=thread_id,
+                    seq=1,
+                    method="messages",
+                    namespace=[],
+                    data={"id": "reply", "type": "ai", "content": "Hello"},
+                )
+            )
+            yield await delivery.emit(
+                lifecycle_protocol_event(
+                    run_id=run_id, thread_id=thread_id, seq=2, event="completed"
+                )
+            )
+        finally:
+            await delivery.close()
+
+    monkeypatch.setattr(
+        "app.services.conversation_run_queue_worker.execute_agent_stream_langgraph", executor
+    )
+    return captures
 
 
 @pytest.mark.asyncio
-async def test_send_message_sets_auto_title(client: AsyncClient):
-    """send_message should set auto-title from user content."""
-    agent_id, _ = await _seed_agent()
+async def test_send_message_streaming(client: AsyncClient, scripted_chat: list[Any]) -> None:
+    agent_id, _ = await _seed_agent(with_credential=True)
+    conv_id = await _seed_conversation(agent_id)
+    frames = _run_frames(await _send_chat(client, conv_id, "Hi there"))
+    assert frames[0]["type"] == "RUN_STARTED" and frames[-1]["type"] == "RUN_FINISHED"
+    assert (
+        "".join(frame["delta"] for frame in frames if frame["type"] == "TEXT_MESSAGE_CONTENT")
+        == "Hello"
+    )
+    assert scripted_chat[0].provider_api_keys == {"openai": "test-api-key"}
 
-    # Create conversation with default title "새 대화"
+
+@pytest.mark.asyncio
+async def test_first_ag_ui_turn_promotes_the_existing_draft(
+    client: AsyncClient,
+    scripted_chat: list[Any],
+) -> None:
+    agent_id, _ = await _seed_agent(with_credential=True)
+    draft = await client.post(f"/api/agents/{agent_id}/conversations/draft")
+    assert draft.status_code == 201, draft.text
+    conversation_id = uuid.UUID(draft.json()["id"])
+    response = await _send_chat(client, conversation_id, "첫 메시지로 제목 만들기")
+    frames = _run_frames(response)
+    assert frames[-1]["type"] == "RUN_FINISHED" and response.headers.get("x-run-id")
+    assert response.headers.get("x-moldy-message-id")
+    exposed_headers = response.headers.get("access-control-expose-headers", "").lower()
+    assert "x-moldy-message-id" in exposed_headers
+    async with TestSession() as db:
+        conv = await db.get(Conversation, conversation_id)
+    assert conv is not None and conv.source != "draft"
+    assert conv.agent_id == agent_id and conv.title == "첫 메시지로 제목 만들기"
+    assert scripted_chat[0].agent_id == str(agent_id)
+
+
+@pytest.mark.asyncio
+async def test_send_message_sets_auto_title(client: AsyncClient, scripted_chat: list[Any]) -> None:
+    agent_id, _ = await _seed_agent(with_credential=True)
     async with TestSession() as db:
         conv = Conversation(
             agent_id=agent_id,
@@ -876,33 +940,24 @@ async def test_send_message_sets_auto_title(client: AsyncClient):
         db.add(conv)
         await db.commit()
         conv_id = conv.id
-
-    async def mock_stream(*args, **kwargs):
-        yield 'event: message_end\ndata: {"content": "Reply", "usage": {}}\n\n'
-
-    with patch("app.routers.conversation_messages.execute_agent_stream", side_effect=mock_stream):
-        await client.post(
-            f"/api/conversations/{conv_id}/messages",
-            json={"content": "User says hello"},
-        )
-
-    # Verify auto-title was applied
+    assert (
+        _run_frames(await _send_chat(client, conv_id, "User says hello"))[-1]["type"]
+        == "RUN_FINISHED"
+    )
     async with TestSession() as db:
-        from sqlalchemy import select
-
-        result = await db.execute(select(Conversation).where(Conversation.id == conv_id))
-        conv = result.scalar_one()
-        assert conv.title == "User says hello"
+        conv = await db.get(Conversation, conv_id)
+        assert conv is not None and conv.title == "User says hello"
 
 
 @pytest.mark.asyncio
 async def test_send_message_conversation_not_found(client: AsyncClient):
     fake_id = "00000000-0000-0000-0000-000000000099"
     resp = await client.post(
-        f"/api/conversations/{fake_id}/messages",
-        json={"content": "Hello"},
+        f"/api/conversations/{fake_id}/ag-ui/runs",
+        json=ag_ui_run_input(fake_id),
     )
     assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
 
 
 @pytest.mark.asyncio
@@ -923,8 +978,8 @@ async def test_send_message_rejects_noncanonical_runtime_policy_snapshot(
         await db.commit()
 
     response = await client.post(
-        f"/api/conversations/{conv_id}/messages",
-        json={"content": "must fail before streaming"},
+        f"/api/conversations/{conv_id}/ag-ui/runs",
+        json=ag_ui_run_input(conv_id),
     )
 
     assert response.status_code == 409
@@ -942,96 +997,61 @@ async def test_send_message_rejects_noncanonical_runtime_policy_snapshot(
 
 
 @pytest.mark.asyncio
-async def test_send_message_with_tools_passes_tools_config(client: AsyncClient):
-    """Agent with tools surfaces a greenfield tools_config entry."""
-    agent_id, _ = await _seed_agent(with_tools=True)
+async def test_send_message_with_tools_passes_tools_config(
+    client: AsyncClient, scripted_chat: list[Any]
+) -> None:
+    agent_id, _ = await _seed_agent(with_tools=True, with_credential=True)
     conv_id = await _seed_conversation(agent_id)
-
-    captured_args: list = []
-
-    async def mock_stream(*args, **kwargs):
-        captured_args.extend(args)
-        yield 'event: message_end\ndata: {"content": "Done", "usage": {}}\n\n'
-
-    with patch("app.routers.conversation_messages.execute_agent_stream", side_effect=mock_stream):
-        resp = await client.post(
-            f"/api/conversations/{conv_id}/messages",
-            json={"content": "Test"},
-        )
-
-    assert resp.status_code == 200
-    cfg = captured_args[0]
-    assert len(cfg.tools_config) == 1
-    entry = cfg.tools_config[0]
+    response = await _send_chat(client, conv_id, "Test")
+    assert response.status_code == 200, response.text
+    (entry,) = scripted_chat[0].tools_config
     assert entry["definition_key"] == "builtin:web_search"
-    assert entry["credentials"] is None
-    assert entry["credential_id"] is None
+    assert entry["credentials"] is None and entry["credential_id"] is None
 
 
 @pytest.mark.asyncio
 async def test_send_message_stream_error_marks_trace_failed(
-    client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """A stream-visible error must finalize message_events as failed."""
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, completed_local_run: None
+) -> None:
     from sqlalchemy import select
 
-    agent_id, _ = await _seed_agent()
+    agent_id, _ = await _seed_agent(with_credential=True)
     conv_id = await _seed_conversation(agent_id)
-    monkeypatch.setattr("app.services.conversation_stream_service.async_session", TestSession)
 
-    async def mock_stream(*args, **kwargs):
-        run_id = kwargs["run_id"]
-        trace_sink = kwargs["trace_sink"]
-        error_sink = kwargs["error_sink"]
-        error_sink.append(
-            StreamErrorRecord(
-                error=RuntimeError("provider stream failed"),
-                message="provider stream failed",
+    async def executor(cfg, _input, **kwargs):
+        failure = RuntimeError("provider stream failed")
+        kwargs["error_sink"].append(StreamErrorRecord(error=failure, message=str(failure)))
+        delivery = ProtocolEventDelivery(
+            run_id=kwargs["run_id"],
+            trace_sink=kwargs["trace_sink"],
+            broker=kwargs["broker"],
+            persist_callback=kwargs["persist_callback"],
+        )
+        try:
+            yield await delivery.emit(
+                lifecycle_protocol_event(
+                    run_id=kwargs["run_id"],
+                    thread_id=cfg.thread_id,
+                    seq=1,
+                    event="failed",
+                    error_message=str(failure),
+                )
             )
-        )
-        events = [
-            {
-                "id": f"{run_id}-1",
-                "event": "message_start",
-                "data": {"id": run_id, "role": "assistant"},
-            },
-            {
-                "id": f"{run_id}-2",
-                "event": "error",
-                "data": {"message": "provider stream failed"},
-            },
-            {
-                "id": f"{run_id}-3",
-                "event": "message_end",
-                "data": {"content": "", "usage": {}, "status": "failed"},
-            },
-        ]
-        trace_sink.extend(events)
-        for evt in events:
-            yield format_sse(evt["event"], evt["data"], event_id=evt["id"])
+        finally:
+            await delivery.close()
 
-    with patch("app.routers.conversation_messages.execute_agent_stream", side_effect=mock_stream):
-        resp = await client.post(
-            f"/api/conversations/{conv_id}/messages",
-            json={"content": "please fail"},
-        )
-
-    assert resp.status_code == 200
-    assert "event: error" in resp.text
-
+    monkeypatch.setattr(
+        "app.services.conversation_run_queue_worker.execute_agent_stream_langgraph", executor
+    )
+    frames = _run_frames(await _send_chat(client, conv_id, "please fail"))
+    assert frames[-1]["type"] == "RUN_ERROR"
     async with TestSession() as db:
         record = (
-            await db.execute(select(MessageEvent).where(MessageEvent.conversation_id == conv_id))
-        ).scalar_one()
+            await db.scalars(select(MessageEvent).where(MessageEvent.conversation_id == conv_id))
+        ).one()
         assert record.status == "failed"
         persisted_events = await trace_storage.load_events(db, record)
-        assert persisted_events[-1]["data"]["status"] == "failed"
-
-
-# ---------------------------------------------------------------------------
-# PATCH /api/conversations/{conversation_id}
-# ---------------------------------------------------------------------------
+        assert any(event.get("data", {}).get("event") == "failed" for event in persisted_events)
 
 
 @pytest.mark.asyncio
@@ -1099,11 +1119,6 @@ async def test_mark_conversation_read_clears_schedule_unread(client: AsyncClient
     assert data["last_activity_source"] == "schedule"
 
 
-# ---------------------------------------------------------------------------
-# DELETE /api/conversations/{conversation_id}
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_delete_conversation(client: AsyncClient):
     agent_id, _ = await _seed_agent()
@@ -1113,7 +1128,6 @@ async def test_delete_conversation(client: AsyncClient):
         resp = await client.delete(f"/api/conversations/{conv_id}")
     assert resp.status_code == 204
 
-    # Verify conversation no longer appears in listing
     resp = await client.get(f"/api/agents/{agent_id}/conversations")
     assert resp.status_code == 200
     assert resp.json() == []
@@ -1312,10 +1326,8 @@ async def test_delete_conversation_removes_internal_offloads_after_checkpoint(
     monkeypatch.setattr(checkpointer, "delete_thread", record_checkpoint)
     monkeypatch.setattr(offload_storage, "delete_conversation_offloads", record_offload)
 
-    # When
     response = await client.delete(f"/api/conversations/{conv_id}")
 
-    # Then
     assert response.status_code == 204
     assert events == ["checkpoint", "offload"]
     assert post_cleanup_constructor_blocked == [True]
@@ -1359,26 +1371,19 @@ async def test_delete_conversation_not_found(client: AsyncClient):
     assert resp.status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# GET /api/agents/{agent_id}/conversations — pinned sort order
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_list_conversations_pinned_first(client: AsyncClient):
     agent_id, _ = await _seed_agent()
-    await _seed_conversation(agent_id)  # conv A (unpinned)
-    conv_b = await _seed_conversation(agent_id)  # conv B — will pin
-    await _seed_conversation(agent_id)  # conv C (unpinned)
+    await _seed_conversation(agent_id)
+    conv_b = await _seed_conversation(agent_id)
+    await _seed_conversation(agent_id)
 
-    # Pin conv B
     resp = await client.patch(
         f"/api/conversations/{conv_b}",
         json={"is_pinned": True},
     )
     assert resp.status_code == 200
 
-    # List should return pinned conversation first
     resp = await client.get(f"/api/agents/{agent_id}/conversations")
     assert resp.status_code == 200
     convs = resp.json()

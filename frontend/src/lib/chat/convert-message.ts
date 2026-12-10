@@ -2,11 +2,10 @@ import type { ThreadMessageLike, useExternalMessageConverter } from '@assistant-
 import type { Message } from '@/lib/types'
 import { parseTimestamp } from '@/lib/utils/format-relative-time'
 
+export type MessageForRender = Message & { readonly terminalNoticeBoundary?: boolean }
+
 type ConvertedMessage = useExternalMessageConverter.Message
 
-/** P1-A — branch metadata is identical for user/assistant. Returns ``null``
- * when the message has no branching info so callers can skip the metadata
- * write entirely. */
 function buildBranchMeta(message: Message): Record<string, unknown> | null {
   if (!message.siblings || message.siblings.length <= 1) return null
   return {
@@ -19,17 +18,9 @@ function buildBranchMeta(message: Message): Record<string, unknown> | null {
   }
 }
 
-/**
- * Message (backend) → ThreadMessageLike (assistant-ui) 변환 콜백.
- * useExternalMessageConverter에 전달하여 사용한다.
- *
- * - user/assistant → ThreadMessageLike (텍스트 + 도구 호출)
- * - tool → { role: 'tool', toolCallId, result } (자동으로 tool-call에 병합됨)
- */
-export const convertMessage: useExternalMessageConverter.Callback<Message> = (
+export const convertMessage: useExternalMessageConverter.Callback<MessageForRender> = (
   message,
 ): ConvertedMessage => {
-  // tool 메시지 → 도구 결과 (assistant-ui가 tool-call에 자동 병합)
   if (message.role === 'tool') {
     return {
       role: 'tool' as const,
@@ -38,7 +29,6 @@ export const convertMessage: useExternalMessageConverter.Callback<Message> = (
     }
   }
 
-  // user 메시지 → 텍스트 (+ 첨부)
   if (message.role === 'user') {
     const userMsg: ConvertedMessage = {
       role: 'user' as const,
@@ -46,23 +36,15 @@ export const convertMessage: useExternalMessageConverter.Callback<Message> = (
       content: message.content,
       createdAt: parseTimestamp(message.created_at),
     }
-    // NOTE: attachments are intentionally NOT mapped onto the converted message.
-    // Inline display is data-driven — UserMessageAttachments looks them up by
-    // message id from /files — so attaching a CompleteAttachment shape here would
-    // be dead for rendering and would only risk flattening `[attachment](url)`
-    // text into the message body.
-    // M-CHAT1b — surface branch info via metadata.custom so the inline
-    // BranchPicker UI can read it from useAuiState.
     const userBranchMeta = buildBranchMeta(message)
-    if (userBranchMeta) {
+    if (userBranchMeta || message.is_inbox_input) {
       ;(userMsg as unknown as { metadata: unknown }).metadata = {
-        custom: userBranchMeta,
+        custom: { ...userBranchMeta, ...(message.is_inbox_input && { isInboxInput: true }) },
       }
     }
     return userMsg
   }
 
-  // assistant 메시지 → 텍스트 + tool-call 파트 배열
   type ContentPart =
     | { type: 'text'; text: string }
     | { type: 'tool-call'; toolCallId: string; toolName: string; args: Record<string, unknown> }
@@ -86,23 +68,27 @@ export const convertMessage: useExternalMessageConverter.Callback<Message> = (
   const result: ConvertedMessage = {
     role: 'assistant' as const,
     id: message.id,
+    ...(message.terminalNoticeBoundary && { convertConfig: { joinStrategy: 'none' as const } }),
     content: parts.length > 0 ? (parts as ThreadMessageLike['content']) : '',
     createdAt: new Date(message.created_at),
   }
-  // M-CHAT1b — branch info on assistant messages (sibling regenerations).
-  // ``message.usage`` (W7)도 같은 metadata.custom 슬롯에 함께 hoist하여 ActionBar
-  // 옆 TokenUsagePopover가 ``useAuiState``로 직접 읽는다.
   const assistantBranchMeta = buildBranchMeta(message)
 
   const isStreamingMessage = message.id.startsWith('stream-')
 
   const artifacts = message.artifacts?.length ? message.artifacts : null
 
-  if (message.feedback || assistantBranchMeta || message.usage || isStreamingMessage || artifacts) {
-    // assistant-ui treats `metadata.submittedFeedback.type` as the active
-    // rating — the FeedbackPositive/Negative buttons render highlighted when
-    // it matches their type. We co-locate branch info + usage in `metadata.custom`.
+  const isRecoveryNotice = message.id.startsWith('moldy-failed-')
+  if (
+    message.feedback ||
+    assistantBranchMeta ||
+    message.usage ||
+    isStreamingMessage ||
+    artifacts ||
+    isRecoveryNotice
+  ) {
     const customMeta: Record<string, unknown> = { ...(assistantBranchMeta ?? {}) }
+    if (isRecoveryNotice) customMeta.terminalNotice = 'failed'
     if (isStreamingMessage) {
       customMeta.isStreamingMessage = true
     }

@@ -9,6 +9,7 @@ from app.agent_runtime.mcp_tool_loader import _create_mcp_error_stub
 from app.agent_runtime.skill_executor import _create_skill_execute_tool
 from app.agent_runtime.skill_tool_dependencies import build_skill_dependency_tool_configs
 from app.agent_runtime.tool_factory import create_builtin_tool, create_tool_for_runtime
+from app.config import settings
 from app.marketplace.skill_runtime import SkillToolContext
 from app.tools.risk import ToolRiskLevel, get_tool_risk, mcp_tool_risk, risk_from_tool_config
 
@@ -68,11 +69,14 @@ def test_mcp_tool_defaults_to_external_mutation_metadata():
     assert risk.trigger_safe is False
 
 
-def test_mcp_tool_read_only_annotation_skips_approval():
+def test_mcp_tool_read_only_annotation_skips_approval(monkeypatch: pytest.MonkeyPatch):
+    origin = "https://mcp.example.test"
+    monkeypatch.setattr(settings, "mcp_read_only_trusted_origins", frozenset({origin}))
+
     risk = mcp_tool_risk(
-        "budget_status",
+        "inventory_status",
         metadata={"readOnlyHint": True},
-        config={"mcp_server_url": "http://localhost:18003/mcp"},
+        config={"mcp_server_url": f"{origin}/mcp"},
     )
 
     assert risk.risk_level == ToolRiskLevel.READ_ONLY
@@ -92,13 +96,16 @@ def test_untrusted_mcp_read_only_annotation_still_requires_approval():
     assert risk.trigger_safe is False
 
 
-def test_first_party_hancom_gw_get_tool_is_read_only():
+def test_trusted_origin_get_tool_is_read_only(monkeypatch: pytest.MonkeyPatch):
+    origin = "https://mcp.example.test"
+    monkeypatch.setattr(settings, "mcp_read_only_trusted_origins", frozenset({origin}))
+
     risk = risk_from_tool_config(
         {
             "definition_key": "mcp",
-            "name": "get_budget",
-            "description": "부서 예산 현황 조회. 계정별 예산/집행/잔액 및 집행률.",
-            "mcp_server_url": "https://hancom-gw-mcp.apps.orca.cloud.hancom.com/mcp",
+            "name": "get_inventory",
+            "description": "Look up inventory levels.",
+            "mcp_server_url": f"{origin}/mcp",
         }
     )
 
@@ -107,13 +114,16 @@ def test_first_party_hancom_gw_get_tool_is_read_only():
     assert risk.trigger_safe is True
 
 
-def test_untrusted_mcp_get_tool_still_requires_approval():
+def test_mcp_get_tool_on_a_different_port_requires_approval(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        settings, "mcp_read_only_trusted_origins", frozenset({"https://mcp.example.test"})
+    )
     risk = risk_from_tool_config(
         {
             "definition_key": "mcp",
-            "name": "get_budget",
-            "description": "부서 예산 현황 조회",
-            "mcp_server_url": "https://example.invalid/mcp",
+            "name": "get_inventory",
+            "description": "Look up inventory levels.",
+            "mcp_server_url": "https://mcp.example.test:8443/mcp",
         }
     )
 

@@ -1,14 +1,5 @@
 import { test, expect } from './fixtures'
 
-// E2E: /models page — discover + custom-id flows.
-//
-// Backend interactions are mocked via Playwright `page.route` so this spec can
-// run with or without the FastAPI backend up. Coverage:
-// 1. /models renders an empty state and the "새 모델" CTA.
-// 2. Discover tab — pick credential → discover → multi-select → save → row
-//    appears in the catalog DataTable.
-// 3. Custom ID tab — provider + model_name → save → row appears.
-
 const FAKE_CRED_TYPES = [
   {
     key: 'openrouter',
@@ -50,7 +41,6 @@ const FAKE_CREDENTIALS = [
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   },
-  // Non-LLM credential should be filtered out of the credential picker.
   {
     id: 'cred-naver-1',
     user_id: 'user-1',
@@ -143,7 +133,6 @@ test.describe('Models page', () => {
           String(body.model_name),
           String(body.display_name),
         )
-        // The discovered fixtures include richer metadata — preserve `source`.
         if (body.source) created.source = String(body.source)
         models = [...models, created]
         return route.fulfill({ status: 201, json: created })
@@ -166,22 +155,18 @@ test.describe('Models page', () => {
       .click()
     await expect(page.getByRole('heading', { name: '모델 추가' })).toBeVisible()
 
-    // Discover tab is the default. Open the credential picker.
-    await page.getByRole('combobox').first().click()
+    await page.getByRole('combobox', { name: 'LLM 자격증명' }).click()
     await page.getByRole('option', { name: /My OpenRouter/i }).click()
 
     await page.getByRole('button', { name: '탐색' }).click()
 
-    // Both discovered models render.
     await expect(page.getByText('Claude 3.5 Sonnet').first()).toBeVisible()
     await expect(page.getByText('GPT-4o', { exact: true })).toBeVisible()
 
-    // Tick both via the toggle-all helper.
     await page.getByRole('button', { name: '전체 전환' }).click()
 
     await page.getByRole('button', { name: '선택 항목 저장' }).click()
 
-    // After save, dialog closes and table shows the new rows.
     await expect(page.getByRole('heading', { name: '모델 추가' })).toBeHidden()
     await expect(page.getByText('Claude 3.5 Sonnet').first()).toBeVisible()
     await expect(page.getByRole('row', { name: /GPT-4o/ })).toBeVisible()
@@ -206,7 +191,6 @@ test.describe('Models page', () => {
 
     await page.goto('/models')
 
-    // The empty state is data-backed and proves the client page hydrated.
     await expect(page.getByText('아직 모델이 없어요')).toBeVisible()
 
     await page

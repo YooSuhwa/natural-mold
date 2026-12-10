@@ -1,3 +1,4 @@
+import { installAuthPause } from './ag-ui-auth-card'
 import type { Route } from '@playwright/test'
 
 import { settle } from '../captures/_capture-helpers'
@@ -12,7 +13,6 @@ function requireId(id: string | null, what: string): string {
   return id
 }
 
-/** E-04 share dialogs, G-04 readiness, G-05 auth_required card (route-played). */
 export async function sharingSteps(t: TourContext): Promise<void> {
   const { page, seed: s, dialog } = t
   await t.step('e04-share', async () => {
@@ -91,12 +91,7 @@ export async function sharingSteps(t: TourContext): Promise<void> {
         ],
       },
     }
-    await page.route(`**/langgraph/threads/${conversationId}/state**`, async (route) => {
-      const real = await route.fetch()
-      const body = (await real.json()) as Record<string, unknown>
-      const tasks = [{ id: 'run-auth', name: 'interrupted', interrupts: [interrupt] }]
-      await route.fulfill({ response: real, json: { ...body, tasks, interrupts: [interrupt] } })
-    })
+    await installAuthPause(page, conversationId, interrupt)
     await t.visit(`/agents/${agentId}/conversations/${conversationId}`)
     await page.getByText('연결이 필요합니다').first().waitFor({ timeout: 60_000 })
     await settleUi(page)

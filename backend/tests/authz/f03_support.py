@@ -37,7 +37,7 @@ TYPES = frozenset({"tool", "skill", "mcp_tool", "mcp_server", "agent", "credenti
 class GraphFake(FakeTupleStore):
     allowed: set[tuple[str, str, str]] = field(default_factory=set)
     consistencies: list[str] = field(default_factory=list)
-    unavailable: int = 0  # the next N batch checks fail like OpenFGA being down
+    unavailable: int = 0
 
     def _ok(self, query: CheckQuery) -> bool:
         if (query.user, query.relation, query.object) in self.allowed:

@@ -38,7 +38,6 @@ function canRenderBranchPicker(
   )
 }
 
-/** Keeps branch selection side effects ordered: switch, active-query refetch, then runtime event. */
 export function BranchPicker() {
   const t = useTranslations('chat.branch')
   const conversationId = useChatConversationId()
@@ -56,7 +55,15 @@ export function BranchPicker() {
     () => meta.siblingCheckpointIds ?? [],
     [meta.siblingCheckpointIds],
   )
-  const displayOnly = meta.moldyBranchPickerDisplayOnly === true
+  const liveCount = useAuiState((s) =>
+    s.thread.isRunning && s.message.role === 'assistant' && s.message.status?.type === 'running'
+      ? s.message.branchCount
+      : 0,
+  )
+  const branchNumber = useAuiState((s) => s.message.branchNumber)
+  const streamingBranch =
+    liveCount > 1 ? { branchIndex: branchNumber - 1, branchTotal: liveCount } : null
+  const displayOnly = meta.moldyBranchPickerDisplayOnly === true || !!streamingBranch
 
   const switchTo = useCallback(
     async (targetIdx: number) => {
@@ -95,10 +102,11 @@ export function BranchPicker() {
     meta.branchTotal < 2 ||
     meta.branchIndex === meta.branchTotal - 1
   if (pendingEditMatchesMessage && !branchIsNewest) return null
-  if (!canRenderBranchPicker(conversationId, meta)) return null
+  const branch = streamingBranch ?? (canRenderBranchPicker(conversationId, meta) ? meta : null)
+  if (!conversationId || !branch) return null
 
-  const currentIdx = meta.branchIndex
-  const total = meta.branchTotal
+  const currentIdx = branch.branchIndex
+  const total = branch.branchTotal
   const isSwitching = pendingCheckpointId !== null
   const controlsDisabled = isSwitching || threadIsRunning || displayOnly
   return (

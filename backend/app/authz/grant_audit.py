@@ -9,7 +9,7 @@ from app.authz.tuple_rows import GrantRow
 from app.models.authz import ResourceGrant
 from app.services import audit_service
 
-AuditExtra = Mapping[str, object] | None  # caller facts merged into the audit metadata
+AuditExtra = Mapping[str, object] | None
 
 
 def grant_terms(row: GrantRow | ResourceGrant) -> dict[str, object]:
@@ -30,6 +30,12 @@ async def audit_grant(
     *,
     extra: AuditExtra = None,
 ) -> None:
+    if grant.resource_type == "room" and extra:
+        extra = {
+            key: extra[key]
+            for key in ("self_revoke", "governance", "member_exit")
+            if type(extra.get(key)) is bool
+        }
     metadata: dict[str, object] = {
         **(extra or {}),
         "grant_id": str(grant.id),

@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-# ---- Catalog ---------------------------------------------------------------
 from app.schemas.credential_binding import CredentialMode
 
 
@@ -36,9 +35,6 @@ class ToolDefinitionSchema(BaseModel):
     credential_definition_keys: list[str] = Field(default_factory=list)
     requires_credential: bool = False
     risk: dict[str, Any] = Field(default_factory=dict)
-
-
-# ---- CRUD ------------------------------------------------------------------
 
 
 class ToolCreate(BaseModel):
@@ -75,12 +71,11 @@ class ToolInstanceResponse(BaseModel):
     credential_mode: CredentialMode = "none"
     credential_definition_key: str | None = None
     enabled: bool = True
+    approval_default: dict[str, Any] | None = None
+    registration_state: Literal["approved", "pending", "rejected"] = "approved"
     last_used_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
-
-
-# ---- Run -------------------------------------------------------------------
 
 
 class ToolRunRequest(BaseModel):

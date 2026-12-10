@@ -60,7 +60,7 @@ def test_pending_claims_compete_but_one_verified_claim_wins(lane) -> None:
     _claim(connection, a)
     _claim(connection, b)
     with pytest.raises(IntegrityError), connection.begin_nested():
-        _claim(connection, a)  # one claim per company and domain
+        _claim(connection, a)
     connection.exec_driver_sql(
         "UPDATE tenant_domains SET status='verified' WHERE tenant_id=?", (a,)
     )

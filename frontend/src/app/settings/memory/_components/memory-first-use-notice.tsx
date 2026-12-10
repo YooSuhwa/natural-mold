@@ -17,13 +17,8 @@ function subscribe(): () => void {
   return () => {}
 }
 
-/**
- * Plan 15 (5.9) 최초 사용 안내: personal memory reaches every agent, so ask for a mode
- * first. Dismissal is a per-browser convenience; storage failures just show it again.
- */
 export function MemoryFirstUseNotice({ onChooseMode }: { onChooseMode: () => void }) {
   const t = useTranslations('appSettings.memory.firstUse')
-  // Hidden on the server snapshot so hydration never flashes a dismissed notice.
   const storedDismissed = useSyncExternalStore(subscribe, readDismissed, () => true)
   const [dismissedNow, setDismissedNow] = useState(false)
   if (storedDismissed || dismissedNow) return null

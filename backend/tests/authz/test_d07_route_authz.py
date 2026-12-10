@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 
+from app.agent_runtime.builder_v3.nodes import phase8_build
 from app.auth.jwt import create_access_token
 from app.authz.fake import FakeAuthz
 from app.authz.policies import policy_kind
@@ -30,7 +31,6 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
 pytestmark = pytest.mark.asyncio
-# A real token: the enforce cases also hold without the auth dependency overrides.
 BEARER = {"Authorization": f"Bearer {create_access_token(TEST_USER_ID)}"}
 DRAFT = {"name": "Bot", "name_ko": "봇", "system_prompt": "p", "tools": [], "middlewares": []}
 
@@ -67,14 +67,15 @@ async def test_every_d07_route_declares_a_non_legacy_policy():
         for module in routers
         for route in module.router.routes
     }
-    assert len(kinds) == 24
+    assert len(kinds) == 25
+    assert kinds["GET /api/me/usage/daily"] == "SELF"
+    assert kinds["GET /api/builder/{session_id}/room-return"] == "PRIVATE"
     assert {k: kind for k, kind in kinds.items() if kind in (None, "LEGACY")} == {}
     assert kinds["POST /api/builder"] == "CAP"
+    assert kinds["PUT /api/builder/{session_id}/conversation"] == "PRIVATE"
     assert kinds["GET /api/agents/{agent_id}/usage"] == "RES"
+    assert kinds["GET /api/rooms/{room_id}/usage"] == "RES"
     assert {kinds[f"POST /api/auth/{p}"] for p in ("login", "register", "refresh")} == {"PUBLIC"}
-
-
-# Legacy session/owner checks for agent usage moved to test_d10_health_models_usage.py.
 
 
 async def test_enforce_agent_usage_without_a_session_is_401(
@@ -100,7 +101,6 @@ async def test_enforce_agent_usage_full_view_needs_can_view_config(
         hidden = await client.get(url, headers=BEARER)
     with authz_override(test_app, AuthzService(DownAuthz(), mode="enforce")):
         down = await client.get(url, headers=BEARER)
-    # F-14: a runner sees only their own usage ("내 사용분은 누구나", 9.6).
     assert runner.status_code == 200 and runner.json()["total_tokens"] == 0
     assert hidden.status_code == 404 and hidden.json()["error"]["code"] == "AGENT_NOT_FOUND"
     assert down.status_code == 503
@@ -117,15 +117,15 @@ async def test_shadow_agent_usage_answers_legacy_and_samples(
     assert [(s.permission, s.obj) for s in samples] == [("can_view_config", f"agent:{agent_id}")]
 
 
-async def test_enforce_builder_start_and_confirm_need_the_capability(
+async def test_enforce_builder_start_and_binding_need_the_capability(
     client: AsyncClient, test_app: FastAPI
 ):
     session_id = await _session()
     with authz_override(test_app, _no_cap()):
         start = await client.post("/api/builder", json={"user_request": "x"})
-        confirm = await client.post(f"/api/builder/{session_id}/confirm")
+        binding = await client.put(f"/api/builder/{session_id}/conversation")
         blueprint = await client.post(f"/api/agent-blueprints/{uuid.uuid4()}/create-agent", json={})
-    for response in (start, confirm, blueprint):
+    for response in (start, binding, blueprint):
         assert response.status_code == 403
         assert response.json()["error"]["code"] == "capability_required"
     with authz_override(test_app, _cap()):
@@ -139,8 +139,9 @@ async def test_enforce_other_users_builder_session_stays_404(
     with authz_override(test_app, _cap()):
         responses = [
             await client.get(f"/api/builder/{session_id}"),
-            await client.post(f"/api/builder/{session_id}/confirm"),
+            await client.put(f"/api/builder/{session_id}/conversation"),
         ]
+    assert {r.status_code for r in responses} == {404}
     assert {r.json()["error"]["code"] for r in responses} == {"SESSION_NOT_FOUND"}
 
 
@@ -154,18 +155,24 @@ async def test_shadow_builder_start_answers_legacy_and_samples_the_capability(
     assert [(s.permission, s.obj) for s in samples] == [("cap_create_agent", ORG)]
 
 
-async def test_enforce_confirm_writes_owner_tuples_before_responding(
-    client: AsyncClient, test_app: FastAPI, monkeypatch
-):
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
+async def test_enforce_graph_finalization_publishes_owner_tuples_before_success(monkeypatch):
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    monkeypatch.setattr(phase8_build, "async_session_factory", TestSession)
     from tests.test_builder_router import _seed
 
     async with TestSession() as db:
         await _seed(db)
     session_id = await _session()
     store = AgentOwnerStore()
-    with authz_override(test_app, AuthzService(store, mode="enforce")):
-        response = await client.post(f"/api/builder/{session_id}/confirm")
-    assert response.status_code == 201
-    agent = f"agent:{response.json()['id']}"
+    monkeypatch.setattr("app.authz.runtime._current", AuthzService(store, mode="enforce"))
+    agent_id, error = await phase8_build._confirm_and_create_agent(
+        {
+            "session_id": session_id,
+            "user_id": str(TEST_USER_ID),
+            "org_id": str(TEST_ORG_ID),
+            "tenant_id": str(TEST_TENANT_ID),
+        }
+    )
+    assert error is None and agent_id is not None
+    agent = f"agent:{agent_id}"
     assert (ME, "owner", agent) in {(t.user, t.relation, t.object) for t in store.stored()}

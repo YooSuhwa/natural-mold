@@ -10,8 +10,10 @@ from wcmatch import glob as wcglob
 
 FilesystemAccess = Literal["allow", "deny", "interrupt"]
 FilesystemOperation = Literal["read", "write"]
-_MATCH_FLAGS: Final = wcglob.GLOBSTAR | wcglob.BRACE
+FILESYSTEM_PERMISSION_DENIED: Final = "Error: filesystem permission denied"
+_MATCH_FLAGS: Final = wcglob.GLOBSTAR | wcglob.BRACE | wcglob.DOTGLOB
 _RULE_META: Final = frozenset("*?[]{}!%")
+_SERVER_WRITTEN_NAMES: Final = frozenset({".previews"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +78,10 @@ def calculate_filesystem_access(
     """Canonicalize once and resolve the first matching ordered rule."""
 
     path = canonicalize_virtual_path(raw_path)
+    if operation == "write" and not _SERVER_WRITTEN_NAMES.isdisjoint(
+        part.casefold() for part in path.split("/")
+    ):
+        return "deny", path
     for rule in permissions:
         if operation not in rule.operations:
             continue
@@ -89,6 +95,19 @@ def _path_and_descendants(path: str) -> list[str]:
     return [normalized, f"{normalized}/", f"{normalized}/**"]
 
 
+def _skill_copy_paths(path: str) -> list[str]:
+    """A selected skill copy without its top-level dot entries.
+
+    ``execute_in_skill`` runs scripts with ``HOME`` set to the copy, so what a script or its
+    client library caches under ``~`` (``.netrc``, ``.config/<tool>/``) lands there, with tokens
+    derived from the skill's credential that run-secret masking does not know. Those entries
+    fall through to the ``/runtime`` deny; dot entries deeper in the package stay readable.
+    """
+
+    normalized = "/" + path.strip("/")
+    return [normalized, f"{normalized}/", f"{normalized}/[!.]*", f"{normalized}/[!.]*/**"]
+
+
 def _protected_tree(path: str) -> FilesystemPermission:
     return FilesystemPermission(
         operations=["read", "write"],
@@ -100,23 +119,25 @@ def _protected_tree(path: str) -> FilesystemPermission:
 def add_scoped_offload_permissions(
     permissions: list[FilesystemPermission],
     artifacts_root: str,
+    include_history: bool = True,
 ) -> list[FilesystemPermission]:
     """Allow exact actor-scoped Deep Agents history and spill references."""
 
     root = canonicalize_virtual_path(artifacts_root)
     for segment in root.strip("/").split("/"):
         _validate_rule_segment(segment)
+    directories = (
+        ["conversation_history", "large_tool_results"]
+        if include_history
+        else ["large_tool_results"]
+    )
     scoped = [
         FilesystemPermission(
             operations=["read"],
-            paths=_path_and_descendants(f"{root}/conversation_history"),
+            paths=_path_and_descendants(f"{root}/{directory}"),
             mode="allow",
-        ),
-        FilesystemPermission(
-            operations=["read"],
-            paths=_path_and_descendants(f"{root}/large_tool_results"),
-            mode="allow",
-        ),
+        )
+        for directory in directories
     ]
     return [*scoped, *permissions]
 
@@ -170,14 +191,11 @@ def build_filesystem_permissions(
         permissions.append(
             FilesystemPermission(
                 operations=["read"],
-                paths=_path_and_descendants(f"{skill_base}/{slug}"),
+                paths=_skill_copy_paths(f"{skill_base}/{slug}"),
                 mode="allow",
             )
         )
 
-    # 빌더(드래프트 마운트) 런은 conversation 트리에 쓸 이유가 없다 — 부여하면
-    # user-visible 파일이 아티팩트로 인덱싱되어 히든 에이전트 이름이 라이브러리에
-    # 노출될 수 있다. 드래프트 워크스페이스가 유일한 쓰기 표면이다.
     if not draft_workspace_path:
         permissions.append(
             FilesystemPermission(
@@ -190,7 +208,7 @@ def build_filesystem_permissions(
     if agent_id and agent_memory_file:
         permissions.append(
             FilesystemPermission(
-                operations=["read", "write"],
+                operations=["read"],
                 paths=[f"/agents/{agent_id}/AGENTS.md"],
                 mode="allow",
             )
@@ -198,9 +216,6 @@ def build_filesystem_permissions(
 
     if draft_workspace_path:
         stripped = draft_workspace_path.strip("/")
-        # 불변식 가드: 빈 문자열이면 _path_and_descendants가 "/**" allow를
-        # 만들어 first-match-wins로 전체 FS가 열린다. 서버 생성 경로라 위반은
-        # 버그이므로 fail-closed.
         if not stripped or not stripped.startswith("skill-drafts/"):
             raise ValueError(
                 f"draft_workspace_path must live under skill-drafts/: {draft_workspace_path!r}"
@@ -221,11 +236,7 @@ def build_filesystem_permissions(
             _protected_tree("/agents"),
             _protected_tree("/runtime"),
             _protected_tree("/conversations"),
-            # 타 세션 드래프트 워크스페이스 차단 — unmatched 기본이 allow라 필수.
             _protected_tree("/skill-drafts"),
-            # data/uploads holds every user's chat attachment blobs. Unmatched
-            # paths default to allow, so without this rule any agent could
-            # ``ls``/``read_file`` other users' uploads (cross-user exposure).
             _protected_tree("/uploads"),
             _protected_tree("/artifacts"),
             _protected_tree("/.moldy-offload"),

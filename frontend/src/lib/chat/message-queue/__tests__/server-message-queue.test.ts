@@ -32,7 +32,6 @@ describe('createServerMessageQueue mutations', () => {
   })
 
   it('edits, reorders, and removes pending items with their current server revisions', async () => {
-    // Given two authoritative pending items.
     const first = queuedInput({
       resource_context: [
         {
@@ -76,12 +75,10 @@ describe('createServerMessageQueue mutations', () => {
     })
     await queue.refresh()
 
-    // When the first item is edited, moved after the second, and removed.
     await queue.edit('input-1', message('edited', ['new-attachment-must-not-replace']))
     await queue.move('input-1', { lane: 'queue', insertAfter: 'input-2' })
     await queue.remove('input-1')
 
-    // Then every mutation uses the revision returned by its predecessor and edit preserves attachments.
     expect(api.edit).toHaveBeenCalledWith('conversation-1', 'input-1', {
       expectedRevision: 1,
       input: {
@@ -115,7 +112,6 @@ describe('createServerMessageQueue mutations', () => {
   })
 
   it('uses interrupt only for explicit new steer and promotes an existing item by revision', async () => {
-    // Given one existing ordinary pending item.
     const pending = queuedInput()
     vi.mocked(api.list).mockResolvedValue(queueList([pending]))
     vi.mocked(api.promote).mockResolvedValue({ ...pending, priority: 100, revision: 2 })
@@ -134,11 +130,9 @@ describe('createServerMessageQueue mutations', () => {
     })
     await queue.refresh()
 
-    // When a new explicit steer and the official existing-item Steer action are used.
     await queue.steer(message('new steer'))
     await queue.move('input-1', { lane: 'steer', insertAfter: null })
 
-    // Then the new input interrupts once, while the existing input is promoted without replay.
     expect(submit).toHaveBeenCalledOnce()
     expect(submit).toHaveBeenCalledWith(expect.any(Object), {
       strategy: 'interrupt',
@@ -148,7 +142,6 @@ describe('createServerMessageQueue mutations', () => {
   })
 
   it('reconciles paused reload and explicit resume from server state', async () => {
-    // Given a paused durable queue.
     const pending = queuedInput()
     vi.mocked(api.list).mockResolvedValue(queueList([pending], true))
     vi.mocked(api.resume).mockResolvedValue(queueList([pending], false))
@@ -160,12 +153,10 @@ describe('createServerMessageQueue mutations', () => {
       onClaimedRun,
     })
 
-    // When reload and resume are performed.
     await queue.refresh()
     expect(queue.getSnapshot().queuePaused).toBe(true)
     await queue.resume()
 
-    // Then the server-provided resumed state replaces the paused snapshot.
     expect(api.resume).toHaveBeenCalledWith('conversation-1')
     expect(queue.getSnapshot().queuePaused).toBe(false)
   })

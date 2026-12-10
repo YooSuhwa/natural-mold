@@ -15,10 +15,7 @@ import pytest
 
 APP = Path(__file__).resolve().parents[2] / "app"
 BOUNDARY = "prepare_authorized_runtime"
-# The boundary's entry points (``plan_`` + ``bind_`` are its two steps).
 BOUNDARY_CALLS = {BOUNDARY, "plan_authorized_runtime", "bind_authorized_runtime"}
-# Functions whose bodies enter the boundary; run paths may reach it through them.
-# The separately authorized 11.0 rows (F-13): each entry decides before it binds.
 SEPARATE = {
     "get_agent_with_eager_load": (
         "agent_runtime/assistant/tools/helpers.py",
@@ -48,17 +45,19 @@ CARRIERS = {
 
 
 class Path11(NamedTuple):
-    modules: tuple[str, ...]  # entry modules of the 11.0 row
-    reaches: str | None  # a carrier/boundary they call; None: classified separately
+    modules: tuple[str, ...]
+    reaches: str | None
     note: str = ""
 
 
 RAC = "resolve_agent_context"
-PATHS: dict[str, Path11] = {  # plan 11.0, in table order
-    "chat": Path11(("routers/chat_run_entries.py", "routers/conversation_protocol_start.py"), RAC),
-    "edit/regenerate": Path11(("routers/conversation_branch_entries.py",), RAC),
+PATHS: dict[str, Path11] = {
+    "chat": Path11(("services/ag_ui_start.py", "services/conversation_run_queue_launch.py"), RAC),
+    "edit/regenerate": Path11(
+        ("services/ag_ui_start.py", "services/ag_ui_deferred_delivery.py"), RAC
+    ),
     "resume": Path11(
-        ("routers/chat_resume_entries.py", "routers/conversation_protocol_fork.py"), RAC
+        ("services/ag_ui_deferred_delivery.py", "services/conversation_resume_execution.py"), RAC
     ),
     "conversation queue": Path11(("services/conversation_run_queue_launch.py",), RAC),
     "trigger": Path11(
@@ -111,6 +110,10 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("services/chat/secrets.py", "build_tools_config"): "read-only response masking",
     ("services/chat/trigger_blocked_tools.py", "build_tools_config"): "trigger probe (plan)",
     ("services/chat/trigger_blocked_tools.py", "build_agent_skills"): "trigger probe (plan)",
+    ("approvals/tool_grants.py", "build_tools_config"): (
+        "tool approval view: run-time names and risk levels only, read-only (no run)"
+    ),
+    ("approvals/tool_grants.py", "build_agent_skills"): "tool approval view: has skills (no run)",
     ("agent_runtime/trigger_execution_materialization.py", "build_agent_skills"): (
         "claim without boundary skills (legacy callers)"
     ),

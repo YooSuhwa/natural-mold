@@ -95,6 +95,9 @@ async def test_prepared_api_run_dispatches_exact_lease_without_post_marker_hydra
     assert state.run.status == "completed"
     assert state.run.runtime_materialization_sha256 == compute_prepared_run_digest(material)
     assert [envelope.status for envelope in state.envelopes] == ["succeeded"]
+    if mode == "wait":
+        assert state.envelopes[0].output == {"answer": output}
+        assert state.envelopes[0].finished_at == state.run.completed_at
     assert get_prepared_run_registry().state(api.execution.conversation_run_id) is None
 
 
@@ -249,7 +252,6 @@ async def test_revocation_before_marker_is_opaque_with_zero_provider_calls(
     assert kit.SENDS == [] and api.server.discoveries == 0
     state = await apikit.rows(api)
     assert state.run.runtime_materialized_at is None
-    # The gateway cannot lock a removed/archived owner's run: it stays unmarked and queued.
     assert state.run.status == ("queued" if gateway_denied else "failed")
     assert state.run.error_code == (None if gateway_denied else "AGENT_API_KEY_REVOKED")
     assert all(envelope.status != "succeeded" for envelope in state.envelopes)

@@ -11,7 +11,7 @@ from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.authz.scoping import private_scope_predicate
 from app.exceptions import AppError
 from app.models.agent import Agent
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.skill import Skill
 from app.models.skill_builder_session import SkillBuilderSession
 from app.schemas.skill_builder_scope import SkillBuilderToolTarget
@@ -30,6 +30,7 @@ def private_skill_builder_predicate(context: OrgContext) -> ColumnElement[bool]:
         select(Conversation.id)
         .where(
             Conversation.id == SkillBuilderSession.conversation_id,
+            Conversation.source != ROOM_SOURCE,
             private_scope_predicate(Conversation, context),
             or_(Conversation.agent_id.is_(None), agent),
         )

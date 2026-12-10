@@ -82,7 +82,6 @@ describe('TemplateSelectionPage', () => {
   it('renders loading state with skeletons', () => {
     mockUseTemplates.mockReturnValue({ data: undefined, isLoading: true })
     const { container } = render(<TemplateSelectionPage />)
-    // Skeletons are rendered (4 skeleton cards)
     const skeletons = container.querySelectorAll("[data-slot='skeleton']")
     expect(skeletons.length).toBeGreaterThan(0)
   })
@@ -113,7 +112,6 @@ describe('TemplateSelectionPage', () => {
       isLoading: false,
     })
     render(<TemplateSelectionPage />)
-    // Both templates have recommended_tools with "Web Search", shown as badge chips
     const toolTexts = await screen.findAllByText('Web Search')
     expect(toolTexts.length).toBeGreaterThanOrEqual(1)
   })

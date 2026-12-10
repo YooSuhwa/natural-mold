@@ -8,6 +8,7 @@ from langgraph.types import interrupt
 
 from app.agent_runtime.builder.sub_agents.prompt_generator import generate_system_prompt
 from app.agent_runtime.builder_v3.constants import ToolNames
+from app.agent_runtime.builder_v3.interrupts import BUILDER_REVIEW
 from app.agent_runtime.builder_v3.nodes._helpers import (
     build_phase_complete,
     close_pending_tool_card,
@@ -59,8 +60,7 @@ async def phase5_generate_prompt(state: BuilderState) -> dict:
             "title": "시스템 프롬프트",
             "system_prompt": prompt,
             "summary": (
-                "에이전트의 시스템 프롬프트를 작성했습니다. "
-                "검토 후 승인 또는 수정 요청해주세요."
+                "에이전트의 시스템 프롬프트를 작성했습니다. 검토 후 승인 또는 수정 요청해주세요."
             ),
         },
         intro_text="이제 시스템 프롬프트를 작성합니다.",
@@ -79,6 +79,7 @@ async def phase5_approval(state: BuilderState) -> dict:
     response = interrupt(
         {
             "type": "approval",
+            BUILDER_REVIEW: True,
             "phase": 5,
             "title": "시스템 프롬프트 승인",
         }
@@ -88,9 +89,7 @@ async def phase5_approval(state: BuilderState) -> dict:
     pending_tc_id = state.get("pending_tool_call_id")
 
     if approved:
-        close_msgs = close_pending_tool_card(
-            pending_tc_id, ToolNames.PROMPT_APPROVAL, "승인됨"
-        )
+        close_msgs = close_pending_tool_card(pending_tc_id, ToolNames.PROMPT_APPROVAL, "승인됨")
         complete_msgs = build_phase_complete(
             5,
             ensure_todos(state),
@@ -111,6 +110,6 @@ async def phase5_approval(state: BuilderState) -> dict:
     return {
         "messages": close_msgs,
         "last_revision_message": revision_text,
-        "system_prompt": None,  # clear so generate re-runs
+        "system_prompt": None,
         "pending_tool_call_id": None,
     }

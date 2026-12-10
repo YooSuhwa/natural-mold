@@ -33,6 +33,7 @@ from tests.authz.unit_scope_fixture import (
     ensure_unit_scope,
     unit_context,
 )
+from tests.feature_setting_helpers import enable_child_instructions
 
 
 def _agent(
@@ -64,12 +65,16 @@ def _agent(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("enable_child_tasks", [False, True])
 async def test_build_subagents_config_uses_child_identity_tools_skills_and_interrupts(
+    enable_child_tasks: bool,
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.agent_runtime.delegated_child_control import task_lifecycles
     from app.agent_runtime.subagents import build_subagents_config
 
+    enable_child_instructions(monkeypatch, enable_child_tasks)
     owner_id = uuid.uuid4()
     caller_id = uuid.uuid4()
     await ensure_unit_scope(
@@ -132,7 +137,7 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
         base_url=None,
         system_prompt=parent.system_prompt,
         tools_config=[{"name": "parent_only_tool"}],
-        thread_id="thread-1",
+        thread_id=str(uuid.uuid4()),
         agent_id=str(parent.id),
         agent_name=parent.name,
         user_id=str(parent.user_id),
@@ -198,8 +203,6 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
         "app.agent_runtime.subagents.chat_service.build_agent_skills", fake_agent_skills
     )
 
-    # F-06 boundary: the child's legacy owner check ran inside the faked
-    # ``build_agent_skills`` before; these transient rows have no loaded relations.
     async def fake_plan(planner: RuntimeAccessPlanner, agent: Agent, **_: object):
         subject = subject_for_agent(agent, planner.context, planner.identity)
         return RuntimeAccessPlan(agent, subject, (), (), (), ())
@@ -217,6 +220,13 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
         is_trigger_mode=False,
     )
 
+    targets = task_lifecycles(subagents)
+    assert list(targets) == ([child.runtime_name] if enable_child_tasks else [])
+    if enable_child_tasks:
+        binding = targets[child.runtime_name]
+        assert binding.child_agent_id == child.id
+        assert binding.conversation_id == uuid.UUID(parent_cfg.thread_id)
+        assert binding.context == parent_cfg.org_context
     assert display_names == {child.runtime_name: "Researcher"}
     assert len(subagents) == 1
     spec = subagents[0]
@@ -229,8 +239,59 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
     assert observed_cfgs[0].api_key == "child-key"
     assert observed_cfgs[0].credential_subject_user_id == str(caller_id)
     assert observed_cfgs[0].runtime_policy is parent_cfg.runtime_policy
-    # Memory policy plan 15 (5.2): a child reads no personal memory and gets no writes.
     assert observed_cfgs[0].run_path == "subagent"
+
+
+@pytest.mark.parametrize("new_archived_child", [False, True])
+async def test_leaf_uses_the_locked_tree_without_loading_runtime_relationships(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, new_archived_child: bool
+) -> None:
+    from app.agent_runtime.subagents import build_subagents_config
+    from app.services import chat_service
+    from tests.authz.execution_gateway_testkit import seed_graph
+
+    owner = await seed_graph(db)
+    parent = await chat_service.get_agent_with_tools(db, owner.agent_id, owner.context)
+    assert parent is not None and parent.sub_agent_links == []
+    model = parent.model
+    cfg = AgentConfig(
+        org_context=owner.context,
+        provider=model.provider,
+        model_name=model.model_name,
+        api_key=None,
+        base_url=None,
+        system_prompt="test",
+        tools_config=[],
+        thread_id=str(owner.conversation_ids[0]),
+        agent_id=str(owner.agent_id),
+        user_id=str(owner.context.user_id),
+    )
+    reload_runtime = AsyncMock(side_effect=AssertionError("unexpected graph hydration"))
+    monkeypatch.setattr(chat_service, "get_run_agent_with_tools", reload_runtime)
+    if new_archived_child:
+        child = Agent(
+            org_id=parent.org_id,
+            tenant_id=parent.tenant_id,
+            user_id=parent.user_id,
+            name="Archived child",
+            model_id=model.id,
+            system_prompt="test",
+            archived_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+        db.add(child)
+        await db.flush()
+        db.add(AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=child.id))
+        await db.commit()
+        assert parent.sub_agent_links == []
+        with pytest.raises(AppError) as error:
+            await build_subagents_config(parent, db=db, parent_cfg=cfg, is_trigger_mode=False)
+        assert error.value.code == "AGENT_ARCHIVED"
+    else:
+        assert await build_subagents_config(
+            parent, db=db, parent_cfg=cfg, is_trigger_mode=False
+        ) == ([], {})
+        assert parent.model is model and parent.sub_agent_links == []
+    reload_runtime.assert_not_awaited()
 
 
 @pytest.mark.asyncio

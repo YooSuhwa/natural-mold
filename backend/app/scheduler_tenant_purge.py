@@ -24,7 +24,7 @@ async def tenant_purge_run() -> None:
 
     try:
         await tenant_purge_job.run_tenant_purge_job(still_leader=scheduler_leader_is_healthy)
-    except Exception:  # noqa: BLE001 - keep cron alive
+    except Exception:
         logger.exception("tenant purge failed; will retry next run")
 
 
@@ -48,7 +48,7 @@ async def tenant_export_gc_run() -> None:
 
     try:
         await tenant_export_gc.run_export_gc()
-    except Exception:  # noqa: BLE001 - keep cron alive
+    except Exception:
         logger.exception("tenant export gc failed; will retry next run")
 
 
@@ -61,5 +61,5 @@ def register_tenant_export_gc_job() -> None:
         log_label="tenant export gc",
     )
     job = get_scheduler().get_job(job_id)
-    if job is not None:  # restart recovery: first run right after becoming leader
+    if job is not None:
         job.modify(next_run_time=datetime.now(UTC))

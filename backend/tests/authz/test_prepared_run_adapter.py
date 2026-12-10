@@ -20,10 +20,13 @@ from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_proof import live_proof
 from app.config import settings
+from app.conversation_reference.tools import REFERENCE_TOOL_NAMES
+from app.feature_settings import CHAT_PAST_CONVERSATIONS
 from app.models.agent import Agent
 from app.models.conversation_run import ConversationRun
 from app.models.message_attachment import MessageAttachment
 from app.models.model import Model
+from app.models.organization import Tenant
 from app.services import conversation_stream_service
 from tests.authz import prepared_adapter_testkit as akit
 from tests.authz import prepared_materialization_testkit as kit
@@ -43,10 +46,14 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
     kit.fresh_registry(monkeypatch)
     akit.patch_keys(monkeypatch)
     seeded = await akit.seed(db, child_base_url=CHILD_URL)
+    tenant = await db.get(Tenant, seeded.graph.context.tenant_id)
+    assert tenant is not None
+    tenant.settings = {**(tenant.settings or {}), "features": {CHAT_PAST_CONVERSATIONS: True}}
+    await db.commit()
     memory = akit.Memory()
     prepare = akit.resolver(seeded, tmp_path, memory)
     locked: list[bool] = []
-    resolve_config = prepare._request.resolve_config  # noqa: SLF001
+    resolve_config = prepare._request.resolve_config
 
     async def recording(tx: AsyncSession, run: ConversationRun) -> Any:
         proof = live_proof(tx)
@@ -56,9 +63,11 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
             and proof.cursor.holds(LockClass.AGENT_LIFECYCLE, seeded.graph.agent_id)
             and proof.cursor.holds(LockClass.AGENT_LIFECYCLE, seeded.child_agent_id)
         )
-        return await resolve_config(tx, run)
+        cfg = await resolve_config(tx, run)
+        assert cfg.past_conversations
+        return cfg
 
-    object.__setattr__(prepare._request, "resolve_config", recording)  # noqa: SLF001
+    object.__setattr__(prepare._request, "resolve_config", recording)
     compiled: list[Any] = []
     materials: list[Any] = []
     compile_root, digest = prepared_run_materializer.compile_root, compute_prepared_run_digest
@@ -84,7 +93,7 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
     assert lease.messages == (HumanMessage("hi"),)
     root_tools = lease.runnable.nodes["tools"].bound.tools_by_name
     assert {"lookup", "ask_user", "task"} <= set(root_tools)
-    # MCP tools need approval: merged into the compiled (probe + final) HITL policy.
+    assert REFERENCE_TOOL_NAMES.isdisjoint(root_tools)
     assert len(compiled) == 2 and all("lookup" in policy for policy in compiled)
     assert {"sk-root", "sk-child", "pw-child-secret"} <= lease.secret_values
     (material,) = materials
@@ -98,6 +107,7 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
     assert any(ref.startswith("mcp_server:") for ref in material.secret_reference_ids)
     cfg = prepare.execution_cfg
     assert cfg is not None and cfg.api_key is None and cfg.base_url is None
+    assert cfg.past_conversations is False
     assert cfg.tools_config == [] and cfg.secret_values == set()
     assert cfg.subagent_display_names == {seeded.child_name: "Researcher"}
     assert cfg.recalled_memories
@@ -144,6 +154,12 @@ async def _middleware(db: AsyncSession, seeded: akit.Seeded) -> None:
     agent.middleware_configs = [{"type": "model_retry", "params": {}}]
 
 
+async def _moderation(db: AsyncSession, seeded: akit.Seeded) -> None:
+    agent = await db.get(Agent, seeded.graph.agent_id)
+    assert agent is not None
+    agent.middleware_configs = [{"type": "openai_moderation", "params": {}}]
+
+
 async def _recursion(db: AsyncSession, seeded: akit.Seeded) -> None:
     agent = await db.get(Agent, seeded.graph.agent_id)
     assert agent is not None
@@ -175,20 +191,37 @@ async def _attachment(db: AsyncSession, seeded: akit.Seeded) -> None:
     )
 
 
-# case -> (overrides, expected reason suffix)
 CASES: dict[str, tuple[dict[str, Any], str]] = {
     "middleware": ({"mutate": _middleware}, "middleware:model_retry"),
-    "provider_middleware": ({"provider": "openai"}, "provider_middleware:openai"),
+    "moderation": ({"mutate": _moderation}, "middleware:openai_moderation"),
+    "provider_middleware": ({"provider_middleware": True}, "provider_middleware:anthropic"),
     "memory_tools": ({"memory": ["propose"]}, ":memory_tools"),
     "child_memory_tools": ({"memory": ["off", "propose"]}, ":child:{child}:memory_tools"),
     "recursion_limit": ({"mutate": _recursion}, "recursion_limit"),
     "fallback": ({"fallback": True}, "model_fallback"),
     "child_provider": ({"mutate": _provider}, "child:{child}:provider:bedrock"),
     "child_key": ({"child_key": None}, "child:{child}:llm_credential_missing"),
-    "agent_memory_file_write": ({"policy": LEGACY_RUNTIME_POLICY}, ":agent_memory_file_write"),
     "attachment_input": ({"mutate": _attachment}, ":attachment_input"),
-    # guardrail_policy (approval rules only): tests/authz/test_prepared_guardrails.py
 }
+
+
+@pytest.mark.asyncio
+async def test_legacy_shared_memo_can_be_materialized_read_only(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit.fresh_registry(monkeypatch)
+    akit.patch_keys(monkeypatch)
+    seeded = await akit.seed(db, policy=LEGACY_RUNTIME_POLICY)
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr("app.services.prepared_run_adapter.runtime_data_dir", lambda: data_dir)
+    source = data_dir / "agents" / str(seeded.graph.agent_id) / "AGENTS.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("Shared notes")
+    prepare = akit.resolver(seeded, tmp_path, akit.Memory())
+    lease, _ = await akit.materialize(seeded, prepare, _scripts(seeded))
+    virtual = f"/agents/{seeded.graph.agent_id}/AGENTS.md"
+    assert lease.snapshots["catalog"].read_bytes(virtual) == b"Shared notes"
+    await get_prepared_run_registry().terminalize(seeded.run_id)
 
 
 @pytest.mark.asyncio
@@ -205,6 +238,12 @@ async def test_unsupported_shapes_fail_typed_before_marker(
             return [{"provider": "anthropic", "model_name": "x", "base_url": None}]
 
         monkeypatch.setattr(conversation_stream_service, "resolve_fallback_chain", chain)
+    if options.get("provider_middleware"):
+        from app.agent_runtime import runtime_component_builder
+
+        monkeypatch.setattr(
+            runtime_component_builder, "get_provider_middleware", lambda _provider: ["provider"]
+        )
     seed_options = {k: options[k] for k in ("provider", "policy") if k in options}
     seeded = await akit.seed(db, **seed_options)
     if "mutate" in options:
@@ -224,5 +263,69 @@ async def test_unsupported_shapes_fail_typed_before_marker(
     assert row is not None and row.status == "queued" and row.runtime_materialized_at is None
 
 
+@pytest.mark.asyncio
+async def test_stored_middleware_that_never_runs_does_not_keep_the_run_off_the_lease(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disabled or unknown stored type installs nothing on either path (one that runs
+    still refuses: ``CASES["middleware"]``)."""
+    kit.fresh_registry(monkeypatch)
+    akit.patch_keys(monkeypatch)
+    seeded = await akit.seed(db)
+    for agent_id in (seeded.graph.agent_id, seeded.child_agent_id):
+        agent = await db.get(Agent, agent_id)
+        assert agent is not None
+        agent.middleware_configs = [
+            {"type": "shell_tool", "params": {"startup_commands": ["id"]}},
+            {"type": "retired_type", "params": {}},
+        ]
+    await db.commit()
+    prepare = akit.resolver(seeded, tmp_path, akit.Memory())
+
+    lease, _ = await akit.materialize(seeded, prepare, _scripts(seeded), kit.FakeMcpServer())
+
+    assert lease.binding.run_id == seeded.run_id
+    assert f"root/{seeded.child_name}" in lease.binding.participant_paths
+    await get_prepared_run_registry().terminalize(seeded.run_id)
+
+
 def test_prepared_run_lease_gate_defaults_off() -> None:
     assert settings.prepared_run_lease_enabled is False
+
+
+@pytest.mark.asyncio
+async def test_a_lease_is_told_its_memory_tiers(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D3-b: a lease reads memory by profile and recall only and writes none, and says so."""
+    from app.services import prepared_run_adapter as adapter
+
+    kit.fresh_registry(monkeypatch)
+    akit.patch_keys(monkeypatch)
+    seeded = await akit.seed(db)
+
+    class Scoped(akit.Memory):
+        def reads(self) -> adapter.MemoryReads:
+            base = super().reads()
+
+            async def context(cfg: Any, tx: Any) -> tuple[str, list[dict[str, Any]]]:
+                cfg.memory_search_scopes = "both"
+                return await base.context(cfg, tx)
+
+            return adapter.MemoryReads(write_policy=base.write_policy, context=context)
+
+    prompts: list[str] = []
+    original = adapter.build_preparation_inputs
+
+    def spy(sources: Any, *args: Any, **kwargs: Any) -> Any:
+        prompts.append(sources.memory_prompt)
+        return original(sources, *args, **kwargs)
+
+    monkeypatch.setattr(adapter, "build_preparation_inputs", spy)
+    prepare = akit.resolver(seeded, tmp_path, Scoped())
+    await akit.materialize(seeded, prepare, _scripts(seeded), kit.FakeMcpServer())
+    (prompt,) = prompts
+    assert prompt.startswith("## Remembered")
+    assert "- 읽기: 사용자 개인 기억, 이 에이전트에서의 기억 (프로필)." in prompt
+    assert "- 저장: 이번 실행은 기억을 저장하지 않습니다." in prompt
+    assert "search_memory" not in prompt

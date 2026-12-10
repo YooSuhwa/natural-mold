@@ -10,19 +10,23 @@ from __future__ import annotations
 import uuid
 from datetime import date
 from decimal import Decimal
-from typing import Any
 
 import pytest
+from httpx import AsyncClient
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from app.agent_runtime.agent_stream_hooks import _hook_ctx_for_agent
+from app.agent_runtime.run_metrics import RunMetricsAccumulator, TerminalRunState
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.org_context import OrgContext
 from app.hooks import HookResult, SpendHook
+from app.models.agent import Agent
 from app.models.conversation_run import ConversationRun
 from app.models.daily_spend_user import DailySpendUser
-from app.services import assistant_service
+from app.models.token_usage import TokenUsage
+from app.services.conversation_run_metrics_service import persist_run_metrics_and_usage
 from app.services.spend_writer import DailySpendUpdateQueue, SpendEntry
 from app.tenancy.attribution import (
     AttributionNotLoadedError,
@@ -30,7 +34,8 @@ from app.tenancy.attribution import (
     attribute_run,
     usage_columns,
 )
-from tests.conftest import TestSession
+from tests.authz.unit_scope_fixture import unit_context
+from tests.conftest import TestSession, seed_agent
 
 pytestmark = pytest.mark.asyncio
 OWNER, REQUESTER = uuid.uuid4(), uuid.uuid4()
@@ -46,7 +51,6 @@ class _Queue:
 
 
 def _cfg(requester: uuid.UUID) -> AgentConfig:
-    # Trigger/API configs carry the agent owner as ``user_id``; the context is the requester.
     return AgentConfig(
         org_context=OrgContext(org_id=ORG, tenant_id=TENANT, user_id=requester),
         provider="openai",
@@ -76,7 +80,7 @@ async def test_spend_hook_bills_the_run_requester_in_the_run_org(
 
 async def test_aggregates_split_by_organization_and_accumulate_within_one() -> None:
     queue = DailySpendUpdateQueue()
-    queue._session_factory = TestSession  # type: ignore[assignment]
+    queue._session_factory = TestSession
 
     def entry(org: uuid.UUID) -> SpendEntry:
         day = date(2026, 10, 1)
@@ -90,16 +94,44 @@ async def test_aggregates_split_by_organization_and_accumulate_within_one() -> N
     assert totals == {ORG: (4, 2), OTHER_ORG: (2, 1)}
 
 
-async def test_assistant_books_the_callers_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
-    queue = _Queue()
-    monkeypatch.setattr(assistant_service, "spend_queue", queue)
-    context = OrgContext(org_id=ORG, tenant_id=TENANT, user_id=REQUESTER)
-    assistant_service.book_assistant_usage(context, {})
-    usage: dict[str, Any] = {"prompt_tokens": 5, "completion_tokens": 2}
-    assistant_service.book_assistant_usage(context, usage)
-    [entry] = queue.entries
-    assert (entry.user_id, entry.org_id, entry.agent_id) == (REQUESTER, ORG, None)
-    assert (entry.tokens_in, entry.tokens_out) == (5, 2)
+@pytest.mark.parametrize("terminal", ["completed", "canceled"])
+async def test_assistant_books_the_callers_tokens_once_on_terminal_write(
+    client: AsyncClient, db: AsyncSession, terminal: TerminalRunState
+) -> None:
+    _, _, target = await seed_agent(db)
+    await db.commit()
+    bound = await client.put(f"/api/agents/{target.id}/assistant/conversation/settings")
+    assert bound.status_code == 200, bound.text
+    binding = bound.json()
+    context = unit_context(target.user_id)
+    carrier = await db.get(Agent, uuid.UUID(binding["runtime_agent_id"]))
+    assert carrier is not None and carrier.id != target.id
+    run = ConversationRun(
+        conversation_id=uuid.UUID(binding["conversation_id"]),
+        user_id=context.user_id,
+        agent_id=carrier.id,
+        source="chat",
+        status=terminal,
+        **attribute_run("chat", context, carrier).run_columns(),
+    )
+    db.add(run)
+    await db.flush()
+    metrics = RunMetricsAccumulator(started_at=None)
+    metrics.record_private_model_usage(
+        "assistant", {"usage_metadata": {"input_tokens": 5, "output_tokens": 2}}
+    )
+    snapshot = metrics.finalize(terminal)
+    for _ in range(2):
+        await persist_run_metrics_and_usage(db, run=run, snapshot=snapshot, model_name="assistant")
+        await db.commit()
+    (usage,) = (await db.scalars(select(TokenUsage).where(TokenUsage.run_id == run.id))).all()
+    assert (usage.caller_user_id, usage.org_id, usage.tenant_id) == (
+        context.user_id,
+        context.org_id,
+        context.tenant_id,
+    )
+    assert usage.agent_id == carrier.id and usage.agent_id != target.id
+    assert (usage.prompt_tokens, usage.completion_tokens) == (5, 2)
 
 
 class _Agent:
@@ -116,30 +148,6 @@ async def test_callerless_runs_act_as_owners_even_for_per_user_children(source: 
     assert (root.caller_user_id, root.on_behalf_of_user_id) == (REQUESTER, OWNER)
     assert (child.caller_user_id, child.on_behalf_of_user_id) == (REQUESTER, child_owner)
     assert (child.run_source, child.invoker_type) == ("SUBAGENT", "subagent")
-
-
-async def test_assistant_books_usage_even_when_the_stream_is_closed_early(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    queue = _Queue()
-    monkeypatch.setattr(assistant_service, "spend_queue", queue)
-
-    async def build(*_args: object) -> object:
-        return object()
-
-    async def stream(*_args: object, usage_sink: dict[str, Any], **_kwargs: object):
-        usage_sink.update(prompt_tokens=4, completion_tokens=1)
-        yield "event: a\n\n"
-        yield "event: b\n\n"
-
-    monkeypatch.setattr(assistant_service, "build_assistant_agent", build)
-    monkeypatch.setattr(assistant_service, "stream_agent_response", stream)
-    context = OrgContext(org_id=ORG, tenant_id=TENANT, user_id=REQUESTER)
-    generator = assistant_service.stream_assistant_message(None, uuid.uuid4(), context, "t", "hi")  # type: ignore[arg-type]
-    assert await anext(generator) == "event: a\n\n"
-    await generator.aclose()  # client disconnected mid-stream
-    [entry] = queue.entries
-    assert (entry.user_id, entry.tokens_in, entry.tokens_out) == (REQUESTER, 4, 1)
 
 
 async def test_usage_columns_refuse_a_run_without_requester_or_org() -> None:

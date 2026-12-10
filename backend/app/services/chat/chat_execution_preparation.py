@@ -19,18 +19,20 @@ from app.agent_runtime.runtime_policy import (
 from app.authz.agent_execution_scope import (
     AgentExecutionTarget,
     load_agent_tree_for_execution,
+    require_executable_agent_tree,
 )
 from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_scope import lock_private_conversation
 from app.authz.error_codes import agent_archived
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
+from app.authz.organization_execution_locks import execution_conversation_predicate
 from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError, ConflictError
 from app.models.agent import AGENT_RUNTIME_PROFILE_SKILL_BUILDER, Agent
-from app.models.conversation import Conversation
+from app.models.conversation import DEDICATED_CHAT_SOURCES, Conversation
 from app.schemas.conversation_scope import ConversationPolicyTarget, ConversationPromotion
 from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
 from app.services.readiness_gate import abandons_run, require_agent_ready, resume_answers
@@ -52,12 +54,14 @@ async def create_conversation(
     *,
     context: OrgContext,
     source: str = "ui",
+    conversation_id: uuid.UUID | None = None,
 ) -> Conversation:
     executable = await load_agent_tree_for_execution(
         db, AgentExecutionTarget(agent_id, context, run=True)
     )
     agent = next(item for item in executable.agents if item.id == agent_id)
     conv = Conversation(
+        id=conversation_id,
         agent_id=agent_id,
         user_id=context.user_id,
         org_id=context.org_id,
@@ -99,10 +103,10 @@ async def require_executable_conversation(
         raise conversation_not_found() from exc
     row = (
         await db.execute(
-            select(Conversation.agent_id, Conversation.agent_lifecycle_state)
+            select(Conversation.agent_id, Conversation.agent_lifecycle_state, Conversation.source)
             .where(
                 Conversation.id == conversation_id,
-                private_scope_predicate(Conversation, context),
+                execution_conversation_predicate(context),
             )
             .execution_options(populate_existing=True, autoflush=False)
         )
@@ -114,7 +118,14 @@ async def require_executable_conversation(
     await acquire_execution_proof(
         db, context, root_agent_id=row.agent_id, conversation_ids=(conversation_id,)
     )
-    await load_agent_tree_for_execution(db, AgentExecutionTarget(row.agent_id, context, run=True))
+    await require_executable_agent_tree(db, AgentExecutionTarget(row.agent_id, context, run=True))
+    if row.source in DEDICATED_CHAT_SOURCES:
+        from app.services.private_chat_authority import require_dedicated_chat_authority
+
+        conversation = await db.get(Conversation, conversation_id)
+        if conversation is None:
+            raise conversation_not_found()
+        await require_dedicated_chat_authority(db, conversation, context)
     return row.agent_id
 
 
@@ -125,6 +136,7 @@ async def prepare_executable_conversation(
     *,
     agent_checked: bool = False,
     readiness: bool = True,
+    commit_policy_snapshot: bool = True,
 ) -> uuid.UUID:
     """Initialize policy, then reacquire lifecycle authority for config hydration.
 
@@ -136,25 +148,40 @@ async def prepare_executable_conversation(
     agent_id = await require_executable_conversation(db, conversation_id, context)
     if not agent_checked:
         await require_agent_run(context, agent_id)
-        if readiness:
+        conversation = await db.get(Conversation, conversation_id)
+        if (
+            readiness
+            and conversation is not None
+            and conversation.source not in DEDICATED_CHAT_SOURCES
+        ):
             await require_agent_ready(db, context, agent_id)
     try:
-        await ensure_conversation_runtime_policy(
+        conversation, _, _ = await ensure_conversation_runtime_policy(
             db, ConversationPolicyTarget(conversation_id, context)
         )
     except RuntimePolicySnapshotError as exc:
         raise ConflictError(exc.code, exc.code) from None
+    if not commit_policy_snapshot:
+        await db.flush([conversation])
+        return agent_id
     await db.commit()
     return await require_executable_conversation(db, conversation_id, context)
 
 
 async def prepare_resumed_conversation(
-    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext, resume: object
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    context: OrgContext,
+    resume: object,
+    *,
+    commit_policy_snapshot: bool = True,
 ) -> uuid.UUID:
     """A resume: the G-02 readiness gate is skipped when every answer ends or abandons
     the run (``abandons_run``), so a blocked agent never traps the user in an interrupt."""
     ready = not abandons_run(resume_answers(resume))
-    return await prepare_executable_conversation(db, conversation_id, context, readiness=ready)
+    return await prepare_executable_conversation(
+        db, conversation_id, context, readiness=ready, commit_policy_snapshot=commit_policy_snapshot
+    )
 
 
 async def promote_draft_conversation(

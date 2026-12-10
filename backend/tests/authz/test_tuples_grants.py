@@ -31,7 +31,6 @@ IN_30_DAYS = GRANTED + timedelta(days=30)
 EXPIRY = {"grant_time": "2026-10-01T00:00:00Z", "grant_duration": "2592000s"}
 CHAT_ONLY: dict[str, JsonValue] = {"allowed_sources": ["CHAT"]}
 CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
-    # resource_grants state=active -> principal relation resource
     ("user_viewer", grant("skill", "viewer", "user", U), specs("user:U viewer skill:R")),
     ("group_editor", grant("tool", "editor", "group", G), specs("group:G#member editor tool:R")),
     ("user_manager", grant("agent", "manager", "user", U), specs("user:U manager agent:R")),
@@ -57,14 +56,12 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
     ),
     ("revoking", grant("skill", "viewer", "user", U, state="revoking"), set()),
     ("revoked", grant("skill", "viewer", "user", U, state="revoked"), set()),
-    # expires_at -> non_expired_grant(grant_time, grant_duration); expired -> nothing
     ("expired_at_now", grant("agent", "consumer", "user", U, expires_at=NOW), set()),
     (
         "expiring",
         grant("agent", "consumer", "user", U, expires_at=IN_30_DAYS),
         {spec("user:U consumer agent:R", "non_expired_grant", **EXPIRY)},
     ),
-    # MCP server agent delegation always carries allowed_run_source (default: every source)
     (
         "mcp_delegation_chat_only",
         grant(
@@ -78,7 +75,6 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
         ),
         {spec("agent:A consumer mcp_server:R", "allowed_run_source", **CHAT_ONLY)},
     ),
-    # system tool/skill/MCP x allowed org -> allowed_org + organization#member consumer
     *[
         (
             f"system_{kind}_allowed_org",
@@ -91,13 +87,11 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
         (f"system_{kind}_fanout", fanout(kind), specs(f"organization:O#member consumer {kind}:R"))
         for kind in ("tool", "skill", "mcp_server")
     ],
-    # visible model x company x org -> organization#member consumer llm_model
     (
         "visible_model_fanout",
         fanout("llm_model", resource_id=M),
         specs("organization:O#member consumer llm_model:M"),
     ),
-    # company credential (scope=tenant) x allowed org -> allowed_org + consumer
     (
         "tenant_credential_allowed_org",
         grant("credential", "allowed_org", "organization", ORG),
@@ -108,7 +102,6 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
         grant("credential", "consumer", "organization", ORG),
         specs("organization:O#member consumer credential:R"),
     ),
-    # system marketplace item x org -> organization#member viewer (C-01 backfill: installer)
     (
         "system_marketplace_viewer",
         fanout("marketplace_item", "viewer", tenant_id=ID["T"]),
@@ -126,7 +119,7 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
             ORG,
             grant_kind="migration",
             tenant_id=ID["T"],
-        ),  # fmt: skip
+        ),
         specs(
             "organization:O#member installer marketplace_item:R",
             "tenant:T tenant marketplace_item:R",

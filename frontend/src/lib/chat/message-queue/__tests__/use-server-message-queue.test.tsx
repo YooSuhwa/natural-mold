@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  accepting: vi.fn(() => false),
   list: vi.fn(),
   edit: vi.fn(),
   remove: vi.fn(),
@@ -10,16 +11,76 @@ const mocks = vi.hoisted(() => ({
   resume: vi.fn(),
 }))
 
+vi.mock('@/lib/hooks/use-feature-settings', () => ({ useAgentInboxAccepting: mocks.accepting }))
+
 vi.mock('@/lib/api/conversation-run-inputs', () => ({
   conversationRunInputsApi: mocks,
 }))
 
-import { useServerMessageQueue } from '../use-server-message-queue'
+import { useServerMessageQueue, useWatchForQueueArrivals } from '../use-server-message-queue'
+import { queuedInput, queueList } from './server-message-queue-test-fixtures'
 
 describe('useServerMessageQueue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.accepting.mockReturnValue(false)
     mocks.list.mockResolvedValue({ queue_paused: false, items: [] })
+  })
+
+  it('ignores a delayed queue read made before the active output policy changed', async () => {
+    const old = Promise.withResolvers<ReturnType<typeof queueList>>()
+    mocks.list
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce(queueList([queuedInput({ id: 'new' })]))
+    const view = renderHook(
+      (version: string) =>
+        useServerMessageQueue({
+          conversationId: 'conversation-1',
+          outputPolicyVersion: version,
+          submit: vi.fn(),
+          onClaimedRun: vi.fn(),
+        }),
+      { initialProps: 'old-policy' },
+    )
+    view.rerender('new-policy')
+    await waitFor(() => expect(view.result.current.snapshot.items[0]?.id).toBe('new'))
+    await act(async () => {
+      old.resolve(queueList([queuedInput({ id: 'old' })]))
+    })
+    expect(view.result.current.snapshot.items.map((row) => row.id)).toEqual(['new'])
+    view.unmount()
+  })
+
+  it('discovers agent inputs in an empty visible queue only while the installation accepts them', async () => {
+    vi.useFakeTimers()
+    const hook = renderHook(() => {
+      const queue = useServerMessageQueue({
+        conversationId: 'inbox',
+        submit: vi.fn(),
+        onClaimedRun: vi.fn(),
+      })
+      useWatchForQueueArrivals('inbox', queue.controller, queue.snapshot)
+    })
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(mocks.list).toHaveBeenCalledTimes(1)
+      mocks.accepting.mockReturnValue(true)
+      hook.rerender()
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(mocks.list).toHaveBeenCalledTimes(2)
+      const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(mocks.list).toHaveBeenCalledTimes(2)
+      visible.mockReturnValue('visible')
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      expect(mocks.list).toHaveBeenCalledTimes(3)
+    } finally {
+      hook.unmount()
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+    }
   })
 
   it('hydrates the authoritative queue on mount and exposes one stable controller', async () => {

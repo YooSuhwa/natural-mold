@@ -15,14 +15,14 @@ ReadinessResult = Literal[
     "ready", "no_permission", "connect_by_me", "owner_must_connect", "unavailable"
 ]
 ReadinessOverall = Literal["ready", "needs_connection", "limited", "blocked"]
-ReadinessKind = Literal["llm_model", "tool", "mcp_server", "skill", "sub_agent"]
+ReadinessKind = Literal["llm_model", "tool", "mcp_server", "skill", "sub_agent", "middleware"]
 
 
 class ReadinessCredential(BaseModel):
     mode: str
-    status: str  # active | auth_needed | expired | missing | unusable
-    credential_id: uuid.UUID | None = None  # only the caller's own credential
-    definition_key: str | None = None  # connect_by_me only: the type the caller connects
+    status: str
+    credential_id: uuid.UUID | None = None
+    definition_key: str | None = None
 
 
 class ReadinessAction(BaseModel):
@@ -40,17 +40,18 @@ class ReadinessItemResponse(BaseModel):
     count: int | None = None
     credential: ReadinessCredential | None = None
     action: ReadinessAction | None = None
+    missing_tools: list[str] | None = None
 
 
 class AgentReadinessResponse(BaseModel):
-    agent_id: uuid.UUID | None = None  # only for a caller who may view the agent's settings
+    agent_id: uuid.UUID | None = None
     overall: ReadinessOverall
     identity_mode: str
     items: list[ReadinessItemResponse]
 
 
 class OwnerNotifyResponse(BaseModel):
-    notified: int  # notices written (merged per credential for 24 hours); 0 = none
+    notified: int
 
 
 class ReadinessSummaryRequest(BaseModel):

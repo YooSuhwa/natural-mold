@@ -80,9 +80,6 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
 
   const effectiveTestCredId = testCredId || llmCredentials[0]?.id || ''
 
-  // Re-seed the form whenever a different model is opened. Sync from props
-  // (parent owns the canonical Model row) is the textbook valid use of an
-  // effect; the pragma silences the React Compiler heuristic.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!model) return
@@ -129,7 +126,6 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
           supports_function_calling: supportsTools,
           supports_reasoning: supportsReasoning,
           ...modelKindPayload(kind, dimensions),
-          // An embedding model cannot be the default (agents bind the default).
           is_default: isEmbedding ? false : isDefault,
           is_visible: isVisible,
         },
@@ -430,7 +426,6 @@ function ModelHealthPanel({
   const runHealthCheck = useRunHealthCheck()
 
   const llmCredentials = useMemo(() => filterLlmCredentials(credentials), [credentials])
-  // Shared resolver — same picks as /models row [Check] and the Test dialog.
   const matchedDefault = useMemo(
     () =>
       resolveCredentialForModel(
@@ -439,9 +434,6 @@ function ModelHealthPanel({
       ) ?? '',
     [llmCredentials, provider, defaultCredentialId],
   )
-  // Local override; falls back to the matched default when the user hasn't
-  // explicitly picked another credential. Computed at render-time to avoid
-  // the lint rule against ``setState`` inside ``useEffect``.
   const [override, setOverride] = useState<string>('')
   const credentialId = override || matchedDefault
 

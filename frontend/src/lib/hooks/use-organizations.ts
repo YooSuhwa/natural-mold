@@ -26,14 +26,13 @@ import type {
   TenantOrganizationCreate,
   TenantOrganizationPageQuery,
   TenantOrganizationRename,
+  TenantOrganizationSummary,
 } from '@/lib/types/organization'
 import { requiredQueryValue } from './required-query-value'
 
 export function isStaleVersionError(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'stale_version'
 }
-
-// ----------------------------- self navigation -----------------------------
 
 export function useMyOrganizations() {
   return useQuery({
@@ -53,18 +52,11 @@ export function useActiveOrganization() {
   }
 }
 
-/**
- * POST /api/me/active-org only. The 13.11 reset (gate, unmount, cache/storage
- * purge, org list update, landing, remount) is sequenced by
- * OrgContextProvider so nothing from the previous org re-renders or refetches.
- */
 export function useSwitchActiveOrganization() {
   return useMutation({
     mutationFn: (orgId: string) => meOrganizationsApi.setActive(orgId),
   })
 }
-
-// ----------------------------- company directory -----------------------------
 
 export function useTenantOverview(tenantId: string | null | undefined) {
   return useQuery({
@@ -85,6 +77,25 @@ export function useTenantOrganizations(
     queryFn: () => tenantOrganizationsApi.list(requiredQueryValue(tenantId, 'tenant id'), query),
     enabled: !!tenantId,
     retry: false,
+  })
+}
+
+export function useCompanyOrganizationOptions(tenantId: string) {
+  return useQuery({
+    queryKey: organizationQueryKeys.tenantOptions(tenantId),
+    queryFn: async () => {
+      const items: TenantOrganizationSummary[] = []
+      let cursor: string | null = null
+      do {
+        const page = await tenantOrganizationsApi.list(tenantId, { limit: 200, cursor })
+        if (page.view !== 'admin') return []
+        items.push(...page.items)
+        cursor = page.has_more ? page.next_cursor : null
+      } while (cursor)
+      return items
+    },
+    retry: false,
+    staleTime: 60_000,
   })
 }
 
@@ -146,8 +157,6 @@ export function useRestoreTenantOrganization(tenantId: string) {
     onSettled: () => invalidate(tenantId),
   })
 }
-
-// ----------------------------- organization administration -----------------------------
 
 export function useOrganizationInfo(orgId: string | null | undefined) {
   return useQuery({
@@ -212,7 +221,6 @@ export function useOrgCapabilities(orgId: string | null | undefined, query: Dire
 
 const GRANT_PAGE_LIMIT = 200
 
-/** Walk every page so callers never see a partial grant set. */
 async function collectAllPages<Entry>(
   load: (cursor: string | null) => Promise<DirectoryPage<Entry>>,
 ): Promise<DirectoryPage<Entry>> {
@@ -230,10 +238,6 @@ async function collectAllPages<Entry>(
 type GrantKind = 'roles' | 'capabilities'
 type GrantEntry<Kind extends GrantKind> = Kind extends 'roles' ? RoleGrantView : CapabilityGrantView
 
-/**
- * One principal's *complete* role or capability set (server-filtered, all pages).
- * Replace writes overwrite the whole set, so editors must seed from this.
- */
 export function usePrincipalGrantSet<Kind extends GrantKind>(
   orgId: string,
   kind: Kind,
@@ -258,23 +262,24 @@ export function usePrincipalSearch(
   orgId: string | null | undefined,
   q: string,
   types: readonly PrincipalSearchType[],
+  viewId?: string,
 ) {
   const trimmed = q.trim()
+  const key = organizationQueryKeys.principals(orgId, trimmed, types.join(','))
   return useQuery({
-    queryKey: organizationQueryKeys.principals(orgId, trimmed, types.join(',')),
-    queryFn: () =>
-      orgAdminApi.searchPrincipals(requiredQueryValue(orgId, 'org id'), trimmed, types),
+    queryKey: viewId ? [...key, viewId] : key,
+    queryFn: () => {
+      const id = requiredQueryValue(orgId, 'org id')
+      return viewId
+        ? orgAdminApi.searchPrincipals(id, trimmed, types, 'no-store')
+        : orgAdminApi.searchPrincipals(id, trimmed, types)
+    },
     enabled: !!orgId && trimmed.length >= 2,
     retry: false,
-    staleTime: 30_000,
+    ...(viewId ? { gcTime: 0, staleTime: 0 } : { staleTime: 30_000 }),
   })
 }
 
-/**
- * Every org write bumps the organization version, so on success *and* on
- * failure (stale_version) the whole org-admin subtree is refetched to pick up
- * the current version.
- */
 function useOrgWrite<Variables, Result>(
   orgId: string,
   mutationFn: (variables: Variables & { version: string }) => Promise<Result>,

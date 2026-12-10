@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import stat
@@ -25,7 +26,7 @@ ISOLATED_RUN_ROOT_PREFIX = ".moldy-test-run."
 
 
 def _run_measurement(argv: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> None:
-    subprocess.run(argv, cwd=cwd, env=env, check=True)  # noqa: S603 - reviewed argv
+    subprocess.run(argv, cwd=cwd, env=env, check=True)
 
 
 def _require_fresh_report(path: Path) -> None:
@@ -99,7 +100,20 @@ def _coverage_temp_parent() -> Path | None:
     return canonical
 
 
-def run_gate(kind: str, repo_root: Path, *, workers: int | None = None) -> None:
+def run_gate(
+    kind: str,
+    repo_root: Path,
+    *,
+    workers: int | None = None,
+    shard: int | None = None,
+    artifact: Path | None = None,
+) -> None:
+    if (shard is None) != (artifact is None) or (
+        shard is not None and (kind != "backend" or shard not in (1, 2, 3, 4))
+    ):
+        raise CoverageContractError(
+            "backend shards require an artifact directory and index 1 through 4"
+        )
     if workers is not None and (kind != "backend" or workers < 1):
         raise CoverageContractError("parallel coverage workers apply only to the backend")
     baseline = repo_root / kind / "quality/coverage-baseline.json"
@@ -116,10 +130,23 @@ def run_gate(kind: str, repo_root: Path, *, workers: int | None = None) -> None:
             pytest_temp_root.mkdir(mode=0o700)
             environment = dict(os.environ)
             environment["TMPDIR"] = str(pytest_temp_root)
-            # Coverage data (and xdist worker shards) stay inside the private root.
             environment["COVERAGE_FILE"] = str(report_root / ".coverage")
             uv = _backend_uv()
             parallel = [] if workers is None else ["-n", str(workers)]
+            coverage_args = [f"--cov-report=json:{report}"]
+            if shard is not None:
+                report = report_root / ".coverage"
+                coverage_args = [
+                    "-p",
+                    "tests.unit_shard_plugin",
+                    "-rsxX",
+                    "--ignore=tests/external",
+                    "--ignore=tests/authz/test_i09_tls_lane.py",
+                    f"--unit-shard={shard}",
+                    f"--unit-receipt={report_root / 'receipt.json'}",
+                    "--cov-config=quality/shard.coveragerc",
+                    "--cov-report=",
+                ]
             _run_measurement(
                 [
                     uv,
@@ -128,7 +155,7 @@ def run_gate(kind: str, repo_root: Path, *, workers: int | None = None) -> None:
                     *parallel,
                     "--cov=app",
                     f"--basetemp={pytest_base_temp}",
-                    f"--cov-report=json:{report}",
+                    *coverage_args,
                 ],
                 cwd=repo_root / "backend",
                 env=environment,
@@ -156,7 +183,15 @@ def run_gate(kind: str, repo_root: Path, *, workers: int | None = None) -> None:
         verify_provenance(provenance, repo_root)
         _require_fresh_report(report)
         verify_provenance(provenance, repo_root)
-        if kind == "backend":
+        if artifact is not None:
+            receipt = report_root / "receipt.json"
+            _require_fresh_report(receipt)
+            data = json.loads(receipt.read_text())
+            data["commit"] = provenance.head_sha
+            artifact.mkdir()
+            shutil.copyfile(report, artifact / "coverage.db")
+            (artifact / "receipt.json").write_text(json.dumps(data))
+        elif kind == "backend":
             check_backend(baseline, report)
         else:
             check_frontend(baseline, report)
@@ -170,9 +205,17 @@ def main() -> int:
         type=int,
         help="backend only: measure with pytest-xdist so one run is both suite and gate",
     )
+    parser.add_argument("--shard", type=int, choices=(1, 2, 3, 4))
+    parser.add_argument("--artifact", type=Path)
     args = parser.parse_args()
     repo_root = Path(__file__).resolve().parent.parent
-    run_gate(args.kind, repo_root, workers=args.workers)
+    run_gate(
+        args.kind,
+        repo_root,
+        workers=args.workers,
+        shard=args.shard,
+        artifact=args.artifact,
+    )
     return 0
 
 

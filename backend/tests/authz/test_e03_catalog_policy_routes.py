@@ -32,7 +32,7 @@ pytest_plugins = ["tests.authz.org_context_fixture"]
 
 @pytest.fixture
 def store(raw_test_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[OwnerStore]:
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
+    monkeypatch.setattr("app.database.async_session", TestSession)
     fake = OwnerStore()
     service = AuthzService(fake, mode="enforce")
 
@@ -63,19 +63,16 @@ async def _seed(db: AsyncSession, fixture: OrgFixture) -> Catalog:
 async def test_enforced_put_turns_can_use_off_and_back_on(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture, store: OwnerStore
 ) -> None:
-    # Given: an organization whose catalog was backfilled into OpenFGA.
     catalog = await _seed(db, org_fixture)
     await backfill_catalog_fanout(TestSession, org_fixture.user.id, org_id=org_fixture.first)
     await process_outbox(TestSession, store)
     tool, model = f"tool:{catalog.tool}", f"llm_model:{catalog.model}"
     assert can_use(store, org_fixture.first, tool) and can_use(store, org_fixture.first, model)
-    # When: the organization admin turns the tool and the model off.
     off = [
         {"type": "tool", "id": str(catalog.tool), "enabled": False},
         {"type": "model", "id": str(catalog.model), "enabled": False},
     ]
     changed = await _put(raw_client, org_fixture, off)
-    # Then: the deletes landed before the response; no member keeps can_use.
     assert changed.status_code == 200, changed.text
     assert not can_use(store, org_fixture.first, tool)
     assert not can_use(store, org_fixture.first, model)
@@ -84,7 +81,6 @@ async def test_enforced_put_turns_can_use_off_and_back_on(
         select(ResourceGrant.state).where(ResourceGrant.resource_id == catalog.tool)
     )
     assert set(revoked) == {"revoked"}
-    # The returned ETag is the stored version: a follow-up edit is not a stale write.
     headers = {**org_fixture.session.headers(), "If-Match": changed.headers["etag"]}
     path = f"/api/orgs/{org_fixture.first}/catalog-policy"
     restored = await raw_client.put(path, json={"items": []}, headers=headers)
@@ -96,7 +92,6 @@ async def test_legacy_put_stores_policy_without_fanout_writes(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
     catalog = await _seed(db, org_fixture)
-    # The fixture's signup queued its (inert in legacy) membership tuples; the PUT adds none.
     queued = await db.scalar(select(func.count()).select_from(AuthzOutbox))
     changed = await _put(
         raw_client, org_fixture, [{"type": "tool", "id": str(catalog.tool), "enabled": False}]

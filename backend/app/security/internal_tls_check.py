@@ -28,7 +28,6 @@ _EXEMPT_HINT = (
     "or list the host in INTERNAL_PLAINTEXT_HOSTS (same-host Compose installs only; "
     "see docs/operator-setup.md section 7)"
 )
-# (setting name, attribute, driver); asyncpg reads ``ssl``, libpq reads ``sslmode``.
 _DATABASE_URLS: tuple[tuple[str, str, str], ...] = (
     ("DATABASE_URL", "database_url", "asyncpg"),
     ("MIGRATION_DATABASE_URL", "migration_database_url", "asyncpg"),
@@ -83,9 +82,7 @@ def _database_issue(name: str, raw: str, driver: str, exempt: frozenset[str]) ->
     except ArgumentError:
         return f"{name} is not a valid database URL."
     if url.drivername.startswith("sqlite") or _is_unix_socket(url):
-        return None  # a local file or socket is not an internal network hop
-    # A ``host``/``hostaddr`` query override decides where libpq/asyncpg really
-    # connect, so the URL's host name cannot vouch for a plaintext exemption.
+        return None
     overrides = _query_values(url, "host") + _query_values(url, "hostaddr")
     if not overrides and (url.host or "").lower() in exempt:
         return None

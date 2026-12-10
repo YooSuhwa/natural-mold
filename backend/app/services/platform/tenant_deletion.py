@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import audit_actions
 from app.authz.error_codes import authorization_error
+from app.authz.room_membership_sync import sync_room_boundaries
 from app.config import settings
 from app.exceptions import AppError
 from app.models.organization import Tenant
@@ -70,6 +71,8 @@ async def schedule_tenant_deletion(
         due = moment + timedelta(days=settings.tenant_deletion_grace_days)
         tenant.status, tenant.deletion_due_at = "deletion_scheduled", due
         tenant.updated_at = bump_timestamp(tenant.updated_at)
+        if previous == "active":
+            await sync_room_boundaries(db, tenant.id)
         metadata = {"previous_status": previous, "deletion_due_at": due.isoformat()}
         await record(command, tenant, audit_actions.TENANT_DELETION_SCHEDULE, metadata, reason)
         await db.commit()

@@ -1,0 +1,52 @@
+.office-room-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.office-room-labels > .office-room-label {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: block;
+  max-width: clamp(5.5rem, 17vw, 9rem);
+  min-height: 1.5rem;
+  padding: 0.125rem 0.45rem;
+  overflow: hidden;
+  color: var(--popover-foreground, #243e37);
+  background: var(--popover, #fffdf4);
+  border: 1px solid var(--border, #d6d4c7);
+  border-radius: var(--radius, 0.5rem);
+  font:
+    600 0.75rem / 1.25 system-ui,
+    sans-serif;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.office-room-labels > .office-room-label:focus-visible {
+  outline: 2px solid var(--ring, #206b55);
+  outline-offset: 1px;
+}
+.office-room-label > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.office-room-label > [hidden] {
+  display: none;
+}
+.office-room-decision-badge {
+  position: absolute; inset: 0 auto auto 0; min-height: 1.75rem; z-index: 2;
+  padding: 0.15rem 0.55rem; white-space: nowrap; pointer-events: auto;
+  font: 750 .72rem/1.25 system-ui, sans-serif;
+  background: var(--moldy-approval-paper, #fff1cf);
+  border-color: var(--moldy-approval-outline, #b9874a);
+  color: var(--moldy-approval-text, #744818);
+}
+.office-room-decision-badge[data-office-wait="question"] {
+  background: #deedf2; border-color: #769faf; color: #204f61;
+}
+.office-room-decision-badge[hidden] { display: none; }
+.office-room-activity { color: #35624e; font-size: .67rem; }
+.office-room-label[data-office-team-lead] { border-color: #607f47; }

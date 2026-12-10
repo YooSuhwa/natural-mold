@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -20,7 +21,7 @@ async def run_shutdown_steps(steps: tuple[ShutdownStep, ...]) -> list[BaseExcept
     for name, step in steps:
         try:
             await step()
-        except BaseException as error:  # noqa: BLE001 - teardown must continue through every owner
+        except BaseException as error:
             logger.exception("Shutdown step failed: %s", name)
             errors.append(error)
     return errors
@@ -32,7 +33,7 @@ async def lifespan_cleanup_boundary(cleanup: CleanupRunner) -> AsyncGenerator[No
     primary_error: BaseException | None = None
     try:
         yield
-    except BaseException as error:  # noqa: BLE001 - preserve body failure through teardown
+    except BaseException as error:
         primary_error = error
         raise
     finally:
@@ -48,8 +49,10 @@ async def shutdown_runtime_resources() -> list[BaseException]:
     from app.agent_runtime.tool_factory import close_tool_http_client
     from app.authz.runtime import close_authz_runtime
     from app.database import shutdown_database
+    from app.jobs import wake
     from app.scheduler import release_scheduler_leader, stop_scheduler
     from app.services.conversation_run_worker import get_run_task_registry
+    from app.services.room_progress_dispatcher import stop_room_progress
     from app.services.skill_evaluation_worker import skill_evaluation_worker
     from app.services.spend_writer import spend_queue
 
@@ -66,16 +69,18 @@ async def shutdown_runtime_resources() -> list[BaseException]:
         await checkpoint()
 
     async def close_scheduler() -> None:
-        stop_scheduler()
+        await asyncio.to_thread(stop_scheduler)
         await release_scheduler_leader()
 
     return await run_shutdown_steps(
         (
             ("skill_worker", close_skill_worker),
             ("run_registry", close_run_registry),
+            ("room_progress", stop_room_progress),
             ("brokers", close_brokers),
             ("scheduler", close_scheduler),
             ("spend_queue", spend_queue.stop),
+            ("wake", wake.close),
             ("tool_http_client", close_tool_http_client),
             ("authz", close_authz_runtime),
             ("checkpointer", shutdown_checkpointer),

@@ -26,7 +26,11 @@ from app.authz.agent_execution_scope import (
     AgentExecutionTarget,
     load_agent_tree_for_execution,
 )
-from app.authz.conversation_scope import load_private_conversation, lock_private_conversation
+from app.authz.conversation_scope import (
+    load_private_conversation,
+    lock_private_conversation,
+    readable_conversation,
+)
 from app.authz.error_codes import agent_archived
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
@@ -38,7 +42,7 @@ from app.models.agent import (
     AGENT_RUNTIME_PROFILE_STANDARD,
     Agent,
 )
-from app.models.conversation import Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.message_attachment import MessageAttachment
@@ -83,7 +87,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Compatibility re-exports: names this module exposed before the I4 split.
 __all__ = ["clear_active_branch_override", "mark_conversation_read", "maybe_set_auto_title"]
 __all__ += ["set_active_branch", "touch_conversation", "update_conversation"]
 __all__ += ["create_conversation", "prepare_executable_conversation"]
@@ -98,11 +101,6 @@ __all__ += ["RuntimePolicySnapshotError", "runtime_policy_to_json", "AgentExecut
 __all__ += ["load_agent_tree_for_execution", "agent_archived", "ConflictError", "AppError"]
 __all__ += ["AGENT_RUNTIME_PROFILE_SKILL_BUILDER", "AGENT_RUNTIME_PROFILE_STANDARD"]
 __all__ += ["ConversationSort", "ConversationPolicyTarget", "ConversationPromotion", "or_"]
-
-
-# ---------------------------------------------------------------------------
-# Conversations CRUD
-# ---------------------------------------------------------------------------
 
 
 async def list_conversations(
@@ -121,16 +119,22 @@ async def list_conversations(
     return list(result.scalars().all())
 
 
-async def is_agent_owned_by_user(
+async def owned_agent_profile(
     db: AsyncSession, agent_id: uuid.UUID, context: OrgContext
-) -> bool:
+) -> str | None:
     await require_private_actor(db, context)
     result = await db.execute(
-        select(Agent.id)
+        select(Agent.runtime_profile)
         .where(Agent.id == agent_id, private_scope_predicate(Agent, context))
         .limit(1)
     )
-    return result.scalar_one_or_none() is not None
+    return result.scalar_one_or_none()
+
+
+async def is_agent_owned_by_user(
+    db: AsyncSession, agent_id: uuid.UUID, context: OrgContext
+) -> bool:
+    return await owned_agent_profile(db, agent_id, context) is not None
 
 
 async def gc_orphan_draft_conversations(db: AsyncSession, cleanup: DraftConversationCleanup) -> int:
@@ -157,11 +161,6 @@ async def gc_orphan_draft_conversations(db: AsyncSession, cleanup: DraftConversa
     number of drafts deleted.
     """
 
-    # Reject (rather than clamp) a non-positive retention. ``retention_hours == 0``
-    # sets ``cutoff = now`` and would delete a draft the user opened moments ago (still
-    # typing), so a mis-set ``0`` must surface loudly as a config error instead of
-    # silently destroying live drafts or silently substituting a value the operator
-    # never chose.
     retention_hours = cleanup.retention_hours
     if retention_hours <= 0:
         raise ValueError(f"retention_hours must be >= 1, got {retention_hours}")
@@ -229,7 +228,8 @@ async def get_owned_ui_conversation_with_agent(
     result = await db.execute(
         private_scoped(
             select(Conversation).where(
-                Conversation.id == conversation_id, Conversation.source == "ui"
+                Conversation.id == conversation_id,
+                Conversation.source.in_(("ui", INDEPENDENT_JOB_SOURCE)),
             ),
             Conversation,
             context,
@@ -241,7 +241,7 @@ async def get_owned_ui_conversation_with_agent(
         .options(contains_eager(Conversation.agent))
         .execution_options(populate_existing=True)
     )
-    return result.unique().scalar_one_or_none()
+    return await readable_conversation(db, result.unique().scalar_one_or_none(), context)
 
 
 async def delete_conversation(
@@ -286,7 +286,6 @@ async def delete_conversation(
         owner_id=str(owner_id),
         conversation_id=str(locked_conversation.id),
     )
-    # Keep retained side history discoverable when its parent is deliberately deleted.
     await db.execute(
         update(Conversation)
         .where(

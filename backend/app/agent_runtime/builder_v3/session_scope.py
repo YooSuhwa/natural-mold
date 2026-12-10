@@ -21,7 +21,9 @@ def state_tenant(state: BuilderState) -> SessionTenant | None:
         return None
 
 
-async def require_execution_session(db: AsyncSession, state: BuilderState) -> BuilderSession:
+async def require_execution_session(
+    db: AsyncSession, state: BuilderState, *, lock: bool = True
+) -> BuilderSession:
     """Restore the frozen checkpoint tuple; missing legacy scope fails closed."""
     try:
         session_id = UUID(state.get("session_id", ""))
@@ -33,12 +35,12 @@ async def require_execution_session(db: AsyncSession, state: BuilderState) -> Bu
     except ValueError as exc:
         raise session_not_found() from exc
     context = await resolve_private_actor(db, actor)
-    row = await db.scalar(
+    query = (
         select(BuilderSession)
         .where(BuilderSession.id == session_id, private_scope_predicate(BuilderSession, context))
-        .with_for_update()
         .execution_options(populate_existing=True, autoflush=False)
     )
+    row = await db.scalar(query.with_for_update() if lock else query)
     if row is None:
         raise session_not_found()
     return row

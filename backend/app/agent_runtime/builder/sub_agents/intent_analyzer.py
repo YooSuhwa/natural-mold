@@ -49,7 +49,6 @@ async def analyze_intent(user_request: str) -> AgentCreationIntent:
     except (ValueError, TypeError) as exc:
         logger.error("Intent parsing failed after retries: %s, using fallback", exc)
 
-    # fallback
     return AgentCreationIntent(
         agent_name="Custom Agent",
         agent_name_ko="맞춤 에이전트",

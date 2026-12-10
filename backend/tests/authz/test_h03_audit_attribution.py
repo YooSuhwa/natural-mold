@@ -64,7 +64,6 @@ async def test_organization_of_another_company_is_never_paired() -> None:
     async with tenant_session(CONTEXT, maker=TestSession) as db:
         far = await _record(db, metadata={"org_id": str(FAR_ORG_ID)})
         unknown = await _record(db, target_type="organization", target_id=uuid4())
-    # Falls back to the session's own organization, never the foreign pair.
     assert (far.tenant_id, far.org_id) == (TEST_TENANT_ID, TEST_ORG_ID)
     assert unknown.org_id == TEST_ORG_ID
 
@@ -93,4 +92,4 @@ async def test_action_on_another_orgs_resource_is_attributed_to_that_org() -> No
         row = await _record(db, target_type="agent", target_id=agent.id)
         gone = await _record(db, target_type="agent", target_id=uuid4())
     assert (row.tenant_id, row.org_id) == (TEST_TENANT_ID, OTHER_ORG_ID)
-    assert gone.org_id is None  # resource target without a row: no session fallback
+    assert gone.org_id is None

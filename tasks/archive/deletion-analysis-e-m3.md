@@ -22,7 +22,7 @@ M3는 PREBUILT hot path(`chat_service.build_tools_config` 비-MCP 분기)와 UI 
 
 ## 분석 원칙
 
-ADR-008 §이행 전략 + M3 `progress.txt` 파일 경계(피차이/젠슨/저커버그/베조스)를 기준으로, M3 PR이 닫힐 때 안전하게 제거/단순화 가능한 항목만 분류한다. M3 스코프 외 제거 제안은 모두 **보류**로 처리 — "지나가며 정리(drive-by)" 금지. `naver_tools.py`/`google_tools.py`의 `(auth_config or {}).get(...) or settings.*` 패턴은 ADR-008 §11 + 합의된 env fallback 유지 정책이므로 **절대 건드리지 않는다**.
+ADR-008 §이행 전략 + M3 `tasks/archive/progress-backlog-e-m3.txt` 파일 경계(피차이/젠슨/저커버그/베조스)를 기준으로, M3 PR이 닫힐 때 안전하게 제거/단순화 가능한 항목만 분류한다. M3 스코프 외 제거 제안은 모두 **보류**로 처리 — "지나가며 정리(drive-by)" 금지. `naver_tools.py`/`google_tools.py`의 `(auth_config or {}).get(...) or settings.*` 패턴은 ADR-008 §11 + 합의된 env fallback 유지 정책이므로 **절대 건드리지 않는다**.
 
 ---
 
@@ -33,7 +33,7 @@ ADR-008 §이행 전략 + M3 `progress.txt` 파일 경계(피차이/젠슨/저�
 1. **`backend/app/models/tool.py`에는 현재 `provider_name` 컬럼이 없다.** M2에서 `connection_id`는 선반영되었으나 (`tool.py:70-72`), `provider_name`은 S2(피차이)에서 완전 신규 추가가 필요. M2처럼 부분 선반영이 없는 상황 — 피차이에게 명시적으로 전달.
 2. **`Tool.connection_id` 컬럼은 이미 존재(M2 산출)**. 그러나 PREBUILT 경로에서는 **사용하지 않는다** — PREBUILT tool은 `user_id=NULL`인 공유 행이라 per-user 바인딩을 `tool.connection_id`에 저장할 수 없기 때문. ADR-008 §3대로 `user_id + tool.provider_name + is_default=true` 조회가 PREBUILT의 SOT. 이 사실이 S3(젠슨)의 쿼리 설계에서 혼동되지 않도록 사전 공유.
 3. **`tool.credential`과 `tool.credential_id`는 M3 종료 후에도 CUSTOM 경로에서 계속 사용된다 (M4 대상)**. M3 PR에서 삭제 절대 금지. PREBUILT만 "무시"로 전환.
-4. **`connection_service.get_default_connection` 헬퍼는 현재 없다.** S3(젠슨)가 신규 추가해야 하는 항목. 기존 `list_connections`에 `is_default=true` 필터를 추가하는 대신 신규 전용 헬퍼(sync/async 여부는 젠슨 판단 — progress.txt에 따르면 chat_service가 sync이므로 selectinload 또는 별도 sync select 중 선택)가 적절.
+4. **`connection_service.get_default_connection` 헬퍼는 현재 없다.** S3(젠슨)가 신규 추가해야 하는 항목. 기존 `list_connections`에 `is_default=true` 필터를 추가하는 대신 신규 전용 헬퍼(sync/async 여부는 젠슨 판단 — tasks/archive/progress-backlog-e-m3.txt에 따르면 chat_service가 sync이므로 selectinload 또는 별도 sync select 중 선택)가 적절.
 5. **`connection_service.py`는 M1 산출물이라 파일 경계상 M3에서 `get_default_connection` 추가 외 수정 금지**. 이는 M2 보고서 단순화 #3과 동일 원칙.
 6. **env fallback은 tool builder 내부에 이미 구현**(`naver_tools.py`, `google_tools.py`의 `or settings.*` 패턴). 따라서 `chat_service`의 PREBUILT 분기에서 env fallback을 별도 처리할 필요 없음 — `cred_auth = {}`을 전달하면 tool builder가 자동으로 settings.* 사용. S3(젠슨)이 이 점을 혼동해 chat_service에 env 재조회 로직을 끼워넣으면 2중 fallback으로 코드 중복이 생긴다.
 
@@ -108,7 +108,7 @@ else:
 - `get_agent_with_tools` 끝부분에 agent.tool_links 순회하며 **PREBUILT + provider_name 보유 tool 집합**에서 `(user_id, provider_name)` 목록을 수집.
 - user_default_conn_map: 별도 쿼리 1회 — `SELECT * FROM connections WHERE user_id=:u AND type='prebuilt' AND provider_name IN (:providers) AND is_default=true` + `selectinload(Connection.credential)`.
 - dict로 매핑해 `build_tools_config`에 주입. N+1 방지의 핵심.
-- **근거**: progress.txt 고위험 포인트 #1 직접 대응. PREBUILT tool N개마다 connection 쿼리를 날리면 N+1. IN 쿼리 1회로 O(1) round-trip.
+- **근거**: tasks/archive/progress-backlog-e-m3.txt 고위험 포인트 #1 직접 대응. PREBUILT tool N개마다 connection 쿼리를 날리면 N+1. IN 쿼리 1회로 O(1) round-trip.
 - **단순성 원칙**: 캐시 레이어 도입 금지. `dict[(user_id, provider_name), Connection]` 하나만 in-memory로 전달. 쿼리 결과가 요청 수명 동안만 살아있음.
 
 ### 3. **`backend/app/services/chat_service.py:273-278` — MCP 전용 config 키 그대로 유지** (젠슨 S3 가이드)

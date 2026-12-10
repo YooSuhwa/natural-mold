@@ -1,5 +1,8 @@
 import { apiFetch } from './client'
 import type {
+  AgentMemo,
+  AgentMemoDecision,
+  AgentMemoProposal,
   AgentMemorySettings,
   AgentMemorySettingsUpdate,
   MemoryActivity,
@@ -39,7 +42,6 @@ export interface MemoryListParams {
   scope?: MemoryScopeFilter
   agentId?: string | null
   q?: string | null
-  /** Omitted = the backend default (`active`). */
   status?: MemoryStatusFilter
 }
 
@@ -60,9 +62,16 @@ function buildScopeSearch(query: MemoryScopeQuery, extra?: Record<string, string
   return `?${search.toString()}`
 }
 
-/** `GET /api/memories/export` path (a file download, fetched with credentials). */
 export function memoryExportPath(format: MemoryExportFormat, query: MemoryScopeQuery): string {
   return `/api/memories/export${buildScopeSearch(query, { format })}`
+}
+
+function profileQuery(agentId?: string | null, triggerId?: string | null): string {
+  const params = new URLSearchParams()
+  if (agentId) params.set('agent_id', agentId)
+  if (triggerId) params.set('trigger_id', triggerId)
+  const query = params.toString()
+  return query ? `?${query}` : ''
 }
 
 export const memoryApi = {
@@ -78,6 +87,24 @@ export const memoryApi = {
     apiFetch<AgentMemorySettings>(`/api/agents/${agentId}/memory-settings`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    }),
+  getAgentMemo: (agentId: string) => apiFetch<AgentMemo>(`/api/agents/${agentId}/memo`),
+  setAgentMemoEnabled: (agentId: string, enabled: boolean) =>
+    apiFetch<AgentMemo>(`/api/agents/${agentId}/memo`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    }),
+  updateAgentMemoContent: (agentId: string, content: string, revision: string) =>
+    apiFetch<AgentMemo>(`/api/agents/${agentId}/memo`, {
+      method: 'PUT',
+      body: JSON.stringify({ content, expected_revision: revision }),
+    }),
+  listAgentMemoProposals: (agentId: string) =>
+    apiFetch<AgentMemoProposal[]>(`/api/agents/${agentId}/memo/proposals`),
+  decideAgentMemoProposal: (agentId: string, proposalId: string, decision: AgentMemoDecision) =>
+    apiFetch<AgentMemoProposal>(`/api/agents/${agentId}/memo/proposals/${proposalId}/decision`, {
+      method: 'POST',
+      body: JSON.stringify({ decision }),
     }),
   getPolicy: () => apiFetch<MemoryPolicy>('/api/me/memory-policy'),
   list: (params?: MemoryListParams) =>
@@ -137,10 +164,8 @@ export const memoryApi = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  getProfiles: (agentId?: string | null) =>
-    apiFetch<MemoryProfiles>(
-      `/api/me/memory-profile${agentId ? `?agent_id=${encodeURIComponent(agentId)}` : ''}`,
-    ),
+  getProfiles: (agentId?: string | null, triggerId?: string | null) =>
+    apiFetch<MemoryProfiles>(`/api/me/memory-profile${profileQuery(agentId, triggerId)}`),
   updateProfile: (kind: MemoryProfileKind, data: MemoryProfileUpdate) =>
     apiFetch<MemoryProfile>(`/api/me/memory-profile/${kind}`, {
       method: 'PUT',

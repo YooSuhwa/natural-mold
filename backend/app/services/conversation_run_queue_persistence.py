@@ -9,18 +9,46 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.conversation_gate.admission_versions import locked_web_publication, recheck_web_versions
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.ingress import Admitted
+from app.conversation_gate.policy import product_path_integrated
+from app.conversation_runs.sources import web_input_path
+from app.models.agent import Agent
+from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.schemas.conversation_scope import ConversationPolicyTarget
+from app.services.ag_ui_queue_branch import bound_ag_ui_input
 from app.services.conversation_run_queue_mutations import (
     lock_owned_conversation,
     queue_input_not_found,
     require_queue_executable,
 )
-from app.services.conversation_run_queue_payload import JsonValue, validate_queue_input_payload
+from app.services.conversation_run_queue_payload import (
+    JsonValue,
+    matches_queue_payload,
+    validate_queue_input_payload,
+)
 from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
 
-QueueInputSource = Literal["chat"]
+QueueInputSource = Literal[
+    "chat",
+    "steer",
+    "subagent_result",
+    "parent_instruction",
+    "conversation_message",
+    "conversation_reply",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class InputSender:
+    """The agent side that put an input here; all empty for what the user typed."""
+
+    conversation_id: uuid.UUID | None = None
+    run_id: uuid.UUID | None = None
+    task_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,8 +99,17 @@ async def enqueue_input_with_result(
     attachment_ids: list[uuid.UUID],
     checkpoint_id: str | None,
     priority: int,
+    input_id: uuid.UUID | None = None,
+    sender: InputSender | None = None,
+    delivery_key: str | None = None,
+    job_child: bool = False,
+    web_admission: Admitted | None = None,
 ) -> EnqueuedConversationInput:
-    """Persist an idempotent input without allocating an active run."""
+    """Persist an idempotent input without allocating an active run.
+
+    ``job_child``: the caller established that this input may enter an independent job's
+    own conversation (its parent's follow-up); nothing else is queued there.
+    """
     user_id = context.user_id
     input_payload = validate_queue_input_payload(input_payload)
     agent_id = await require_queue_executable(db, conversation_id, context)
@@ -81,6 +118,23 @@ async def enqueue_input_with_result(
         conversation_id=conversation_id,
         context=context,
     )
+    if web_admission is not None:
+        profile = await db.scalar(select(Agent.runtime_profile).where(Agent.id == agent_id))
+        if profile is None:
+            raise GateRejected(GateReason.STALE_POLICY)
+        actual_path = web_input_path(conversation.source, profile)
+        published, tenant_version = locked_web_publication(db, context.tenant_id)
+        available = product_path_integrated("web_ingress")
+        if (available or published) and actual_path != web_admission.scope.path:
+            raise GateRejected(GateReason.STALE_POLICY)
+        if actual_path == "web_ingress":
+            if published and not available:
+                raise GateRejected(GateReason.ROLLOUT_PAUSED)
+            await recheck_web_versions(
+                db, web_admission, tenant_version=tenant_version, published=published
+            )
+    if conversation.source == INDEPENDENT_JOB_SOURCE and not job_child:
+        raise _conflict("Independent job conversations accept only approval resumes")
     await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(conversation.id, context))
     existing = await db.scalar(
         select(ConversationRunInput).where(
@@ -90,10 +144,17 @@ async def enqueue_input_with_result(
     )
     attachment_values = [str(item) for item in attachment_ids]
     if existing is not None:
+        submitted_checkpoint = existing.checkpoint_id
+        if (
+            submitted_checkpoint is not None
+            and existing.source == "chat"
+            and await db.scalar(select(bound_ag_ui_input(context, conversation.id, existing.id)))
+        ):
+            submitted_checkpoint = None
         same_request = (
-            existing.input_payload == input_payload
+            matches_queue_payload(existing.id, existing.input_payload, input_payload)
             and existing.attachment_ids == attachment_values
-            and existing.checkpoint_id == checkpoint_id
+            and submitted_checkpoint == checkpoint_id
             and existing.source == source
         )
         if not same_request:
@@ -106,6 +167,7 @@ async def enqueue_input_with_result(
         )
     )
     queued = ConversationRunInput(
+        id=input_id or uuid.uuid4(),
         conversation_id=conversation.id,
         agent_id=agent_id,
         user_id=user_id,
@@ -118,6 +180,10 @@ async def enqueue_input_with_result(
         input_payload=input_payload,
         attachment_ids=attachment_values,
         checkpoint_id=checkpoint_id,
+        sender_conversation_id=sender.conversation_id if sender else None,
+        sender_run_id=sender.run_id if sender else None,
+        sender_task_id=sender.task_id if sender else None,
+        delivery_key=delivery_key,
     )
     db.add(queued)
     await db.flush()
@@ -132,8 +198,10 @@ async def persist_direct_input(
     client_request_id: str,
     input_payload: dict[str, JsonValue],
     attachment_ids: list[uuid.UUID],
+    source: str = "chat",
+    checkpoint_id: str | None = None,
 ) -> ConversationRunInput:
-    """Bind an accepted direct chat input to its already-created run."""
+    """Bind an accepted direct input (a message, or a stored command) to its created run."""
     conversation = await lock_owned_conversation(
         db, conversation_id=run.conversation_id, context=context
     )
@@ -158,14 +226,14 @@ async def persist_direct_input(
         user_id=run.user_id,
         run_id=run.id,
         client_request_id=client_request_id,
-        source="chat",
+        source=source,
         status="claimed",
         priority=0,
         position=(max_position or 0) + 1,
         revision=1,
         input_payload=input_payload,
         attachment_ids=[str(item) for item in attachment_ids],
-        checkpoint_id=None,
+        checkpoint_id=checkpoint_id,
         claimed_at=utc_now_naive(),
     )
     db.add(persisted)

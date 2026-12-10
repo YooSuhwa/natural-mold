@@ -1,27 +1,29 @@
 from __future__ import annotations
 
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from app.models.conversation_run_input import ConversationRunInput
+from app.agent_runtime import checkpointer
 from app.services import conversation_run_queue_worker
 from app.services.chat_resource_context_payload import (
     INTERNAL_RESOURCE_CONTEXT_KEY,
     frozen_resource_context_from_payload,
 )
 from tests.integration._seed import seed_conversation_with_agent
+from tests.test_ag_ui_command_http import detached_reader as detached_reader
 from tests.test_chat_resource_context_support import (
-    resource_context_run_start_body,
+    context_command,
+    input_for_command,
     seed_context_attachment,
 )
+
+pytestmark = pytest.mark.usefixtures("detached_reader")
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,10 +43,6 @@ def dispatch_capture(
         payloads.append(kwargs["input_payload"])
 
     monkeypatch.setattr(conversation_run_queue_worker, "start_conversation_run", capture_start)
-    monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol.start_conversation_run",
-        capture_start,
-    )
     return DispatchCapture(storage_root=tmp_path, payloads=payloads)
 
 
@@ -57,17 +55,13 @@ async def test_run_start_persists_dispatches_and_replays_frozen_context(
     conversation_id = await seed_conversation_with_agent()
     attachment = await seed_context_attachment(db, conversation_id, dispatch_capture.storage_root)
     await db.commit()
-    endpoint = f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands"
-    body = resource_context_run_start_body(attachment.id, "context-idempotent")
+    endpoint = f"/api/conversations/{conversation_id}/ag-ui/runs"
+    body = context_command(conversation_id, attachment.id, "context-idempotent")
 
     first = await client.post(endpoint, json=body)
     assert first.status_code == 200
-    queued = await db.scalar(
-        select(ConversationRunInput).where(
-            ConversationRunInput.client_request_id == "context-idempotent"
-        )
-    )
-    assert queued is not None
+    queued = await input_for_command(db, conversation_id, body["runId"])
+    assert queued.run_id is not None
     frozen = frozen_resource_context_from_payload(queued.input_payload)
     assert frozen is not None
     assert frozen.resources[0].text == "enqueue snapshot"
@@ -105,9 +99,8 @@ async def test_direct_run_start_injects_context_only_as_user_input(
     conversation_id = await seed_conversation_with_agent()
     attachment = await seed_context_attachment(db, conversation_id, dispatch_capture.storage_root)
     await db.commit()
-    endpoint = f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands"
-    body = resource_context_run_start_body(attachment.id, "direct-context")
-    body["params"]["multitask_strategy"] = "reject"
+    endpoint = f"/api/conversations/{conversation_id}/ag-ui/runs"
+    body = context_command(conversation_id, attachment.id, "direct-context")
 
     response = await client.post(endpoint, json=body)
 
@@ -117,11 +110,67 @@ async def test_direct_run_start_injects_context_only_as_user_input(
     assert INTERNAL_RESOURCE_CONTEXT_KEY not in runtime_payload
     assert runtime_payload["messages"][0]["role"] == "user"
     assert runtime_payload["messages"][1]["content"] == "use context"
-    run_id = uuid.UUID(response.json()["result"]["run_id"])
-    persisted = await db.scalar(
-        select(ConversationRunInput).where(ConversationRunInput.run_id == run_id)
-    )
-    assert persisted is not None
+    persisted = await input_for_command(db, conversation_id, body["runId"])
+    assert persisted.run_id is not None
     frozen = frozen_resource_context_from_payload(persisted.input_payload)
     assert frozen is not None
     assert frozen.resources[0].text == "enqueue snapshot"
+
+
+@pytest.mark.asyncio
+async def test_context_edit_preserves_checkpoint_and_submitted_message(
+    client: AsyncClient,
+    db: AsyncSession,
+    dispatch_capture: DispatchCapture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langchain_core.messages import HumanMessage
+    from langchain_core.runnables import RunnableConfig
+    from langgraph.checkpoint.base import get_checkpoint_id
+    from langgraph.checkpoint.memory import InMemorySaver
+    from langgraph.graph import END, START, MessagesState, StateGraph
+    from langgraph.types import Overwrite
+
+    from app.agent_runtime.attachment_inputs import FORK_APPEND_COUNT
+
+    saver = InMemorySaver()
+    monkeypatch.setattr(checkpointer, "_checkpointer", saver)
+    conversation_id = await seed_conversation_with_agent()
+    attachment = await seed_context_attachment(db, conversation_id, dispatch_capture.storage_root)
+    await db.commit()
+
+    graph = (
+        StateGraph(MessagesState)
+        .add_node("keep", lambda state: {})
+        .add_edge(START, "keep")
+        .add_edge("keep", END)
+        .compile(checkpointer=saver)
+    )
+    config: RunnableConfig = {"configurable": {"thread_id": str(conversation_id)}}
+    await graph.ainvoke({"messages": [HumanMessage("prior turn")]}, config)
+    target = get_checkpoint_id((await graph.aget_state(config)).config)
+    await graph.ainvoke({"messages": [HumanMessage("original user turn")]}, config)
+    head = get_checkpoint_id((await graph.aget_state(config)).config)
+    assert target and head and target != head
+    body = context_command(
+        conversation_id,
+        attachment.id,
+        "context-fork",
+        operation="edit",
+        checkpointId=target,
+        expectedHead=head,
+    )
+
+    response = await client.post(
+        f"/api/conversations/{conversation_id}/ag-ui/runs",
+        json=body,
+    )
+
+    assert response.status_code == 200
+    (payload,) = dispatch_capture.payloads
+    assert isinstance(payload["messages"], Overwrite)
+    prior, excerpt, edited = payload["messages"].value
+    assert prior.content == "prior turn"
+    assert "enqueue snapshot" in excerpt.content and excerpt.type == "human"
+    assert edited.content == "use context"
+    assert payload[FORK_APPEND_COUNT] == 2

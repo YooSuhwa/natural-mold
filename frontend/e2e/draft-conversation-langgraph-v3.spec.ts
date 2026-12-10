@@ -1,6 +1,8 @@
+import { userMessageBubble } from './message-bubble'
 import { test, expect, API_BASE, apiDeleteOk, apiGetJson, failWithBody, isRecord } from './fixtures'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { sendMessage, setupLangGraphV3Agent } from './langgraph-v3-helpers'
+import { sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import { waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 
 interface ConversationRow {
   readonly id: string
@@ -237,23 +239,13 @@ async function installEmptyStateReappearanceObserver(page: Page, prompt: string)
       observedWindow.__moldyEmptyStateReady = false
       observedWindow.__moldyEmptyStateReadyAt = undefined
 
-      const elementHasSentPrompt = (element: Element): boolean => {
-        if (
-          element instanceof HTMLInputElement ||
-          element instanceof HTMLTextAreaElement ||
-          element instanceof HTMLScriptElement ||
-          element instanceof HTMLStyleElement
-        ) {
-          return false
-        }
-        return (element.textContent ?? '').includes(userPrompt)
-      }
-
       const check = () => {
         const surface = document.querySelector('main') ?? document.body
         if (!surface) return
-        const sentPromptVisible = Array.from(surface.querySelectorAll('*')).some(
-          elementHasSentPrompt,
+        const sentPromptVisible = Array.from(
+          surface.querySelectorAll<HTMLElement>('[data-moldy-message-role="user"]'),
+        ).some(
+          (bubble) => bubble.getClientRects().length > 0 && bubble.innerText.includes(userPrompt),
         )
         const mainText = surface.innerText
         const emptyStateVisible = (mainText ?? '').includes(emptyStateText)
@@ -725,10 +717,7 @@ async function expectBranchPickerVisibleWhileRunning(
 
 test.describe('LangGraph v3 draft conversation lifecycle', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
+
 
   test('bootstraps a hidden SDK draft thread and deletes it when abandoned', async ({
     page,
@@ -913,7 +902,6 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
     const setup = await setupLangGraphV3Agent(request)
 
     try {
-      // 1) opener 대화에서 시작 → "새 채팅"으로 draft(`/new`) 진입.
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
       await expect(page).toHaveURL(
         new RegExp(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}$`),
@@ -925,9 +913,8 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       })
       await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible({ timeout: 20_000 })
 
-      // 2) 첫 메시지 전송 → draft가 real 대화로 승격되고 URL이 replaceState로 교체된다.
       const prompt = `안녕? E2E_BACK_NAV_${Date.now()}`
-      await sendMessage(page, prompt)
+      const accepted = await waitForAgUiStart(page, () => sendMessage(page, prompt))
       await expect(page).toHaveURL(
         new RegExp(`/agents/${setup.parentAgentId}/conversations/(?!new$)[^/]+$`),
         { timeout: 5_000 },
@@ -939,11 +926,12 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(page.getByText(FIRST_TURN_RESPONSE_TEXT).last()).toBeVisible({
         timeout: 30_000,
       })
-      await waitRunIdle(request, promotedConversationId)
+      expect(accepted.conversationId).toBe(promotedConversationId)
+      await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
+      await expect(
+        page.locator(`[data-testid="run-summary"][data-run-id="${accepted.runId}"]`).first(),
+      ).toBeVisible()
 
-      // 3) 뒤로가기. draft route는 replaceState로 교체됐으므로 history 직전 엔트리는
-      //    opener 대화여야 한다. 회귀 버그(OLD URL의 stale state 재사용)에서는 엉뚱한
-      //    대화나 `/new`로 돌아갔다.
       await page.goBack()
       await expect(page).toHaveURL(
         new RegExp(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}$`),
@@ -956,6 +944,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
         new RegExp(`/agents/${setup.parentAgentId}/conversations/${promotedConversationId}$`),
       )
 
+      await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible()
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {
@@ -1081,7 +1070,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
 
       const secondPrompt = `반가워 E2E_SECOND_TURN_${Date.now()}`
       await sendMessage(page, secondPrompt)
-      await expect(page.getByText(secondPrompt)).toBeVisible({ timeout: 10_000 })
+      await expect(userMessageBubble(page, secondPrompt)).toBeVisible({ timeout: 10_000 })
       const assistantMessages = page.locator('[data-moldy-message-role="assistant"]').filter({
         hasText: FIRST_TURN_RESPONSE_TEXT,
       })

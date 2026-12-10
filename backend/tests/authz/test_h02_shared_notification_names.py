@@ -28,7 +28,7 @@ async def test_legacy_grant_received_names_the_item_and_sharer_while_shared(
     await push(
         db, kind="trigger.blocked", target=Target("tool", tool.id, tool.name), actor=OTHER_USER_ID
     )
-    authz.use(mode="legacy")  # legacy: only the owner opens the tool
+    authz.use(mode="legacy")
     items = {item["kind"]: item for item in (await client.get(PATH)).json()["items"]}
     shared = items["grant.received"]
     assert shared["target"] == {
@@ -38,8 +38,8 @@ async def test_legacy_grant_received_names_the_item_and_sharer_while_shared(
         "accessible": True,
     }
     assert shared["actor"]["id"] == str(OTHER_USER_ID)
-    assert shared["link"] is None  # the page itself stays closed in legacy mode
-    assert items["trigger.blocked"]["target"]["accessible"] is False  # other kinds unchanged
+    assert shared["link"] is None
+    assert items["trigger.blocked"]["target"]["accessible"] is False
 
     await db.execute(update(ResourceGrant).values(state="revoked"))
     await db.commit()

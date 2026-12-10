@@ -37,7 +37,8 @@ vi.mock('@/lib/hooks/use-triggers', () => ({
   useTriggerSummary: () => ({ data: { total_unread: 0, active_count: 0 } }),
 }))
 
-vi.mock('@/lib/auth/session', () => ({
+vi.mock('@/lib/auth/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/session')>()),
   useSession: () => ({
     data: {
       id: 'user-1',

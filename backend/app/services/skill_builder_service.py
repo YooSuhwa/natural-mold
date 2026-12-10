@@ -23,7 +23,7 @@ from app.authz.skill_builder_scope import (
 from app.error_codes import session_not_found
 from app.exceptions import AppError
 from app.models.agent import Agent
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.skill import Skill
 from app.models.skill_builder_session import SkillBuilderSession
 from app.schemas.skill_builder import SkillBuilderMode, SkillBuilderStatus
@@ -101,6 +101,7 @@ async def attach_chat_runtime(
         .join(Agent, Agent.id == Conversation.agent_id)
         .where(
             Conversation.id == attachment.conversation_id,
+            Conversation.source != ROOM_SOURCE,
             private_scope_predicate(Conversation, context),
             private_scope_predicate(Agent, context),
         )
@@ -189,8 +190,6 @@ async def list_sessions(
     stmt = (
         select(SkillBuilderSession)
         .where(private_skill_builder_predicate(context))
-        # updated_at은 트랜잭션/초 단위로 동률이 나므로 id 보조 정렬로 절단
-        # 경계 행의 플랩을 막는다 (R5).
         .order_by(desc(SkillBuilderSession.updated_at), desc(SkillBuilderSession.id))
         .limit(limit)
     )
@@ -346,8 +345,6 @@ async def _get_owned_skill(
 
 
 def _role_for_path(path: str) -> str:
-    # 정본은 skill_draft_workspace.role_for_path — 드래프트 어댑터와 스냅샷
-    # 로더가 같은 role 규칙을 쓰도록 위임한다 (지연 import: 모듈 로드 순환 방지).
     from app.services.skill_draft_workspace import role_for_path
 
     return role_for_path(path)

@@ -1,7 +1,9 @@
 """Approval inbox API (feature plan v2 순번 13, 17.2). Every route is ``SELF``.
 
 * ``GET /api/approvals?status=pending|done``: the caller's requests to decide, in the
-  current organization; newest first (pending: soonest to expire first).
+  current organization; newest first (pending: soonest to expire first). With
+  ``parent_conversation_id``: only the requests of the background tasks that conversation
+  started, so the conversation can show them where the work was asked for.
 * ``GET /api/approvals/pending-count``: ``{"count": n}`` for the navigation badge.
 * ``POST /api/approvals/{id}/decision``: one decision per action; resumes the run.
 * ``GET /api/approvals/runs?state=running|waiting|failed``: the run status tab (my runs
@@ -18,9 +20,11 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import inbox, run_status, service
+from app.approvals.room_visibility import approval_views
 from app.authz.org_context import OrgContext
 from app.authz.policies import SELF, authz_policy
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
+from app.exceptions import NotFoundError
 from app.schemas.approval import (
     ApprovalPage,
     ApprovalView,
@@ -38,11 +42,18 @@ router = APIRouter(prefix="/api/approvals", tags=["approvals"])
 async def list_approvals(
     status: Literal["pending", "done"] = "pending",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    parent_conversation_id: UUID | None = None,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ) -> ApprovalPage:
-    rows = await service.list_for_decider(db, context, pending=status == "pending", limit=limit)
-    return ApprovalPage(items=[ApprovalView.model_validate(row) for row in rows])
+    rows = await service.list_for_decider(
+        db,
+        context,
+        pending=status == "pending",
+        limit=limit,
+        parent_conversation_id=parent_conversation_id,
+    )
+    return ApprovalPage(items=await approval_views(db, rows, viewer=context))
 
 
 @router.get("/pending-count", response_model=PendingCount)
@@ -76,7 +87,10 @@ async def decide_approval(
         )
     except inbox.InboxError as exc:
         raise exc.as_app_error() from exc
-    return ApprovalView.model_validate(row)
+    views = await approval_views(db, [row], viewer=context)
+    if not views:
+        raise NotFoundError("approval_not_found", "approval request not found")
+    return views[0]
 
 
 @router.get("/runs", response_model=RunStatusPage)

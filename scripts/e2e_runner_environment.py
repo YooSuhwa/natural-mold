@@ -20,7 +20,7 @@ def assert_pinned_node() -> None:
     if node is None:
         raise E2eContractError("node_version_unavailable")
     try:
-        result = subprocess.run(  # noqa: S603 - resolved Node executable with sanitized PATH
+        result = subprocess.run(
             [node, "--version"],
             env=env,
             capture_output=True,
@@ -37,13 +37,6 @@ def assert_pinned_node() -> None:
 
 def _optional_frontend_controls(project: Project) -> dict[str, str]:
     controls: dict[str, str] = {}
-    runtime = os.environ.get("NEXT_PUBLIC_CHAT_RUNTIME")
-    if runtime is not None:
-        match runtime:
-            case "legacy" | "langgraph_v3":
-                controls["NEXT_PUBLIC_CHAT_RUNTIME"] = runtime
-            case _:
-                raise E2eContractError("invalid_chat_runtime")
     capture_tour = os.environ.get("E2E_CAPTURE_TOUR")
     if capture_tour is not None:
         if project != "scripted-capture" or capture_tour != "1":
@@ -54,6 +47,11 @@ def _optional_frontend_controls(project: Project) -> dict[str, str]:
         if project != "scripted-full" or org_authz != "1":
             raise E2eContractError("invalid_org_authz")
         controls["E2E_ORG_AUTHZ"] = org_authz
+    goal_notifications = os.environ.get("E2E_CHAT_GOAL_NOTIFICATIONS")
+    if goal_notifications is not None:
+        if project != "scripted-full" or goal_notifications != "1":
+            raise E2eContractError("invalid_chat_goal_notifications")
+        controls["E2E_CHAT_GOAL_NOTIFICATIONS"] = goal_notifications
     return controls
 
 
@@ -74,8 +72,6 @@ def build_lane_environment(
     frontend_port, backend_port = (3100, 8101) if lane == "scripted" else (3200, 8201)
     env.update(
         {
-            # Match Playwright's UTC browser so SSR and client clock-derived
-            # text agree on hosts using other timezones.
             "TZ": "UTC",
             "MOLDY_DISABLE_ENV_FILE": "true",
             "MOLDY_GATE_PYTHON": sys.executable,

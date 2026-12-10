@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { SearchRender } from '../search-tool-ui'
 
 vi.mock('next-intl', () => ({
+  useLocale: () => 'ko-KR',
   useTranslations: () => (key: string, params?: Record<string, unknown>) =>
     params ? `${key}(${Object.values(params).join('/')})` : key,
 }))
@@ -13,9 +14,9 @@ describe('SearchRender', () => {
   it('Tavily answer를 요약 박스로 렌더한다', () => {
     render(
       <SearchRender
-        args={{ query: 'agentic os' }}
+        args={{ query: '에이전트 실행 환경' }}
         result={{
-          answer: '에이전틱 OS는 이런 것이다.',
+          answer: '에이전트 실행 환경는 이런 것이다.',
           results: [{ title: '문서', url: 'https://docs.example' }],
         }}
         status={DONE}
@@ -23,7 +24,7 @@ describe('SearchRender', () => {
     )
     const box = document.querySelector('[data-moldy-search-answer]')
     expect(box).not.toBeNull()
-    expect(screen.getByText('에이전틱 OS는 이런 것이다.')).toBeInTheDocument()
+    expect(screen.getByText('에이전트 실행 환경는 이런 것이다.')).toBeInTheDocument()
     expect(screen.getByText('문서')).toBeInTheDocument()
   })
 
@@ -71,6 +72,22 @@ describe('SearchRender', () => {
     expect(document.querySelector('[data-moldy-search-price]')).not.toBeNull()
     expect(screen.getByText('price(12,900)')).toBeInTheDocument()
     expect(screen.getByText('몰')).toBeInTheDocument()
+  })
+
+  it('shows the search failure without counting it as a result', () => {
+    const error = 'Research search is temporarily unavailable. Retry later.'
+    render(
+      <SearchRender
+        toolName="research_search"
+        args={{ query: 'query' }}
+        result={error}
+        isError
+        status={DONE}
+      />,
+    )
+    expect(screen.getByText(error)).toBeInTheDocument()
+    expect(screen.queryByText('count(1)')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('running 상태에서는 결과/answer를 렌더하지 않는다', () => {

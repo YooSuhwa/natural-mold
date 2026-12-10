@@ -1,9 +1,7 @@
-# Git
 .git
 .gitignore
 .gitattributes
 
-# Python
 __pycache__
 *.py[cod]
 *$py.class
@@ -18,22 +16,19 @@ dist/
 build/
 *.egg
 
-# Node / Next.js
 node_modules
-frontend/node_modules
+**/node_modules
 frontend/.next
 frontend/out
 backend/skill-node/node_modules
 backend/.venv
 package-lock.json
 
-# IDE
 .idea/
 .vscode/
 *.swp
 *.swo
 
-# Tests / coverage
 tests/
 backend/tests
 .pytest_cache/
@@ -43,7 +38,6 @@ coverage/
 .mypy_cache/
 .ruff_cache/
 
-# Docs & misc
 docs/
 *.md
 !README.md
@@ -53,13 +47,11 @@ docs/
 *.log
 logs/
 
-# Claude / agent harness artifacts
 .claude/
 .codex/
 .playwright-mcp/
 workspace/
 
-# Docker / deploy (image build context only needs source + lockfiles)
 Dockerfile
 docker-compose*.yml
 deploy/
@@ -67,10 +59,8 @@ nginx/
 k8s/
 scripts/
 
-# Runtime data + uploads (must NOT be baked into image)
 backend/data/
 *.tar.gz
 dump.rdb
 
-# Internal TLS certificates are mounted at runtime, never baked into images
 certs/

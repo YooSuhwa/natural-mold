@@ -51,6 +51,15 @@ export const conversationsApi = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
+  createSettingsTest: (agentId: string, requestId: string, signal: AbortSignal) =>
+    apiFetch<Conversation>(
+      `/api/agents/${encodeURIComponent(agentId)}/conversations/settings-test`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ request_id: requestId }),
+        signal,
+      },
+    ),
   update: (conversationId: string, data: ConversationUpdateRequest) =>
     apiFetch<Conversation>(`/api/conversations/${conversationId}`, {
       method: 'PATCH',
@@ -60,26 +69,23 @@ export const conversationsApi = {
     apiFetch<Conversation>(`/api/conversations/${conversationId}/read`, {
       method: 'POST',
     }),
-  delete: (conversationId: string) =>
-    apiFetch<void>(`/api/conversations/${conversationId}`, {
-      method: 'DELETE',
-    }),
-  /**
-   * M-CHAT1b — backend now returns `MessagesEnvelope`. We unwrap to keep the
-   * existing `Message[]` consumer signature, but expose `messagesEnvelope` for
-   * callers that need the active-branch metadata.
-   */
+  delete: (conversationId: string, options?: { onlyIfDraft?: boolean }) =>
+    apiFetch<void>(
+      `/api/conversations/${conversationId}${options?.onlyIfDraft ? '?only_if_draft=true' : ''}`,
+      {
+        method: 'DELETE',
+      },
+    ),
   messages: (conversationId: string): Promise<Message[]> =>
     apiFetch<MessagesEnvelope>(`/api/conversations/${conversationId}/messages`).then(
       (env) => env.messages,
     ),
+  exportMessages: (conversationId: string) =>
+    apiFetch<MessagesEnvelope>(`/api/conversations/${conversationId}/messages?view=export`, {
+      cache: 'no-store',
+    }),
   messagesEnvelope: (conversationId: string) =>
     apiFetch<MessagesEnvelope>(`/api/conversations/${conversationId}/messages`),
-  /**
-   * 대화 파일 목록(생성 산출물 + 사용자 첨부)을 합쳐 반환. 우측 레일의
-   * 첨부 섹션은 `source==='attached'`만 사용하고, 생성 산출물은 기존
-   * `chatArtifactsAtom` 스트리밍 경로를 그대로 유지한다.
-   */
   files: (conversationId: string): Promise<FileItem[]> =>
     apiFetch<FileItem[]>(`/api/conversations/${conversationId}/files`),
   debugTraces: (conversationId: string) =>
@@ -88,19 +94,11 @@ export const conversationsApi = {
     apiFetch<DebugTraceDetailResponse>(
       `/api/conversations/${conversationId}/debug/traces/${traceId}`,
     ),
-  /**
-   * M-CHAT1b — record the user-selected branch tip so subsequent
-   * edits/regenerates fork off it.
-   */
   switchBranch: (conversationId: string, checkpointId: string) =>
     apiFetch<void>(`/api/conversations/${conversationId}/messages/switch-branch`, {
       method: 'POST',
       body: JSON.stringify({ checkpoint_id: checkpointId }),
     }),
-  /**
-   * Follow-up 고스트 제안 1개 생성 — 런 종료 시 호출. system LLM 미설정 등
-   * 어떤 이유로든 생성 불가면 suggestion=null(고스트 미표시).
-   */
   followupSuggestion: (conversationId: string) =>
     apiFetch<{ suggestion: string | null }>(
       `/api/conversations/${conversationId}/followup-suggestion`,

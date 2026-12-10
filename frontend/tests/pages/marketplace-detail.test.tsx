@@ -1,3 +1,5 @@
+import { http, HttpResponse } from 'msw'
+import { server } from '../setup'
 import { Suspense } from 'react'
 import { act } from '@testing-library/react'
 import { render, screen, userEvent, waitFor } from '../test-utils'
@@ -171,6 +173,11 @@ describe('MarketplaceItemDetailPage', () => {
   ])(
     'routes installed $resource_type marketplace detail Open CTA to its resource screen',
     async ({ resource_type, installed_resource_id, expected_href }) => {
+      server.use(
+        http.get('http://localhost:8001/api/resources/marketplace_item/permissions', () =>
+          HttpResponse.json({ items: [{ id: item.id, my_permissions: ['can_install'] }] }),
+        ),
+      )
       mockUseMarketplaceItem.mockReturnValue({
         data: {
           ...item,

@@ -274,7 +274,7 @@ def probe_docker(arguments: tuple[str, ...], *, timeout: float) -> subprocess.Co
     environment = docker_subprocess_environment()
     command = (docker, *arguments)
     verify_docker_identity(Path(docker))
-    return subprocess.run(  # noqa: S603 - absolute trusted executable and internal argv
+    return subprocess.run(
         command,
         capture_output=True,
         text=True,

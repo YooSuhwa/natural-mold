@@ -1,15 +1,8 @@
 'use client'
 
-/**
- * Phase 3 평가 지표 바 리스트 — usage `SpendBarChart`와 동일한 plain-div 바
- * 패턴(데이터 주도 width 인라인 스타일, check-design-system.mjs allowlist).
- * A/B 벤치마크 비교와 버전별 통과율 추이가 공유한다.
- */
-
 export type SkillMetricBarRow = {
   readonly key: string
   readonly label: string
-  /** 0..1 — bar fill ratio. */
   readonly ratio: number
   readonly display: string
   readonly tone: 'primary' | 'baseline'

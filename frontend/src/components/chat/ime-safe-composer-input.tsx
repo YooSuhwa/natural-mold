@@ -25,6 +25,9 @@ type ImeSafeComposerInputProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement
   addAttachmentOnPaste?: boolean
   autoFocusKey?: string | number | null
   restoreFocusOnTextClear?: boolean
+  enableRuntimeQueue?: boolean
+  queueSend?: (now: boolean) => void
+  runningEnter?: 'queue' | 'steer'
 }
 
 function assignRef<T>(ref: ForwardedRef<T>, value: T | null): void {
@@ -54,6 +57,9 @@ export const ImeSafeComposerInput = forwardRef<HTMLTextAreaElement, ImeSafeCompo
       addAttachmentOnPaste = true,
       autoFocusKey,
       restoreFocusOnTextClear = true,
+      enableRuntimeQueue = true,
+      queueSend,
+      runningEnter = 'queue',
       ...props
     },
     forwardedRef,
@@ -150,31 +156,30 @@ export const ImeSafeComposerInput = forwardRef<HTMLTextAreaElement, ImeSafeCompo
       if (event.key !== 'Enter') return
 
       const threadState = aui.thread.getState()
-      const hasQueue = threadState.capabilities.queue
-
-      if (
-        event.shiftKey &&
-        (event.ctrlKey || event.metaKey) &&
-        hasQueue &&
-        effectiveSubmitMode !== 'none' &&
-        !aui.composer.getState().isEmpty
-      ) {
-        event.preventDefault()
-        aui.composer.send({ steer: true })
-        return
+      const hasQueue = Boolean(queueSend) || (enableRuntimeQueue && threadState.capabilities.queue)
+      const send = (now: boolean) => {
+        if (queueSend) queueSend(now)
+        else aui.composer.send({ steer: now })
       }
 
       if (event.shiftKey) return
-      if (threadState.isRunning && !hasQueue) return
-
+      const modified = event.ctrlKey || event.metaKey
       const shouldSubmit =
-        effectiveSubmitMode === 'enter' ||
-        (effectiveSubmitMode === 'ctrlEnter' && (event.ctrlKey || event.metaKey))
+        effectiveSubmitMode === 'enter' || (effectiveSubmitMode === 'ctrlEnter' && modified)
+      if (threadState.isRunning && !hasQueue) {
+        if (shouldSubmit) event.preventDefault()
+        return
+      }
+      if (hasQueue && effectiveSubmitMode === 'enter') {
+        event.preventDefault()
+        send(threadState.isRunning && (runningEnter === 'steer') !== modified)
+        return
+      }
 
       if (shouldSubmit) {
         event.preventDefault()
         if (hasQueue) {
-          aui.composer.send({ steer: false })
+          send(false)
           return
         }
         textareaRef.current?.closest('form')?.requestSubmit()
@@ -236,8 +241,6 @@ export const ImeSafeComposerInput = forwardRef<HTMLTextAreaElement, ImeSafeCompo
             composedText.length - afterComposition.length,
           )
 
-          // Dictation updates the runtime while an IME owns the textarea. Reconcile only when
-          // the original context still surrounds the IME edit; otherwise the DOM is authoritative.
           const canReconcileDictation =
             composedText.startsWith(beforeComposition) &&
             composedText.endsWith(afterComposition) &&

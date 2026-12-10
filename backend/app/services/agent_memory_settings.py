@@ -13,6 +13,7 @@ from app.authz.audit_actions import AGENT_MEMORY_SETTINGS_UPDATE
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.authz.scoping import private_scope_predicate
+from app.exceptions import ValidationError
 from app.models.agent import Agent
 from app.models.memory import AgentMemorySettings
 from app.schemas.memory import AgentMemorySettingsUpdate
@@ -25,8 +26,6 @@ async def _owned_settings(
     await resolve_private_actor(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     )
-    # Only a key-share lock is needed: it fences DELETE without taking any
-    # conversation/run locks or blocking ordinary owner metadata updates.
     owner = await db.scalar(
         select(Agent.id)
         .where(Agent.id == agent_id, private_scope_predicate(Agent, context))
@@ -52,7 +51,6 @@ async def _recover_settings(
     await db.rollback()
     settings, created = await _owned_settings(db, agent_id, context)
     if created:
-        # An integrity error without a winning row is not a duplicate insert.
         await db.rollback()
     return settings, created
 
@@ -69,9 +67,27 @@ async def get_agent_settings(
         settings, missing_winner = await _recover_settings(db, agent_id, context)
         if missing_winner:
             raise
-    # expire_on_commit=False retains the INSERT's defaults. A refresh after
-    # commit would release the fence before querying a possibly deleted row.
     return settings
+
+
+async def company_records_ceiling(db: AsyncSession, tenant_id: uuid.UUID) -> str:
+    from app.services.memory_policy import records_ceiling, tenant_memory_policy
+    from app.services.memory_writes import tenant_settings_for
+
+    return records_ceiling(tenant_memory_policy(await tenant_settings_for(db, tenant_id)))
+
+
+async def require_override_allowed(db: AsyncSession, tenant_id: uuid.UUID, override: str) -> None:
+    """An agent may follow or narrow its company's memory policy, never widen it (D3-b)."""
+    from app.services.memory_policy import override_allowed, tenant_memory_policy
+    from app.services.memory_writes import tenant_settings_for
+
+    tenant = tenant_memory_policy(await tenant_settings_for(db, tenant_id))
+    if not override_allowed(override, tenant):
+        raise ValidationError(
+            "AGENT_MEMORY_OVERRIDE_EXCEEDS_COMPANY",
+            "회사 기억 정책보다 넓게 저장할 수 없습니다",
+        )
 
 
 async def update_agent_settings(
@@ -88,6 +104,9 @@ async def update_agent_settings(
     if settings is None:
         return None
     changes = payload.model_dump(exclude_unset=True)
+    override = changes.get("memory_policy_override")
+    if override is not None:
+        await require_override_allowed(db, context.tenant_id, override)
     for field, value in changes.items():
         setattr(settings, field, value)
     settings.updated_at = datetime.now(UTC).replace(tzinfo=None)

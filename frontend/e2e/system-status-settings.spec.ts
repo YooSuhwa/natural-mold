@@ -1,8 +1,5 @@
 import { test, expect } from './fixtures'
 
-// System status (operator screen, plan §11 / D49): every component of the install profile is
-// checked against the real backend, and the page shows what the API graded. The database
-// must be up; the E2E stack may or may not run a job worker.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 
@@ -17,7 +14,16 @@ test.describe('System status (super_user)', () => {
       profile: string
       components: { key: string; found: string; verdict: string }[]
     }
-    expect(status.components).toHaveLength(7)
+    expect(status.components.map(({ key }) => key).sort()).toEqual([
+      'database',
+      'mcp_runtime',
+      'object_store',
+      'opensearch',
+      'pgvector',
+      'pii_detector',
+      'skill_sandbox',
+      'worker',
+    ])
 
     await page.goto('/settings')
     await page.getByRole('link', { name: '시스템 구성' }).click()

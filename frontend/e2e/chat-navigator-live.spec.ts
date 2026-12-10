@@ -177,15 +177,10 @@ test.describe('Chat navigator live integration', () => {
     page,
     errors,
   }) => {
-    // This test navigates the heavy conversation route first; a cold Next dev
-    // app compile can exceed the default 60s budget, matching the siblings below.
     test.setTimeout(120_000)
     const alpha = requireFixture(alphaAgent, 'alphaAgent')
     const conversation = requireFixture(alphaConversation, 'alphaConversation')
 
-    // waitUntil 'domcontentloaded' (not the default 'load'): the heavy chat route
-    // keeps streaming/polling so 'load' can lag past the budget and the frame
-    // detaches (ERR_ABORTED) on a cold first navigation.
     await page.goto(`/agents/${alpha.id}/conversations/${conversation.id}`, {
       waitUntil: 'domcontentloaded',
       timeout: 120_000,
@@ -223,16 +218,12 @@ test.describe('Chat navigator live integration', () => {
     request,
     errors,
   }) => {
-    // Multi-step menu flow (pin → rename → delete) plus a cold first-navigation
-    // route compile exceeds the default 60s budget when run in isolation.
     test.setTimeout(120_000)
     const headers = await loginApi(request)
     const modelId = await firstModelId(request)
     const agent = await createAgent(request, headers, modelId, `E2E Navigator Mgmt ${Date.now()}`)
 
     try {
-      // `target` is the active conversation we pin + rename; `keep` is a second,
-      // non-active row we delete (deleting the ACTIVE row would navigate away).
       const target = await createConversation(request, headers, agent.id, 'Mgmt target session')
       const keep = await createConversation(request, headers, agent.id, 'Mgmt keep session')
 
@@ -260,18 +251,15 @@ test.describe('Chat navigator live integration', () => {
         return (await readObject(response, 'conversation'))[field]
       }
 
-      // ── Pin ── exact:true so the '고정' menuitem is not matched by '고정 해제'.
       await openRowMenu(targetRow)
       await page.getByRole('menuitem', { name: '고정', exact: true }).click()
       await expect
         .poll(() => conversationField(target.id, 'is_pinned'), { timeout: 15_000 })
         .toBe(true)
-      // The menu now offers Unpin — proves the optimistic + server pin landed.
       await openRowMenu(targetRow)
       await expect(page.getByRole('menuitem', { name: '고정 해제', exact: true })).toBeVisible()
       await page.keyboard.press('Escape')
 
-      // ── Rename ──
       const newTitle = `Renamed mgmt ${Date.now()}`
       await openRowMenu(targetRow)
       await page.getByRole('menuitem', { name: '이름 변경', exact: true }).click()
@@ -285,7 +273,6 @@ test.describe('Chat navigator live integration', () => {
         .poll(() => conversationField(target.id, 'title'), { timeout: 15_000 })
         .toBe(newTitle)
 
-      // ── Delete (the non-active `keep` row, so the page does not navigate away) ──
       await openRowMenu(keepRow)
       await page.getByRole('menuitem', { name: '삭제', exact: true }).click()
       const confirmDialog = page.getByRole('alertdialog')
@@ -293,13 +280,9 @@ test.describe('Chat navigator live integration', () => {
       await expect(keepRow).toHaveCount(0, { timeout: 15_000 })
       await expect.poll(() => conversationStatus(keep.id), { timeout: 15_000 }).toBe(404)
 
-      // The pinned + renamed target survived the delete.
       await expect(targetRow).toBeVisible()
 
       expect(errors.console).toEqual([])
-      // The polled 404s above are issued via the APIRequestContext (`request`),
-      // not the page, so they never reach page.on('response'); a clean
-      // errors.network keeps this test as strong as the sibling above.
       expect(errors.network).toEqual([])
     } finally {
       const cleanupHeaders = await loginApi(request)
@@ -312,8 +295,6 @@ test.describe('Chat navigator live integration', () => {
     request,
     errors,
   }) => {
-    // 31 sequential creates + a cold Next dev first-navigation app compile +
-    // multi-step paging. The first goto bears the whole-app initial compile.
     test.setTimeout(180_000)
     const headers = await loginApi(request)
     const modelId = await firstModelId(request)
@@ -321,10 +302,6 @@ test.describe('Chat navigator live integration', () => {
     const agent = await createAgent(request, headers, modelId, agentName)
 
     try {
-      // Backend page size is 30 and the keyset sort is is_pinned DESC, updated_at
-      // DESC. Creating 31 conversations sequentially makes the FIRST one (oldest
-      // updated_at) sort last, so it lives only on server page 2 — fetched only
-      // after the cursor crosses the boundary.
       let oldestId = ''
       for (let index = 0; index < 31; index += 1) {
         const conv = await createConversation(
@@ -336,10 +313,6 @@ test.describe('Chat navigator live integration', () => {
         if (index === 0) oldestId = conv.id
       }
 
-      // Render the chat navigator from a LIGHT route (not the heavy conversation
-      // page, whose cold dev compile + chat runtime can stall navigation). The
-      // navigator sidebar is global on non-settings routes; on /tools no agent is
-      // active, so this agent's group starts collapsed and we expand it by hand.
       await page.goto('/tools', { waitUntil: 'domcontentloaded', timeout: 120_000 })
 
       const agentRows = page.locator(
@@ -350,32 +323,23 @@ test.describe('Chat navigator live integration', () => {
       )
       const loadMore = page.getByRole('button', { name: '더 보기' })
 
-      // Expand this agent's group (scoped by its unique name) — collapsed groups do
-      // not fetch conversations, so this triggers the first keyset page.
       await page
         .locator('div', { has: page.getByRole('link', { name: agentName, exact: true }) })
         .getByRole('button', { name: '에이전트 펼치기' })
         .first()
         .click({ timeout: 20_000 })
 
-      // Collapsed view caps at DEFAULT_SESSION_CAP (5); the page-2 conv is absent.
       await expect(agentRows).toHaveCount(5, { timeout: 20_000 })
       await expect(oldestRow).toHaveCount(0)
 
-      // 1st "더 보기" reveals the rest of the already-loaded first page (5 → 30,
-      // client-side only) — the page-2 conv is still not fetched.
       await loadMore.click({ timeout: 15_000 })
       await expect(agentRows).toHaveCount(30, { timeout: 15_000 })
       await expect(oldestRow).toHaveCount(0)
 
-      // 2nd "더 보기" fetches the next keyset page (30 → 31). The oldest conv, which
-      // lives only on page 2, now renders — proving the cursor crossed the boundary.
       await loadMore.click({ timeout: 15_000 })
       await expect(agentRows).toHaveCount(31, { timeout: 15_000 })
       await expect(oldestRow).toBeVisible()
 
-      // With no further pages the load-more control flips to Collapse. exact:true so
-      // it is not matched by the agent group's "에이전트 접기" chevron.
       await expect(page.getByRole('button', { name: '접기', exact: true })).toBeVisible()
 
       expect(errors.console).toEqual([])
@@ -391,9 +355,6 @@ test.describe('Chat navigator live integration', () => {
     request,
     errors,
   }) => {
-    // Light-route navigation + cold first-nav compile; see the paging test. The
-    // ShareDialog's `share` namespace is now root-scoped, so it renders translated
-    // here too (not only on the heavy chat route).
     test.setTimeout(180_000)
     const headers = await loginApi(request)
     const modelId = await firstModelId(request)
@@ -405,7 +366,6 @@ test.describe('Chat navigator live integration', () => {
 
       await page.goto('/tools', { waitUntil: 'domcontentloaded', timeout: 120_000 })
 
-      // Expand this agent's group (scoped by its unique name) to reveal its rows.
       await page
         .locator('div', { has: page.getByRole('link', { name: agentName, exact: true }) })
         .getByRole('button', { name: '에이전트 펼치기' })
@@ -417,7 +377,6 @@ test.describe('Chat navigator live integration', () => {
       )
       await expect(row).toBeVisible({ timeout: 20_000 })
 
-      // Open the row menu → 공유 → ShareDialog.
       await row.hover()
       await row.getByRole('button', { name: '대화 메뉴' }).click()
       await page.getByRole('menuitem', { name: '공유', exact: true }).click()
@@ -426,19 +385,15 @@ test.describe('Chat navigator live integration', () => {
       const createButton = dialog.getByRole('button', { name: '공유 링크 만들기', exact: true })
       const revokeButton = dialog.getByRole('button', { name: '공유 해제', exact: true })
 
-      // A private conversation opens on the create action.
       await expect(createButton).toBeVisible({ timeout: 15_000 })
 
-      // Create the public link → the dialog flips to the shared state (revoke action).
       await createButton.click()
       await expect(revokeButton).toBeVisible({ timeout: 15_000 })
 
-      // The dialog surfaces the real public link; capture its token.
       const shareUrl = await dialog.getByRole('textbox', { name: '공유 링크' }).inputValue()
       const token = shareUrl.split('/shared/')[1] ?? ''
       expect(token, 'share token in dialog link').toBeTruthy()
 
-      // Revoke → the dialog flips back to private and the public link 404s.
       await revokeButton.click()
       await expect(createButton).toBeVisible({ timeout: 15_000 })
       await expect

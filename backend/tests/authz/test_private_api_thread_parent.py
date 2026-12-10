@@ -32,7 +32,6 @@ async def test_thread_http_authorizes_surviving_agent_parent(
     malformed: bool,
     preloaded: bool,
 ) -> None:
-    # Given: an actual authorized API Thread and an allow-all private key.
     own = private_scopes.first
     principal = ApiKeyPrincipal(api_case.key, own.user_id, own)
     thread = await runtime_service.create_thread(
@@ -68,13 +67,11 @@ async def test_thread_http_authorizes_surviving_agent_parent(
     if not preloaded:
         db.expunge_all()
 
-    # When: the real endpoint serializes the Thread through a fresh HTTP session.
     response = await api_case.client.get(
         f"/v1/threads/{thread_public_id}",
         headers={"Authorization": f"Bearer {api_case.cleartext}"},
     )
 
-    # Then: malformed surviving private Agent parents must have missing semantics.
     assert response.status_code == (404 if malformed else 200), response.text
 
 
@@ -86,7 +83,6 @@ async def test_sibling_api_surface_blocks_same_foreign_agent_parent(
     monkeypatch: pytest.MonkeyPatch,
     surface: Literal["list", "wait"],
 ) -> None:
-    # Given: the identical malformed Thread graph, with provider use forbidden.
     own = private_scopes.first
     principal = ApiKeyPrincipal(api_case.key, own.user_id, own)
     thread = await runtime_service.create_thread(
@@ -109,7 +105,6 @@ async def test_sibling_api_surface_blocks_same_foreign_agent_parent(
     monkeypatch.setattr(runtime_service, "execute_agent_invoke", provider)
     headers = {"Authorization": f"Bearer {api_case.cleartext}"}
 
-    # When: one sibling surface handles this persisted malformed graph.
     match surface:
         case "list":
             response = await api_case.client.get("/v1/agents", headers=headers)
@@ -125,7 +120,6 @@ async def test_sibling_api_surface_blocks_same_foreign_agent_parent(
         case unreachable:
             assert_never(unreachable)
 
-    # Then: lists omit it, execution rejects it before a Run or provider call.
     match surface:
         case "list":
             assert response.status_code == 200

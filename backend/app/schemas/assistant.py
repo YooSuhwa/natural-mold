@@ -3,55 +3,34 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.conversation import Decision
+from app.schemas.agent import AgentCreate
 
-# ---------------------------------------------------------------------------
-# Assistant 요청/응답
-# ---------------------------------------------------------------------------
+AssistantPanel = Literal["settings", "global"]
 
 
-class AssistantMessageRequest(BaseModel):
-    """POST /api/agents/{agent_id}/assistant/message — 메시지 요청."""
+class AssistantConversationResponse(BaseModel):
+    conversation_id: uuid.UUID
+    runtime_agent_id: uuid.UUID
+    initial_message: str | None = None
 
+
+class ManualAgentHandoffRequest(BaseModel):
+    client_request_id: uuid.UUID
+    agent: AgentCreate
     content: str = Field(..., min_length=1, max_length=4000)
-    session_id: str | None = Field(
-        default=None,
-        description="클라이언트가 생성한 세션 ID (crypto.randomUUID). "
-        "같은 session_id는 같은 대화를 유지, 없으면 agent_id 기반 기본값 사용.",
-    )
 
 
-class AssistantResumeRequest(BaseModel):
-    decisions: list[Decision] = Field(..., min_length=1)
-    session_id: str | None = None
-    display_text: str | None = None
-    interrupt_id: str | None = None
+class ManualAgentHandoffResponse(AssistantConversationResponse):
+    agent_id: uuid.UUID
 
 
-class AssistantMessageResponse(BaseModel):
-    """Assistant 메시지 응답 (SSE message_end 이벤트의 최종 데이터)."""
-
-    role: str = "assistant"
-    content: str
-    tool_calls: list[AssistantToolCallResult] = Field(default_factory=list)
-    usage: dict[str, int] = Field(default_factory=dict)
-
-
-class AssistantToolCallResult(BaseModel):
-    """Assistant가 실행한 개별 도구 호출 결과 요약."""
-
-    tool_name: str
-    success: bool = True
-    summary: str = ""
-
-
-# ---------------------------------------------------------------------------
-# Assistant 도구 입출력 스키마
-# ---------------------------------------------------------------------------
+class AssistantEditResult(BaseModel):
+    agent_id: uuid.UUID
+    revision: str
 
 
 class AgentConfigSnapshot(BaseModel):
@@ -73,7 +52,7 @@ class AgentToolInfo(BaseModel):
 
     name: str
     description: str | None = None
-    tool_type: str = ""  # builtin, prebuilt, custom, mcp
+    tool_type: str = ""
     config: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -90,11 +69,6 @@ class AgentSkillInfo(BaseModel):
 
     name: str
     description: str | None = None
-
-
-# ---------------------------------------------------------------------------
-# 도구 카탈로그 조회 결과
-# ---------------------------------------------------------------------------
 
 
 class AvailableToolItem(BaseModel):
@@ -125,11 +99,6 @@ class AvailableModelItem(BaseModel):
     model_id: str
 
 
-# ---------------------------------------------------------------------------
-# 리소스 추가/제거 도구 입력
-# ---------------------------------------------------------------------------
-
-
 class AddResourceInput(BaseModel):
     """add_tool_to_agent / add_middleware_to_agent 등의 입력."""
 
@@ -142,16 +111,11 @@ class RemoveResourceInput(BaseModel):
     names: list[str] = Field(..., min_length=1)
 
 
-# ---------------------------------------------------------------------------
-# 시스템 프롬프트 수정 도구 입력
-# ---------------------------------------------------------------------------
-
-
 class EditSystemPromptInput(BaseModel):
     """edit_system_prompt 도구 입력."""
 
     old_string: str = Field(..., min_length=1)
-    new_string: str  # 빈 문자열 = 삭제
+    new_string: str
     replace_all: bool = False
 
 
@@ -177,13 +141,8 @@ class SearchSystemPromptResult(BaseModel):
 class PromptSearchMatch(BaseModel):
     """프롬프트 내 키워드 매치 결과."""
 
-    text: str  # 매치된 텍스트 (전후 컨텍스트 포함)
+    text: str
     line_number: int = 0
-
-
-# ---------------------------------------------------------------------------
-# 모델 설정 도구
-# ---------------------------------------------------------------------------
 
 
 class UpdateModelConfigInput(BaseModel):
@@ -196,25 +155,15 @@ class UpdateModelConfigInput(BaseModel):
     top_k: int | None = None
 
 
-# ---------------------------------------------------------------------------
-# 크론 스케줄 도구
-# ---------------------------------------------------------------------------
-
-
 class CronScheduleInput(BaseModel):
     """create_cron_schedule 도구 입력."""
 
     schedule_type: str = Field(..., pattern="^(recurring|one_time)$")
-    cron_expression: str | None = None  # recurring일 때 필수
-    scheduled_at: str | None = None  # one_time일 때 필수 (ISO 8601)
+    cron_expression: str | None = None
+    scheduled_at: str | None = None
     timezone: str = "Asia/Seoul"
     message: str = Field(..., min_length=1)
     metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-# ---------------------------------------------------------------------------
-# Clarifying Question 도구
-# ---------------------------------------------------------------------------
 
 
 class AskClarifyingQuestionInput(BaseModel):
@@ -230,12 +179,7 @@ class ClarifyingQuestionOutput(BaseModel):
     """ask_clarifying_question 도구 출력 (프론트엔드에 표시)."""
 
     question: str
-    options: list[str]  # 3개 옵션 + "직접 입력"
-
-
-# ---------------------------------------------------------------------------
-# Secrets 확인 도구
-# ---------------------------------------------------------------------------
+    options: list[str]
 
 
 class RequiredSecretsResult(BaseModel):
@@ -246,5 +190,4 @@ class RequiredSecretsResult(BaseModel):
     missing: list[str]
 
 
-# Pydantic v2 forward reference 해결
 SearchSystemPromptResult.model_rebuild()

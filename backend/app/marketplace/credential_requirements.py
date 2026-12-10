@@ -28,12 +28,13 @@ marketplace service modules.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate, private_scoped
@@ -47,10 +48,6 @@ from app.error_codes import (
 from app.models.credential import Credential
 from app.models.marketplace import SkillCredentialBinding
 from app.models.skill import Skill
-
-# ---------------------------------------------------------------------------
-# Typed requirement view
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -66,6 +63,7 @@ class ResolvedCredentialEntry:
     definition_key: str
     env_map: dict[str, str]
     decrypted: dict[str, str]
+    revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -82,8 +80,8 @@ class CredentialRequirement:
     label: str
     description: str | None
     fields: tuple[str, ...]
-    injection: str  # 'env' | 'config'
-    scope: str  # 'user' | 'system_dependency' | 'manual'
+    injection: str
+    scope: str
     env_map: dict[str, str] | None
 
     @classmethod
@@ -118,14 +116,8 @@ def parse_requirements(skill: Skill) -> list[CredentialRequirement]:
         try:
             out.append(CredentialRequirement.from_json(entry))
         except (KeyError, TypeError, ValueError):
-            # Malformed entry — skip silently rather than 500.
             continue
     return out
-
-
-# ---------------------------------------------------------------------------
-# Binding CRUD
-# ---------------------------------------------------------------------------
 
 
 async def list_bindings(
@@ -268,11 +260,6 @@ async def delete_binding(
     return True
 
 
-# ---------------------------------------------------------------------------
-# Status helpers (consumed by origin_service)
-# ---------------------------------------------------------------------------
-
-
 async def missing_required_keys(
     db: AsyncSession, *, skill: Skill, context: OrgContext
 ) -> list[str]:
@@ -304,11 +291,6 @@ async def missing_required_keys(
         binding.requirement_key: definitions.get(binding.credential_id) for binding in bindings
     }
     return [r.key for r in user_required if bound_keys.get(r.key) != r.definition_key]
-
-
-# ---------------------------------------------------------------------------
-# Slice E entry point — skeleton, full decrypt path lands later
-# ---------------------------------------------------------------------------
 
 
 async def resolve_credential_bindings(
@@ -347,53 +329,73 @@ async def resolve_credential_bindings(
         skill=skill,
         context=context,
     )
-    binding_by_key: dict[str, SkillCredentialBinding] = {b.requirement_key: b for b in bindings}
-    override_raw = (agent_skill_config or {}).get("credential_bindings") or {}
-    override: dict[str, uuid.UUID] = {}
-    for key, raw in override_raw.items():
-        try:
-            override[key] = raw if isinstance(raw, uuid.UUID) else uuid.UUID(str(raw))
-        except (TypeError, ValueError):
-            continue
+    candidates = await skill_credential_candidates(
+        db,
+        requirements=requirements,
+        bindings=bindings,
+        context=context,
+        agent_skill_config=agent_skill_config,
+    )
+    return await open_skill_credentials(candidates)
 
-    resolved: dict[str, ResolvedCredentialEntry] = {}
-    missing: list[str] = []
-    for req in requirements:
-        if req.injection != "env":
-            continue
-        if req.scope != "user":
-            # ``system_dependency`` / ``manual`` — caller's responsibility.
-            continue
 
-        credential_id: uuid.UUID | None = override.get(req.key)
-        if credential_id is None and req.key in binding_by_key:
-            credential_id = binding_by_key[req.key].credential_id
-        if credential_id is None:
-            if req.required:
-                missing.append(req.key)
-            continue
-
-        credential = await db.scalar(
-            private_scoped(
-                select(Credential).where(Credential.id == credential_id), Credential, context
+async def skill_credential_candidates(
+    db: AsyncSession,
+    *,
+    requirements: Sequence[CredentialRequirement],
+    bindings: Sequence[SkillCredentialBinding],
+    context: OrgContext,
+    agent_skill_config: dict[str, Any] | None,
+    metadata_only: bool = False,
+) -> list[tuple[CredentialRequirement, Credential | None]]:
+    """Select credentials for previously authorized requirements and binding rows."""
+    ids = {row.requirement_key: row.credential_id for row in bindings}
+    overrides = (agent_skill_config or {}).get("credential_bindings") or {}
+    if isinstance(overrides, dict):
+        for key, raw in overrides.items():
+            try:
+                ids[key] = uuid.UUID(str(raw))
+            except (TypeError, ValueError):
+                continue
+    wanted = [req for req in requirements if req.injection == "env" and req.scope == "user"]
+    if not wanted:
+        return []
+    query = private_scoped(
+        select(Credential).where(
+            Credential.id.in_({ids[req.key] for req in wanted if req.key in ids}),
+            Credential.is_system.is_(False),
+            Credential.status == "active",
+        ),
+        Credential,
+        context,
+    )
+    if metadata_only:
+        query = query.options(
+            load_only(
+                Credential.id, Credential.definition_key, Credential.updated_at, raiseload=True
             )
         )
-        if credential is None or credential.is_system or credential.status != "active":
-            # Ownership lost (deleted / reassigned). Treat as missing —
-            # the caller surfaces ``marketplace_credential_required``.
+    rows = {row.id: row for row in await db.scalars(query)}
+    candidates: list[tuple[CredentialRequirement, Credential | None]] = []
+    for req in wanted:
+        credential = rows.get(ids[req.key]) if req.key in ids else None
+        if credential is not None and credential.definition_key != req.definition_key:
+            credential = None
+        candidates.append((req, credential))
+    return candidates
+
+
+async def open_skill_credentials(
+    candidates: Sequence[tuple[CredentialRequirement, Credential | None]],
+) -> tuple[dict[str, ResolvedCredentialEntry], list[str]]:
+    """Open the selected values during hydration and report unsatisfied requirements."""
+    resolved: dict[str, ResolvedCredentialEntry] = {}
+    missing: list[str] = []
+    for req, credential in candidates:
+        if credential is None:
             if req.required:
                 missing.append(req.key)
             continue
-        if credential.definition_key != req.definition_key:
-            # Drift since the binding was created. Same conservative
-            # treatment.
-            if req.required:
-                missing.append(req.key)
-            continue
-
-        # Lazy import — keeps credential_requirements importable from
-        # unit tests that don't need the cipher path.
-
         try:
             decrypted = await open_values(credential, "install")
         except Exception:
@@ -404,14 +406,13 @@ async def resolve_credential_bindings(
             if req.required:
                 missing.append(req.key)
             continue
-
         resolved[req.key] = ResolvedCredentialEntry(
             credential_id=credential.id,
+            revision=credential.updated_at.isoformat(),
             definition_key=credential.definition_key,
             env_map=dict(req.env_map or {}),
             decrypted={k: str(v) for k, v in decrypted.items() if v is not None},
         )
-
     return resolved, missing
 
 
@@ -449,8 +450,6 @@ async def build_runtime_env(
 
     plan: dict[str, str] = {}
     for rc in resolved.values():
-        # ``env_map`` shape per ADR-017 module-contracts §3.5 + Sat's
-        # Slice E brief: ``{credential_field_name: env_var_name}``.
         for field, env_name in rc.env_map.items():
             value = rc.decrypted.get(field)
             if value is None:
@@ -473,5 +472,4 @@ __all__ = [
 ]
 
 
-# Silence ruff F401 for Iterable when it slips into edits via future hooks.
 _ITERABLE_HINT: Iterable[Any] = ()

@@ -12,17 +12,17 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from final_attempt_evidence import _external_exports, _inventory  # noqa: E402
-from final_attempt_io import _digest_json  # noqa: E402
-from final_attempt_lifecycle import (  # noqa: E402
+from final_attempt_evidence import _external_exports, _inventory
+from final_attempt_io import _digest_json
+from final_attempt_lifecycle import (
     LifecycleError,
     _attestation_hashes,
     seal_attempt,
     validate_seal,
 )
-from final_attempt_review_contract import prerequisite_attestation  # noqa: E402
-from operation_ledger_format import canonical_line  # noqa: E402
-from plan_history_support import (  # noqa: E402
+from final_attempt_review_contract import prerequisite_attestation
+from operation_ledger_format import canonical_line
+from plan_history_support import (
     HEAD,
     PLAN_SHA,
     REVIEW_ROUND,

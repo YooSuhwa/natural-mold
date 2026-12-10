@@ -64,7 +64,6 @@ async def test_profile_lines_reach_the_prompt_by_path(db: AsyncSession) -> None:
     chat, chat_briefs = await load_memory_context_in(_cfg(agent_id), db)
     assert "존댓말로 답한다" in chat and "표는 마크다운으로" in chat
     assert {b["path"] for b in chat_briefs} == {"profile"}
-    # A schedule reads the work memo but never the personal profile (5.0).
     trigger, _ = await load_memory_context_in(_cfg(agent_id, "trigger"), db)
     assert "표는 마크다운으로" in trigger and "존댓말로 답한다" not in trigger
     api, _ = await load_memory_context_in(_cfg(agent_id, "api"), db)
@@ -149,11 +148,9 @@ async def test_a_pinned_memory_is_a_sourced_line_and_leaves_recall(db: AsyncSess
     cfg = _cfg(agent_id)
     cfg.memory_run_id = str(run.id)
     prompt, briefs = await load_memory_context_in(cfg, db)
-    # In the profile, so not recalled a second time (5.4-3).
     assert "회의록은 항상 요약부터 쓴다" in prompt and not cfg.memory_recall_block
     assert [b["path"] for b in briefs] == ["profile"] and briefs[0]["id"] == str(record.id)
 
-    # Editing the text makes the line the person's own (no source); unpin then has no line.
     edited = await memory_profile.replace_lines(
         db,
         context,
@@ -184,6 +181,37 @@ async def test_a_line_whose_source_is_revoked_is_not_read_and_a_delete_removes_i
     await memory_lifecycle.delete_one(db, context=context, memory_id=record.id)
     gone = await memory_profile.view(db, context, "work_memo", agent_id)
     assert gone.lines == ()
+
+
+@pytest.mark.asyncio
+async def test_run_profile_checks_pinned_approvals_and_keeps_manual_lines(db: AsyncSession) -> None:
+    agent_id, _ = await _seed_agent(db)
+    context = unit_context(TEST_USER_ID)
+    manual = "문서는 한국어로 쓴다"
+    await memory_profile.replace_lines(
+        db, context, kind="user_profile", agent_id=None, texts=[(None, manual)]
+    )
+    revoked = await _save(db, "기획안을 메일로 받는다")
+    partial = await _save(db, "회의록을 매주 검토한다")
+    for record in (revoked, partial):
+        await memory_profile.pin(db, context, memory_id=record.id)
+
+    async def profile() -> memory_profile.RunProfile:
+        return await memory_profile.for_run(
+            db, context, agent_id=agent_id, user_scope=True, agent_scope=True
+        )
+
+    assert (await profile()).source_ids == {revoked.id, partial.id}
+    assert revoked.approved_at is not None
+    revoked.revoked_at = revoked.approved_at
+    partial.approved_by = None
+    await db.commit()
+
+    result = await profile()
+    assert [line.text for _, line in result.lines] == [manual]
+    assert not result.source_ids
+    assert manual in result.prompt
+    assert revoked.content not in result.prompt and partial.content not in result.prompt
 
 
 @pytest.mark.asyncio

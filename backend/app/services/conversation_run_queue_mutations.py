@@ -6,17 +6,22 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.conversation_input_scope import owned_input_predicate
+from app.authz.conversation_input_scope import lineage_input_predicate, owned_input_predicate
+from app.authz.conversation_scope import lock_private_conversation
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
-from app.authz.organization_execution_gateway import held_conversation, lock_many, lock_query
-from app.authz.private_actor import require_private_actor
-from app.authz.scoping import private_scope_predicate
+from app.authz.organization_execution_gateway import lock_many, lock_query
+from app.authz.room_execution_context import RoomExecutionContext
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_runs.commands import COMMAND_SOURCES
+from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
+from app.guardrails.pinning import queue_admission_policy
 from app.models.conversation import Conversation
 from app.models.conversation_run import utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.services.chat.conversations import require_executable_conversation
+from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_run_queue_payload import JsonValue, validate_queue_input_payload
 
 
@@ -28,13 +33,29 @@ def _conflict(message: str) -> HTTPException:
     return HTTPException(status_code=409, detail=message)
 
 
+async def require_unprotected_input(
+    db: AsyncSession, queued: ConversationRunInput, context: OrgContext
+) -> None:
+    """Check both the original admission and today's policy before a new unchecked write."""
+    conversation = await lock_owned_conversation(
+        db, conversation_id=queued.conversation_id, context=context
+    )
+    if conversation.agent_id != queued.agent_id:
+        raise queue_input_not_found()
+    policy = await queue_admission_policy(
+        db, queued, context, conversation_source=conversation.source
+    )
+    if policy is not None:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+
+
 async def require_queue_executable(
     db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
 ) -> uuid.UUID:
     try:
         return await require_executable_conversation(db, conversation_id, context)
     except AppError as exc:
-        if exc.code == "AGENT_ARCHIVED":
+        if isinstance(context, RoomExecutionContext) or exc.code == "AGENT_ARCHIVED":
             raise
         raise queue_input_not_found() from exc
 
@@ -45,23 +66,12 @@ async def lock_owned_conversation(
     conversation_id: uuid.UUID,
     context: OrgContext,
 ) -> Conversation:
-    held = held_conversation(db, conversation_id)
-    if held is not None:
-        return held
     try:
-        await require_private_actor(db, context)
+        return await lock_private_conversation(db, conversation_id, context)
     except AppError as exc:
+        if exc.status != 404:
+            raise
         raise queue_input_not_found() from exc
-    result = await db.execute(
-        select(Conversation)
-        .where(Conversation.id == conversation_id, private_scope_predicate(Conversation, context))
-        .with_for_update(of=Conversation)
-        .execution_options(populate_existing=True, autoflush=False)
-    )
-    conversation = result.scalar_one_or_none()
-    if conversation is None:
-        raise queue_input_not_found()
-    return conversation
 
 
 async def list_inputs(
@@ -69,22 +79,34 @@ async def list_inputs(
     *,
     conversation_id: uuid.UUID,
     context: OrgContext,
+    input_id: uuid.UUID | None = None,
 ) -> list[ConversationRunInput]:
-    await lock_owned_conversation(
+    from app.services.conversation_run_service import readable_conversation_run_ids
+
+    conversation = await lock_owned_conversation(
         db,
         conversation_id=conversation_id,
         context=context,
     )
-    result = await db.execute(
+    query = (
         select(ConversationRunInput)
-        .where(ConversationRunInput.conversation_id == conversation_id)
+        .where(
+            ConversationRunInput.conversation_id == conversation_id,
+            owned_input_predicate(context),
+            ConversationRunInput.source.notin_(COMMAND_SOURCES),
+        )
         .order_by(
             ConversationRunInput.priority.desc(),
             ConversationRunInput.position,
             ConversationRunInput.created_at,
         )
     )
-    return list(result.scalars().all())
+    if input_id is not None:
+        query = query.where(ConversationRunInput.id == input_id)
+    run_ids = await readable_conversation_run_ids(db, conversation, context)
+    if run_ids is not None:
+        query = query.where(lineage_input_predicate(conversation, run_ids))
+    return list(await db.scalars(query))
 
 
 async def _pending_input_for_update(
@@ -114,6 +136,8 @@ async def _pending_input_for_update(
     )
     if queued is None:
         raise queue_input_not_found()
+    if queued.source == "goal_followup":
+        raise _conflict("Change the goal to update its automatic followup")
     if queued.status != "pending":
         raise _conflict("Only pending conversation inputs can be changed")
     if queued.revision != expected_revision:
@@ -140,7 +164,23 @@ async def edit_pending_input(
         context=context,
         expected_revision=expected_revision,
     )
-    queued.input_payload = input_payload
+    if queued.source in AGENT_SOURCES:
+        raise _conflict("Input sent by an agent cannot be edited")
+    from app.services.ag_ui_queue_edit import public_queue_edit
+    from app.services.chat_resource_context_integration import freeze_resource_context_payload
+
+    if queued.agent_id is None:
+        raise queue_input_not_found()
+    await require_unprotected_input(db, queued, context)
+    public = await public_queue_edit(db, context, queued, input_payload)
+    frozen = await freeze_resource_context_payload(
+        db,
+        ResourceContextScope(
+            context=context, agent_id=queued.agent_id, conversation_id=conversation_id
+        ),
+        public,
+    )
+    queued.input_payload = validate_queue_input_payload(frozen)
     queued.revision += 1
     await db.flush()
     return queued
@@ -251,6 +291,7 @@ __all__ = [
     "pause_queue",
     "queue_input_not_found",
     "require_queue_executable",
+    "require_unprotected_input",
     "reorder_pending_inputs",
     "resume_queue",
 ]

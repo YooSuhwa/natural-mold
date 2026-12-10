@@ -1,32 +1,37 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from threading import Lock
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import anyio
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.authz.platform_scope import PlatformScope
 from app.config import settings
 from app.database import async_session, engine, platform_session, platform_sessions
+from app.database_errors import CONNECTION_ERRORS
+from app.scheduler_dispatch import ServingScheduler
 from app.scheduler_job_ids import LeaderSchedulerJobId
 from app.schemas.conversation_scope import DraftConversationCleanup
 
 logger = logging.getLogger(__name__)
 
-_scheduler: AsyncIOScheduler | None = None
+_DATE_MISFIRE_GRACE_SECONDS = 1
+_scheduler: ServingScheduler | None = None
+_scheduler_guard = Lock()
 _scheduler_leader_connection: AsyncConnection | None = None
 _scheduler_leader_guard: anyio.Lock | None = None
 _SCHEDULER_ADVISORY_LOCK_ID = 0x4D4F4C4459534348
@@ -35,9 +40,13 @@ _SCHEDULER_LOCK_OBJECT_ID = _SCHEDULER_ADVISORY_LOCK_ID & 0xFFFFFFFF
 
 
 async def _close_leader_connection(conn: AsyncConnection) -> None:
+    """Discard the connection. It is never returned to the pool: a session whose query
+    or unlock failed while the socket lived would keep the advisory lock there, and no
+    process could become leader until that pooled connection was recycled."""
     try:
+        await conn.invalidate()
         await conn.close()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
         logger.warning("Scheduler leader connection close failed", exc_info=True)
 
 
@@ -65,7 +74,7 @@ async def _try_acquire_scheduler_leader_unlocked() -> bool:
 
     try:
         conn = await engine.connect()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
         logger.warning("Scheduler leader database connection failed; will retry", exc_info=True)
         return False
     try:
@@ -78,7 +87,7 @@ async def _try_acquire_scheduler_leader_unlocked() -> bool:
             ).scalar()
         )
         await conn.commit()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
         await _close_leader_connection(conn)
         logger.warning("Scheduler leader lock attempt failed; will retry", exc_info=True)
         return False
@@ -130,7 +139,7 @@ async def _scheduler_leader_is_healthy_unlocked() -> bool:
         )
         lock_is_held = bool(result.scalar())
         await conn.commit()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
         lock_is_held = False
     if lock_is_held:
         return True
@@ -162,6 +171,8 @@ async def _release_scheduler_leader_unlocked() -> None:
                 {"lock_id": _SCHEDULER_ADVISORY_LOCK_ID},
             )
             await conn.commit()
+    except CONNECTION_ERRORS:
+        logger.warning("Scheduler leader unlock failed; closing its connection", exc_info=True)
     finally:
         await _close_leader_connection(conn)
 
@@ -173,27 +184,31 @@ async def release_scheduler_leader() -> None:
         await _release_scheduler_leader_unlocked()
 
 
-def get_scheduler() -> AsyncIOScheduler:
+def get_scheduler() -> ServingScheduler:
     global _scheduler
-    if _scheduler is None:
-        jobstores: dict[str, Any] = {}
-        try:
-            jobstores["default"] = SQLAlchemyJobStore(url=settings.database_url_sync)
-        except Exception:
-            # Fallback to memory jobstore (e.g., in test environment)
-            from apscheduler.jobstores.memory import MemoryJobStore
+    with _scheduler_guard:
+        if _scheduler is None:
+            jobstores: dict[str, Any] = {}
+            try:
+                url = make_url(settings.database_url_sync)
+                if url.drivername == "postgresql":
+                    url = url.set(drivername="postgresql+psycopg")
+                jobstores["default"] = SQLAlchemyJobStore(url=url)
+            except Exception:
+                from apscheduler.jobstores.memory import MemoryJobStore
 
-            jobstores["default"] = MemoryJobStore()
-        _scheduler = AsyncIOScheduler(jobstores=jobstores)
-    return _scheduler
+                jobstores["default"] = MemoryJobStore()
+            _scheduler = ServingScheduler(jobstores=jobstores)
+        return _scheduler
 
 
 def stop_scheduler() -> None:
     """Stop and discard the process-local scheduler instance."""
 
     global _scheduler
-    scheduler = _scheduler
-    _scheduler = None
+    with _scheduler_guard:
+        scheduler = _scheduler
+        _scheduler = None
     if scheduler is not None and scheduler.running:
         scheduler.shutdown(wait=False)
 
@@ -252,15 +267,17 @@ def get_trigger_job_schedule_fingerprint(trigger_id: uuid.UUID) -> str | None:
             return None
 
 
-async def execute_scheduled_trigger(trigger_id: str, _schedule_fingerprint: str) -> None:
+async def execute_scheduled_trigger(trigger_id: str, schedule_fingerprint: str) -> None:
     """Fence a scheduled trigger immediately when this process loses leadership."""
 
     if not await scheduler_leader_is_healthy():
         logger.warning("Scheduled trigger skipped after scheduler leadership loss: %s", trigger_id)
         return
     from app.agent_runtime.trigger_executor import execute_trigger
+    from app.conversation_runs.triggers import hand_firing_to_workers
 
-    await execute_trigger(trigger_id)
+    if await hand_firing_to_workers(uuid.UUID(trigger_id), schedule_fingerprint) is None:
+        await execute_trigger(trigger_id)
 
 
 def add_trigger_job(
@@ -312,9 +329,17 @@ def add_trigger_job(
         run_at = datetime.fromisoformat(str(raw_run_at).replace("Z", "+00:00"))
         if run_at.tzinfo is None:
             run_at = run_at.replace(tzinfo=timezone)
+        if run_at < datetime.now(UTC) - timedelta(seconds=_DATE_MISFIRE_GRACE_SECONDS):
+            existing = scheduler.get_job(job_id)
+            if existing is not None:
+                if get_trigger_job_schedule_fingerprint(trigger_id) == schedule_fingerprint:
+                    return _naive_utc(existing.next_run_time)
+                scheduler.remove_job(job_id)
+            return None
         job = scheduler.add_job(
             execute_scheduled_trigger,
             DateTrigger(run_date=run_at, timezone=timezone),
+            misfire_grace_time=_DATE_MISFIRE_GRACE_SECONDS,
             id=job_id,
             args=[str(trigger_id), schedule_fingerprint],
             replace_existing=True,
@@ -358,10 +383,6 @@ def resume_trigger_job(trigger_id: uuid.UUID) -> None:
     except Exception:
         logger.debug("Trigger job %s not found in scheduler", trigger_id)
 
-
-# ---------------------------------------------------------------------------
-# Credential rotation
-# ---------------------------------------------------------------------------
 
 CREDENTIAL_ROTATION_JOB_ID = "credential_rotation"
 _ROTATION_BATCH = 100
@@ -431,10 +452,6 @@ def register_credential_rotation_job() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Model catalog updater
-# ---------------------------------------------------------------------------
-
 CATALOG_UPDATE_JOB_ID = "catalog_update"
 CATALOG_BOOTSTRAP_JOB_ID = "catalog_update_bootstrap"
 
@@ -446,7 +463,7 @@ async def update_model_catalog() -> dict[str, Any]:
 
     try:
         return await update_catalog()
-    except Exception:  # noqa: BLE001 — keep cron alive
+    except Exception:
         logger.exception("model catalog update failed; will retry next run")
         return {"status": "error"}
 
@@ -471,7 +488,7 @@ def _register_catalog_bootstrap_job_if_missing() -> None:
 
     try:
         from app.services.model_catalog_updater import get_catalog_path
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.exception("could not resolve model catalog path; bootstrap not scheduled")
         return
 
@@ -491,10 +508,6 @@ def _register_catalog_bootstrap_job_if_missing() -> None:
     logger.info("Scheduled model catalog bootstrap because %s is missing", catalog_path)
 
 
-# ---------------------------------------------------------------------------
-# Health check sweep
-# ---------------------------------------------------------------------------
-
 HEALTH_CHECK_JOB_ID = "health_check_sweep"
 
 
@@ -509,10 +522,17 @@ async def health_check_all_active() -> dict[str, int]:
     from app.services import health_check as health_check_service
 
     async with platform_session("scheduler.health_check", maker=async_session) as db:
-        return await health_check_service.check_all_active(
+        counters = await health_check_service.check_all_active(
             db,
             session_factory=platform_sessions("scheduler.health_check", maker=async_session),
         )
+        try:
+            counters["history_pruned"] = await health_check_service.prune_history(
+                db, retention_days=settings.health_check_history_retention_days
+            )
+        except Exception:
+            logger.exception("health check history prune failed; will retry next run")
+        return counters
 
 
 def register_health_check_job() -> None:
@@ -523,10 +543,6 @@ def register_health_check_job() -> None:
         log_label="health check sweep",
     )
 
-
-# ---------------------------------------------------------------------------
-# Refresh-token GC (ADR-016 §4.2)
-# ---------------------------------------------------------------------------
 
 REFRESH_TOKEN_GC_JOB_ID = "refresh_token_gc"  # noqa: S105 — scheduler job id, not a secret
 
@@ -541,7 +557,7 @@ async def refresh_token_gc_run() -> int:
             return await gc_expired_refresh_tokens(
                 db, retention_days=settings.refresh_token_gc_retention_days
             )
-        except Exception:  # noqa: BLE001 — keep cron alive
+        except Exception:
             logger.exception("refresh-token GC failed; will retry next run")
             return 0
 
@@ -555,10 +571,6 @@ def register_refresh_token_gc_job() -> None:
         log_extra=f" (retention={settings.refresh_token_gc_retention_days}d)",
     )
 
-
-# ---------------------------------------------------------------------------
-# Orphan draft-conversation GC
-# ---------------------------------------------------------------------------
 
 DRAFT_CONVERSATION_GC_JOB_ID = "draft_conversation_gc"
 
@@ -583,7 +595,7 @@ async def draft_conversation_gc_run() -> int:
                     PlatformScope(), settings.draft_conversation_gc_retention_hours
                 ),
             )
-        except Exception:  # noqa: BLE001 — keep cron alive
+        except Exception:
             logger.exception("draft conversation GC failed; will retry next run")
             return 0
 
@@ -597,10 +609,6 @@ def register_draft_conversation_gc_job() -> None:
         log_extra=f" (retention={settings.draft_conversation_gc_retention_hours}h)",
     )
 
-
-# ---------------------------------------------------------------------------
-# Skill draft workspace GC (스킬 스튜디오 phase 1, AD-2)
-# ---------------------------------------------------------------------------
 
 SKILL_DRAFT_GC_JOB_ID = "skill_draft_workspace_gc"
 
@@ -621,7 +629,7 @@ async def skill_draft_gc_run() -> int:
             return await skill_draft_workspace.gc_stale_draft_workspaces(
                 db, retention_hours=settings.skill_draft_gc_retention_hours
             )
-        except Exception:  # noqa: BLE001 — keep cron alive
+        except Exception:
             logger.exception("skill draft workspace GC failed; will retry next run")
             return 0
 
@@ -640,24 +648,33 @@ ORPHAN_ATTACHMENT_GC_JOB_ID = "orphan_attachment_gc"
 
 
 async def orphan_attachment_gc_run() -> int:
-    """Delete never-sent uploads (orphan ``message_attachments``) + their blobs.
+    """Reclaim abandoned chat uploads and expired, unreferenced Room file objects."""
 
-    A ``POST /api/uploads`` row stays ``message_id IS NULL`` until turn finalize
-    stamps it (M1). One still NULL past
-    ``settings.orphan_attachment_gc_retention_hours`` was staged but never sent.
-    Wrapped so a transient failure doesn't disable the cron.
-    """
-
+    from app.database import SessionTenant, tenant_session
     from app.services import chat_service
+    from app.services.room_file_objects import pending_object_tenants, sweep_unlinked_files
 
+    removed = 0
     async with platform_session("scheduler.retention_gc", maker=async_session) as db:
         try:
-            return await chat_service.gc_orphan_attachments(
+            removed = await chat_service.gc_orphan_attachments(
                 db, retention_hours=settings.orphan_attachment_gc_retention_hours
             )
-        except Exception:  # noqa: BLE001 — keep cron alive
+        except Exception:
+            await db.rollback()
             logger.exception("orphan attachment GC failed; will retry next run")
-            return 0
+        try:
+            tenants = await pending_object_tenants(db)
+        except Exception:
+            logger.exception("Room file GC discovery failed; will retry next run")
+            return removed
+    for tenant_id in tenants:
+        try:
+            async with tenant_session(SessionTenant(tenant_id), maker=async_session) as db:
+                removed += await sweep_unlinked_files(db, tenant_id=tenant_id)
+        except Exception:
+            logger.exception("Room file GC failed for company %s; will retry next run", tenant_id)
+    return removed
 
 
 def register_orphan_attachment_gc_job() -> None:
@@ -669,10 +686,6 @@ def register_orphan_attachment_gc_job() -> None:
         log_extra=f" (retention={settings.orphan_attachment_gc_retention_hours}h)",
     )
 
-
-# ---------------------------------------------------------------------------
-# Lightweight MCP health polling
-# ---------------------------------------------------------------------------
 
 MCP_HEALTH_JOB_ID = "mcp_health_poll"
 
@@ -690,7 +703,7 @@ async def poll_mcp_servers_health() -> dict[str, int]:
     from app.database import SessionTenant, tenant_sessions
     from app.services.mcp_health_poll import poll_mcp_health_by_company
 
-    return await poll_mcp_health_by_company(  # I-06: each company in its own session
+    return await poll_mcp_health_by_company(
         platform=platform_sessions("scheduler.mcp_health", maker=async_session),
         company_sessions=lambda tenant: tenant_sessions(SessionTenant(tenant), maker=async_session),
     )
@@ -721,23 +734,24 @@ def register_mcp_health_job() -> None:
     logger.info("Scheduled mcp health poll: every %d minutes", minutes)
 
 
-# ---------------------------------------------------------------------------
-# W3-out M4 — EventBroker eviction
-# ---------------------------------------------------------------------------
-
 BROKER_EVICTION_JOB_ID = "broker_eviction"
 _BROKER_EVICTION_INTERVAL_SECONDS = 60
 _BROKER_EVICTION_TTL_SECONDS = 300
 
 CONVERSATION_RUN_STALE_SWEEP_JOB_ID = "conversation_run_stale_sweep"
+CHAT_RUN_RECOVERY_SWEEP_JOB_ID = "chat_run_recovery_sweep"
 APPROVAL_SWEEP_JOB_ID = "approval_sweep"
 
 
 async def sweep_approvals() -> None:
     """Approval inbox (순번 13): expiring notices, then expired requests end as rejected."""
     from app.approvals.inbox import sweep
+    from app.services.independent_job_notifications import recover_independent_job_approvals
 
-    await sweep()
+    try:
+        await sweep()
+    finally:
+        await recover_independent_job_approvals()
 
 
 def register_approval_sweep_job() -> None:
@@ -755,6 +769,56 @@ def register_approval_sweep_job() -> None:
     )
 
 
+WORKFLOW_CHAT_RESUME_JOB_ID = "workflow_chat_resume"
+
+
+async def resume_workflow_chats() -> None:
+    """Workflow tools (workflow-tool-plan 3.2): resume chats whose workflow run has ended."""
+    from app.workflows.chat_resume import resume_finished_chats
+
+    await resume_finished_chats()
+
+
+def register_workflow_chat_resume_job() -> None:
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=5),
+        id=WORKFLOW_CHAT_RESUME_JOB_ID,
+        args=[LeaderSchedulerJobId.WORKFLOW_CHAT_RESUME],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+
+
+WORKFLOW_SCHEDULES_JOB_ID = "workflow_schedules"
+
+
+async def fire_workflow_schedules() -> None:
+    """Workflow schedules (workflow-starts-sharing-plan 3.1): start every due one once."""
+    from app.workflows.starts import fire_due
+
+    await fire_due()
+
+
+def register_workflow_schedules_job() -> None:
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=30),
+        id=WORKFLOW_SCHEDULES_JOB_ID,
+        args=[LeaderSchedulerJobId.WORKFLOW_SCHEDULES],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+
+
 CONVERSATION_QUEUE_RECOVERY_JOB_ID = "conversation_queue_recovery"
 
 
@@ -762,6 +826,64 @@ async def recover_conversation_queue() -> None:
     from app.services.conversation_run_queue_worker import recover_conversation_queue as recover
 
     await recover()
+
+
+async def recover_room_work() -> None:
+    from app.services.room_automation_scheduler import recover_room_schedules
+    from app.services.room_collaboration_recovery import recover_collaboration_plans
+    from app.services.room_peer_recovery import recover_parked_peer_children
+    from app.services.room_work_command_recovery import recover_room_commands
+    from app.services.room_work_lifecycle import recover_room_assignment_lifecycle
+    from app.services.room_work_recovery import recover_waiting_room_assignments
+
+    for name, sweep in (
+        ("assignment lifecycle", recover_room_assignment_lifecycle),
+        ("commands", recover_room_commands),
+        ("peer children", recover_parked_peer_children),
+        ("collaboration plans", recover_collaboration_plans),
+        ("room schedules", recover_room_schedules),
+        ("waiting assignments", recover_waiting_room_assignments),
+    ):
+        try:
+            await sweep()
+        except Exception as error:
+            logger.error("Room %s sweep failed: %s", name, type(error).__name__)
+
+
+def register_room_publication_jobs() -> None:
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    for job_id in (
+        LeaderSchedulerJobId.ROOM_STATUS_PROJECTION,
+        LeaderSchedulerJobId.ROOM_RESULT_PROJECTION,
+        LeaderSchedulerJobId.ROOM_PROGRESS_PROJECTION,
+    ):
+        scheduler.add_job(
+            _leader_job_runner(),
+            IntervalTrigger(seconds=1),
+            id=job_id,
+            args=[job_id],
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
+
+
+def register_room_work_recovery_job() -> None:
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    job_id = LeaderSchedulerJobId.ROOM_WORK_RECOVERY
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=5),
+        id=job_id,
+        args=[job_id],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
 
 
 def register_conversation_queue_recovery_job() -> None:
@@ -791,6 +913,15 @@ async def sweep_stale_conversation_runs() -> None:
     )
 
 
+async def sweep_recoverable_chat_runs() -> None:
+    """Take over enrolled chats whose API process stopped beating (short threshold)."""
+    from app.services.conversation_run_recovery import (
+        sweep_recoverable_chat_runs as sweep,
+    )
+
+    await sweep(session_factory=platform_sessions("scheduler.run_sweep", maker=async_session))
+
+
 def evict_expired_brokers() -> None:
     """Drop closed brokers past TTL + force-close stale live brokers.
 
@@ -803,7 +934,7 @@ def evict_expired_brokers() -> None:
         evicted = broker_registry.evict_expired(ttl_seconds=_BROKER_EVICTION_TTL_SECONDS)
         if evicted:
             logger.info("EventBroker GC evicted %d closed brokers", evicted)
-    except Exception:  # noqa: BLE001 — keep cron alive
+    except Exception:
         logger.exception("EventBroker eviction failed; will retry next run")
 
 
@@ -827,16 +958,26 @@ def register_conversation_run_stale_sweep_job() -> None:
         max_instances=1,
     )
     logger.info("Scheduled conversation run stale sweep: every %ds", seconds)
-
-
-# ---------------------------------------------------------------------------
-# ADR-017 Slice E — Skill runtime root cleanup
-# ---------------------------------------------------------------------------
+    if not settings.chat_run_recovery_enabled:
+        if scheduler.get_job(CHAT_RUN_RECOVERY_SWEEP_JOB_ID) is not None:
+            scheduler.remove_job(CHAT_RUN_RECOVERY_SWEEP_JOB_ID)
+        return
+    recovery_seconds = max(int(settings.chat_run_recovery_sweep_interval_seconds), 1)
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=recovery_seconds),
+        id=CHAT_RUN_RECOVERY_SWEEP_JOB_ID,
+        args=[LeaderSchedulerJobId.CHAT_RUN_RECOVERY_SWEEP],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+    logger.info("Scheduled chat run recovery sweep: every %ds", recovery_seconds)
 
 
 SKILL_RUNTIME_CLEANUP_JOB_ID = "skill_runtime_cleanup"
-_SKILL_RUNTIME_CLEANUP_INTERVAL_SECONDS = 600  # 10 minutes
-_SKILL_RUNTIME_RETENTION_SECONDS = 3600  # 1 hour
+_SKILL_RUNTIME_CLEANUP_INTERVAL_SECONDS = 600
+_SKILL_RUNTIME_RETENTION_SECONDS = 3600
 
 
 def cleanup_skill_runtime_roots() -> None:
@@ -852,6 +993,21 @@ def cleanup_skill_runtime_roots() -> None:
     skill_runtime.cleanup_skill_runtime_roots(
         retention_seconds=_SKILL_RUNTIME_RETENTION_SECONDS,
     )
+
+
+def register_goal_sandbox_maintenance_job() -> None:
+    """Keep draining old workspaces when new persistent runs have been disabled."""
+    scheduler = get_scheduler()
+    if scheduler.running:
+        scheduler.add_job(
+            _leader_job_runner(),
+            IntervalTrigger(seconds=30),
+            id=LeaderSchedulerJobId.GOAL_SANDBOX_MAINTENANCE.value,
+            args=[LeaderSchedulerJobId.GOAL_SANDBOX_MAINTENANCE],
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
 
 
 def register_skill_runtime_cleanup_job() -> None:
@@ -912,11 +1068,6 @@ def register_broker_eviction_job() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# C-05 authorization sync (plan 8.6): bodies in ``app.authz.jobs``
-# ---------------------------------------------------------------------------
-
-
 async def authz_job_run(job_id: LeaderSchedulerJobId) -> None:
     """Outbox drain / reconcile / expiry cleanup / backlog alert; no-op in legacy mode."""
 
@@ -950,9 +1101,38 @@ def register_authz_jobs() -> None:
     logger.info("Scheduled authz jobs: %s", ", ".join(job_id for job_id, _ in planned) or "none")
 
 
-# ---------------------------------------------------------------------------
-# E-08 retention sweep (plan 6.2, 10.7): body in ``app.services.retention.job``
-# ---------------------------------------------------------------------------
+async def recover_owner_room_memberships() -> None:
+    from app.authz.room_access import rooms_multiplayer
+    from app.authz.room_membership_drain import drain_room_memberships
+    from app.authz.runtime import runtime_authz
+
+    authz = runtime_authz()
+    if not rooms_multiplayer(authz):
+        await drain_room_memberships(platform_sessions("rooms.membership_recovery"), authz)
+
+
+def register_room_membership_recovery_job() -> None:
+    """Recover pending local owner periods while shared room authorization is disabled."""
+    from app.authz.room_access import rooms_multiplayer
+    from app.authz.runtime import runtime_authz
+
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    job_id = LeaderSchedulerJobId.ROOM_MEMBERSHIP_RECOVERY
+    if rooms_multiplayer(runtime_authz()):
+        if scheduler.get_job(job_id) is not None:
+            scheduler.remove_job(job_id)
+        return
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=5),
+        id=job_id,
+        args=[job_id],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
 
 
 async def retention_sweep_run() -> None:
@@ -962,8 +1142,28 @@ async def retention_sweep_run() -> None:
 
     try:
         await job.run_retention_sweep(still_leader=scheduler_leader_is_healthy)
-    except Exception:  # noqa: BLE001 — keep cron alive
+    except Exception:
         logger.exception("retention sweep failed; will retry next run")
+
+
+async def expire_chat_archives() -> None:
+    from app.agent_runtime.history_archive_retention import purge_expired_archive_chunks
+    from app.agent_runtime.runtime_config import runtime_data_dir
+
+    count = await asyncio.to_thread(
+        purge_expired_archive_chunks, runtime_data_dir(), int(datetime.now(UTC).timestamp())
+    )
+    if count:
+        logger.info("Removed %d expired chat archive chunks", count)
+
+
+def register_archive_expiry_job() -> None:
+    _register_cron_job(
+        job_id=LeaderSchedulerJobId.CHAT_ARCHIVE_EXPIRY,
+        cron_expr=settings.retention_sweep_cron,
+        cron_setting_name="retention_sweep_cron",
+        log_label="chat archive expiry",
+    )
 
 
 def register_retention_sweep_job() -> None:

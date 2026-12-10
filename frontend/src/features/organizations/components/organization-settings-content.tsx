@@ -11,6 +11,7 @@ import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { OrganizationFeaturesSection } from '@/features/feature-settings/components/feature-settings-section'
 import {
   useArchiveTenantOrganization,
   useOrganizationInfo,
@@ -23,6 +24,8 @@ import { useOrgErrorMessage } from '../lib/error-message'
 import { OrgLimitsSection } from './org-limits-section'
 import { OrgPageFrame } from './org-page-frame'
 import { OrgPolicySection } from './org-policy-section'
+import { OrgMemoryRecallSection } from './org-memory-recall-section'
+import { OrgResearchSearchSection } from './org-research-search-section'
 import { OrgRetentionSection } from './org-retention-section'
 
 export function OrganizationSettingsContent() {
@@ -37,8 +40,6 @@ export function OrganizationSettingsContent() {
 function OrganizationSettingsBody({ organization }: { organization: OrganizationSummary }) {
   const t = useTranslations('orgAdmin.settings')
   const info = useOrganizationInfo(organization.id)
-  // Lives above the version-keyed form so a stale_version message survives the
-  // refetch-driven remount that reseeds the form with the latest name.
   const [renameError, setRenameError] = useState<string | null>(null)
 
   if (info.isLoading) return <Skeleton className="h-40 w-full" />
@@ -58,15 +59,13 @@ function OrganizationSettingsBody({ organization }: { organization: Organization
         onError={setRenameError}
       />
       <OrgPolicySection view={view} canEdit={access.canManagePolicy} />
+      <OrganizationFeaturesSection orgId={view.id} canEdit={access.canManagePolicy} />
+      {access.canManagePolicy && <OrgResearchSearchSection orgId={view.id} />}
+      <OrgMemoryRecallSection orgId={view.id} canEdit={access.canManagePolicy} />
       <OrgRetentionSection orgId={view.id} canEdit={access.canManagePolicy} />
       {access.canViewUsage ? (
-        <OrgLimitsSection
-          orgId={view.id}
-          version={view.updated_at}
-          canEdit={access.canManagePolicy}
-        />
+        <OrgLimitsSection orgId={view.id} canEdit={access.canManagePolicy} />
       ) : null}
-      {/* Policy A: a default organization is never archivable — no lifecycle control at all. */}
       {access.canManagePolicy && !view.is_default ? (
         <SettingsSectionCard title={t('lifecycle.title')} description={t('lifecycle.description')}>
           {view.status === 'archived' ? (

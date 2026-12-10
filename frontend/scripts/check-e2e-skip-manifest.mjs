@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -180,7 +179,7 @@ export async function checkRepository(
 
 async function main() {
   const result = await checkRepository(process.cwd())
-  console.log(`E2E skip manifest passed: ${result.skipCount} skips in ${result.ruleCount} rules.`)
+  console.log(`E2E skip manifest passed: ${result.skipCount} skip call sites covered by ${result.ruleCount} rules.`)
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

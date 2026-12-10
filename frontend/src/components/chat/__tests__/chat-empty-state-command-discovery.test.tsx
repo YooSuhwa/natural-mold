@@ -106,9 +106,6 @@ describe('ChatEmptyState command discovery', () => {
     })
     render(<CommandDiscoveryHarness />)
 
-    // Given the actual trigger root and its registered slash adapter.
-    // When the empty-state action focuses before React's external textarea sync.
-    // Then the post-sync cursor notification still opens the real catalog.
     act(() => {
       screen.getByRole('button', { name: 'emptyState.commandDiscovery' }).click()
     })

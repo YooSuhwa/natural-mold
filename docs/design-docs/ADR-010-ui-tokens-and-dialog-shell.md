@@ -9,8 +9,8 @@
 
 ## 산출물
 - `docs/design-docs/ADR-010-ui-tokens-and-dialog-shell.md` (신규)
-- `AUDIT.log`에 한 줄 추가 (S2_DONE)
-- `progress.txt`에 oklch 정확값 1-2줄 추가 (저커버그 복붙용)
+- `ed6ba503f:AUDIT.log`에 한 줄 추가 (S2_DONE)
+- `tasks/archive/2026-05-06-service-llm-key/progress.txt`에 oklch 정확값 1-2줄 추가 (저커버그 복붙용)
 
 ---
 
@@ -252,8 +252,8 @@ focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
 ## 작업 순서 (실행 단계)
 
 1. ADR-010 작성 — 위 A~E + 마이그레이션 영향 + 검증 방법 + 트레이드오프
-2. `AUDIT.log`에 한 줄 추가: `[ISO타임] timcook S2_DONE ADR-010 + 토큰 oklch 픽스 + DialogShell 비주얼 스펙`
-3. `progress.txt`에 oklch 핵심값 1-2줄 추가 (저커버그가 globals.css에 복붙):
+2. `ed6ba503f:AUDIT.log`에 한 줄 추가: `[ISO타임] timcook S2_DONE ADR-010 + 토큰 oklch 픽스 + DialogShell 비주얼 스펙`
+3. `tasks/archive/2026-05-06-service-llm-key/progress.txt`에 oklch 핵심값 1-2줄 추가 (저커버그가 globals.css에 복붙):
    ```
    - 토큰 oklch 픽스(라이트): --primary oklch(0.95 0.052 163.051) / --primary-foreground oklch(0.262 0.051 172.552) / --primary-strong oklch(0.596 0.145 163.225) / --ring oklch(0.596 0.145 163.225 / 0.4)
    - 토큰 oklch 픽스(다크):   --primary oklch(0.378 0.077 168.94) / --primary-foreground oklch(0.95 0.052 163.051) / --primary-strong oklch(0.765 0.177 163.223) / --ring oklch(0.765 0.177 163.223 / 0.45)
@@ -262,6 +262,26 @@ focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
 
 ## 완료 조건
 - ADR-010 파일 존재 (Accepted, 2026-05-01)
-- AUDIT.log에 S2_DONE 라인
-- progress.txt에 oklch 핵심값 추가
+- ed6ba503f:AUDIT.log에 S2_DONE 라인
+- tasks/archive/2026-05-06-service-llm-key/progress.txt에 oklch 핵심값 추가
 - 모든 결정값이 Tailwind v4 emerald/amber/sky/violet/red palette의 공식 oklch와 일치 (검증 가능)
+
+## 화면 경계에 맞춘 번역 로딩
+
+사이드바, 보조 대화, 공용 대화상자는 기능 페이지를 떠나도 남으므로 필요한 번역을 루트에서 읽는다. 반대로 루트 레이아웃 자체가 실패하면 번역 공급자도 사라진다. 이때 표시하는 전역 오류 페이지는 고정된 기본 언어 문구를 사용하고 번역 키 검사에서도 예외로 둔다. [공유 번역 범위](../../frontend/src/i18n/scoped-messages.tsx) · [전역 오류 페이지](../../frontend/src/app/global-error.tsx)
+
+## 표에서 검색과 새로고침 뒤에도 선택 유지
+
+일괄 작업에서는 부모 화면이 표의 선택을 비울 수 있다. 체크박스와 부모에게 전달하는 대상은 원본 데이터의 같은 행 ID를 쓴다. 검색으로 가려진 행은 선택에 남고, 새 조회가 끝난 뒤 실제로 사라진 행만 빠진다. 조회 중에는 현재 페이지를 유지하고 결과가 확정된 뒤 유효한 마지막 페이지 안으로 조정한다. [검색·선택·페이지 회귀 테스트](../../frontend/tests/components/shared/data-table.test.tsx)
+
+## Office 제품 화면과 스튜디오의 색상
+
+Office의 버튼과 명단 같은 제품 화면은 웹 앱의 공통 색상 토큰을 따른다. 3D 스튜디오는 장면의 조명과 팔레트를 따로 관리해 제품 테마 변경이 장면의 밝기까지 바꾸지 않게 한다. [Office 스타일 적용 범위](../../office/src/style.css)
+
+## 한국어 화면의 날짜 기준
+
+시간대가 생략된 서버 시각은 UTC로 해석하고, 명시된 시간대는 그대로 읽는다. 한국어 날짜와 오늘·어제 구분은 서울 시간을 기준으로 계산해 같은 사건의 날짜가 접속 기기에 따라 바뀌지 않게 한다. [날짜 변환과 표시](../../frontend/src/lib/utils/format-relative-time.ts)
+
+## 모델과 MCP 서버의 상태 점검 이력
+
+모델과 MCP 서버의 점검 이력은 같은 컴포넌트로 표시한다. 응답 시간은 단일 시계열이므로 SVG 선으로 그리고, 각 점검의 상태는 공통 상태색을 쓰는 셀로 나열한다. 두 화면에 필요한 비교를 별도의 차트 라이브러리 없이 제공할 수 있다. [공용 점검 이력 차트](../../frontend/src/components/shared/health-history-chart.tsx)

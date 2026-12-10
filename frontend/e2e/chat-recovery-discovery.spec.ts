@@ -4,7 +4,6 @@ import {
   NOTES_FILE,
   REPORT_FILE,
   approveExecuteInSkill,
-  commandMethod,
   expectFinalTextVisible,
   normalizeArtifactList,
   sendMessageForRun,
@@ -14,6 +13,8 @@ import {
   waitForRunStatus,
   type LangGraphV3Setup,
 } from './langgraph-v3-helpers'
+
+import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
 
 const MOBILE_VIEWPORT = { width: 390, height: 844 } as const
 const TABLET_VIEWPORT = { width: 768, height: 900 } as const
@@ -55,14 +56,10 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
   }, testInfo) => {
     test.setTimeout(180_000)
     const setup = await setupLangGraphV3Agent(request)
-    const runStartCommands: string[] = []
+    const runStartCommands: NonNullable<ReturnType<typeof readAgUiRunInput>>[] = []
     page.on('request', (request_) => {
-      if (
-        commandMethod(request_) === 'run.start' &&
-        request_.url().includes(setup.conversationId)
-      ) {
-        runStartCommands.push(request_.postData() ?? '')
-      }
+      const command = readAgUiRunInput(request_, setup.conversationId)
+      if (command) runStartCommands.push(command)
     })
 
     try {
@@ -91,15 +88,33 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
       await expect(retryButton).toBeVisible({ timeout: 30_000 })
       await capture(page, testInfo, '768-failed-run-before-retry.png')
 
+      const inputs = await apiGetJson(
+        request,
+        `${API_BASE}/api/conversations/${setup.conversationId}/run-inputs`,
+      )
+      const failedInput =
+        isRecord(inputs) && Array.isArray(inputs.items)
+          ? inputs.items.find((row: unknown) => isRecord(row) && row.run_id === failedRunId)
+          : undefined
+      expect(failedInput?.id).toEqual(expect.any(String))
       const priorRunStartCount = runStartCommands.length
       const retryRunId = await waitForAcceptedRunStart(page, setup.conversationId, () =>
         retryButton.dblclick(),
       )
       expect(runStartCommands).toHaveLength(priorRunStartCount + 1)
-      expect(runStartCommands.at(-1)).toContain('E2E_ERROR task8 retry')
+      expect(runStartCommands.at(-1)?.forwardedProps?.moldy).toMatchObject({
+        operation: 'retry',
+        retryInputId: failedInput.id,
+      })
       expect(retryRunId).not.toBe(failedRunId)
       await waitForRunStatus(request, setup.conversationId, retryRunId, 'failed')
       await expect(page.getByRole('button', { name: '다시 시도' })).toBeVisible({ timeout: 30_000 })
+      for (const [index, physicalId] of [failedRunId, retryRunId].entries()) {
+        const command = runStartCommands[index]
+        await expect
+          .poll(() => errors.confirmFailedStream(setup.conversationId, command.runId, physicalId))
+          .toBe(true)
+      }
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
@@ -131,8 +146,6 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
       await waitForArtifact(request, setup.conversationId, NOTES_FILE)
       await expectFinalTextVisible(page)
-      // Finish the artifact-producing run before changing panel state or
-      // submitting another run; final text can precede terminal persistence.
       await waitForRunStatus(request, setup.conversationId, resumedRunId, 'completed')
       await expect(page.locator('[data-moldy-stop-button="true"]')).toHaveCount(0)
 
@@ -146,7 +159,6 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
       await page.setViewportSize(MOBILE_VIEWPORT)
       const mobileRail = page.getByRole('dialog')
       await expect(mobileRail).toBeVisible()
-      // Current ko/en `chat.rightRail.closePanel` both render this accessible label.
       const closePanel = mobileRail.getByRole('button', { name: 'Close panel', exact: true })
       await expect(closePanel).toBeVisible()
       await capture(page, testInfo, '390-artifact-rail-overlay.png')
@@ -159,6 +171,7 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
         setup.conversationId,
         'E2E_SLOW_STREAM task8 cancel',
       )
+      await waitForRunStatus(request, setup.conversationId, activeRunId, 'running')
       const cancelResponse = page.waitForResponse((response) =>
         isExactCancelResponse(response, setup.conversationId, activeRunId),
       )
@@ -190,15 +203,14 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
         `[data-testid="run-summary"][data-run-id="${activeRunId}"]`,
       )
       await expect(page.locator('[data-moldy-stop-button="true"]')).toHaveCount(0)
-      const canceledNotice = page.locator(`[data-moldy-message-id="moldy-canceled-${activeRunId}"]`)
+      const canceledNotice = page.getByRole('status').filter({ has: canceledSummary })
       await expect(canceledNotice).toBeVisible({ timeout: 15_000 })
-      // Wait for the live activity summary to hand off to the persisted canceled summary.
       await expect(canceledSummary).toHaveCount(1, { timeout: 15_000 })
       await expect(canceledSummary).toBeVisible({ timeout: 15_000 })
       await expect(canceledSummary).toContainText('도구 총 0')
       await expect(canceledSummary).toContainText('서브 에이전트 총 0')
       await expect(canceledNotice).toContainText(/중단됨|Canceled/)
-      await expect(page.getByRole('button', { name: /전송|Send/ }).last()).toBeVisible()
+      await expect(page.getByRole('button', { name: '계속 실행' })).toBeVisible()
       await capture(page, testInfo, '768-server-canceled.png')
 
       expect(errors.console).toEqual([])

@@ -25,7 +25,7 @@ import {
   BuilderTitle,
 } from './builder-primitives'
 import { PhaseCard, PhaseCardFooter, PhaseCardHeader } from './phase-card'
-import { useApprovalForm } from './use-approval-form'
+import { useApprovalForm, type BuilderApprovalTarget } from './use-approval-form'
 
 interface DraftConfig {
   name?: string
@@ -39,17 +39,13 @@ interface DraftConfig {
   image_url?: string | null
 }
 
-interface DraftConfigArgs {
+interface DraftConfigArgs extends BuilderApprovalTarget {
   phase: number
   title?: string
   draft: DraftConfig
   image_url?: string | null
   summary?: string
 }
-
-// ---------------------------------------------------------------------------
-// Shared pieces — header + summary (mint tokens, builder-card 일관성)
-// ---------------------------------------------------------------------------
 
 function DraftHeader({ title, variant }: { title: string; variant: 'plain' | 'gradient' }) {
   return (
@@ -131,10 +127,6 @@ function DraftConfigSummary({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Phase 7 — DraftConfig 표시 (자동 진행, 입력 폼 없음)
-// ---------------------------------------------------------------------------
-
 function DraftConfigCardView({ args }: { args: DraftConfigArgs }) {
   const t = useTranslations('chat.builderApproval')
   const draft = args.draft || {}
@@ -155,10 +147,6 @@ export function DraftConfigCardToolUI({
 }: ToolCallMessagePartProps<DraftConfigArgs, unknown>) {
   return <DraftConfigCardView args={args} />
 }
-
-// ---------------------------------------------------------------------------
-// Phase 8 — 최종 승인 (interrupt approval) — 민트 button + frozen footer
-// ---------------------------------------------------------------------------
 
 function FeedbackTextarea({
   value,
@@ -241,6 +229,7 @@ function DraftApprovalView({
   const t = useTranslations('chat.builderApproval')
   const form = useApprovalForm({
     isComplete: status === 'complete',
+    target: args,
     approveDisplay: t('finalApproveLabel'),
   })
   const [feedbackOpen, setFeedbackOpen] = useState(false)
@@ -252,7 +241,6 @@ function DraftApprovalView({
       <PhaseCard
         header={<DraftHeader title={args.title || t('finalConfirmTitle')} variant="gradient" />}
         footer={
-          // 결정 끝나면 footer(수정 요청 / 최종 승인 + textarea) 전체 unmount.
           form.isLocked ? null : (
             <PhaseCardFooter>
               {feedbackOpen && (

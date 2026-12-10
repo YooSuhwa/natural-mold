@@ -30,12 +30,11 @@ async def test_argument_auth_is_merged_into_the_call_and_hidden_from_the_model()
         _info, [definition] = await sdk.discover(transport())
         tool = sdk.as_langchain_tool(definition, transport, inject={"api_key": "k-123"})
 
-        assert set(tool.args) == {"query"}  # the model never sees api_key
+        assert set(tool.args) == {"query"}
         content, artifact = await tool.coroutine(query="moldy")  # type: ignore[misc]
 
     restored, _result_meta = _unwrap_mcp_result_artifact(artifact)
     assert restored == {"structured_content": {"query": "moldy", "api_key": "k-123"}}
-    # Annotations keep their wire names; tools/risk.py reads readOnlyHint.
     assert tool.metadata is not None and tool.metadata["readOnlyHint"] is True
     assert "read_only_hint" not in tool.metadata
     assert content and content[0]["type"] == "text"

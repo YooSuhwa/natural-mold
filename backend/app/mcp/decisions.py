@@ -101,6 +101,7 @@ async def record(
                 outcome=outcome,
                 reason_code=reason_code,
                 run_id=run_id,
+                execution_conversation_id=context.conversation_id,
                 tenant_id=context.tenant_id,
                 org_id=context.org_id,
                 metadata={
@@ -115,7 +116,7 @@ async def record(
                 },
             )
             await db.commit()
-    except Exception:  # noqa: BLE001 - records never fail the run
+    except Exception:
         logger.warning("MCP decision record not written for %s", context.tool_name, exc_info=True)
 
 

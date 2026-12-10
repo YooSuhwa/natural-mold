@@ -14,12 +14,16 @@ from typing import Any
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import contains_eager, selectinload
+from sqlalchemy.orm import contains_eager, joinedload, selectinload
 
 from app.agent_runtime.identity import AgentRunIdentity
 from app.agent_runtime.mcp_auth_context import mcp_auth_fields
+from app.agent_runtime.room_resource_connections import room_connection_fields
+from app.authz import tool_blocks
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_locks import execution_conversation_predicate
 from app.authz.private_actor import require_private_actor
+from app.authz.registration_state import registered
 from app.authz.run_agent_loader import attach_shared_conversation_agent
 from app.authz.run_agent_scope import require_runnable_agent
 from app.authz.runtime_access_planner import RuntimeAccessPlan
@@ -40,62 +44,34 @@ from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
 from app.outbound.destination import destination_config
 from app.skills.runtime import build_skills_for_agent
+from app.tools.keys import default_config
 
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Agent context assembly (single-path, greenfield)
-# ---------------------------------------------------------------------------
-
-
 def _agent_runtime_load_options() -> list[Any]:
-    child_agent = AgentSubAgentLink.sub_agent
-    return [
-        selectinload(Agent.model),
-        selectinload(Agent.llm_credential),
-        selectinload(Agent.tool_links)
-        .selectinload(AgentToolLink.tool)
-        .selectinload(Tool.credential),
+    resources = [
+        joinedload(Agent.model),
+        joinedload(Agent.llm_credential),
+        selectinload(Agent.tool_links).joinedload(AgentToolLink.tool).joinedload(Tool.credential),
         selectinload(Agent.mcp_tool_links)
-        .selectinload(AgentMcpToolLink.mcp_tool)
-        .selectinload(McpTool.server)
-        .selectinload(McpServer.credential),
-        selectinload(Agent.skill_links).selectinload(AgentSkillLink.skill),
+        .joinedload(AgentMcpToolLink.mcp_tool)
+        .joinedload(McpTool.server)
+        .joinedload(McpServer.credential),
+        selectinload(Agent.skill_links).joinedload(AgentSkillLink.skill),
+    ]
+    return [
+        *resources,
         selectinload(Agent.sub_agent_links)
-        .joinedload(child_agent)
-        .options(
-            selectinload(Agent.model),
-            selectinload(Agent.llm_credential),
-            selectinload(Agent.tool_links)
-            .selectinload(AgentToolLink.tool)
-            .selectinload(Tool.credential),
-            selectinload(Agent.mcp_tool_links)
-            .selectinload(AgentMcpToolLink.mcp_tool)
-            .selectinload(McpTool.server)
-            .selectinload(McpServer.credential),
-            selectinload(Agent.skill_links).selectinload(AgentSkillLink.skill),
-        ),
+        .joinedload(AgentSubAgentLink.sub_agent)
+        .options(*resources),
     ]
 
 
 async def get_owned_conversation_with_agent(
     db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
 ) -> Conversation | None:
-    """Single SELECT scoped by private conversation ownership and org/company + agent
-    runtime eager-loads (model / llm_credential / tool_links / mcp_tool_links
-    / skill_links). 결과 ``conv.agent`` 는 별도 query 없이 hydrated.
-
-    ``_resolve_agent_context`` 의 conv lookup + ``get_agent_with_tools`` 두
-    round-trip 을 하나로 축소 (W3-out 트랙 종료 retrospective MED follow-up).
-    runtime relations 의 selectin chain 자체는 동일하게 발사되므로 SELECT
-    수는 (2 + N) → (1 + N) — N=5 (model, llm_credential, tool_links, mcp_tool
-    _links, skill_links) 기준 약 14% 절감.
-
-    ``Model.default_credential`` 관계는 의도적으로 chain 에서 제외한다 —
-    ``credential_resolution`` 이 FK (``default_credential_id``) 만 읽고 tier 2
-    fallback 시 ownership 검증을 위해 ``credential_service.get_for_user`` 로
-    별도 fetch 하므로, eager-load 결과는 사용처가 없다.
+    """Load the private conversation, its agent, and the one-hop runtime resources.
 
     Returns ``None`` when the conversation doesn't exist *or* belongs to
     another user — caller should map both to a single 404 (rules/security.md
@@ -104,11 +80,8 @@ async def get_owned_conversation_with_agent(
     with db.no_autoflush:
         await require_private_actor(db, context)
         result = await db.execute(
-            private_scoped(
-                select(Conversation).where(Conversation.id == conversation_id),
-                Conversation,
-                context,
-            )
+            select(Conversation)
+            .where(Conversation.id == conversation_id, execution_conversation_predicate(context))
             .outerjoin(
                 Agent,
                 and_(Conversation.agent_id == Agent.id, private_scope_predicate(Agent, context)),
@@ -211,7 +184,7 @@ async def build_tools_config(
 
     for link in plan.tool_links if plan is not None else agent.tool_links:
         tool = link.tool
-        if tool is None or not tool.enabled:
+        if tool is None or not tool.enabled or not registered(tool):
             continue
         resolved = await resolver.tool(tool)
         configs.append(
@@ -221,18 +194,37 @@ async def build_tools_config(
                 "name": tool.name,
                 "description": tool.description,
                 "parameters": dict(tool.parameters or {}),
+                "org_id": str(context.org_id),
+                "scope_user_id": str(context.user_id),
                 "credentials": resolved.values.reveal() if resolved else None,
                 "credential_id": str(resolved.credential_id) if resolved else None,
                 "credential_destination": destination_config(resolved, identity, agent.user_id),
+                **room_connection_fields(context, tool, resolved),
+                **default_config(tool.approval_default),
                 **actor,
             }
         )
 
-    for mcp_link in plan.mcp_tool_links if plan is not None else agent.mcp_tool_links:
+    mcp_links = list(plan.mcp_tool_links if plan is not None else agent.mcp_tool_links)
+    blocked = (
+        await tool_blocks.blocked_tool_ids(
+            db,
+            context.org_id,
+            runtime_actor_user_id,
+            [link.mcp_tool.id for link in mcp_links if link.mcp_tool is not None],
+        )
+        if db is not None
+        else set()
+    )
+    for mcp_link in mcp_links:
         mcp_tool = mcp_link.mcp_tool
         if mcp_tool is None or not review.is_usable(mcp_tool) or mcp_tool.server is None:
             continue
+        if mcp_tool.id in blocked:
+            continue
         server = mcp_tool.server
+        if not registered(server):
+            continue
         resolution = await resolver.mcp(server)
         if resolution is None:
             continue
@@ -243,20 +235,19 @@ async def build_tools_config(
                 "name": mcp_tool.name,
                 "description": mcp_tool.description,
                 "parameters": {},
-                # _build_mcp_tools branches on these keys (``mcp_server_url``).
                 "mcp_server_url": server.url,
                 "mcp_server_id": str(server.id),
+                "mcp_server_name": server.name,
                 "mcp_tool_id": str(mcp_tool.id),
                 "mcp_tool_name": mcp_tool.name,
-                # D11: the model is shown the reviewed definition, not what the server
-                # lists now (a changed version waits for review).
                 "mcp_approved_definition": review.approved_definition(mcp_tool),
                 "mcp_reviewed_fingerprint": mcp_tool.approved_fingerprint,
+                **default_config(mcp_tool.approval_default, server.approval_default),
                 "org_id": str(context.org_id),
                 "mcp_transport_headers": resolution.headers,
                 "credentials": resolution.credentials,
-                # F-12: cache identity + typed auth errors (who can re-authorize).
                 **mcp_auth_fields(server, resolution.resolved, runtime_actor_user_id, identity),
+                **room_connection_fields(context, server, resolution.resolved),
                 "credential_destination": destination_config(
                     resolution.resolved, identity, agent.user_id
                 ),

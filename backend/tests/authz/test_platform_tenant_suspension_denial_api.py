@@ -19,6 +19,7 @@ from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization
 from app.models.refresh_token import RefreshToken
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.platform_tenant_suspension_workload import (
     SuspensionWorkload,
     seed_suspension_workload,
@@ -72,13 +73,12 @@ async def _new_private_requests(
             headers=csrf,
         ),
         "chat_send": await member.post(
-            f"/api/conversations/{work.conversation_id}/messages",
-            json={"content": "hello"},
+            f"/api/conversations/{work.conversation_id}/ag-ui/runs",
+            json=ag_ui_run_input(work.conversation_id),
             headers=csrf,
         ),
         "chat_start": await member.post(
-            f"/api/agents/{work.agent_id}/conversations/start",
-            json={"content": "hello"},
+            f"/api/agents/{work.agent_id}/conversations/draft",
             headers=csrf,
         ),
         "trigger_run_now": await member.post(
@@ -129,7 +129,6 @@ async def test_suspension_denies_every_representative_new_request(
     assert {name: _code(r) for name, r in denied.items()} == dict.fromkeys(
         denied, "tenant_suspended"
     )
-    # The persisted-org Agent API key keeps its existing redacted 401 contract.
     api_list = await case.member.get("/v1/agents", headers=api_headers)
     api_thread = await case.member.post(
         "/v1/threads", headers=api_headers, json={"agent_id": work.deployment_public_id}
@@ -137,7 +136,6 @@ async def test_suspension_denies_every_representative_new_request(
     assert [api_list.status_code, api_thread.status_code] == [401, 401]
     assert {_code(api_list), _code(api_thread)} == {"AGENT_API_KEY_INVALID"}
     assert await _api_usage(work) == usage
-    # The scheduler entry is denied by the fresh prefix before any run row.
     with caplog.at_level(logging.INFO, logger="app.agent_runtime.trigger_executor"):
         assert await trigger_executor.execute_trigger(str(work.trigger_id)) is None
     assert "authorization: tenant_suspended" in caplog.text

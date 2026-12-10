@@ -19,6 +19,7 @@ from typing import Any
 from app.agent_runtime.lease_bound_model import LeaseSendGuard
 from app.agent_runtime.lease_dispatch_permit import SessionFactory
 from app.agent_runtime.lease_model_factory import LeaseModelSpec
+from app.agent_runtime.prepared_child_controls import child_control_descriptor
 from app.agent_runtime.prepared_child_launch import child_launch_descriptors
 from app.agent_runtime.prepared_mcp_resources import PreparedMcpResources
 from app.agent_runtime.prepared_run_compile import PreparedCompileError
@@ -40,6 +41,8 @@ from app.agent_runtime.prepared_subagent_catalog import (
     PreparedChildPolicy,
     model_identity,
 )
+from app.agent_runtime.room_credentials import room_actor_digests
+from app.agent_runtime.runtime.interrupts import under_run_names
 from app.agent_runtime.runtime_config import PreparedRunBinding
 from app.agent_runtime.runtime_effective_capabilities import (
     EffectiveCapabilityCensus,
@@ -51,11 +54,22 @@ from app.tools.risk import interrupt_policy_for_tool
 
 
 def mcp_interrupt_on(inputs: PreparationInputs, mcp: PreparedMcpResources) -> dict[str, Any] | None:
-    """``interrupt_on`` plus required MCP approvals (an explicit ``False`` cannot disable)."""
+    """``interrupt_on`` plus required MCP approvals (an explicit ``False`` cannot disable).
+
+    The MCP tools join after ``inputs.interrupt_on`` was built: an ask saved under a tool's
+    key or its name reaches the name the lease gave it (``srv_…_<tool>`` when two servers list
+    the same name). Only the saved entries are mapped: the rest of ``interrupt_on`` (Deep
+    Agents' ``edit_file`` or ``execute`` default, Moldy's ``ask_user``) is for the run's own
+    tool of that name, never an ask for an MCP tool listed under it.
+    """
 
     if not inputs.mcp_interrupts:
         return inputs.interrupt_on
     policy = dict(inputs.interrupt_on or {})
+    saved = under_run_names(inputs.saved_interrupt_on, [item.tool for item in mcp.tools])
+    for item in mcp.tools:
+        if saved.get(item.tool.name):
+            policy[item.tool.name] = saved[item.tool.name]
     for item in mcp.tools:
         for name, config in interrupt_policy_for_tool(item.tool).items():
             if policy.get(name, False) is False:
@@ -182,13 +196,21 @@ def lease_digest(
 ) -> tuple[str, frozenset[str], dict[str, str]]:
     """Return ``(digest, descriptor_ids, tool_access)`` for the lease."""
 
-    descriptor_ids = lease_descriptor_ids(censuses.values()) | child_launch_descriptors(catalog)
+    descriptor_ids = (
+        lease_descriptor_ids(censuses.values())
+        | child_launch_descriptors(catalog)
+        | frozenset(
+            child_control_descriptor(path, agent_id)
+            for path, agent_id in inputs.child_task_agents.items()
+        )
+    )
     tool_access = {k: v for c in censuses.values() for k, v in c.tool_access().items()}
     material = PreparedRunDigestMaterial(
         binding=binding,
         versions=inputs.versions,
         snapshot_digests={
             **inputs.snapshot_catalog.digests(),
+            **room_actor_digests(inputs.room_actor_policies),
             "child_catalog": catalog.digest,
             "mcp": mcp.digest,
             "interrupt_on": _policy_digest(mcp_interrupt_on(inputs, mcp)),

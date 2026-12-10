@@ -5,18 +5,36 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
-from app.authz.agent_delegations import added_keys, lock_delegations, sync_agent_delegations
+from app.agent_runtime.middleware_registry import is_offered
+from app.authz import registration
+from app.authz.agent_delegations import (
+    added_keys,
+    commit_and_apply,
+    lock_delegations,
+    sync_agent_delegations,
+)
 from app.authz.attach_rules import require_attachable
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import require_execution_prefix
-from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
-from app.error_codes import session_not_found
+from app.authz.organization_execution_prefix import mark_org_writer
+from app.authz.resource_lifecycle import on_resource_created
+from app.authz.runtime import runtime_authz
+from app.authz.scoping import private_scope_predicate, private_scoped
+from app.authz.service import AuthzService
+from app.error_codes import (
+    no_draft_config,
+    session_confirming,
+    session_not_found,
+    session_not_preview,
+)
+from app.exceptions import ValidationError
 from app.models.agent import Agent
 from app.models.builder_session import BuilderSession
 from app.models.mcp_tool import AgentMcpToolLink
@@ -30,184 +48,200 @@ from app.services.model_service import resolve_model
 logger = logging.getLogger("app.services.builder_service")
 
 
-# ---------------------------------------------------------------------------
-# 빌드 확인 (confirm) — confirm_creation 로직 재사용
-# ---------------------------------------------------------------------------
-
-
 async def confirm_build(
-    db: AsyncSession, session: BuilderSession, context: OrgContext
-) -> Agent | None:
-    """빌드 확인: draft_config를 기반으로 실제 Agent를 생성한다.
-
-    agent_creation_service.confirm_creation()의 도구/모델 매칭 로직을 재사용.
-    예외 발생 시 세션을 PREVIEW로 롤백하여 CONFIRMING 고착을 방지한다.
-    """
-    scoped = await get_session(db, session.id, context)
-    if scoped is None:
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    context: OrgContext,
+    *,
+    authz: AuthzService | None = None,
+) -> Agent:
+    """Commit one agent and its authorization projection with the session result."""
+    if await get_session(db, session_id, context) is None:
         raise session_not_found()
-    session = scoped
-    await resolve_private_actor(
-        db, PrivateResourceActor(session.user_id, session.org_id, session.tenant_id)
+    mark_org_writer(db)
+    await require_execution_prefix(db, context)
+    authz = authz or runtime_authz()
+    await authz.require_cap(context, "cap_create_agent", legacy=True)
+    session = await db.scalar(
+        private_scoped(
+            select(BuilderSession).where(BuilderSession.id == session_id), BuilderSession, context
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    config = session.draft_config
-    if not config:
-        return None
+    if session is None:
+        raise session_not_found()
 
-    try:
-        # 모델 매칭 — strict 조회 실패 시 fallback
-        model_name = config.get("model_name", "")
-        model = await resolve_model(db, model_name, strict=True) if model_name else None
-        if not model:
-            # strict 실패 → default 모델로 fallback
-            model = await resolve_model(db, "", strict=False)
-        if not model:
-            # default도 없으면 → DB의 아무 모델 사용
-            from app.models.model import Model as ModelORM
-
-            any_result = await db.execute(select(ModelORM).limit(1))
-            model = any_result.scalar_one_or_none()
-        if not model:
-            raise ValueError(
-                "사용 가능한 모델이 없습니다. 모델 설정 페이지에서 모델을 등록해주세요."
-            )
-
-        # 항목 매칭 — 이름으로 Tool / McpTool / Skill 3-way 분리 조회
-        tools_to_link, mcp_tools_to_link, skills_to_link = await _resolve_tools(
-            db, context, config.get("tools", [])
-        )
-
-        # Parent creation gate before the Agent insert (archived org denies).
-        await require_execution_prefix(db, context)
-        # D17 (E-06): account-carrying tools/MCP servers need can_share unless owned.
-        await require_attachable(
-            db,
-            context,
-            tool_ids=[t.id for t in tools_to_link],
-            mcp_tool_ids=[mt.id for mt in mcp_tools_to_link],
-        )
-        # 에이전트 생성
-        agent = Agent(
-            user_id=context.user_id,
-            org_id=context.org_id,
-            tenant_id=context.tenant_id,
-            name=config.get("name_ko") or config.get("name", "새 에이전트"),
-            description=config.get("description", ""),
-            system_prompt=config.get("system_prompt", ""),
-            model_id=model.id,
-            identity_mode=validate_identity_mode(
-                config.get("identity_mode") or AGENT_IDENTITY_PER_USER
-            ),
-            middleware_configs=[
-                {"type": mw_name, "params": {}} for mw_name in config.get("middlewares", [])
-            ],
-        )
-        actor = context.user_id  # F-02: delegator of the links (10.6)
-        agent.tool_links = [AgentToolLink(tool_id=t.id, delegated_by=actor) for t in tools_to_link]
-        agent.mcp_tool_links = [
-            AgentMcpToolLink(mcp_tool_id=mt.id, delegated_by=actor) for mt in mcp_tools_to_link
-        ]
-        agent.skill_links = [
-            AgentSkillLink(skill_id=s.id, delegated_by=actor) for s in skills_to_link
-        ]
-        await lock_delegations(db, context)  # E-02 order: org row before the agent/link writes
-        db.add(agent)
-        await db.flush()  # agent.id 할당을 위해 flush 필요
-
-        added = await added_keys(
-            db,
-            tool_ids=[t.id for t in tools_to_link],
-            mcp_tool_ids=[mt.id for mt in mcp_tools_to_link],
-            skill_ids=[s.id for s in skills_to_link],
-        )
-        await sync_agent_delegations(db, context, agent.id, added=added)  # F-02: 위임 기록
+    image_url = (session.draft_config or {}).get("image_url")
+    agent_id = session.agent_id
+    if agent_id is None:
+        if session.status == BuilderStatus.CONFIRMING:
+            raise session_confirming()
+        if session.status != BuilderStatus.PREVIEW:
+            raise session_not_preview()
+        config = session.draft_config
+        if not config:
+            raise no_draft_config()
+        agent = await _create_agent_from_draft(db, session, context, config)
+        agent_id = agent.id
+        created = await on_resource_created(db, agent, mode=authz.mode)
+        await commit_and_apply(db, authz, created)
+    else:
         session.status = BuilderStatus.COMPLETED
-        session.agent_id = agent.id
-
-        await db.commit()  # the router applies the queued delegation tuples (commit_and_apply)
-        await db.refresh(agent, ["model", "tool_links"])
-
-        # 이미지 처리: phase7_save가 draft_config["image_url"]을 항상 명시적으로 set.
-        #   truthy → 임시 파일을 Agent 디렉토리로 이동
-        #   None/falsy → 사용자가 phase6에서 명시적 skip
-        image_url = (config or {}).get("image_url")
-        if image_url:
-            await _transfer_builder_image(session, agent, image_url)
-            # agent.image_path 변경을 DB에 반영
-            await db.commit()
-            await db.refresh(agent)
-
-        # 이미지 생성이 commit하면 관계가 expire되므로 selectinload로 재로드
-        result = await db.execute(
-            select(Agent)
-            .where(Agent.id == agent.id)
-            .options(
-                selectinload(Agent.model),
-                selectinload(Agent.tool_links).selectinload(AgentToolLink.tool),
-                selectinload(Agent.mcp_tool_links).selectinload(AgentMcpToolLink.mcp_tool),
-                selectinload(Agent.skill_links).selectinload(AgentSkillLink.skill),
-            )
-        )
-        return result.scalar_one()
-    except Exception:
-        # CONFIRMING 고착 방지: 예외 발생 시 PREVIEW로 롤백
-        await db.rollback()
-        session.status = BuilderStatus.PREVIEW
+        session.error_message = None
         await db.commit()
-        raise
+    agent = await _load_confirmed_agent(db, agent_id, context)
+    if image_url and agent.image_path is None:
+        await _transfer_builder_image(db, session_id, agent_id, image_url, context)
+        agent = await _load_confirmed_agent(db, agent_id, context)
+    return agent
+
+
+async def _create_agent_from_draft(
+    db: AsyncSession, session: BuilderSession, context: OrgContext, config: dict[str, Any]
+) -> Agent:
+    model_name = config.get("model_name", "")
+    model = await resolve_model(db, model_name, strict=True) if model_name else None
+    if not model:
+        model = await resolve_model(db, "", strict=False)
+    if not model:
+        from app.models.model import Model as ModelORM
+
+        any_result = await db.execute(select(ModelORM).limit(1))
+        model = any_result.scalar_one_or_none()
+    if not model:
+        raise ValidationError(
+            "MODEL_NOT_FOUND",
+            "사용 가능한 모델이 없습니다. 모델 설정 페이지에서 모델을 등록해주세요.",
+        )
+
+    tools_to_link, mcp_tools_to_link, skills_to_link = await _resolve_tools(
+        db, context, config.get("tools", [])
+    )
+
+    await registration.admit(db, context, "agent")
+    await require_attachable(
+        db,
+        context,
+        tool_ids=[t.id for t in tools_to_link],
+        mcp_tool_ids=[mt.id for mt in mcp_tools_to_link],
+    )
+    agent = Agent(
+        user_id=context.user_id,
+        org_id=context.org_id,
+        tenant_id=context.tenant_id,
+        name=config.get("name_ko") or config.get("name", "새 에이전트"),
+        description=config.get("description", ""),
+        system_prompt=config.get("system_prompt", ""),
+        model_id=model.id,
+        identity_mode=validate_identity_mode(
+            config.get("identity_mode") or AGENT_IDENTITY_PER_USER
+        ),
+        middleware_configs=[
+            {"type": mw_name, "params": {}}
+            for mw_name in config.get("middlewares", [])
+            if is_offered(mw_name)
+        ],
+    )
+    actor = context.user_id
+    agent.tool_links = [AgentToolLink(tool_id=t.id, delegated_by=actor) for t in tools_to_link]
+    agent.mcp_tool_links = [
+        AgentMcpToolLink(mcp_tool_id=mt.id, delegated_by=actor) for mt in mcp_tools_to_link
+    ]
+    agent.skill_links = [AgentSkillLink(skill_id=s.id, delegated_by=actor) for s in skills_to_link]
+    await lock_delegations(db, context)
+    db.add(agent)
+    await db.flush()
+
+    added = await added_keys(
+        db,
+        tool_ids=[t.id for t in tools_to_link],
+        mcp_tool_ids=[mt.id for mt in mcp_tools_to_link],
+        skill_ids=[s.id for s in skills_to_link],
+    )
+    await sync_agent_delegations(db, context, agent.id, added=added)
+    session.status = BuilderStatus.COMPLETED
+    session.agent_id = agent.id
+    session.error_message = None
+    return agent
+
+
+async def _load_confirmed_agent(
+    db: AsyncSession, agent_id: uuid.UUID, context: OrgContext
+) -> Agent:
+    result = await db.execute(
+        select(Agent)
+        .where(Agent.id == agent_id, private_scope_predicate(Agent, context))
+        .options(
+            selectinload(Agent.model),
+            selectinload(Agent.tool_links).selectinload(AgentToolLink.tool),
+            selectinload(Agent.mcp_tool_links).selectinload(AgentMcpToolLink.mcp_tool),
+            selectinload(Agent.skill_links).selectinload(AgentSkillLink.skill),
+        )
+    )
+    return result.scalar_one()
 
 
 def _transfer_builder_image_sync(
-    session_id: uuid.UUID,
-    agent_id: uuid.UUID,
-    public_url: str,
+    session_id: uuid.UUID, agent_id: uuid.UUID, public_url: str
 ) -> str | None:
-    """Sync I/O — copy file + cleanup builder temp dir. asyncio.to_thread로 호출.
-
-    Returns: agent.image_path 값 (None이면 실패).
-    """
     import shutil
     from pathlib import Path
+    from tempfile import NamedTemporaryFile
 
     from app.agent_runtime.builder_v3.image_gen import resolve_local_path
     from app.services.agent_image_paths import agent_image_dir
 
-    filename = Path(public_url).name
-    src = resolve_local_path(str(session_id), filename)
-    if not src:
-        logger.warning("Builder image source not found: %s", public_url)
+    src = resolve_local_path(str(session_id), Path(public_url).name)
+    if src is None:
+        logger.warning("Builder image source not found for session %s", session_id)
         return None
 
     dest_dir = agent_image_dir() / str(agent_id)
-    dest = dest_dir / f"avatar{src.suffix}"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"avatar.builder{src.suffix}"
+    with NamedTemporaryFile(dir=dest_dir, delete=False) as temporary:
+        temporary_path = Path(temporary.name)
     try:
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        # 직접 copy — 파일 사라지면 FileNotFoundError로 처리 (TOCTOU 방어)
-        shutil.copy(src, dest)
-    except FileNotFoundError:
-        logger.warning("Builder image disappeared before copy: %s", src)
-        return None
-    except Exception:
-        logger.warning("Builder image transfer failed", exc_info=True)
-        return None
-
-    # Cleanup: builder temp dir 정리 (실패해도 무시)
-    builder_dir = src.parent
-    if builder_dir.name == str(session_id):
-        shutil.rmtree(builder_dir, ignore_errors=True)
-
+        shutil.copyfile(src, temporary_path)
+        temporary_path.replace(dest)
+    finally:
+        temporary_path.unlink(missing_ok=True)
     return str(dest)
 
 
 async def _transfer_builder_image(
-    session: BuilderSession,
-    agent: Agent,
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    agent_id: uuid.UUID,
     public_url: str,
+    context: OrgContext,
 ) -> None:
-    """Phase 6 임시 이미지 → Agent 디렉토리 복사 (async wrapper).
+    """Commit the image link before removing the retry source."""
+    import shutil
+    from pathlib import Path
 
-    실패해도 Agent 생성은 유지한다.
-    """
-    result = await asyncio.to_thread(_transfer_builder_image_sync, session.id, agent.id, public_url)
-    if result:
-        agent.image_path = result
+    from app.agent_runtime.builder_v3.image_gen import resolve_local_path
+
+    try:
+        path = await asyncio.to_thread(
+            _transfer_builder_image_sync, session_id, agent_id, public_url
+        )
+        if path is None:
+            return
+        await db.execute(
+            update(Agent)
+            .where(
+                Agent.id == agent_id,
+                Agent.image_path.is_(None),
+                private_scope_predicate(Agent, context),
+            )
+            .values(image_path=path)
+        )
+        await db.commit()
+        src = resolve_local_path(str(session_id), Path(public_url).name)
+        if src is not None and src.parent.name == str(session_id):
+            await asyncio.to_thread(shutil.rmtree, src.parent, ignore_errors=True)
+    except Exception:
+        await db.rollback()
+        logger.warning("Builder image transfer deferred for session %s", session_id, exc_info=True)

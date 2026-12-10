@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +14,7 @@ from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.authz.conversation_agent_checks import require_agent_permission
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
+from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.dependencies import (
@@ -26,7 +28,7 @@ from app.error_codes import (
     trace_not_found,
 )
 from app.exceptions import ConflictError
-from app.models.conversation import Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.message_event import MessageEvent
 from app.observability.langfuse import is_langfuse_enabled
@@ -42,6 +44,7 @@ from app.schemas.conversation_run_message_links import (
 )
 from app.services import trace_debug_service, trace_storage
 from app.services.chat import secrets as chat_secrets
+from app.services.conversation_gate_diagnostics import allow_unprojected_history
 from app.services.conversation_run_message_links import RunMessageLinkQuery, list_run_message_links
 
 router = APIRouter(tags=["conversations"])
@@ -64,6 +67,18 @@ async def _require_trace_config(
         )
 
 
+@asynccontextmanager
+async def _debug_history(
+    db: AsyncSession, conversation: Conversation, context: OrgContext, authz: AuthzService
+) -> AsyncIterator[bool]:
+    await _require_trace_config(conversation, context, authz)
+    async with allow_unprojected_history(db, conversation, context) as allowed:
+        yield allowed
+        if allowed and conversation.source in {"ui", "draft"} and authz.enforces("agent"):
+            with fresh_run_decision_scope(consistency="HIGHER_CONSISTENCY"):
+                await _require_trace_config(conversation, context, authz)
+
+
 @router.get(
     "/api/conversations/{conversation_id}/run-message-links",
     response_model=list[ConversationRunMessageLinkResponse],
@@ -75,7 +90,7 @@ async def get_conversation_run_message_links(
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
-    _conversation: Conversation = Depends(owned_conversation),
+    conversation: Conversation = Depends(owned_conversation),
 ) -> list[ConversationRunMessageLinkResponse]:
     return await list_run_message_links(
         db,
@@ -83,6 +98,7 @@ async def get_conversation_run_message_links(
             conversation_id=conversation_id,
             context=context,
             message_ids=message_id,
+            independent_child=conversation.source == INDEPENDENT_JOB_SOURCE,
         ),
     )
 
@@ -132,13 +148,24 @@ async def _run_status_by_message_event_id(
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def list_traces(
     conversation_id: uuid.UUID,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     conversation: Conversation = Depends(owned_conversation),
 ):
+    response.headers["Cache-Control"] = "private, no-store"
+    async with allow_unprojected_history(db, conversation, context) as allowed:
+        if not allowed:
+            return []
+        return await _read_turn_traces(db, conversation, context)
+
+
+async def _read_turn_traces(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> list[TurnTraceResponse]:
     if conversation.agent_lifecycle_state == "purged":
-        from app.services.conversation_history_service import read_purged_history_content
+        from app.services.conversation_history_content import read_purged_history_content
 
         retained = await read_purged_history_content(db, conversation)
         responses: list[TurnTraceResponse] = []
@@ -162,7 +189,7 @@ async def list_traces(
                 )
             )
         return responses
-    records = await trace_storage.get_traces_for_conversation(db, conversation_id)
+    records = await trace_storage.get_readable_conversation_traces(db, conversation, context)
     secrets = tuple(
         await chat_secrets.collect_conversation_secret_values(db, conversation, context)
     )
@@ -176,14 +203,26 @@ async def list_traces(
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def list_debug_traces(
     conversation_id: uuid.UUID,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     conversation: Conversation = Depends(owned_conversation),
     authz: AuthzService = Depends(get_authz),
 ):
-    await _require_trace_config(conversation, context, authz)
-    records = await trace_storage.get_traces_for_conversation(db, conversation_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    async with _debug_history(db, conversation, context, authz) as allowed:
+        if not allowed:
+            return DebugTraceListResponse(
+                conversation_id=conversation_id, langfuse_enabled=is_langfuse_enabled(), traces=[]
+            )
+        return await _read_debug_traces(db, conversation, context)
+
+
+async def _read_debug_traces(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> DebugTraceListResponse:
+    records = await trace_storage.get_readable_conversation_traces(db, conversation, context)
     secrets = tuple(
         await chat_secrets.collect_conversation_secret_values(db, conversation, context)
     )
@@ -191,7 +230,7 @@ async def list_debug_traces(
     langfuse_enabled = is_langfuse_enabled()
     fallback_reason = None if langfuse_enabled else "Langfuse disabled"
     return DebugTraceListResponse(
-        conversation_id=conversation_id,
+        conversation_id=conversation.id,
         langfuse_enabled=langfuse_enabled,
         fallback_reason=fallback_reason,
         traces=[
@@ -214,14 +253,24 @@ async def list_debug_traces(
 async def get_debug_trace_detail(
     conversation_id: uuid.UUID,
     trace_id: str,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     conversation: Conversation = Depends(owned_conversation),
     authz: AuthzService = Depends(get_authz),
 ):
-    await _require_trace_config(conversation, context, authz)
-    records = await trace_storage.get_traces_for_conversation(db, conversation_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    async with _debug_history(db, conversation, context, authz) as allowed:
+        if not allowed:
+            raise trace_not_found()
+        return await _read_debug_detail(db, conversation, context, trace_id)
+
+
+async def _read_debug_detail(
+    db: AsyncSession, conversation: Conversation, context: OrgContext, trace_id: str
+) -> DebugTraceDetailResponse:
+    records = await trace_storage.get_readable_conversation_traces(db, conversation, context)
     record = next(
         (item for item in records if trace_id in {item.external_trace_id, item.assistant_msg_id}),
         None,
@@ -239,7 +288,7 @@ async def get_debug_trace_detail(
         secret_values=secrets,
     )
     return DebugTraceDetailResponse(
-        conversation_id=conversation_id,
+        conversation_id=conversation.id,
         trace=summary,
         spans=spans,
         raw=raw,

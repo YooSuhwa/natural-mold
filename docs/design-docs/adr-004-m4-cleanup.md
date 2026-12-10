@@ -230,9 +230,7 @@ class PatchedLLMToolSelectorMiddleware(LLMToolSelectorMiddleware):
 | `_is_tool_selector_json()` + 버퍼링 | PatchToolCallsMiddleware가 스트림 미필터링 | deepagents가 스트림 필터링 내장 시 |
 | `PatchedLLMToolSelectorMiddleware` | GPT-4o `{"const": "name"}` 이슈 미수정 | langchain 또는 deepagents에서 정규화 내장 시 |
 
-### 유일한 변경: 코드 주석 추가
-
-기존 코드에 유지 사유를 주석으로 명시하여 향후 재검토를 용이하게 한다 (코드 로직 변경 없음).
+필터를 재검토할 때는 사용자에게 전달하는 스트림에서 도구 선택 JSON이 걸러지는지 확인한다. [채팅 스트림 필터](../../backend/app/agent_runtime/streaming.py)
 
 ---
 

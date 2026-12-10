@@ -7,7 +7,7 @@ The functions in this module are pure projections — they take ORM rows
 (possibly preloaded) and return Pydantic responses. The only DB access
 is ``bulk_derive_*`` helpers that issue ONE round-trip per resource type
 to load ``publication_links`` + ``installations`` + ACL counts in a single
-query (anti-N+1 — per progress.txt gotchas).
+query (anti-N+1 — per docs/archive/agent-sessions/progress.txt gotchas).
 
 Used by:
 * ``marketplace.service.list_items`` / ``get_item``
@@ -52,10 +52,6 @@ if TYPE_CHECKING:
     from app.models.skill import Skill
 
 
-# ---------------------------------------------------------------------------
-# Labels for ResourceOriginSummaryOut
-# ---------------------------------------------------------------------------
-
 _ORIGIN_LABELS: dict[str, str] = {
     "created_by_me": "직접 만든 리소스",
     "imported_by_me": "내가 가져온 리소스",
@@ -64,11 +60,6 @@ _ORIGIN_LABELS: dict[str, str] = {
     "community": "커뮤니티",
     "system_seed": "기본 제공",
 }
-
-
-# ---------------------------------------------------------------------------
-# Origin
-# ---------------------------------------------------------------------------
 
 
 def derive_origin_summary_for_skill(skill: Skill, user: CurrentUser) -> ResourceOriginSummaryOut:
@@ -100,9 +91,6 @@ def derive_origin_summary_for_skill(skill: Skill, user: CurrentUser) -> Resource
         and skill.origin_user_id != user.id
         and skill.source_kind in ("user", "import")
     ):
-        # Without a join on the source item we conservatively report
-        # ``shared_with_me``; the marketplace catalog already gates by
-        # visibility, so leaks here are limited to label text.
         kind = "shared_with_me"
     elif skill.origin_user_id == user.id and skill.source_marketplace_item_id is not None:
         kind = "imported_by_me"
@@ -110,18 +98,13 @@ def derive_origin_summary_for_skill(skill: Skill, user: CurrentUser) -> Resource
         kind = "created_by_me"
 
     return ResourceOriginSummaryOut(
-        kind=kind,  # type: ignore[arg-type]
+        kind=kind,
         label=_ORIGIN_LABELS[kind],
         source_name=None,
         source_user_id=skill.origin_user_id,
         marketplace_item_id=skill.origin_marketplace_item_id,
         marketplace_version_id=skill.origin_marketplace_version_id,
     )
-
-
-# ---------------------------------------------------------------------------
-# Publication
-# ---------------------------------------------------------------------------
 
 
 def _derive_publication_state(
@@ -144,7 +127,6 @@ def _derive_publication_state(
             return "published_public_listed" if item.is_listed else "published_public_unlisted"
         if item.visibility == "unlisted":
             return "published_unlisted"
-    # Deprecated etc. fall back to draft semantics for the summary.
     return "draft"
 
 
@@ -283,11 +265,6 @@ async def bulk_derive_publication_summaries_for_skills(
     return summaries
 
 
-# ---------------------------------------------------------------------------
-# Installation
-# ---------------------------------------------------------------------------
-
-
 async def derive_installation_summary(
     db: AsyncSession,
     *,
@@ -324,8 +301,6 @@ async def derive_installation_summary(
     )
 
     dirty = bool(installation.is_dirty)
-    # ``status`` from the DB row is authoritative for disabled/uninstalled;
-    # we may upgrade ``active`` → ``needs_setup`` based on credential gaps.
     status = installation.install_status
     if installation.installed_skill_id is not None:
         from app.marketplace.credential_requirements import missing_required_keys
@@ -339,10 +314,6 @@ async def derive_installation_summary(
         if skill is not None and skill.is_dirty:
             dirty = True
         if skill is not None and status == "active":
-            # Only flip if currently active — disabled/uninstalled retain
-            # their explicit state. Spec §10.5: active + missing required
-            # bindings is the canonical ``needs_setup`` trigger.
-
             missing = await missing_required_keys(
                 db,
                 skill=skill,
@@ -456,7 +427,7 @@ async def _mcp_installation_missing_required_credentials(
         return False
 
     if installation.item_id is None or installation.version_id is None:
-        version = None  # source_removed (I-07): the publishing company was deleted
+        version = None
     elif prefetch is not None:
         version = prefetch.versions.get(installation.version_id)
     else:
@@ -524,7 +495,7 @@ async def _agent_blueprint_installation_state(
         return True, False
 
     if installation.item_id is None or installation.version_id is None:
-        version = None  # source_removed (I-07): the publishing company was deleted
+        version = None
     elif prefetch is not None:
         version = prefetch.versions.get(installation.version_id)
     else:
@@ -596,7 +567,7 @@ async def _load_installation_prefetch(
     blueprint_ids: set[uuid.UUID] = set()
     for installation in installations:
         if installation.item_id is None or installation.version_id is None:
-            continue  # source_removed (I-07)
+            continue
         if installation.installed_mcp_server_id is not None:
             server_ids.add(installation.installed_mcp_server_id)
             version_targets.add(ItemVersionTarget(installation.item_id, installation.version_id))
@@ -717,7 +688,7 @@ async def bulk_derive_installation_summaries(
     }
     for installation in installations:
         if installation.item_id is None:
-            continue  # source_removed (I-07)
+            continue
         item = items_by_id[installation.item_id]
         dirty = bool(installation.is_dirty)
         status = installation.install_status
@@ -798,11 +769,6 @@ async def bulk_derive_skill_installation_summaries(
     return summaries
 
 
-# ---------------------------------------------------------------------------
-# Credential summary (server hint for "needs setup")
-# ---------------------------------------------------------------------------
-
-
 def derive_credential_summary(
     requirements: Iterable[dict[str, Any]] | None,
     *,
@@ -845,7 +811,7 @@ def derive_credential_summary(
         status = "none"
 
     return CredentialSummaryOut(
-        status=status,  # type: ignore[arg-type]
+        status=status,
         required_count=required,
         optional_count=optional,
         missing_required_count=missing_required_count,

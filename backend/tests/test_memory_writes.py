@@ -105,8 +105,6 @@ async def test_outside_content_makes_the_write_a_proposal_and_marks_the_conversa
         assert conversation is not None and conversation.memory_external_content_at is not None
         proposal = await check.scalar(select(MemoryProposal))
         assert proposal is not None and proposal.origin == "tool_derived"
-    # Sticky: a later write from the same conversation stays tool_derived without the
-    # outside message in view (compaction may drop it).
     again = await tool.ainvoke({"content": PLAIN + " 다시", "state": {"messages": []}})
     assert json.loads(again)["origin"] == "tool_derived"
 
@@ -191,7 +189,9 @@ async def test_a_schedule_write_is_always_a_proposal(db: AsyncSession) -> None:
         )
     )
     await db.commit()
-    tool = _tools(agent_id, conversation_id, run_path="trigger")["save_user_memory"]
+    tools = _tools(agent_id, conversation_id, run_path="trigger")
+    assert "save_user_memory" not in tools and "propose_memory" not in tools
+    tool = tools["save_agent_memory"]
     assert json.loads(await tool.ainvoke({"content": PLAIN}))["memory_event"] == "memory_proposed"
 
 
@@ -234,7 +234,7 @@ async def test_approving_a_proposal_copies_its_shape_and_records_the_approver(
     )
     assert approved is not None
     proposal, record = approved
-    assert record is not None  # a new-memory proposal always yields its memory
+    assert record is not None
     assert (record.kind, record.topic, record.origin) == ("preference", "보고서", "agent_inferred")
     assert (record.approval_channel, record.approved_by) == ("proposal", TEST_USER_ID)
     assert proposal.record_id == record.id

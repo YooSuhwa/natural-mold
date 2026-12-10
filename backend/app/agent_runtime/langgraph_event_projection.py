@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.agent_runtime import event_names
+from app.agent_runtime.langgraph_compaction_start import is_internal_summary
 from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
 from app.agent_runtime.protocol_events import (
     StoredProtocolEvent,
@@ -23,12 +24,10 @@ class StableEventProjection:
     persistable_event: dict[str, Any]
 
 
-def project_stable_event(event: StoredProtocolEvent, *, next_seq: int) -> StableEventProjection:
-    """Project one normalized record to stable live and persisted contracts."""
-
+def project_wire_event(event: StoredProtocolEvent, *, next_seq: int) -> StoredProtocolEvent:
     sequenced = resequence_protocol_event(event, seq=next_seq) if event["seq"] < next_seq else event
     projected_data = project_offload_egress_data(sequenced["data"])
-    wire_event: StoredProtocolEvent = {
+    return {
         **sequenced,
         "data": redact_protocol_data(
             sequenced["method"],
@@ -36,6 +35,12 @@ def project_stable_event(event: StoredProtocolEvent, *, next_seq: int) -> Stable
             redact_memory=False,
         ),
     }
+
+
+def project_stable_event(event: StoredProtocolEvent, *, next_seq: int) -> StableEventProjection:
+    """Project one normalized record to stable live and persisted contracts."""
+
+    wire_event = project_wire_event(event, next_seq=next_seq)
     return StableEventProjection(
         wire_event=wire_event,
         persistable_event=persistable_wire_protocol_event(wire_event),
@@ -55,18 +60,13 @@ def _compaction_summarization_event(event: StoredProtocolEvent) -> Mapping[str, 
     return value if isinstance(value, Mapping) else None
 
 
-def compaction_signal(event: StoredProtocolEvent) -> str | None:
+def is_summary_token_event(event: StoredProtocolEvent) -> bool:
     data = event["data"]
-    if event["method"] == "messages" and isinstance(data, Mapping):
-        metadata = data.get("metadata")
-        if isinstance(metadata, Mapping) and metadata.get("lc_source") == "summarization":
-            return "summary_token"
-    summarization = _compaction_summarization_event(event)
-    if summarization is not None:
-        cutoff = summarization.get("cutoff_index")
-        if isinstance(cutoff, int) and cutoff > 0:
-            return "committed"
-    return None
+    return (
+        event["method"] == "messages"
+        and isinstance(data, Mapping)
+        and is_internal_summary(data.get("metadata"))
+    )
 
 
 def compaction_history_id(event: StoredProtocolEvent) -> str | None:
@@ -79,12 +79,15 @@ def compaction_history_id(event: StoredProtocolEvent) -> str | None:
     return history_id if isinstance(history_id, str) else None
 
 
-def compaction_cutoff_index(event: StoredProtocolEvent) -> int | None:
+def compaction_cutoff(event: StoredProtocolEvent) -> tuple[int, str | None] | None:
     summarization = _compaction_summarization_event(event)
     if summarization is None:
         return None
-    cutoff = summarization.get("cutoff_index")
-    return cutoff if isinstance(cutoff, int) else None
+    index = summarization.get("cutoff_index")
+    if not isinstance(index, int) or index <= 0:
+        return None
+    message_id = summarization.get("cutoff_message_id")
+    return index, message_id if isinstance(message_id, str) else None
 
 
 def compaction_event(

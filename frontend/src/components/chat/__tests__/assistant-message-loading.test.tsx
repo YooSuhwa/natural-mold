@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { render, screen } from '../../../../tests/test-utils'
 import { StreamingMessageLoadingIndicator } from '../assistant-message-loading'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-model'
+import type { RunActivity } from '@/lib/chat/activity-types'
 
 const mocks = vi.hoisted(() => ({
   state: {
     thread: { isRunning: true },
     message: {
+      id: 'current-message',
       metadata: { custom: { isStreamingMessage: true as boolean | undefined } } as
         | { custom: { isStreamingMessage: boolean | undefined } }
         | undefined,
@@ -225,10 +226,7 @@ describe('StreamingMessageLoadingIndicator', () => {
       />,
     )
 
-    // Files are live-only, so they render in the loading panel...
     expect(screen.getByText('파일')).toBeInTheDocument()
-    // ...but the todos are not duplicated here — the assistant message's
-    // persistent "Plan" card (write_todos tool-ui) is their single source.
     expect(screen.queryByText('작업 목록')).not.toBeInTheDocument()
     expect(screen.queryByText('Plan work')).not.toBeInTheDocument()
     expect(screen.queryByTestId('witty-loading')).not.toBeInTheDocument()
@@ -250,9 +248,6 @@ describe('StreamingMessageLoadingIndicator', () => {
   })
 
   it('renders nothing outside the active streaming message', () => {
-    // 완료된 메시지의 실제 형태: convert-message는 streaming일 때만
-    // isStreamingMessage=true를 심고 완료 시엔 필드를 아예 비운다(false를 쓰지 않음).
-    // status도 running이 아니므로 두 신호 모두 꺼져 있다.
     mocks.state.message.metadata = { custom: { isStreamingMessage: undefined } }
     mocks.state.message.status = { type: 'complete' }
 
@@ -262,10 +257,6 @@ describe('StreamingMessageLoadingIndicator', () => {
   })
 
   it('M6 — a completed message with neither metadata flag nor running status is not streaming', () => {
-    // sticky/converted 재사용으로 완료된 메시지에 stale running이 남을 수 있다는
-    // 우려에 대한 회귀 테스트. production 경로는 완료 메시지에 isStreamingMessage:false를
-    // 쓰지 않고 metadata.custom 자체가 없을 수 있으므로, 실제 발생 가능한 형태(필드 부재 +
-    // running 아님)에서 streaming으로 오탐하지 않음을 고정한다.
     mocks.state.message.metadata = undefined
     mocks.state.message.status = { type: 'complete' }
 
@@ -302,7 +293,7 @@ describe('StreamingMessageLoadingIndicator', () => {
       />,
     )
 
-    expect(mocks.useSubagentProgressSummary).toHaveBeenCalledWith(['tc-current'])
+    expect(mocks.useSubagentProgressSummary).toHaveBeenCalledWith(['tc-current'], 'current-message')
     expect(screen.getByText('서브 에이전트 1/1 완료')).toBeInTheDocument()
     expect(screen.queryByText('서브 에이전트 2/2 완료')).not.toBeInTheDocument()
   })

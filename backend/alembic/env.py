@@ -4,15 +4,16 @@ import asyncio
 from logging.config import fileConfig
 
 from sqlalchemy import pool
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 from app.config import settings
 from app.database import Base
-from app.models import *  # noqa: F401, F403 — ensure all models are imported
+from app.migrations.sqlite_batch import apply_sqlite_migrations
+from app.models import *  # noqa: F403 — ensure all models are imported
 
 config = context.config
-# I-06: migrations run as the table-owning migration role when it is configured.
 database_url = config.attributes.get(
     "database_url", settings.migration_database_url or settings.database_url
 )
@@ -36,10 +37,16 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
-def do_run_migrations(connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
-    with context.begin_transaction():
-        context.run_migrations()
+def do_run_migrations(connection: Connection) -> None:
+    def migrate() -> None:
+        context.configure(connection=connection, target_metadata=target_metadata)
+        with context.begin_transaction():
+            context.run_migrations()
+
+    if connection.dialect.name == "sqlite":
+        apply_sqlite_migrations(connection, migrate)
+    else:
+        migrate()
 
 
 async def run_async_migrations() -> None:

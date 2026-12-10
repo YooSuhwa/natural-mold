@@ -9,8 +9,16 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY
-from app.agent_runtime.runtime_policy import RuntimePolicyV1
+from app.agent_runtime.middleware_registry import (
+    MIDDLEWARE_REGISTRY,
+    is_disabled,
+    valid_middleware_params,
+)
+from app.agent_runtime.runtime_policy import (
+    RuntimePolicyV1,
+    resolve_runtime_policy,
+    runtime_policy_to_json,
+)
 from app.authz.company_catalog import model_scope
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
@@ -37,14 +45,9 @@ async def _resolve_model_id(
     *,
     spec: dict[str, Any],
     requested_model_id: uuid.UUID | None,
-    tenant_id: uuid.UUID | None = None,  # caller company: platform + its models (E-07)
+    tenant_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     if requested_model_id is not None:
-        # The override is caller-supplied input. A missing OR operator-hidden
-        # (``is_visible=False``) model is rejected uniformly with
-        # ``marketplace_invalid_package`` (422) so the response can't be used
-        # as an enumeration oracle (existence vs visibility vs other publish
-        # failures all 4xx the same way) and a hidden model can't be forced.
         model_id = await db.scalar(
             select(Model.id).where(
                 Model.id == requested_model_id,
@@ -85,10 +88,6 @@ async def _resolve_model_descriptor(
             )
         except ValueError:
             model_id = None
-        # ``preferred_model_id`` rides inside the publisher-controlled spec,
-        # so it must not silently pull an operator-hidden model into a
-        # materialized agent. Only honor a visible model; otherwise fall
-        # through to provider/model_name matching below.
         if model_id is not None:
             return model_id
 
@@ -143,8 +142,8 @@ def _validated_middleware_configs(agent_spec: dict[str, Any]) -> list[Middleware
     """Validate publisher-controlled middleware configs against the catalog.
 
     Unknown keys are rejected with ``marketplace_invalid_package`` (naming
-    the offending keys) instead of leaking a 500 from the AgentCreate
-    pydantic validator.
+    the offending keys), the package error an install answers with, before
+    agent creation would refuse them as ``middleware_unknown``.
     """
 
     configs = agent_spec.get("middleware_configs")
@@ -158,10 +157,13 @@ def _validated_middleware_configs(agent_spec: dict[str, Any]) -> list[Middleware
         if not isinstance(row, dict):
             raise marketplace_invalid_package("middleware config is malformed")
         key = str(row.get("type") or "")
+        if is_disabled(key):
+            continue
         if key not in MIDDLEWARE_REGISTRY:
             unknown.append(key or "<missing type>")
             continue
-        validated.append(MiddlewareConfigEntry.model_validate(row))
+        params = valid_middleware_params(key, row.get("params", {}))
+        validated.append(MiddlewareConfigEntry.model_validate({**row, "params": params}))
     if unknown:
         raise marketplace_invalid_package(
             f"unknown middleware keys: {', '.join(sorted(set(unknown)))}"
@@ -174,6 +176,31 @@ def _validated_runtime_policy(agent_spec: dict[str, Any]) -> RuntimePolicyV1 | N
     if "runtime_policy" not in agent_spec or agent_spec["runtime_policy"] is None:
         return None
     return parse_portable_runtime_policy(agent_spec["runtime_policy"])
+
+
+async def _rekey_tool_approval(db: AsyncSession, agent: Agent, context: OrgContext) -> None:
+    """Attach the blueprint's per-tool approval settings (saved by tool name) to this
+    agent's own tool rows; a name that means no single tool stays as it is and the
+    settings screen reports it (tool-governance-plan 3.2)."""
+    from app.approvals import tool_grants
+    from app.services.chat.run_agents import get_run_agent_with_tools
+
+    settings = tool_grants.settings_of(agent)
+    if settings is None or not settings.tools:
+        return
+    loaded = await get_run_agent_with_tools(db, agent.id, context)
+    if loaded is None:
+        return
+    refs = [ref for ref, _level in await tool_grants.agent_tools(db, loaded, context)]
+    keyed, unresolved = tool_grants.keyed_settings(settings, refs)
+    if keyed is None:
+        return
+    tools = {**keyed.tools, **{name: settings.tools[name] for name in unresolved}}
+    policy = resolve_runtime_policy(agent.runtime_policy).effective
+    agent.runtime_policy = runtime_policy_to_json(
+        policy.model_copy(update={"tool_approval": settings.model_copy(update={"tools": tools})})
+    )
+    await db.flush()
 
 
 def _credential_requirements(spec: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -266,8 +293,6 @@ async def create_agent_from_blueprint(
     context: OrgContext,
     body: CreateAgentFromBlueprintIn,
 ) -> Agent:
-    # Decision phase: refresh the actor before any private read, and suppress
-    # autoflush until the complete dependency graph and Agent payload are valid.
     with db.no_autoflush:
         actor_context = await resolve_private_actor(
             db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
@@ -333,6 +358,7 @@ async def create_agent_from_blueprint(
         agent.llm_credential_id = credential_bindings["llm"]
     blueprint.created_agent_count = source.created_agent_count + 1
     await db.flush()
+    await _rekey_tool_approval(db, agent, actor_context)
     return agent
 
 

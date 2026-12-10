@@ -9,37 +9,32 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import CurrentUser
+from app.exceptions import AppError
 from app.models.builder_session import BuilderSession
 from app.models.model import Model
 from app.models.user import User
 from app.schemas.builder import BuilderStatus
+from app.services.builder_agent_finalization import confirm_build
 from tests.authz.unit_scope_fixture import (
     TEST_ORG_ID,
     TEST_TENANT_ID,
     ensure_unit_scope,
+    unit_context,
 )
 from tests.conftest import TEST_USER_ID
 
 
-async def _seed(db: AsyncSession) -> None:
-    """Create User + Model for confirm tests."""
+async def _seed(db: AsyncSession, *, with_model: bool = True) -> None:
+    """Create a scoped user with an optional model for finalization."""
     user = User(id=TEST_USER_ID, email="test@test.com", name="Test")
     db.add(user)
-    model = Model(
-        provider="openai",
-        model_name="gpt-4o",
-        display_name="GPT-4o",
-        is_default=True,
-    )
-    db.add(model)
+    if with_model:
+        db.add(
+            Model(provider="openai", model_name="gpt-4o", display_name="GPT-4o", is_default=True)
+        )
     await db.flush()
     await ensure_unit_scope(db, CurrentUser(id=user.id, email=user.email, name=user.name))
     await db.commit()
-
-
-# ---------------------------------------------------------------------------
-# POST /api/builder — start_build
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -50,6 +45,7 @@ async def test_start_build(client: AsyncClient, db: AsyncSession):
     assert resp.status_code == 201
     body = resp.json()
     assert body["status"] == "building"
+    assert body["has_room_return"] is False
     assert body["user_request"] == "날씨 봇 만들어줘"
     assert body["id"] is not None
 
@@ -60,9 +56,58 @@ async def test_start_build_empty_request(client: AsyncClient):
     assert resp.status_code == 422
 
 
-# ---------------------------------------------------------------------------
-# GET /api/builder/{id} — get_build_session
-# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_start_build_replays_a_lost_response(client: AsyncClient, db: AsyncSession):
+    await _seed(db)
+    payload = {"user_request": "Build a private assistant", "client_request_id": str(uuid.uuid4())}
+    initial = await client.post("/api/builder", json=payload)
+    retried = await client.post("/api/builder", json=payload)
+    assert initial.status_code == retried.status_code == 201
+    assert initial.json()["id"] == retried.json()["id"]
+
+    changed = await client.post("/api/builder", json={**payload, "user_request": "Another prompt"})
+    assert changed.status_code == 409
+    assert changed.json()["error"]["code"] == "BUILDER_REQUEST_CONFLICT"
+
+
+@pytest.mark.asyncio
+async def test_bind_existing_builder_once_and_keep_it_out_of_general_chat(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    from sqlalchemy import select
+
+    from app.models.agent import AGENT_RUNTIME_PROFILE_BUILDER, Agent
+    from app.models.conversation import AGENT_BUILDER_SOURCE, Conversation
+
+    await _seed(db)
+    created = await client.post(
+        "/api/builder",
+        json={"user_request": "Build an agent", "client_request_id": str(uuid.uuid4())},
+    )
+    assert created.status_code == 201
+    session_id = created.json()["id"]
+    assert created.json()["conversation_id"] is None
+    for _ in range(2):
+        bound = await client.put(f"/api/builder/{session_id}/conversation")
+        assert bound.status_code == 200, bound.text
+        assert bound.json()["conversation_id"] == session_id
+
+    binding = await db.get(Conversation, uuid.UUID(session_id))
+    assert binding is not None and binding.source == AGENT_BUILDER_SOURCE
+    assert list(
+        await db.scalars(
+            select(Agent.id).where(Agent.runtime_profile == AGENT_RUNTIME_PROFILE_BUILDER)
+        )
+    ) == [binding.agent_id]
+    assert (await client.get(f"/api/conversations/{session_id}")).status_code == 404
+    assert (await client.post(f"/api/conversations/{session_id}/share")).status_code == 404
+    assert (
+        await client.get(f"/api/conversations/{session_id}/messages?view=export")
+    ).status_code == 404
+    old_write = await client.post(
+        f"/api/builder/{session_id}/messages", json={"content": "A second request"}
+    )
+    assert old_write.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -85,17 +130,9 @@ async def test_get_session_not_found(client: AsyncClient):
     assert resp.json()["error"]["code"] == "SESSION_NOT_FOUND"
 
 
-# ---------------------------------------------------------------------------
-# POST /api/builder/{id}/confirm — confirm_build
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
-async def test_confirm_build(client: AsyncClient, db: AsyncSession):
-    """Confirm a PREVIEW session creates an agent and returns 201."""
+async def test_confirm_build(db: AsyncSession) -> None:
     await _seed(db)
-
-    # Create a BuilderSession directly in PREVIEW state with draft_config
     session = BuilderSession(
         user_id=TEST_USER_ID,
         user_request="날씨 봇",
@@ -114,133 +151,54 @@ async def test_confirm_build(client: AsyncClient, db: AsyncSession):
     )
     db.add(session)
     await db.commit()
-    await db.refresh(session)
-
-    resp = await client.post(f"/api/builder/{session.id}/confirm")
-    assert resp.status_code == 201
-    body = resp.json()
-    assert body["name"] == "날씨 봇"
-    assert body["system_prompt"] == "You are a weather bot."
-
-
-@pytest.mark.asyncio
-async def test_confirm_not_preview(client: AsyncClient, db: AsyncSession):
-    """Confirming a BUILDING session returns 422."""
-    await _seed(db)
-
-    # Create a session still in BUILDING state
-    resp = await client.post("/api/builder", json={"user_request": "테스트"})
-    session_id = resp.json()["id"]
-
-    resp = await client.post(f"/api/builder/{session_id}/confirm")
-    assert resp.status_code == 422
-    assert resp.json()["error"]["code"] == "SESSION_NOT_PREVIEW"
+    context = unit_context(TEST_USER_ID)
+    agent = await confirm_build(db, session.id, context)
+    repeated = await confirm_build(db, session.id, context)
+    assert repeated.id == agent.id
+    assert agent.name == "날씨 봇" and agent.system_prompt == "You are a weather bot."
+    assert session.status == BuilderStatus.COMPLETED and session.agent_id == agent.id
 
 
 @pytest.mark.asyncio
-async def test_confirm_not_found(client: AsyncClient):
-    """Confirming a non-existent session returns 404."""
-    fake_id = str(uuid.uuid4())
-    resp = await client.post(f"/api/builder/{fake_id}/confirm")
-    assert resp.status_code == 404
-    assert resp.json()["error"]["code"] == "SESSION_NOT_FOUND"
-
-
-@pytest.mark.asyncio
-async def test_confirm_completed_without_agent(client: AsyncClient, db: AsyncSession):
-    """Confirming a COMPLETED session without agent_id falls through to PREVIEW check."""
-    await _seed(db)
-
-    session = BuilderSession(
-        user_id=TEST_USER_ID,
-        user_request="날씨 봇",
-        status=BuilderStatus.COMPLETED,
-        agent_id=None,
-        draft_config={"name": "Weather Bot"},
-        org_id=TEST_ORG_ID,
-        tenant_id=TEST_TENANT_ID,
-    )
-    db.add(session)
-    await db.commit()
-    await db.refresh(session)
-
-    # COMPLETED but no agent_id → falls through to status check → not PREVIEW → 422
-    resp = await client.post(f"/api/builder/{session.id}/confirm")
-    assert resp.status_code == 422
-
-
-@pytest.mark.asyncio
-async def test_confirm_already_confirming(client: AsyncClient, db: AsyncSession):
-    """Confirming a session that is already CONFIRMING returns 409."""
-    await _seed(db)
-
+@pytest.mark.parametrize(
+    ("state", "draft", "model", "status", "code"),
+    [
+        (BuilderStatus.BUILDING, {"name": "Bot"}, True, 422, "SESSION_NOT_PREVIEW"),
+        (BuilderStatus.COMPLETED, {"name": "Bot"}, True, 422, "SESSION_NOT_PREVIEW"),
+        (BuilderStatus.CONFIRMING, {"name": "Bot"}, True, 409, "SESSION_CONFIRMING"),
+        (BuilderStatus.PREVIEW, None, True, 422, "NO_DRAFT_CONFIG"),
+        (
+            BuilderStatus.PREVIEW,
+            {"name": "Bot", "model_name": "missing"},
+            False,
+            422,
+            "MODEL_NOT_FOUND",
+        ),
+    ],
+)
+async def test_confirm_refuses_an_unbuildable_session(
+    db: AsyncSession, state: BuilderStatus, draft: dict | None, model: bool, status: int, code: str
+) -> None:
+    await _seed(db, with_model=model)
     session = BuilderSession(
         user_id=TEST_USER_ID,
         user_request="test",
-        status=BuilderStatus.CONFIRMING,
-        draft_config={"name": "Bot"},
+        status=state,
+        draft_config=draft,
         org_id=TEST_ORG_ID,
         tenant_id=TEST_TENANT_ID,
     )
     db.add(session)
     await db.commit()
-    await db.refresh(session)
-
-    resp = await client.post(f"/api/builder/{session.id}/confirm")
-    assert resp.status_code == 409
-    assert resp.json()["error"]["code"] == "SESSION_CONFIRMING"
+    with pytest.raises(AppError) as caught:
+        await confirm_build(db, session.id, unit_context(TEST_USER_ID))
+    assert (caught.value.status, caught.value.code) == (status, code)
+    assert session.agent_id is None
 
 
 @pytest.mark.asyncio
-async def test_confirm_no_draft_config(client: AsyncClient, db: AsyncSession):
-    """Confirming a PREVIEW session without draft_config returns 422."""
+async def test_confirm_not_found(db: AsyncSession) -> None:
     await _seed(db)
-
-    session = BuilderSession(
-        user_id=TEST_USER_ID,
-        user_request="test",
-        status=BuilderStatus.PREVIEW,
-        draft_config=None,
-        org_id=TEST_ORG_ID,
-        tenant_id=TEST_TENANT_ID,
-    )
-    db.add(session)
-    await db.commit()
-    await db.refresh(session)
-
-    resp = await client.post(f"/api/builder/{session.id}/confirm")
-    assert resp.status_code == 422
-    assert resp.json()["error"]["code"] == "NO_DRAFT_CONFIG"
-
-
-@pytest.mark.asyncio
-async def test_confirm_no_model_returns_422(client: AsyncClient, db: AsyncSession):
-    """Confirming when no models available returns 422."""
-    # Seed only user, no model
-    user = User(id=TEST_USER_ID, email="test@test.com", name="Test")
-    db.add(user)
-    await db.commit()
-
-    session = BuilderSession(
-        user_id=TEST_USER_ID,
-        user_request="test",
-        status=BuilderStatus.PREVIEW,
-        draft_config={
-            "name": "Bot",
-            "name_ko": "봇",
-            "description": "d",
-            "system_prompt": "p",
-            "tools": [],
-            "middlewares": [],
-            "model_name": "nonexistent",
-        },
-        org_id=TEST_ORG_ID,
-        tenant_id=TEST_TENANT_ID,
-    )
-    db.add(session)
-    await db.commit()
-    await db.refresh(session)
-
-    resp = await client.post(f"/api/builder/{session.id}/confirm")
-    assert resp.status_code == 422
-    assert resp.json()["error"]["code"] == "MODEL_NOT_FOUND"
+    with pytest.raises(AppError) as caught:
+        await confirm_build(db, uuid.uuid4(), unit_context(TEST_USER_ID))
+    assert (caught.value.status, caught.value.code) == (404, "SESSION_NOT_FOUND")

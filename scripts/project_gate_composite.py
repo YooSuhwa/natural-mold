@@ -227,8 +227,6 @@ def run_composite(
                 verify_toolchain(toolchain)
             except ProjectGateError as error:
                 failure = str(error)
-        # Final receipt bytes and directory durability form one short critical
-        # section. A late second signal must not leave a partial aggregate.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         try:

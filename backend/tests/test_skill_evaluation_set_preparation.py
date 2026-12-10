@@ -31,7 +31,6 @@ async def test_prepare_imports_embedded_claude_evals_for_package_skill(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a package skill containing Claude-style evals/evals.json.
     skill = await _package_skill(
         db,
         tmp_path,
@@ -49,7 +48,6 @@ async def test_prepare_imports_embedded_claude_evals_for_package_skill(
         },
     )
 
-    # When: preparation runs without LLM fallback.
     with patch(_DATA_ROOT_PATCH, str(tmp_path)):
         result = await prepare_skill_evaluation_set(
             db=db,
@@ -59,7 +57,6 @@ async def test_prepare_imports_embedded_claude_evals_for_package_skill(
             allow_llm_generation=False,
         )
 
-    # Then: an evaluation set is created with normalized Claude metadata.
     assert result.status is SkillEvaluationPreparationStatus.CREATED
     evaluation_set = await _evaluation_set(db, result.evaluation_set_id)
     assert evaluation_set is not None
@@ -79,7 +76,6 @@ async def test_prepare_imports_embedded_moldy_evals_for_package_skill(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a package skill containing Moldy-style evals/evals.json.
     skill = await _package_skill(
         db,
         tmp_path,
@@ -90,7 +86,6 @@ async def test_prepare_imports_embedded_moldy_evals_for_package_skill(
         },
     )
 
-    # When: preparation runs.
     with patch(_DATA_ROOT_PATCH, str(tmp_path)):
         result = await prepare_skill_evaluation_set(
             db=db,
@@ -100,7 +95,6 @@ async def test_prepare_imports_embedded_moldy_evals_for_package_skill(
             allow_llm_generation=False,
         )
 
-    # Then: the Moldy eval file is persisted as a SkillEvaluationSet.
     evaluation_set = await _evaluation_set(db, result.evaluation_set_id)
     assert result.status is SkillEvaluationPreparationStatus.CREATED
     assert evaluation_set is not None
@@ -117,14 +111,12 @@ async def test_prepare_skips_duplicate_payload(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: the same package eval payload is prepared twice.
     skill = await _package_skill(
         db,
         tmp_path,
         eval_payload={"evals": [{"input": "Classify.", "expected": "Label."}]},
     )
 
-    # When: preparation runs twice for the same source.
     with patch(_DATA_ROOT_PATCH, str(tmp_path)):
         first = await prepare_skill_evaluation_set(
             db=db,
@@ -141,7 +133,6 @@ async def test_prepare_skips_duplicate_payload(
             allow_llm_generation=False,
         )
 
-    # Then: the second attempt reports a duplicate and does not create a set.
     assert first.status is SkillEvaluationPreparationStatus.CREATED
     assert second.status is SkillEvaluationPreparationStatus.SKIPPED_DUPLICATE
     assert await _evaluation_set_count(db, skill) == 1
@@ -151,14 +142,12 @@ async def test_prepare_skips_duplicate_payload_across_prepare_sources(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: package import already prepared the embedded eval payload.
     skill = await _package_skill(
         db,
         tmp_path,
         eval_payload={"evals": [{"input": "Classify.", "expected": "Label."}]},
     )
 
-    # When: manual preparation reads the same embedded payload again.
     with patch(_DATA_ROOT_PATCH, str(tmp_path)):
         first = await prepare_skill_evaluation_set(
             db=db,
@@ -175,7 +164,6 @@ async def test_prepare_skips_duplicate_payload_across_prepare_sources(
             allow_llm_generation=False,
         )
 
-    # Then: force=false treats the same eval content as a duplicate.
     assert first.status is SkillEvaluationPreparationStatus.CREATED
     assert second.status is SkillEvaluationPreparationStatus.SKIPPED_DUPLICATE
     assert await _evaluation_set_count(db, skill) == 1
@@ -185,10 +173,8 @@ async def test_prepare_skips_missing_evals_when_llm_generation_disabled(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a package skill without evals/evals.json.
     skill = await _package_skill(db, tmp_path, eval_payload=None)
 
-    # When: preparation runs with LLM generation disabled.
     with patch(_DATA_ROOT_PATCH, str(tmp_path)):
         result = await prepare_skill_evaluation_set(
             db=db,
@@ -198,7 +184,6 @@ async def test_prepare_skips_missing_evals_when_llm_generation_disabled(
             allow_llm_generation=False,
         )
 
-    # Then: preparation skips without creating a set.
     assert result.status is SkillEvaluationPreparationStatus.SKIPPED_NO_EVALS
     assert result.evaluation_set_id is None
     assert await _evaluation_set_count(db, skill) == 0
@@ -208,7 +193,6 @@ async def test_prepare_generates_smoke_evals_when_embedded_file_missing(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a package skill without evals and a fake smoke-case model.
     skill = await _package_skill(db, tmp_path, eval_payload=None)
     model_builder = _fake_builder_model(
         {
@@ -222,7 +206,6 @@ async def test_prepare_generates_smoke_evals_when_embedded_file_missing(
         }
     )
 
-    # When: preparation runs with LLM fallback enabled.
     with patch(_DATA_ROOT_PATCH, str(tmp_path)):
         result = await prepare_skill_evaluation_set(
             db=db,
@@ -233,7 +216,6 @@ async def test_prepare_generates_smoke_evals_when_embedded_file_missing(
             model_builder=model_builder,
         )
 
-    # Then: generated smoke cases are persisted.
     evaluation_set = await _evaluation_set(db, result.evaluation_set_id)
     assert result.status is SkillEvaluationPreparationStatus.CREATED
     assert evaluation_set is not None
@@ -251,14 +233,12 @@ async def test_prepare_does_not_create_run(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a package skill with importable evals.
     skill = await _package_skill(
         db,
         tmp_path,
         eval_payload={"evals": [{"input": "Summarize.", "expected": "Summary."}]},
     )
 
-    # When: preparation creates an evaluation set.
     with patch(_DATA_ROOT_PATCH, str(tmp_path)):
         await prepare_skill_evaluation_set(
             db=db,
@@ -268,7 +248,6 @@ async def test_prepare_does_not_create_run(
             allow_llm_generation=False,
         )
 
-    # Then: no evaluation run is created or enqueued.
     run_count = await db.scalar(select(func.count()).select_from(SkillEvaluationRun))
     assert run_count == 0
 
@@ -277,13 +256,11 @@ async def test_prepare_rejects_oversized_embedded_evals(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a package skill with an oversized evals/evals.json file.
     skill = await _package_skill(db, tmp_path, eval_payload=None)
     eval_path = tmp_path / "skills" / str(skill.id) / "evals" / "evals.json"
     eval_path.parent.mkdir()
     eval_path.write_text(" " * 1_048_577, encoding="utf-8")
 
-    # When: preparation reads the embedded file.
     with patch(_DATA_ROOT_PATCH, str(tmp_path)):
         result = await prepare_skill_evaluation_set(
             db=db,
@@ -293,7 +270,6 @@ async def test_prepare_rejects_oversized_embedded_evals(
             allow_llm_generation=False,
         )
 
-    # Then: preparation fails safely without creating an evaluation set.
     assert result.status is SkillEvaluationPreparationStatus.FAILED
     assert result.reason is not None
     assert "exceeds" in result.reason

@@ -2,32 +2,57 @@
 
 from __future__ import annotations
 
+from datetime import UTC
+
 from app.agent_runtime.temporal import build_temporal_context_prompt
 
 
 def _system_prompt_with_temporal_context(system_prompt: str) -> str:
-    block = build_temporal_context_prompt().strip()
+    from app.chat_recovery.fence import current_run_fence
+
+    fence = current_run_fence()
+    reference = fence.started_at if fence else None
+    if reference is not None and reference.tzinfo is None:
+        reference = reference.replace(tzinfo=UTC)
+    block = build_temporal_context_prompt(now=reference).strip()
     prompt = system_prompt.strip()
     return f"{prompt}\n\n{block}" if prompt else block
 
 
-def _memory_tool_instruction_prompt() -> str:
+def _memory_tool_instruction_prompt(*, user_scope: bool = True) -> str:
+    if user_scope:
+        which = (
+            "call `propose_memory`, `save_user_memory`, or `save_agent_memory` instead of "
+            "only describing what you would do.\n"
+            "- Use `propose_memory` when you are unsure whether the memory should be "
+            "user-wide or agent-specific; use `save_user_memory` for user-wide "
+            "preferences and `save_agent_memory` for this agent's operating notes.\n"
+        )
+    else:
+        which = (
+            "call `save_agent_memory` instead of only describing what you would do. This "
+            "run cannot reach the user's personal memory.\n"
+        )
     return (
         "## Long-term Memory Tool Rules\n"
         "- If the user explicitly asks you to remember, save, or persist a durable "
-        "preference or fact, call `propose_memory`, `save_user_memory`, or "
-        "`save_agent_memory` instead of only describing what you would do.\n"
-        "- Use `propose_memory` when you are unsure whether the memory should be "
-        "user-wide or agent-specific; use `save_user_memory` for user-wide "
-        "preferences and `save_agent_memory` for this agent's operating notes.\n"
-        "- The server enforces the user's memory policy. In ask mode, save tools "
-        "create an approval proposal rather than directly storing the memory.\n"
-        "- Do not claim a memory was saved unless a memory tool result says "
-        "`memory_saved`. If the tool reports `memory_proposed`, tell the user it "
-        "is waiting for approval.\n"
-        "- Never store API keys, passwords, tokens, credentials, or government ID "
-        "numbers. Ordinary test labels or preference IDs are not secrets by "
-        "themselves."
+        "preference or fact, "
+        + which
+        + (
+            "- The server enforces the user's memory policy. In ask mode, save tools "
+            "create an approval proposal rather than directly storing the memory.\n"
+            "- Do not claim a memory was saved unless a memory tool result says "
+            "`memory_saved`. If the tool reports `memory_proposed`, tell the user it "
+            "is waiting for approval.\n"
+            "- Never store API keys, passwords, tokens, credentials, or government ID "
+            "numbers. Ordinary test labels or preference IDs are not secrets by "
+            "themselves.\n"
+            "- Do not save how far the current task has got, results you just produced, "
+            'tool or search output, or a request meant only for this time ("just this '
+            'email").\n'
+            "- Write the memory in the language the user used, keeping names and values "
+            "exactly as they wrote them; do not translate or transliterate."
+        )
     )
 
 

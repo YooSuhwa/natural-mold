@@ -31,6 +31,7 @@ from app.authz.memory_scope import (
 )
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
+from app.authz.room_execution_context import RoomExecutionContext
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import ValidationError
 from app.models.agent import Agent
@@ -59,11 +60,10 @@ from app.services.memory_checks import MemoryCheck, check_memory_text
 from app.services.memory_settings_reads import peek_user_settings
 
 MemoryScope = Literal["user", "agent"]
-AGENT_MEMO_SCOPE = "agent_memo"  # F-09: a proposal to the agent's shared memo (11.8)
+AGENT_MEMO_SCOPE = "agent_memo"
 AllowedScopes = Literal["user", "agent", "both"]
 WritePolicy = Literal["off", "ask", "auto"]
 TriggerWritePolicy = Literal["off", "auto"]
-# Who wrote it: the memory screens/API ("direct") or an agent's memory tool ("tool").
 WriteChannel = Literal["direct", "tool"]
 
 RUNTIME_MEMORY_MAX_RECORDS = 20
@@ -73,6 +73,17 @@ _SECRET_PATTERNS = (
     re.compile(r"(?i)\b(api[_-]?key|password|passwd|secret|token)\b\s*[:=]\s*\S{8,}"),
     re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}\b"),
     re.compile(r"\b[A-Za-z0-9_\-]{24,}\.[A-Za-z0-9_\-]{24,}\.[A-Za-z0-9_\-]{24,}\b"),
+    re.compile(r"\b[spr]k_(?:test|live)_[A-Za-z0-9]{8,}"),
+    re.compile(
+        r"(?i:api[ _-]?(?:key|키)|비밀\s?번호|패스워드|password|passwd|passcode|"
+        r"(?:secret|시크릿|access|액세스)[ _-]?(?:key|키)|인증\s?키|(?:토큰|token|키)\s?값)"
+        r"[^\n]{0,24}?(?<![A-Za-z0-9!@#$%^&*_+=.\-])"
+        r"(?=[A-Za-z0-9!@#$%^&*_+=.\-]{0,64}?[A-Z])"
+        r"(?=[A-Za-z0-9!@#$%^&*_+=.\-]{0,64}?[a-z])"
+        r"(?=[A-Za-z0-9!@#$%^&*_+=.\-]{0,64}?\d)"
+        r"(?=[A-Za-z0-9!@#$%^&*_+=.\-]{0,64}?(?:[!@#$%^&*_+=.\-]|\d[A-Za-z]{0,64}?\d))"
+        r"[A-Za-z0-9!@#$%^&*_+=.\-]{10,64}"
+    ),
 )
 
 
@@ -119,7 +130,7 @@ def current_shape(record: MemoryRecord) -> MemoryShape:
     return MemoryShape(
         **{name: getattr(record, name) for name in _SHAPE_FIELDS},
         title=record.title,
-        flags={},  # re-derived from the new text
+        flags={},
     )
 
 
@@ -218,7 +229,7 @@ async def _audit(
 
 async def _index(db: AsyncSession, context: OrgContext, record: MemoryRecord) -> None:
     """Keyword terms now, the vector in the background (plan 15, 5.4-11, 5.5)."""
-    from app.services import memory_index  # it imports the recall module
+    from app.services import memory_index
 
     await memory_index.on_saved(db, context, record)
 
@@ -242,7 +253,7 @@ def _validate_memory_content(content: str) -> None:
     _validate_memory_text(content)
 
 
-validate_memory_text = _validate_memory_text  # F-09: the shared memo uses the same rule
+validate_memory_text = _validate_memory_text
 
 
 def _truncate_runtime_memory_content(content: str) -> str:
@@ -307,13 +318,15 @@ async def _validate_source_conversation(
     context: OrgContext,
     shared: frozenset = frozenset(),
 ) -> None:
+    if isinstance(context, RoomExecutionContext):
+        raise conversation_not_found()
     if conversation_id is None:
         return
     if not await _is_owned_conversation(db, conversation_id, context, shared):
         raise conversation_not_found()
 
 
-validate_source_conversation = _validate_source_conversation  # F-09 memo proposals
+validate_source_conversation = _validate_source_conversation
 
 
 async def get_user_settings(db: AsyncSession, user_id: uuid.UUID) -> UserMemorySettings:
@@ -349,8 +362,6 @@ async def update_user_settings(
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(settings, field, value)
     if payload.approval_mode is not None:
-        # Plan 15 (5.11): keep the pre-plan fields in step, so every older reader (the
-        # runtime's write-tool gate, agent overrides) narrows the same way.
         axes = payload.approval_axes.model_dump() if payload.approval_axes else {}
         records = axes.get("records") if payload.approval_mode == "custom" else None
         settings.memory_write_policy = {
@@ -383,7 +394,7 @@ def _scope_intersection(user_allowed: AllowedScopes, agent_override: str) -> All
     if agent_override == "agent_only":
         return "agent" if _scope_allows(user_allowed, "agent") else None
     if agent_override == "user_and_agent":
-        return user_allowed  # user setting remains the upper bound
+        return user_allowed
     return user_allowed
 
 
@@ -601,7 +612,6 @@ async def list_runtime_memory_records(
         .limit(RUNTIME_MEMORY_MAX_RECORDS)
         .execution_options(populate_existing=True, autoflush=False)
     )
-    # Q7: a pre-plan memory the checks would now refuse waits for the person; runs skip it.
     records = [
         row for row in result.scalars().all() if not (row.flags or {}).get("legacy_rejected")
     ]
@@ -651,7 +661,6 @@ async def update_memory_record(
     for field, value in updates.items():
         setattr(record, field, value)
     if checked is not None:
-        # A person rewrote it on the memory screens (5.3-1): their text, re-marked (5.3-2).
         apply_shape(
             record, with_check(replace(current_shape(record), origin="user_stated"), checked)
         )
@@ -681,7 +690,7 @@ async def delete_memory_record(
     context: OrgContext,
 ) -> bool:
     """A real delete (plan 15, 5.7): ``memory_lifecycle.delete_one``."""
-    from app.services import memory_lifecycle  # it imports this module
+    from app.services import memory_lifecycle
 
     return await memory_lifecycle.delete_one(db, context=context, memory_id=memory_id) is not None
 
@@ -773,7 +782,7 @@ async def create_agent_memo_proposal(
     conversation_id: uuid.UUID | None,
 ) -> MemoryProposal | None:
     """F-09 (11.8): propose to the agent's shared memo; its editors decide."""
-    from app.services import agent_memo_service  # it imports this module
+    from app.services import agent_memo_service
 
     agent = await _get_owned_agent(db, agent_id, context)
     if agent is None:
@@ -807,7 +816,6 @@ async def get_memory_proposal(
         .execution_options(populate_existing=True, autoflush=False)
     )
     proposal = result.scalar_one_or_none()
-    # F-09: shared-memo proposals are decided by the agent's editors (agent_memo routes).
     return None if proposal is not None and proposal.scope == AGENT_MEMO_SCOPE else proposal
 
 
@@ -827,7 +835,6 @@ async def approve_memory_proposal(
     if proposal is None or proposal.status != "pending":
         return None
     if proposal.action != "create":
-        # Plan 15 (5.6): consolidation proposals are carried out as proposed, unedited.
         if content is not None or reason is not None:
             raise ValidationError(
                 "MEMORY_PROPOSAL_NOT_EDITABLE", "정리 제안은 고치지 않고 승인하거나 거절합니다"
@@ -854,7 +861,6 @@ async def approve_memory_proposal(
     final_reason = reason if reason is not None else proposal.reason
     shape = _shape_of(proposal)
     if content is not None:
-        # An approver's edit is checked like any new text (5.3-2).
         shape = with_check(shape, check_text(final_content))
     _validate_memory_content(final_content)
     _validate_memory_text(final_reason)
@@ -902,7 +908,7 @@ async def approve_memory_proposal(
 async def _approve_consolidation(
     db: AsyncSession, context: OrgContext, proposal: MemoryProposal
 ) -> tuple[MemoryProposal, MemoryRecord | None]:
-    from app.services import memory_consolidation  # it imports this module
+    from app.services import memory_consolidation
 
     try:
         await memory_consolidation.apply_proposal(db, context, proposal)
@@ -975,7 +981,7 @@ def render_memory_prompt(records: list[MemoryRecord]) -> str:
 async def write_memory(db: AsyncSession, *, context: OrgContext, write: Any) -> Any:
     """``memory_writes.write_memory`` (plan 15, 5.3) for callers that may import only this
     module (the agent runtime's dependency guard)."""
-    from app.services import memory_writes  # it imports this module
+    from app.services import memory_writes
 
     return await memory_writes.write_memory(db, context=context, write=write)
 
@@ -986,7 +992,15 @@ def memory_write(**fields: Any) -> Any:
     return memory_writes.MemoryWrite(**fields)
 
 
-# Plan 15 (PR-B2) read side, for the agent runtime (it may import only this module).
+async def record_axes(
+    db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | None, *, peek: bool = False
+) -> dict[str, str]:
+    """The company-clamped axes of this user's memory mode (``memory_writes.mode_for``),
+    for the agent runtime, which may import only this module (D3-b)."""
+    from app.services import memory_writes
+
+    _mode, axes, _tenant = await memory_writes.mode_for(db, context, agent_id, peek=peek)
+    return dict(axes)
 
 
 async def run_profile(
@@ -996,12 +1010,41 @@ async def run_profile(
     agent_id: uuid.UUID | None,
     user_scope: bool,
     agent_scope: bool,
+    run_id: str | None = None,
 ) -> Any:
-    """``memory_profile.for_run``: the profile documents this run's path may read."""
+    """``memory_profile.for_run``: the profile documents this run's path may read; a
+    schedule's run (or its resume) also reads that schedule's memo (Q13)."""
     from app.services import memory_profile
 
+    trigger_id = await trigger_of_run(db, run_id) if agent_scope and run_id else None
     return await memory_profile.for_run(
-        db, context, agent_id=agent_id, user_scope=user_scope, agent_scope=agent_scope
+        db,
+        context,
+        agent_id=agent_id,
+        user_scope=user_scope,
+        agent_scope=agent_scope,
+        trigger_id=trigger_id,
+    )
+
+
+async def trigger_of_run(db: AsyncSession, run_id: str | uuid.UUID | None) -> uuid.UUID | None:
+    """The schedule that started ``run_id``'s resume chain, if a schedule did."""
+    from app.agent_runtime.memory_paths import origin_run
+    from app.models.agent_trigger_run import AgentTriggerRun
+    from app.models.conversation_run import ConversationRun
+
+    try:
+        key = uuid.UUID(str(run_id))
+    except (TypeError, ValueError):
+        return None
+    run = await db.get(ConversationRun, key)
+    first = await origin_run(db, run) if run is not None else None
+    if first is None or first.run_source != "TRIGGER":
+        return None
+    return await db.scalar(
+        select(AgentTriggerRun.trigger_id)
+        .where(AgentTriggerRun.conversation_run_id == first.id)
+        .limit(1)
     )
 
 
@@ -1013,15 +1056,24 @@ async def run_recall(
     scopes: str,
     agent_id: uuid.UUID | None,
     exclude: frozenset[uuid.UUID],
+    owner: AsyncSession | None = None,
+    local_only: bool = False,
 ) -> Any:
-    """``memory_recall.timed_recall_for_run`` (its own session, one time limit)."""
+    """Rank the current run's memories and record the selection in its owning transaction."""
     from app.services import memory_recall
 
+    filters = memory_recall.Filters(scopes=scopes, agent_id=agent_id, exclude=exclude)
+    if owner is not None:
+        return await memory_recall.prepared_recall_for_run(
+            owner, session_factory, context, run_id=run_id, filters=filters, local_only=local_only
+        )
+    if local_only:
+        raise PermissionError("independent_job_requires_lease")
     return await memory_recall.timed_recall_for_run(
         session_factory,
         context,
         run_id=run_id,
-        filters=memory_recall.Filters(scopes=scopes, agent_id=agent_id, exclude=exclude),
+        filters=filters,
     )
 
 
@@ -1042,6 +1094,8 @@ async def search_memories(
     """``memory_recall.search`` (``search_memory``)."""
     from app.services import memory_recall
 
+    if isinstance(context, RoomExecutionContext):
+        return []
     return await memory_recall.search(
         db,
         context,

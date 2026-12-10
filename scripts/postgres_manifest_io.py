@@ -149,7 +149,7 @@ def _current_git_head(repo_root: Path) -> str:
     if git is None:
         raise ManifestPathError("final_head")
     try:
-        result = subprocess.run(  # noqa: S603 - fixed read-only Git query
+        result = subprocess.run(
             [git, "rev-parse", "HEAD"],
             cwd=repo_root,
             capture_output=True,
@@ -352,7 +352,11 @@ def _unlink_manifest_if_owned(
 def write_manifest(
     destination: Path, payload: dict[str, object], evidence: EvidenceDirectory
 ) -> None:
-    if destination.absolute().parent != evidence.path or destination.name in {"", ".", ".."}:
+    if destination.absolute().parent != evidence.path or destination.name in {
+        "",
+        ".",
+        "..",
+    }:
         raise ManifestPathError("manifest_boundary")
     _verify_evidence_directory(evidence)
     encoded = (json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n").encode()
@@ -461,6 +465,10 @@ def run_cli(run_scenario: ScenarioRunner, build_early_interrupt: EarlyInterruptB
         "mode",
         choices=(
             "all",
+            "shard-1",
+            "shard-2",
+            "shard-3",
+            "shard-4",
             "migration-roundtrip",
             "self-test",
             "stream-resume",
@@ -499,6 +507,10 @@ def run_cli(run_scenario: ScenarioRunner, build_early_interrupt: EarlyInterruptB
         try:
             if args.mode in {
                 "all",
+                "shard-1",
+                "shard-2",
+                "shard-3",
+                "shard-4",
                 "migration-roundtrip",
                 "stream-resume",
                 "run-lifecycle+stream-resume",
@@ -509,7 +521,9 @@ def run_cli(run_scenario: ScenarioRunner, build_early_interrupt: EarlyInterruptB
                 verify_evidence_directory(evidence)
                 scenarios = [
                     run_scenario(
-                        args.mode, process_id=process_id, process_identity=process_identity
+                        args.mode,
+                        process_id=process_id,
+                        process_identity=process_identity,
                     )
                 ]
             else:
@@ -530,6 +544,10 @@ def run_cli(run_scenario: ScenarioRunner, build_early_interrupt: EarlyInterruptB
                 args.mode
                 if args.mode
                 in {
+                    "shard-1",
+                    "shard-2",
+                    "shard-3",
+                    "shard-4",
                     "migration-roundtrip",
                     "stream-resume",
                     "run-lifecycle+stream-resume",

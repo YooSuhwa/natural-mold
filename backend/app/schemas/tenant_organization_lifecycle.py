@@ -4,7 +4,6 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-# Exact, unstripped comparison against the stored organization name.
 ConfirmationName = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 
 

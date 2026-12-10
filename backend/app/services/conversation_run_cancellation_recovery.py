@@ -13,6 +13,7 @@ from app.authz.conversation_maintenance import (
     lock_maintenance_conversation,
 )
 from app.authz.platform_scope import PlatformScope
+from app.models.conversation import ROOM_SOURCE
 from app.models.conversation_run import ConversationRun, run_attribution_attrs
 from app.models.conversation_run_input import ConversationRunInput
 from app.services import conversation_run_service
@@ -115,7 +116,7 @@ async def finalize_workerless_cancel_before_start(
                 "canceled",
                 allow_workerless_cancellation_ack=True,
             )
-            if bound_input is not None:
+            if bound_input is not None and conversation.source != ROOM_SOURCE:
                 bound_input.status = "canceled"
                 bound_input.run_id = None
                 bound_input.revision += 1
@@ -125,8 +126,6 @@ async def finalize_workerless_cancel_before_start(
                 "canceled",
                 append_terminal_event=True,
             )
-            # The owning worker's cancel-before-start path stores an empty snapshot;
-            # store the same one so a run reads alike whichever path finished it.
             await persist_run_metrics(
                 db,
                 run_id=run.id,

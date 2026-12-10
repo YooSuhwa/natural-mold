@@ -6,6 +6,7 @@ import { SectionModel } from './section-model'
 import { ToolsMiddlewaresGrid } from './tools-middlewares-grid'
 import { AgentLinkRequiredProvider } from '@/components/agent/link-required-context'
 import { RuntimePolicySettings } from '@/components/agent/runtime-policy-settings'
+import { useLinkedSubAgents } from '@/components/agent/use-linked-sub-agents'
 import type { RuntimePolicyV1 } from '@/lib/types'
 
 interface FormModeProps {
@@ -14,7 +15,6 @@ interface FormModeProps {
 
   selectedSubAgentIds: Set<string>
   onToggleSubAgent: (id: string) => void
-  /** 자기 자신 필터링용. 매뉴얼 페이지는 빈 문자열 전달. */
   currentAgentId: string
 
   modelId: string
@@ -38,11 +38,9 @@ interface FormModeProps {
   selectedMiddlewareTypes: Set<string>
   onToggleMiddleware: (type: string) => void
 
-  /** Only manual creation exposes the optional advanced runtime policy. */
   runtimePolicy?: RuntimePolicyV1 | null
   onRuntimePolicyChange?: (value: RuntimePolicyV1 | null) => void
   modelContextWindow?: number | null
-  /** S29 "필수" marks; the agent editor only (creation has no links yet). */
   requiredLinkIds?: ReadonlySet<string>
   onToggleRequired?: (id: string) => void
 }
@@ -80,6 +78,7 @@ export function FormMode({
   requiredLinkIds,
   onToggleRequired,
 }: FormModeProps) {
+  const subAgents = useLinkedSubAgents(onRuntimePolicyChange ? selectedSubAgentIds : undefined)
   const content = (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-4">
       <SectionInstructions
@@ -111,6 +110,7 @@ export function FormMode({
           contextWindow={modelContextWindow ?? null}
           surface="new-agent"
           collapsible
+          subAgents={subAgents}
         />
       ) : null}
       <ToolsMiddlewaresGrid

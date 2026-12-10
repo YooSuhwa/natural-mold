@@ -29,7 +29,7 @@ def test_merge_combines_sources_with_priority() -> None:
             "openai/gpt-4o": {
                 "litellm_provider": "openai",
                 "max_input_tokens": 128000,
-                "input_cost_per_token": 1e-05,  # less accurate
+                "input_cost_per_token": 1e-05,
             }
         },
         "openrouter": {
@@ -47,15 +47,11 @@ def test_merge_combines_sources_with_priority() -> None:
     catalog = merge.build_catalog(snapshots, _providers(), curated={})
 
     pm = catalog["provider_models"]["openai/gpt-4o"]
-    # OpenRouter is higher priority — its pricing wins.
     assert pm["cost_per_input_token"] == "0.000005"
     assert pm["cost_per_output_token"] == "0.00002"
-    # Both sources contribute; merged sources reflect order seen.
     assert pm["sources"] == ["openrouter", "litellm"]
-    # Context window agrees.
     assert pm["context_window"] == 128000
 
-    # Top-level model row inherits the same merged data.
     m = catalog["models"]["gpt-4o"]
     assert m["context_window"] == 128000
     assert m["cost_per_input_token"] == "0.000005"
@@ -86,11 +82,11 @@ def test_merge_applies_curated_aliases_and_excluded() -> None:
 
     snapshots = {
         "litellm": {
-            "claude-3.5-haiku": {  # alias target = claude-3-5-haiku
+            "claude-3.5-haiku": {
                 "litellm_provider": "anthropic",
                 "max_input_tokens": 200000,
             },
-            "search_api": {"litellm_provider": "openai"},  # excluded by default
+            "search_api": {"litellm_provider": "openai"},
         }
     }
     curated = {
@@ -146,12 +142,9 @@ def test_resolve_walks_three_layers_and_inherits_nulls() -> None:
     }
     resolved = resolve.resolve_model(catalog, "openai", "gpt-4o")
 
-    # Provider metadata stays under its own key.
     assert resolved["provider"]["api_type"] == "openai"
-    # Model defaults flow in.
     assert resolved["context_window"] == 128000
     assert resolved["cost_per_input_token"] == "0.000005"
-    # Provider override fills the missing field + supplies provider_model_id.
     assert resolved["cost_per_output_token"] == "0.00002"
     assert resolved["provider_model_id"] == "gpt-4o-2024-11-20"
 
@@ -188,5 +181,4 @@ def test_decimal_pricing_renders_as_string_not_scientific() -> None:
     catalog = merge.build_catalog(snapshots, _providers(), curated={})
     pm = catalog["provider_models"]["anthropic/claude-haiku-4-5"]
     assert isinstance(pm["cost_per_input_token"], str)
-    # round-trip through Decimal stays exact
     assert Decimal(pm["cost_per_input_token"]) == Decimal("1e-06")

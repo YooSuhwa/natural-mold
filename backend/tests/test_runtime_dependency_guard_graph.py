@@ -55,7 +55,6 @@ def test_scanner_normalizes_package_and_relative_imports() -> None:
     )
 
     assert len(graph.edges) == 1
-    # The package import resolves to the concrete sibling module.
     assert graph.edges[0].importer == "app.services.package.child"
     assert graph.edges[0].imported == "app.services.package.sibling"
 

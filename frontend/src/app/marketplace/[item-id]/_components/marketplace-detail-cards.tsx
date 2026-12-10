@@ -34,7 +34,6 @@ function formatExecutionProfileValue(
   return String(value)
 }
 
-/** Versions and execution profile cards of the item detail (moved out of the page). */
 export function MarketplaceDetailCards({
   item,
   versions,

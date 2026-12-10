@@ -50,7 +50,7 @@ async def test_builder_confirm_materializes_agent_in_session_scope(
         "model_name": "openai:fixture",
     }
     await db.commit()
-    agent = await builder_service.confirm_build(db, session, private_scopes.first)
+    agent = await builder_service.confirm_build(db, session.id, private_scopes.first)
     assert agent is not None
     assert (agent.user_id, agent.org_id, agent.tenant_id) == (
         session.user_id,
@@ -71,7 +71,7 @@ async def test_builder_confirm_rejects_same_owner_foreign_company_before_materia
     session.draft_config = {"name": "Must not be materialized", "system_prompt": "Fixture"}
     await db.commit()
     with pytest.raises(AppError) as captured:
-        await builder_service.confirm_build(db, session, private_scopes.second)
+        await builder_service.confirm_build(db, session.id, private_scopes.second)
     assert captured.value.status == 404
     assert await db.scalar(select(Agent.id)) is None
     assert session.status == BuilderStatus.PREVIEW
@@ -80,7 +80,6 @@ async def test_builder_confirm_rejects_same_owner_foreign_company_before_materia
 async def test_skill_builder_cannot_attach_foreign_conversation(
     db: AsyncSession, private_scopes: PrivateScopes
 ) -> None:
-    # Given an own session and a same-user conversation in another company.
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
     db.add(model)
     await db.flush()
@@ -100,7 +99,6 @@ async def test_skill_builder_cannot_attach_foreign_conversation(
         db, context=private_scopes.first, user_request="Fixture"
     )
     await db.commit()
-    # When runtime attachment attempts to cross the persisted private boundary.
     with pytest.raises(AppError) as rejected:
         await skill_builder_service.attach_chat_runtime(
             db,
@@ -108,7 +106,6 @@ async def test_skill_builder_cannot_attach_foreign_conversation(
                 session.id, conversation.id, "draft/fixture", private_scopes.first
             ),
         )
-    # Then the session keeps its original empty conversation reference.
     assert rejected.value.status == 404
     await db.refresh(session)
     assert session.conversation_id is None
@@ -117,17 +114,14 @@ async def test_skill_builder_cannot_attach_foreign_conversation(
 async def test_foreign_skill_builder_claim_does_not_change_state(
     db: AsyncSession, private_scopes: PrivateScopes
 ) -> None:
-    # Given a ready Skill builder session in company A.
     session = await skill_builder_service.create_session(
         db, context=private_scopes.first, user_request="Fixture"
     )
     session.status = SkillBuilderStatus.REVIEW.value
     await db.commit()
-    # When the same owner tries confirmation from company B.
     claimed = await skill_builder_service.claim_for_confirming(
         db, session.id, context=private_scopes.second
     )
-    # Then the foreign session remains ready and untouched.
     assert claimed is False
     await db.refresh(session)
     assert session.status == SkillBuilderStatus.REVIEW.value
@@ -136,15 +130,12 @@ async def test_foreign_skill_builder_claim_does_not_change_state(
 async def test_foreign_builder_confirmation_claim_does_not_change_state(
     db: AsyncSession, private_scopes: PrivateScopes
 ) -> None:
-    # Given a preview session in company A.
     session = await builder_service.create_session(db, private_scopes.first, "Fixture")
     session.status = BuilderStatus.PREVIEW
     await db.commit()
-    # When the same owner tries the state transition from company B.
     claimed = await builder_service.claim_for_confirming(
         db, session.id, context=private_scopes.second
     )
-    # Then the foreign session remains untouched.
     assert claimed is False
     await db.refresh(session)
     assert session.status == BuilderStatus.PREVIEW

@@ -61,7 +61,7 @@ async def _v3(excluded: list[dict[str, str]] | None, trace: list[dict[str, Any]]
 
 class _Agent:
     async def astream(self, *_args: Any, **_kwargs: Any) -> Any:
-        if False:  # pragma: no cover - empty async generator
+        if False:
             yield None
 
 
@@ -90,7 +90,6 @@ async def test_v3_emits_excluded_capabilities_once_at_head_with_stable_id() -> N
     event = payloads[1]
     assert event["params"]["data"]["name"] == "moldy.excluded_capabilities"
     assert event["params"]["data"]["payload"] == EXPECTED
-    # Stable id → reload/reconnect replay dedupes (subagent_names contract).
     assert event["event_id"] == "run-excluded:excluded_capabilities"
     persisted = [e for e in trace if "excluded_capabilities" in json.dumps(e)]
     assert len(persisted) == 1

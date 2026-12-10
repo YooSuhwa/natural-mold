@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 
-/** Keyset paging state: a stack of cursors so "previous" can walk back. */
 export function useCursorPager() {
   const [stack, setStack] = useState<(string | null)[]>([null])
   const cursor = stack[stack.length - 1] ?? null

@@ -15,13 +15,15 @@ import { PublishWizard } from '@/components/marketplace/publish-wizard'
 import { SkillCredentialBindingsPanel } from '@/components/skill/skill-credential-bindings-panel'
 import { SkillMetadataTab } from '@/components/skill/skill-metadata-tab'
 import type { SkillDetailTabSlots } from '@/components/skill/skill-detail-tab-shell'
-import { getSkillExportUrl, useDeleteSkill } from '@/lib/hooks/use-skills'
+import { ApprovalDefaultControl } from '@/features/tool-approval/components/approval-default-control'
+import {
+  getSkillExportUrl,
+  useDeleteSkill,
+  useSetSkillApprovalDefault,
+} from '@/lib/hooks/use-skills'
+import type { ToolApprovalToolV1 } from '@/lib/types/runtime-policy'
 import type { Skill } from '@/lib/types/skill'
 
-/**
- * 설정 탭 (Phase 2 결정 D1) — 목업 5탭이 누락한 자격증명 바인딩·메타데이터
- * 편집을 보존하고, 게시/내보내기/삭제를 에디터 푸터에서 옮겨와 소유한다.
- */
 export function SkillSettingsSections({
   skill,
   canEdit = true,
@@ -29,9 +31,7 @@ export function SkillSettingsSections({
   canDelete = true,
 }: {
   readonly skill: Skill
-  /** Plan 13.9: metadata and credential binding edits. */
   readonly canEdit?: boolean
-  /** Marketplace publication. */
   readonly canShare?: boolean
   readonly canDelete?: boolean
 }) {
@@ -41,6 +41,8 @@ export function SkillSettingsSections({
   const common = useTranslations('common')
   const router = useRouter()
   const removeSkill = useDeleteSkill()
+  const approvalDefault = useSetSkillApprovalDefault()
+  const ta = useTranslations('toolApproval.default')
   const errorMessage = useApiErrorMessage()
   const canPublish = useCanPublishMarketplace()
   const [publishOpen, setPublishOpen] = useState(false)
@@ -55,6 +57,14 @@ export function SkillSettingsSections({
       toast.error(
         errorMessage(error, error instanceof Error ? error.message : dialog('deleteFailed')),
       )
+    }
+  }
+
+  async function handleApprovalDefault(value: ToolApprovalToolV1 | null) {
+    try {
+      await approvalDefault.mutateAsync({ id: skill.id, value })
+    } catch (error) {
+      toast.error(errorMessage(error, ta('saveFailed')))
     }
   }
 
@@ -82,9 +92,20 @@ export function SkillSettingsSections({
         </SettingsSection>
       </fieldset>
 
+      {canEdit ? (
+        <SettingsSection title={t('approvalTitle')}>
+          <ApprovalDefaultControl
+            id={`skill-${skill.id}`}
+            label={ta('skillLabel')}
+            noneLabel={ta('none')}
+            value={skill.approval_default}
+            onChange={handleApprovalDefault}
+          />
+        </SettingsSection>
+      ) : null}
+
       <SettingsSection title={t('actionsTitle')}>
         <div className="flex flex-wrap items-center gap-2">
-          {/* 구 SkillCard의 canPublish 가드 이관 — 이미 게시된 스킬은 상태 배지만. */}
           {!canShare || !canPublish ? null : !skill.publication_summary?.state ||
             skill.publication_summary.state === 'not_published' ? (
             <Button type="button" variant="outline" onClick={() => setPublishOpen(true)}>
@@ -161,7 +182,6 @@ function SettingsSection({
   )
 }
 
-/** SkillMetadataTab의 4슬롯 출력을 설정 섹션 안에 평면 배치한다. */
 function renderSettingsSectionSlots(slots: SkillDetailTabSlots): ReactNode {
   return (
     <>

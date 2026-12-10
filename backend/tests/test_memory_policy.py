@@ -34,7 +34,7 @@ def test_stored_tenant_values_override_defaults_and_bad_values_are_ignored() -> 
         }
     )
     assert policy.allowed_modes == frozenset({"approve_all", "read_only"})
-    assert policy.default_mode == "approve_all"  # partial_auto is no longer allowed
+    assert policy.default_mode == "approve_all"
     assert policy.consolidation_enabled is False
 
 
@@ -44,7 +44,7 @@ def test_stored_tenant_values_override_defaults_and_bad_values_are_ignored() -> 
         (False, "partial_auto", "auto", "off"),
         (True, None, "off", "read_only"),
         (True, None, "auto", "partial_auto"),
-        (True, None, "ask", "approve_all"),  # the old default takes the company default
+        (True, None, "ask", "approve_all"),
         (True, "auto_notify", "ask", "auto_notify"),
     ],
 )
@@ -146,3 +146,12 @@ def test_custom_axes_default_to_approve() -> None:
 )
 def test_outside_content_detection(messages: list, tainted: bool) -> None:
     assert state_has_outside_content(messages) is tainted
+
+
+def test_shared_memo_proposals_are_allowed_unless_the_company_switches_them_off() -> None:
+    from app.services.memory_policy import tenant_memory_policy
+
+    assert tenant_memory_policy({}).shared_memo_proposals is True
+    assert tenant_memory_policy({"kind": "personal"}).shared_memo_proposals is True
+    off = tenant_memory_policy({"memory": {"shared_memo_proposals": False}})
+    assert off.shared_memo_proposals is False

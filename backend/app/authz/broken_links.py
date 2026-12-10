@@ -17,7 +17,7 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import event, inspect, select
+from sqlalchemy import event, inspect, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 
@@ -29,7 +29,7 @@ from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink
 
 RUNTIME_VIEW = "authz.runtime_link_view"
-INCLUDE_BROKEN = "authz_include_broken"  # execution option: see broken links anyway
+INCLUDE_BROKEN = "authz_include_broken"
 _LINKS: tuple[tuple[str, Any, Any, Any], ...] = (
     ("tool", AgentToolLink, AgentToolLink.agent_id, AgentToolLink.tool_id),
     ("mcp_tool", AgentMcpToolLink, AgentMcpToolLink.agent_id, AgentMcpToolLink.mcp_tool_id),
@@ -53,7 +53,7 @@ def _active_links_only(state: ORMExecuteState) -> None:
     if not state.session.info.get(RUNTIME_VIEW) or not state.is_select:
         return
     if state.is_column_load or state.is_relationship_load:
-        return  # criteria added to the top-level statement propagate to these loads
+        return
     if state.execution_options.get(INCLUDE_BROKEN):
         return
     state.statement = state.statement.options(
@@ -96,7 +96,6 @@ async def require_runnable_links(db: AsyncSession, agent_id: UUID) -> None:
     """``409 agent_not_ready`` when a required link in the one-hop tree is broken."""
     items = await broken_required(db, agent_id)
     if items:
-        # F-06 L2: the runner may not see the linked rows, so the response carries no ids.
         shown = [{key: value for key, value in item.items() if key != "id"} for item in items]
         raise agent_not_ready(shown)
 
@@ -109,38 +108,46 @@ def blocked_reason(items: list[dict[str, object]]) -> str:
 
 async def broken_required(db: AsyncSession, agent_id: UUID) -> list[dict[str, object]]:
     """Required broken links of the agent and of children reached by an active link."""
-    with db.no_autoflush:
-        children = list(
-            await db.scalars(
-                select(AgentSubAgentLink.sub_agent_id)
-                .where(
-                    AgentSubAgentLink.parent_agent_id == agent_id,
-                    AgentSubAgentLink.link_status == "active",
-                )
-                .execution_options(**{INCLUDE_BROKEN: True})
+    owners = (
+        select(literal(agent_id, type_=Agent.id.type).label("agent_id"))
+        .union_all(
+            select(AgentSubAgentLink.sub_agent_id).where(
+                AgentSubAgentLink.parent_agent_id == agent_id,
+                AgentSubAgentLink.link_status == "active",
             )
         )
-        items: list[dict[str, object]] = []
-        for kind, model, owner, target in _LINKS:
-            rows = await db.execute(
-                select(owner, target, model.broken_reason)
-                .where(
-                    owner.in_([agent_id, *children]),
-                    model.required.is_(True),
-                    model.link_status == "broken",
-                )
-                .order_by(owner, target)
-                .execution_options(**{INCLUDE_BROKEN: True})
+        .cte("run_link_owners")
+    )
+    broken = union_all(
+        *(
+            select(
+                literal(index).label("kind_index"),
+                owner.label("owner_id"),
+                target.label("target_id"),
+                model.broken_reason.label("reason"),
+            ).where(
+                owner.in_(select(owners.c.agent_id)),
+                model.required.is_(True),
+                model.link_status == "broken",
             )
-            items += [
-                {
-                    "kind": kind,
-                    "id": str(rid),
-                    "agent_id": str(aid),
-                    "required": True,
-                    "result": "delegation_broken",
-                    "reason": reason,
-                }
-                for aid, rid, reason in rows.all()
-            ]
-    return items
+            for index, (_, model, owner, target) in enumerate(_LINKS)
+        )
+    ).subquery()
+    statement = (
+        select(broken)
+        .order_by(broken.c.kind_index, broken.c.owner_id, broken.c.target_id)
+        .execution_options(**{INCLUDE_BROKEN: True})
+    )
+    with db.no_autoflush:
+        rows = await db.execute(statement)
+    return [
+        {
+            "kind": _LINKS[kind_index][0],
+            "id": str(target_id),
+            "agent_id": str(owner_id),
+            "required": True,
+            "result": "delegation_broken",
+            "reason": reason,
+        }
+        for kind_index, owner_id, target_id, reason in rows
+    ]

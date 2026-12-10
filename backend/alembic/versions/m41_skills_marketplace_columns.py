@@ -12,7 +12,8 @@ origin + publication lineage. Backfill (§15.2):
   text-kind ⇒ ``'user'``; package-kind ⇒ ``'import'`` so we don't lie
   about provenance (they were uploaded by the owner).
 * ``origin_kind`` (NOT NULL)          — NEW DEFAULT ``'created_by_me'``;
-  backfill package skills to ``'imported_by_me'`` per Bezos OI / progress.txt.
+  backfill package skills to ``'imported_by_me'`` per the open item in
+  docs/archive/agent-sessions/progress.txt.
 * All other columns nullable / FK SET NULL.
 
 Reversible. The backfill cannot recover the prior NULL state of
@@ -30,11 +31,6 @@ revision = "m41_skills_marketplace_columns"
 down_revision = "m40_marketplace_tables"
 branch_labels = None
 depends_on = None
-
-
-# ---------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------
 
 
 def _has_column(table: str, column: str) -> bool:
@@ -135,18 +131,11 @@ FK_DEFS = [
 ]
 
 
-# ---------------------------------------------------------------------------
-# upgrade
-# ---------------------------------------------------------------------------
-
-
 def upgrade() -> None:
     for col_name, col_def in NEW_COLUMNS:
         if not _has_column("skills", col_name):
             op.add_column("skills", col_def)
 
-    # FK constraints — Postgres only. SQLite tests don't depend on these
-    # (Base.metadata.create_all rebuilds the schema directly from the ORM).
     if _is_postgres():
         for fk_name, local_col, ref_table, ref_col, on_delete in FK_DEFS:
             if not _has_constraint("skills", fk_name, kind="foreignkey"):
@@ -159,15 +148,10 @@ def upgrade() -> None:
                     ondelete=on_delete,
                 )
 
-    # Backfill (§15.2):
-    #   - source_kind: existing text skills → 'user', package skills → 'import'
-    #   - origin_kind: package skills → 'imported_by_me' (default already
-    #     'created_by_me', so only flip package rows)
     bind = op.get_bind()
     bind.execute(
         sa.text(
-            "UPDATE skills SET source_kind = 'user' "
-            "WHERE source_kind IS NULL AND kind = 'text'"
+            "UPDATE skills SET source_kind = 'user' WHERE source_kind IS NULL AND kind = 'text'"
         )
     )
     bind.execute(
@@ -176,17 +160,7 @@ def upgrade() -> None:
             "WHERE source_kind IS NULL AND kind = 'package'"
         )
     )
-    bind.execute(
-        sa.text(
-            "UPDATE skills SET origin_kind = 'imported_by_me' "
-            "WHERE kind = 'package'"
-        )
-    )
-
-
-# ---------------------------------------------------------------------------
-# downgrade
-# ---------------------------------------------------------------------------
+    bind.execute(sa.text("UPDATE skills SET origin_kind = 'imported_by_me' WHERE kind = 'package'"))
 
 
 def downgrade() -> None:

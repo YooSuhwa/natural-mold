@@ -117,7 +117,7 @@ class _InterruptedAgent:
         from langgraph.errors import GraphInterrupt
 
         if False:
-            yield  # pragma: no cover
+            yield
         raise GraphInterrupt([])
 
     async def aget_state(self, _config: Any) -> SimpleNamespace:

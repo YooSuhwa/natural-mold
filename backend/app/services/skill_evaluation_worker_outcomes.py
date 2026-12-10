@@ -30,8 +30,6 @@ async def mark_timeout_failed(
     run: SkillEvaluationRun,
     timeout_seconds: float | None = None,
 ) -> None:
-    # Report the timeout that actually fired (scaled to the run's workload),
-    # not the fixed floor.
     effective = (
         timeout_seconds
         if timeout_seconds is not None

@@ -1,0 +1,45 @@
+"""The signed-in user's settings in their active organization.
+
+Runs on the identity scope like the other ``/api/me`` routes: the user's own row is written
+there, and the company and organization rows it reads are part of the account directory.
+"""
+
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.cookies import ACTIVE_ORG_COOKIE
+from app.authz.org_context import OrgContext, resolve_org_context
+from app.authz.policies import SELF, authz_policy
+from app.dependencies import CurrentUser, get_current_user, get_identity_db, verify_csrf
+from app.schemas.feature_settings import MySettings, MySettingsPatch
+from app.services import feature_settings_admin
+
+router = APIRouter(prefix="/api/me/settings", tags=["settings"])
+
+
+async def _active_context(
+    request: Request,
+    db: AsyncSession = Depends(get_identity_db),
+    user: CurrentUser = Depends(get_current_user),
+) -> OrgContext:
+    return await resolve_org_context(db, user, cookie=request.cookies.get(ACTIVE_ORG_COOKIE))
+
+
+@router.get("", response_model=MySettings)
+@authz_policy(SELF)
+async def get_my_settings(
+    db: AsyncSession = Depends(get_identity_db),
+    context: OrgContext = Depends(_active_context),
+) -> MySettings:
+    return await feature_settings_admin.my_settings(db, context)
+
+
+@router.patch("", response_model=MySettings, dependencies=[Depends(verify_csrf)])
+@authz_policy(SELF)
+async def patch_my_settings(
+    payload: MySettingsPatch,
+    db: AsyncSession = Depends(get_identity_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(_active_context),
+) -> MySettings:
+    return await feature_settings_admin.update_my_settings(db, user, context, payload.values)

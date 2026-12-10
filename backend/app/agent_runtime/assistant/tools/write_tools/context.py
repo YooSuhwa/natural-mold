@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.assistant.tools.helpers import get_agent_with_eager_load
 from app.authz.assistant_scope import WRITE
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_gateway import require_execution_prefix
 from app.models.agent import Agent
 
 
@@ -27,6 +28,7 @@ class WriteToolContext:
     session_factory: Callable[[], AsyncSession]
     agent_id: uuid.UUID
     org_context: OrgContext
+    dedicated_chat: bool = False
 
     @property
     def user_id(self) -> uuid.UUID:
@@ -38,4 +40,6 @@ async def get_agent_with_session(
     session: AsyncSession,
 ) -> Agent | None:
     """The target agent for a write tool; the actor needs ``can_edit`` (plan 11.7)."""
+    if ctx.dedicated_chat:
+        await require_execution_prefix(session, ctx.org_context)
     return await get_agent_with_eager_load(session, ctx.agent_id, ctx.org_context, permission=WRITE)

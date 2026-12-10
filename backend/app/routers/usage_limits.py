@@ -21,6 +21,7 @@ from app.services.tenant_usage import my_usage_limit
 from app.services.tenants.versioning import etag
 from app.tenancy.limit_settings import limit_view, version_of
 from app.tenancy.limit_writes import LimitWrite, save_limits
+from app.tenancy.limits import reset_cache
 
 router = APIRouter(prefix="/api", tags=["usage limits"])
 
@@ -81,6 +82,7 @@ async def put_usage_limit(
     view = await save_limits(LimitWrite(db, user, request, if_match), target, payload)
     response.headers["ETag"] = etag(await version_of(db, target))
     await db.commit()
+    reset_cache()
     return view
 
 

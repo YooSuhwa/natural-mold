@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 
 from app.authz import audit_actions
 from app.authz.org_control import OrgControlContext, OrgControlTarget, load_org_control
+from app.config import settings
 from app.models.organization import Organization
 from app.schemas.retention import (
     ORG_SETTING,
@@ -29,7 +30,9 @@ from app.services.retention.targets import OrgIds, preview_org
 def org_retention_view(organization: Organization) -> OrgRetentionView:
     policy = org_retention(organization.settings)
     return OrgRetentionView(
-        **policy.model_dump(), updated_at=utc_timestamp(organization.updated_at)
+        **policy.model_dump(),
+        archive_writes_available=settings.chat_archive_writes_enabled,
+        updated_at=utc_timestamp(organization.updated_at),
     )
 
 
@@ -51,14 +54,17 @@ async def update_org_retention(
     organization = context.organization
     require_current_version(organization, mutation.expected_version)
     before = org_retention(organization.settings)
-    after = OrgRetention.model_validate(payload.model_dump(exclude={"confirm"}))
+    submitted = payload.model_dump(exclude={"confirm"})
+    if "archive_days" not in payload.model_fields_set:
+        submitted["archive_days"] = before.archive_days
+    after = OrgRetention.model_validate(submitted)
     if after == before:
         return OrgRetentionWrite(saved=True, policy=org_retention_view(organization))
     if shortens(after, before) and not payload.confirm:
         scope = OrgIds(organization.id, organization.tenant_id)
         preview = await preview_org(db, scope, after, datetime.now(UTC))
         view = org_retention_view(organization)
-        await db.rollback()  # release the organization row lock; nothing was written
+        await db.rollback()
         return OrgRetentionWrite(saved=False, preview=preview, policy=view)
     organization.settings = {**(organization.settings or {}), ORG_SETTING: after.as_setting()}
     bump_version(organization)

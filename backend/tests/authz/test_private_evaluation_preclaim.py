@@ -134,7 +134,6 @@ async def test_evaluation_validates_authority_before_start_commit(
         case "active":
             await db.commit()
         case "revoked" | "foreign_set" | "cached_foreign_set":
-            # Remove noncommitted cleanup to observe the durable execution claim.
             await db.rollback()
         case unreachable:
             assert_never(unreachable)

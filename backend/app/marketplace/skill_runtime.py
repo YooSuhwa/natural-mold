@@ -52,7 +52,6 @@ logger = logging.getLogger(__name__)
 type SkillExecutionAuditKind = Literal[
     "execute_in_skill",
     "skill_evaluation",
-    # 스킬 빌더 챗의 저장 전 드래프트 시험 실행 (스펙 4.3).
     "skill_builder.draft_test",
 ]
 
@@ -60,11 +59,6 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from app.agent_runtime.runtime_config import AgentConfig
-
-
-# ---------------------------------------------------------------------------
-# Dataclasses
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -78,9 +72,6 @@ class ResolvedCredential:
 
     credential_id: uuid.UUID
     definition_key: str
-    # ``env_map`` mirrors Spec §10.8 ``CredentialRequirementIn.env_map``:
-    # ``{credential_field_name: env_var_name}``. Example:
-    # ``{"username": "SRT_USERNAME", "password": "SRT_PASSWORD"}``.
     env_map: dict[str, str]
     decrypted: dict[str, str]
 
@@ -107,6 +98,7 @@ class SkillRuntimeDescriptor:
     runtime_storage_path: Path
     execution_profile: dict[str, Any] | None = None
     credential_bindings: dict[str, ResolvedCredential] = field(default_factory=dict)
+    approval_default: dict[str, Any] | None = None
 
 
 @dataclass
@@ -136,12 +128,9 @@ class SkillToolContext:
     agent_id: uuid.UUID | None = None
     run_id: str | None = None
     audit_kind: SkillExecutionAuditKind = "execute_in_skill"
-    tenant_id: uuid.UUID = field(kw_only=True)  # derived audit/usage writes open this company
-
-
-# ---------------------------------------------------------------------------
-# Builder
-# ---------------------------------------------------------------------------
+    goal_sandbox_run_id: str | None = field(default=None, kw_only=True)
+    requires_sandbox: bool = field(default=False, kw_only=True)
+    tenant_id: uuid.UUID = field(kw_only=True)
 
 
 def _per_thread_runtime_root(
@@ -166,7 +155,8 @@ def _per_thread_runtime_root(
         └── conversations/<thread_id>/   # script outputs
 
     LangGraph ``thread_id`` is reused so the cleanup job can correlate
-    runtime roots with active checkpoints (Spec §9 / progress.txt gotcha).
+    runtime roots with active checkpoints (Spec §9 and
+    docs/archive/agent-sessions/progress.txt).
     """
 
     if agent_runtime_name:
@@ -205,8 +195,6 @@ def _materialize_skill(descriptor: SkillRuntimeDescriptor, runtime_root: Path) -
 
     src = descriptor.original_storage_path
     if not src.exists():
-        # Caller treats this as a silently-skipped skill — the LLM will
-        # see "skill not attached" rather than an unhandled exception.
         logger.warning(
             "skill_runtime materialize skipped — source missing: skill=%s path=%s",
             descriptor.slug,
@@ -238,9 +226,8 @@ def _build_descriptor_from_skill_dict(
         skill_id = uuid.UUID(str(skill_id_raw))
     except (TypeError, ValueError):
         return None
-    # ADR-018 — resolve column (relative) to absolute for materialize/copy.
     original = run_data_path_or_none(storage_path, tenant_id) if storage_path else runtime_root
-    if original is None:  # another company's path (I-08)
+    if original is None:
         return None
     return SkillRuntimeDescriptor(
         id=skill_id,
@@ -248,11 +235,12 @@ def _build_descriptor_from_skill_dict(
         name=str(raw.get("name") or slug),
         description=str(raw.get("description") or ""),
         original_storage_path=original,
-        # Stage 1 — no per-thread copy yet; runtime path == original.
-        # Stage 2 overwrites with ``runtime_root / slug``.
         runtime_storage_path=original,
         execution_profile=(
             raw.get("execution_profile") if isinstance(raw.get("execution_profile"), dict) else None
+        ),
+        approval_default=(
+            raw.get("approval_default") if isinstance(raw.get("approval_default"), dict) else None
         ),
     )
 
@@ -306,6 +294,7 @@ def build_skill_runtime_context(
         user_id=_uuid_or_none(cfg.credential_subject_user_id or cfg.user_id),
         agent_id=_uuid_or_none(cfg.agent_id),
         tenant_id=cfg.org_context.tenant_id,
+        requires_sandbox=cfg.room_execution is not None,
     )
 
 
@@ -324,26 +313,37 @@ async def resolve_runtime_credentials(
     is empty (DB-free unit tests, trigger mode).
     """
 
-    if not cfg.agent_skills or not (cfg.credential_subject_user_id or cfg.user_id):
-        return
+    from dataclasses import replace
 
-    # Lazy imports — keep ``skill_runtime`` cheap on cold start.
-    from app.error_codes import marketplace_credential_required
-    from app.marketplace.credential_requirements import (
-        resolve_credential_bindings,
+    from app.agent_runtime.room_skill_connections import (
+        RoomSkillConnection,
+        resolve_room_skill_credentials,
     )
+    from app.error_codes import marketplace_credential_required, skill_not_found
+    from app.marketplace.credential_requirements import resolve_credential_bindings
     from app.models.skill import Skill as _Skill
 
+    room = cfg.room_execution is not None
+    if room:
+        cfg.room_skill_connections = ()
+    if not cfg.agent_skills or not (cfg.credential_subject_user_id or cfg.user_id):
+        return
     try:
         user_uuid = uuid.UUID(str(cfg.credential_subject_user_id or cfg.user_id))
     except (TypeError, ValueError):
+        if room:
+            raise skill_not_found() from None
         return
 
-    from dataclasses import replace
-
-    organization = replace(cfg.org_context, user_id=user_uuid)
-    # Build a slug → raw-config map so we can pair descriptors with
-    # their ``agent_skills.config`` overrides (Spec §3.8).
+    plan = cfg.access_plan
+    if room and (
+        plan is None
+        or plan.subject.context != cfg.org_context
+        or plan.subject.account_user_id != user_uuid
+        or str(plan.agent.id) != cfg.agent_id
+    ):
+        raise skill_not_found()
+    pins: list[RoomSkillConnection] = []
     raw_by_slug: dict[str, dict[str, Any]] = {
         str(r.get("slug") or ""): r for r in cfg.agent_skills if isinstance(r, dict)
     }
@@ -356,18 +356,25 @@ async def resolve_runtime_credentials(
         except AttributeError:
             continue
 
-        skill = await db.get(_Skill, skill_uuid)
-        if skill is None:
-            continue
-
-        agent_config_override = raw.get("config") if isinstance(raw.get("config"), dict) else None
-
-        resolved, missing = await resolve_credential_bindings(
-            db,
-            skill=skill,
-            context=organization,
-            agent_skill_config=agent_config_override,
-        )
+        if room and plan is not None:
+            resolved, missing = await resolve_room_skill_credentials(db, plan, skill_uuid)
+            pins.extend(
+                RoomSkillConnection(skill_uuid, key, entry.credential_id, entry.revision)
+                for key, entry in resolved.items()
+            )
+        else:
+            skill = await db.get(_Skill, skill_uuid)
+            if skill is None:
+                continue
+            agent_config_override = (
+                raw.get("config") if isinstance(raw.get("config"), dict) else None
+            )
+            resolved, missing = await resolve_credential_bindings(
+                db,
+                skill=skill,
+                context=replace(cfg.org_context, user_id=user_uuid),
+                agent_skill_config=agent_config_override,
+            )
         if missing:
             aggregated_missing.extend(f"{slug}/{k}" for k in missing)
             continue
@@ -387,10 +394,8 @@ async def resolve_runtime_credentials(
             "missing required credential bindings: " + ", ".join(aggregated_missing)
         )
 
-
-# ---------------------------------------------------------------------------
-# Cleanup (Spec §9.3 — stale runtime root retention)
-# ---------------------------------------------------------------------------
+    if room:
+        cfg.room_skill_connections = tuple(pins)
 
 
 def cleanup_stale_runtime_roots(data_dir: Path, *, retention_seconds: int = 3600) -> int:
@@ -416,8 +421,6 @@ def cleanup_stale_runtime_roots(data_dir: Path, *, retention_seconds: int = 3600
         if not entry.is_dir():
             continue
         try:
-            # Use mtime — copytree refreshes the dir, so an actively
-            # used root keeps a fresh mtime; idle ones grow stale.
             if entry.stat().st_mtime > cutoff:
                 continue
             shutil.rmtree(entry, ignore_errors=True)
@@ -445,7 +448,7 @@ def cleanup_skill_runtime_roots(*, retention_seconds: int) -> None:
             _DATA_DIR,
             retention_seconds=retention_seconds,
         )
-    except Exception:  # noqa: BLE001 — keep cron alive
+    except Exception:
         logger.exception("skill runtime root cleanup failed; will retry next run")
 
 

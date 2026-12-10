@@ -1,4 +1,5 @@
-import type { APIRequestContext, Page } from '@playwright/test'
+import { scriptedModelId } from './helpers/scripted-model'
+import type { APIRequestContext, Page, Request } from '@playwright/test'
 import {
   API_BASE,
   apiGetJson,
@@ -8,13 +9,16 @@ import {
   loginApi,
   type CsrfHeaders,
 } from './fixtures'
-import { commandMethod, waitForAcceptedRunStart } from './helpers/run-start'
+import {
+  acceptedPhysicalRun,
+  readAgUiRunInput,
+  waitForAgUiStart,
+} from './helpers/ag-ui-run-receipt'
+import { commandMethod } from './helpers/run-start'
 
-export { commandMethod, waitForAcceptedRunStart }
+export { commandMethod }
 
 export const DOCX_SKILL_SLUG = 'docx-document'
-export const SCRIPTED_PROVIDER = 'e2e_scripted'
-export const SCRIPTED_MODEL = 'document-artifact-scripted'
 export const FINAL_TEXT = 'E2E LangGraph v3 validation complete'
 export const REPORT_FILE = 'moldy-langgraph-v3-report.md'
 export const NOTES_FILE = 'moldy-langgraph-v3-notes.txt'
@@ -35,19 +39,55 @@ export function records(value: unknown, label: string): Record<string, unknown>[
   throw new Error(`${label} did not return a record array`)
 }
 
+export function steerControls(request: Request) {
+  const props = readAgUiRunInput(request)?.forwardedProps
+  const moldy = isRecord(props) ? props.moldy : null
+  return isRecord(moldy) && moldy.operation === 'steer' ? moldy : null
+}
+
+export async function submitSteer(
+  page: Page,
+  request: APIRequestContext,
+  runUrl: string,
+  text: string,
+  status: 'pending' | 'held' = 'pending',
+) {
+  const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
+  await composer.fill(text)
+  const apply = page.locator('[data-moldy-queue-steer-new]')
+  await expect(apply).toBeEnabled({ timeout: 15_000 })
+  await apply.click()
+  const controlUrl = runUrl.replace(/\/runs\/[^/]+\/steers$/, '/ag-ui/runs')
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.request().method() === 'POST' && res.url() === controlUrl && !!steerControls(res.request()),
+      { timeout: 15_000 },
+    ),
+    page.locator('[data-moldy-run-steer-send]').click({ timeout: 15_000 }),
+  ])
+  const controls = steerControls(response.request())
+  if (!controls || typeof controls.requestId !== 'string') throw new Error('Missing steer command')
+  expect(response.ok()).toBeTruthy()
+  expect(await response.headerValue('content-type')).toContain('text/event-stream')
+  await expect(composer).toHaveValue('')
+  const receipt = records(await apiGetJson(request, runUrl), 'run steers').find(
+    (row) => row.client_request_id === controls.requestId,
+  )
+  if (!receipt) throw new Error('Missing accepted steer receipt')
+  expect(receipt).toMatchObject({
+    status:
+      status === 'pending' ? expect.stringMatching(/^(pending|applied)$/) : status,
+    text,
+    client_request_id: controls.requestId,
+  })
+  return { receipt, controlUrl, submitted: response.request().postDataJSON() }
+}
+
 export function stringField(record: Record<string, unknown>, key: string, label: string): string {
   const value = record[key]
   if (typeof value === 'string' && value) return value
   throw new Error(`${label} did not include ${key}`)
-}
-
-async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = records(await apiGetJson(request, `${API_BASE}/api/models`), 'models')
-  const model = models.find(
-    (row) => row.provider === SCRIPTED_PROVIDER && row.model_name === SCRIPTED_MODEL,
-  )
-  if (!model) throw new Error('E2E scripted model is not seeded')
-  return stringField(model, 'id', 'scripted model')
 }
 
 async function docxMarketplaceItem(request: APIRequestContext): Promise<Record<string, unknown>> {
@@ -140,20 +180,19 @@ export async function sendMessage(page: Page, text: string): Promise<void> {
   await expect(composer).toBeVisible({ timeout: CHAT_COMPOSER_TIMEOUT_MS })
   await expect(composer).toBeEnabled({ timeout: CHAT_COMPOSER_TIMEOUT_MS })
   await composer.fill(text)
-  await composer.press('Enter')
-  const remainingText = await composer.inputValue().catch(() => '')
-  if (remainingText.trim().length === 0) return
-
   const sendButton = page.getByRole('button', { name: /전송|Send Button|Send/ }).last()
   await expect(sendButton).toBeEnabled({ timeout: CHAT_COMPOSER_TIMEOUT_MS })
   await sendButton.click()
 }
 
-/**
- * Sends an initial chat message and returns the run id accepted by its `run.start`
- * command. This avoids relying on the transient active-run state for runs that can
- * complete or fail before active-run polling begins.
- */
+export async function waitForAcceptedRunStart(
+  page: Page,
+  conversationId: string,
+  action: () => Promise<void>,
+): Promise<string> {
+  return (await waitForAgUiStart(page, action, conversationId)).runId
+}
+
 export async function sendMessageForRun(
   page: Page,
   conversationId: string,
@@ -249,8 +288,6 @@ export async function normalizeArtifactList(page: Page, reportFile: string, note
   const artifactPreviewIsVisible = async (): Promise<boolean> =>
     (await Promise.all(artifactPreviewHeadings.map((heading) => heading.isVisible()))).some(Boolean)
 
-  // 파일 이벤트는 마지막 파일을 자동 미리보기로 열 수 있다. 이벤트가 UI에 반영된 뒤
-  // 목록 패널을 선택해야 이후의 파일 선택 계약을 결정적으로 검증할 수 있다.
   if (!(await artifactRail.isVisible())) {
     await page.getByRole('button', { name: /파일 패널|Artifacts/ }).click()
   }
@@ -269,57 +306,49 @@ export async function normalizeArtifactList(page: Page, reportFile: string, note
   return { reportArtifactButton }
 }
 
-export async function approveExecuteInSkill(page: Page): Promise<string> {
-  await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
-    timeout: 30_000,
-  })
-  await expect
-    .poll(async () => page.getByTestId('approval-approve-button').count(), {
-      timeout: 10_000,
-      intervals: [250, 500, 1000],
-    })
-    .toBeGreaterThan(0)
+export async function approveExecuteInSkill(page: Page, skill?: string): Promise<string> {
+  const target = skill
+    ? page.getByTestId('approval-action-0').filter({ has: page.getByText(skill, { exact: true }) })
+    : page
+  const approve = target.locator('[data-testid="approval-approve-button"]:visible:enabled').last()
+  await expect(approve).toBeVisible({ timeout: 30_000 })
+  const threadId = await approve.evaluate(
+    (button) =>
+      button.closest<HTMLElement>('[data-chat-selection-thread]')?.dataset.chatSelectionThread,
+  )
   const responsePromise = page.waitForResponse(
     (response) => {
-      const request = response.request()
+      const input = readAgUiRunInput(response.request(), threadId)
       return (
-        request.method() === 'POST' &&
-        /\/api\/conversations\/[^/]+\/langgraph\/threads\/[^/]+\/commands$/.test(
-          new URL(response.url()).pathname,
-        ) &&
-        commandMethod(request) === 'input.respond'
+        input?.messages.length === 0 &&
+        input.resume?.some((entry) => {
+          const payload: unknown = entry.payload
+          return (
+            entry.status === 'resolved' &&
+            Boolean(entry.interruptId.trim()) &&
+            isRecord(payload) &&
+            Array.isArray(payload.decisions) &&
+            payload.decisions.some(
+              (choice: unknown) => isRecord(choice) && choice.type === 'approve',
+            )
+          )
+        }) === true
       )
     },
     { timeout: 15_000 },
   )
-  await expect(async () => {
-    const clicked = await page.evaluate(() => {
-      const buttons = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('[data-testid="approval-approve-button"]'),
-      ).filter((button) => button.offsetParent !== null && !button.disabled)
-      const button = buttons.at(-1)
-      if (!button) return false
-      button.click()
-      return true
-    })
-    expect(clicked).toBe(true)
-  }).toPass({ timeout: 10_000, intervals: [250, 500, 1000] })
+  await approve.click()
   const response = await Promise.race([
     responsePromise,
-    page
+    target
       .getByText(
         /승인 응답을 전송하지 못했습니다\. 다시 시도하세요\.|Could not send the approval response\. Try again\./,
       )
       .last()
       .waitFor({ state: 'visible', timeout: 15_000 })
       .then(() => {
-        throw new Error('Approval UI rejected the resume before sending input.respond')
+        throw new Error('Approval UI rejected the resume command')
       }),
   ])
-  const runId = await response.headerValue('X-Run-Id')
-  if (!response.ok() || !runId) {
-    const body = await response.text().catch(() => '<unavailable>')
-    throw new Error(`input.respond was not accepted (${response.status()}): ${body}`)
-  }
-  return runId
+  return acceptedPhysicalRun(page.request, response)
 }

@@ -7,6 +7,8 @@ from typing import Any, TypedDict
 
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 
+MAX_STORED_TOKENS = (1 << 31) - 1
+
 
 class UsageCandidate(TypedDict):
     prompt_tokens: int
@@ -17,6 +19,18 @@ class UsageCandidate(TypedDict):
     estimated_cost: float | None
 
 
+def accounting_counts(sample: UsageCandidate) -> tuple[int, int, int]:
+    return (
+        sample["prompt_tokens"] + sample["completion_tokens"],
+        sample["cache_creation_tokens"],
+        sample["cache_read_tokens"],
+    )
+
+
+def storable_cost(cost: float | None) -> float | None:
+    return cost if cost is not None and 0 <= cost < 9_999.9999995 else None
+
+
 def merge_usage_candidate(
     prior: UsageCandidate | None,
     current: UsageCandidate,
@@ -24,27 +38,30 @@ def merge_usage_candidate(
     """Merge cumulative provider snapshots without double-counting replayed values."""
     if prior is None:
         return current
-    prior_cost = prior["estimated_cost"]
-    current_cost = current["estimated_cost"]
-    if prior_cost is None:
-        estimated_cost = current_cost
-    elif current_cost is None:
-        estimated_cost = prior_cost
-    else:
-        estimated_cost = max(prior_cost, current_cost)
+    prompt = max(prior["prompt_tokens"], current["prompt_tokens"])
+    completion = max(prior["completion_tokens"], current["completion_tokens"])
+    complete_costs = (
+        sample["estimated_cost"]
+        for sample in (prior, current)
+        if sample["prompt_tokens"] == prompt
+        and sample["completion_tokens"] == completion
+        and sample["estimated_cost"] is not None
+    )
     return {
         "assistant_msg_id": current["assistant_msg_id"],
-        "prompt_tokens": max(prior["prompt_tokens"], current["prompt_tokens"]),
-        "completion_tokens": max(prior["completion_tokens"], current["completion_tokens"]),
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
         "cache_creation_tokens": max(
             prior["cache_creation_tokens"], current["cache_creation_tokens"]
         ),
         "cache_read_tokens": max(prior["cache_read_tokens"], current["cache_read_tokens"]),
-        "estimated_cost": estimated_cost,
+        "estimated_cost": max(complete_costs, default=None),
     }
 
 
-def protocol_message_mappings(event: StoredProtocolEvent) -> list[Mapping[str, Any]]:
+def protocol_message_mappings(
+    event: StoredProtocolEvent, *, bounded_usage: bool = False
+) -> list[Mapping[str, Any]]:
     """Return normalized message-like mappings from stored protocol shapes."""
     if event["method"] == "custom" and isinstance(event["data"], Mapping):
         if event["data"].get("name") != "usage":
@@ -53,7 +70,7 @@ def protocol_message_mappings(event: StoredProtocolEvent) -> list[Mapping[str, A
         return [payload] if isinstance(payload, Mapping) else []
     if event["method"] not in {"messages", "values"}:
         return []
-    return _nested_message_mappings(event["data"])
+    return _nested_message_mappings(event["data"], bounded_usage=bounded_usage)
 
 
 def usage_candidate_from_event(
@@ -61,15 +78,17 @@ def usage_candidate_from_event(
     *,
     cost_per_input_token: float | None,
     cost_per_output_token: float | None,
+    bounded_usage: bool = False,
 ) -> UsageCandidate | None:
     """Return the latest usable provider snapshot from a messages/values event."""
     if event["method"] not in {"messages", "values"}:
         return None
-    for message in reversed(protocol_message_mappings(event)):
+    for message in reversed(protocol_message_mappings(event, bounded_usage=bounded_usage)):
         candidate = usage_candidate_from_mapping(
             message,
             cost_per_input_token=cost_per_input_token,
             cost_per_output_token=cost_per_output_token,
+            bounded_usage=bounded_usage,
         )
         if candidate is not None:
             return candidate
@@ -81,6 +100,7 @@ def usage_candidate_from_mapping(
     *,
     cost_per_input_token: float | None = None,
     cost_per_output_token: float | None = None,
+    bounded_usage: bool = False,
 ) -> UsageCandidate | None:
     usage = usage_mapping(message)
     if usage is None:
@@ -91,6 +111,7 @@ def usage_candidate_from_mapping(
         "prompt_tokens",
         "tokens_in",
         "total_input_tokens",
+        strict=bounded_usage,
     )
     completion_tokens = _nonnegative_int(
         usage,
@@ -98,6 +119,7 @@ def usage_candidate_from_mapping(
         "completion_tokens",
         "tokens_out",
         "total_output_tokens",
+        strict=bounded_usage,
     )
     if prompt_tokens is None or completion_tokens is None:
         return None
@@ -107,12 +129,14 @@ def usage_candidate_from_mapping(
         (input_details, usage),
         "cache_creation",
         "cache_creation_tokens",
+        strict=bounded_usage,
     )
     cache_read_tokens = _nonnegative_int_from_mappings(
         (input_details, prompt_details, usage),
         "cache_read",
         "cache_read_tokens",
         "cached_tokens",
+        strict=bounded_usage,
     )
     if (
         prompt_tokens == 0
@@ -121,19 +145,26 @@ def usage_candidate_from_mapping(
         and cache_read_tokens == 0
     ):
         return None
+    if bounded_usage and (
+        max(prompt_tokens + completion_tokens, cache_creation_tokens, cache_read_tokens)
+        > MAX_STORED_TOKENS
+    ):
+        return None
+    cost = estimated_usage_cost(
+        usage,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        cost_per_input_token=cost_per_input_token,
+        cost_per_output_token=cost_per_output_token,
+        bounded_usage=bounded_usage,
+    )
     return {
         "assistant_msg_id": text_value(message.get("id") or message.get("assistant_msg_id")),
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "cache_creation_tokens": cache_creation_tokens,
         "cache_read_tokens": cache_read_tokens,
-        "estimated_cost": _estimated_cost(
-            usage,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            cost_per_input_token=cost_per_input_token,
-            cost_per_output_token=cost_per_output_token,
-        ),
+        "estimated_cost": storable_cost(cost) if bounded_usage else cost,
     }
 
 
@@ -172,12 +203,15 @@ def text_value(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _nested_message_mappings(value: Any) -> list[Mapping[str, Any]]:
+def _nested_message_mappings(value: Any, *, bounded_usage: bool) -> list[Mapping[str, Any]]:
     if isinstance(value, Mapping):
-        if usage_candidate_from_mapping(value) is not None:
+        if usage_candidate_from_mapping(value, bounded_usage=bounded_usage) is not None:
             return [value]
         metadata = value.get("metadata")
-        if isinstance(metadata, Mapping) and usage_candidate_from_mapping(metadata) is not None:
+        if (
+            isinstance(metadata, Mapping)
+            and usage_candidate_from_mapping(metadata, bounded_usage=bounded_usage) is not None
+        ):
             nested_usage = dict(metadata)
             for key in ("id", "assistant_msg_id", "content", "type"):
                 if key not in nested_usage and key in value:
@@ -189,21 +223,23 @@ def _nested_message_mappings(value: Any) -> list[Mapping[str, Any]]:
         for key in ("messages", "message", "chunk", "payload", "metadata"):
             child = value.get(key)
             if child is not None:
-                matches.extend(_nested_message_mappings(child))
+                matches.extend(_nested_message_mappings(child, bounded_usage=bounded_usage))
         return matches
     if isinstance(value, Sequence) and not isinstance(value, str | bytes | bytearray):
         matches = []
         for child in value:
-            matches.extend(_nested_message_mappings(child))
+            matches.extend(_nested_message_mappings(child, bounded_usage=bounded_usage))
         return matches
     return []
 
 
-def _nonnegative_int(mapping: Mapping[str, Any], *keys: str) -> int | None:
+def _nonnegative_int(mapping: Mapping[str, Any], *keys: str, strict: bool = False) -> int | None:
     for key in keys:
         value = mapping.get(key)
         if value is None:
             continue
+        if strict and type(value) is not int:
+            return None
         try:
             parsed = int(value)
         except (TypeError, ValueError):
@@ -212,41 +248,57 @@ def _nonnegative_int(mapping: Mapping[str, Any], *keys: str) -> int | None:
     return None
 
 
-def _nonnegative_int_from_mappings(mappings: Sequence[Any], *keys: str) -> int:
+def _nonnegative_int_from_mappings(
+    mappings: Sequence[Any], *keys: str, strict: bool = False
+) -> int:
     for mapping in mappings:
         if not isinstance(mapping, Mapping):
             continue
-        parsed = _nonnegative_int(mapping, *keys)
+        parsed = _nonnegative_int(mapping, *keys, strict=strict)
         if parsed is not None:
             return parsed
     return 0
 
 
-def _estimated_cost(
+def estimated_usage_cost(
     usage: Mapping[str, Any],
     *,
     prompt_tokens: int,
     completion_tokens: int,
     cost_per_input_token: float | None,
     cost_per_output_token: float | None,
+    bounded_usage: bool = False,
 ) -> float | None:
-    if cost_per_input_token is not None or cost_per_output_token is not None:
+    """Use catalog rates only when they cover all tokens, or use a reported total."""
+    if (
+        (cost_per_input_token is not None or cost_per_output_token is not None)
+        and (not prompt_tokens or cost_per_input_token is not None)
+        and (not completion_tokens or cost_per_output_token is not None)
+    ):
         cost = (prompt_tokens * (cost_per_input_token or 0)) + (
             completion_tokens * (cost_per_output_token or 0)
         )
         return round(cost, 8) if cost > 0 else 0.0
-    return _nonnegative_float(usage, "estimated_cost", "cost_usd")
+    return _nonnegative_float(usage, "estimated_cost", "cost_usd", bounded=bounded_usage)
 
 
-def _nonnegative_float(mapping: Mapping[str, Any], *keys: str) -> float | None:
+def _nonnegative_float(
+    mapping: Mapping[str, Any], *keys: str, bounded: bool = False
+) -> float | None:
     for key in keys:
         value = mapping.get(key)
         if value is None:
             continue
+        if bounded and (isinstance(value, bool) or isinstance(value, str) and len(value) > 64):
+            return None
         try:
             parsed = float(value)
         except (TypeError, ValueError):
             return None
+        except OverflowError:
+            if bounded:
+                return None
+            raise
         return parsed if parsed >= 0 else None
     return None
 

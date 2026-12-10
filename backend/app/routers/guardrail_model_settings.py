@@ -1,10 +1,10 @@
 """Guardrail model service settings (guardrail-minimum-plan.md §2.1) — operator only.
 
-The operator turns the Korean model pack on or off, points it at a ``pii-detector`` service
-and tests the address. Off, or a service that does not answer, means the Korean rules pack
-checks instead; a guardrail check is never skipped. The address is internal by design
-(Compose: ``http://pii-detector:8095``), so private addresses are allowed; only operators
-can set or probe it, and the probe reports an outcome, never the response body.
+The operator configures the Korean model pack, tests an address and checks the saved
+detector's readiness for companies requiring it. Optional uses can fall back to the Korean
+rules pack. Mandatory conversation checks pause when the detector is unavailable. The address
+is internal by design (Compose: ``http://pii-detector:8095``). Only operators can set or
+probe it. The probe returns an outcome without the response body.
 """
 
 from __future__ import annotations
@@ -19,6 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.policies import SUPER, authz_policy
 from app.config import settings
+from app.conversation_gate import korean_detector
+from app.conversation_gate.decisions import GateRejected
+from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
 from app.dependencies import CurrentUser, get_db, require_platform_operator, verify_csrf
 from app.exceptions import NotFoundError, ValidationError
 from app.guardrails import model_settings
@@ -27,6 +30,7 @@ from app.schemas.guardrail_model_setting import (
     GuardrailModelProbeRequest,
     GuardrailModelSettingOut,
     GuardrailModelSettingUpdate,
+    RequiredDetectorReadiness,
 )
 from app.services import audit_service
 
@@ -34,7 +38,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/guardrail-model-settings", tags=["guardrail-model-settings"])
 
-# One message for a missing and a wrong-type credential (no enumeration of system credentials).
 _INVALID_CREDENTIAL = "credential_id must reference a system HTTP Bearer credential"
 
 
@@ -47,7 +50,6 @@ def _check_url(url: str, *, required: bool) -> None:
         return
     reason = model_settings.invalid_url_reason(url) if url else "missing"
     if reason is not None:
-        # The reason is a fixed word (missing, scheme_or_host, ...) the screen translates.
         raise ValidationError("GUARDRAIL_MODEL_INVALID_URL", reason)
 
 
@@ -114,6 +116,28 @@ async def get_guardrail_model_setting(
     _user: CurrentUser = Depends(require_platform_operator),
 ) -> GuardrailModelSettingOut:
     return await _out(db)
+
+
+@router.get("/conversation-readiness", response_model=RequiredDetectorReadiness)
+@authz_policy(SUPER)
+async def conversation_detector_readiness(
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(require_platform_operator),
+) -> RequiredDetectorReadiness:
+    """Check the installation's saved detector using the same contract as mandatory admission."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        version = await korean_detector.pinned_detector_version(db)
+    except GateRejected:
+        version = korean_detector.NOT_AVAILABLE
+    await db.rollback()
+    ready = await korean_detector.required_detector_ready(version)
+    return RequiredDetectorReadiness(
+        status="ready" if ready else "paused",
+        required_model=korean_detector.MODEL_ID,
+        admission_budget_ms=round(INSPECTION_TIMEOUT_SECONDS * 1000),
+    )
 
 
 @router.put("", response_model=GuardrailModelSettingOut)

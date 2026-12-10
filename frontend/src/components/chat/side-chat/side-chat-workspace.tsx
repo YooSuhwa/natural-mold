@@ -8,10 +8,12 @@ import { SideChatContext, type QuoteDelivery, type SideChatContextValue } from '
 import { SelectionActions } from './selection-actions'
 
 export function SideChatWorkspace({
+  disabled = false,
   conversationId,
   title,
   children,
 }: {
+  readonly disabled?: boolean
   readonly conversationId: string | null
   readonly title: string
   readonly children: ReactNode
@@ -37,7 +39,6 @@ export function SideChatWorkspace({
     if (sideId || inFlight.current) return
     setLoading(true)
     setError(false)
-    // Surface failures without losing the selected excerpt; retry reuses the draft.
     inFlight.current = createSideChat(conversationId)
       .then((conversation) => setSideId(conversation.id))
       .catch(() => setError(true))
@@ -91,10 +92,10 @@ export function SideChatWorkspace({
   )
 
   return (
-    <SideChatContext.Provider value={value}>
+    <SideChatContext.Provider value={disabled ? null : value}>
       <div ref={rootRef} className="contents">
         {children}
-        <SelectionActions rootRef={rootRef} />
+        {!disabled && <SelectionActions rootRef={rootRef} />}
       </div>
     </SideChatContext.Provider>
   )

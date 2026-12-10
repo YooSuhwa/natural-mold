@@ -1,4 +1,4 @@
-# progress.txt — 백로그 E M6.1
+# tasks/archive/lessons-m6-1-archived-2026-04-26.md — 백로그 E M6.1
 
 ## 프로젝트 컨텍스트
 - **목표**: `tool.connection_id` single source of truth 확정 + MCP legacy 완전 제거
@@ -192,7 +192,7 @@
 - 테스트: `test_tools.py`/`test_tools_router_extended.py`/`test_connection_mcp_resolve.py` — MCPServer 참조 헬퍼/케이스 12개 제거. `test_m9_pg_roundtrip.py` 보존(m9 history).
 
 ### 신규 Gotcha
-- **dev PG 마이그레이션 차단**: `alembic upgrade head` 실행 시 `RuntimeError: M13 preflight failed — 7 row(s)` (Hancom-GW MCP 서버 ID `0578a536...`). 이 7건은 m9 단계에서 `credential_auth_recoverable=False`로 스킵된 row → `connection_id IS NULL AND mcp_server_id IS NOT NULL`. 코드 경로상 이미 죽은 row지만 DROP 전 사티아 결정 필요 (delete vs manual connection 생성).
+- M13 preflight는 기존 MCP 도구에 연결 정보가 없으면 마이그레이션을 중단한다.
 - `routers/tools.py::test_tool_connection`에서 `selectinload(Tool.connection).selectinload(Connection.credential)` 체인을 위해 `Connection` 직접 import 필요 (`Tool.connection.property.mapper.class_` 식의 우회는 가독성 떨어짐).
 - `legacy_invariants.py`에 `mcp_server_id` 문자열 grep 매치는 의도된 SQL — 실제 코드 참조 아님.
 - `frontend/src/app/tools/page.tsx`/`use-tools.ts`의 `mcp_server_id` 사용처는 M5 (저커버그) 스코프 — M3에선 타입만 옵셔널 유지하여 빌드 통과.
@@ -200,7 +200,7 @@
 ### 검증 결과
 - `uv run pytest`: **621 PASS** (M2 baseline 633 → 12 MCP-only test 제거 = 621)
 - `uv run ruff check .`: **clean**
-- alembic preflight: dev PG에서 정확히 7건 abort (의도된 동작)
+- alembic preflight: 연결 정보가 없는 MCP 행에서 중단 확인
 
 ### Scope creep 회피
 - `agent_tools.connection_id` (M5.5) 미터치
@@ -263,12 +263,12 @@
 ### Gotcha (M6 검증 중 확인)
 - dev DB에 MCP tool 0건 → 시나리오 2 (MCP credential rotate) 브라우저 확인 불가. staging seed 또는 PR review 시 재현 필요
 - m13 downgrade 시 mcp_servers 테이블 + FK 복원 정상 → PROD 머지 직전 safety net 확보
-- legacy_invariants.py m13 preflight는 PROD 배포 전 stale row 차단용 — 사용자 Hancom-GW cleanup 완료로 현재 clean
+- legacy_invariants.py m13 preflight는 PROD 배포 전 stale row 차단용
 
 ### 산출물
 - `tasks/verification-report-e-m6-1.md` (본 판정)
 - `tasks/manual-e2e-e-m6-1.md` (5 시나리오)
-- `HANDOFF.md` 전면 갱신
+- `1c0448185:HANDOFF.md` 전면 갱신
 
 ### 최종 판정
 🟢 GREEN — 커밋/PR 가능. 사용자 브라우저 확인 + push + PR 생성 대기.

@@ -51,7 +51,6 @@ describe('member removal plan', () => {
       canTransfer: false,
       canDelete: true,
     })
-    // Skill bindings block the delete only; a shared credential can still move.
     expect(
       classify(owned({ resource_type: 'credential', blocked_by: { skill_bindings: ['s1'] } })),
     ).toMatchObject({ kind: 'actionable', canTransfer: true, canDelete: false })
@@ -79,5 +78,25 @@ describe('member removal plan', () => {
     const plan = planRemoval(preview([owned()]))
     const choices = new Map<string, RowChoice>([['agent:a1', { action: 'delete', newOwner: null }]])
     expect(buildResolutions(plan, choices)).toBeNull()
+  })
+
+  it('requires a new owner for archived rooms as well as open rooms', () => {
+    const rooms = [
+      owned({ resource_type: 'room', resource_id: 'open', name: null }),
+      owned({ resource_type: 'room', resource_id: 'archived', name: null, archived: true }),
+    ]
+    const plan = planRemoval(preview(rooms))
+    const choice: RowChoice = { action: 'transfer', newOwner: { id: 'u2', displayName: 'Lee' } }
+    expect(buildResolutions(plan, new Map([['room:open', choice]]))).toBeNull()
+    expect(
+      buildResolutions(plan, new Map(rooms.map((room) => [`room:${room.resource_id}`, choice]))),
+    ).toEqual(
+      rooms.map(({ resource_id }) => ({
+        resource_type: 'room',
+        resource_id,
+        action: 'transfer',
+        new_owner_id: 'u2',
+      })),
+    )
   })
 })

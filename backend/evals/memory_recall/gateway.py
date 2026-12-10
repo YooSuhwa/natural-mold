@@ -29,7 +29,7 @@ def _post(path: str, body: dict) -> dict:
             response = httpx.post(f"{base}{path}", json=body, headers=headers, timeout=300)
             response.raise_for_status()
             return response.json()
-        except httpx.HTTPError as exc:  # report the kind only, never the request
+        except httpx.HTTPError as exc:
             if attempt == 2:
                 raise RuntimeError(f"gateway {path} failed: {type(exc).__name__}") from None
             time.sleep(5 * (attempt + 1))

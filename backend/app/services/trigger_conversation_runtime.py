@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_policy import ResolvedRuntimePolicy
 from app.authz.org_context import OrgContext
-from app.authz.scoping import private_scoped
+from app.authz.trigger_scope import schedule_conversation_predicate
 from app.error_codes import conversation_not_found, trigger_not_found
 from app.models.agent_trigger import AgentTrigger
 from app.models.conversation import Conversation
@@ -27,28 +27,23 @@ async def resolve_schedule_conversation(
     ):
         raise trigger_not_found()
     if trigger.conversation_policy == "selected_conversation":
-        conversation = await db.scalar(
-            private_scoped(
-                select(Conversation).where(Conversation.id == trigger.target_conversation_id),
-                Conversation,
-                context,
-            )
-        )
-        if conversation is None or conversation.agent_id != trigger.agent_id:
+        reference = trigger.target_conversation_id
+        if reference is None:
             raise conversation_not_found()
-        return conversation
-    if (
-        trigger.conversation_policy != "new_per_run"
-        and trigger.schedule_conversation_id is not None
-    ):
+    elif trigger.conversation_policy != "new_per_run":
+        reference = trigger.schedule_conversation_id
+    else:
+        reference = None
+    if reference is not None:
         conversation = await db.scalar(
-            private_scoped(
-                select(Conversation).where(Conversation.id == trigger.schedule_conversation_id),
-                Conversation,
-                context,
+            select(Conversation)
+            .where(
+                Conversation.id == reference,
+                schedule_conversation_predicate(context, trigger.agent_id),
             )
+            .execution_options(autoflush=False)
         )
-        if conversation is None or conversation.agent_id != trigger.agent_id:
+        if conversation is None:
             raise conversation_not_found()
         return conversation
     conversation = await create_conversation(

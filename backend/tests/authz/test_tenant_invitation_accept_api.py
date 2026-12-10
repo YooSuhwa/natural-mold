@@ -100,6 +100,13 @@ async def test_company_invitation_accepts_without_changing_active_org(
         "tenant.member_add",
         "tenant.role_grant",
     ]
+    invitation_events = [
+        row for row in events if (row.event_metadata or {}).get("source") == "invitation"
+    ]
+    assert len(invitation_events) == 3
+    assert all(
+        row.tenant_id == org_fixture.tenant and row.org_id is None for row in invitation_events
+    )
     replay = await raw_client.post(
         "/api/invitations/accept",
         json={"token": invitation.token},

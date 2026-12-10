@@ -19,6 +19,7 @@ from app.models.conversation import Conversation
 from app.models.guardrail_event import GuardrailEvent
 from app.models.memory import MemoryProposal, MemoryRecord
 from app.models.organization import OrganizationMember
+from app.models.room_work_execution import RoomExecutionBinding
 from app.schemas.retention import OrgRetention, RetentionPreview
 from app.services.retention.idle import idle_before
 
@@ -43,13 +44,23 @@ def cutoff(now: datetime, days: int) -> datetime:
     return now.astimezone(UTC) - timedelta(days=days)
 
 
-def expired_conversations(org: OrgScope, days: int, now: datetime) -> Select[tuple[UUID]]:
-    """Idle since the cutoff (``idle.idle_before``), read-only retained records too."""
+def _unbound_conversations(org: OrgScope) -> Select[tuple[UUID]]:
+    """Room work owns its thread until the binding is removed by a physical purge."""
+    bound = select(RoomExecutionBinding.id).where(
+        RoomExecutionBinding.conversation_id == Conversation.id,
+        RoomExecutionBinding.org_id == org.id,
+        RoomExecutionBinding.tenant_id == org.tenant_id,
+    )
     return select(Conversation.id).where(
         Conversation.org_id == org.id,
         Conversation.tenant_id == org.tenant_id,
-        idle_before(cutoff(now, days)),
+        ~bound.exists(),
     )
+
+
+def expired_conversations(org: OrgScope, days: int, now: datetime) -> Select[tuple[UUID]]:
+    """Idle since the cutoff (``idle.idle_before``), read-only retained records too."""
+    return _unbound_conversations(org).where(idle_before(cutoff(now, days)))
 
 
 def expired_agents(org: OrgScope, days: int, now: datetime) -> Select[tuple[UUID]]:
@@ -75,11 +86,7 @@ def expired_members(org: OrgScope, days: int, now: datetime) -> Select[tuple[UUI
 
 
 def member_conversations(org: OrgScope, users: Select[tuple[UUID]]) -> Select[tuple[UUID]]:
-    return select(Conversation.id).where(
-        Conversation.org_id == org.id,
-        Conversation.tenant_id == org.tenant_id,
-        Conversation.user_id.in_(users.scalar_subquery()),
-    )
+    return _unbound_conversations(org).where(Conversation.user_id.in_(users.scalar_subquery()))
 
 
 def member_memories(

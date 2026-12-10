@@ -43,9 +43,6 @@ def _enforce(*allowed: tuple[str, str, str], types: frozenset[str]) -> AuthzServ
     return AuthzService(fake, mode="enforce", enforce_types=types)
 
 
-# --- chat resource context: skill#can_view ------------------------------------------
-
-
 async def _linked_skill(*, owner: uuid.UUID, grant_to_me: bool = False) -> tuple[str, Skill]:
     agent_id = await seed_agent(owner=TEST_USER_ID)
     async with TestSession() as db:
@@ -99,14 +96,11 @@ async def test_context_skill_enforce_decides_shared_and_denied(monkeypatch):
     allowed = await _decide(agent_id, skill, owned=False)
     assert allowed is not None and allowed.id == skill.id
     _runtime(monkeypatch, _enforce((ME, "can_use", obj), types=types))
-    assert (await _decide(agent_id, skill, owned=False)) is None  # 403 -> uniform not found
+    assert (await _decide(agent_id, skill, owned=False)) is None
     _runtime(monkeypatch, AuthzService(DownAuthz(), mode="enforce", enforce_types=types))
     with pytest.raises(AppError) as raised:
         await _decide(agent_id, skill, owned=False)
     assert raised.value.status == 503
-
-
-# --- MCP App commands: mcp_tool#can_invoke ------------------------------------------
 
 
 async def _list(case: McpAppCase):
@@ -127,7 +121,7 @@ async def test_mcp_app_command_needs_can_invoke(
     me = f"user:{case.context.user_id}"
     obj = f"mcp_tool:{tool_id}"
     types = frozenset({"mcp_tool"})
-    assert (await _list(case)).status_code == 200  # legacy: the linked-tool lookup decides
+    assert (await _list(case)).status_code == 200
     _runtime(monkeypatch, _enforce(types=types))
     denied = await _list(case)
     assert denied.status_code == 403

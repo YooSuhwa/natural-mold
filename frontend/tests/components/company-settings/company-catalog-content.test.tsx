@@ -50,6 +50,7 @@ describe('CompanyCatalogContent (S07)', () => {
       has_more: false,
     })
     api.listModels.mockResolvedValue({
+      prompt_cache: { source: 'installation', org_ids: ['org-1'], updated_at: VERSION },
       items: [
         model(),
         model({
@@ -121,6 +122,34 @@ describe('CompanyCatalogContent (S07)', () => {
     })
   })
 
+  it('migrates just the selected organizations to company cache settings', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+    orgApiMock.tenantOrganizationsApi.list
+      .mockResolvedValueOnce({
+        view: 'admin',
+        items: [{ id: 'org-1', name: '인사팀', status: 'active' }],
+        has_more: true,
+        next_cursor: 'page-2',
+      })
+      .mockResolvedValueOnce({
+        view: 'admin',
+        items: [{ id: 'org-2', name: '연구소', status: 'active' }],
+        has_more: false,
+        next_cursor: null,
+      })
+    render(<CompanyCatalogContent />)
+    expect(await screen.findByRole('checkbox', { name: '인사팀' })).toBeChecked()
+    await userEvent.click(screen.getByRole('checkbox', { name: '연구소' }))
+    await userEvent.click(screen.getByRole('button', { name: '회사 설정으로 저장' }))
+    await waitFor(() =>
+      expect(api.putPromptCache).toHaveBeenCalledWith(
+        expect.any(String),
+        ['org-1', 'org-2'],
+        VERSION,
+      ),
+    )
+  })
+
   it('lets a company admin narrow models, edit the catalog and service LLM', async () => {
     orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
     api.updateModel.mockResolvedValue(model())
@@ -129,9 +158,8 @@ describe('CompanyCatalogContent (S07)', () => {
     render(<CompanyCatalogContent />)
 
     expect(await screen.findByText('사내 Qwen')).toBeInTheDocument()
-    expect(await screen.findByText('연구소')).toBeInTheDocument()
+    expect(await screen.findByRole('cell', { name: '연구소' })).toBeInTheDocument()
     expect(screen.getAllByText('사내 vLLM 키').length).toBeGreaterThan(0)
-    // Platform models offer no delete; company models do.
     expect(screen.queryByRole('button', { name: 'Claude Sonnet 삭제' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '사내 Qwen 삭제' })).toBeInTheDocument()
 

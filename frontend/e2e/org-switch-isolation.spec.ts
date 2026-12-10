@@ -1,11 +1,7 @@
-import type { APIRequestContext } from '@playwright/test'
 
 import { API_BASE, apiGetJson, apiPostJson, isRecord, loginApi, test, expect } from './fixtures'
-import { isSeededScriptedModel } from './helpers/scripted-model'
+import { scriptedModelId } from './helpers/scripted-model'
 
-// Org-authz B-07/B-09 on a real backend: a member of two organizations of one company
-// switches with the sidebar switcher and sees only the active organization's agents
-// (no stale list from the previous organization after the switch resets client state).
 
 interface OrgRow {
   id: string
@@ -23,13 +19,6 @@ function orgRows(value: unknown): OrgRow[] {
       typeof row.name === 'string' &&
       typeof row.tenant_id === 'string',
   )
-}
-
-async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = await apiGetJson(request, `${API_BASE}/api/models`)
-  const model = Array.isArray(models) ? models.find(isSeededScriptedModel) : undefined
-  if (!isRecord(model) || typeof model.id !== 'string') throw new Error('no scripted model')
-  return model.id
 }
 
 function idOf(value: unknown, label: string): string {
@@ -80,7 +69,6 @@ test.describe('Organization switch isolation (org-authz B-07/B-09)', () => {
     await expect(page.getByText(otherAgent).first()).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText(homeAgent)).toHaveCount(0)
 
-    // Leave the shared suite login in its home organization.
     await apiPostJson(request, `${API_BASE}/api/me/active-org`, csrf, { org_id: home.id })
   })
 })

@@ -5,6 +5,8 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.schemas.conversation_gate import MAX_OBSERVED_COUNT
+from app.services import audit_service
 from tests.authz.d04_support import OTHER_ORG_ID
 from tests.authz.e09_support import acting_as
 from tests.authz.h03_support import (
@@ -112,13 +114,13 @@ async def test_company_audit_lists_company_rows_with_org_filter(
         "org.unattributed",
     }
     assert _actions(sibling) == ["org.sibling"]
-    assert _actions(far.json()) == []  # another company's org never leaks
+    assert _actions(far.json()) == []
 
 
 async def test_company_audit_403_for_members_404_for_outsiders(
     client: AsyncClient, test_app: FastAPI, db: AsyncSession
 ) -> None:
-    await grant_org_role(db, OTHER.id, "admin")  # org admin is not company oversight
+    await grant_org_role(db, OTHER.id, "admin")
     with acting_as(test_app, OTHER, TEST_ORG_ID):
         member = await client.get(TENANT)
     with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
@@ -130,12 +132,99 @@ async def test_company_audit_403_for_members_404_for_outsiders(
 ORG_ROUTE = f"/api/orgs/{TEST_ORG_ID}/audit-events"
 
 
+async def test_company_summary_hides_legacy_free_text_and_limits_policy_metadata(
+    client: AsyncClient, test_app: FastAPI, db: AsyncSession
+) -> None:
+    await grant_company_role(db, ME.id, "auditor")
+    marker = "synthetic.company.audit@example.invalid"
+    for action in ("guardrails.template_publish", "conversation_gate.policy_update"):
+        row = await add_event(db, action)
+        row.target_name_snapshot = row.request_id = row.reason_message = marker
+        row.event_metadata = {"configured_mode": "enforce", "policy_version": "a" * 64, "x": marker}
+        await db.commit()
+    with acting_as(test_app, ME, TEST_ORG_ID):
+        response = await client.get(f"{TENANT}?view=summary")
+        detail = await client.get(f"{TENANT}?action=guardrails.template_publish")
+    assert response.status_code == 200
+    assert marker not in response.text
+    events = {event["action"]: event for event in response.json()["items"]}
+    assert events["guardrails.template_publish"]["metadata"] is None
+    assert events["conversation_gate.policy_update"]["metadata"] == {
+        "configured_mode": "enforce",
+        "policy_version": "a" * 64,
+    }
+    assert "org.far" not in events
+    assert marker in detail.text
+
+
+@pytest.mark.parametrize("action", ["conversation.message_send", "conversation.run_steer_request"])
+async def test_admission_counts_roundtrip_to_company_summary_without_detected_values(
+    client: AsyncClient, test_app: FastAPI, db: AsyncSession, action: str
+) -> None:
+    await grant_company_role(db, ME.id, "auditor")
+    marker = "synthetic-summary@example.invalid"
+    metadata = {
+        "policy_version": "b" * 64,
+        "decision": "allowed",
+        "observed_counts": {
+            "EMAIL": 2,
+            "SECRET": 1,
+            "PERSON": True,
+            "PHONE": 0,
+            "CARD": MAX_OBSERVED_COUNT + 1,
+            "IP": {"value": marker},
+            marker: 1,
+        },
+        "snippet": marker,
+    }
+    expected = {
+        "policy_version": "b" * 64,
+        "decision": "allowed",
+        "observed_counts": {"EMAIL": 2, "SECRET": 1},
+    }
+    row = await audit_service.record_event(
+        db,
+        tenant_id=TEST_TENANT_ID,
+        org_id=TEST_ORG_ID,
+        actor_type="user",
+        actor_user_id=ME.id,
+        action=action,
+        target_type="conversation",
+        outcome="success",
+        metadata=metadata,
+    )
+    await db.commit()
+    await db.refresh(row)
+    assert row.event_metadata == expected
+    legacy = await add_event(db, action)
+    legacy.event_metadata = metadata
+    await db.commit()
+    with acting_as(test_app, ME, TEST_ORG_ID):
+        response = await client.get(f"{TENANT}?view=summary&action={action}")
+    assert response.status_code == 200
+    assert marker not in response.text
+    assert [item["metadata"] for item in response.json()["items"]] == [expected, expected]
+
+
+async def test_company_summary_drops_invalid_policy_metadata(
+    client: AsyncClient, test_app: FastAPI, db: AsyncSession
+) -> None:
+    await grant_company_role(db, ME.id, "admin")
+    row = await add_event(db, "conversation_gate.policy_update")
+    row.event_metadata = {"configured_mode": {"body": "marker"}, "policy_version": "marker"}
+    await db.commit()
+    with acting_as(test_app, ME, TEST_ORG_ID):
+        response = await client.get(f"{TENANT}?view=summary&action=conversation_gate.policy_update")
+    assert response.status_code == 200 and "marker" not in response.text
+    assert response.json()["items"][0]["metadata"] is None
+
+
 async def test_org_route_admits_non_member_auditors_and_hides_others(
     client: AsyncClient, test_app: FastAPI, db: AsyncSession
 ) -> None:
-    with acting_as(test_app, FOREIGN, OTHER_ORG_ID):  # sibling-org member, no role here
+    with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
         hidden = await client.get(ORG_ROUTE)
-    await grant_org_role(db, FOREIGN.id, "auditor")  # granted without membership
+    await grant_org_role(db, FOREIGN.id, "auditor")
     with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
         allowed = await client.get(f"{ORG_ROUTE}?action=org.mine")
     with acting_as(test_app, OTHER, TEST_ORG_ID):

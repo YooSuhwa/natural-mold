@@ -9,19 +9,19 @@ import json
 import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
-from sqlalchemy import select
+from sqlalchemy import String, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.guardrails.events import RunScope, value_digest
 from app.guardrails.middleware import Guard
-from app.guardrails.rules import BUILTIN_TEMPLATES
+from app.guardrails.rules import BUILTIN_TEMPLATES, Action
 from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.models.guardrail_event import GuardrailEvent
@@ -32,6 +32,13 @@ from tests.test_guardrail_middleware import RecordingModel
 RRN = "900101-1234567"
 SECRET = "sk-abcdefghijklmnopqrstuvwx"
 KR_DEFAULT = BUILTIN_TEMPLATES["kr-default"]
+
+
+def test_audit_column_fits_every_guardrail_action() -> None:
+    column_type = GuardrailEvent.__table__.c.action.type
+    assert isinstance(column_type, String) and column_type.length is not None
+    width = column_type.length
+    assert all(len(action) <= width for action in get_args(Action))
 
 
 async def _conversation(db: AsyncSession) -> tuple[uuid.UUID, uuid.UUID]:
@@ -146,7 +153,7 @@ async def test_each_check_is_a_guardrail_observation(monkeypatch: pytest.MonkeyP
     guard = Guard(KR_DEFAULT, None, RunScope(None, run_id="run-4"))
 
     await guard.check([f"주민번호 {RRN}"], "llm_send")
-    await guard.check(["답변"], "output", record=False)  # display copies are not traced
+    await guard.check(["답변"], "output", record=False)
 
     [span] = spans
     assert (span["as_type"], span["name"]) == ("guardrail", "guardrail.llm_send")
@@ -154,3 +161,20 @@ async def test_each_check_is_a_guardrail_observation(monkeypatch: pytest.MonkeyP
     assert span["metadata"]["decisions"] >= 1 and span["metadata"]["blocked"] is False
     assert "duration_ms" in span["metadata"]
     assert RRN not in json.dumps(span, default=str)
+
+
+async def test_replayed_message_blocks_have_one_audit_per_message(db: AsyncSession) -> None:
+    conversation_id, agent_id = await _conversation(db)
+    for run_id, message_id in (("r1", "original"), ("r2", "original"), ("r3", "new")):
+        scope = RunScope(unit_context(TEST_USER_ID), conversation_id, agent_id, run_id)
+        guard = Guard(KR_DEFAULT, scope.org_context.tenant_id if scope.org_context else None, scope)
+        checked = await guard.check([SECRET], "llm_send", message_ids=[message_id])
+        assert checked[0].blocked
+        result = await guard.check([SECRET], "tool_result", message_ids=[message_id])
+        assert result[0].blocked
+        await guard.flush()
+    async with TestSession() as check:
+        events = list(
+            await check.scalars(select(AuditEvent).where(AuditEvent.action == "guardrail.block"))
+        )
+    assert sorted(event.run_id for event in events if event.run_id) == ["r1", "r3"]

@@ -17,8 +17,10 @@ from app.models.marketplace import MarketplaceItem
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.model import Model
+from app.models.room import Room
 from app.models.skill import Skill
 from app.models.tool import Tool
+from app.models.workflow import Workflow
 
 _SCOPED = {
     "agent": Agent,
@@ -27,6 +29,8 @@ _SCOPED = {
     "mcp_server": McpServer,
     "credential": Credential,
     "marketplace_item": MarketplaceItem,
+    "workflow": Workflow,
+    "room": Room,
 }
 
 
@@ -104,7 +108,7 @@ async def resource_scope(
     db: AsyncSession, resource_type: str, resource_id: UUID
 ) -> ResourceScope | None:
     """The stored scope of a grant target; types without a table yet are unknown (``None``)."""
-    if resource_type == "llm_model":  # platform or company catalog row, fanout only
+    if resource_type == "llm_model":
         found = await db.execute(select(Model.tenant_id).where(Model.id == resource_id))
         row = found.first()
         return None if row is None else ResourceScope(None, row[0])
@@ -115,7 +119,7 @@ async def resource_scope(
     if model is None:
         return None
     row = await db.get(model, resource_id)
-    if row is None:
+    if row is None or (isinstance(row, Room) and row.deleted_at is not None):
         return None
-    archived = isinstance(row, Agent) and row.archived_at is not None
+    archived = isinstance(row, (Agent, Room)) and row.archived_at is not None
     return ResourceScope(row.org_id, row.tenant_id, archived)

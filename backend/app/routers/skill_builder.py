@@ -5,8 +5,11 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz import registration
+from app.authz.agent_delegations import commit_and_apply
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
+from app.authz.resource_lifecycle import LifecycleChange, on_resource_created
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.authz.skill_access import authorize_builder_target
@@ -73,7 +76,6 @@ def _session_response(
 ) -> SkillBuilderSessionResponse:
     response = SkillBuilderSessionResponse.model_validate(session)
     if agent_id is not None:
-        # ``agent_id``는 ORM 속성이 아니라 대화 역참조 파생값 — 검증 후 주입.
         response = response.model_copy(update={"agent_id": agent_id})
     return response
 
@@ -99,6 +101,8 @@ async def start_skill_builder(
     await require_system_llm(db, user=user, request=request)
     source_skill_id = data.source_skill_id if data.mode is SkillBuilderMode.IMPROVE else None
     await authorize_builder_target(db, authz, context, source_skill_id)
+    if source_skill_id is None:
+        await registration.admit(db, context, "skill")
     try:
         session = await skill_builder_service.create_session(
             db,
@@ -110,19 +114,14 @@ async def start_skill_builder(
     except SkillBuilderSourceSkillNotFound as exc:
         raise skill_not_found() from exc
     try:
-        agent = await get_or_create_skill_builder_agent(db, context)
+        agent, created = await get_or_create_skill_builder_agent(db, context)
     except SystemModelNotConfiguredError as exc:
-        # 모델 카탈로그가 비어 seed용 FK를 채울 수 없는 경우 — 게이트와 동일 계약.
         raise system_llm_not_configured() from exc
-    # source="draft" — 첫 메시지 전송 시 promote되는 기존 draft 계약 재사용.
-    # 네비게이터 노출은 runtime_profile 필터가 promote 이후에도 차단한다.
     conversation = await chat_service.create_conversation(
         db, agent.id, context=context, source="draft"
     )
     workspace_path = skill_draft_workspace.create_workspace(session.id)
     if session.source_skill_id is not None:
-        # improve 모드 — 원본 스킬 파일을 워크스페이스로 복사(시드).
-        # 소유권은 create_session이 이미 검증했다.
         source_skill = await skill_service.get_skill(db, session.source_skill_id, context)
         if source_skill is not None:
             workspace_path = skill_draft_workspace.seed_workspace_from_skill(
@@ -143,7 +142,8 @@ async def start_skill_builder(
         conversation_id=str(conversation.id),
         agent_id=str(agent.id),
     )
-    await db.commit()
+    change = await on_resource_created(db, agent, mode=authz.mode) if created else LifecycleChange()
+    await commit_and_apply(db, authz, change)
     await db.refresh(session)
     return _session_response(session, agent_id=agent.id)
 
@@ -299,8 +299,6 @@ async def confirm_skill_builder_session(
     await authorize_builder_target(db, authz, context, session.source_skill_id)
     existing = await completed_skill(db, session=session, context=context)
     if existing is not None:
-        # bare model_validate는 used_by_count(항상 0 컬럼)·health 등 enrichment를
-        # 건너뛴다 — 다른 SkillResponse 경로와 동일하게 serializer를 경유한다.
         return await serialize_skill(db, existing, ResourceViewContext(user, context))
     if session.status == SkillBuilderStatus.CONFIRMING.value:
         raise session_confirming()

@@ -36,7 +36,6 @@ async def test_resource_artifact_denies_foreign_parent_before_file_read(
     private_scopes: PrivateScopes,
     tmp_path: Path,
 ) -> None:
-    # Given real roots in both companies, with an owned A artifact.
     own_agent = await db.get(Agent, collector_case.conversation.agent_id)
     assert own_agent is not None
     foreign_agent = await agent_service.create_agent(
@@ -71,10 +70,8 @@ async def test_resource_artifact_denies_foreign_parent_before_file_read(
     )
     control = await resolver.resolve(request)
     assert control.resources[0].text == "B06_DUMMY_PARENT_B"
-    # When persisted artifact A points to exact B Conversation/Agent roots.
     private_artifact.conversation_id = foreign_conversation.id
     private_artifact.agent_id = foreign_agent.id
     await db.commit()
-    # Then source hydration must deny before reading the stored object.
     with pytest.raises(ResourceContextNotFoundError):
         await resolver.resolve(request)

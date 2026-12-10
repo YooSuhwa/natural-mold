@@ -21,13 +21,20 @@ from typing import IO
 from uuid import UUID
 
 from anyio.to_thread import run_sync
-from sqlalchemy import ColumnElement, Table, and_, select
+from sqlalchemy import ColumnElement, Table, and_, false, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.guardrails.conversation_copies import protected_conversations
+from app.models.conversation import Conversation
 from app.models.organization import TenantMember
 from app.services.platform.tenant_data_scope import company_tables, metadata, secret_columns
+from app.services.platform.tenant_export_conversations import (
+    artifact_paths,
+    safe_files,
+    safe_sources,
+)
 from app.services.platform.tenant_export_redaction import USER_COLUMNS, clean_row
-from app.services.platform.tenant_files import CompanyFiles, company_files, export_entries
+from app.services.platform.tenant_files import CompanyFiles, company_files
 
 Progress = Callable[[int], Awaitable[None]]
 FORMAT_VERSION = 1
@@ -60,7 +67,9 @@ def _sources(tenant_id: UUID) -> list[Source]:
     found: list[Source] = [(tenants, tenants.c.id == tenant_id), (users, users.c.id.in_(members))]
     for item in company_tables(tenant_id):
         where = item.where
-        if item.table is acl:  # never another company's user ids
+        if item.table.name in {"room_file_objects", "room_file_candidates"}:
+            where = false()
+        if item.table is acl:
             where = and_(where, acl.c.user_id.in_(members))
         found.append((item.table, where))
     return found
@@ -90,6 +99,17 @@ async def _write(
     tenant_id: UUID,
     progress: Progress | None,
 ) -> tuple[dict[str, int], int]:
+    refused_query = protected_conversations(tenant_id)
+    protected = set(await db.scalars(refused_query))
+    if protected:
+        sources = safe_sources(sources, refused_query)
+    rooms = select(Conversation.id).where(
+        Conversation.tenant_id == tenant_id, Conversation.source == "room"
+    )
+    if room_ids := set(await db.scalars(rooms)):
+        sources = safe_sources(sources, rooms, retain_room_records=True)
+        protected.update(room_ids)
+    protected_query = select(refused_query.union(rooms).subquery().c.id)
     counts: dict[str, int] = {}
     redacted: dict[str, list[str]] = {}
     with zipfile.ZipFile(partial, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -105,7 +125,8 @@ async def _write(
                 redacted[table.name] = sorted(hidden)
             if progress is not None:
                 await progress(min(90, index * 90 // len(sources)))
-        entries = await run_sync(lambda: list(export_entries(files)))
+        artifacts = await artifact_paths(db, tenant_id, protected_query)
+        entries = await run_sync(lambda: safe_files(files, protected, artifacts))
 
         def copy_files() -> None:
             for entry, path in entries:
@@ -117,6 +138,7 @@ async def _write(
             "tenant_id": str(tenant_id),
             "exported_at": datetime.now(UTC).isoformat(),
             "row_counts": counts,
+            "withheld_conversation_count": len(protected),
             "redacted_columns": redacted,
             "file_count": len(entries),
         }

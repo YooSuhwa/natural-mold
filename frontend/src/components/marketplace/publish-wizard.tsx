@@ -107,8 +107,6 @@ function PublishWizardInner({ resource, open, onOpenChange }: PublishWizardProps
   async function submit() {
     if (!resource) return
     setError(null)
-    // ACL input only applies to restricted visibility — stale input left
-    // behind after switching to another visibility must not block submit.
     const aclUserIds =
       visibility === 'restricted'
         ? aclInput

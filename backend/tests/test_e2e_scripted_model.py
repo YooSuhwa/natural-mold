@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
-from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
+from deepagents import create_deep_agent
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.e2e_langgraph_v3_script import (
     LANGGRAPH_V3_SECRET_TOOL_ARG_VALUE,
     LANGGRAPH_V3_SECRET_TOOL_ARGS_REQUEST,
+)
+from app.agent_runtime.e2e_room_progress_script import (
+    ROOM_PROGRESS_EMAIL,
+    ROOM_PROGRESS_EXPECTED,
+    ROOM_PROGRESS_MARKER,
+    ROOM_PROGRESS_PARTS,
 )
 from app.agent_runtime.e2e_runtime_filesystem_policy_script import (
     RUNTIME_FILESYSTEM_ARTIFACT_CONTENT,
@@ -31,6 +40,8 @@ from app.agent_runtime.e2e_scripted_model import (
     ASK_USER_FRUIT_TOOL_CALL_ID,
     CHAT_RICH_OUTPUT_CONTENT,
     CHAT_RICH_OUTPUT_PROMPT,
+    CONVERSATION_GATE_MARKER,
+    CONVERSATION_GATE_PARTS,
     DAILY_GREETING_CONTENT,
     DAILY_GREETING_MARKER,
     HITL_APPROVAL_MARKER,
@@ -46,6 +57,7 @@ from app.agent_runtime.e2e_scripted_model import (
     SEARCH_GROUP_QUERIES,
     SEARCH_GROUP_SOURCE_COUNT,
     SEARCH_GROUP_TOOL,
+    TOKEN_USAGE_CONTENT,
     TOOL_GROUP_FINAL_CONTENT,
     TOOL_GROUP_GROUPED_COUNT,
     TOOL_GROUP_GROUPED_TOOL,
@@ -59,6 +71,25 @@ from app.seed.e2e_scripted_model import (
     E2E_SCRIPTED_PROVIDER,
     seed_e2e_scripted_model,
 )
+
+
+@pytest.mark.parametrize(
+    ("selector", "expected"),
+    [
+        ("E2E_TOKEN_USAGE_STREAM_ROOMS_RUNTIME_CLAIM", TOKEN_USAGE_CONTENT),
+        ("E2E_UNRECOGNIZED", "E2E scripted document model is ready."),
+        ("E2E_ERROR", "E2E scripted document model is ready."),
+    ],
+)
+def test_room_fixture_selects_only_known_scripts_without_editing_input(
+    selector: str, expected: str
+) -> None:
+    original = "Synthetic room assignment."
+    agent = SystemMessage(content=f"<rooms-acceptance-script>{selector}</rooms-acceptance-script>")
+    human = HumanMessage(content=original)
+    model = E2EScriptedChatModel()
+    assert model.invoke([agent, human]).content == expected
+    assert human.content == original
 
 
 def test_e2e_scripted_model_emits_execute_in_skill_tool_call() -> None:
@@ -108,8 +139,6 @@ def test_e2e_scripted_model_inspect_policy_reads_searches_and_denies_escape() ->
     model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
         [{"name": name} for name in ("ls", "read_file", "glob", "grep")]
     )
-    # Stored inspect policies do not receive the generated-artifact prompt;
-    # their conversation scope is derived from the selected runtime skill mount.
     messages: list[BaseMessage] = [
         HumanMessage(content=f"{RUNTIME_FILESYSTEM_INSPECT_MARKER} mounted {skill_file}")
     ]
@@ -412,6 +441,77 @@ def test_e2e_scripted_model_streams_visual_slow_marker_in_chunks() -> None:
     assert len([chunk for chunk in chunks if chunk.content]) >= 20
     assert "E2E visual stream fixture is still running" in content
     assert content.endswith("fixture complete.")
+
+
+@pytest.mark.parametrize("marker_in_system", [False, True])
+def test_room_literal_mention_is_only_reply_text(marker_in_system: bool) -> None:
+    marker = "E2E_ROOM_LITERAL_MENTION"
+    messages: list[BaseMessage] = (
+        [
+            SystemMessage(content=f"<rooms-acceptance-script>{marker}</rooms-acceptance-script>"),
+            HumanMessage(content="검수 요청"),
+        ]
+        if marker_in_system
+        else [HumanMessage(content=marker)]
+    )
+    model = E2EScriptedChatModel(slow_stream_delay_seconds=0)
+    completed = model.invoke(messages)
+    chunks = [chunk for chunk in model.stream(messages) if chunk.content]
+    assert len(chunks) == 6
+    assert "".join(str(chunk.content) for chunk in chunks) == completed.content
+    assert str(completed.content).endswith("@검토 지금 실행")
+    assert not completed.tool_calls and not any(chunk.tool_calls for chunk in chunks)
+    assert chunks[-1].usage_metadata == completed.usage_metadata
+
+
+async def test_conversation_gate_script_exercises_provider_chunk_and_usage_boundaries(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model = E2EScriptedChatModel(slow_stream_delay_seconds=0)
+    graph = create_deep_agent(model=model)
+    with caplog.at_level("INFO", logger="app.agent_runtime.e2e_scripted_model"):
+        stream = await graph.astream_events(
+            {"messages": [HumanMessage(content=CONVERSATION_GATE_MARKER)]}, version="v3"
+        )
+        events = [
+            event["params"]["data"][0] async for event in stream if event["method"] == "messages"
+        ]
+    parts = [
+        event["delta"]["text"]
+        for event in events
+        if event["event"] == "content-block-delta" and event["delta"]["type"] == "text-delta"
+    ]
+    assert parts == list(CONVERSATION_GATE_PARTS)
+    assert all("fixture.output@example.invalid" not in part for part in parts)
+    assert "fixture.output@example.invalid" in "".join(parts)
+    assert [event["usage"] for event in events if event["event"] == "message-finish"] == [
+        {"input_tokens": 30, "output_tokens": 12, "total_tokens": 42}
+    ]
+    assert caplog.messages.count("E2E conversation gate model invocation") == 1
+
+
+async def test_room_progress_script_has_visible_prefixes_and_a_split_address() -> None:
+    from app.conversation_gate.policy import GatePolicy
+    from app.conversation_gate.stream_text import checked_prefix
+
+    model = E2EScriptedChatModel(slow_stream_delay_seconds=0)
+    prompt = [HumanMessage(content=ROOM_PROGRESS_MARKER)]
+    parts = [chunk.text async for chunk in model.astream(prompt) if chunk.text]
+    assert tuple(parts) == ROOM_PROGRESS_PARTS
+    assert (await model.ainvoke(prompt)).text == "".join(parts)
+    assert all(ROOM_PROGRESS_EMAIL not in part for part in parts)
+    policy = GatePolicy(uuid4(), "enforce", surface="room_text")
+    raw = released = ""
+    revisions = []
+    for part in parts:
+        raw += part
+        safe = await checked_prefix(policy, raw, released, final=False)
+        assert ROOM_PROGRESS_EXPECTED.startswith(safe) and "fixture.progress" not in safe
+        if safe != released:
+            revisions.append(safe)
+        released = safe
+    assert len(revisions) >= 6
+    assert await checked_prefix(policy, raw, released, final=True) == ROOM_PROGRESS_EXPECTED
 
 
 def test_e2e_scripted_model_streams_slow_final_after_tool_result_marker() -> None:
@@ -738,10 +838,6 @@ def test_e2e_scripted_model_emits_hitl_approval_tool_call_for_explicit_marker() 
 
 
 def test_e2e_scripted_model_emits_two_execute_in_skill_tool_calls_for_hitl_multi() -> None:
-    # langchain's HumanInTheLoopMiddleware batches every interrupting tool call from
-    # a single AIMessage into ONE interrupt with N action_requests. Emitting two
-    # execute_in_skill calls in one message exercises the multi-action approval-card
-    # + HiTL coordinator path.
     model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
         [{"name": "execute_in_skill"}]
     )
@@ -752,8 +848,6 @@ def test_e2e_scripted_model_emits_two_execute_in_skill_tool_calls_for_hitl_multi
         ("call_e2e_hitl_multi_0", "execute_in_skill"),
         ("call_e2e_hitl_multi_1", "execute_in_skill"),
     ]
-    # Distinct ids AND distinct args keep the two synthetic approval cards from
-    # collapsing in mergeInterruptToolCalls on the frontend.
     assert result.tool_calls[0]["args"] != result.tool_calls[1]["args"]
     assert result.tool_calls[0]["args"] == HITL_MULTI_TOOL_CALLS[0]["args"]
     assert result.tool_calls[1]["args"] == HITL_MULTI_TOOL_CALLS[1]["args"]
@@ -798,10 +892,6 @@ def test_e2e_scripted_model_returns_final_message_after_hitl_multi_tool_results(
 
 
 def test_e2e_scripted_model_emits_edit_file_tool_call_for_hitl_edit() -> None:
-    # Unlike execute_in_skill ([approve, reject]), edit_file carries the
-    # [approve, edit, reject] policy, so its approval card shows the 수정 button →
-    # the field editor. The args mix editable fields with a sensitive key so the
-    # editor demonstrates the locked-secret display.
     model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
         [{"name": "edit_file"}]
     )
@@ -812,14 +902,10 @@ def test_e2e_scripted_model_emits_edit_file_tool_call_for_hitl_edit() -> None:
         ("call_e2e_hitl_edit", "edit_file"),
     ]
     assert result.tool_calls[0]["args"] == HITL_EDIT_TOOL_CALL["args"]
-    # Carries a sensitive key so the field editor locks it read-only.
     assert "api_key" in result.tool_calls[0]["args"]
 
 
 def test_e2e_scripted_model_acknowledges_rejection_instead_of_completion() -> None:
-    # A rejected tool call returns as a ToolMessage with status="error"
-    # (HumanInTheLoopMiddleware). The follow-up turn must acknowledge the
-    # cancellation, not reuse the generic "완료" completion line.
     model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
         [{"name": "execute_in_skill"}]
     )
@@ -842,7 +928,6 @@ def test_e2e_scripted_model_acknowledges_rejection_instead_of_completion() -> No
 
 
 def test_e2e_scripted_model_still_reports_completion_on_successful_tool_result() -> None:
-    # A successful (approved) tool result keeps the completion message.
     model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
         [{"name": "execute_in_skill"}]
     )
@@ -862,8 +947,6 @@ def test_e2e_scripted_model_still_reports_completion_on_successful_tool_result()
 
 
 def test_e2e_scripted_model_tool_execution_error_is_not_treated_as_rejection() -> None:
-    # An APPROVED edit whose tool ran and failed also comes back as an error
-    # ToolMessage — but it is NOT a rejection and must not read as "취소".
     model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
         [{"name": "edit_file"}]
     )
@@ -884,9 +967,6 @@ def test_e2e_scripted_model_tool_execution_error_is_not_treated_as_rejection() -
 
 
 def test_e2e_scripted_model_emits_grouped_tool_calls_for_tool_group_marker() -> None:
-    # ONE AIMessage with N≥2 consecutive same-tool calls + 1 different tool, so the
-    # frontend GroupedParts collapses the repeated tool into a single container while
-    # the different tool renders separately. Both are no-network temporal builtins.
     model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
         [{"name": TOOL_GROUP_GROUPED_TOOL}, {"name": TOOL_GROUP_SEPARATE_TOOL}]
     )
@@ -897,7 +977,6 @@ def test_e2e_scripted_model_emits_grouped_tool_calls_for_tool_group_marker() -> 
     assert names == (
         [TOOL_GROUP_GROUPED_TOOL] * TOOL_GROUP_GROUPED_COUNT + [TOOL_GROUP_SEPARATE_TOOL]
     )
-    # Distinct ids so the grouped per-call parts do not collapse on identity.
     ids = [call["id"] for call in result.tool_calls]
     assert len(set(ids)) == len(ids)
 
@@ -936,9 +1015,6 @@ def test_e2e_scripted_model_returns_final_message_after_tool_group_tool_results(
 
 
 def test_e2e_scripted_model_emits_search_group_tool_calls_for_search_group_marker() -> None:
-    # ONE AIMessage with N≥2 consecutive same-tool search calls (distinct queries),
-    # so the frontend GroupedParts collapses them into a single search container and
-    # the header aggregates the per-call results into domain badges + a source count.
     model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
         [{"name": SEARCH_GROUP_TOOL}]
     )
@@ -949,7 +1025,6 @@ def test_e2e_scripted_model_emits_search_group_tool_calls_for_search_group_marke
     assert names == [SEARCH_GROUP_TOOL] * SEARCH_GROUP_COUNT
     queries = [call["args"]["query"] for call in result.tool_calls]
     assert queries == list(SEARCH_GROUP_QUERIES)
-    # Distinct ids so the grouped per-call parts do not collapse on identity.
     ids = [call["id"] for call in result.tool_calls]
     assert len(set(ids)) == len(ids)
 
@@ -987,9 +1062,6 @@ def test_e2e_scripted_model_returns_final_message_after_search_group_tool_result
 
 @pytest.mark.asyncio
 async def test_e2e_scripted_search_tool_yields_expected_unique_sources() -> None:
-    # The scripted search tool drives the LITE source aggregate. Verify that the
-    # three scripted queries collectively yield SEARCH_GROUP_SOURCE_COUNT unique
-    # URLs so the E2E "출처 N개" assertion has a stable, documented N.
     import json
 
     from app.agent_runtime.tool_factory import create_builtin_tool
@@ -1011,9 +1083,6 @@ async def test_e2e_scripted_search_tool_yields_expected_unique_sources() -> None
 
 
 def test_e2e_scripted_search_tool_is_read_only_with_no_hitl_interrupt() -> None:
-    # The scripted search tool must be READ_ONLY (like the real web_search) so the
-    # search-group fixture streams to completion. If it falls back to UNKNOWN risk
-    # it gets requires_approval=True and the run stalls on an approval card.
     from app.agent_runtime.tool_factory import create_builtin_tool
     from app.tools.risk import (
         ToolRiskLevel,
@@ -1030,8 +1099,6 @@ def test_e2e_scripted_search_tool_is_read_only_with_no_hitl_interrupt() -> None:
 
 
 def test_e2e_scripted_model_does_not_trigger_hitl_for_descriptive_prompt() -> None:
-    # A generic descriptive prompt mentioning tools+approval but no execution intent
-    # must NOT accidentally fire an execute_in_skill tool call.
     model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
         [{"name": "execute_in_skill"}]
     )

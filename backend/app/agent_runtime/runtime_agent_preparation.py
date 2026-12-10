@@ -10,14 +10,28 @@ import logging
 import time
 import uuid
 from collections.abc import Sequence
+from contextlib import nullcontext
 from typing import Any
 
 from langchain_core.tools import BaseTool
 
+from app.agent_runtime.archive_summarization import chat_archive_build
+from app.agent_runtime.chat_steer_middleware import root_steer_middleware
 from app.agent_runtime.message_utils import RuntimeMessage
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
+from app.agent_runtime.omitted_media import OmittedMediaMiddleware
 from app.agent_runtime.run_secrets import add_run_secrets, collect_secret_values
-from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
+from app.agent_runtime.runtime.goal_run import goal_setup_allowed
+from app.agent_runtime.runtime.middleware_slots import root_input_stack
+from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
+from app.agent_runtime.runtime_config import (
+    AgentConfig,
+    AssistantGraphConfig,
+    BuilderGraphConfig,
+    OrganizationChatConfig,
+    RuntimeComponents,
+    WorkflowEditGraphConfig,
+)
 from app.agent_runtime.runtime_facade_bindings import runtime_attr
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.agent_runtime.runtime_preparation import (
@@ -43,11 +57,13 @@ from app.agent_runtime.runtime_preparation_support import (
 )
 from app.agent_runtime.tool_factory import create_builtin_tool
 from app.config import settings
+from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
+from app.conversation_gate.model_middleware import chat_model_build
+from app.database import tenant_session
 from app.guardrails.events import RunScope, parse_uuid
 from app.guardrails.run import effective_rules, guard_for
 from app.tenancy.checkpoint_audit import checkpoint_tenant
 
-# Preserve the facade's logger name for ``agent_prepare_timing`` records.
 logger = logging.getLogger("app.agent_runtime.runtime_component_builder")
 
 _TEMPORAL_BUILTIN_TOOL_KEYS = (
@@ -69,6 +85,27 @@ def _scoped_runtime_backend(
         data_dir=runtime_attr("_DATA_DIR"),
         db_free_actor_id=_DB_FREE_ACTOR_ID,
     )
+
+
+def _tool_approval_kwargs(cfg: Any) -> dict[str, Any]:
+    """The run's tool approval plan, passed only when it changes anything (approval-modes-plan),
+    so builders and test doubles that predate it keep their signature."""
+    from app.approvals.tool_modes import plan_for
+
+    plan = plan_for(cfg)
+    return {"tool_approval": plan} if plan is not None and plan.acts else {}
+
+
+def _structured_output_kwargs(cfg: AgentConfig) -> dict[str, Any]:
+    """``response_format`` for a run that declares an output schema (workflow W0).
+
+    Empty otherwise, so ``build_agent`` stand-ins without the parameter keep working.
+    """
+    if cfg.output_schema is None:
+        return {}
+    from app.agent_runtime.structured_output import response_format_for
+
+    return {"response_format": response_format_for(cfg.output_schema)}
 
 
 def _configured_recursion_limit(cfg: AgentConfig) -> int | None:
@@ -181,6 +218,12 @@ async def _prepare_runtime_components(
 ) -> RuntimeComponents:
     """Build reusable Deep Agents runtime pieces for a parent or child agent."""
     assert_pre_marker("_prepare_runtime_components")
+    if cfg.independent_job:
+        raise PermissionError("independent_job_requires_lease")
+    if cfg.goal_followup and not goal_setup_allowed(
+        cfg.runtime_profile, cfg.middleware_configs or []
+    ):
+        raise ValueError("goal_followup_runtime_restricted")
     if cfg.runtime_profile == "skill_builder":
         return await runtime_attr("_prepare_skill_builder_components")(
             cfg,
@@ -215,6 +258,58 @@ async def _prepare_agent(
     을 None 으로 강제 override 하여 위험 도구 승인 게이트도 자동 통과.
     """
     assert_pre_marker("_prepare_agent")
+    room = cfg.room_execution
+    if room is not None and (
+        is_trigger_mode
+        or cfg.runtime_profile != "standard"
+        or cfg.run_path != "chat"
+        or cfg.agent_id != str(room.agent_id)
+        or cfg.thread_id != str(room.conversation_id)
+        or room.run_id is None
+        or run_id != str(room.run_id)
+    ):
+        raise PermissionError("room_run_binding_mismatch")
+    if isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig | WorkflowEditGraphConfig):
+        configurable = {"thread_id": cfg.thread_id, **checkpoint_tenant(cfg.org_context.tenant_id)}
+        if run_id is not None:
+            configurable["moldy_run_id"] = run_id
+        if cfg.checkpoint_id is not None:
+            configurable["checkpoint_id"] = cfg.checkpoint_id
+        if isinstance(cfg, BuilderGraphConfig):
+            from app.agent_runtime.builder_v3.graph import compile_graph
+
+            return compile_graph(_fenced_saver()), [], {"configurable": configurable}
+
+        if isinstance(cfg, WorkflowEditGraphConfig):
+            from app.workflows.editor_graph import compile_workflow_editor
+
+            return compile_workflow_editor(cfg, _fenced_saver()), [], {"configurable": configurable}
+
+        from app.agent_runtime.assistant.tools.helpers import get_agent_with_eager_load
+        from app.agent_runtime.model_factory import create_chat_model
+        from app.authz.assistant_scope import WRITE
+        from app.error_codes import conversation_not_found
+
+        async with tenant_session(cfg.org_context) as db:
+            if (
+                await get_agent_with_eager_load(
+                    db, cfg.target_agent_id, cfg.org_context, permission=WRITE
+                )
+                is None
+            ):
+                raise conversation_not_found()
+            model = create_chat_model(
+                cfg.provider, cfg.model_name, api_key=cfg.api_key, base_url=cfg.base_url
+            )
+            assistant = cfg.compile_graph(
+                db,
+                cfg.target_agent_id,
+                cfg.org_context,
+                model,
+                _fenced_saver(),
+                conversation_id=uuid.UUID(cfg.thread_id),
+            )
+        return assistant, [], {"configurable": configurable}
     prepare_started = time.perf_counter()
     last_mark = prepare_started
     timings: dict[str, int] = {}
@@ -234,12 +329,25 @@ async def _prepare_agent(
         run_id=run_id,
         scope_offload_backend=run_id is not None,
     )
-    middleware = list(components.middleware or [])
+    delegated = []
+    if cfg.subagents_config and cfg.run_path == "chat" and not is_trigger_mode:
+        from app.agent_runtime.delegated_child_control import DelegatedTaskDispatch, task_lifecycles
+
+        if targets := task_lifecycles(cfg.subagents_config):
+            delegated.append(DelegatedTaskDispatch(targets))
+    attachments = []
     if cfg.attachment_inputs is not None and cfg.runtime_profile == "standard":
         from app.agent_runtime.attachment_inputs import AttachmentInputMiddleware
 
-        middleware.append(AttachmentInputMiddleware(cfg.attachment_inputs))
-    # Appended after the attachment middleware so ② sees the expanded attachment text.
+        attachments.append(AttachmentInputMiddleware(cfg.attachment_inputs))
+    middleware = root_input_stack(
+        room_instructions=RoomInstructionMiddleware.for_config(cfg),
+        delegated_dispatch=delegated,
+        configured=components.middleware or (),
+        omitted_media=[OmittedMediaMiddleware()] if cfg.run_path == "chat" else (),
+        steer=root_steer_middleware(cfg, run_id=run_id, is_trigger_mode=is_trigger_mode),
+        attachments=attachments,
+    )
     guard = guard_for(
         effective_rules(cfg),
         cfg.org_context.tenant_id,
@@ -249,40 +357,71 @@ async def _prepare_agent(
             agent_id=parse_uuid(cfg.agent_id),
             run_id=run_id,
         ),
-        # Approval rules ride interrupt_on in every run; an unattended run waits or
-        # answers BLOCKED for them (app/approvals/unattended.py).
         interactive=True,
     )
     last_mark = time.perf_counter()
 
-    # 5. 에이전트 빌드 — create_deep_agent + checkpointer
-    from app.agent_runtime.checkpointer import get_checkpointer
-
     build_started = time.perf_counter()
-    agent = runtime_attr("build_agent")(
-        components.model,
-        components.tools,
-        components.system_prompt,
-        middleware=middleware or None,
-        interrupt_on=components.interrupt_on,
-        checkpointer=get_checkpointer(),
-        backend=components.backend,
-        skills=components.skills_sources,
-        memory=components.memory_sources,
-        permissions=components.permissions,
-        name=cfg.agent_runtime_name or f"agent_{cfg.thread_id[:8]}",
-        subagents=cfg.subagents_config,
-        runtime_policy=cfg.runtime_policy,
-        guard=guard,
-        tool_risk=cfg.tool_risk,
-        unattended=components.unattended,
+    if cfg.room_execution is not None:
+        if not isinstance(components.backend, ScopedOffloadBackend):
+            raise ValueError("room_scoped_backend_required")
+        archive_scope = chat_archive_build(
+            components.backend, writes_enabled=False, retention_days=0
+        )
+    elif (
+        isinstance(components.backend, ScopedOffloadBackend)
+        and cfg.archive_owner_user_id is not None
+        and cfg.run_path == "chat"
+        and cfg.runtime_profile == "standard"
+        and not is_trigger_mode
+    ):
+        archive_scope = chat_archive_build(
+            components.backend,
+            writes_enabled=settings.chat_archive_writes_enabled,
+            retention_days=cfg.archive_days if isinstance(cfg, OrganizationChatConfig) else None,
+        )
+    else:
+        archive_scope = nullcontext()
+    saver = protect_checkpointer(
+        _fenced_saver(),
+        cfg.conversation_gate if cfg.run_path in ("chat", "channel") else None,
+        thread_id=cfg.thread_id,
+        run_id=run_id,
     )
+    model_gate = (
+        cfg.conversation_gate
+        if cfg.run_path in ("chat", "channel") and cfg.runtime_profile == "standard"
+        else None
+    )
+    with archive_scope, chat_model_build(model_gate, room=cfg.room_execution):
+        agent = runtime_attr("build_agent")(
+            components.model,
+            components.tools,
+            components.system_prompt,
+            middleware=middleware or None,
+            interrupt_on=components.interrupt_on,
+            checkpointer=saver,
+            backend=components.backend,
+            skills=components.skills_sources,
+            memory=components.memory_sources,
+            permissions=components.permissions,
+            name=cfg.agent_runtime_name or f"agent_{cfg.thread_id[:8]}",
+            subagents=cfg.subagents_config,
+            runtime_policy=cfg.runtime_policy,
+            guard=guard,
+            tool_risk=cfg.tool_risk,
+            unattended=components.unattended,
+            **_structured_output_kwargs(cfg),
+            **_tool_approval_kwargs(cfg),
+        )
+    if isinstance(saver, ProtectedCheckpointSaver):
+        saver.bind_graph(agent, memory_sources=components.memory_sources)
+        agent = agent.bind(durability="sync")
     timings["build_agent_ms"] = int((time.perf_counter() - build_started) * 1000)
     last_mark = time.perf_counter()
 
     lc_messages = runtime_attr("convert_to_langchain_messages")(messages_history)
     mark_timing("messages_ms")
-    # I-06: LangGraph copies this into checkpoint metadata for the tenant cross-check.
     configurable: dict[str, Any] = {
         "thread_id": cfg.thread_id,
         **checkpoint_tenant(cfg.org_context.tenant_id),
@@ -294,9 +433,6 @@ async def _prepare_agent(
     if recursion_limit is not None:
         config["recursion_limit"] = recursion_limit
     if cfg.checkpoint_id:
-        # LangGraph time-travel: invoking with an explicit checkpoint_id forks
-        # a new branch from that point. The new run's checkpoints chain back to
-        # this id, and `alist` reveals both branches as siblings of the parent.
         config["configurable"]["checkpoint_id"] = cfg.checkpoint_id
 
     timings["total_ms"] = int((time.perf_counter() - prepare_started) * 1000)
@@ -312,3 +448,10 @@ async def _prepare_agent(
         logger.info(log_message)
 
     return agent, lc_messages, config
+
+
+def _fenced_saver() -> Any:
+    from app.agent_runtime.checkpointer import get_checkpointer
+    from app.agent_runtime.recovery_checkpoint_saver import fenced_chat_checkpointer
+
+    return fenced_chat_checkpointer(get_checkpointer())

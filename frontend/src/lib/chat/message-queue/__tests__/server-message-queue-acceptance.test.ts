@@ -1,5 +1,7 @@
 import type { AppendMessage } from '@assistant-ui/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api/errors'
+import { waitForChatQueueReceipt } from '@/lib/ag-ui/chat-queue-receipt'
 
 import {
   createServerMessageQueue,
@@ -33,7 +35,6 @@ describe('createServerMessageQueue acceptance', () => {
   })
 
   it('persists a normal busy send once and exposes only accepted server queue state', async () => {
-    // Given a pending server acceptance with attachment and context-bearing source content.
     const pending = queuedInput()
     submit.mockResolvedValue({
       inputId: pending.id,
@@ -50,10 +51,8 @@ describe('createServerMessageQueue acceptance', () => {
       onClaimedRun,
     })
 
-    // When ordinary Enter is represented by an explicit queue submission.
     await queue.enqueue(message('queued', ['attachment-1']))
 
-    // Then it is persisted immediately once and the official adapter reflects server state.
     expect(submit).toHaveBeenCalledOnce()
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({ attachments: expect.any(Array) }),
@@ -65,8 +64,29 @@ describe('createServerMessageQueue acceptance', () => {
     expect(queue.getSnapshot().lastOperation).toMatchObject({ kind: 'queued', inputId: 'input-1' })
   })
 
+  it('keeps only the gate refusal code after a rejected busy send', async () => {
+    const code = 'CONVERSATION_GATE_POLICY_BLOCKED'
+    submit.mockRejectedValue(new ApiError(422, code, 'sensitive-marker'))
+    const queue = createServerMessageQueue({
+      conversationId: 'conversation-1',
+      api,
+      submit,
+      createRequestId: () => 'request-1',
+      onClaimedRun,
+    })
+    await queue.enqueue(message('sensitive-marker'))
+    await expect(
+      waitForChatQueueReceipt(queue, 'request-1', new AbortController().signal),
+    ).rejects.toMatchObject({ code })
+    expect(queue.getSnapshot()).toMatchObject({
+      lastOperation: { kind: 'failed', message: code },
+      rejectedSubmission: null,
+    })
+    expect(JSON.stringify(queue.getSnapshot())).not.toContain('sensitive-marker')
+    expect(api.list).not.toHaveBeenCalled()
+  })
+
   it('surfaces rejection without an optimistic queued or applied item', async () => {
-    // Given a server rejection.
     submit.mockRejectedValue(new Error('queue rejected'))
     vi.mocked(api.list).mockResolvedValue(queueList([]))
     const queue = createServerMessageQueue({
@@ -77,10 +97,8 @@ describe('createServerMessageQueue acceptance', () => {
       onClaimedRun,
     })
 
-    // When a normal message is submitted.
     await queue.enqueue(message('rejected'))
 
-    // Then no queue item is invented and failure remains visible.
     expect(queue.adapter.items).toEqual([])
     expect(queue.getSnapshot().lastOperation).toEqual({
       kind: 'failed',

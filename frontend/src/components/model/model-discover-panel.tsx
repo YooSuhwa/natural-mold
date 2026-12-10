@@ -28,18 +28,11 @@ import type { DiscoveredModel, ModelKind } from '@/lib/types/model'
 import { modelKindPayload, modelKindValid, parseEmbeddingDimensions } from './model-kind-fields'
 
 interface ModelDiscoverPanelProps {
-  /** Q14: which models to list and register (chat by default). */
   kind?: ModelKind
-  /** Vector width given to every picked embedding model. */
   dimensions?: string
   onComplete?: () => void
 }
 
-/**
- * Resource-locator "List" mode body. The user picks an LLM credential, asks
- * the backend to enumerate available models from that provider, then ticks
- * the ones to register. Pricing/source is enriched server-side.
- */
 export function ModelDiscoverPanel({
   kind = 'chat',
   dimensions = '',
@@ -52,7 +45,6 @@ export function ModelDiscoverPanel({
   const create = useCreateModel()
 
   const [credentialId, setCredentialId] = useState<string>('')
-  // Results belong to the kind they were discovered for; another kind needs a new search.
   const [discovered, setDiscovered] = useState<{
     kind: ModelKind
     models: DiscoveredModel[]
@@ -61,7 +53,6 @@ export function ModelDiscoverPanel({
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
-  // model_name → bool: whether the per-row preview test is shown.
   const [testRow, setTestRow] = useState<string | null>(null)
 
   const llmCredentials = useMemo<Credential[]>(() => {
@@ -83,9 +74,6 @@ export function ModelDiscoverPanel({
           (r) => r.model_name.toLowerCase().includes(q) || r.display_name.toLowerCase().includes(q),
         )
       : results
-    // M11 — Float models with at least one benchmark score above unranked
-    // ones so users see the strongest options first. We don't mutate the
-    // upstream array; `toSorted` is intentionally avoided for older runtimes.
     return [...matched].sort((a, b) => rankingScoreFor(b.rankings) - rankingScoreFor(a.rankings))
   }, [results, search])
 
@@ -149,9 +137,6 @@ export function ModelDiscoverPanel({
             supports_function_calling: m.supports_function_calling,
             supports_reasoning: m.supports_reasoning,
             source: m.source,
-            // Capture user intent: the credential they used to discover
-            // becomes the model's default credential. Health panel and
-            // future auto-binding flows will respect this.
             default_credential_id: credentialId || null,
           }),
         ),
@@ -178,12 +163,6 @@ export function ModelDiscoverPanel({
             disabled={llmCredentials.length === 0}
           >
             <SelectTrigger id="discover-cred" className="w-full">
-              {/*
-                Base-UI Select.Value receives a function child for custom
-                rendering of the selected item — without it, the raw `value`
-                (credential UUID) leaks through because our SelectItem
-                children are JSX rather than a plain string.
-              */}
               <SelectValue
                 placeholder={
                   llmCredentials.length === 0 ? t('noCredential') : t('selectCredential')

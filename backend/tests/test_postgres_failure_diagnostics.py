@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -19,7 +21,6 @@ from tests.postgres_failure_diagnostics_support import (
 def test_failed_lifecycle_retains_redacted_traceback_after_owned_root_cleanup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Given an early traceback, sensitive dummy values, and a long final summary.
     child_output = "\n".join(
         [
             "_____ test_archive_first _____",
@@ -34,12 +35,10 @@ def test_failed_lifecycle_retains_redacted_traceback_after_owned_root_cleanup(
     )
     _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, child_output)
 
-    # When the failed child outcome survives owned-root cleanup.
     outcome = postgres_test_runner._run_scenario(
         "agent-lifecycle", process_id=999999, process_identity="d" * 64
     )
 
-    # Then actionable structural trace data remains without local secret values.
     assert outcome["failure_reason"] == "child_exit", outcome
     assert outcome["cleanup_run_root_removed"] is True
     assert not Path(str(outcome["run_root"])).exists()
@@ -59,7 +58,6 @@ def test_failed_lifecycle_retains_redacted_traceback_after_owned_root_cleanup(
 def test_failed_all_retains_redacted_traceback_after_owned_root_cleanup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Given the same bounded child failure evidence in the canonical all-mode runner.
     child_output = "\n".join(
         [
             "_____ test_all_mode_failure _____",
@@ -72,12 +70,10 @@ def test_failed_all_retains_redacted_traceback_after_owned_root_cleanup(
     )
     _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, child_output)
 
-    # When the failed all-mode child outcome survives owned-root cleanup.
     outcome = postgres_test_runner._run_scenario(
         "all", process_id=999999, process_identity="d" * 64
     )
 
-    # Then the canonical bounded structural diagnostics are returned without secrets.
     assert outcome["failure_reason"] == "child_exit", outcome
     assert outcome["cleanup_run_root_removed"] is True
     diagnostics = outcome["child_failure_diagnostics"]
@@ -89,15 +85,12 @@ def test_failed_all_retains_redacted_traceback_after_owned_root_cleanup(
 
 
 def test_failure_diagnostics_reports_record_and_text_truncation_without_values() -> None:
-    # Given more structural records than the manifest bound and one oversized path.
     long_path = f"tests/{'a' * 600}.py:1: in test_long_path"
     locations = [f"tests/example_{index}.py:2: in test_failure" for index in range(69)]
     output = "\n".join([long_path, *locations, "Authorization: Bearer never-retain-this-value"])
 
-    # When structural diagnostics are built from the full child output.
     diagnostics = build_child_failure_diagnostics(output)
 
-    # Then both bounds and omission truth remain explicit without raw values.
     assert diagnostics["structural_record_count"] == STRUCTURAL_RECORD_LIMIT
     assert diagnostics["omitted_structural_record_count"] == 6
     assert diagnostics["structural_records_truncated"] is True
@@ -107,7 +100,6 @@ def test_failure_diagnostics_reports_record_and_text_truncation_without_values()
 
 
 def test_failure_diagnostics_accepts_only_safe_pipe_indented_exception_group_lines() -> None:
-    # Given pytest ExceptionGroup formatting around safe frames and unsafe arbitrary body lines.
     output = "\n".join(
         [
             "  | tests/integration/test_agent_lifecycle_chat_races.py:91: in test_archive_first",
@@ -119,10 +111,8 @@ def test_failure_diagnostics_accepts_only_safe_pipe_indented_exception_group_lin
         ]
     )
 
-    # When the structural parser receives pipe-indented group output.
     diagnostics = build_child_failure_diagnostics(output)
 
-    # Then only the same strict safe frame and terminal exception records survive.
     assert diagnostics["records"] == [
         "tests/integration/test_agent_lifecycle_chat_races.py:91:in test_archive_first",
         "tests/integration/test_agent_lifecycle_chat_races.py:103:AssertionError",
@@ -132,3 +122,48 @@ def test_failure_diagnostics_accepts_only_safe_pipe_indented_exception_group_lin
     assert "another-pipe-secret" not in serialized
     assert "outside.py" not in serialized
     assert "not-a-line" not in serialized
+
+
+def test_blocked_heartbeat_failure_reaches_ci_with_its_stage_and_reason(tmp_path: Path) -> None:
+    job = "conversation.room.run@v4"
+    node = (
+        "tests/integration/test_conversation_worker_ownership.py::"
+        f"test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory[{job}]"
+    )
+    record = f"heartbeat check: {job} / wait for lease loss (5s) / TimeoutError"
+    output = "\n".join(
+        [
+            *["tests/other.py:11: in other_frame"] * STRUCTURAL_RECORD_LIMIT,
+            f"E           {record}",
+            f"E           {record}: private exception detail",
+        ]
+    )
+    diagnostics = build_child_failure_diagnostics(output)
+    assert diagnostics["records"][0] == record
+    diagnostics["records"].extend(
+        [
+            f"{record}: private manifest detail",
+            "FAILED tests/other.py::test_other - TimeoutError",
+            "FAILED tests/other.py::test_other - TimeoutError: private exception text",
+        ]
+    )
+    manifest = tmp_path / "failed.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "scenarios": [
+                    {
+                        "test_receipt": {"failed_node_ids": [node]},
+                        "child_failure_diagnostics": diagnostics,
+                    }
+                ]
+            }
+        )
+    )
+    reporter = Path(__file__).resolve().parents[2] / "scripts/postgres_failure_diagnostics.py"
+    lines = subprocess.check_output([sys.executable, str(reporter), str(manifest)], text=True)
+    assert f"failed node: {node}" in lines.splitlines()
+    assert f"failure record: {record}" in lines.splitlines()
+    assert "failure record: tests/other.py:11:in other_frame" in lines.splitlines()
+    assert "failure record: FAILED tests/other.py::test_other - TimeoutError" in lines.splitlines()
+    assert "private" not in lines

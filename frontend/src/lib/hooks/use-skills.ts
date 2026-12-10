@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { skillsApi } from '@/lib/api/skills'
 import { isNotFoundError } from '@/lib/api/error-ui'
 import { skillQueryKeys, type SkillListQueryParams } from '@/lib/query-keys/skills'
+import { toolApprovalQueryKeys } from '@/lib/query-keys/tool-approval'
+import type { ToolApprovalToolV1 } from '@/lib/types/runtime-policy'
 import { requiredQueryValue } from './required-query-value'
 import type {
   SkillContentUpdateRequest,
@@ -11,12 +13,10 @@ import type {
   SkillMetadataUpdateRequest,
 } from '@/lib/types/skill'
 
-/** Feature-level export adapter for route components. */
 export function getSkillExportUrl(skillId: string): string {
   return skillsApi.exportUrl(skillId)
 }
 
-/** Treat a skill already deleted in another flow as an idempotent success. */
 export function isSkillNotFoundError(error: unknown): boolean {
   return isNotFoundError(error)
 }
@@ -34,9 +34,6 @@ export function useSkill(id: string | null | undefined) {
     queryKey: skillQueryKeys.detail(id),
     queryFn: () => skillsApi.get(requiredQueryValue(id, 'skill id')),
     enabled: !!id,
-    // 스튜디오는 같은 detail을 셸·breadcrumb·탭 페이지 3곳이 구독하고 탭
-    // 전환마다 remount한다 — staleTime 0이면 전환마다 enrichment 재조회.
-    // 뮤테이션은 invalidate로 갱신하므로 목록(useSkills)과 동일 상한이 안전.
     staleTime: 30_000,
   })
 }
@@ -82,6 +79,20 @@ export function useUpdateSkillMetadata() {
       qc.invalidateQueries({ queryKey: skillQueryKeys.all })
       qc.invalidateQueries({ queryKey: skillQueryKeys.detail(id) })
     },
+  })
+}
+
+export function useSetSkillApprovalDefault() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, value }: { id: string; value: ToolApprovalToolV1 | null }) =>
+      skillsApi.setApprovalDefault(id, value),
+    onSettled: (_data, _error, { id }) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: skillQueryKeys.all }),
+        qc.invalidateQueries({ queryKey: skillQueryKeys.detail(id) }),
+        qc.invalidateQueries({ queryKey: toolApprovalQueryKeys.all }),
+      ]),
   })
 }
 

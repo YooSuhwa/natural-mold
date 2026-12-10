@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { mcpApi } from '@/lib/api/mcp'
 import { mcpServerQueryKeys } from '@/lib/query-keys/mcp-servers'
+import { toolApprovalQueryKeys } from '@/lib/query-keys/tool-approval'
+import type { ToolApprovalToolV1 } from '@/lib/types/runtime-policy'
 import { requiredQueryValue } from './required-query-value'
 import type {
   McpFromRegistryRequest,
@@ -94,6 +96,22 @@ export function useReviewMcpTool(serverId: string) {
   })
 }
 
+export function useSetMcpApprovalDefault(serverId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { toolId?: string; value: ToolApprovalToolV1 | null }) => {
+      if (input.toolId) await mcpApi.setToolApprovalDefault(serverId, input.toolId, input.value)
+      else await mcpApi.setApprovalDefault(serverId, input.value)
+    },
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: mcpServerQueryKeys.detail(serverId) }),
+        qc.invalidateQueries({ queryKey: mcpServerQueryKeys.allTools }),
+        qc.invalidateQueries({ queryKey: toolApprovalQueryKeys.all }),
+      ]),
+  })
+}
+
 export function useProbeMcpServer() {
   return useMutation({
     mutationFn: (data: McpProbeRequest) => mcpApi.probe(data),
@@ -108,9 +126,6 @@ export function useAllMcpTools() {
   })
 }
 
-// -- M8: Registry -----------------------------------------------------------
-
-/** One-click MCP server templates. Cached for 5 min — registry rarely changes. */
 export function useMcpRegistry() {
   return useQuery({
     queryKey: mcpServerQueryKeys.registry,
@@ -127,10 +142,6 @@ export function useCreateFromRegistry() {
   })
 }
 
-// -- Import / Export --------------------------------------------------------
-
-/** Bulk-import MCP servers from a Claude Desktop config. Invalidates the
- *  list so newly-created rows appear immediately. */
 export function useImportMcpServers() {
   const qc = useQueryClient()
   return useMutation({
@@ -139,7 +150,6 @@ export function useImportMcpServers() {
   })
 }
 
-/** Lazy export — caller fetches on click and triggers a browser download. */
 export function useExportMcpServers() {
   return useMutation({
     mutationFn: () => mcpApi.exportServers(),

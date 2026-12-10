@@ -19,12 +19,11 @@ from pathlib import Path
 
 PARAM = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)(?::[a-z]+)?\}")
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-# Cookie-authenticated policy kinds; KEY (/v1 API keys), PUBLIC, SHARE_TOKEN, E2E_ONLY excluded.
 SESSION_KINDS = frozenset(
     {"RES", "PRIVATE", "SELF", "CAP", "CANDIDATES", "GOVERNANCE", "SUPER", "CATALOG"}
 )
 IDOR_KINDS = frozenset({"RES", "PRIVATE", "SELF", "GOVERNANCE", "CAP"})
-MISSING_ID = "00000000-0000-4000-8000-000000000105"  # exists nowhere
+MISSING_ID = "00000000-0000-4000-8000-000000000105"
 PLACEHOLDERS = {
     "file_path": "SKILL.md",
     "requirement_key": "i05-probe",
@@ -32,7 +31,7 @@ PLACEHOLDERS = {
     "filename": "i05-probe.png",
     "tool_call_id": "i05-probe",
     "key": "i05-probe",
-    "resource_type": "tool",  # credential-bindings enum; a UUID would fail path validation
+    "resource_type": "tool",
 }
 
 
@@ -181,7 +180,7 @@ def dump_inventory() -> list[RouteEntry]:
             continue
         policy = policy_of(route.endpoint)
         kind = getattr(policy, "kind", "NONE")
-        if kind == "E2E_ONLY":  # test helpers never ship to staging
+        if kind == "E2E_ONLY":
             continue
         for method in sorted(route.methods):
             entries.append(
@@ -196,7 +195,7 @@ def dump_inventory() -> list[RouteEntry]:
     return entries
 
 
-def main() -> int:  # pragma: no cover - CLI wrapper
+def main() -> int:
     parser = argparse.ArgumentParser(description="dump the authz route inventory as JSON")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()

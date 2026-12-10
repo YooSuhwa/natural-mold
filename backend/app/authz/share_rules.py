@@ -4,7 +4,7 @@
   (``grant_validation.check_principal`` enforces D21; agents are delegation-only).
 * Levels: the type's 10.1 levels, at most ``manager``; ownership moves only by transfer,
   so the owner is never a grant principal.
-* ``expires_at``: agent ``consumer`` (run) shares only (``non_expired_grant``).
+* ``expires_at``: agent ``consumer`` (run) and room shares (``non_expired_grant``).
 * Organization-wide shares need ``cap_share_org_wide``.
 * Credentials (personal accounts): only the owner shares them; a manager grantee or a
   company admin gets the 403 a visible caller without ``can_share`` gets.
@@ -29,6 +29,7 @@ from app.authz.org_permissions import organization_permissions
 from app.authz.service import AuthzService
 from app.authz.share_targets import ShareRow, ShareType, is_owner
 from app.models.authz import ResourceGrant
+from app.models.room import Room
 from app.schemas.grant import GrantCreate
 
 ORG_WIDE_CAP = "cap_share_org_wide"
@@ -43,13 +44,21 @@ def utc(value: datetime | None) -> datetime | None:
 def check_level(kind: ShareType, row: ShareRow, body: GrantCreate) -> None:
     if body.level not in kind.levels:
         raise invalid("level")
-    if body.expires_at is not None and (kind.name != "agent" or body.level != "consumer"):
+    if isinstance(row, Room):
+        if row.archived_at is not None:
+            raise invalid("archived")
+        if body.principal.type not in ("user", "group"):
+            raise invalid("principal")
+        expires_at = utc(body.expires_at)
+        if expires_at is not None and expires_at <= datetime.now(UTC):
+            raise invalid("expired")
+    elif body.expires_at is not None and (kind.name != "agent" or body.level != "consumer"):
         raise invalid("expires_at")
     if body.principal.type == "user" and body.principal.id == row.user_id:
-        raise invalid("owner")  # the owner holds every level already; transfer moves it
+        raise invalid("owner")
 
 
-_RANK: Final = {"consumer": 0, "viewer": 1, "editor": 2, "manager": 3}
+_RANK: Final = {"consumer": 0, "viewer": 1, "member": 1, "editor": 2, "manager": 3}
 
 
 def require_credential_owner(kind: ShareType, row: ShareRow, ctx: OrgContext) -> None:

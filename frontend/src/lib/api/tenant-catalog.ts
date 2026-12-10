@@ -2,6 +2,7 @@ import { apiFetch } from './client'
 import { tenantPath, tenantVersionHeader } from './tenant-admin'
 import type {
   CatalogOverride,
+  PromptCacheSetting,
   TenantCatalogPolicy,
   TenantCredential,
   TenantCredentialCreate,
@@ -21,9 +22,13 @@ function json(method: string, body?: unknown, headers?: Record<string, string>):
 const idPath = (tenantId: string, kind: string, id: string) =>
   tenantPath(tenantId, `/${kind}/${encodeURIComponent(id)}`)
 
-/** S07 company models, shared credentials, service LLM and catalog (E-07). */
 export const tenantCatalogApi = {
   listModels: (tenantId: string) => apiFetch<TenantModelList>(tenantPath(tenantId, '/models')),
+  putPromptCache: (tenantId: string, orgIds: string[] | null, version: string) =>
+    apiFetch<PromptCacheSetting>(
+      tenantPath(tenantId, '/models/prompt-cache'),
+      json('PUT', { org_ids: orgIds }, tenantVersionHeader(version)),
+    ),
   createModel: (tenantId: string, data: TenantModelCreate) =>
     apiFetch<TenantModel>(tenantPath(tenantId, '/models'), json('POST', data)),
   updateModel: (tenantId: string, modelId: string, data: TenantModelUpdate) =>

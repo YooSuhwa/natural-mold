@@ -1,8 +1,11 @@
+import { acceptedPhysicalRun, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
+import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
   API_BASE,
   apiDeleteOk,
   apiGetJson,
+  apiJson,
   apiPostJson,
   expect,
   failWithBody,
@@ -12,6 +15,7 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import {
+  FINAL_TEXT,
   approveExecuteInSkill,
   expectFinalTextVisible,
   records,
@@ -26,8 +30,6 @@ import {
 } from './langgraph-v3-helpers'
 import { waitForThreadStateText } from './langgraph-v3-state-helpers'
 
-const SCRIPTED_PROVIDER = 'e2e_scripted'
-const SCRIPTED_MODEL = 'document-artifact-scripted'
 const SECRET_TOOL_ARGS_REQUEST = 'secret_tool_arg=true'
 const SECRET_TOOL_ARG_VALUE = 'moldy-e2e-secret-token-should-not-persist'
 const TOKEN_USAGE_MARKER = 'E2E_TOKEN_USAGE_STREAM'
@@ -46,15 +48,6 @@ interface MessageRow {
   readonly branchIndex: number | null
   readonly branchTotal: number | null
   readonly siblingCheckpointIds: readonly string[]
-}
-
-async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = records(await apiGetJson(request, `${API_BASE}/api/models`), 'models')
-  const model = models.find(
-    (row) => row.provider === SCRIPTED_PROVIDER && row.model_name === SCRIPTED_MODEL,
-  )
-  if (!model) throw new Error('E2E scripted model is not seeded')
-  return stringField(model, 'id', 'scripted model')
 }
 
 async function createScriptedAgent(
@@ -152,9 +145,24 @@ async function loadMessages(
   request: APIRequestContext,
   conversationId: string,
 ): Promise<MessageRow[]> {
-  return messageRows(
-    await apiGetJson(request, `${API_BASE}/api/conversations/${conversationId}/messages`),
-  )
+  const url = `${API_BASE}/api/conversations/${conversationId}/messages`
+  let rows: MessageRow[] = []
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(url)
+        if (response.status() === 409) {
+          const body: unknown = await response.json()
+          if (isRecord(body) && isRecord(body.error) && body.error.code === 'AG_UI_SNAPSHOT_REQUIRED')
+            return 'snapshot required'
+        }
+        rows = messageRows(await apiJson(response, `GET ${url}`))
+        return 'ready'
+      },
+      { timeout: 15_000 },
+    )
+    .toBe('ready')
+  return rows
 }
 
 async function waitForMessage(
@@ -212,8 +220,6 @@ function countMessages(
 }
 
 async function expectPersistedRunSummary(page: Page, runId: string): Promise<void> {
-  // Live activity shares this test id; only the transcript summary proves the
-  // browser consumed the persisted run-detail response before a deliberate reload.
   const summary = page.locator(
     `[data-testid="run-summary"][data-run-id="${runId}"]:not([data-testid="run-activity-strip"] *)`,
   )
@@ -250,10 +256,6 @@ function firstDebugTraceId(value: unknown): string {
 
 test.describe('LangGraph v3 regression coverage', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
 
   test('restores an interrupted HITL run after reload and redacts protocol traces/share data', async ({
     page,
@@ -338,16 +340,7 @@ test.describe('LangGraph v3 regression coverage', () => {
   }) => {
     test.setTimeout(180_000)
     const setup = await setupLangGraphV3Agent(request)
-    // G10: the subagent pill shows the human-readable child agent name, not the
-    // raw runtime name (`agent_<8hex>`). The backend ships a runtime_name ->
-    // display_name map over the `moldy.subagent_names` side-channel and the card
-    // substitutes it at the display layer; the SDK's raw `subagent_type` snapshot
-    // is untouched. This chip must stay the display name across live / reload /
-    // HITL resume / pure-hydration reload.
     const subagentChip = page.getByText(setup.childName).first()
-    // The delegated subagent's scoped final report. It renders inside the
-    // subagent card body, so it is only visible when that card is expanded —
-    // exactly the state the reload-hydration regression collapsed.
     const subagentResult = page.getByText('E2E subagent scoped result ready.').first()
     try {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
@@ -358,47 +351,40 @@ test.describe('LangGraph v3 regression coverage', () => {
       await expect(page.getByText('Render delegated subagent progress').first()).toBeVisible({
         timeout: 30_000,
       })
-      // Live (before any reload): the subagent card is expanded with its result.
       await expect(subagentChip).toBeVisible()
       await expect(subagentResult).toBeVisible()
 
-      // The subagent finished before the HITL interrupt, so on reload its
-      // discovery snapshot is seeded asynchronously from getState. Regression:
-      // CollapsiblePill read `defaultExpanded` only at mount, so the card mounted
-      // collapsed and never re-expanded once the snapshot landed — hiding the
-      // scoped result after reload. Wait for the subagent state to persist first
-      // so getState actually carries it.
       await waitForThreadStateText(
         request,
         setup.conversationId,
         'Render delegated subagent progress',
       )
+      await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible()
       await page.reload()
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
         timeout: 30_000,
       })
+      const continuation = page.waitForResponse((response) =>
+        Boolean(readAgUiRunInput(response.request(), setup.conversationId)?.resume?.length),
+      )
       await approveExecuteInSkill(page)
+      const resumedRunId = await acceptedPhysicalRun(request, await continuation)
+      await waitForRunStatus(request, setup.conversationId, resumedRunId, 'completed')
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
-      await expectFinalTextVisible(page)
+      await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
 
-      // After reload + resume the scoped result is back inline in the transcript
-      // (no right-rail click) — this is the assertion the fix restores.
       await expect(subagentChip).toBeVisible()
       await expect(subagentResult).toBeVisible({ timeout: 30_000 })
 
-      // A second reload of the now-completed thread exercises the pure hydration
-      // path (no live stream at all): the subagent card must rehydrate expanded.
+      await expectPersistedRunSummary(page, resumedRunId)
       await page.reload()
-      await expectFinalTextVisible(page)
+      await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
       await expect(subagentChip).toBeVisible()
       await expect(subagentResult).toBeVisible({ timeout: 30_000 })
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {
-      // Stop background hydration before deleting the displayed conversation.
-      // Otherwise its final reads race the cascading agent cleanup and report
-      // expected 404 responses as product network failures.
       await page.close()
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)
@@ -417,13 +403,13 @@ test.describe('LangGraph v3 regression coverage', () => {
         conversationId,
         'E2E branch persistence first turn',
       )
+      await waitForRunStatus(request, conversationId, firstRunId, 'completed')
       await waitForMessage(
         request,
         conversationId,
         'assistant',
         'E2E scripted document model is ready.',
       )
-      await waitForRunStatus(request, conversationId, firstRunId, 'completed')
       await expectPersistedRunSummary(page, firstRunId)
       await page.reload()
       await expectPersistedRunSummary(page, firstRunId)
@@ -431,8 +417,8 @@ test.describe('LangGraph v3 regression coverage', () => {
       const regeneratedRunId = await waitForAcceptedRunStart(page, conversationId, async () => {
         await page.getByRole('button', { name: '재생성' }).first().click()
       })
-      const regenerated = await waitForAssistantBranch(request, conversationId, 1)
       await waitForRunStatus(request, conversationId, regeneratedRunId, 'completed')
+      const regenerated = await waitForAssistantBranch(request, conversationId, 1)
       await expectPersistedRunSummary(page, regeneratedRunId)
 
       const previousCheckpointId = regenerated.siblingCheckpointIds[0]
@@ -470,12 +456,11 @@ test.describe('LangGraph v3 regression coverage', () => {
       const prompt = 'E2E_SLOW_STREAM reconnect dedupe'
 
       await page.goto(`/agents/${setup.agentId}/conversations/${conversationId}`)
-      await sendMessage(page, prompt)
+      const acceptedId = await sendMessageForRun(page, conversationId, prompt)
       await expect(page.locator(`[data-moldy-run-spinner="${conversationId}"]`)).toBeVisible({
         timeout: 10_000,
       })
-      // Ensure reload happens after the durable active-run record is visible to the API.
-      await waitForActiveRun(request, conversationId)
+      expect(await waitForActiveRun(request, conversationId)).toBe(acceptedId)
 
       await page.reload()
       const restoredSpinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)

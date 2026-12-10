@@ -318,7 +318,6 @@ async def test_rollback_package_missing_skill_md_fails_before_mutation(
             user_id=TEST_USER_ID,
             operation="create",
         )
-        # 스냅샷 zip을 SKILL.md 없는 손상본으로 교체.
         snapshot_path = tmp_path / first.object_key
         with zipfile.ZipFile(snapshot_path, "w") as archive:
             archive.writestr("scripts/run.py", "print('v0')\n")
@@ -331,7 +330,6 @@ async def test_rollback_package_missing_skill_md_fails_before_mutation(
                 revision=first,
                 context=unit_context(TEST_USER_ID),
             )
-        # 디스크 무변경 — 현재 패키지 파일이 그대로 살아 있어야 한다.
         assert skill_service.get_file_bytes(skill, "SKILL.md")
         assert skill_service.get_file_bytes(skill, "scripts/run.py") == b"print('v1')\n"
 
@@ -376,7 +374,6 @@ async def test_rollback_package_zip_slip_snapshot_fails_before_mutation(
                 revision=first,
                 context=unit_context(TEST_USER_ID),
             )
-        # 디스크 무변경.
         assert skill_service.get_file_bytes(skill, "scripts/run.py") == b"print('v1')\n"
 
 
@@ -421,7 +418,6 @@ async def test_rollback_package_malformed_yaml_fails_before_mutation(
                 revision=first,
                 context=unit_context(TEST_USER_ID),
             )
-        # 디스크 무변경.
         assert skill_service.get_file_bytes(skill, "scripts/run.py") == b"print('v1')\n"
 
 

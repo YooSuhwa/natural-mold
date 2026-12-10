@@ -74,7 +74,7 @@ def test_ci_lanes_are_exact_and_mutually_exclusive() -> None:
     assert live[trigger_start:trigger_end] == "on:\n  workflow_dispatch:\n\n"
 
     steps = _workflow_steps(live)
-    execution = _named_step(steps, "Run the configured live allowlist")
+    execution = _named_step(steps, "Run the exact four-case live allowlist")
     secret_steps = tuple(step for step in steps if SECRET_EXPRESSION.search(step))
     assert secret_steps == (execution,)
     assert {
@@ -94,11 +94,40 @@ def test_ci_lanes_are_exact_and_mutually_exclusive() -> None:
     assert _run_body(_named_step(steps, "Govern skips")) == "bun run --cwd frontend lint:e2e-skips"
 
 
+def test_nightly_runs_goal_notifications_and_org_accessibility() -> None:
+    workflow = _workflow("nightly-e2e.yml")
+    _, matrix = workflow.split("matrix:\n", 1)
+    full, goals, axe = re.split(
+        r"^          - name: (?:scripted-full|goal-notifications|org-authz-axe)\n",
+        matrix,
+        maxsplit=3,
+        flags=re.MULTILINE,
+    )[1:]
+
+    assert "controls: {}" in full and "specs: []" in full
+    assert 'E2E_CHAT_GOAL_NOTIFICATIONS: "1"' in goals and "E2E_ORG_AUTHZ:" not in goals
+    assert _nightly_spec_filters(goals) == [
+        "e2e/chat-goal-approval-notification.spec.ts",
+        "e2e/chat-goal-notifications.spec.ts",
+        "e2e/chat-goal-steer-notice.spec.ts",
+    ]
+    assert 'E2E_ORG_AUTHZ: "1"' in axe and "E2E_CHAT_GOAL_NOTIFICATIONS:" not in axe
+    assert _nightly_spec_filters(axe) == ["e2e/a11y/org-authz-axe.spec.ts"]
+    steps = _workflow_steps(workflow)
+    execution = _named_step(steps, "Govern skips and run deterministic full suite")
+    assert "env: ${{ matrix.controls }}" in execution
+    assert "join(matrix.specs, ' ')" in _run_body(execution)
+
+
+def _nightly_spec_filters(matrix_row: str) -> list[str]:
+    return re.findall(r"^              - (e2e/[^\n]+\.spec\.ts)$", matrix_row, re.MULTILINE)
+
+
 def test_all_browser_e2e_workflows_install_locked_chromium_before_execution() -> None:
     execution_steps = {
         "ci.yml": "Govern skips and run deterministic PR smoke",
         "nightly-e2e.yml": "Govern skips and run deterministic full suite",
-        "live-e2e.yml": "Run the configured live allowlist",
+        "live-e2e.yml": "Run the exact four-case live allowlist",
     }
     for workflow_name, execution_name in execution_steps.items():
         steps = _workflow_steps(_workflow(workflow_name))
@@ -116,16 +145,16 @@ def test_artifacts_upload_only_after_redaction_cleanup_with_fixed_retention() ->
     for name, days in expected.items():
         workflow = _workflow(name)
         validation = workflow.index("Validate cleanup and redacted artifact contract")
-        upload = workflow.index("actions/upload-artifact@v4", validation)
+        upload = workflow.index("actions/upload-artifact@", validation)
         assert validation < upload
         assert f"retention-days: {days}" in workflow
         assert "if-no-files-found: error" in workflow
 
 
 def test_pr_smoke_preserves_failure_artifacts_for_diagnosis() -> None:
-    workflow_steps = _workflow_steps(_workflow("ci.yml"))
+    workflow_steps = _workflow_steps(_job("pr-scripted-smoke"))
     validation = _named_step(workflow_steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@v4" in step)
+    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@" in step)
     diagnostic_upload, full_upload = uploads[:2]
 
     assert "id: pr_smoke_artifact_contract" in validation
@@ -184,15 +213,15 @@ def test_frontend_ci_provisions_backend_python_before_script_tests() -> None:
         )
     )
 
-    assert "- uses: astral-sh/setup-uv@v5" in frontend
+    assert "- uses: astral-sh/setup-uv@" in frontend
     assert "cache-dependency-glob: backend/uv.lock" in frontend
     assert backend_sync in frontend
-    assert frontend.index(backend_sync) < frontend.index("- run: bun run vitest run")
+    assert frontend.index(backend_sync) < frontend.index("run_coverage_gate.py frontend")
+    assert "- run: bun run vitest run" not in frontend
 
 
 def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() -> None:
-    workflow = _workflow("ci.yml")
-    backend = workflow[workflow.index("  backend:") : workflow.index("  backend-typecheck:")]
+    backend = _job("backend-unit")
     workspace_install = "\n".join(
         (
             "      - run: bun install --frozen-lockfile",
@@ -201,41 +230,36 @@ def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() ->
     )
     isolated_pytest = "bash scripts/run-isolated-command.sh --cwd backend -- \\"
 
-    assert "- uses: oven-sh/setup-bun@v2" in backend
-    assert "- uses: actions/setup-node@v4" in backend
+    assert "- uses: oven-sh/setup-bun@" in backend
+    assert "- uses: actions/setup-node@" in backend
     assert "node-version-file: .node-version" in backend
     assert workspace_install in backend
     assert backend.index(workspace_install) < backend.index(isolated_pytest)
 
 
-def test_backend_suite_is_measured_once_by_the_isolated_coverage_gate() -> None:
-    backend = _job("backend")
-    gate = _named_step(
-        _workflow_steps(backend), "Run backend suite and enforce reviewed coverage floor"
-    )
-
-    assert _run_body(gate).splitlines() == [
-        "bash scripts/run-isolated-command.sh --cwd backend -- \\",
-        "  uv run python ../scripts/run_coverage_gate.py backend --workers 4",
-    ]
-    other_commands = tuple(
-        line
-        for step in _workflow_steps(backend)
-        if step != gate
-        for line in step.splitlines()
-        if not line.lstrip().startswith("#")
-    )
-    assert not any("pytest" in line or "run_coverage_gate" in line for line in other_commands)
-    assert "timeout-minutes: 45" in backend
+def test_backend_suite_is_measured_once_per_shard_and_the_floor_is_enforced() -> None:
+    unit = _job("backend-unit")
+    gate = _named_step(_workflow_steps(unit), "Measure the backend unit shard")
+    assert "shard: [1, 2, 3, 4]" in unit
+    assert "fail-fast: false" in unit
+    assert "bash scripts/run-isolated-command.sh --cwd backend" in _run_body(gate)
+    assert _run_body(gate).count("run_coverage_gate.py backend --workers 4") == 1
+    assert "--shard ${{ matrix.shard }}" in _run_body(gate)
+    aggregate = _job("backend")
+    assert "needs: [backend-static, backend-unit]" in aggregate
+    assert 'needs.backend-unit.result }}" = success' in aggregate
+    assert 'needs.backend-static.result }}" = success' in aggregate
+    assert "combine_backend_coverage.py" in aggregate
+    assert "pytest" not in aggregate
 
 
 def test_postgres_lane_runs_in_its_own_parallel_job() -> None:
     backend = _job("backend")
-    postgres = _job("backend-postgres")
+    postgres = _job("postgres-shard")
 
     assert "run-isolated-postgres-tests.sh" not in backend
     assert "check-isolation-cleanup.py" not in backend
-    assert "run-isolated-postgres-tests.sh all" in postgres
+    assert "run-isolated-postgres-tests.sh ${{ matrix.shard }}" in postgres
     assert "needs:" not in postgres
     assert "timeout-minutes: 45" in postgres
     assert "fetch-depth: 0" in postgres
@@ -243,14 +267,14 @@ def test_postgres_lane_runs_in_its_own_parallel_job() -> None:
 
 
 def test_backend_ci_validates_postgres_receipt_and_cleanup_after_lane_failure() -> None:
-    steps = _workflow_steps(_job("backend-postgres"))
+    steps = _workflow_steps(_job("postgres-shard"))
     execution = _named_step(steps, "Run disposable PostgreSQL integration lane")
     receipt = _named_step(steps, "Validate PostgreSQL integration receipt")
     cleanup = _named_step(steps, "Verify PostgreSQL integration cleanup")
 
     assert "id: postgres_lane" in execution
     assert _run_body(execution).splitlines() == [
-        "bash scripts/run-isolated-postgres-tests.sh all \\",
+        "bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \\",
         "  --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json",
     ]
     expected_followup_condition = "if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}"
@@ -263,9 +287,9 @@ def test_backend_ci_validates_postgres_receipt_and_cleanup_after_lane_failure() 
 
 
 def test_pr_smoke_uploads_only_the_validated_export_directory() -> None:
-    workflow_steps = _workflow_steps(_workflow("ci.yml"))
+    workflow_steps = _workflow_steps(_job("pr-scripted-smoke"))
     validation = _named_step(workflow_steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@v4" in step)
+    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@" in step)
     full_upload = uploads[1]
 
     assert "--print-artifact-metadata" in validation
@@ -277,7 +301,7 @@ def test_pr_smoke_uploads_only_the_validated_export_directory() -> None:
 def test_nightly_preserves_validated_failure_artifacts_for_diagnosis() -> None:
     steps = _workflow_steps(_workflow("nightly-e2e.yml"))
     validation = _named_step(steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in steps if "actions/upload-artifact@v4" in step)
+    uploads = tuple(step for step in steps if "actions/upload-artifact@" in step)
 
     assert "id: nightly_artifact_contract" in validation
     assert "if: ${{ always() }}" in validation

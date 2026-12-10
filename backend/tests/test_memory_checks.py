@@ -11,8 +11,6 @@ from app.services.memory_checks import (
     normalize_for_checks,
 )
 
-# 900101-1234568 has a valid RRN checksum; 4111111111111111 passes Luhn.
-
 
 @pytest.mark.parametrize(
     ("text", "code"),
@@ -43,7 +41,7 @@ def test_rejects_high_risk_values(text: str, code: str) -> None:
         "버전 1.2.3 으로 배포",
         "일이 많다",
         "주문번호 202411 처리 완료",
-        "카드 4111111111111112 결제",  # fails Luhn
+        "카드 4111111111111112 결제",
         "보고서는 한국어로 짧게 써 줘",
     ],
 )

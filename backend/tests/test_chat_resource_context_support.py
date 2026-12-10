@@ -9,8 +9,10 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import CurrentUser
+from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.agent import Agent
 from app.models.conversation import Conversation
+from app.models.conversation_run_input import ConversationRunInput
 from app.models.message_attachment import MessageAttachment
 from app.models.model import Model
 from app.models.user import User
@@ -20,6 +22,7 @@ from app.services.chat_resource_context import (
     ResourceContextDependencies,
     ResourceContextScope,
 )
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import (
     TEST_ORG_ID,
     TEST_TENANT_ID,
@@ -108,21 +111,31 @@ async def seed_context_attachment(
     return attachment
 
 
-def resource_context_run_start_body(
-    attachment_id: uuid.UUID,
-    request_id: str,
+def context_command(
+    conversation_id: uuid.UUID, attachment_id: uuid.UUID, run_id: str, **controls: str
 ) -> dict[str, Any]:
-    return {
-        "id": request_id,
-        "method": "run.start",
-        "params": {
-            "client_request_id": request_id,
-            "multitask_strategy": "enqueue",
-            "input": {
-                "messages": [{"role": "user", "content": "use context"}],
-                "resource_context": [
-                    {"kind": "file", "id": str(attachment_id), "label": "shown label"}
-                ],
-            },
+    return ag_ui_run_input(
+        conversation_id,
+        runId=run_id,
+        messages=[{"id": "turn", "role": "user", "content": "use context"}],
+        forwardedProps={
+            "moldy": {
+                **controls,
+                "resourceContext": {
+                    "resources": [
+                        {"kind": "file", "id": str(attachment_id), "label": "shown label"}
+                    ]
+                },
+            }
         },
-    }
+    )
+
+
+async def input_for_command(
+    db: AsyncSession, conversation_id: uuid.UUID, run_id: str
+) -> ConversationRunInput:
+    receipt = await db.get(AgUiCommandReceipt, (conversation_id, run_id))
+    assert receipt is not None and receipt.input_id is not None
+    item = await db.get(ConversationRunInput, receipt.input_id)
+    assert item is not None
+    return item

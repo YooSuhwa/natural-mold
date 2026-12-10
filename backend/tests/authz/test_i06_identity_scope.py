@@ -23,6 +23,7 @@ from app.database import (
     SessionTenant,
     bind_identity,
     bind_tenant,
+    identity_membership_tenant,
     identity_scope,
     tenant_session,
 )
@@ -30,18 +31,18 @@ from app.database import (
 TENANT = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
 USER = uuid.UUID("00000000-0000-0000-0000-0000000000c3")
 APP = Path(__file__).resolve().parents[2] / "app"
-# Every place that may open the identity scope (account gateway only).
 IDENTITY_SITES = {
-    # token user, org-context resolution, get_company_db's active company
     ("dependencies.py", "identity_scope"): 3,
-    ("dependencies.py", "bind_identity"): 1,  # get_identity_db
+    ("dependencies.py", "bind_identity"): 1,
     ("routers/auth.py", "get_identity_db"): 1,
     ("routers/auth_sso.py", "get_identity_db"): 1,
-    ("routers/me_orgs.py", "get_identity_db"): 2,  # own memberships in every company
-    ("routers/invitation_accept.py", "get_identity_db"): 1,  # joins a company directory
-    ("tenancy/context.py", "identity_scope"): 1,  # path company: own membership, then bind
-    ("authz/org_control.py", "identity_scope"): 1,  # path organization picks the company
+    ("routers/me_orgs.py", "get_identity_db"): 2,
+    ("routers/me_settings.py", "get_identity_db"): 3,
+    ("routers/invitation_accept.py", "get_identity_db"): 1,
+    ("tenancy/context.py", "identity_scope"): 1,
+    ("authz/org_control.py", "identity_scope"): 1,
     ("authz/org_oversight.py", "identity_scope"): 1,
+    ("authz/membership_sync.py", "identity_membership_tenant"): 2,
 }
 Calls = list[tuple[str, str, int]]
 
@@ -75,7 +76,7 @@ async def test_identity_scope_applies_now_and_clears_before_the_tenant_binding(
     engine, calls = recorded
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with tenant_session(None, maker=maker) as db:
-        await db.execute(text("SELECT 1"))  # unbound transaction already open
+        await db.execute(text("SELECT 1"))
         async with identity_scope(db, USER):
             assert db.info[SCOPE_INFO_KEY] == {"app.scope": "identity", "app.user_id": str(USER)}
             await db.execute(text("SELECT 1"))
@@ -123,7 +124,7 @@ async def test_bound_identity_survives_commits_and_never_becomes_a_company(
         await db.execute(text("SELECT 1"))
         await db.commit()
         await db.execute(text("SELECT 1"))
-        await bind_identity(db)  # idempotent
+        await bind_identity(db)
         with pytest.raises(SessionScopeError):
             await bind_tenant(db, SessionTenant(TENANT, USER))
     assert _scope(calls) == ["identity", "identity"]
@@ -132,8 +133,49 @@ async def test_bound_identity_survives_commits_and_never_becomes_a_company(
             await bind_identity(db)
 
 
+@pytest.mark.parametrize("failed", [False, True])
+async def test_membership_write_restores_identity_scope_in_the_open_transaction(
+    recorded: tuple[AsyncEngine, Calls], failed: bool
+) -> None:
+    engine, calls = recorded
+    async with tenant_session(None, maker=async_sessionmaker(engine)) as db:
+        await bind_identity(db)
+        await db.execute(text("SELECT 1"))
+
+        async def project() -> None:
+            async with identity_membership_tenant(db, TENANT):
+                assert db.info[SCOPE_INFO_KEY] == {"app.tenant_id": str(TENANT)}
+                if failed:
+                    raise LookupError
+
+        if failed:
+            with pytest.raises(LookupError):
+                await project()
+        else:
+            await project()
+        assert db.info[SCOPE_INFO_KEY] == {"app.scope": "identity"}
+        assert _scope(calls) == ["identity", "", "identity"]
+        assert [value for name, value, _ in calls if name == "app.tenant_id"] == [str(TENANT), ""]
+        await db.commit()
+        await db.execute(text("SELECT 1"))
+        assert _scope(calls)[-1] == "identity"
+
+
+async def test_membership_write_keeps_bound_company_and_rejects_a_foreign_company(
+    recorded: tuple[AsyncEngine, Calls],
+) -> None:
+    engine, calls = recorded
+    async with tenant_session(SessionTenant(TENANT, USER), maker=async_sessionmaker(engine)) as db:
+        async with identity_membership_tenant(db, TENANT):
+            await db.execute(text("SELECT 1"))
+        with pytest.raises(SessionScopeError):
+            async with identity_membership_tenant(db, uuid.uuid4()):
+                pytest.fail("entered a foreign company")
+        assert calls == [("app.tenant_id", str(TENANT), 1), ("app.user_id", str(USER), 1)]
+
+
 def _sites() -> dict[tuple[str, str], int]:
-    names = {"identity_scope", "bind_identity", "get_identity_db"}
+    names = {"identity_scope", "bind_identity", "get_identity_db", "identity_membership_tenant"}
     found: dict[tuple[str, str], int] = {}
     for path in sorted(APP.rglob("*.py")):
         if path.name == "database.py" and path.parent == APP:

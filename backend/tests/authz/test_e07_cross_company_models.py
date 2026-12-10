@@ -67,7 +67,7 @@ async def test_blueprint_resolution_is_company_scoped(db: AsyncSession) -> None:
 
 
 async def test_builder_default_model_is_platform_only(db: AsyncSession) -> None:
-    await _foreign(db)  # oldest row, a company model
+    await _foreign(db)
     with patch("app.config.settings.default_agent_model", ""):
         assert await _get_default_model_name(db) == ""
         await platform_model(db)
@@ -116,3 +116,22 @@ async def test_absent_limit_reads_as_allowed(db: AsyncSession) -> None:
     assert TenantLimitSummary.from_tenant(tenant).allow_system_models is True
     tenant.limits = {"allow_system_models": False}
     assert TenantLimitSummary.from_tenant(tenant).allow_system_models is False
+
+
+async def test_fallback_provider_is_checked_before_an_agent_is_saved(db: AsyncSession) -> None:
+    primary = await company_model(db, TEST_TENANT_ID, "Primary")
+    other = await company_model(db, TEST_TENANT_ID, "Secondary")
+    other.provider = "anthropic"
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    assert tenant
+    tenant.settings = {"model_refusal_retry": {"mode": "same_provider"}}
+    await db.flush()
+    data = AgentUpdate(model_id=primary.id, model_fallback_ids=[other.id])
+    with pytest.raises(HTTPException) as error:
+        await _validate_agent_binding_ids(db, data, CTX)
+    assert error.value.status_code == 422
+    tenant.settings = {
+        "model_refusal_retry": {"mode": "allowed_providers", "providers": ["anthropic"]}
+    }
+    await db.flush()
+    await _validate_agent_binding_ids(db, data, CTX)

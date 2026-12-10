@@ -20,7 +20,6 @@ from app.agent_runtime.builder_v3.state import (
     initial_todos,
 )
 
-# 진행 상황 카드를 ToolMessage로 표시하기 위한 가짜 도구 이름.
 PHASE_TIMELINE_TOOL = ToolNames.PHASE_TIMELINE
 
 
@@ -44,7 +43,7 @@ def mark_completed_through(todos: list[PhaseTodo] | None, phase_id: int) -> list
     new_todos: list[PhaseTodo] = []
     for t in base:
         if t["id"] <= phase_id:
-            new_todos.append({**t, "status": "completed"})  # type: ignore[typeddict-item]
+            new_todos.append({**t, "status": "completed"})
         else:
             new_todos.append(t)
     return new_todos

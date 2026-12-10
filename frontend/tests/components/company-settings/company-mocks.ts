@@ -1,10 +1,10 @@
 import type { TenantOverviewDetail } from '@/lib/types/tenant-admin'
 
-/** `vi.mock` factories for the company settings APIs (S05–S07). */
 export const tenantAdminApiMock = {
   tenantAdminApi: {
     rename: vi.fn(),
     getPolicies: vi.fn(),
+    getLimits: vi.fn(),
     putPolicies: vi.fn(),
     listPublicationRequests: vi.fn(),
     approvePublication: vi.fn(),
@@ -23,6 +23,7 @@ export const tenantAdminApiMock = {
 export const tenantCatalogApiMock = {
   tenantCatalogApi: {
     listModels: vi.fn(),
+    putPromptCache: vi.fn(),
     createModel: vi.fn(),
     updateModel: vi.fn(),
     deleteModel: vi.fn(),
@@ -53,8 +54,8 @@ export function makeOverview(
         }
   return {
     id: 'tenant-1',
-    name: 'Hancom',
-    slug: 'hancom',
+    name: 'Sample Company',
+    slug: 'sample-company',
     status: 'active',
     updated_at: VERSION,
     access,
@@ -63,7 +64,6 @@ export function makeOverview(
   }
 }
 
-/** A promise that never settles: keeps a query in its loading state. */
 export function pending<T>(): Promise<T> {
   return new Promise<T>(() => undefined)
 }

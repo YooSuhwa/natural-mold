@@ -16,10 +16,10 @@ import type {
   RegistrationPolicy,
 } from '@/lib/types/organization'
 import { useOrgErrorMessage } from '../lib/error-message'
+import { OrgImagePolicySection } from './org-image-policy-section'
 import { OrgSelectField } from './org-select-field'
 
 const MEMBER_ROLES: readonly DefaultMemberRole[] = ['member', 'builder']
-/** `inherit` = `registration_policy: null` (the company policy applies). */
 type RegistrationChoice = RegistrationPolicy | 'inherit'
 const REGISTRATION: readonly RegistrationChoice[] = [
   'inherit',
@@ -28,10 +28,13 @@ const REGISTRATION: readonly RegistrationChoice[] = [
   'closed',
 ]
 
-/** S08 "가입·공유 정책": default role, join method and public links (`PATCH /api/orgs/{id}`). */
 export function OrgPolicySection({ view, canEdit }: { view: OrganizationView; canEdit: boolean }) {
-  // Remount on a new version so a refetch (also after stale_version) reseeds the form.
-  return <OrgPolicyForm key={view.updated_at} view={view} canEdit={canEdit} />
+  return (
+    <>
+      <OrgPolicyForm key={view.updated_at} view={view} canEdit={canEdit} />
+      <OrgImagePolicySection key={view.id + view.updated_at} view={view} canEdit={canEdit} />
+    </>
+  )
 }
 
 function OrgPolicyForm({ view, canEdit }: { view: OrganizationView; canEdit: boolean }) {

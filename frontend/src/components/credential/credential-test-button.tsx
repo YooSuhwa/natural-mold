@@ -9,9 +9,7 @@ import { Button } from '@/components/ui/button'
 import { useTestCredential, usePreviewTestCredential } from '@/lib/hooks/use-credential-test'
 
 interface CredentialTestButtonProps {
-  /** Either a saved credential ID, or undefined for preview-test mode. */
   credentialId?: string
-  /** For preview-test, the definition + raw form data. */
   preview?: { definition_key: string; data: Record<string, unknown> }
   size?: 'sm' | 'default'
   variant?: 'outline' | 'default' | 'ghost'

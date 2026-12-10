@@ -1,0 +1,3491 @@
+[
+ {
+  "model": "gpt-5.4-mini",
+  "case": "q3_from_scratch",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   20545,
+   1792
+  ],
+  "attempts": 2,
+  "message": "고객 문의를 분류한 뒤, 긴급 문의는 승인 절차를 거쳐 답변 초안을 작성하고 최종 답변을 내보내도록 워크플로를 구성합니다.",
+  "plan": [
+   "입력을 고객 문의로 추가합니다.",
+   "문의 분류 에이전트 다음에 긴급 여부 판정을 추가합니다.",
+   "긴급이면 승인 후 답변 초안을 작성하고, 아니면 바로 답변 초안을 작성합니다.",
+   "승인 거절 시 실패로 종료하고, 최종 답변을 출력합니다."
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "customer_inquiry",
+     "type": "string",
+     "required": true,
+     "label": "고객 문의",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "classify_inquiry",
+     "label": "문의 분류",
+     "type": "agent",
+     "agent_id": "11111111-1111-4111-8111-111111111111",
+     "prompt": [
+      {
+       "text": "다음 고객 문의를 유형과 긴급 여부로 분류하세요.\n고객 문의: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/customer_inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "type": "string",
+        "description": "문의 유형"
+       },
+       "urgent": {
+        "type": "boolean",
+        "description": "긴급 여부"
+       },
+       "reason": {
+        "type": "string",
+        "description": "분류 근거"
+       }
+      },
+      "required": [
+       "type",
+       "urgent",
+       "reason"
+      ]
+     }
+    },
+    {
+     "id": "urgent_check",
+     "label": "긴급 여부 확인",
+     "type": "decision_bool",
+     "condition": {
+      "all": [
+       {
+        "source": "classify_inquiry",
+        "path": "/urgent",
+        "op": "eq",
+        "value": true
+       }
+      ],
+      "any": null
+     }
+    },
+    {
+     "id": "urgent_approval",
+     "label": "긴급 승인",
+     "type": "approval",
+     "title": [
+      {
+       "text": "긴급 문의 답변 작성 승인"
+      }
+     ],
+     "body": [
+      {
+       "text": "다음 문의는 긴급으로 분류되었습니다.\n분류 결과: "
+      },
+      {
+       "ref": {
+        "node": "classify_inquiry",
+        "path": "/type"
+       }
+      },
+      {
+       "text": "\n근거: "
+      },
+      {
+       "ref": {
+        "node": "classify_inquiry",
+        "path": "/reason"
+       }
+      },
+      {
+       "text": "\n답변 초안을 작성해도 되는지 승인해 주세요."
+      }
+     ],
+     "timeout_minutes": 1440,
+     "approver": {
+      "kind": "runner",
+      "user_id": null
+     }
+    },
+    {
+     "id": "draft_reply",
+     "label": "답변 초안 작성",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "text": "다음 고객 문의에 대한 답변 초안을 작성하세요.\n고객 문의: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/customer_inquiry"
+       }
+      },
+      {
+       "text": "\n문의 분류: "
+      },
+      {
+       "ref": {
+        "node": "classify_inquiry",
+        "path": "/type"
+       }
+      },
+      {
+       "text": "\n긴급 여부: "
+      },
+      {
+       "ref": {
+        "node": "classify_inquiry",
+        "path": "/urgent"
+       }
+      },
+      {
+       "text": "\n분류 근거: "
+      },
+      {
+       "ref": {
+        "node": "classify_inquiry",
+        "path": "/reason"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "answer": {
+        "type": "string",
+        "description": "고객에게 보낼 답변 초안"
+       }
+      },
+      "required": [
+       "answer"
+      ]
+     }
+    },
+    {
+     "id": "approval_rejected_fail",
+     "label": "승인 거절 실패",
+     "type": "fail",
+     "reason": "긴급 문의 답변 승인이 거절되어 워크플로를 종료합니다."
+    },
+    {
+     "id": "final_answer",
+     "label": "최종 답변",
+     "type": "output",
+     "fields": {
+      "answer": [
+       {
+        "ref": {
+         "node": "draft_reply",
+         "path": "/answer"
+        }
+       }
+      ],
+      "type": [
+       {
+        "ref": {
+         "node": "classify_inquiry",
+         "path": "/type"
+        }
+       }
+      ],
+      "urgent": [
+       {
+        "ref": {
+         "node": "classify_inquiry",
+         "path": "/urgent"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "classify_inquiry",
+     "when": null
+    },
+    {
+     "from": "classify_inquiry",
+     "to": "urgent_check",
+     "when": null
+    },
+    {
+     "from": "urgent_check",
+     "to": "urgent_approval",
+     "when": "true"
+    },
+    {
+     "from": "urgent_check",
+     "to": "draft_reply",
+     "when": "false"
+    },
+    {
+     "from": "urgent_approval",
+     "to": "draft_reply",
+     "when": "approved"
+    },
+    {
+     "from": "urgent_approval",
+     "to": "approval_rejected_fail",
+     "when": "rejected"
+    },
+    {
+     "from": "draft_reply",
+     "to": "final_answer",
+     "when": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "gpt-5.4-mini",
+  "case": "weekly_report",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   9810,
+   695
+  ],
+  "attempts": 1,
+  "message": "팀 업무 메모를 입력받아 주간 보고서를 작성하고, 위험 항목이 있으면 승인 후 내보내도록 워크플로를 구성합니다. 거절 시에는 실패로 종료합니다.",
+  "plan": [
+   "입력과 보고서 작성 단계를 추가합니다.",
+   "위험 항목 여부를 확인하는 분기와 승인을 연결합니다.",
+   "최종 내보내기와 거절 시 실패 경로를 연결합니다."
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "team_memo",
+     "type": "string",
+     "required": true,
+     "label": "팀 업무 메모",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "weekly_report",
+     "label": "주간 보고 작성",
+     "type": "agent",
+     "agent_id": "33333333-3333-4333-8333-333333333333",
+     "prompt": [
+      {
+       "text": "다음 팀 업무 메모를 바탕으로 주간 보고서를 작성하세요.\n\n팀 업무 메모:\n"
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/team_memo"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "report": {
+        "type": "string",
+        "description": "작성된 주간 보고서"
+       },
+       "has_risk_items": {
+        "type": "boolean",
+        "description": "보고서에 위험 항목이 있는지 여부"
+       },
+       "risk_summary": {
+        "type": "string",
+        "description": "위험 항목 요약"
+       },
+       "export_text": {
+        "type": "string",
+        "description": "내보낼 최종 본문"
+       }
+      },
+      "required": [
+       "report",
+       "has_risk_items",
+       "risk_summary",
+       "export_text"
+      ]
+     }
+    },
+    {
+     "id": "risk_check",
+     "label": "위험 항목 확인",
+     "type": "decision_bool",
+     "condition": {
+      "all": [
+       {
+        "source": "weekly_report",
+        "path": "/has_risk_items",
+        "op": "eq",
+        "value": true
+       }
+      ],
+      "any": null
+     }
+    },
+    {
+     "id": "approval_risk",
+     "label": "위험 항목 승인",
+     "type": "approval",
+     "title": [
+      {
+       "text": "주간 보고서에 위험 항목이 있습니다. 내보내도 될까요?"
+      }
+     ],
+     "body": [
+      {
+       "text": "위험 항목 요약:\n"
+      },
+      {
+       "ref": {
+        "node": "weekly_report",
+        "path": "/risk_summary"
+       }
+      },
+      {
+       "text": "\n\n작성된 보고서:\n"
+      },
+      {
+       "ref": {
+        "node": "weekly_report",
+        "path": "/report"
+       }
+      }
+     ],
+     "timeout_minutes": 10080,
+     "approver": {
+      "kind": "owner",
+      "user_id": null
+     }
+    },
+    {
+     "id": "export_report",
+     "label": "보고서 내보내기",
+     "type": "output",
+     "fields": {
+      "report": [
+       {
+        "ref": {
+         "node": "weekly_report",
+         "path": "/export_text"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "reject_failed",
+     "label": "승인 거절 실패",
+     "type": "fail",
+     "reason": "위험 항목 승인에서 거절되어 작업을 종료했습니다."
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "weekly_report",
+     "when": null
+    },
+    {
+     "from": "weekly_report",
+     "to": "risk_check",
+     "when": null
+    },
+    {
+     "from": "risk_check",
+     "to": "approval_risk",
+     "when": "true"
+    },
+    {
+     "from": "risk_check",
+     "to": "export_report",
+     "when": "false"
+    },
+    {
+     "from": "approval_risk",
+     "to": "export_report",
+     "when": "approved"
+    },
+    {
+     "from": "approval_risk",
+     "to": "reject_failed",
+     "when": "rejected"
+    }
+   ]
+  }
+ },
+ {
+  "model": "gpt-5.4-mini",
+  "case": "research_summary",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   9805,
+   547
+  ],
+  "attempts": 1,
+  "message": "주제를 입력받아 웹 조사 후 답변 작성 에이전트가 요약문을 만들고, 제목과 본문으로 출력하도록 워크플로우를 구성합니다.",
+  "plan": [
+   "입력값에 주제 필드를 추가합니다.",
+   "웹 조사 에이전트를 추가합니다.",
+   "답변 작성 에이전트를 추가합니다.",
+   "조사 결과를 제목/본문으로 출력합니다."
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "topic",
+     "type": "string",
+     "required": true,
+     "label": "주제",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "web_research",
+     "label": "웹 조사",
+     "type": "agent",
+     "agent_id": "44444444-4444-4444-8444-444444444444",
+     "prompt": [
+      {
+       "text": "다음 주제에 대해 웹 자료를 조사해 핵심 사실과 출처를 정리해 주세요. 주제: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/topic"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "research_summary": {
+        "type": "string",
+        "description": "조사 요약"
+       },
+       "sources": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "출처 목록"
+        }
+       }
+      },
+      "required": [
+       "research_summary",
+       "sources"
+      ]
+     }
+    },
+    {
+     "id": "write_summary",
+     "label": "요약문 작성",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "text": "다음 웹 조사 자료를 바탕으로 한국어 요약문을 작성해 주세요. 주제: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/topic"
+       }
+      },
+      {
+       "text": "\n조사 자료: "
+      },
+      {
+       "ref": {
+        "node": "web_research",
+        "path": "/research_summary"
+       }
+      },
+      {
+       "text": "\n출처: "
+      },
+      {
+       "ref": {
+        "node": "web_research",
+        "path": "/sources"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string",
+        "description": "제목"
+       },
+       "body": {
+        "type": "string",
+        "description": "본문"
+       }
+      },
+      "required": [
+       "title",
+       "body"
+      ]
+     }
+    },
+    {
+     "id": "final_output",
+     "label": "최종 출력",
+     "type": "output",
+     "fields": {
+      "title": [
+       {
+        "ref": {
+         "node": "write_summary",
+         "path": "/title"
+        }
+       }
+      ],
+      "body": [
+       {
+        "ref": {
+         "node": "write_summary",
+         "path": "/body"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "web_research",
+     "when": null
+    },
+    {
+     "from": "web_research",
+     "to": "write_summary",
+     "when": null
+    },
+    {
+     "from": "write_summary",
+     "to": "final_output",
+     "when": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "gpt-5.4-mini",
+  "case": "edit_timeout",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   10319,
+   104
+  ],
+  "attempts": 1,
+  "message": "담당자 승인 기한을 2시간으로 변경합니다. 다른 노드와 연결은 그대로 유지합니다.",
+  "plan": [
+   "review 승인 타임아웃을 120분으로 수정합니다."
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "inquiry",
+     "type": "string",
+     "required": true,
+     "label": "문의 내용",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "classify",
+     "label": "문의 분류",
+     "type": "agent",
+     "agent_id": "11111111-1111-4111-8111-111111111111",
+     "prompt": [
+      {
+       "text": "분류: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "category": {
+        "type": "string"
+       },
+       "urgent": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "category",
+       "urgent"
+      ]
+     }
+    },
+    {
+     "id": "is_urgent",
+     "label": "긴급한가",
+     "type": "decision_bool",
+     "condition": {
+      "all": [
+       {
+        "source": "classify",
+        "path": "/urgent",
+        "op": "eq",
+        "value": true
+       }
+      ],
+      "any": null
+     }
+    },
+    {
+     "id": "review",
+     "label": "담당자 승인",
+     "type": "approval",
+     "title": [
+      {
+       "text": "긴급 문의"
+      }
+     ],
+     "body": [],
+     "timeout_minutes": 120
+    },
+    {
+     "id": "draft",
+     "label": "답변 초안",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "answer": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer"
+      ]
+     }
+    },
+    {
+     "id": "done",
+     "label": "출력",
+     "type": "output",
+     "fields": {
+      "answer": [
+       {
+        "ref": {
+         "node": "draft",
+         "path": "/answer"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "rejected",
+     "label": "거절 종료",
+     "type": "fail",
+     "reason": "거절"
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "classify",
+     "when": null
+    },
+    {
+     "from": "classify",
+     "to": "is_urgent",
+     "when": null
+    },
+    {
+     "from": "is_urgent",
+     "to": "review",
+     "when": "true"
+    },
+    {
+     "from": "is_urgent",
+     "to": "draft",
+     "when": "false"
+    },
+    {
+     "from": "review",
+     "to": "draft",
+     "when": "approved"
+    },
+    {
+     "from": "review",
+     "to": "rejected",
+     "when": "rejected"
+    },
+    {
+     "from": "draft",
+     "to": "done",
+     "when": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "gpt-5.4-mini",
+  "case": "rewrite_loop",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   9837,
+   907
+  ],
+  "attempts": 1,
+  "message": "요구사항을 입력받아 답변 초안을 작성·검사하고, 최대 3회 재작성 후에도 통과하지 못하면 승인으로 넘기는 흐름을 추가합니다.",
+  "plan": [
+   "입력값과 작성/검사/승인 단계 추가",
+   "검사 불합격 시 이전 검사 의견을 반영해 재작성하도록 연결",
+   "3회 한도 도달 시 승인, 승인 거절 시 실패 처리",
+   "통과 시 마지막 글을 출력하도록 연결"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "requirement",
+     "type": "string",
+     "required": true,
+     "label": "요구사항",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "draft_response",
+     "label": "답변 초안 작성",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "text": "다음 요구사항을 바탕으로 답변 초안을 작성해 주세요.\n요구사항: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/requirement"
+       }
+      },
+      {
+       "text": "\n이전 검사 의견(있으면 반영): "
+      },
+      {
+       "ref": {
+        "node": "review_response",
+        "path": "/feedback",
+        "previous": true
+       }
+      },
+      {
+       "text": "\n검사에 통과할 수 있도록 명확하고 완성도 있게 작성하세요."
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "draft_text": {
+        "type": "string",
+        "description": "작성된 답변 초안"
+       }
+      },
+      "required": [
+       "draft_text"
+      ]
+     }
+    },
+    {
+     "id": "review_response",
+     "label": "품질 검사",
+     "type": "agent",
+     "agent_id": "55555555-5555-4555-8555-555555555555",
+     "prompt": [
+      {
+       "text": "다음 글이 요구사항을 충족하는지 검사하고, 고칠 점을 알려 주세요.\n요구사항: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/requirement"
+       }
+      },
+      {
+       "text": "\n검사 대상 글: "
+      },
+      {
+       "ref": {
+        "node": "draft_response",
+        "path": "/draft_text"
+       }
+      },
+      {
+       "text": "\n간결하게 합격 여부와 수정 의견을 제시하세요."
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "passed": {
+        "type": "boolean",
+        "description": "통과 여부"
+       },
+       "feedback": {
+        "type": "string",
+        "description": "수정 의견"
+       }
+      },
+      "required": [
+       "passed",
+       "feedback"
+      ]
+     }
+    },
+    {
+     "id": "review_gate",
+     "label": "검사 결과 분기",
+     "type": "decision_bool",
+     "condition": {
+      "all": [
+       {
+        "source": "review_response",
+        "path": "/passed",
+        "op": "eq",
+        "value": true
+       }
+      ],
+      "any": null
+     },
+     "repeat": {
+      "max_rounds": 3
+     }
+    },
+    {
+     "id": "final_approval",
+     "label": "최종 승인",
+     "type": "approval",
+     "title": [
+      {
+       "text": "품질 검사 미통과: 최종 글을 내보낼까요?"
+      }
+     ],
+     "body": [
+      {
+       "text": "요구사항: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/requirement"
+       }
+      },
+      {
+       "text": "\n최종 초안: "
+      },
+      {
+       "ref": {
+        "node": "draft_response",
+        "path": "/draft_text"
+       }
+      },
+      {
+       "text": "\n검사 의견: "
+      },
+      {
+       "ref": {
+        "node": "review_response",
+        "path": "/feedback"
+       }
+      }
+     ],
+     "timeout_minutes": 10080
+    },
+    {
+     "id": "final_output",
+     "label": "최종 글 출력",
+     "type": "output",
+     "fields": {
+      "answer": [
+       {
+        "ref": {
+         "node": "draft_response",
+         "path": "/draft_text"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "workflow_fail",
+     "label": "실패",
+     "type": "fail",
+     "reason": "최종 승인에서 거절되었습니다."
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "draft_response",
+     "when": null
+    },
+    {
+     "from": "draft_response",
+     "to": "review_response",
+     "when": null
+    },
+    {
+     "from": "review_response",
+     "to": "review_gate",
+     "when": null
+    },
+    {
+     "from": "review_gate",
+     "to": "final_output",
+     "when": "true"
+    },
+    {
+     "from": "review_gate",
+     "to": "draft_response",
+     "when": "false"
+    },
+    {
+     "from": "review_gate",
+     "to": "final_approval",
+     "when": "limit"
+    },
+    {
+     "from": "final_approval",
+     "to": "final_output",
+     "when": "approved"
+    },
+    {
+     "from": "final_approval",
+     "to": "workflow_fail",
+     "when": "rejected"
+    }
+   ]
+  }
+ },
+ {
+  "model": "gpt-5.4-mini",
+  "case": "ambiguous",
+  "kind": "proposal",
+  "ok": false,
+  "notes": [
+   "kind proposal (expected question)"
+  ],
+  "tokens": [
+   9761,
+   378
+  ],
+  "attempts": 1,
+  "message": "문서 처리 흐름을 간단히 구성했습니다. 입력 문서를 검토하고, 분류한 뒤, 결과를 정리해 출력합니다.",
+  "plan": [
+   "문서 입력을 받는 시작 입력 추가",
+   "문서 분류 에이전트로 유형 분류",
+   "분류 결과를 바탕으로 출력 생성"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "document",
+     "type": "file",
+     "required": true,
+     "label": "처리할 문서",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "classify_document",
+     "label": "문서 분류",
+     "type": "agent",
+     "agent_id": "11111111-1111-4111-8111-111111111111",
+     "prompt": [
+      {
+       "text": "다음 문서를 읽고 유형과 긴급도를 분류해 주세요. 문서: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/document"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "document_type": {
+        "type": "string",
+        "description": "문서 유형"
+       },
+       "urgency": {
+        "type": "string",
+        "description": "긴급도"
+       },
+       "summary": {
+        "type": "string",
+        "description": "한줄 요약"
+       }
+      },
+      "required": [
+       "document_type",
+       "urgency",
+       "summary"
+      ]
+     }
+    },
+    {
+     "id": "document_result",
+     "label": "문서 처리 결과",
+     "type": "output",
+     "fields": {
+      "document_type": [
+       {
+        "ref": {
+         "node": "classify_document",
+         "path": "/document_type"
+        }
+       }
+      ],
+      "urgency": [
+       {
+        "ref": {
+         "node": "classify_document",
+         "path": "/urgency"
+        }
+       }
+      ],
+      "summary": [
+       {
+        "ref": {
+         "node": "classify_document",
+         "path": "/summary"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "classify_document",
+     "when": null
+    },
+    {
+     "from": "classify_document",
+     "to": "document_result",
+     "when": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "gpt-5.4-mini",
+  "case": "fanout_research",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   9811,
+   822
+  ],
+  "attempts": 1,
+  "message": "주제를 입력받아 하위 주제를 생성하고, 각 하위 주제를 웹 조사한 뒤 전체 결과를 모델로 요약해 출력하도록 워크플로를 구성했습니다.",
+  "plan": [
+   "주제 입력을 위한 입력값을 추가합니다.",
+   "웹 조사 에이전트로 하위 주제 목록을 생성합니다.",
+   "하위 주제마다 웹 조사 에이전트로 상세 조사를 반복합니다.",
+   "모델로 전체 조사 결과를 한 번에 요약하고 출력합니다."
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "topic",
+     "type": "string",
+     "required": true,
+     "label": "주제",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "subtopics",
+     "label": "하위 주제 생성",
+     "type": "agent",
+     "agent_id": "44444444-4444-4444-8444-444444444444",
+     "prompt": [
+      {
+       "text": "다음 주제에 대해 웹 조사하기 좋은 하위 주제 목록을 3~5개 정도 제안해 주세요. 각 항목은 간단명료한 제목이어야 합니다.\n주제: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/topic"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "subtopics": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "하위 주제 제목"
+        }
+       }
+      },
+      "required": [
+       "subtopics"
+      ]
+     }
+    },
+    {
+     "id": "research_each",
+     "label": "하위 주제별 조사",
+     "type": "for_each",
+     "source": "subtopics",
+     "path": "/subtopics",
+     "agent_id": "44444444-4444-4444-8444-444444444444",
+     "prompt": [
+      {
+       "text": "다음 하위 주제를 웹 자료를 바탕으로 자세히 조사해 주세요. 핵심 사실, 쟁점, 최신 동향을 간결하지만 충분히 구체적으로 정리해 주세요.\n하위 주제: "
+      },
+      {
+       "ref": {
+        "node": "item",
+        "path": ""
+       }
+      },
+      {
+       "text": "\n상위 주제: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/topic"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "subtopic": {
+        "type": "string"
+       },
+       "summary": {
+        "type": "string",
+        "description": "조사 요약"
+       }
+      },
+      "required": [
+       "subtopic",
+       "summary"
+      ]
+     },
+     "max_items": 10
+    },
+    {
+     "id": "final_summary",
+     "label": "전체 요약",
+     "type": "llm",
+     "prompt": [
+      {
+       "text": "다음은 상위 주제와 하위 주제별 웹 조사 결과입니다. 이를 바탕으로 한국어로 한 번에 읽히는 최종 요약을 작성해 주세요. 구조는 1) 핵심 요약 2) 하위 주제별 요점 3) 전체 결론 순으로 간결하게 정리하세요.\n상위 주제: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/topic"
+       }
+      },
+      {
+       "text": "\n하위 주제 목록 및 조사 결과:\n"
+      },
+      {
+       "ref": {
+        "node": "research_each",
+        "path": "/items"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "final_summary": {
+        "type": "string",
+        "description": "최종 요약 본문"
+       }
+      },
+      "required": [
+       "final_summary"
+      ]
+     }
+    },
+    {
+     "id": "result",
+     "label": "출력",
+     "type": "output",
+     "fields": {
+      "topic": [
+       {
+        "ref": {
+         "node": "input",
+         "path": "/topic"
+        }
+       }
+      ],
+      "subtopics": [
+       {
+        "ref": {
+         "node": "subtopics",
+         "path": "/subtopics"
+        }
+       }
+      ],
+      "research_results": [
+       {
+        "ref": {
+         "node": "research_each",
+         "path": "/items"
+        }
+       }
+      ],
+      "final_summary": [
+       {
+        "ref": {
+         "node": "final_summary",
+         "path": "/final_summary"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "subtopics",
+     "when": null
+    },
+    {
+     "from": "subtopics",
+     "to": "research_each",
+     "when": null
+    },
+    {
+     "from": "research_each",
+     "to": "final_summary",
+     "when": null
+    },
+    {
+     "from": "final_summary",
+     "to": "result",
+     "when": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "gpt-5.4-mini",
+  "case": "switch_triage",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   10362,
+   540
+  ],
+  "attempts": 1,
+  "message": "문의 분류 결과를 기준으로 refund는 승인 후 답변, bug는 바로 답변 작성, 그 외는 실패로 끝나도록 분기 구조를 바꾸고 긴급 여부 판단을 제거했습니다.",
+  "plan": [
+   "긴급 분기와 승인 연결을 제거한다",
+   "category 값 기준 switch를 추가한다",
+   "refund 분기만 승인 후 답변으로 연결한다",
+   "bug 분기는 바로 답변 작성으로 연결한다",
+   "기타는 실패로 연결한다"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "inquiry",
+     "type": "string",
+     "required": true,
+     "label": "문의 내용",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "classify",
+     "label": "문의 분류",
+     "type": "agent",
+     "agent_id": "11111111-1111-4111-8111-111111111111",
+     "prompt": [
+      {
+       "text": "분류: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "category": {
+        "type": "string"
+       },
+       "urgent": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "category",
+       "urgent"
+      ]
+     }
+    },
+    {
+     "id": "review",
+     "label": "담당자 승인",
+     "type": "approval",
+     "title": [
+      {
+       "text": "환불 문의"
+      }
+     ],
+     "body": [],
+     "timeout_minutes": 1440
+    },
+    {
+     "id": "draft",
+     "label": "답변 초안",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "text": "문의 내용: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "answer": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer"
+      ]
+     }
+    },
+    {
+     "id": "done",
+     "label": "출력",
+     "type": "output",
+     "fields": {
+      "answer": [
+       {
+        "ref": {
+         "node": "draft",
+         "path": "/answer"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "rejected",
+     "label": "거절 종료",
+     "type": "fail",
+     "reason": "지원하지 않는 문의 유형"
+    },
+    {
+     "id": "by_category",
+     "label": "문의 유형 분기",
+     "type": "switch",
+     "source": "classify",
+     "path": "/category",
+     "cases": [
+      {
+       "name": "refund",
+       "value": "refund"
+      },
+      {
+       "name": "bug",
+       "value": "bug"
+      }
+     ]
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "classify",
+     "when": null
+    },
+    {
+     "from": "draft",
+     "to": "done",
+     "when": null
+    },
+    {
+     "from": "classify",
+     "to": "by_category",
+     "when": null
+    },
+    {
+     "from": "by_category",
+     "to": "review",
+     "when": "refund"
+    },
+    {
+     "from": "by_category",
+     "to": "draft",
+     "when": "bug"
+    },
+    {
+     "from": "by_category",
+     "to": "rejected",
+     "when": "default"
+    },
+    {
+     "from": "review",
+     "to": "draft",
+     "when": "approved"
+    },
+    {
+     "from": "review",
+     "to": "rejected",
+     "when": "rejected"
+    }
+   ]
+  }
+ },
+ {
+  "model": "gpt-5.4-mini",
+  "case": "ask_then_notify",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   9816,
+   619
+  ],
+  "attempts": 1,
+  "message": "주간 보고 작성 전에 강조할 점을 묻고, 하루 내 응답이 없으면 실패로 종료한 뒤, 응답을 반영해 보고서를 작성하고 알림 후 내보내도록 수정합니다.",
+  "plan": [
+   "입력을 추가해 강조할 점 답변을 받습니다.",
+   "질문 대기 노드와 타임아웃 실패를 추가합니다.",
+   "주간 보고 에이전트를 응답을 반영하도록 연결합니다.",
+   "앱 알림과 보고서 출력 단계를 추가합니다."
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "emphasis_points",
+     "type": "string",
+     "required": true,
+     "label": "이번 주에 강조할 점",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "ask_emphasis_points",
+     "label": "강조할 점 질문",
+     "type": "ask",
+     "question": [
+      {
+       "text": "이번 주 주간 보고서에 특히 강조할 점을 알려주세요."
+      }
+     ],
+     "timeout_minutes": 1440
+    },
+    {
+     "id": "weekly_report",
+     "label": "주간 보고서 작성",
+     "type": "agent",
+     "agent_id": "33333333-3333-4333-8333-333333333333",
+     "prompt": [
+      {
+       "text": "다음 팀 업무 메모와 이번 주에 강조할 점을 반영해 주간 보고서를 작성하세요.\n\n이번 주 강조할 점: "
+      },
+      {
+       "ref": {
+        "node": "ask_emphasis_points",
+        "path": "/answer"
+       }
+      },
+      {
+       "text": "\n\n작성 시 강조할 점을 중심으로 핵심 진행 상황, 이슈, 다음 단계가 드러나게 해주세요."
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "report": {
+        "type": "string",
+        "description": "주간 보고서 본문"
+       }
+      },
+      "required": [
+       "report"
+      ]
+     }
+    },
+    {
+     "id": "report_notifier",
+     "label": "보고서 알림",
+     "type": "notify",
+     "title": [
+      {
+       "text": "주간 보고서가 준비되었습니다"
+      }
+     ],
+     "body": [
+      {
+       "text": "이번 주 주간 보고서가 작성되었습니다."
+      }
+     ]
+    },
+    {
+     "id": "final_report",
+     "label": "보고서 내보내기",
+     "type": "output",
+     "fields": {
+      "report": [
+       {
+        "ref": {
+         "node": "weekly_report",
+         "path": "/report"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "emphasis_timeout",
+     "label": "응답 시간 초과 실패",
+     "type": "fail",
+     "reason": "하루 내 강조할 점 답변이 없어 주간 보고서 작성을 진행할 수 없습니다."
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "ask_emphasis_points",
+     "when": null
+    },
+    {
+     "from": "ask_emphasis_points",
+     "to": "weekly_report",
+     "when": "answered"
+    },
+    {
+     "from": "ask_emphasis_points",
+     "to": "emphasis_timeout",
+     "when": "timeout"
+    },
+    {
+     "from": "weekly_report",
+     "to": "report_notifier",
+     "when": null
+    },
+    {
+     "from": "report_notifier",
+     "to": "final_report",
+     "when": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "gpt-5.4-mini",
+  "case": "llm_judge",
+  "kind": "proposal",
+  "ok": false,
+  "notes": [
+   "agents ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']"
+  ],
+  "tokens": [
+   9809,
+   703
+  ],
+  "attempts": 1,
+  "message": "고객 문의 입력을 받고 답변 초안을 작성한 뒤, 모델 판단으로 정중함을 검토해 정중하면 답변을 내보내고 아니면 실패로 종료하도록 구성했습니다.",
+  "plan": [
+   "입력 항목을 추가한다.",
+   "문의 분류와 답변 작성, 정중함 판정 단계를 연결한다.",
+   "정중하면 출력하고 아니면 실패로 끝낸다."
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "customer_inquiry",
+     "type": "string",
+     "required": true,
+     "label": "고객 문의",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "classify_inquiry",
+     "label": "문의 분류",
+     "type": "agent",
+     "agent_id": "11111111-1111-4111-8111-111111111111",
+     "prompt": [
+      {
+       "text": "다음 고객 문의를 유형과 긴급도로 분류해 주세요.\n문의: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/customer_inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "type": "string",
+        "description": "문의 유형"
+       },
+       "urgency": {
+        "type": "string",
+        "description": "긴급도"
+       }
+      },
+      "required": [
+       "type",
+       "urgency"
+      ]
+     }
+    },
+    {
+     "id": "draft_reply",
+     "label": "답변 초안 작성",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "text": "다음 고객 문의와 분류 결과를 바탕으로 고객에게 보낼 답변 초안을 작성해 주세요.\n문의: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/customer_inquiry"
+       }
+      },
+      {
+       "text": "\n분류: "
+      },
+      {
+       "ref": {
+        "node": "classify_inquiry",
+        "path": "/type"
+       }
+      },
+      {
+       "text": " / "
+      },
+      {
+       "ref": {
+        "node": "classify_inquiry",
+        "path": "/urgency"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "reply": {
+        "type": "string",
+        "description": "답변 초안"
+       }
+      },
+      "required": [
+       "reply"
+      ]
+     }
+    },
+    {
+     "id": "politeness_check",
+     "label": "정중함 판단",
+     "type": "decision_bool",
+     "evaluator": "llm",
+     "question": [
+      {
+       "text": "다음 답변이 고객 응대에 적절할 정도로 정중한지 판단해 주세요. 정중하면 yes, 아니면 no로 답하고 간단한 이유를 제시하세요.\n답변: "
+      },
+      {
+       "ref": {
+        "node": "draft_reply",
+        "path": "/reply"
+       }
+      }
+     ]
+    },
+    {
+     "id": "final_reply",
+     "label": "답변 출력",
+     "type": "output",
+     "fields": {
+      "reply": [
+       {
+        "ref": {
+         "node": "draft_reply",
+         "path": "/reply"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "politeness_failed",
+     "label": "정중함 미달",
+     "type": "fail",
+     "reason": "답변이 정중하지 않아 종료했습니다."
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "classify_inquiry",
+     "when": null
+    },
+    {
+     "from": "classify_inquiry",
+     "to": "draft_reply",
+     "when": null
+    },
+    {
+     "from": "draft_reply",
+     "to": "politeness_check",
+     "when": null
+    },
+    {
+     "from": "politeness_check",
+     "to": "final_reply",
+     "when": "true"
+    },
+    {
+     "from": "politeness_check",
+     "to": "politeness_failed",
+     "when": "false"
+    }
+   ]
+  }
+ },
+ {
+  "model": "claude-sonnet-5",
+  "case": "q3_from_scratch",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   13161,
+   1538
+  ],
+  "attempts": 1,
+  "message": "고객 문의를 분류한 뒤, 긴급하면 승인을 받아 승인 시 답변 초안을 작성하고 출력하도록 구성했습니다. 긴급하지 않은 경우에도 바로 답변 초안을 작성하도록 했습니다. 승인 거절 시 실패로 종료됩니다.",
+  "plan": [
+   "문의 내용을 입력으로 받기",
+   "문의 분류 에이전트로 유형/긴급도 분류",
+   "긴급 여부를 decision_bool로 분기",
+   "긴급하면 승인 노드로 내 승인 요청",
+   "승인 거절 시 실패 노드로 종료",
+   "승인(또는 긴급하지 않음) 후 답변 작성 에이전트로 초안 작성",
+   "최종 답변을 output으로 내보내기"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "inquiry",
+     "type": "string",
+     "required": true,
+     "label": "고객 문의 내용",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "classify",
+     "label": "문의 분류",
+     "type": "agent",
+     "agent_id": "11111111-1111-4111-8111-111111111111",
+     "prompt": [
+      {
+       "text": "다음 고객 문의를 유형과 긴급 여부로 분류해줘.\n문의: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "category": {
+        "type": "string",
+        "description": "문의 유형"
+       },
+       "urgent": {
+        "type": "boolean",
+        "description": "긴급 여부"
+       }
+      },
+      "required": [
+       "category",
+       "urgent"
+      ]
+     }
+    },
+    {
+     "id": "is_urgent",
+     "label": "긴급 여부 확인",
+     "type": "decision_bool",
+     "condition": {
+      "all": [
+       {
+        "source": "classify",
+        "path": "/urgent",
+        "op": "eq",
+        "value": true
+       }
+      ],
+      "any": null
+     }
+    },
+    {
+     "id": "urgent_approval",
+     "label": "긴급 문의 승인",
+     "type": "approval",
+     "title": [
+      {
+       "text": "긴급 고객 문의 처리 승인 요청"
+      }
+     ],
+     "body": [
+      {
+       "text": "문의 유형: "
+      },
+      {
+       "ref": {
+        "node": "classify",
+        "path": "/category"
+       }
+      },
+      {
+       "text": "\n문의 내용: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "timeout_minutes": 1440
+    },
+    {
+     "id": "rejected_fail",
+     "label": "승인 거절로 종료",
+     "type": "fail",
+     "reason": "긴급 문의 처리 승인이 거절되었습니다."
+    },
+    {
+     "id": "draft_reply",
+     "label": "답변 초안 작성",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "text": "다음 고객 문의에 대한 답변 초안을 작성해줘.\n문의 유형: "
+      },
+      {
+       "ref": {
+        "node": "classify",
+        "path": "/category"
+       }
+      },
+      {
+       "text": "\n문의 내용: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "reply": {
+        "type": "string",
+        "description": "답변 초안"
+       }
+      },
+      "required": [
+       "reply"
+      ]
+     }
+    },
+    {
+     "id": "final_output",
+     "label": "최종 답변 출력",
+     "type": "output",
+     "fields": {
+      "reply": [
+       {
+        "ref": {
+         "node": "draft_reply",
+         "path": "/reply"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "classify",
+     "when": null
+    },
+    {
+     "from": "classify",
+     "to": "is_urgent",
+     "when": null
+    },
+    {
+     "from": "is_urgent",
+     "to": "urgent_approval",
+     "when": "true"
+    },
+    {
+     "from": "is_urgent",
+     "to": "draft_reply",
+     "when": "false"
+    },
+    {
+     "from": "urgent_approval",
+     "to": "draft_reply",
+     "when": "approved"
+    },
+    {
+     "from": "urgent_approval",
+     "to": "rejected_fail",
+     "when": "rejected"
+    },
+    {
+     "from": "draft_reply",
+     "to": "final_output",
+     "when": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "claude-sonnet-5",
+  "case": "weekly_report",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   13150,
+   1261
+  ],
+  "attempts": 1,
+  "message": "팀 업무 메모를 입력받아 주간 보고 에이전트로 보고서를 작성하고, 위험 항목 표시 여부에 따라 승인 절차를 거치거나 바로 출력하도록 구성했습니다. 거절되면 실패로 종료됩니다.",
+  "plan": [
+   "입력 'team_notes' 추가",
+   "weekly_report 에이전트 노드 추가 (has_risk, report_text 출력)",
+   "has_risk 여부를 판단하는 decision_bool 노드 추가",
+   "true일 때 approval 노드 추가 (승인/거절)",
+   "approval 승인 시 output 노드로 연결, 거절 시 fail 노드로 연결",
+   "false일 때 바로 output 노드로 연결",
+   "모든 노드 연결"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "team_notes",
+     "type": "string",
+     "required": true,
+     "label": "팀 업무 메모",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "weekly_report",
+     "label": "주간 보고서 작성",
+     "type": "agent",
+     "agent_id": "33333333-3333-4333-8333-333333333333",
+     "prompt": [
+      {
+       "text": "다음 팀 업무 메모를 바탕으로 주간 보고서를 작성하세요. 보고서에 위험 항목이 있는지 여부도 표시하세요.\n\n팀 업무 메모:\n"
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/team_notes"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "report_text": {
+        "type": "string",
+        "description": "작성된 주간 보고서 내용"
+       },
+       "has_risk": {
+        "type": "boolean",
+        "description": "보고서에 위험 항목이 있는지 여부"
+       }
+      },
+      "required": [
+       "report_text",
+       "has_risk"
+      ]
+     }
+    },
+    {
+     "id": "risk_check",
+     "label": "위험 항목 여부 확인",
+     "type": "decision_bool",
+     "condition": {
+      "all": [
+       {
+        "source": "weekly_report",
+        "path": "/has_risk",
+        "op": "eq",
+        "value": true
+       }
+      ],
+      "any": null
+     }
+    },
+    {
+     "id": "approval_step",
+     "label": "보고서 승인",
+     "type": "approval",
+     "title": [
+      {
+       "text": "위험 항목이 있는 주간 보고서 승인 요청"
+      }
+     ],
+     "body": [
+      {
+       "ref": {
+        "node": "weekly_report",
+        "path": "/report_text"
+       }
+      }
+     ],
+     "timeout_minutes": 1440
+    },
+    {
+     "id": "output_report",
+     "label": "보고서 출력",
+     "type": "output",
+     "fields": {
+      "report_text": [
+       {
+        "ref": {
+         "node": "weekly_report",
+         "path": "/report_text"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "fail_rejected",
+     "label": "거절로 종료",
+     "type": "fail",
+     "reason": "승인자가 보고서를 거절했습니다."
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "weekly_report",
+     "when": null
+    },
+    {
+     "from": "weekly_report",
+     "to": "risk_check",
+     "when": null
+    },
+    {
+     "from": "risk_check",
+     "to": "approval_step",
+     "when": "true"
+    },
+    {
+     "from": "risk_check",
+     "to": "output_report",
+     "when": "false"
+    },
+    {
+     "from": "approval_step",
+     "to": "output_report",
+     "when": "approved"
+    },
+    {
+     "from": "approval_step",
+     "to": "fail_rejected",
+     "when": "rejected"
+    }
+   ]
+  }
+ },
+ {
+  "model": "claude-sonnet-5",
+  "case": "research_summary",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   13131,
+   991
+  ],
+  "attempts": 1,
+  "message": "주제를 입력받아 웹 조사 에이전트로 자료를 수집하고, 답변 작성 에이전트가 요약문을 작성한 뒤, 제목과 본문으로 나눠 출력하는 워크플로우를 만들었습니다.",
+  "plan": [
+   "주제(topic) 입력 추가",
+   "웹 조사 에이전트 노드 추가 (자료 조사)",
+   "답변 작성 에이전트 노드 추가 (요약문 작성, 제목/본문 분리 출력)",
+   "출력 노드 추가 (제목, 본문)",
+   "노드 연결"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "topic",
+     "type": "string",
+     "required": true,
+     "label": "조사 주제",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "research",
+     "label": "웹 자료 조사",
+     "type": "agent",
+     "agent_id": "44444444-4444-4444-8444-444444444444",
+     "prompt": [
+      {
+       "text": "다음 주제에 대한 웹 자료를 조사하고 정리해줘: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/topic"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "research_notes": {
+        "type": "string",
+        "description": "조사한 자료 정리 내용"
+       }
+      },
+      "required": [
+       "research_notes"
+      ]
+     }
+    },
+    {
+     "id": "summary",
+     "label": "요약문 작성",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "text": "다음 조사 자료를 바탕으로 요약문을 작성해줘. 결과는 제목과 본문으로 구분해서 작성해줘.\n\n주제: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/topic"
+       }
+      },
+      {
+       "text": "\n\n조사 자료:\n"
+      },
+      {
+       "ref": {
+        "node": "research",
+        "path": "/research_notes"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string",
+        "description": "요약문 제목"
+       },
+       "body": {
+        "type": "string",
+        "description": "요약문 본문"
+       }
+      },
+      "required": [
+       "title",
+       "body"
+      ]
+     }
+    },
+    {
+     "id": "final_output",
+     "label": "최종 출력",
+     "type": "output",
+     "fields": {
+      "title": [
+       {
+        "ref": {
+         "node": "summary",
+         "path": "/title"
+        }
+       }
+      ],
+      "body": [
+       {
+        "ref": {
+         "node": "summary",
+         "path": "/body"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "research",
+     "when": null
+    },
+    {
+     "from": "research",
+     "to": "summary",
+     "when": null
+    },
+    {
+     "from": "summary",
+     "to": "final_output",
+     "when": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "claude-sonnet-5",
+  "case": "edit_timeout",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   13790,
+   225
+  ],
+  "attempts": 1,
+  "message": "담당자 승인 노드의 기한을 2시간(120분)으로 변경했습니다.",
+  "plan": [
+   "review 승인 노드의 timeout_minutes를 120으로 수정"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "inquiry",
+     "type": "string",
+     "required": true,
+     "label": "문의 내용",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "classify",
+     "label": "문의 분류",
+     "type": "agent",
+     "agent_id": "11111111-1111-4111-8111-111111111111",
+     "prompt": [
+      {
+       "text": "분류: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "category": {
+        "type": "string"
+       },
+       "urgent": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "category",
+       "urgent"
+      ]
+     }
+    },
+    {
+     "id": "is_urgent",
+     "label": "긴급한가",
+     "type": "decision_bool",
+     "condition": {
+      "all": [
+       {
+        "source": "classify",
+        "path": "/urgent",
+        "op": "eq",
+        "value": true
+       }
+      ],
+      "any": null
+     }
+    },
+    {
+     "id": "review",
+     "label": "담당자 승인",
+     "type": "approval",
+     "title": [
+      {
+       "text": "긴급 문의"
+      }
+     ],
+     "body": [],
+     "timeout_minutes": 120
+    },
+    {
+     "id": "draft",
+     "label": "답변 초안",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "answer": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer"
+      ]
+     }
+    },
+    {
+     "id": "done",
+     "label": "출력",
+     "type": "output",
+     "fields": {
+      "answer": [
+       {
+        "ref": {
+         "node": "draft",
+         "path": "/answer"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "rejected",
+     "label": "거절 종료",
+     "type": "fail",
+     "reason": "거절"
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "classify",
+     "when": null
+    },
+    {
+     "from": "classify",
+     "to": "is_urgent",
+     "when": null
+    },
+    {
+     "from": "is_urgent",
+     "to": "review",
+     "when": "true"
+    },
+    {
+     "from": "is_urgent",
+     "to": "draft",
+     "when": "false"
+    },
+    {
+     "from": "review",
+     "to": "draft",
+     "when": "approved"
+    },
+    {
+     "from": "review",
+     "to": "rejected",
+     "when": "rejected"
+    },
+    {
+     "from": "draft",
+     "to": "done",
+     "when": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "claude-sonnet-5",
+  "case": "rewrite_loop",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   13189,
+   1650
+  ],
+  "attempts": 1,
+  "message": "요구사항을 입력받아 답변 작성 에이전트가 초안을 쓰고 품질 검사 에이전트가 검사하는 흐름을 만들었습니다. 통과하지 못하면 검사 의견을 반영해 최대 3번까지 다시 쓰고, 3번이 지나면 승인 요청을 보내 승인 시 마지막 글을 출력하고 거절 시 실패로 끝냅니다.",
+  "plan": [
+   "requirement 입력 추가",
+   "draft(답변 작성 에이전트) 노드 추가",
+   "check(품질 검사 에이전트) 노드 추가",
+   "passed(decision_bool, 최대 3라운드) 노드 추가 및 루프 연결",
+   "limit 초과 시 approval 노드 추가",
+   "승인되면 output, 거절되면 fail 노드 연결"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "requirement",
+     "type": "string",
+     "required": true,
+     "label": "요구사항",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "draft",
+     "label": "답변 작성",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "text": "다음 요구사항에 맞는 답변 글을 작성하세요.\n요구사항: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/requirement"
+       }
+      },
+      {
+       "text": "\n이전 검사 의견(있다면 반영): "
+      },
+      {
+       "ref": {
+        "node": "check",
+        "path": "/feedback",
+        "previous": true
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "text": {
+        "type": "string",
+        "description": "작성된 답변 글"
+       }
+      },
+      "required": [
+       "text"
+      ]
+     }
+    },
+    {
+     "id": "check",
+     "label": "품질 검사",
+     "type": "agent",
+     "agent_id": "55555555-5555-4555-8555-555555555555",
+     "prompt": [
+      {
+       "text": "다음 글이 아래 요구사항을 충족하는지 검사하세요.\n요구사항: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/requirement"
+       }
+      },
+      {
+       "text": "\n글: "
+      },
+      {
+       "ref": {
+        "node": "draft",
+        "path": "/text"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "passed": {
+        "type": "boolean",
+        "description": "요구사항 충족 여부"
+       },
+       "feedback": {
+        "type": "string",
+        "description": "고칠 점에 대한 의견"
+       }
+      },
+      "required": [
+       "passed",
+       "feedback"
+      ]
+     }
+    },
+    {
+     "id": "passed",
+     "label": "검사 통과?",
+     "type": "decision_bool",
+     "condition": {
+      "all": [
+       {
+        "source": "check",
+        "path": "/passed",
+        "op": "eq",
+        "value": true
+       }
+      ],
+      "any": null
+     },
+     "repeat": {
+      "max_rounds": 3
+     }
+    },
+    {
+     "id": "final_approval",
+     "label": "최종 승인 요청",
+     "type": "approval",
+     "title": [
+      {
+       "text": "3회 시도 후에도 통과하지 못한 글의 승인 요청"
+      }
+     ],
+     "body": [
+      {
+       "text": "요구사항: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/requirement"
+       }
+      },
+      {
+       "text": "\n마지막 글: "
+      },
+      {
+       "ref": {
+        "node": "draft",
+        "path": "/text"
+       }
+      },
+      {
+       "text": "\n마지막 검사 의견: "
+      },
+      {
+       "ref": {
+        "node": "check",
+        "path": "/feedback"
+       }
+      }
+     ],
+     "timeout_minutes": 1440
+    },
+    {
+     "id": "output_result",
+     "label": "최종 글 출력",
+     "type": "output",
+     "fields": {
+      "text": [
+       {
+        "ref": {
+         "node": "draft",
+         "path": "/text"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "fail_result",
+     "label": "실패 처리",
+     "type": "fail",
+     "reason": "품질 검사를 통과하지 못했고 승인도 거절됨"
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "draft",
+     "when": null
+    },
+    {
+     "from": "draft",
+     "to": "check",
+     "when": null
+    },
+    {
+     "from": "check",
+     "to": "passed",
+     "when": null
+    },
+    {
+     "from": "passed",
+     "to": "output_result",
+     "when": "true"
+    },
+    {
+     "from": "passed",
+     "to": "draft",
+     "when": "false"
+    },
+    {
+     "from": "passed",
+     "to": "final_approval",
+     "when": "limit"
+    },
+    {
+     "from": "final_approval",
+     "to": "output_result",
+     "when": "approved"
+    },
+    {
+     "from": "final_approval",
+     "to": "fail_result",
+     "when": "rejected"
+    }
+   ]
+  }
+ },
+ {
+  "model": "claude-sonnet-5",
+  "case": "ambiguous",
+  "kind": "question",
+  "ok": true,
+  "notes": [
+   "\"문서 처리\"가 구체적으로 어떤 작업을 의미하는지 궁금합니다. 예를 들어 어떤 문서를(예: 고객 문의, 보고서 메모, 조사 자료 등) 어떤 목적으로 처리하길 원하시나요? 제공된 에이전트 중 어떤 것을 사용할지와 각 "
+  ],
+  "tokens": [
+   26256,
+   254
+  ],
+  "attempts": 2,
+  "message": "\"문서 처리\"가 구체적으로 어떤 작업을 의미하는지 궁금합니다. 예를 들어 어떤 문서를(예: 고객 문의, 보고서 메모, 조사 자료 등) 어떤 목적으로 처리하길 원하시나요? 제공된 에이전트 중 어떤 것을 사용할지와 각 단계에서 할 일을 알려주시면 흐름을 만들어 드리겠습니다.",
+  "plan": [],
+  "definition": null
+ },
+ {
+  "model": "claude-sonnet-5",
+  "case": "fanout_research",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   13146,
+   1314
+  ],
+  "attempts": 1,
+  "message": "주제를 입력받아 웹 조사 에이전트가 하위 주제 목록을 만들고, 각 하위 주제를 웹 조사 에이전트로 자세히 조사한 뒤, 전체 조사 결과를 모델(LLM)로 한 번에 요약해 출력하는 워크플로우를 만들었습니다.",
+  "plan": [
+   "topic 입력 추가",
+   "하위 주제 목록 생성 에이전트 노드 추가 (output: subtopics 배열)",
+   "하위 주제별 상세 조사를 위한 for_each 노드 추가 (웹 조사 에이전트)",
+   "전체 조사 결과 요약을 위한 llm 노드 추가",
+   "요약 결과를 출력하는 output 노드 추가",
+   "노드 연결"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "topic",
+     "type": "string",
+     "required": true,
+     "label": "조사 주제",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "make_subtopics",
+     "label": "하위 주제 목록 생성",
+     "type": "agent",
+     "agent_id": "44444444-4444-4444-8444-444444444444",
+     "prompt": [
+      {
+       "text": "다음 주제에 대해 조사할 하위 주제 목록을 만들어 주세요. 각 하위 주제는 구체적이고 조사 가능한 항목이어야 합니다.\n주제: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/topic"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "subtopics": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "하위 주제 목록"
+       }
+      },
+      "required": [
+       "subtopics"
+      ]
+     }
+    },
+    {
+     "id": "research_subtopics",
+     "label": "하위 주제별 상세 조사",
+     "type": "for_each",
+     "source": "make_subtopics",
+     "path": "/subtopics",
+     "agent_id": "44444444-4444-4444-8444-444444444444",
+     "prompt": [
+      {
+       "text": "다음 하위 주제에 대해 자세히 웹 조사를 해 주세요: "
+      },
+      {
+       "ref": {
+        "node": "item",
+        "path": ""
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "subtopic": {
+        "type": "string",
+        "description": "하위 주제"
+       },
+       "findings": {
+        "type": "string",
+        "description": "조사 내용 정리"
+       }
+      },
+      "required": [
+       "subtopic",
+       "findings"
+      ]
+     },
+     "max_items": 20
+    },
+    {
+     "id": "summarize",
+     "label": "조사 결과 전체 요약",
+     "type": "llm",
+     "prompt": [
+      {
+       "text": "다음은 여러 하위 주제에 대한 조사 결과 목록입니다. 전체 내용을 한 번에 종합하여 요약해 주세요.\n\n조사 결과: "
+      },
+      {
+       "ref": {
+        "node": "research_subtopics",
+        "path": "/items"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "summary": {
+        "type": "string",
+        "description": "전체 조사 결과 요약"
+       }
+      },
+      "required": [
+       "summary"
+      ]
+     }
+    },
+    {
+     "id": "output",
+     "label": "최종 요약 출력",
+     "type": "output",
+     "fields": {
+      "summary": [
+       {
+        "ref": {
+         "node": "summarize",
+         "path": "/summary"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "make_subtopics",
+     "when": null
+    },
+    {
+     "from": "make_subtopics",
+     "to": "research_subtopics",
+     "when": null
+    },
+    {
+     "from": "research_subtopics",
+     "to": "summarize",
+     "when": null
+    },
+    {
+     "from": "summarize",
+     "to": "output",
+     "when": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "claude-sonnet-5",
+  "case": "switch_triage",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   13872,
+   570
+  ],
+  "attempts": 1,
+  "message": "긴급 여부 판단(decision_bool)을 제거하고, classify의 category 값으로 분기하는 switch 노드로 교체했습니다. refund면 담당자 승인 후 답변 작성, bug면 바로 답변 작성, 그 외 값이면 실패로 종료됩니다.",
+  "plan": [
+   "is_urgent 결정 노드 제거",
+   "category 값을 기준으로 분기하는 switch 노드(case_branch) 추가: refund, bug, default",
+   "classify → case_branch 연결",
+   "case_branch refund → review, bug → draft, default → rejected 연결",
+   "review approved → draft, rejected → rejected 연결 유지"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "inquiry",
+     "type": "string",
+     "required": true,
+     "label": "문의 내용",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "classify",
+     "label": "문의 분류",
+     "type": "agent",
+     "agent_id": "11111111-1111-4111-8111-111111111111",
+     "prompt": [
+      {
+       "text": "분류: "
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "category": {
+        "type": "string"
+       },
+       "urgent": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "category",
+       "urgent"
+      ]
+     }
+    },
+    {
+     "id": "review",
+     "label": "담당자 승인",
+     "type": "approval",
+     "title": [
+      {
+       "text": "긴급 문의"
+      }
+     ],
+     "body": [],
+     "timeout_minutes": 1440
+    },
+    {
+     "id": "draft",
+     "label": "답변 초안",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "answer": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer"
+      ]
+     }
+    },
+    {
+     "id": "done",
+     "label": "출력",
+     "type": "output",
+     "fields": {
+      "answer": [
+       {
+        "ref": {
+         "node": "draft",
+         "path": "/answer"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "rejected",
+     "label": "거절 종료",
+     "type": "fail",
+     "reason": "거절"
+    },
+    {
+     "id": "case_branch",
+     "label": "문의 유형 분기",
+     "type": "switch",
+     "source": "classify",
+     "path": "/category",
+     "cases": [
+      {
+       "name": "refund",
+       "value": "refund"
+      },
+      {
+       "name": "bug",
+       "value": "bug"
+      }
+     ]
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "classify",
+     "when": null
+    },
+    {
+     "from": "review",
+     "to": "draft",
+     "when": "approved"
+    },
+    {
+     "from": "review",
+     "to": "rejected",
+     "when": "rejected"
+    },
+    {
+     "from": "draft",
+     "to": "done",
+     "when": null
+    },
+    {
+     "from": "classify",
+     "to": "case_branch",
+     "when": null
+    },
+    {
+     "from": "case_branch",
+     "to": "review",
+     "when": "refund"
+    },
+    {
+     "from": "case_branch",
+     "to": "draft",
+     "when": "bug"
+    },
+    {
+     "from": "case_branch",
+     "to": "rejected",
+     "when": "default"
+    }
+   ]
+  }
+ },
+ {
+  "model": "claude-sonnet-5",
+  "case": "ask_then_notify",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   13158,
+   1000
+  ],
+  "attempts": 1,
+  "message": "이번 주 강조할 점을 먼저 묻고(하루 내 미응답 시 실패 처리), 답변을 반영해 주간 보고서를 작성한 뒤 앱 알림을 보내고 보고서를 출력하는 워크플로우를 만들었습니다.",
+  "plan": [
+   "ask 노드 추가: 이번 주 강조할 점 질문, timeout 1440분",
+   "timeout 시 fail 노드로 연결",
+   "답변이 오면 주간 보고 에이전트 노드로 연결, 답변을 프롬프트에 반영",
+   "notify 노드 추가: 보고서 작성 완료 알림",
+   "output 노드 추가: 보고서 내보내기",
+   "모든 노드 연결"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "ask_highlight",
+     "label": "이번 주 강조할 점 질문",
+     "type": "ask",
+     "question": [
+      {
+       "text": "이번 주 보고서에서 강조할 점이 있으면 알려주세요."
+      }
+     ],
+     "timeout_minutes": 1440
+    },
+    {
+     "id": "fail_no_answer",
+     "label": "응답 없음으로 실패 처리",
+     "type": "fail",
+     "reason": "하루 안에 강조할 점에 대한 답변이 없어 보고서 작성을 중단합니다."
+    },
+    {
+     "id": "weekly_report",
+     "label": "주간 보고서 작성",
+     "type": "agent",
+     "agent_id": "33333333-3333-4333-8333-333333333333",
+     "prompt": [
+      {
+       "text": "팀 업무 메모를 바탕으로 주간 보고서를 작성하세요. 이번 주 강조할 점: "
+      },
+      {
+       "ref": {
+        "node": "ask_highlight",
+        "path": "/answer"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "report": {
+        "type": "string",
+        "description": "작성된 주간 보고서"
+       }
+      },
+      "required": [
+       "report"
+      ]
+     }
+    },
+    {
+     "id": "notify_done",
+     "label": "보고서 작성 완료 알림",
+     "type": "notify",
+     "title": [
+      {
+       "text": "주간 보고서 작성 완료"
+      }
+     ],
+     "body": [
+      {
+       "text": "이번 주 보고서가 작성되었습니다."
+      }
+     ]
+    },
+    {
+     "id": "output_report",
+     "label": "보고서 출력",
+     "type": "output",
+     "fields": {
+      "report": [
+       {
+        "ref": {
+         "node": "weekly_report",
+         "path": "/report"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "ask_highlight",
+     "when": null
+    },
+    {
+     "from": "ask_highlight",
+     "to": "weekly_report",
+     "when": "answered"
+    },
+    {
+     "from": "ask_highlight",
+     "to": "fail_no_answer",
+     "when": "timeout"
+    },
+    {
+     "from": "weekly_report",
+     "to": "notify_done",
+     "when": null
+    },
+    {
+     "from": "notify_done",
+     "to": "output_report",
+     "when": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "claude-sonnet-5",
+  "case": "llm_judge",
+  "kind": "proposal",
+  "ok": true,
+  "notes": [],
+  "tokens": [
+   13137,
+   998
+  ],
+  "attempts": 1,
+  "message": "고객 문의를 입력받아 답변 작성 에이전트가 답변 초안을 작성하고, 모델이 그 답변이 정중한지 판단해 정중하면 답변을 출력하고 아니면 실패로 종료하도록 구성했습니다.",
+  "plan": [
+   "inputs에 고객 문의(inquiry) 입력 추가",
+   "답변 작성 에이전트 노드 추가",
+   "정중함 여부를 판단하는 decision_bool(llm evaluator) 노드 추가",
+   "true면 output 노드로 답변 전달, false면 fail 노드로 종료",
+   "start→답변작성→판단→(true: output / false: fail) 연결"
+  ],
+  "definition": {
+   "schema_version": "moldy.workflow.v1",
+   "inputs": [
+    {
+     "name": "inquiry",
+     "type": "string",
+     "required": true,
+     "label": "고객 문의",
+     "max_length": null
+    }
+   ],
+   "nodes": [
+    {
+     "id": "start",
+     "label": null,
+     "type": "start"
+    },
+    {
+     "id": "draft_reply",
+     "label": "답변 초안 작성",
+     "type": "agent",
+     "agent_id": "22222222-2222-4222-8222-222222222222",
+     "prompt": [
+      {
+       "text": "다음 고객 문의에 대한 답변을 작성해 주세요:\n"
+      },
+      {
+       "ref": {
+        "node": "input",
+        "path": "/inquiry"
+       }
+      }
+     ],
+     "output_schema": {
+      "type": "object",
+      "properties": {
+       "reply": {
+        "type": "string",
+        "description": "작성된 답변"
+       }
+      },
+      "required": [
+       "reply"
+      ]
+     }
+    },
+    {
+     "id": "is_polite",
+     "label": "답변이 정중한가?",
+     "type": "decision_bool",
+     "evaluator": "llm",
+     "question": [
+      {
+       "text": "다음 답변이 고객에게 보내기에 충분히 정중한 어투인가요?\n"
+      },
+      {
+       "ref": {
+        "node": "draft_reply",
+        "path": "/reply"
+       }
+      }
+     ]
+    },
+    {
+     "id": "send_reply",
+     "label": "답변 출력",
+     "type": "output",
+     "fields": {
+      "reply": [
+       {
+        "ref": {
+         "node": "draft_reply",
+         "path": "/reply"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "fail_not_polite",
+     "label": "정중하지 않음으로 실패 처리",
+     "type": "fail",
+     "reason": "작성된 답변이 정중하지 않다고 판단되어 실패 처리합니다."
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "draft_reply",
+     "when": null
+    },
+    {
+     "from": "draft_reply",
+     "to": "is_polite",
+     "when": null
+    },
+    {
+     "from": "is_polite",
+     "to": "send_reply",
+     "when": "true"
+    },
+    {
+     "from": "is_polite",
+     "to": "fail_not_polite",
+     "when": "false"
+    }
+   ]
+  }
+ }
+]

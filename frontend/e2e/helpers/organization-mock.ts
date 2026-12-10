@@ -1,8 +1,3 @@
-/**
- * The caller's organizations for specs that mock every `/api/**` route. Since org-authz
- * the shell resolves the active organization from `GET /api/me/organizations` (a list);
- * a catch-all object answer leaves the app without an organization and nothing renders.
- */
 export const MOCK_ORGANIZATIONS = [
   {
     id: '00000000-0000-4000-8000-0000000000e1',

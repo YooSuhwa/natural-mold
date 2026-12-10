@@ -94,7 +94,7 @@ async def test_cli_schedules_cancels_exports_and_purges_only_when_due(tmp_path: 
 
     await run(["schedule-deletion", "--tenant", tenant, "--slug", company.slug], TestSession)
     code, out = await run(["purge", "--tenant", tenant], TestSession)
-    assert code == 1  # not due for 30 days
+    assert code == 1
     async with TestSession() as db:
         row = await db.get(Tenant, company.tenant_id)
         assert row is not None

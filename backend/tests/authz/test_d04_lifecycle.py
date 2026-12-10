@@ -9,12 +9,12 @@ from app.models.authz import AuthzOutbox
 from tests.authz.d04_support import AuthzSwitch, OwnerStore, authz, seed_scope
 from tests.conftest import TestSession
 
-__all__ = ["authz"]  # fixture re-export
+__all__ = ["authz"]
 
 
 @pytest.fixture(autouse=True)
 async def _scope(db: AsyncSession, monkeypatch) -> None:
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
+    monkeypatch.setattr("app.database.async_session", TestSession)
     await seed_scope(db)
 
 

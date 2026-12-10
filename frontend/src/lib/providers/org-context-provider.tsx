@@ -19,7 +19,6 @@ export type OrgSwitchResult = 'switched' | 'cancelled'
 
 interface OrgContextValue {
   readonly isSwitching: boolean
-  /** Rejects when the server refuses the switch (the previous org stays). */
   readonly switchOrganization: (orgId: string) => Promise<OrgSwitchResult>
 }
 
@@ -31,43 +30,24 @@ export function useOrgContext(): OrgContextValue {
   return value
 }
 
-/**
- * Pages that show only the user's own, role-independent settings. Every other
- * route may name a previous-org resource or depend on the previous org's
- * permissions, so a switch lands on home.
- */
 const ROLE_INDEPENDENT_SETTINGS = new Set([
   '/settings/appearance',
   '/settings/security',
   '/settings/memory',
+  '/settings/usage',
 ])
 
 export function orgSwitchLandingPath(pathname: string | null): string {
   return pathname && ROLE_INDEPENDENT_SETTINGS.has(pathname) ? pathname : '/'
 }
 
-/** How long to wait for client navigation before a hard navigation. */
 export const LANDING_TIMEOUT_MS = 5_000
 
 type SwitchPhase =
   | { readonly kind: 'idle' }
-  /** Org subtree unmounted; purging state and navigating. */
   | { readonly kind: 'purging' }
-  /** Purged; waiting for the router to reach the landing path. */
   | { readonly kind: 'landing'; readonly path: string }
 
-/**
- * Plan 13.11 organization switch boundary. Sequence after the server accepts
- * POST /api/me/active-org:
- * 1. close the request gate (in-flight org requests abort, new ones get an
- *    aborted signal) and synchronously unmount the org subtree behind a
- *    neutral placeholder, so no observer can refetch or re-render old data
- *    (stream hooks close their transports on unmount);
- * 2. cancel/remove org-scoped queries, clear org-scoped storage and module
- *    caches, mark the new active org, navigate to the landing route;
- * 3. once the router is on the landing path, open a new request generation and
- *    mount the subtree with a fresh Jotai store, then refetch the org list.
- */
 export function OrgContextProvider({ children }: { readonly children: ReactNode }) {
   const t = useTranslations('sidebar.orgSwitcher')
   const router = useRouter()
@@ -105,8 +85,6 @@ export function OrgContextProvider({ children }: { readonly children: ReactNode 
   const pendingLanding = phase.kind === 'landing' && !landed ? phase.path : null
   useEffect(() => {
     if (pendingLanding === null) return
-    // If client navigation never reaches the landing path, reload there so the
-    // switching placeholder cannot stay up forever (the reload starts clean).
     const timer = setTimeout(() => window.location.assign(pendingLanding), LANDING_TIMEOUT_MS)
     return () => clearTimeout(timer)
   }, [pendingLanding])
@@ -120,8 +98,6 @@ export function OrgContextProvider({ children }: { readonly children: ReactNode 
     refetchOrgListAfterRemount.current = true
   }, [landed])
 
-  // Runs after the new store's subtree has mounted (parent effects follow
-  // child effects).
   useEffect(() => {
     if (!refetchOrgListAfterRemount.current) return
     refetchOrgListAfterRemount.current = false

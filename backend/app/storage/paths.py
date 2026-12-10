@@ -29,7 +29,6 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 TENANTS_DIR: Final = "tenants"
-# Same id as ``app.migrations.org_authz_v1.contracts.TENANT`` (m82 default company).
 DEFAULT_TENANT_ID: Final = uuid5(NAMESPACE_URL, "moldy/default-tenant")
 
 
@@ -84,6 +83,10 @@ def tenant_relative(tenant_id: UUID | None, relative: str) -> str:
     return ensure_relative(f"{TENANTS_DIR}/{tenant_id}/{relative}")
 
 
+def room_file_object_key(tenant_id: UUID, room_id: UUID, object_id: UUID) -> str:
+    return tenant_relative(tenant_id, f"rooms/{room_id}/file-objects/{object_id}")
+
+
 def skill_storage_dir(skill_id: UUID, tenant_id: UUID | None) -> str:
     """Directory of a new skill (package root, or the folder holding a text SKILL.md)."""
 
@@ -99,7 +102,7 @@ def path_company(path: Path, root: Path) -> UUID | None:
     parts = resolved.relative_to(base).parts
     if not parts or parts[0].lower() != TENANTS_DIR:
         return None
-    if parts[0] != TENANTS_DIR or len(parts) < 2:  # case variants fail closed
+    if parts[0] != TENANTS_DIR or len(parts) < 2:
         raise ForeignTenantPathError("malformed company prefix")
     try:
         return UUID(parts[1])

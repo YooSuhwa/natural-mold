@@ -87,7 +87,7 @@ async def update_catalog(*, fetch: bool = True) -> dict[str, Any]:
     if fetch:
         try:
             fetch_metadata = await loaders.fetch_all()
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("fetch_all failed; building from cached snapshots only")
             fetch_metadata = loaders.load_metadata()
     else:
@@ -110,8 +110,6 @@ async def update_catalog(*, fetch: bool = True) -> dict[str, Any]:
 
     _atomic_write_json(_catalog_path(), catalog)
 
-    # Reset the metadata cache in ``model_metadata`` so the next request
-    # picks up the new catalog without a process restart.
     try:
         from app.services import model_metadata
     except Exception:  # noqa: BLE001, S110 — best-effort cache reset; import fails only mid-shutdown

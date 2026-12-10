@@ -65,7 +65,6 @@ function prepareResultValue(value: unknown): PreparedResult {
   return { kind: 'json', text: JSON.stringify(value, null, 2) }
 }
 
-/** Best-effort pretty rendering for tool args/result values. */
 function ResultRenderer({ value }: { value: unknown }) {
   const t = useTranslations('chat.rightRail')
   const prepared = useMemo(() => prepareResultValue(value), [value])

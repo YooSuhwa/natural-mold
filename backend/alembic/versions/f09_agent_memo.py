@@ -38,7 +38,7 @@ def data_dir() -> Path:
 
 
 def _agents_with_memo(root: Path) -> set[str]:
-    found: set[str] = set()  # canonical UUID text
+    found: set[str] = set()
     agents = root / "agents"
     if not agents.is_dir():
         return found

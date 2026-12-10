@@ -43,7 +43,7 @@ ORG_INSTALLER = ("installer", "organization", ORG)
     ("visibility", "acl", "expected"),
     [
         ("private", [], set()),
-        ("private", ACL, set()),  # owner only; a manager grant would imply viewer/installer
+        ("private", ACL, set()),
         (
             "restricted",
             ACL,
@@ -51,7 +51,7 @@ ORG_INSTALLER = ("installer", "organization", ORG)
         ),
         ("restricted", [(U1, "install")], {("installer", "user", U1)}),
         ("public", [], {ORG_INSTALLER}),
-        ("public", ACL, {ORG_INSTALLER, ("manager", "user", U3)}),  # C-01 deviation
+        ("public", ACL, {ORG_INSTALLER, ("manager", "user", U3)}),
         ("unlisted", [], {ORG_INSTALLER}),
         ("unlisted", ACL, {ORG_INSTALLER, ("manager", "user", U3)}),
     ],
@@ -73,7 +73,7 @@ def test_org_scoped_visibility_without_organization_is_rejected() -> None:
 
 @pytest.fixture(autouse=True)
 async def _scope(db: AsyncSession, monkeypatch) -> None:
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
+    monkeypatch.setattr("app.database.async_session", TestSession)
     await seed_scope(db)
 
 
@@ -137,7 +137,7 @@ async def test_shadow_public_manage_acl_becomes_a_manager_grant(
 async def test_shadow_acl_user_outside_the_organization_gets_no_grant(
     client: AsyncClient, db: AsyncSession, authz: AuthzSwitch
 ) -> None:
-    outsider = uuid4()  # a real user, member of the sibling organization only
+    outsider = uuid4()
     db.add(User(id=outsider, email=f"{outsider.hex[:8]}@t.com", name="O", is_active=True))
     await db.flush()
     db.add(
@@ -150,8 +150,8 @@ async def test_shadow_acl_user_outside_the_organization_gets_no_grant(
     authz.use(mode="shadow")
     body = {"user_ids": [str(outsider)], "permission": "manage"}
     response = await client.post(f"{BASE}/items/{item.id}/acl", json=body)
-    assert response.status_code == 200, response.text  # legacy answer stands
-    assert await grant_set(item.id) == {_org_installer()}  # no grant for the outsider
+    assert response.status_code == 200, response.text
+    assert await grant_set(item.id) == {_org_installer()}
 
 
 async def test_shadow_writes_go_through_the_outbox(
@@ -199,10 +199,10 @@ async def test_shadow_sync_ignores_other_organization_items(
     await db.commit()
     authz.use(mode="shadow")
     response = await client.patch(f"{BASE}/items/{item.id}", json={"visibility": "private"})
-    assert response.status_code == 404  # not a management candidate here
+    assert response.status_code == 404
     stored = await db.get(MarketplaceItem, item.id)
     assert stored is not None
-    stored.visibility = "private"  # even a direct sync from this org must not touch it
+    stored.visibility = "private"
     change = await sync_item_grants(db, unit_context(TEST_USER_ID), stored, mode="shadow")
     await db.commit()
     assert change.outbox_ids == ()

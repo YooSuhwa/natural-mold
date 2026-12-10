@@ -34,7 +34,6 @@ function OrgGroupsBody({ organization }: { organization: OrganizationSummary }) 
   const pager = useCursorPager()
   const page = useOrgGroups(organization.id, { cursor: pager.cursor })
   const info = useOrganizationInfo(organization.id)
-  // Server permissions also cover company administrators who are plain org members.
   const access = orgAccess(organization, info.data?.permissions)
   const remove = useDeleteOrgGroup(organization.id)
   const [dialog, setDialog] = useState<GroupDialogState>(null)

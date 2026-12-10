@@ -3,7 +3,8 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "prepare": "husky",
-    "check": "bun run check:be && bun run check:fe",
+    "check": "bun run lint:comments && bun run check:be && bun run check:fe",
+    "lint:comments": "uv run --no-project --python 3.12 --with-requirements scripts/comment_audit/requirements.txt python scripts/comment_audit/lint.py",
     "check:be": "cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q",
     "check:fe": "cd frontend && bun run lint && bun run format:check && bun run test --run",
     "check:e2e": "cd frontend && bun run test:e2e"
@@ -16,7 +17,8 @@
   "lint-staged": {
     "backend/**/*.py": [
       "uv run --directory backend ruff check --fix",
-      "uv run --directory backend ruff format"
+      "uv run --directory backend ruff format",
+      "uv run --directory backend ruff check"
     ],
     "frontend/src/**/*.{ts,tsx}": [
       "prettier --write",
@@ -28,10 +30,6 @@
       "bun run --cwd frontend lint:e2e-hygiene"
     ]
   },
-  "workspaces": [
-    "frontend",
-    "backend/skill-node"
-  ],
   "overrides": {
     "@eslint/eslintrc>js-yaml": "4.3.3",
     "@tailwindcss/postcss>postcss": "8.5.34",
@@ -53,5 +51,12 @@
   "trustedDependencies": [
     "msw",
     "sharp"
+  ],
+  "workspaces": [
+    "frontend",
+    "office",
+    "packages/room-client",
+    "packages/design-tokens",
+    "backend/skill-node"
   ]
 }

@@ -41,7 +41,6 @@ async def require_mcp_probe_scope(
             and credential.scope == "platform"
         )
     elif server.tenant_id is not None and is_company_credential(credential, server.tenant_id):
-        # A company shared credential, while the company designates it to the server's org.
         permitted = server.org_id is not None and await designated_to(db, credential, server.org_id)
     else:
         permitted = not credential.is_system and (

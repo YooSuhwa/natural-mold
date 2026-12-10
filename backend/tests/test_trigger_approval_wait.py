@@ -21,6 +21,8 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_trigger_executor import _seed_full_setup
 
+pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions")
+
 CONTEXT = OrgContext(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID)
 
 
@@ -67,8 +69,7 @@ async def test_a_paused_schedule_run_waits_for_the_inbox(monkeypatch: pytest.Mon
     trigger, run, conversation_run, approvals = await _rows(trigger_id)
     assert (run.status, run.output_preview, run.finished_at) == ("waiting", "승인 대기 중", None)
     assert trigger.last_status == "waiting"
-    assert trigger.failure_count == 0 and trigger.run_count == 0  # neither, yet
-    # The run released its slot: interrupted, only the checkpoint remains.
+    assert trigger.failure_count == 0 and trigger.run_count == 0
     assert (conversation_run.status, conversation_run.is_active) == ("interrupted", False)
     assert conversation_run.interrupt_id == "intr-t"
     [row] = approvals
@@ -133,7 +134,7 @@ async def test_the_resumed_run_ends_the_schedule_run(monkeypatch: pytest.MonkeyP
     *_, [row] = await _rows(trigger_id)
     child = await _resume(row, "approve", "approve")
 
-    await triggers.settle(child, "interrupted", CONTEXT)  # waiting again: no change
+    await triggers.settle(child, "interrupted", CONTEXT)
     assert (await _rows(trigger_id))[1].status == "waiting"
     await triggers.settle(child, "completed", CONTEXT)
 

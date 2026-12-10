@@ -9,8 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.authz.org_context import OrgContext
-from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
-from app.models.conversation import Conversation
+from app.authz.private_actor import require_private_actor
+from app.guardrails.history import has_refusal_record, model_copy
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.schemas.chat_resource_context import (
     MAX_RESOURCE_CONTEXT_ITEM_BYTES,
     MAX_RESOURCE_CONTEXT_TOTAL_BYTES,
@@ -21,7 +22,10 @@ from app.schemas.chat_resource_context import (
 )
 from app.services.artifact_storage import ArtifactStorageBackend, get_artifact_storage_backend
 from app.services.chat_quote_context import freeze_message_quote
-from app.services.chat_resource_context_errors import ResourceContextLimitError
+from app.services.chat_resource_context_errors import (
+    ResourceContextLimitError,
+    ResourceContextNotFoundError,
+)
 from app.services.chat_resource_context_sources import (
     ArtifactSourceRequest,
     LoadedResource,
@@ -32,11 +36,14 @@ from app.services.chat_resource_context_sources import (
     owned_conversation,
 )
 
+UNTITLED_CONVERSATION = "Untitled conversation"
+
 
 @dataclass(frozen=True, slots=True)
 class ConversationTranscript:
     text: str
     checkpoint_id: str | None
+    has_refusal_record: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,15 +64,22 @@ class ChatResourceContextResolver:
         self._scope = scope
         self._dependencies = dependencies or ResourceContextDependencies()
 
-    async def resolve(self, request: ChatResourceContextRequest) -> FrozenChatResourceContext:
-        context = self._scope.context
-        await resolve_private_actor(
-            self._db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
-        )
+    async def _require_personal_destination(self) -> None:
+        await require_private_actor(self._db, self._scope.context)
+        destination = await owned_conversation(self._db, self._scope, self._scope.conversation_id)
+        if destination.source == ROOM_SOURCE:
+            raise ResourceContextNotFoundError()
+
+    async def resolve(
+        self, request: ChatResourceContextRequest, *, require_refusal_record: bool = False
+    ) -> FrozenChatResourceContext:
+        await self._require_personal_destination()
         resources: list[FrozenChatResource] = []
         total_bytes = 0
         for reference in request.resources:
-            frozen = await self._resolve_one(reference)
+            frozen = await self._resolve_one(
+                reference, require_refusal_record=require_refusal_record
+            )
             total_bytes += len(frozen.text.encode("utf-8"))
             if total_bytes > MAX_RESOURCE_CONTEXT_TOTAL_BYTES:
                 raise ResourceContextLimitError(total_bytes, MAX_RESOURCE_CONTEXT_TOTAL_BYTES)
@@ -75,10 +89,7 @@ class ChatResourceContextResolver:
     async def reauthorize(self, context: FrozenChatResourceContext) -> FrozenChatResourceContext:
         """Recheck access without refreshing or replacing stored snapshot text."""
 
-        actor = self._scope.context
-        await resolve_private_actor(
-            self._db, PrivateResourceActor(actor.user_id, actor.org_id, actor.tenant_id)
-        )
+        await self._require_personal_destination()
         for resource in context.resources:
             reference = ChatResourceReference(
                 kind=resource.kind,
@@ -110,7 +121,9 @@ class ChatResourceContextResolver:
                     assert_never(unreachable)
         return context
 
-    async def _resolve_one(self, reference: ChatResourceReference) -> FrozenChatResource:
+    async def _resolve_one(
+        self, reference: ChatResourceReference, *, require_refusal_record: bool
+    ) -> FrozenChatResource:
         match reference.kind:
             case "file":
                 return await self._freeze_loaded(
@@ -140,6 +153,8 @@ class ChatResourceContextResolver:
                 transcript = await _conversation_transcript(
                     conversation, db=self._db, context=self._scope.context
                 )
+                if require_refusal_record and not transcript.has_refusal_record:
+                    raise ResourceContextNotFoundError()
                 text = _truncate_utf8(transcript.text, MAX_RESOURCE_CONTEXT_ITEM_BYTES)
                 digest = hashlib.sha256(text.encode()).hexdigest()
                 source_version = (
@@ -151,7 +166,11 @@ class ChatResourceContextResolver:
                     kind=reference.kind,
                     id=reference.id,
                     label=reference.label,
-                    resolved_label=conversation.title or "Untitled conversation",
+                    resolved_label=(
+                        UNTITLED_CONVERSATION
+                        if transcript.has_refusal_record
+                        else conversation.title or UNTITLED_CONVERSATION
+                    ),
                     mime_type="text/plain",
                     source_version=source_version,
                     content_sha256=digest,
@@ -204,15 +223,21 @@ async def _conversation_transcript(
         await conversation_checkpointer(str(conversation.id), context, db=db),
         str(conversation.id),
         active_checkpoint_id=conversation.active_branch_checkpoint_id,
+        include_refusal_records=True,
     )
     lines: list[str] = []
-    for node in tree.nodes:
-        message_type = getattr(node.message, "type", None)
-        content = getattr(node.message, "content", "")
+    messages = [node.message for node in tree.nodes]
+    for message in model_copy(messages, branch_records=tree.refusal_records):
+        message_type = getattr(message, "type", None)
+        content = getattr(message, "content", "")
         if message_type in {"human", "ai"} and isinstance(content, str):
             role = "user" if message_type == "human" else "assistant"
             lines.append(f"{role}: {content}")
-    return ConversationTranscript(text="\n".join(lines), checkpoint_id=tree.active_checkpoint_id)
+    return ConversationTranscript(
+        text="\n".join(lines),
+        checkpoint_id=tree.active_checkpoint_id,
+        has_refusal_record=bool(tree.refusal_records) or any(map(has_refusal_record, messages)),
+    )
 
 
 def _read_prefix(path: Path, byte_count: int) -> bytes:

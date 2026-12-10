@@ -26,18 +26,14 @@ const PERSONAL_TYPES = new Set(['credential', 'tool', 'mcp_server', 'agent', 'sk
 interface ShareFormProps {
   backend: ShareBackend
   excludeKeys: ReadonlySet<string>
-  /** 10.4: a shared-account tool/MCP server makes recipients call with the owner's account. */
   requiresAccountAck: boolean
 }
 
-/** Today as a local `YYYY-MM-DD` (the date input's own calendar, not UTC). */
-function localToday(): string {
-  const now = new Date()
+function localDate(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-/** End of the picked local day, as an ISO instant. */
 function endOfDay(date: string): string {
   return new Date(`${date}T23:59:59`).toISOString()
 }
@@ -51,25 +47,46 @@ export function ShareForm({ backend, excludeKeys, requiresAccountAck }: ShareFor
   const [subject, setSubject] = useState<ShareSubject | null>(null)
   const [level, setLevel] = useState(backend.levels[0])
   const [expiry, setExpiry] = useState('')
+  const [previousExpiry, setPreviousExpiry] = useState<string | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
   const [delegations, setDelegations] = useState<DelegatedAccount[] | null>(null)
   const [personal, setPersonal] = useState<PersonalAccountUse[]>([])
   const expiryAllowed = backend.allowsExpiry(level)
-  // D17 (E-06): accounts the agent lends, confirmed before the share request is sent.
   const preview = backend.snapshot?.delegations ?? []
   const canSubmit =
     !!subject && !backend.pending && (!requiresAccountAck || acknowledged) && !delegations
 
+  function pickRecipient(recipient: ShareSubject) {
+    setSubject(recipient)
+    if (backend.surface !== 'room') return
+    const grant = backend.snapshot?.entries.find(
+      (entry) =>
+        entry.revokeId !== null &&
+        entry.principal.id === recipient.id &&
+        entry.principal.type === recipient.type,
+    )
+    setLevel(grant?.level ?? backend.levels[0])
+    setExpiry(grant?.expiresAt ? localDate(new Date(grant.expiresAt)) : '')
+    setPreviousExpiry(grant?.expiresAt ?? null)
+  }
+
   async function submit(confirmDelegation: boolean) {
     if (!subject) return
     try {
-      await backend.share({
+      const expiresAt =
+        previousExpiry && expiry === localDate(new Date(previousExpiry))
+          ? previousExpiry
+          : expiry
+            ? endOfDay(expiry)
+            : null
+      const outcome = await backend.share({
         principal: subject,
         level,
-        expiresAt: expiryAllowed && expiry ? endOfDay(expiry) : null,
+        expiresAt: expiryAllowed ? expiresAt : null,
         confirmDelegation,
       })
-      toast.success(t('toast.shared', { name: subject.displayName }))
+      if (outcome === 'confirmed') toast.success(t('toast.shared', { name: subject.displayName }))
+      if (outcome === 'unverified') toast.error(t('projection.unknown'))
       setSubject(null)
       setExpiry('')
       setDelegations(null)
@@ -118,10 +135,11 @@ export function ShareForm({ backend, excludeKeys, requiresAccountAck }: ShareFor
       ) : (
         <PrincipalPicker
           types={backend.principalTypes}
+          freshSearch={backend.surface === 'room'}
           excludeKeys={excludeKeys}
           label={t('form.recipient')}
           disabled={!backend.snapshot?.canShare}
-          onPick={setSubject}
+          onPick={pickRecipient}
         />
       )}
 
@@ -167,7 +185,7 @@ export function ShareForm({ backend, excludeKeys, requiresAccountAck }: ShareFor
             id={expiryId}
             type="date"
             value={expiry}
-            min={localToday()}
+            min={localDate(new Date())}
             onChange={(event) => setExpiry(event.target.value)}
           />
           <p className="text-xs text-muted-foreground">{t('form.expiryHint')}</p>
@@ -229,7 +247,6 @@ export function ShareForm({ backend, excludeKeys, requiresAccountAck }: ShareFor
         />
       ) : null}
 
-      {/* Sticky so the submit never hides below the fold of the scrolling dialog body. */}
       <div
         data-testid="share-form-actions"
         className="sticky bottom-0 -mx-4 flex justify-end border-t border-border/60 bg-popover px-4 py-3 sm:-mx-6 sm:px-6"

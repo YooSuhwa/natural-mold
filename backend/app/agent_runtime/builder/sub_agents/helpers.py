@@ -18,7 +18,9 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
+from langgraph.constants import TAG_NOSTREAM
 
+from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.model_factory import create_chat_model
 from app.database import async_session, platform_session
 from app.services.system_credential_resolver import (
@@ -29,12 +31,7 @@ from app.services.system_credential_resolver import (
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# 프롬프트 파일 로더
-# ---------------------------------------------------------------------------
 
-# __file__ = backend/app/agent_runtime/builder/sub_agents/helpers.py
-# .parent = sub_agents/, .parent.parent = builder/ (prompts/ 디렉토리가 여기에 위치)
 _PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
 
@@ -52,10 +49,9 @@ def load_prompt(filename: str) -> str | None:
         return None
 
 
-# API 에러 중 재시도 가능한 상태 코드
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 529}
 _API_MAX_RETRIES = 2
-_API_RETRY_DELAY = 2.0  # seconds
+_API_RETRY_DELAY = 2.0
 
 
 def strip_code_fences(text: str) -> str:
@@ -69,13 +65,6 @@ def strip_code_fences(text: str) -> str:
     return text
 
 
-# ADR-019: builder text models come from the operator-selected system LLM
-# settings (``text_primary`` / ``text_fallback``), not ``.env``. The old
-# ``@functools.cache`` singletons hid runtime setting changes, so we cache by
-# the *resolved selection* instead: when the operator changes the credential or
-# model, the ``ResolvedSystemModel`` value differs and the chat model is rebuilt.
-# This keeps the ~5-10ms ``create_chat_model`` (httpx + SSL) cost off the hot
-# path without pinning a stale model across setting changes.
 _MODEL_CACHE: dict[str, tuple[ResolvedSystemModel, BaseChatModel]] = {}
 
 
@@ -84,7 +73,6 @@ async def _resolve_cached_model(role: str) -> BaseChatModel:
 
     Raises ``SystemModelNotConfiguredError`` when the role is unconfigured.
     """
-    # TODO(8.9): filter tenant_id IS NULL once per-company system LLM overrides land.
     async with platform_session("system_llm.resolve", maker=async_session) as db:
         resolved = await resolve_system_model(db, role)
     cached = _MODEL_CACHE.get(role)
@@ -134,11 +122,11 @@ async def _invoke_with_api_retry(
     chunk를 사용자 화면 stream에서 제외할 수 있도록 한다.
     """
     last_exc: Exception | None = None
-    invoke_config: RunnableConfig = {"tags": ["builder:internal"]}
+    invoke_config: RunnableConfig = {"tags": ["builder:internal", TAG_NOSTREAM]}
 
     for attempt in range(_API_MAX_RETRIES):
         try:
-            return await model.ainvoke(messages, config=invoke_config)
+            return await model.ainvoke(messages, config=invoke_config, stream=False)
         except Exception as exc:
             if not _is_retryable(exc):
                 raise
@@ -152,11 +140,10 @@ async def _invoke_with_api_retry(
             if attempt < _API_MAX_RETRIES - 1:
                 await asyncio.sleep(_API_RETRY_DELAY * (attempt + 1))
 
-    # 재시도 소진 → 폴백 모델 시도
     if fallback:
         logger.info("Falling back to system text_fallback model")
         try:
-            return await fallback.ainvoke(messages, config=invoke_config)
+            return await fallback.ainvoke(messages, config=invoke_config, stream=False)
         except Exception as fallback_exc:
             logger.error("Fallback model also failed: %s", fallback_exc)
             raise fallback_exc from last_exc
@@ -203,12 +190,9 @@ async def invoke_with_json_retry(
             ],
             fallback=fallback,
         )
-        content = response.content
+        content = content_to_text(response.content)
         try:
             text = strip_code_fences(content).lstrip()
-            # 일부 모델(LiteLLM gateway 등)은 JSON 객체 뒤에 설명 텍스트를
-            # 덧붙인다. raw_decode로 첫 JSON 값만 파싱하고 뒤따르는 extra data는
-            # 무시해 "Extra data: line N" 파싱 실패를 방지한다.
             obj, _ = json.JSONDecoder().raw_decode(text)
             return obj
         except (json.JSONDecodeError, ValueError) as exc:
@@ -257,7 +241,7 @@ async def invoke_for_text(
             ],
             fallback=fallback,
         )
-        prompt_text = response.content.strip()
+        prompt_text = content_to_text(response.content).strip()
 
         char_count = len(prompt_text)
         if char_count < min_length:

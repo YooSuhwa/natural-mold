@@ -8,7 +8,6 @@ import type { DelegatedAccount } from '@/lib/types/grant'
 
 const KNOWN_TYPES = new Set(['credential', 'tool', 'mcp_server', 'agent', 'skill'])
 
-/** One line per lent account: the resource, its type, and whose account it is (D17). */
 export function DelegationList({ delegations }: { delegations: DelegatedAccount[] }) {
   const t = useTranslations('sharing.delegation')
   if (delegations.length === 0) return null
@@ -38,11 +37,9 @@ interface DelegationConfirmProps {
   pending: boolean
   onConfirm: () => void
   onCancel: () => void
-  /** Defaults to "확인하고 공유"; the agent settings save says "확인하고 저장". */
   confirmLabel?: string
 }
 
-/** D17 `confirm_required`: list the account resources recipients will run with. */
 export function DelegationConfirm({
   delegations,
   pending,
@@ -54,7 +51,6 @@ export function DelegationConfirm({
   const titleId = useId()
   const descriptionId = useId()
   const cancelRef = useRef<HTMLButtonElement>(null)
-  // Risky step: focus the safe choice first (13.12.3).
   useEffect(() => cancelRef.current?.focus(), [])
 
   return (

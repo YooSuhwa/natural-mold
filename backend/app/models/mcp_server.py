@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, CheckConstraint, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 
@@ -43,6 +43,10 @@ class McpServer(CredentialModeColumns, NullableOrgScope, Base):
     __table_args__ = (
         *resource_scope_constraints("mcp_servers", system=True),
         credential_mode_check("mcp_servers"),
+        CheckConstraint(
+            "registration_state IN ('approved','pending','rejected')",
+            name="ck_mcp_servers_registration_state",
+        ),
         {"extend_existing": True},
     )
 
@@ -56,26 +60,23 @@ class McpServer(CredentialModeColumns, NullableOrgScope, Base):
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # ``stdio`` | ``sse`` | ``streamable_http``
     transport: Mapped[str] = mapped_column(String(20), nullable=False)
 
-    # Network transports (sse / streamable_http) populate ``url``; stdio uses
-    # ``command`` + ``args``.
     url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     command: Mapped[str | None] = mapped_column(String(500), nullable=True)
     args: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
 
-    # Static configuration. Both fields support ``={{ $credentials.<field> }}``
-    # interpolation that ``app.credentials.interpolation.resolve_deep`` resolves
-    # at connect time using the linked credential's decrypted payload.
     env_vars: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
     headers: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    approval_default: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    registration_state: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="approved", server_default="approved"
+    )
+    registration_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     credential_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("credentials.id", ondelete="SET NULL"), nullable=True
     )
-    # ``Credential`` ORM lives in app.models.credential — string ref avoids
-    # an import cycle (Credential → User → … may grow new back-refs).
     credential: Mapped[Credential | None] = relationship(  # type: ignore[name-defined]  # noqa: F821
         "Credential", lazy="select", foreign_keys="[McpServer.credential_id]"
     )
@@ -85,15 +86,10 @@ class McpServer(CredentialModeColumns, NullableOrgScope, Base):
     last_tool_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # M26: system-managed flag (seed/registry promoted entries are protected
-    # from user-side deletion and can be styled with a "system" badge).
     is_system: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
 
-    # M26: health polling — independent from the status that probe/test set.
-    # Populated by the scheduler job ``register_mcp_health_job`` so the list
-    # endpoint can surface up-to-date connectivity without blocking on probe.
     health_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     health_polled_at: Mapped[datetime | None] = mapped_column(nullable=True)
     health_message: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -109,7 +105,6 @@ class McpServer(CredentialModeColumns, NullableOrgScope, Base):
     )
 
 
-# Re-export status / transport constants for callers that prefer named values.
 TRANSPORTS = (_Tx.STDIO, _Tx.SSE, _Tx.STREAMABLE_HTTP)
 STATUSES = (
     _Status.UNKNOWN,

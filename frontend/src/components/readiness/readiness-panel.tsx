@@ -23,15 +23,15 @@ interface ReadinessPanelProps {
   readonly agentId: string
   readonly agentName?: string | null
   readonly readiness: AgentReadiness
-  /** After a per-user connection was made (the in-chat auth card answers `retry`). */
+  readonly canContinue?: () => boolean
   readonly onConnected?: () => void
 }
 
-/** S21 items (plan 13.5): connect (S23), notify the owner, or request access (S18). */
 export function ReadinessPanel({
   agentId,
   agentName,
   readiness,
+  canContinue,
   onConnected,
 }: ReadinessPanelProps) {
   const t = useTranslations('readiness.panel')
@@ -40,11 +40,11 @@ export function ReadinessPanel({
   const [request, setRequest] = useState<RequestAction | null>(null)
 
   const run = (action: ReadinessItemAction) => {
+    if (canContinue?.() === false) return
     if (action.type === 'bind') setBinding(action)
     else if (action.type === 'request') setRequest(action)
     else if (action.type === 'notify') {
       notify.mutate(undefined, {
-        // 0 written: nobody could be notified (no owner credential/org); the button stays.
         onSuccess: ({ notified }) =>
           notified > 0 ? toast.success(t('notifySent')) : toast.error(t('notifyNone')),
         onError: () => toast.error(t('notifyFailed')),
@@ -60,7 +60,7 @@ export function ReadinessPanel({
       <ul className="space-y-2">
         {readiness.items.map((item, index) => (
           <ReadinessItemRow
-            key={`${item.kind}:${item.id ?? `count-${index}`}:${item.result}`}
+            key={`${item.agent_id ?? index}:${item.kind}:${item.id ?? `count-${index}`}:${item.result}${item.missing_tools?.length ? ':missing' : ''}`}
             item={item}
             action={readinessItemAction(item, agentId)}
             notified={(notify.data?.notified ?? 0) > 0}
@@ -75,6 +75,7 @@ export function ReadinessPanel({
           onOpenChange={(open) => !open && setBinding(null)}
           target={binding}
           agentName={agentName}
+          canContinue={canContinue}
           onConnected={onConnected}
         />
       ) : null}

@@ -1,0 +1,60 @@
+"""Allow recipient-specific Room mention notifications without reclassifying prior events."""
+
+import sqlalchemy as sa
+
+from alembic import op
+
+revision = "i85_room_notifications"
+down_revision = "i84_room_history_seek"
+branch_labels = None
+depends_on = None
+
+_BEFORE = (
+    "access_request.created",
+    "access_request.decided",
+    "grant.received",
+    "trigger.blocked",
+    "connection.owner_needed",
+    "delegation.broken",
+    "ownership.transferred",
+    "org.invitation",
+    "tenant.limit_warning",
+    "tenant.suspended",
+    "marketplace.publish_requested",
+    "marketplace.publish_decided",
+    "usage.limit_warning",
+    "agent_memo.proposal",
+    "mcp_tool.review_needed",
+    "approval.requested",
+    "approval.expiring",
+    "approval.decided",
+    "emergency_stop.applied",
+    "emergency_stop.released",
+    "memory.consolidation_stopped",
+    "workflow.notify",
+    "workflow.schedule_paused",
+    "chat_goal.completed",
+    "chat_goal.blocked",
+    "chat_task.completed",
+)
+_ROOM = ("room.mentioned",)
+
+
+def _replace(kinds: tuple[str, ...]) -> None:
+    with op.batch_alter_table("notifications") as batch:
+        batch.drop_constraint("ck_notifications_kind", type_="check")
+        batch.create_check_constraint(
+            "ck_notifications_kind", "kind IN (" + ",".join(repr(v) for v in kinds) + ")"
+        )
+
+
+def upgrade() -> None:
+    _replace((*_BEFORE, *_ROOM))
+
+
+def downgrade() -> None:
+    if op.get_bind().scalar(
+        sa.text("SELECT 1 FROM notifications WHERE kind='room.mentioned' LIMIT 1")
+    ):
+        raise RuntimeError("Retained Room notices require the expanded notification schema")
+    _replace(_BEFORE)

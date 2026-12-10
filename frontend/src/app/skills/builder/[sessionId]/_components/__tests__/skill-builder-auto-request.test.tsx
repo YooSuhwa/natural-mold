@@ -12,7 +12,10 @@ vi.mock('@assistant-ui/react', () => ({
     selector({ thread: { isEmpty: mockThreadEmpty } }),
 }))
 
-import { SkillBuilderAutoRequest, resolveAutoFirstMessage } from '../skill-builder-auto-request'
+import {
+  SkillBuilderAutoRequest,
+  resolveAutoFirstMessage,
+} from '@/components/chat/presets/skill-builder-auto-request'
 
 const ENVELOPE_EMPTY = { messages: [], active_run: null, latest_run: null } as MessagesEnvelope
 
@@ -67,9 +70,9 @@ describe('SkillBuilderAutoRequest', () => {
     expect(appendMock).toHaveBeenCalledTimes(1)
     expect(appendMock).toHaveBeenCalledWith({
       content: [{ type: 'text', text: '스킬 만들어줘' }],
+      runConfig: { custom: { initialSkillBuilderRequest: true } },
     })
 
-    // 부모 리렌더(envelope가 여전히 stale-empty)에도 재발화하지 않는다 (ref latch).
     rerender(<SkillBuilderAutoRequest text="스킬 만들어줘" />)
     expect(appendMock).toHaveBeenCalledTimes(1)
   })
@@ -86,8 +89,6 @@ describe('SkillBuilderAutoRequest', () => {
   })
 
   it('thread가 나중에 빈 상태로 전이되면(가드 해제) 그때 1회 발화한다', () => {
-    // 프로덕션의 실제 트리거 경로 — isThreadEmpty가 초기 false(하이드레이션 전)
-    // 에서 true(thread ready & empty)로 바뀌는 순간 effect가 재실행되어 발화.
     mockThreadEmpty = false
     const { rerender } = render(<SkillBuilderAutoRequest text="스킬 만들어줘" />)
     expect(appendMock).not.toHaveBeenCalled()

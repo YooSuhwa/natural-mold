@@ -103,65 +103,32 @@ async def read_agent_tree(db: AsyncSession, root_agent_id: UUID) -> AgentTreeSna
             tree, AgentSubAgentLink.parent_agent_id == tree.c.agent_id
         )
     )
-    agent_ids = tuple(
-        sorted(
-            set(await db.scalars(select(tree.c.agent_id).execution_options(autoflush=False))),
-            key=lambda item: item.bytes,
+    rows = await db.execute(
+        select(
+            tree.c.agent_id,
+            Agent.id,
+            Agent.user_id,
+            Agent.org_id,
+            Agent.tenant_id,
+            Agent.archived_at,
+            AgentSubAgentLink.sub_agent_id,
         )
+        .select_from(tree)
+        .outerjoin(Agent, Agent.id == tree.c.agent_id)
+        .outerjoin(AgentSubAgentLink, AgentSubAgentLink.parent_agent_id == tree.c.agent_id)
+        .order_by(tree.c.agent_id, AgentSubAgentLink.sub_agent_id)
+        .execution_options(autoflush=False)
     )
-    if not agent_ids:
-        return AgentTreeSnapshot(root_agent_id=root_agent_id, members=(), edges=())
-    rows = (
-        await db.execute(
-            select(
-                Agent.id,
-                Agent.user_id,
-                Agent.org_id,
-                Agent.tenant_id,
-                Agent.archived_at,
+    members: dict[UUID, AgentTreeMember] = {}
+    edges: list[AgentTreeEdge] = []
+    for parent_id, agent_id, user_id, org_id, tenant_id, archived_at, child_id in rows:
+        if agent_id is not None and agent_id not in members:
+            members[agent_id] = AgentTreeMember(
+                agent_id, user_id, org_id, tenant_id, archived_at is not None
             )
-            .where(Agent.id.in_(agent_ids))
-            .execution_options(populate_existing=True, autoflush=False)
-        )
-    ).all()
-    links = (
-        await db.execute(
-            select(AgentSubAgentLink.parent_agent_id, AgentSubAgentLink.sub_agent_id)
-            .where(
-                AgentSubAgentLink.parent_agent_id.in_(agent_ids),
-                AgentSubAgentLink.sub_agent_id.in_(agent_ids),
-            )
-            .execution_options(autoflush=False)
-        )
-    ).all()
-    members = tuple(
-        sorted(
-            (
-                AgentTreeMember(
-                    agent_id=row.id,
-                    user_id=row.user_id,
-                    org_id=row.org_id,
-                    tenant_id=row.tenant_id,
-                    archived=row.archived_at is not None,
-                )
-                for row in rows
-            ),
-            key=lambda member: member.agent_id.bytes,
-        )
-    )
-    edges = tuple(
-        sorted(
-            (
-                AgentTreeEdge(
-                    parent_agent_id=row.parent_agent_id,
-                    child_agent_id=row.sub_agent_id,
-                )
-                for row in links
-            ),
-            key=lambda edge: (edge.parent_agent_id.bytes, edge.child_agent_id.bytes),
-        )
-    )
-    return AgentTreeSnapshot(root_agent_id=root_agent_id, members=members, edges=edges)
+        if child_id is not None:
+            edges.append(AgentTreeEdge(parent_id, child_id))
+    return AgentTreeSnapshot(root_agent_id, tuple(members.values()), tuple(edges))
 
 
 async def acquire_agent_lifecycle_locks(db: AsyncSession, agent_ids: Iterable[UUID]) -> None:

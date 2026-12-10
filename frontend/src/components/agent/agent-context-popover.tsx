@@ -27,7 +27,6 @@ export function AgentContextPopover({ agent, agentId }: AgentContextPopoverProps
   const t = useTranslations('agent.context')
   const toolCount = (agent?.tools?.length ?? 0) + (agent?.mcp_tools?.length ?? 0)
   const skillCount = agent?.skills?.length ?? 0
-  // Plan 13.9: runners (no `can_view_config`) never get the settings entry.
   const canViewConfig = !!agent && agentCan(agent, 'can_view_config')
 
   return (
@@ -38,7 +37,6 @@ export function AgentContextPopover({ agent, agentId }: AgentContextPopoverProps
         <InfoIcon className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="bottom" sideOffset={6} className="w-72">
-        {/* Base UI GroupLabel은 Menu.Group 내부에서만 렌더 가능하다 */}
         <DropdownMenuGroup>
           <DropdownMenuLabel>
             <span className="flex min-w-0 items-center gap-2">

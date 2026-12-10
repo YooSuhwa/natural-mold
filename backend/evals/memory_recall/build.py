@@ -36,7 +36,6 @@ PER_PERSON = {
     "unrelated": 3,
 }
 
-# (id, who, what their agent does) — all imagined.
 PEOPLE = [
     ("p01", "백엔드 개발자 '도윤'", "코드 리뷰와 배포를 돕는 개발 비서"),
     ("p02", "브랜드 마케터 '서연'", "캠페인 기획과 보고서를 돕는 마케팅 비서"),

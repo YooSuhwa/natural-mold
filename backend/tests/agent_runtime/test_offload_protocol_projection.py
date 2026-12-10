@@ -15,6 +15,15 @@ _ACTOR = "c" * 32
 _SESSION = "session_0123456789abcdef0123456789abcdef.md"
 
 
+def test_plain_chat_text_does_not_resolve_storage_roots(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected_lookup() -> Path:
+        pytest.fail("A message without an internal path does not need the runtime directory")
+
+    monkeypatch.setattr("app.agent_runtime.runtime_config.runtime_data_dir", unexpected_lookup)
+    for text in ("공개 소식", "https://example.org/document", ""):
+        assert project_offload_egress_data(text) == text
+
+
 def test_structural_summary_projects_valid_history_and_keeps_raw_state() -> None:
     path = f"/.moldy-offload/{_OWNER}/{_CONVERSATION}/{_ACTOR}/conversation_history/{_SESSION}"
     raw = {
@@ -45,6 +54,25 @@ def test_projected_summary_is_idempotent() -> None:
     second = project_offload_egress_data(first)
 
     assert second == first
+
+
+def test_private_summary_message_stays_in_checkpoint_only() -> None:
+    path = f"/conversation_history/{_SESSION}"
+    summary = {"type": "human", "content": "private summary canary"}
+    event = {"file_path": path, "cutoff_index": 4, "summary_message": summary}
+    state = {"_summarization_event": event, "summary_message": "ordinary app data"}
+
+    public = project_offload_egress_data(state)
+
+    assert public == {
+        "_summarization_event": {
+            "history_id": logical_offload_id(OffloadKind.HISTORY, path),
+            "cutoff_index": 4,
+        },
+        "summary_message": "ordinary app data",
+    }
+    assert event["summary_message"] is summary
+    assert summary["content"] == "private summary canary"
 
 
 def test_replayed_structural_summary_is_idempotent_without_trusting_spill_ids() -> None:

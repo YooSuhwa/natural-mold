@@ -32,6 +32,8 @@ consumes the activated lease without this module importing it).
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -45,6 +47,7 @@ from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.agent_runtime.prepared_run_support import OnceCloser, bounded_cleanup
 from app.agent_runtime.runtime_config import PreparedRunBinding, PreparedRunLease
 from app.authz.conversation_run_scope import RunExecutionTarget, lock_executable_run
+from app.authz.room_execution_context import RoomExecutionContext
 from app.models.conversation_run import ConversationRun
 
 RUN_NOT_MATERIALIZABLE = "prepared_run_not_materializable"
@@ -55,6 +58,8 @@ PrepareInputs = Callable[[AsyncSession, ConversationRun], Awaitable[PreparationI
 MarkRunning = Callable[[AsyncSession, ConversationRun], Awaitable[Any]]
 FailRunning = Callable[[AsyncSession, ConversationRun, str], Awaitable[Any]]
 Schedule = Callable[[PreparedRunLease], Awaitable[None]]
+
+logger = logging.getLogger(__name__)
 
 
 class PreparedRunTransactionError(RuntimeError):
@@ -67,9 +72,21 @@ def _noop(_event: str) -> None:
     return None
 
 
-def _binding(target: RunExecutionTarget, thread_id: str) -> PreparedRunBinding:
+def _binding(target: RunExecutionTarget, inputs: PreparationInputs) -> PreparedRunBinding:
     conversation = target.conversation
     context = conversation.context
+    room = inputs.room_context
+    if room != (context if isinstance(context, RoomExecutionContext) else None):
+        raise PreparedRunTransactionError(RUN_NOT_MATERIALIZABLE)
+    if room is not None and (
+        (room.tenant_id, room.org_id, room.user_id)
+        != (context.tenant_id, context.org_id, context.user_id)
+        or room.agent_id != conversation.agent_id
+        or room.conversation_id != conversation.conversation_id
+        or room.run_id != target.run_id
+        or inputs.thread_id != str(room.conversation_id)
+    ):
+        raise PreparedRunTransactionError(RUN_NOT_MATERIALIZABLE)
     return PreparedRunBinding(
         tenant_id=context.tenant_id,
         org_id=context.org_id,
@@ -77,7 +94,9 @@ def _binding(target: RunExecutionTarget, thread_id: str) -> PreparedRunBinding:
         agent_id=conversation.agent_id,
         conversation_id=conversation.conversation_id,
         run_id=target.run_id,
-        thread_id=thread_id,
+        thread_id=inputs.thread_id,
+        independent_job=inputs.independent_job,
+        room_context=room,
     )
 
 
@@ -113,6 +132,8 @@ async def materialize_and_activate(
 ) -> PreparedRunLease:
     """Materialize, mark and commit atomically, then activate and schedule."""
 
+    timer = _PhaseTimer(trace)
+    trace = timer.mark
     registry = get_prepared_run_registry()
     transient = OnceCloser()
     lease: PreparedRunLease | None = None
@@ -134,7 +155,7 @@ async def materialize_and_activate(
             transient.add(closer)
         trace("prepare_inputs")
         materialized = await materialize_prepared_lease(
-            _binding(target, inputs.thread_id),
+            _binding(target, inputs),
             inputs,
             session_factory=session_factory,
             seams=seams,
@@ -174,4 +195,34 @@ async def materialize_and_activate(
         finally:
             await bounded_cleanup(fail(code, lease.digest), label="durable_fail")
         raise
+    timer.log(target.run_id)
     return lease
+
+
+class _PhaseTimer:
+    """Milliseconds per lease phase, logged like ``agent_prepare_timing`` (D1).
+
+    The compile phases (``probe_compile``, ``compile_children``, ``compile_root``) are what
+    a graph cache would save; this is how a real deployment measures them first.
+    """
+
+    def __init__(self, trace: Trace) -> None:
+        self._trace = trace
+        self._started = self._last = time.perf_counter()
+        self.timings: dict[str, int] = {}
+
+    def mark(self, phase: str) -> None:
+        now = time.perf_counter()
+        self.timings[f"{phase}_ms"] = int((now - self._last) * 1000)
+        self._last = now
+        self._trace(phase)
+
+    def log(self, run_id: object) -> None:
+        total = int((time.perf_counter() - self._started) * 1000)
+        payload = " ".join(
+            f"{key}={value}" for key, value in {**self.timings, "total_ms": total}.items()
+        )
+        message = f"prepared_lease_timing run_id={run_id} {payload}"
+        logger.debug(message)
+        if total >= 250:
+            logger.info(message)

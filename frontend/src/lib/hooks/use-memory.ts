@@ -5,7 +5,9 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { ApiError } from '@/lib/api/client'
 import { memoryApi, memoryExportPath, type MemoryListParams } from '@/lib/api/memory'
 import { downloadApiFile } from '@/lib/hooks/use-api-object-url'
+import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
 import type {
+  AgentMemoDecision,
   AgentMemorySettingsUpdate,
   MemoryExportFormat,
   MemoryProfileKind,
@@ -27,6 +29,8 @@ export const memoryKeys = {
   settings: ['memory', 'settings'] as const,
   userSettings: ['memory', 'settings', 'user'] as const,
   agentSettings: (agentId: string) => ['memory', 'settings', 'agent', agentId] as const,
+  agentMemo: (agentId: string) => ['memory', 'agent-memo', agentId] as const,
+  agentMemoProposals: (agentId: string) => [...memoryKeys.agentMemo(agentId), 'proposals'] as const,
   proposal: (proposalId: string) => ['memory', 'proposal', proposalId] as const,
   policy: ['memory', 'policy'] as const,
   list: (params?: MemoryListParams) => ['memory', 'records', params ?? {}] as const,
@@ -34,7 +38,8 @@ export const memoryKeys = {
   activity: ['memory', 'activity'] as const,
   proposals: (status: MemoryProposalStatusFilter) => ['memory', 'proposals', status] as const,
   profilesAll: ['memory', 'profiles'] as const,
-  profiles: (agentId: string | null) => ['memory', 'profiles', agentId] as const,
+  profiles: (agentId: string | null, triggerId: string | null = null) =>
+    ['memory', 'profiles', agentId, triggerId] as const,
   vector: ['memory', 'vector'] as const,
   tenantPolicy: ['memory', 'tenant-policy'] as const,
   scopeCount: (query: MemoryScopeQuery) =>
@@ -78,7 +83,46 @@ export function useUpdateAgentMemorySettings(agentId: string) {
   })
 }
 
-/** The approval mode in force and the tenant's allowed modes (plan 15, 5.11, Q9). */
+export function useAgentMemo(agentId: string) {
+  return useQuery({
+    queryKey: memoryKeys.agentMemo(agentId),
+    queryFn: () => memoryApi.getAgentMemo(agentId),
+  })
+}
+
+export function useAgentMemoProposals(agentId: string) {
+  return useQuery({
+    queryKey: memoryKeys.agentMemoProposals(agentId),
+    queryFn: () => memoryApi.listAgentMemoProposals(agentId),
+  })
+}
+
+export function useSetAgentMemoEnabled(agentId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (enabled: boolean) => memoryApi.setAgentMemoEnabled(agentId, enabled),
+    onSettled: () => qc.invalidateQueries({ queryKey: memoryKeys.agentMemo(agentId), exact: true }),
+  })
+}
+
+export function useUpdateAgentMemoContent(agentId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ content, revision }: { content: string; revision: string }) =>
+      memoryApi.updateAgentMemoContent(agentId, content, revision),
+    onSettled: () => qc.invalidateQueries({ queryKey: memoryKeys.agentMemo(agentId), exact: true }),
+  })
+}
+
+export function useDecideAgentMemoProposal(agentId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ proposalId, decision }: { proposalId: string; decision: AgentMemoDecision }) =>
+      memoryApi.decideAgentMemoProposal(agentId, proposalId, decision),
+    onSettled: () => qc.invalidateQueries({ queryKey: memoryKeys.agentMemo(agentId) }),
+  })
+}
+
 export function useMemoryPolicy() {
   return useQuery({
     queryKey: memoryKeys.policy,
@@ -130,7 +174,6 @@ export function useDeleteMemory() {
   })
 }
 
-/** A stale proposal (a source changed) is expired by the server, so the queue refetches. */
 function refetchIfStale(qc: QueryClient, error: unknown) {
   if (error instanceof ApiError && error.code === 'MEMORY_PROPOSAL_STALE') invalidateMemory(qc)
 }
@@ -144,7 +187,6 @@ export function useApproveMemoryProposal() {
   })
 }
 
-/** Approves the unmarked ones; the server skips the rest with a reason (plan 15, 5.6). */
 export function useBulkApproveMemoryProposals() {
   const qc = useQueryClient()
   return useMutation({
@@ -213,7 +255,6 @@ export function useMemoryProposals(status: MemoryProposalStatusFilter = 'pending
   })
 }
 
-/** The count a scoped delete must confirm; always refetched so the number is current. */
 export function useMemoryScopeCount(query: MemoryScopeQuery, enabled: boolean) {
   return useQuery({
     queryKey: memoryKeys.scopeCount(query),
@@ -237,7 +278,6 @@ const EXPORT_FILENAMES: Record<MemoryExportFormat, string> = {
   markdown: 'memories.md',
 }
 
-/** Downloads the export file; the export is an audited event, so activity refreshes. */
 export function useExportMemories() {
   const qc = useQueryClient()
   return useMutation({
@@ -247,23 +287,20 @@ export function useExportMemories() {
   })
 }
 
-/** 내 프로필, plus that agent's 작업 메모 when `agentId` is given (plan 15, 5.12). */
-export function useMemoryProfiles(agentId: string | null) {
+export function useMemoryProfiles(agentId: string | null, triggerId: string | null = null) {
   return useQuery({
-    queryKey: memoryKeys.profiles(agentId),
-    queryFn: () => memoryApi.getProfiles(agentId),
+    queryKey: memoryKeys.profiles(agentId, triggerId),
+    queryFn: () => memoryApi.getProfiles(agentId, triggerId),
     staleTime: 10_000,
   })
 }
 
-/** Profile saves and pins change both the profile documents and the records' `pinned`. */
 export function useUpdateMemoryProfile() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ kind, data }: { kind: MemoryProfileKind; data: MemoryProfileUpdate }) =>
       memoryApi.updateProfile(kind, data),
     onSuccess: () => invalidateMemory(qc),
-    // A version conflict means the cached document is stale; fetch the newer one.
     onError: (error) => {
       if (error instanceof ApiError && error.code === 'MEMORY_PROFILE_CHANGED') {
         qc.invalidateQueries({ queryKey: memoryKeys.profilesAll })
@@ -281,20 +318,17 @@ export function usePinMemory() {
   })
 }
 
-/** A dry run of chat recall; it records nothing, so nothing is invalidated. */
 export function useMemoryRecallPreview() {
   return useMutation({
     mutationFn: (data: MemoryRecallPreviewRequest) => memoryApi.previewRecall(data),
   })
 }
 
-/** The company memory vector model and its re-embedding progress (plan 15, Q14). */
 export function useMemoryVectorStatus() {
   return useQuery({
     queryKey: memoryKeys.vector,
     queryFn: memoryApi.getVectorStatus,
     staleTime: 10_000,
-    // Poll while a re-embedding job is waiting or running.
     refetchInterval: (query) => {
       const state = query.state.data?.job_state
       return state === 'queued' || state === 'running' ? 5_000 : false
@@ -304,16 +338,20 @@ export function useMemoryVectorStatus() {
 
 export function useUpdateMemoryVector() {
   const qc = useQueryClient()
+  const scope = currentOrgScope()
   return useMutation({
-    mutationFn: (data: MemoryVectorUpdate) => memoryApi.updateVector(data),
+    mutationFn: (data: MemoryVectorUpdate) => {
+      if (!isOrgScopeCurrent(scope)) throw new DOMException(undefined, 'AbortError')
+      return memoryApi.updateVector(data)
+    },
     onSuccess: (status) => {
+      if (!isOrgScopeCurrent(scope)) return
       qc.setQueryData(memoryKeys.vector, status)
       void qc.invalidateQueries({ queryKey: memoryKeys.vector })
     },
   })
 }
 
-/** The tenant memory policy (company admins; a personal tenant's owner) (plan 15, Q9). */
 export function useMemoryTenantPolicy() {
   return useQuery({
     queryKey: memoryKeys.tenantPolicy,
@@ -328,7 +366,6 @@ export function useUpdateMemoryTenantPolicy() {
     mutationFn: (data: MemoryTenantPolicyValues) => memoryApi.updateTenantPolicy(data),
     onSuccess: (policy) => {
       qc.setQueryData(memoryKeys.tenantPolicy, policy)
-      // The person's effective mode and allowed modes follow the tenant's.
       void qc.invalidateQueries({ queryKey: memoryKeys.tenantPolicy })
       void qc.invalidateQueries({ queryKey: memoryKeys.policy })
     },

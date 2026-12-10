@@ -21,7 +21,6 @@ class AgentTriggerRun(Base):
         ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
     trigger_name_snapshot: Mapped[str] = mapped_column(String(120), nullable=False)
-    # I-07: the trigger's company, so export/purge reach runs whose trigger is gone.
     tenant_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("tenants.id", ondelete="CASCADE", name="fk_agent_trigger_runs_tenant_id"),
         nullable=True,
@@ -39,7 +38,7 @@ class AgentTriggerRun(Base):
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="scheduled")
     input_message: Mapped[str] = mapped_column(Text, nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    reason_code: Mapped[str | None] = mapped_column(String(40), nullable=True)  # F-08 (11.6)
+    reason_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     output_preview: Mapped[str | None] = mapped_column(Text, nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(nullable=True)
     thread_id: Mapped[str | None] = mapped_column(String(80), nullable=True)

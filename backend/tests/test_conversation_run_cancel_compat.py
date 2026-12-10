@@ -65,16 +65,17 @@ async def _seed_running_run(db: AsyncSession) -> tuple[Conversation, uuid.UUID]:
 
 
 @pytest.mark.asyncio
-async def test_langgraph_sdk_cancel_path_uses_conversation_run_cancel(
+async def test_physical_conversation_run_cancel_preserves_worker_handoff(
     client: AsyncClient,
     db: AsyncSession,
 ) -> None:
     conversation, run_id = await _seed_running_run(db)
 
-    response = await client.post(f"/threads/{conversation.id}/runs/{run_id}/cancel")
+    response = await client.post(f"/api/conversations/{conversation.id}/runs/{run_id}/cancel")
 
-    assert response.status_code == 202
-    assert response.content == b""
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == str(run_id)
+    assert response.json()["status"] == "canceling"
     run = await conversation_run_service.get_run_for_user(
         db,
         conversation_id=conversation.id,

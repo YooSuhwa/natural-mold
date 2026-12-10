@@ -32,7 +32,7 @@ def tk(u: str, r: str, o: str) -> TupleKey:
 
 def tuples(v3: bool) -> tuple[list[TupleKey], list[tuple[str, str]]]:
     """Reproduce the supplied workload; seeds model load, never secrets."""
-    rnd_load = random.Random(20261010)  # noqa: S311 - reproducible artificial workload
+    rnd_load = random.Random(20261010)
     out: list[TupleKey] = []
     for o in orgs:
         t = tenant_of[o]
@@ -65,8 +65,7 @@ def tuples(v3: bool) -> tuple[list[TupleKey], list[tuple[str, str]]]:
             out.append(tk(f"user:{rnd_load.choice(users[o])}", "owner", f"credential:{c}"))
             for a in rnd_load.sample(agents[o], 2):
                 out.append(tk(f"agent:{a}", "consumer", f"credential:{c}"))
-    # 잘못 기록된 교차 회사 튜플 100건 (다른 회사 사용자에게 viewer)
-    rnd = random.Random(7)  # noqa: S311 - reproduce supplied cross-tenant misgrants
+    rnd = random.Random(7)
     bad: list[tuple[str, str]] = []
     for _ in range(100):
         o1, o2 = rnd.sample(orgs, 2)

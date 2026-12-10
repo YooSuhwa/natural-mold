@@ -88,7 +88,6 @@ export function SelectField({
 
 const SCOPE_SELECTIONS: readonly MemoryScopeSelection[] = ['all', 'user', 'agent']
 
-/** Scope (all / personal / one agent) for export and scoped delete (plan 15, 5.7). */
 export function MemoryScopeFields({
   idPrefix,
   value,

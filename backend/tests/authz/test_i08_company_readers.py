@@ -83,7 +83,7 @@ async def test_skill_mutations_fail_closed_on_another_company_path(
         await skill_service.update_text_content(db, skill=skill, content=SKILL_MD, context=context)
     with pytest.raises(ForeignTenantPathError):
         await skill_service.delete_skill(db, skill, context)
-    assert await db.get(Skill, skill.id) is not None  # the row was not deleted
+    assert await db.get(Skill, skill.id) is not None
     skill.kind = "package"
     with pytest.raises(ForeignTenantPathError):
         refresh_package_metadata(skill)

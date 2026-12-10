@@ -11,7 +11,9 @@ from typing import Any, Required, TypedDict, TypeGuard
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
+from app.agent_runtime.protocol_usage_normalization import estimated_usage_cost
 from app.schemas.conversation import MessageResponse, TokenUsageBreakdown
+from app.schemas.conversation_graph_input import agent_inbox_metadata, public_steer_metadata
 from app.schemas.conversation_refs import JsonValue
 
 logger = logging.getLogger(__name__)
@@ -32,7 +34,6 @@ type RuntimeMessageContent = str | list[str | dict[str, JsonValue]]
 class RuntimeMessage(TypedDict, total=False):
     role: Required[str]
     content: Required[RuntimeMessageContent]
-    # Server-written attachment references (``attachment_inputs``).
     additional_kwargs: dict[str, JsonValue]
 
 
@@ -166,8 +167,6 @@ def langchain_messages_to_response(
         else:
             created_at = fallback_base + timedelta(milliseconds=idx)
 
-        # W7 — AIMessage가 들고 다니는 ``usage_metadata``를 평탄화. user/tool
-        # 메시지는 None. cache_* 필드가 없으면 0으로 채움.
         usage = extract_usage_breakdown(
             msg,
             cost_per_input_token=cost_per_input_token,
@@ -180,6 +179,8 @@ def langchain_messages_to_response(
                 runtime_message_id=msg.id or f"synthetic-{idx}",
                 conversation_id=conversation_id,
                 role=role,
+                is_inbox_input=role == "user" and agent_inbox_metadata(msg.response_metadata),
+                is_steer=role == "user" and public_steer_metadata(msg.response_metadata),
                 content=content,
                 tool_calls=projected_tool_calls or None,
                 tool_call_id=getattr(msg, "tool_call_id", None),
@@ -219,17 +220,18 @@ def extract_usage_breakdown(
     if prompt == 0 and completion == 0 and cache_creation == 0 and cache_read == 0:
         return None
 
-    estimated_cost: float | None = None
-    if cost_per_input_token is not None or cost_per_output_token is not None:
-        cost = (prompt * (cost_per_input_token or 0)) + (completion * (cost_per_output_token or 0))
-        estimated_cost = round(cost, 8) if cost > 0 else 0.0
-
     return TokenUsageBreakdown(
         prompt_tokens=prompt,
         completion_tokens=completion,
         cache_creation_tokens=cache_creation,
         cache_read_tokens=cache_read,
-        estimated_cost=estimated_cost,
+        estimated_cost=estimated_usage_cost(
+            meta,
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            cost_per_input_token=cost_per_input_token,
+            cost_per_output_token=cost_per_output_token,
+        ),
     )
 
 

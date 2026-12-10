@@ -128,9 +128,6 @@ class SkillEvaluationRun(Base):
     estimate: Mapped[dict[str, JsonValue] | None] = mapped_column(JSON, nullable=True)
     summary: Mapped[dict[str, JsonValue] | None] = mapped_column(JSON, nullable=True)
     benchmark: Mapped[dict[str, JsonValue] | None] = mapped_column(JSON, nullable=True)
-    # Measured LLM usage rollup — {model_calls, tokens_in, tokens_out,
-    # cost_usd, measured}. NULL for legacy runs (pre-Phase-3); cost_usd is
-    # None when the runner model has no pricing (unknown ≠ free).
     usage: Mapped[dict[str, JsonValue] | None] = mapped_column(JSON, nullable=True)
     case_results: Mapped[list[JsonValue] | None] = mapped_column(JSON, nullable=True)
     artifact_path: Mapped[str | None] = mapped_column(String(500), nullable=True)

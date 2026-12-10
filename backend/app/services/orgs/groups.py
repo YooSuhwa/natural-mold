@@ -180,7 +180,7 @@ async def delete_group(mutation: GroupMutationRequest, context: OrgControlContex
             raise authorization_error("policy_locked")
         administrators = await active_administrators(db, context.organization)
     org = context.organization
-    await revoke_group_grants(db, context, group)  # before the capture: GrantService owns them
+    await revoke_group_grants(db, context, group)
     sync = await MembershipSync.capture(db, org.tenant_id, [GroupSubject(org.id, group.id)])
     async with db.begin_nested():
         await delete_group_links(db, context, group)

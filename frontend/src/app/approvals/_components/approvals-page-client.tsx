@@ -3,39 +3,25 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useFormatter, useTranslations } from 'next-intl'
-import { toast } from 'sonner'
 
+import { ApprovalRequestCard } from '@/components/approvals/approval-request-card'
 import { ApiErrorState } from '@/components/shared/api-error-state'
 import { PageShell } from '@/components/shared/page-shell'
 import { SettingsSectionCard } from '@/components/shared/settings-section-card'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { LineTabsList, LineTabsTrigger } from '@/components/ui/line-tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
-import { ApiError } from '@/lib/api/client'
-import {
-  useApprovals,
-  useDecideApproval,
-  useEmergencyStops,
-  useRunStatus,
-} from '@/lib/hooks/use-approvals'
-import type {
-  ApprovalAction,
-  ApprovalDecisionType,
-  ApprovalView,
-  EmergencyStopView,
-  InboxDecision,
-  RunState,
-} from '@/lib/types/approval'
+import { useApprovals, useEmergencyStops, useRunStatus } from '@/lib/hooks/use-approvals'
+import type { EmergencyStopView, RunState } from '@/lib/types/approval'
+
+import { RegistrationRequestCard } from './registration-request-card'
 import { ReleaseStopDialog } from './release-stop-dialog'
 
 export type ApprovalTab = 'pending' | 'done' | 'runs' | 'stops'
 const TABS: readonly ApprovalTab[] = ['pending', 'done', 'runs', 'stops']
 const RUN_STATES: readonly RunState[] = ['running', 'waiting', 'failed']
 
-/** 승인함 (plan 17.2): requests from every run, the run status tab and emergency stops. */
 export function ApprovalsPageClient({ initialTab = 'pending' }: { initialTab?: ApprovalTab }) {
   const t = useTranslations('approvals')
   const [tab, setTab] = useState<ApprovalTab>(initialTab)
@@ -60,202 +46,27 @@ export function ApprovalsPageClient({ initialTab = 'pending' }: { initialTab?: A
 function RequestList({ status }: { status: 'pending' | 'done' }) {
   const t = useTranslations('approvals')
   const page = useApprovals(status)
+  const checkingAccess = !page.isFetchedAfterMount || page.fetchStatus !== 'idle'
   if (page.isLoading) return <Skeleton className="h-24 w-full" />
-  if (!page.data) return <ApiErrorState error={page.error} onRetry={() => void page.refetch()} />
+  if (page.isError || !page.data)
+    return <ApiErrorState error={page.error} onRetry={() => void page.refetch()} />
   if (page.data.items.length === 0)
     return <p className="text-sm text-muted-foreground">{t(`empty.${status}`)}</p>
   return (
     <ul className="space-y-3">
       {page.data.items.map((request) => (
         <li key={request.id}>
-          <RequestCard request={request} />
+          {request.kind === 'registration' ? (
+            <RegistrationRequestCard request={request} />
+          ) : (
+            <ApprovalRequestCard
+              request={request}
+              checkingAccess={request.source === 'room' && checkingAccess}
+            />
+          )}
         </li>
       ))}
     </ul>
-  )
-}
-
-function argsText(value: unknown): string {
-  try {
-    return JSON.stringify(value ?? {}, null, 2)
-  } catch {
-    return String(value)
-  }
-}
-
-function RequestCard({ request }: { request: ApprovalView }) {
-  const t = useTranslations('approvals')
-  const format = useFormatter()
-  const decide = useDecideApproval()
-  const pending = request.status === 'pending'
-  const [choices, setChoices] = useState<ApprovalDecisionType[]>(() =>
-    request.actions.map((action) =>
-      action.allowed_decisions.includes('approve') ? 'approve' : 'reject',
-    ),
-  )
-  const [edits, setEdits] = useState<string[]>(() => request.actions.map((a) => argsText(a.args)))
-
-  const submit = (decisions: InboxDecision[]) =>
-    decide.mutate(
-      { id: request.id, decisions },
-      {
-        onSuccess: () => toast.success(t('toast.decided')),
-        onError: (error) => {
-          const code = error instanceof ApiError ? error.code : ''
-          const known = ['approval_stale', 'approval_expired', 'agent_emergency_stopped']
-          toast.error(t(known.includes(code) ? `errors.${code}` : 'errors.generic'))
-        },
-      },
-    )
-
-  const built = (): InboxDecision[] | null => {
-    const decisions: InboxDecision[] = []
-    for (const [index, choice] of choices.entries()) {
-      if (choice !== 'edit') {
-        decisions.push({ type: choice })
-        continue
-      }
-      try {
-        const parsed: unknown = JSON.parse(edits[index] ?? '{}')
-        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-        decisions.push({ type: 'edit', edited_action: { args: parsed as Record<string, unknown> } })
-      } catch {
-        return null
-      }
-    }
-    return decisions
-  }
-
-  return (
-    <SettingsSectionCard title={request.agent_name || t('unknownAgent')}>
-      <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <Badge variant="outline">{t(`source.${request.source}`)}</Badge>
-        <Badge variant={pending ? 'secondary' : 'outline'}>{t(`status.${request.status}`)}</Badge>
-        {pending ? (
-          <span>{t('expires', { when: format.relativeTime(new Date(request.expires_at)) })}</span>
-        ) : request.decided_at ? (
-          <span>{format.relativeTime(new Date(request.decided_at))}</span>
-        ) : null}
-        {request.attempt > 1 ? <span>{t('attempt', { n: request.attempt })}</span> : null}
-        {request.reason ? <span>{t(`reasons.${request.reason}`)}</span> : null}
-      </div>
-      <ol className="space-y-3">
-        {request.actions.map((action, index) => (
-          <ActionRow
-            key={`${request.id}-${index}`}
-            action={action}
-            pending={pending}
-            choice={choices[index] ?? 'reject'}
-            onChoice={(choice) =>
-              setChoices((current) => current.map((c, i) => (i === index ? choice : c)))
-            }
-            edit={edits[index] ?? ''}
-            onEdit={(text) =>
-              setEdits((current) => current.map((e, i) => (i === index ? text : e)))
-            }
-          />
-        ))}
-      </ol>
-      {pending ? (
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={decide.isPending}
-            onClick={() => submit(request.actions.map(() => ({ type: 'reject' })))}
-          >
-            {t('rejectAll')}
-          </Button>
-          <Button
-            size="sm"
-            disabled={decide.isPending}
-            onClick={() => {
-              const decisions = built()
-              if (decisions === null) toast.error(t('errors.invalidArgs'))
-              else submit(decisions)
-            }}
-          >
-            {t('submit')}
-          </Button>
-        </div>
-      ) : null}
-      <div className="mt-3 text-xs">
-        <Link className="text-muted-foreground underline" href={conversationHref(request)}>
-          {t('openConversation')}
-        </Link>
-      </div>
-    </SettingsSectionCard>
-  )
-}
-
-function conversationHref(request: ApprovalView): string {
-  return request.agent_id
-    ? `/agents/${request.agent_id}/conversations/${request.conversation_id}`
-    : '/'
-}
-
-const DECISION_ORDER: readonly ApprovalDecisionType[] = ['approve', 'edit', 'reject']
-
-function ActionRow({
-  action,
-  pending,
-  choice,
-  onChoice,
-  edit,
-  onEdit,
-}: {
-  action: ApprovalAction
-  pending: boolean
-  choice: ApprovalDecisionType
-  onChoice: (choice: ApprovalDecisionType) => void
-  edit: string
-  onEdit: (text: string) => void
-}) {
-  const t = useTranslations('approvals')
-  const allowed = DECISION_ORDER.filter((d) => action.allowed_decisions.includes(d))
-  return (
-    <li className="rounded-lg border bg-background p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <code className="text-sm font-medium">{action.name}</code>
-        {pending ? (
-          <div
-            className="flex gap-1"
-            role="group"
-            aria-label={t('decisionFor', { tool: action.name })}
-          >
-            {allowed.map((decision) => (
-              <Button
-                key={decision}
-                size="xs"
-                variant={choice === decision ? 'default' : 'outline'}
-                aria-pressed={choice === decision}
-                onClick={() => onChoice(decision)}
-              >
-                {t(`decision.${decision}`)}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      {action.description ? (
-        <p className="mt-2 whitespace-pre-wrap text-xs text-muted-foreground">
-          {action.description}
-        </p>
-      ) : null}
-      {pending && choice === 'edit' ? (
-        <Textarea
-          className="mt-2 font-mono text-xs"
-          aria-label={t('editArgs', { tool: action.name })}
-          value={edit}
-          onChange={(event) => onEdit(event.target.value)}
-          rows={6}
-        />
-      ) : (
-        <pre className="mt-2 max-h-48 overflow-auto rounded bg-muted p-2 text-xs">
-          {argsText(action.args)}
-        </pre>
-      )}
-    </li>
   )
 }
 

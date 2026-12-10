@@ -12,10 +12,6 @@ interface LinkRequiredState {
 
 const LinkRequiredContext = createContext<LinkRequiredState | null>(null)
 
-/**
- * S29 (plan 12.2): the agent editor's "필수" marks per linked tool / MCP tool / skill /
- * subagent. Screens without a provider (agent creation) render no checkbox.
- */
 export function AgentLinkRequiredProvider({
   required,
   onToggle,
@@ -25,7 +21,6 @@ export function AgentLinkRequiredProvider({
   return <LinkRequiredContext.Provider value={value}>{children}</LinkRequiredContext.Provider>
 }
 
-/** "필수" checkbox for one selected link; nothing outside the agent editor. */
 export function LinkRequiredToggle({ id, name }: { readonly id: string; readonly name: string }) {
   const state = useContext(LinkRequiredContext)
   const t = useTranslations('agent.linkRequired')

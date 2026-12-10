@@ -91,7 +91,7 @@ async def test_company_admin_sets_org_limit_within_the_company_limit(
     assert Decimal(saved.json()["monthly_spend_limit"]) == 60
     assert Decimal(saved.json()["parent_limit"]) == 100
     assert sibling.status_code == 200
-    assert Decimal(company["allocated"]) == 130  # 60 + 70 may exceed nothing, shown as allocated
+    assert Decimal(company["allocated"]) == 130
     org = await db.get(Organization, TEST_ORG_ID, populate_existing=True)
     assert org is not None and org.monthly_spend_limit == Decimal(60)
 
@@ -101,7 +101,7 @@ async def test_org_admin_sets_user_and_agent_limits_under_the_tightest_parent(
 ) -> None:
     await grant_org_role(db, OTHER.id, "admin")
     await set_tenant_limits(db, monthly_spend_limit="50")
-    await set_org_limit(db, "80")  # company is tighter
+    await set_org_limit(db, "80")
     with acting_as(test_app, OTHER, TEST_ORG_ID):
         user_above = await _put(client, "user", TEST_USER_ID, {"monthly_spend_limit": "60"})
         user_ok = await _put(client, "user", TEST_USER_ID, {"monthly_spend_limit": "20"})
@@ -121,12 +121,12 @@ async def test_who_may_set_each_tier(
     client: AsyncClient, test_app: FastAPI, db: AsyncSession, agent_id: UUID
 ) -> None:
     body = {"monthly_spend_limit": "5"}
-    with acting_as(test_app, OTHER, TEST_ORG_ID):  # plain member
+    with acting_as(test_app, OTHER, TEST_ORG_ID):
         member_user = await _put(client, "user", TEST_USER_ID, body)
         member_agent = await _put(client, "agent", agent_id, body)
         member_org = await _put(client, "org", TEST_ORG_ID, body)
         member_tenant = await _put(client, "tenant", TEST_TENANT_ID, body)
-    with acting_as(test_app, FOREIGN, OTHER_ORG_ID):  # another organization only
+    with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
         outsider = await client.put(
             URL, params=_query("user", TEST_USER_ID, org_id=str(TEST_ORG_ID)), json=body
         )
@@ -167,7 +167,7 @@ async def test_member_default_limit_on_the_org_page(
         above = await _put_org(client, base, {"default_member_limit": "41"})
         saved = await _put_org(client, base, {"default_member_limit": "10"})
         user_view = (await client.get(URL, params=_query("user", TEST_USER_ID))).json()
-    with acting_as(test_app, ME, TEST_ORG_ID):  # member without can_manage_policy
+    with acting_as(test_app, ME, TEST_ORG_ID):
         denied = await _put_org(client, base, {"default_member_limit": "1"})
     _parent_error(above, "user", "org", 40.0)
     assert saved.status_code == 200 and Decimal(saved.json()["default_member_limit"]) == 10
@@ -189,10 +189,10 @@ async def test_my_limit_shows_remaining_under_every_higher_limit(
         own = await client.get(URL, params=_query("user", OTHER.id))
         others = await client.get(URL, params=_query("user", TEST_USER_ID))
     assert (Decimal(mine["limit"]), Decimal(mine["used"])) == (30, 4)
-    assert Decimal(mine["remaining"]) == 3  # the organization has 12 - 9 left
+    assert Decimal(mine["remaining"]) == 3
     assert mine["blocked"] is False and mine["resets_at"]
     assert own.status_code == 200 and others.status_code == 403
-    assert own.json()["parent_limit"] is None  # no can_view_usage: no higher amounts
+    assert own.json()["parent_limit"] is None
     assert Decimal(own.json()["effective_limit"]) == 30
 
 
@@ -252,3 +252,68 @@ async def test_stale_or_missing_if_match_is_409_and_saves_are_audited(
     assert (event.event_metadata or {})["scope"] == "agent"
     assert (event.event_metadata or {})["before"] == {"monthly_spend_limit": None}
     assert Decimal((event.event_metadata or {})["after"]["monthly_spend_limit"]) == 4
+
+
+async def test_weekly_policy_compatibility_and_edit_permissions(
+    client: AsyncClient, test_app: FastAPI, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await seed_world(db)
+    await grant_org_role(db, OTHER.id, "admin")
+    base = f"/api/orgs/{TEST_ORG_ID}/limits"
+    params = _query("user", ME.id)
+    with acting_as(test_app, OTHER, TEST_ORG_ID):
+        for url, query, field in [
+            (URL, params, "weekly_spend_limit"),
+            (base, {}, "default_member_weekly_limit"),
+        ]:
+            invalid = await client.put(url, params=query, json={field: "-1"})
+            assert invalid.status_code == 422
+            disabled = await client.put(url, params=query, json={field: "2"})
+            assert disabled.json()["error"]["code"] == "weekly_limits_not_enabled"
+        assert (await client.put(base, json={})).status_code == 422
+        wrong = await client.put(
+            URL, params=_query("org", TEST_ORG_ID), json={"weekly_spend_limit": None}
+        )
+        assert wrong.status_code == 403
+        current = (await client.get(URL, params=params)).json()
+        assert current["weekly_limits_writable"] is False
+        monkeypatch.setattr(settings, "weekly_limit_writes_enabled", True)
+        await set_tenant_limits(db, monthly_spend_limit="100")
+        await set_org_limit(db, "30")
+        initial = await _put_org(
+            client, base, {"default_member_limit": "30", "default_member_weekly_limit": "15"}
+        )
+        assert Decimal(initial.json()["member_default_cap"]) == 30
+        await set_tenant_limits(db, monthly_spend_limit="20")
+        cap = await _put_org(client, base, {"default_member_limit": "25"})
+        _parent_error(cap, "user", "tenant", 20)
+        assert Decimal((await client.get(base)).json()["member_default_cap"]) == 20
+        saved = await _put(
+            client, "user", ME.id, {"weekly_spend_limit": "0.00000001", "monthly_spend_limit": "12"}
+        )
+        assert saved.status_code == 200 and saved.json()["member_defaults"]["week"] == "15"
+        duplicate = await _put(
+            client,
+            "user",
+            ME.id,
+            {"weekly_spend_limit": "0.00000001", "monthly_spend_limit": "12.0"},
+        )
+        assert duplicate.headers["etag"] == saved.headers["etag"]
+        old = await _put(client, "user", ME.id, {"monthly_spend_limit": "14"})
+        assert Decimal(old.json()["weekly_effective_limit"]) == Decimal("0.00000001")
+        rejected = await _put(
+            client, "user", ME.id, {"monthly_spend_limit": "1", "weekly_spend_limit": "0.000000001"}
+        )
+        assert rejected.status_code == 422
+        zero = await _put(client, "user", ME.id, {"weekly_spend_limit": "0"})
+        assert Decimal(zero.json()["monthly_spend_limit"]) == 14
+        assert Decimal(zero.json()["weekly_effective_limit"]) == 0
+        monkeypatch.setattr(settings, "weekly_limit_writes_enabled", False)
+        cleared = await _put(client, "user", ME.id, {"weekly_spend_limit": None})
+        assert cleared.json()["weekly_spend_limit"] is None
+        assert Decimal(cleared.json()["weekly_effective_limit"]) == 15
+        cleared_default = await _put_org(client, base, {"default_member_weekly_limit": None})
+        assert Decimal(cleared_default.json()["default_member_limit"]) == 30
+    with acting_as(test_app, ME, TEST_ORG_ID):
+        own = (await client.get(URL, params=params)).json()
+        assert "member_defaults" not in own and "weekly_limits_writable" not in own

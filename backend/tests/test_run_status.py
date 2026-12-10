@@ -89,7 +89,7 @@ async def test_the_tab_groups_my_runs_and_hides_other_peoples_conversations(
     assert set(running_ids) == {str(running.id), str(theirs.id)}
     assert running_ids[str(running.id)]["conversation_id"] == str(mine.id)
     assert running_ids[str(theirs.id)]["mine"] is False
-    assert running_ids[str(theirs.id)]["conversation_id"] is None  # not my conversation
+    assert running_ids[str(theirs.id)]["conversation_id"] is None
     assert [item["run_id"] for item in by_state["waiting"]] == [str(waiting.id)]
     assert [item["run_id"] for item in by_state["failed"]] == [str(failed.id)]
     assert by_state["failed"][0]["error_code"] == "runtime_error"

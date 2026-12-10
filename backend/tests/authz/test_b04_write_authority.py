@@ -70,7 +70,6 @@ async def test_member_post_locks_tenant_before_organization_over_real_http(
     raw_client: AsyncClient,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: an authenticated organization admin and an active company-member target.
     await grant_admin(db, org_fixture)
     target = User(email="b04-lock-target@example.test", name="B04 lock target")
     db.add(target)
@@ -79,7 +78,6 @@ async def test_member_post_locks_tenant_before_organization_over_real_http(
     await db.commit()
     listed = await raw_client.get(f"/api/orgs/{org_fixture.first}/members")
     assert listed.status_code == 200
-    # When: the real ASGI route performs a CSRF- and If-Match-protected write.
     with parent_lock_trace() as locked_tables:
         response = await raw_client.post(
             f"/api/orgs/{org_fixture.first}/members",
@@ -87,7 +85,6 @@ async def test_member_post_locks_tenant_before_organization_over_real_http(
             headers={**org_fixture.session.headers(), "If-Match": listed.headers["etag"]},
         )
 
-    # Then: the successful write's first parent lock is Tenant, never Organization.
     assert response.status_code == 201
     assert_tenant_then_organization(locked_tables)
 
@@ -97,12 +94,10 @@ async def test_group_post_locks_tenant_before_organization_over_real_http(
     raw_client: AsyncClient,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: an authenticated admin and the current organization version.
     await grant_admin(db, org_fixture)
     listed = await raw_client.get(f"/api/orgs/{org_fixture.first}/groups")
     assert listed.status_code == 200
 
-    # When: the real group route creates a manual group.
     with parent_lock_trace() as locked_tables:
         response = await raw_client.post(
             f"/api/orgs/{org_fixture.first}/groups",
@@ -110,7 +105,6 @@ async def test_group_post_locks_tenant_before_organization_over_real_http(
             headers={**org_fixture.session.headers(), "If-Match": listed.headers["etag"]},
         )
 
-    # Then: parent locks are Tenant then Organization.
     assert response.status_code == 201
     assert_tenant_then_organization(locked_tables)
 
@@ -120,7 +114,6 @@ async def test_role_put_locks_tenant_before_organization_over_real_http(
     raw_client: AsyncClient,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: an authenticated admin and an active organization-member target.
     await grant_admin(db, org_fixture)
     target = User(email="b04-role-target@example.test", name="B04 role target")
     db.add(target)
@@ -139,7 +132,6 @@ async def test_role_put_locks_tenant_before_organization_over_real_http(
     listed = await raw_client.get(f"/api/orgs/{org_fixture.first}/roles")
     assert listed.status_code == 200
 
-    # When: the real role route grants one role.
     with parent_lock_trace() as locked_tables:
         response = await raw_client.put(
             f"/api/orgs/{org_fixture.first}/roles",
@@ -147,6 +139,5 @@ async def test_role_put_locks_tenant_before_organization_over_real_http(
             headers={**org_fixture.session.headers(), "If-Match": listed.headers["etag"]},
         )
 
-    # Then: parent locks are Tenant then Organization.
     assert response.status_code == 200
     assert_tenant_then_organization(locked_tables)

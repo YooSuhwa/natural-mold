@@ -1,4 +1,5 @@
 import { render, screen, userEvent, waitFor, within } from '../test-utils'
+import { OrgMemoryRecallSection } from '@/features/organizations/components/org-memory-recall-section'
 import MemorySettingsPage from '@/app/settings/memory/page'
 import { ApiError } from '@/lib/api/client'
 import type {
@@ -55,6 +56,10 @@ vi.mock('@/lib/api/memory', async (importOriginal) => ({
 
 vi.mock('@/lib/hooks/use-agents', () => ({
   useAgents: () => ({ data: [{ id: 'agent-1', name: '리서치 에이전트' }], isLoading: false }),
+}))
+
+vi.mock('@/lib/hooks/use-triggers', () => ({
+  useTriggers: () => ({ data: [{ id: 'trigger-1', name: '월간 매출 보고' }], isLoading: false }),
 }))
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -155,6 +160,8 @@ function vectorStatus(overrides: Partial<MemoryVectorStatus> = {}): MemoryVector
     job_state: null,
     job_progress: null,
     floor_measured: false,
+    quality_floor: null,
+    recall_mode: 'off',
     can_manage: true,
     ...overrides,
   }
@@ -166,6 +173,7 @@ const TENANT_VALUES: MemoryTenantPolicy['values'] = {
   consolidation_enabled: false,
   channel_personal_memory: false,
   contacts_allowed: true,
+  shared_memo_proposals: true,
 }
 
 function tenantPolicy(overrides: Partial<MemoryTenantPolicy> = {}): MemoryTenantPolicy {
@@ -262,6 +270,15 @@ const PROFILE_ADD = makeProposal({
   },
   bulk_block: 'marked',
 })
+
+async function pickOption(option: HTMLElement) {
+  await waitFor(() => {
+    for (let node: HTMLElement | null = option; node; node = node.parentElement) {
+      expect(window.getComputedStyle(node).pointerEvents).not.toBe('none')
+    }
+  })
+  await userEvent.click(option)
+}
 
 async function openApprovalsTab() {
   render(<MemorySettingsPage />)
@@ -391,14 +408,14 @@ describe('memory settings page', () => {
     await userEvent.click(await screen.findByRole('tab', { name: '기억' }))
 
     const active = await screen.findByTestId('memory-item-memory-1')
-    await userEvent.click(within(active).getByTestId('memory-revoke-button'))
+    await userEvent.click(within(active).getByRole('button', { name: '기억 철회' }))
     await userEvent.type(await screen.findByLabelText('철회 사유'), '더는 맞지 않음')
     await userEvent.click(screen.getByTestId('memory-revoke-submit'))
     await waitFor(() => expect(api.revoke).toHaveBeenCalledWith('memory-1', '더는 맞지 않음'))
 
     const revoked = screen.getByTestId('memory-item-memory-2')
     expect(within(revoked).queryByTestId('memory-revoke-button')).not.toBeInTheDocument()
-    await userEvent.click(within(revoked).getByTestId('memory-restore-button'))
+    await userEvent.click(within(revoked).getByRole('button', { name: '기억 복원' }))
     await waitFor(() => expect(api.restore).toHaveBeenCalledWith('memory-2'))
 
     await userEvent.click(
@@ -581,7 +598,7 @@ describe('memory settings page', () => {
     await userEvent.click(await screen.findByTestId('memory-profile-agent-trigger'))
     await userEvent.click(await screen.findByTestId('memory-profile-agent-option-agent-1'))
     const editor = await screen.findByTestId('memory-profile-editor-work_memo')
-    expect(api.getProfiles).toHaveBeenCalledWith('agent-1')
+    expect(api.getProfiles).toHaveBeenCalledWith('agent-1', null)
     await userEvent.click(within(editor).getByTestId('memory-profile-add-line'))
     await userEvent.type(within(editor).getByLabelText('1번째 줄'), '주간 보고는 금요일')
     await userEvent.click(within(editor).getByTestId('memory-profile-save-work_memo'))
@@ -590,6 +607,67 @@ describe('memory settings page', () => {
         agent_id: 'agent-1',
         lines: [{ id: null, text: '주간 보고는 금요일' }],
         version: 0,
+      }),
+    )
+  })
+
+  it('edits a schedule memo by section and saves it with its schedule id', async () => {
+    const memo: MemoryProfile = {
+      kind: 'trigger_memo',
+      agent_id: 'agent-1',
+      trigger_id: 'trigger-1',
+      lines: [
+        {
+          id: 'l-1',
+          text: '3월분 보고 완료',
+          origin: 'schedule',
+          sources: [],
+          readable: true,
+          section: 'recent',
+        },
+      ],
+      tokens: 6,
+      budget_tokens: 1500,
+      version: 2,
+    }
+    api.getProfiles.mockImplementation(
+      async (agentId?: string | null, triggerId?: string | null) => ({
+        user_profile: USER_PROFILE,
+        work_memo: null,
+        trigger_memo: agentId && triggerId ? memo : null,
+      }),
+    )
+    api.updateProfile.mockResolvedValue({ ...memo, version: 3 })
+    render(<MemorySettingsPage />)
+    await userEvent.click(await screen.findByRole('tab', { name: '내 프로필' }))
+    await userEvent.click(await screen.findByTestId('memory-profile-agent-trigger'))
+    await pickOption(await screen.findByTestId('memory-profile-agent-option-agent-1'))
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+    await userEvent.click(await screen.findByTestId('memory-profile-trigger-trigger'))
+    await pickOption(await screen.findByTestId('memory-profile-trigger-option-trigger-1'))
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+
+    const editor = await screen.findByTestId('memory-profile-editor-trigger_memo')
+    expect(api.getProfiles).toHaveBeenCalledWith('agent-1', 'trigger-1')
+    expect(within(editor).getByText('예약 실행')).toBeInTheDocument()
+    expect(within(editor).getByTestId('memory-profile-tokens-trigger_memo')).toHaveTextContent(
+      '6/1500',
+    )
+    await userEvent.click(within(editor).getByTestId('memory-profile-add-line'))
+    await userEvent.type(within(editor).getByLabelText('2번째 줄'), '결과는 #sales로 보낸다')
+    await userEvent.click(within(editor).getByLabelText('2번째 줄의 절'))
+    await pickOption(await screen.findByRole('option', { name: '실전 요령' }))
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+    await userEvent.click(within(editor).getByTestId('memory-profile-save-trigger_memo'))
+    await waitFor(() =>
+      expect(api.updateProfile).toHaveBeenCalledWith('trigger_memo', {
+        agent_id: 'agent-1',
+        trigger_id: 'trigger-1',
+        lines: [
+          { id: 'l-1', text: '3월분 보고 완료', section: 'recent' },
+          { id: null, text: '결과는 #sales로 보낸다', section: 'tips' },
+        ],
+        version: 2,
       }),
     )
   })
@@ -667,6 +745,7 @@ describe('memory settings page', () => {
 
       expect(screen.getByTestId('memory-vector-state')).toHaveTextContent('꺼져 있습니다')
       expect(screen.getByTestId('memory-vector-model-trigger')).toBeDisabled()
+      expect(screen.queryByLabelText('현재 조직의 기억 검색 방식')).not.toBeInTheDocument()
       const note = screen.getByTestId('memory-vector-no-models')
       expect(note).toHaveTextContent('등록된 임베딩 모델이 없어 켤 수 없습니다.')
       expect(within(note).getByRole('link')).toHaveAttribute('href', '/settings/models')
@@ -679,6 +758,8 @@ describe('memory settings page', () => {
           embedded: 7,
           can_manage: false,
           floor_measured: true,
+          quality_floor: 0.42,
+          recall_mode: 'shadow',
           job_state: 'running',
           job_progress: 40,
           other_vectors: 3,
@@ -687,13 +768,13 @@ describe('memory settings page', () => {
       await openSettingsTab()
 
       expect(screen.getByTestId('memory-vector-state')).toHaveTextContent(
-        '현재 임베딩: Embedding Large (1024차원) — 7/12개 완료',
+        'Embedding Large (1024차원) · 회사 기억 12개 중 7개에 이 모델의 벡터가 있습니다.',
       )
-      expect(screen.getByTestId('memory-vector-job')).toHaveTextContent(
-        '다시 임베딩 중 40%. 끝날 때까지 키워드로만 찾습니다.',
-      )
+      expect(screen.getByTestId('memory-vector-job')).toHaveTextContent('다시 임베딩 중 40%.')
       expect(screen.getByTestId('memory-vector-other')).toHaveTextContent('3개')
       expect(screen.queryByTestId('memory-vector-unmeasured')).not.toBeInTheDocument()
+      expect(screen.getByTestId('memory-vector-card')).toHaveTextContent('0.42')
+      expect(screen.queryByLabelText('현재 조직의 기억 검색 방식')).not.toBeInTheDocument()
       expect(screen.getByTestId('memory-vector-model-trigger')).toBeDisabled()
       expect(screen.getByTestId('memory-vector-read-only')).toHaveTextContent(
         '회사 관리자만 바꿀 수 있습니다.',
@@ -701,18 +782,18 @@ describe('memory settings page', () => {
       expect(screen.queryByTestId('memory-vector-no-models')).not.toBeInTheDocument()
     })
 
-    it('confirms how many memories are embedded again and sends that count', async () => {
+    it('confirms the company inventory and explains organization restrictions and resets', async () => {
       api.getVectorStatus.mockResolvedValue(vectorStatus({ model: LARGE, embedded: 12 }))
       api.updateVector.mockResolvedValue(vectorStatus({ model: SMALL, job_state: 'queued' }))
       await openSettingsTab()
       expect(screen.getByTestId('memory-vector-unmeasured')).toHaveTextContent(
-        '기준 미측정: 평가 전까지 키워드로만 찾습니다.',
+        '선택한 모델이 품질 평가를 통과하면 비교와 혼합 검색을 사용할 수 있습니다.',
       )
+      expect(screen.queryByLabelText('현재 조직의 기억 검색 방식')).not.toBeInTheDocument()
 
       await chooseVectorOption('Embedding Small (512차원)')
-      // Vectors of a model other than the current one are not counted: all 12 again.
       expect(await screen.findByTestId('memory-vector-confirm')).toHaveTextContent(
-        '기억 12개를 다시 임베딩합니다. 끝날 때까지 키워드로만 찾습니다. 바꿀까요?',
+        '회사 전체의 재임베딩 후보는 기억 12개입니다. 각 조직에서 이 모델로 처리할 수 있는 기억만 임베딩합니다. 모델을 바꾸면 모든 조직의 검색 방식이 키워드 검색으로 돌아갑니다.',
       )
       await userEvent.click(screen.getByRole('button', { name: '바꾸기' }))
       await waitFor(() =>
@@ -724,6 +805,55 @@ describe('memory settings page', () => {
       await waitFor(() =>
         expect(screen.queryByTestId('memory-vector-confirm')).not.toBeInTheDocument(),
       )
+    })
+
+    it('changes recall mode for the evaluated model without requesting re-embedding', async () => {
+      let current = vectorStatus({ model: LARGE, floor_measured: true, quality_floor: 0.42 })
+      api.getVectorStatus.mockImplementation(async () => current)
+      api.updateVector.mockImplementation(
+        async ({ recall_mode }: Pick<MemoryVectorStatus, 'recall_mode'>) => {
+          current = { ...current, recall_mode }
+          return current
+        },
+      )
+
+      render(<OrgMemoryRecallSection orgId="org-1" canEdit />)
+      const mode = await screen.findByRole('combobox', { name: '현재 조직의 기억 검색 방식' })
+      expect(screen.getByText('현재 조직의 기억 검색 방식')).toBeInTheDocument()
+      expect(mode).toHaveTextContent('키워드 검색')
+      for (const [value, label] of [
+        ['shadow', '비교만 하기'],
+        ['serve', '혼합 검색'],
+        ['off', '키워드 검색'],
+      ] as const) {
+        await userEvent.click(mode)
+        await pickOption(await screen.findByRole('option', { name: label }))
+        await waitFor(() =>
+          expect(api.updateVector).toHaveBeenLastCalledWith({
+            model_id: LARGE.id,
+            expected_org_id: 'org-1',
+            confirm_count: 0,
+            recall_mode: value,
+          }),
+        )
+        await waitFor(() => expect(mode).toHaveTextContent(label))
+      }
+    })
+
+    it('refreshes the model and keeps keyword search when the mode change is rejected', async () => {
+      api.getVectorStatus.mockResolvedValue(
+        vectorStatus({ model: LARGE, floor_measured: true, quality_floor: 0.42 }),
+      )
+      api.updateVector.mockRejectedValue(new Error('The selected model changed.'))
+      render(<OrgMemoryRecallSection orgId="org-1" canEdit />)
+
+      const mode = await screen.findByRole('combobox', { name: '현재 조직의 기억 검색 방식' })
+      api.getVectorStatus.mockResolvedValue(vectorStatus({ model: SMALL }))
+      await userEvent.click(mode)
+      await pickOption(await screen.findByRole('option', { name: '혼합 검색' }))
+
+      await waitFor(() => expect(mode).toBeDisabled())
+      expect(mode).toHaveTextContent('키워드 검색')
     })
 
     it('re-reads and asks again with the server count when the count changed', async () => {
@@ -760,7 +890,7 @@ describe('memory settings page', () => {
 
     it('turns off with confirm_count 0 and asks whether to drop the vectors', async () => {
       api.getVectorStatus.mockResolvedValue(
-        vectorStatus({ model: LARGE, embedded: 12, floor_measured: true }),
+        vectorStatus({ model: LARGE, embedded: 12, floor_measured: true, quality_floor: 0.42 }),
       )
       api.updateVector.mockResolvedValue(vectorStatus())
       await openSettingsTab()
@@ -821,6 +951,39 @@ describe('memory settings page', () => {
       expect(within(profile).getByTestId('memory-proposal-flag-needs_review')).toHaveTextContent(
         '확인 필요',
       )
+    })
+
+    it('shows a schedule memo proposal as the new recent status and tips', async () => {
+      api.listProposals.mockResolvedValue([
+        makeProposal({
+          id: 'p-trigger',
+          action: 'profile',
+          origin: 'agent_inferred',
+          flags: { trigger_memo: true },
+          content: '4월 자료가 아직 없다',
+          source_ids: [],
+          sources: [],
+          profile_change: {
+            op: 'replace_section',
+            kind: 'trigger_memo',
+            agent_id: 'agent-1',
+            trigger_id: 'trigger-1',
+            recent: ['4월 자료가 아직 없다'],
+            tips: ['자료가 없으면 기다린다'],
+          },
+          bulk_block: null,
+        }),
+      ])
+      await openApprovalsTab()
+      const card = await screen.findByTestId('memory-proposal-p-trigger')
+      expect(within(card).getByText('예약 메모 최근 상태')).toBeInTheDocument()
+      expect(within(card).getByTestId('memory-proposal-before-p-trigger')).toHaveTextContent(
+        '최근 상태’ 절 전체가 이 줄들로 바뀝니다',
+      )
+      const after = within(card).getByTestId('memory-proposal-trigger-memo-p-trigger')
+      expect(within(after).getByText('4월 자료가 아직 없다')).toBeInTheDocument()
+      expect(within(after).getByText('자료가 없으면 기다린다')).toBeInTheDocument()
+      expect(within(card).queryByTestId('memory-proposal-flag-trigger_memo')).toBeNull()
     })
 
     it('offers editing only for new memories', async () => {
@@ -912,6 +1075,17 @@ describe('memory settings page', () => {
         within(card).queryByTestId('tenant-policy-default-default_mode'),
       ).not.toBeInTheDocument()
       expect(screen.queryByTestId('tenant-policy-save')).not.toBeInTheDocument()
+      expect(
+        within(card).getByTestId('tenant-policy-notice-shared_memo_proposals'),
+      ).toHaveTextContent('모델에는 참고 자료로만 전달됩니다')
+    })
+
+    it('says next to the shared memo switch that the memo is shared reference text', async () => {
+      await openSettingsTab()
+      await screen.findByTestId('tenant-policy-form')
+      expect(screen.getByTestId('tenant-policy-notice-shared_memo_proposals')).toHaveTextContent(
+        '공유 메모는 에이전트를 쓰는 모든 사람에게 보이고 다른 사람이 쓴 내용이 있을 수 있어, 모델에는 참고 자료로만 전달됩니다. 다른 사람의 변경은 에이전트 소유자가 승인하는 제안입니다.',
+      )
     })
 
     it('limits the default mode to allowed modes and saves the whole policy', async () => {
@@ -924,7 +1098,6 @@ describe('memory settings page', () => {
       expect(screen.getByText('개인 테넌트 메모리 정책')).toBeInTheDocument()
       expect(screen.getByTestId('tenant-policy-save')).toBeDisabled()
 
-      // Dropping the current default moves the default to an allowed mode.
       await userEvent.click(screen.getByTestId('tenant-policy-allowed-approve_all'))
       await userEvent.click(screen.getByTestId('tenant-policy-allowed-auto_notify'))
       await userEvent.click(screen.getByTestId('tenant-policy-default-mode-trigger'))
@@ -944,6 +1117,7 @@ describe('memory settings page', () => {
           consolidation_enabled: true,
           channel_personal_memory: false,
           contacts_allowed: true,
+          shared_memo_proposals: true,
         }),
       )
     })

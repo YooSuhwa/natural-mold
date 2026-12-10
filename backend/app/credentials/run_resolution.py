@@ -27,11 +27,13 @@ from typing import Any
 
 from sqlalchemy import inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.authz.credential_binding_scope import account_bindings, binding_of
 from app.authz.error_codes import authorization_error
 from app.authz.org_context import active_memberships
 from app.authz.principal import Principal
+from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.run_decisions import require_decided
 from app.authz.runtime import runtime_authz
 from app.authz.service import AuthzService
@@ -51,8 +53,22 @@ from app.models.tool import Tool
 
 logger = logging.getLogger(__name__)
 Resource = Tool | McpServer
-# ``auth_needed`` keeps the existing flow: OAuth refresh is attempted and fails as before.
 USABLE_STATUSES = frozenset({"active", "auth_needed"})
+
+
+CREDENTIAL_POLICY_COLUMNS = load_only(
+    Credential.id,
+    Credential.user_id,
+    Credential.org_id,
+    Credential.tenant_id,
+    Credential.is_system,
+    Credential.status,
+    Credential.definition_key,
+    Credential.scope,
+    Credential.updated_at,
+    Credential.allowed_hosts,
+    raiseload=True,
+)
 
 
 def subject_mismatch() -> ValidationError:
@@ -82,7 +98,6 @@ class RunCredentialResolver:
         decided: frozenset[str] = frozenset(),
     ) -> None:
         self.db, self.subject = db, subject
-        # Objects ``RuntimeAccessPlanner`` already confirmed for this subject (F-06).
         self.decided = decided
         self.authz = authz or runtime_authz()
         self.read_only = subject.read_only or db is None
@@ -105,21 +120,28 @@ class RunCredentialResolver:
     async def _require(
         self, principal: Principal, obj: str, org_id: uuid.UUID | None, not_found: AppError
     ) -> None:
-        await require_decided(  # memoized: a lease decides before its locks (F-06)
+        await require_decided(
             self.authz,
             principal,
             "can_use",
             obj,
             min_visible="can_use",
             resource_org_id=org_id,
-            legacy=Verdict.NOT_FOUND,  # legacy runs never reach another owner's row
+            legacy=Verdict.NOT_FOUND,
             not_found=not_found,
         )
 
-    async def _shared(self, row: Resource) -> Credential | None:
+    async def _shared(self, row: Resource, *, metadata_only: bool = False) -> Credential | None:
         if row.credential_id is None:
             return None
-        if "credential" not in inspect(row).unloaded:
+        if metadata_only and self.db is not None:
+            credential = await self.db.get(
+                Credential,
+                row.credential_id,
+                options=[CREDENTIAL_POLICY_COLUMNS],
+                populate_existing=True,
+            )
+        elif "credential" not in inspect(row).unloaded:
             credential = row.credential
         elif self.db is not None:
             credential = await self.db.get(Credential, row.credential_id)
@@ -147,7 +169,7 @@ class RunCredentialResolver:
 
     async def _company(self, credential: Credential) -> Credential:
         """A shared company credential reaches the run only through its organization."""
-        if self.read_only:  # masking: never narrower than the run
+        if self.read_only:
             return credential
         ctx = self.subject.context
         if self.db is None or not await company_credential_usable(
@@ -162,16 +184,22 @@ class RunCredentialResolver:
             raise subject_mismatch()
         return credential
 
-    async def bound(self, row: Resource, kind: str) -> Credential | None:
-        if self.db is None:  # read-only masking without a session: nothing to resolve
+    async def bound(
+        self, row: Resource, kind: str, *, metadata_only: bool = False
+    ) -> Credential | None:
+        if self.db is None:
             return None
         ctx, account = self.subject.context, self.subject.account_user_id
-        binding = await self.db.scalar(
-            select(Binding).where(account_bindings(ctx, account), binding_of(kind, row.id))
+        query = (
+            select(Credential)
+            .join(Binding, Binding.credential_id == Credential.id)
+            .where(account_bindings(ctx, account), binding_of(kind, row.id))
         )
-        credential = None
-        if binding is not None:
-            credential = await self.db.get(Credential, binding.credential_id)
+        if metadata_only:
+            query = query.options(CREDENTIAL_POLICY_COLUMNS).execution_options(
+                populate_existing=True
+            )
+        credential = await self.db.scalar(query)
         if credential is None:
             return self._missing(kind, row, "missing")
         if self.read_only or await self._usable(credential, row):
@@ -211,6 +239,13 @@ class RunCredentialResolver:
         return True
 
     async def _open(self, credential: Credential) -> dict[str, Any] | None:
+        from app.authz.room_execution_context import RoomExecutionContext
+
+        context = self.subject.context
+        if isinstance(context, RoomExecutionContext):
+            allowed = context.allowed_connections
+            if allowed is not None and credential.id not in allowed:
+                raise subject_mismatch()
         if credential.id not in self._opened:
             try:
                 self._opened[credential.id] = await (
@@ -218,15 +253,18 @@ class RunCredentialResolver:
                     if self.read_only
                     else open_values(credential, "run")
                 )
-            except Exception:  # noqa: BLE001 — surface as missing creds, never crash chat
+            except Exception:
                 logger.exception("credential decryption failed for credential %s", credential.id)
                 self._opened[credential.id] = None
         return self._opened[credential.id]
 
-    async def _credential_for(self, row: Resource, kind: str) -> Credential | None:
+    async def credential_for(
+        self, row: Resource, kind: str, *, metadata_only: bool = False
+    ) -> Credential | None:
+        """Resolve the authorized binding row without opening or refreshing its secret."""
         if row.credential_mode == "per_user":
-            return await self.bound(row, kind)
-        return await self._shared(row)
+            return await self.bound(row, kind, metadata_only=metadata_only)
+        return await self._shared(row, metadata_only=metadata_only)
 
     def _resolved(
         self, credential: Credential, row: Resource, kind: str, values: dict[str, Any] | None
@@ -241,11 +279,16 @@ class RunCredentialResolver:
             credential_subject_id=credential.user_id,
             allowed_hosts=tuple(credential.allowed_hosts or ()),
             values=SecretValues(values),
+            revision=(
+                credential.updated_at.isoformat()
+                if isinstance(self.subject.context, RoomExecutionContext)
+                else None
+            ),
         )
 
     async def tool(self, tool: Tool) -> ResolvedCredential | None:
         await self.require_resource(tool, "tool", tool_not_found())
-        credential = await self._credential_for(tool, "tool")
+        credential = await self.credential_for(tool, "tool")
         if credential is None:
             return None
         return self._resolved(credential, tool, "tool", await self._open(credential))
@@ -253,11 +296,11 @@ class RunCredentialResolver:
     async def mcp(self, server: McpServer) -> McpResolution | None:
         """``None`` for a server without URL (not emitted by the runtime)."""
         await self.require_resource(server, "mcp_server", mcp_server_not_found())
-        if not server.url:  # never emitted: no binding required, but the shared edge is checked
+        if not server.url:
             if server.credential_mode != "per_user":
                 await self._shared(server)
             return None
-        credential = await self._credential_for(server, "mcp_server")
+        credential = await self.credential_for(server, "mcp_server")
         static = dict(server.headers or {})
         if credential is None:
             return McpResolution(None, None, static)

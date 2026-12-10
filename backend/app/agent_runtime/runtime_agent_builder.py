@@ -10,9 +10,15 @@ from functools import partial
 from typing import Any, assert_never
 
 from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission
+from deepagents.middleware.summarization import compute_summarization_defaults
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 
+from app.agent_runtime.archive_summarization import (
+    ArchiveSummarizationMiddleware,
+    LegacyArchiveSummarizationMiddleware,
+    chat_archive_writes_for,
+)
 from app.agent_runtime.deep_agent_factory import (
     DeepAgentFactoryBindings as _DeepAgentFactoryBindings,
 )
@@ -29,6 +35,8 @@ from app.agent_runtime.deep_agent_factory import (
     with_moldy_deepagents_compatibility_impl as _with_moldy_deepagents_compatibility_impl,
 )
 from app.agent_runtime.filesystem_permissions import add_scoped_offload_permissions
+from app.agent_runtime.offload_storage import ScopedOffloadBackend
+from app.agent_runtime.runtime.middleware_slots import place_summarizer
 from app.agent_runtime.runtime_facade_bindings import runtime_attr
 from app.agent_runtime.runtime_policy import ResolvedRuntimePolicy
 from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
@@ -43,11 +51,6 @@ from app.approvals.unattended import UnattendedMode
 from app.guardrails.middleware import Guard
 from app.guardrails.tool_risk import ToolRiskPolicy
 
-# Deep Agents 0.7 makes ``delete`` part of its default filesystem surface and
-# stops installing TodoListMiddleware. Moldy intentionally preserves its
-# pre-0.7 non-deleting filesystem capability set and todo-state stream
-# contract here, at the single build boundary used by chat, Assistant, and
-# Skill Builder.
 _MOLDY_FILESYSTEM_TOOL_NAMES = (
     "ls",
     "read_file",
@@ -225,8 +228,11 @@ def build_agent(
     guard: Guard | None = None,
     tool_risk: ToolRiskPolicy | None = None,
     unattended: UnattendedMode | None = None,
+    response_format: Any | None = None,
+    tool_approval: Any | None = None,
 ) -> Any:
     """Build a moldy agent. Returns CompiledStateGraph."""
+    archive_chat_history = chat_archive_writes_for(backend)
     effective_permissions = permissions
     effective_tools = tools
     bindings = _DeepAgentFactoryBindings(
@@ -235,7 +241,14 @@ def build_agent(
         normalize_subagents=runtime_attr("_normalize_declarative_subagents"),
     )
     if runtime_policy is not None and runtime_policy.source == "stored":
-        effective_tools = [tool for tool in tools if tool.name not in STORED_RESERVED_TOOL_NAMES]
+        from app.conversation_gate.room_plan import room_write_todos
+
+        effective_tools = [
+            tool
+            for tool in tools
+            if tool.name not in STORED_RESERVED_TOOL_NAMES
+            or (tool is room_write_todos and runtime_policy.effective.todo.enabled)
+        ]
         effective_permissions = canonicalize_stored_parent_permissions(
             permissions,
             mode=runtime_policy.effective.filesystem.mode,
@@ -257,6 +270,23 @@ def build_agent(
                 todo_enabled=todo_enabled,
             ),
         )
+    elif archive_chat_history is not None:
+        if not isinstance(backend, ScopedOffloadBackend):
+            raise ValueError("chat_archive_owner_required")
+        summarizer = (
+            ArchiveSummarizationMiddleware
+            if archive_chat_history
+            else LegacyArchiveSummarizationMiddleware
+        )
+        middleware = place_summarizer(
+            middleware or (),
+            summarizer(
+                model=model,
+                backend=backend,
+                trim_tokens_to_summarize=None,
+                **compute_summarization_defaults(model),
+            ),
+        )
     return _build_agent_impl(
         model=model,
         tools=effective_tools,
@@ -275,4 +305,6 @@ def build_agent(
         guard=guard,
         tool_risk=tool_risk,
         unattended=unattended,
+        response_format=response_format,
+        tool_approval=tool_approval,
     )

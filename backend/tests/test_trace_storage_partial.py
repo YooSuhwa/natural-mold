@@ -1,7 +1,7 @@
 """Tests for W3-out M2 partial flush — ``trace_storage.append_events`` /
 ``finalize_turn`` lifecycle.
 
-CHECKPOINT.md M2 done-when 일부:
+a948cd846:CHECKPOINT.md M2 done-when 일부:
 - append_events: insert / merge / dedup-by-id
 - finalize_turn: status 갱신, completed_at, linked_message_ids 부착
 - record_turn 호환 유지 (test_trace_storage.py가 별도로 검증)
@@ -70,11 +70,6 @@ def _chunk(msg_id: str, start_seq: int, count: int) -> list[dict]:
     ]
 
 
-# --------------------------------------------------------------------------
-# append_events — insert + merge
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_append_events_creates_new_row() -> None:
     conv_id = await _seed_conversation()
@@ -93,7 +88,7 @@ async def test_append_events_creates_new_row() -> None:
         assert record.assistant_msg_id == msg_id
         assert record.status == "streaming"
         assert record.last_event_id == f"{msg_id}-3"
-        assert record.completed_at is None  # finalize_turn이 아직 안 불림
+        assert record.completed_at is None
         assert len(await trace_storage.load_events(db, record)) == 3
 
 
@@ -201,7 +196,7 @@ async def test_append_events_dedups_by_id() -> None:
             db,
             conversation_id=conv_id,
             assistant_msg_id=msg_id,
-            events_chunk=chunk,  # same chunk again
+            events_chunk=chunk,
         )
         await db.commit()
 
@@ -228,7 +223,6 @@ async def test_append_events_partial_overlap_keeps_only_new() -> None:
         await db.commit()
 
     async with TestSession() as db:
-        # ids 3,4,5 — 3은 기존, 4/5만 새로 추가되어야 함.
         await trace_storage.append_events(
             db,
             conversation_id=conv_id,
@@ -256,11 +250,6 @@ async def test_append_events_empty_chunk_is_noop() -> None:
         )
         await db.commit()
         assert result is None
-
-
-# --------------------------------------------------------------------------
-# finalize_turn
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -358,11 +347,6 @@ async def test_finalize_turn_returns_none_when_row_missing() -> None:
         assert result is None
 
 
-# --------------------------------------------------------------------------
-# record_turn backward-compat — 새로 도입한 status 컬럼 기본값 확인.
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_record_turn_sets_status_completed() -> None:
     """기존 ``record_turn`` 경로는 status='completed' 로 기록되어야 한다."""
@@ -378,7 +362,6 @@ async def test_record_turn_sets_status_completed() -> None:
         assert record is not None
         assert record.status == "completed"
         assert record.completed_at is not None
-        # m34 — updated_at 컬럼이 server_default(now)로 채워져야 함.
         assert record.updated_at is not None
 
 
@@ -444,11 +427,6 @@ async def test_append_events_sets_updated_at_on_insert_and_update() -> None:
         assert len(await trace_storage.load_events(db, record)) == 2
 
 
-# --------------------------------------------------------------------------
-# BE-P5(d) — known_event_ids 캐시 경로 + load_persisted_event_ids 시드
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_append_events_known_ids_dedups_without_db_reload(
     monkeypatch: pytest.MonkeyPatch,
@@ -472,7 +450,6 @@ async def test_append_events_known_ids_dedups_without_db_reload(
     monkeypatch.setattr(trace_storage, "_load_existing_event_ids", _explode)
 
     async with TestSession() as db:
-        # id 3 은 중복(캐시 기준 필터), 4-5 만 신규로 insert 되어야 한다.
         await trace_storage.append_events(
             db,
             conversation_id=conv_id,

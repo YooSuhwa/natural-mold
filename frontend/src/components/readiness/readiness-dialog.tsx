@@ -15,15 +15,16 @@ interface ReadinessDialogProps {
   readonly onOpenChange: (open: boolean) => void
   readonly agentId: string
   readonly agentName?: string | null
+  readonly canContinue?: () => boolean
   readonly onConnected?: () => void
 }
 
-/** S21 "대화 시작 전 점검" (plan 13.5): opened from the chat screen and a 409. */
 export function ReadinessDialog({
   open,
   onOpenChange,
   agentId,
   agentName,
+  canContinue,
   onConnected,
 }: ReadinessDialogProps) {
   const t = useTranslations('readiness.panel')
@@ -42,6 +43,7 @@ export function ReadinessDialog({
             agentId={agentId}
             agentName={agentName}
             readiness={data}
+            canContinue={canContinue}
             onConnected={onConnected}
           />
         ) : readiness.isError ? (

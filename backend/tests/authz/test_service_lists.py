@@ -15,7 +15,6 @@ from tests.authz.authz_service_testkit import (
 )
 
 
-# 8.2 helpers built on batch checks.
 async def test_batch_check_deduplicates_and_maps_results():
     other = f"agent:{uuid4()}"
     client = RecordingClient(grants("can_run"))

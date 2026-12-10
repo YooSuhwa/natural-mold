@@ -6,7 +6,6 @@ function memberPath(orgId: string, userId: string): string {
   return `/api/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`
 }
 
-/** E-02 removal wizard (S15): read-only preview, then the settled removal. */
 export const memberExitApi = {
   preview: (orgId: string, userId: string) =>
     apiFetch<MemberExitPreview>(`${memberPath(orgId, userId)}/exit-preview`),

@@ -31,8 +31,10 @@ from app.models.organization import (
     TenantRoleGrant,
 )
 from app.models.organization_group import Group, GroupMember, OrgCapabilityGrant
+from app.models.room import Room
 from app.models.skill import Skill
 from app.models.tool import Tool
+from app.models.workflow import Workflow
 
 YIELD_PER = 1000
 PLATFORM: Final = "platform"
@@ -77,6 +79,20 @@ async def _resources(db: AsyncSession, tenant: Scope) -> tuple[rows.ResourceRow,
     for kind, model in (("skill", Skill), ("tool", Tool), ("mcp_server", McpServer)):
         query = select(model.id, model.org_id, model.user_id, model.is_system)
         found += await _stream(db, query, model.tenant_id, tenant, _resource(kind))
+    found += await _stream(
+        db,
+        select(Workflow.id, Workflow.org_id, Workflow.user_id),
+        Workflow.tenant_id,
+        tenant,
+        lambda i, o, u: rows.ResourceRow("workflow", i, o, u),
+    )
+    found += await _stream(
+        db,
+        select(Room.id, Room.org_id, Room.user_id, Room.archived_at, Room.deleted_at),
+        Room.tenant_id,
+        tenant,
+        lambda i, o, u, a, d: rows.ResourceRow("room", i, o, u, archived_at=a, deleted_at=d),
+    )
     return tuple(found)
 
 

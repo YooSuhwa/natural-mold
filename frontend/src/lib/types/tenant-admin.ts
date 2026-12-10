@@ -1,22 +1,13 @@
-/**
- * Company settings types (plan 13.14 S05–S07; U-02). Mirror backend
- * `app/schemas/tenant_overview.py`, `tenant_publication.py`, `tenant_members.py`,
- * `tenant_invitations.py` and `tenant_catalog.py`.
- */
-
-import type { TenantOverview } from './organization'
+import type { RegistrationPolicy, TenantOverview } from './organization'
 import type { ModelKind } from './model'
 
 export type TenantAccess = TenantOverview['access']
 
-/** Admin/auditor overview variants add counts (`TenantAuditorOverview`/`TenantAdminOverview`). */
 export interface TenantOverviewDetail extends TenantOverview {
   active_member_count?: number
   organization_count?: number
   active_admin_count?: number
 }
-
-// ----------------------------- S05 policies and approvals -----------------------------
 
 export type TenantPublishPolicy = 'disabled' | 'open' | 'approval'
 
@@ -26,21 +17,39 @@ export interface RetentionPreview {
   removed_member_conversations: number
   removed_member_memories: number
   audit_events: number
-  /** Guardrail detection rows, deleted on the same period. */
   guardrail_events?: number
 }
 
+export type ModelRefusalRetryMode = 'off' | 'same_provider' | 'allowed_providers'
+
+export interface ModelRefusalRetry {
+  mode: ModelRefusalRetryMode
+  providers: string[]
+}
+
+export type CompanyCapabilitySetting = 'enabled' | 'opt_in' | 'disabled'
+
+export interface CompanyExecutionSettings {
+  timezone: string
+  schedules_max_per_user: number | null
+  registration_policy: RegistrationPolicy | null
+  runtime: { artifact_write: CompanyCapabilitySetting; todo: CompanyCapabilitySetting }
+}
+
 export interface TenantPolicies {
+  execution?: CompanyExecutionSettings
   marketplace_tenant_publish: TenantPublishPolicy
   audit_retention_days: number
+  model_refusal_retry: ModelRefusalRetry
   updated_at: string
-  /** PUT only: a shortened retention was not saved yet; resend with `confirm`. */
   preview?: RetentionPreview | null
 }
 
 export interface TenantPoliciesUpdate {
+  execution?: CompanyExecutionSettings
   marketplace_tenant_publish: TenantPublishPolicy
   audit_retention_days?: number | null
+  model_refusal_retry?: ModelRefusalRetry
   confirm?: boolean
 }
 
@@ -60,8 +69,6 @@ export interface TenantPage<Item> {
   next_cursor: string | null
   has_more: boolean
 }
-
-// ----------------------------- S06 members and invitations -----------------------------
 
 export type TenantRole = 'admin' | 'auditor'
 export type TenantMemberStatus = 'active' | 'suspended' | 'removed'
@@ -86,7 +93,6 @@ export interface TenantInvitation {
   status: TenantInvitationStatus
 }
 
-/** The one-time `token` is only ever handed to the clipboard, never rendered. */
 export interface TenantInvitationCreated extends TenantInvitation {
   token: string | null
 }
@@ -96,8 +102,6 @@ export interface TenantInvitationCreate {
   roles: TenantRole[]
 }
 
-// ----------------------------- S07 models, credentials, LLM, catalog -----------------------------
-
 export type CatalogSource = 'platform' | 'company'
 
 export interface TenantModel {
@@ -106,7 +110,6 @@ export interface TenantModel {
   provider: string
   model_name: string
   display_name: string
-  /** Memory plan Q14: chat or embedding (memory vectors). */
   kind: ModelKind
   embedding_dimensions: number | null
   base_url: string | null
@@ -115,11 +118,17 @@ export interface TenantModel {
   default_credential_id: string | null
   company_enabled: boolean
   requires_company_key: boolean
-  /** `null` = every organization of the company (platform models only). */
   allowed_org_ids: string[] | null
 }
 
+export interface PromptCacheSetting {
+  org_ids: string[]
+  source: 'company' | 'installation'
+  updated_at: string
+}
+
 export interface TenantModelList {
+  prompt_cache: PromptCacheSetting
   items: TenantModel[]
   allow_system_models: boolean
 }
@@ -135,7 +144,6 @@ export interface TenantModelCreate {
   allowed_org_ids: string[]
 }
 
-/** Platform models accept only `allowed_org_ids`. */
 export interface TenantModelUpdate {
   display_name?: string
   kind?: ModelKind
@@ -210,7 +218,6 @@ export interface TenantLlmSettings {
   allow_system_models: boolean
 }
 
-/** Both `null` drops the company override (inherit the platform default). */
 export interface TenantLlmSettingUpdate {
   role: SystemLlmRole
   credential_id: string | null

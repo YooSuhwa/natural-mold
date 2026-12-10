@@ -19,7 +19,7 @@ USER = uuid.UUID("00000000-0000-0000-0000-0000000000d2")
 
 
 def test_tool_hook_context_carries_the_runs_company() -> None:
-    ctx = tool_factory._build_tool_hook_context(  # noqa: SLF001
+    ctx = tool_factory._build_tool_hook_context(
         user_uuid=USER,
         tenant_uuid=TENANT,
         tool_uuid=None,
@@ -32,7 +32,7 @@ def test_tool_hook_context_carries_the_runs_company() -> None:
 
 
 def test_tool_hook_context_is_skipped_without_a_company() -> None:
-    ctx = tool_factory._build_tool_hook_context(  # noqa: SLF001
+    ctx = tool_factory._build_tool_hook_context(
         user_uuid=USER,
         tenant_uuid=None,
         tool_uuid=None,
@@ -45,7 +45,7 @@ def test_tool_hook_context_is_skipped_without_a_company() -> None:
 
 
 def test_mcp_hook_context_carries_the_callers_company() -> None:
-    ctx = mcp_client._build_mcp_hook_context(  # noqa: SLF001
+    ctx = mcp_client._build_mcp_hook_context(
         user_id=USER,
         tenant_id=TENANT,
         mcp_server_id=None,
@@ -55,7 +55,7 @@ def test_mcp_hook_context_carries_the_callers_company() -> None:
     )
     assert ctx is not None and ctx.tenant_id == TENANT
     assert (
-        mcp_client._build_mcp_hook_context(  # noqa: SLF001
+        mcp_client._build_mcp_hook_context(
             user_id=USER,
             tenant_id=None,
             mcp_server_id=None,

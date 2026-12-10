@@ -1,17 +1,10 @@
 import '@testing-library/jest-dom/vitest'
+import { isCommonAssetRequest } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, vi } from 'vitest'
 
 import { handlers } from './mocks/handlers'
 
-// Default next/navigation mock for every jsdom test. Tests that need to
-// assert on the router (named ``push``/``replace`` spies) or pin a
-// specific ``usePathname`` / ``useParams`` value override this with their
-// own ``vi.mock('next/navigation', ...)`` — per-file mocks beat the
-// setup-file mock so the override is transparent.
-//
-// Without this default, any component that calls ``useRouter()`` in a
-// jsdom test throws "invariant expected app router to be mounted".
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: vi.fn(),
@@ -122,6 +115,29 @@ if (typeof window !== 'undefined') {
 
 export const server = setupServer(...handlers)
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
+const missingHandlers = new Set<string>()
+
+function assertRequestsHandled() {
+  const missing = [...missingHandlers]
+  missingHandlers.clear()
+  if (missing.length) throw new Error('Add an MSW handler for ' + missing.join(', '))
+}
+
+beforeAll(() =>
+  server.listen({
+    onUnhandledRequest(request, print) {
+      if (isCommonAssetRequest(request)) return
+      const url = new URL(request.url)
+      missingHandlers.add(request.method + ' ' + url.pathname)
+      print.error()
+    },
+  }),
+)
+afterEach(() => {
+  server.resetHandlers()
+  assertRequestsHandled()
+})
+afterAll(() => {
+  server.close()
+  assertRequestsHandled()
+})

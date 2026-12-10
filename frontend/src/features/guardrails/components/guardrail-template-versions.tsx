@@ -24,7 +24,6 @@ interface GuardrailTemplateVersionsProps {
   onClose: () => void
 }
 
-/** Published versions of a template; an earlier one can be published again as the next. */
 export function GuardrailTemplateVersions({
   tenantId,
   template,
@@ -96,7 +95,14 @@ export function GuardrailTemplateVersions({
                       </Button>
                     )}
                   </div>
-                  {open === item.version ? <GuardrailRuleList rules={item.rules} /> : null}
+                  {open === item.version ? (
+                    <>
+                      <p className="moldy-ui-caption text-muted-foreground">
+                        {t(item.replace_warning_history ? 'warningsReplaced' : 'warningsKept')}
+                      </p>
+                      <GuardrailRuleList rules={item.rules} />
+                    </>
+                  ) : null}
                 </li>
               )
             })}

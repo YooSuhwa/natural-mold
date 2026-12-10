@@ -1,19 +1,21 @@
 'use client'
 
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
-import {
-  CoinsIcon,
-  FastForwardIcon,
-  FolderOpenIcon,
-  PaperclipIcon,
-  SendIcon,
-  WandSparklesIcon,
-  XIcon,
-} from 'lucide-react'
+import { CoinsIcon, FolderOpenIcon, PaperclipIcon, SendIcon, WandSparklesIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Button } from '@/components/ui/button'
+import {
+  ChatSteerTargetContext,
+  useRunSteerSubmission,
+} from '@/lib/hooks/use-conversation-run-steers'
+import {
+  CHAT_RUNNING_ENTER,
+  CHAT_STEER,
+  useFeatureEnabled,
+  useMySettingValue,
+} from '@/lib/hooks/use-feature-settings'
 import { cn } from '@/lib/utils'
 import { ContextWindowGauge } from '@/components/chat/context-window-gauge'
 import { ImeSafeComposerInput } from '@/components/chat/ime-safe-composer-input'
@@ -22,11 +24,15 @@ import { useComposerHistory } from '@/components/chat/use-composer-history'
 import { useFollowupGhost } from '@/components/chat/use-followup-ghost'
 import { useFollowupSuggestion } from '@/components/chat/use-followup-suggestion'
 import { useChatConversationId } from '@/components/chat/conversation-context'
+import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
+import { useAgUiQueueComposer } from '@/lib/ag-ui/chat-queue-composer'
 import { useInvalidateFilesOnRunComplete } from '@/components/chat/use-files-run-sync'
 import { formatComposerCost, TokenBar } from '@/components/chat/assistant-composer-usage'
 import { AttachmentChip } from '@/components/chat/assistant-composer-attachment'
 import { ComposerDictationControl } from '@/components/chat/composer-dictation-control'
 import type { DictationAvailability } from '@/components/chat/use-browser-dictation'
+import { ApplyNowControl, RunSteerHistory } from '@/components/chat/run-steer-controls'
+import { useOptionalServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-context'
 import { ServerMessageQueuePanel } from '@/components/chat/message-queue/server-message-queue-panel'
 import { followupEnabledAtom } from '@/lib/stores/chat-followup'
 import {
@@ -57,7 +63,9 @@ export interface ThreadComposerProps {
   readonly contextWindow?: number | null
   readonly compact?: boolean
   readonly enableAttachments?: boolean
+  readonly enableComposerResources?: boolean
   readonly enableMessageQueue?: boolean
+  readonly enableRunSteer?: boolean
   readonly focusKey?: string | null
   readonly dictationAvailability?: DictationAvailability
   readonly onDictationStart?: () => void
@@ -74,7 +82,9 @@ export function ThreadComposer({
   contextWindow,
   compact,
   enableAttachments = false,
+  enableComposerResources = true,
   enableMessageQueue = false,
+  enableRunSteer = false,
   focusKey,
   dictationAvailability = 'unsupported',
   onDictationStart = () => {},
@@ -85,6 +95,7 @@ export function ThreadComposer({
 }: ThreadComposerProps) {
   const t = useTranslations('chat.input')
   const tMsg = useTranslations('chat.message')
+  const steerAllowed = useFeatureEnabled(CHAT_STEER)
   const tFiles = useTranslations('chat.files')
   const tFollowup = useTranslations('chat.followup')
   const tQueue = useTranslations('chat.queue')
@@ -92,7 +103,8 @@ export function ThreadComposer({
   const tContext = useTranslations('chat.resourceContext')
   const conversationId = useChatConversationId()
   const setRightRail = useSetAtom(chatRightRailAtom)
-  useInvalidateFilesOnRunComplete(conversationId)
+  const resourceConversationId = enableComposerResources ? conversationId : null
+  useInvalidateFilesOnRunComplete(resourceConversationId)
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const [attachmentButton, setAttachmentButton] = useState<HTMLButtonElement | null>(null)
   const aui = useAui()
@@ -102,11 +114,68 @@ export function ThreadComposer({
     resourceContextResetKey,
     conversationId === sideChat?.sideId ? sideChat?.draft.current?.references : undefined,
   )
-  const resourceCandidates = useResourceContextCandidates({ conversationId, linkedSkills })
-  useFollowupSuggestion(conversationId)
+  const queueController = useOptionalServerMessageQueueController()
+  const agUi = useContext(AgUiChatActionContext)
+  const { sendQueued, isSubmitting } = useAgUiQueueComposer(
+    agUi,
+    conversationId,
+    resourceContext.clear,
+  )
+  const steerTarget = useContext(ChatSteerTargetContext)
+  const approvalRunId = enableRunSteer && steerAllowed ? steerTarget?.approvalRunId : undefined
+  const serverQueueSend =
+    enableMessageQueue && agUi && (agUi.shouldQueue || isRunning || isSubmitting)
+      ? sendQueued
+      : undefined
+  const canStop = agUi?.canStopActiveRun ?? isRunning
+  const stop = useCallback(async () => {
+    try {
+      if (agUi) await agUi.stopActiveRun()
+      else aui.thread.cancelRun()
+    } catch (error) {
+      reportClientWarning('ThreadComposer', 'Could not stop the active run', error)
+      toast.error(tQueue('failed'))
+    }
+  }, [agUi, aui, tQueue])
+  const sendToQueue = (steer: boolean) => {
+    if (serverQueueSend) void serverQueueSend(steer)
+    else aui.composer.send({ steer })
+  }
+  const runSteer = useRunSteerSubmission(
+    conversationId ?? '',
+    resourceContext.references,
+    enableRunSteer && Boolean(conversationId) && steerAllowed,
+    approvalRunId,
+    { attachmentAdapter: agUi?.attachmentAdapter, clearReferences: resourceContext.clear },
+  )
+  const [applyNowOpen, setApplyNowOpen] = useState(false)
+  const applyNow = () => {
+    if (aui.composer.getState().isEmpty || runSteer.submitting) return
+    if (runSteer.ready) runSteer.send()
+    else if (enableMessageQueue && !approvalRunId) setApplyNowOpen(true)
+  }
+  const runtimeQueue = useAuiState(
+    (s) => enableMessageQueue && s.thread.isRunning && s.thread.capabilities.queue,
+  )
+  const steerOnly = !enableMessageQueue && enableRunSteer && steerAllowed && isRunning
+  if (applyNowOpen && !steerOnly && !approvalRunId && !serverQueueSend && !runtimeQueue)
+    setApplyNowOpen(false)
+  const runningEnter = useMySettingValue(CHAT_RUNNING_ENTER) === 'steer' ? 'steer' : 'queue'
+  const keySend =
+    approvalRunId || steerOnly
+      ? applyNow
+      : serverQueueSend || runtimeQueue
+        ? (now: boolean) => (now && enableRunSteer ? applyNow() : sendToQueue(false))
+        : undefined
+  const resourceCandidates = useResourceContextCandidates({
+    conversationId: resourceConversationId,
+    linkedSkills,
+    enabled: enableComposerResources,
+  })
+  useFollowupSuggestion(resourceConversationId)
   const [followupEnabled, setFollowupEnabled] = useAtom(followupEnabledAtom)
   const { ghostText, handleGhostKeyDown, acceptGhost } = useFollowupGhost(
-    conversationId,
+    resourceConversationId,
     composerTextareaRef,
   )
   const { handleHistoryKeyDown } = useComposerHistory(conversationId)
@@ -150,10 +219,10 @@ export function ThreadComposer({
     return createChatCommands(
       {
         ...commandActions,
-        openFilesRail: conversationId ? openFilesPanel : undefined,
+        openFilesRail: resourceConversationId ? openFilesPanel : undefined,
         openFilePicker: enableAttachments ? openFilePicker : undefined,
         retryLastFailedInput,
-        stopRunAndPauseQueue: isRunning ? () => aui.thread.cancelRun() : undefined,
+        stopRunAndPauseQueue: canStop ? stop : undefined,
         openHelp: (argument) => aui.composer.setText(`/${argument}`),
       },
       commandCopy,
@@ -163,9 +232,10 @@ export function ThreadComposer({
     aui,
     commandActions,
     commandCopy,
-    conversationId,
+    resourceConversationId,
     enableAttachments,
-    isRunning,
+    canStop,
+    stop,
     openFilesPanel,
     openFilePicker,
     retryLastFailedInput,
@@ -176,9 +246,24 @@ export function ThreadComposer({
     <ComposerPrimitive.Root
       className="moldy-chat-card relative z-20 overflow-visible @container"
       data-moldy-thread-composer
+      onSubmit={
+        approvalRunId || serverQueueSend || isRunning
+          ? (event) => {
+              event.preventDefault()
+              if (approvalRunId || steerOnly) applyNow()
+              else void serverQueueSend?.(false)
+            }
+          : undefined
+      }
     >
-      {enableMessageQueue ? (
+      {enableMessageQueue && queueController ? (
         <ServerMessageQueuePanel
+          steerRunId={
+            enableRunSteer && steerAllowed ? (approvalRunId ?? steerTarget?.activeRunId) : null
+          }
+          waitingForApproval={Boolean(approvalRunId)}
+          conversationId={conversationId}
+          watching={isRunning || Boolean(steerTarget?.approvalRunId)}
           labels={{
             title: tQueue('title'),
             paused: tQueue('paused'),
@@ -202,6 +287,9 @@ export function ThreadComposer({
           }}
         />
       ) : null}
+      {enableRunSteer && conversationId && (
+        <RunSteerHistory key={conversationId} conversationId={conversationId} />
+      )}
       {topBarVisible && (
         <div className="flex items-center gap-3 border-b border-border/60 bg-primary/35 px-3.5 py-1.5 text-xs text-muted-foreground">
           {showTopModelName && <span className="font-medium text-foreground/70">{modelName}</span>}
@@ -232,7 +320,11 @@ export function ThreadComposer({
             removeLabel={(label) => tContext('remove', { label })}
             onRemove={resourceContext.remove}
           />
-          <QuoteComposerBridge context={resourceContext} inputRef={composerTextareaRef} />
+          <QuoteComposerBridge
+            context={resourceContext}
+            inputRef={composerTextareaRef}
+            queueSend={serverQueueSend}
+          />
           <QuoteContextChips
             references={resourceContext.references}
             onRemove={resourceContext.remove}
@@ -245,6 +337,9 @@ export function ThreadComposer({
               autoFocusKey={focusKey}
               placeholder={ghostVisible ? '' : t('placeholder')}
               submitMode="enter"
+              enableRuntimeQueue={enableMessageQueue}
+              queueSend={keySend}
+              runningEnter={runningEnter}
               onKeyDown={(event) => {
                 if (
                   event.key === 'Enter' &&
@@ -254,9 +349,15 @@ export function ThreadComposer({
                 ) {
                   event.preventDefault()
                   const commandText = aui.composer.getState().text
+                  const commandInput = event.currentTarget
                   void dispatchChatCommand(commandText, commands).then((result) => {
                     if (result.kind === 'handled' && result.commandId !== 'help') {
-                      aui.composer.setText('')
+                      if (
+                        commandInput === composerTextareaRef.current &&
+                        aui.composer.getState().text === commandText
+                      ) {
+                        aui.composer.setText('')
+                      }
                     } else if (result.kind === 'blocked') {
                       toast.error(
                         result.reason === 'arguments-not-supported'
@@ -307,7 +408,7 @@ export function ThreadComposer({
             focusKey={focusKey}
             onStart={onDictationStart}
           />
-          {conversationId && (
+          {resourceConversationId && (
             <Button
               type="button"
               size="icon-sm"
@@ -320,7 +421,7 @@ export function ThreadComposer({
               <FolderOpenIcon className="size-4" />
             </Button>
           )}
-          {conversationId && (
+          {resourceConversationId && (
             <Button
               type="button"
               size="icon-sm"
@@ -353,7 +454,7 @@ export function ThreadComposer({
               {formatComposerCost(tokenUsage.cost)}
             </span>
           )}
-          <AuiIf condition={(s) => !s.thread.isRunning}>
+          <AuiIf condition={(s) => !s.thread.isRunning && !serverQueueSend && !approvalRunId}>
             <ComposerPrimitive.Send asChild>
               <Button type="submit" size="icon-sm" className="rounded-full">
                 <SendIcon className="size-4" />
@@ -361,35 +462,53 @@ export function ThreadComposer({
               </Button>
             </ComposerPrimitive.Send>
           </AuiIf>
-          <AuiIf condition={(s) => s.thread.isRunning && s.thread.capabilities.queue}>
+          {(approvalRunId || steerOnly || serverQueueSend || runtimeQueue) && (
             <>
-              <QueueSendButton label={t('sendButton')} />
-              <QueueSteerButton
-                label={tQueue('steerNew')}
-                sendNowLabel={tQueue('sendNow')}
-                cancelLabel={tQueue('cancelSteer')}
-              />
+              {enableMessageQueue && !approvalRunId && (
+                <QueueSendButton
+                  label={tQueue('sendNext')}
+                  onSend={sendToQueue}
+                  pending={isSubmitting}
+                />
+              )}
+              {enableRunSteer && (enableMessageQueue || runSteer.visible) && (
+                <ApplyNowControl
+                  allowRestart={enableMessageQueue && !approvalRunId}
+                  open={applyNowOpen}
+                  onOpenChange={setApplyNowOpen}
+                  steer={runSteer}
+                  onInterrupt={() => sendToQueue(true)}
+                  pending={isSubmitting}
+                />
+              )}
             </>
-          </AuiIf>
-          <AuiIf condition={(s) => s.thread.isRunning}>
-            <StopButton />
-          </AuiIf>
+          )}
+          {canStop && <StopButton onStop={stop} />}
         </div>
       </div>
     </ComposerPrimitive.Root>
   )
 }
 
-function QueueSendButton({ label }: { readonly label: string }) {
-  const aui = useAui()
+interface QueueButtonAction {
+  readonly onSend: (steer: boolean) => void
+  readonly pending: boolean
+}
+
+function QueueSendButton({
+  label,
+  onSend,
+  pending,
+}: QueueButtonAction & { readonly label: string }) {
   const isEmpty = useAuiState((state) => state.composer.isEmpty)
   return (
     <Button
       type="button"
       size="icon-sm"
       className="rounded-full"
-      disabled={isEmpty}
-      onClick={() => aui.composer.send({ steer: false })}
+      disabled={isEmpty || pending}
+      title={label}
+      onClick={() => onSend(false)}
     >
       <SendIcon className="size-4" />
       <span className="sr-only">{label}</span>
@@ -397,82 +516,15 @@ function QueueSendButton({ label }: { readonly label: string }) {
   )
 }
 
-function QueueSteerButton({
-  label,
-  sendNowLabel,
-  cancelLabel,
-}: {
-  readonly label: string
-  readonly sendNowLabel: string
-  readonly cancelLabel: string
-}) {
-  const aui = useAui()
-  const isEmpty = useAuiState((state) => state.composer.isEmpty)
-  const [armed, setArmed] = useState(false)
-
-  if (armed) {
-    return (
-      <div className="flex items-center gap-1" data-moldy-queue-steer-confirmation>
-        <Button
-          type="button"
-          size="sm"
-          disabled={isEmpty}
-          aria-label={sendNowLabel}
-          data-moldy-queue-send-now-new
-          onClick={() => {
-            aui.composer.send({ steer: true })
-            setArmed(false)
-          }}
-        >
-          <FastForwardIcon className="size-3.5" />
-          {sendNowLabel}
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label={cancelLabel}
-          onClick={() => setArmed(false)}
-        >
-          <XIcon className="size-3.5" />
-        </Button>
-      </div>
-    )
-  }
-
-  return (
-    <Button
-      type="button"
-      size="icon-sm"
-      variant="outline"
-      className="rounded-full"
-      disabled={isEmpty}
-      aria-label={label}
-      title={label}
-      data-moldy-queue-steer-new
-      onClick={() => setArmed(true)}
-    >
-      <FastForwardIcon className="size-4" />
-    </Button>
-  )
-}
-
-function StopButton() {
-  const aui = useAui()
+function StopButton({ onStop }: { readonly onStop: () => Promise<void> }) {
   const tMsg = useTranslations('chat.message')
   const isCanceling = useAtomValue(chatCancelInFlightAtom)
-  const handleStop = () => {
-    if (isCanceling) return
-    try {
-      aui.thread.cancelRun()
-    } catch (error) {
-      reportClientWarning('StopButton', 'cancelRun error:', error)
-    }
-  }
   return (
     <button
       type="button"
-      onClick={handleStop}
+      onClick={() => {
+        if (!isCanceling) void onStop()
+      }}
       disabled={isCanceling}
       aria-label={tMsg('stop')}
       data-moldy-stop-button="true"

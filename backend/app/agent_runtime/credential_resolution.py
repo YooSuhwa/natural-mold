@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import logging
 from contextvars import ContextVar
-from dataclasses import replace
 from typing import Literal
 
 from sqlalchemy import select
@@ -36,6 +35,7 @@ from app.authz.org_context import OrgContext
 from app.authz.run_decisions import require_decided
 from app.authz.runtime import runtime_authz
 from app.authz.scoping import private_scoped
+from app.authz.service import AuthzService
 from app.authz.service_types import Verdict
 from app.config import settings
 from app.credentials import service as credential_service
@@ -51,8 +51,8 @@ logger = logging.getLogger(__name__)
 
 
 LlmCredentialScope = Literal["personal", "tenant"]
-_resolved_scope: ContextVar[LlmCredentialScope | None] = ContextVar(
-    "resolved_llm_credential_scope", default=None
+_resolved_credential: ContextVar[tuple[LlmCredentialScope, str, str] | None] = ContextVar(
+    "resolved_llm_credential", default=None
 )
 
 
@@ -63,11 +63,30 @@ def resolved_llm_credential_scope() -> LlmCredentialScope | None:
     Read right after the call; run configs copy it so token usage can tell company-key
     spend apart (plan P2 Q2).
     """
-    return _resolved_scope.get()
+    resolved = _resolved_credential.get()
+    return resolved[0] if resolved else None
+
+
+def resolved_llm_credential_id() -> str | None:
+    """The credential used, including model defaults and automatic provider matches."""
+    resolved = _resolved_credential.get()
+    return resolved[1] if resolved else None
+
+
+def resolved_llm_credential_version() -> str | None:
+    """Revision of the credential whose bytes the runtime has already bound."""
+    resolved = _resolved_credential.get()
+    return resolved[2] if resolved else None
 
 
 def _used(cred: Credential) -> None:
-    _resolved_scope.set("tenant" if cred.scope == "tenant" else "personal")
+    _resolved_credential.set(
+        (
+            "tenant" if cred.scope == "tenant" else "personal",
+            str(cred.id),
+            cred.updated_at.isoformat(),
+        )
+    )
 
 
 class LLMCredentialRequiredError(AppError):
@@ -108,8 +127,8 @@ async def resolve_llm_api_key_for_agent(
     backend stdout 로 진단 가능 (silent fail 회귀 방지).
     """
 
-    _resolved_scope.set(None)
-    subject = replace(access.context, user_id=access.identity.credential_subject_user_id)
+    _resolved_credential.set(None)
+    subject = access.subject_context
     subject_user_id = subject.user_id
     model = getattr(agent, "model", None)
     if _allows_keyless_dev_model(model):
@@ -121,7 +140,7 @@ async def resolve_llm_api_key_for_agent(
         return None
 
     cred = getattr(agent, "llm_credential", None)
-    if cred is not None:
+    if cred is not None and access.permits_connection(cred.id):
         if _credential_owned_by_subject(cred, subject) or await llm_credential_delegated(
             cred, agent, access
         ):
@@ -148,7 +167,11 @@ async def resolve_llm_api_key_for_agent(
             agent.id,
         )
 
-    if model is not None and model.default_credential_id is not None:
+    if (
+        model is not None
+        and model.default_credential_id is not None
+        and access.permits_connection(model.default_credential_id)
+    ):
         fallback_cred = await credential_service.get_for_user(
             db, model.default_credential_id, subject
         )
@@ -180,16 +203,9 @@ async def resolve_llm_api_key_for_agent(
                 subject_user_id,
             )
 
-    # 3rd tier — auto-match user-owned credential by provider. The two
-    # explicit binding points above (agent.llm_credential, model.default)
-    # remain authoritative; this only kicks in when both are NULL and the
-    # user has *exactly one obvious choice*: a credential whose
-    # ``definition_key`` matches the model's ``provider``. Avoids forcing
-    # users to manually re-bind after registering a key. If the user owns
-    # multiple credentials for the same provider, picks the most recent so
-    # post-rotation flows pick up the new key automatically.
     if model is not None and model.provider in PROVIDER_TO_DEFINITION_KEY:
         definition_key = PROVIDER_TO_DEFINITION_KEY[model.provider]
+        allowed = access.allowed_connections
         matches = (
             await db.execute(
                 private_scoped(select(Credential), Credential, subject)
@@ -197,6 +213,7 @@ async def resolve_llm_api_key_for_agent(
                     Credential.is_system.is_(False),
                     Credential.definition_key == definition_key,
                     Credential.status == "active",
+                    *((Credential.id.in_(allowed),) if allowed is not None else ()),
                 )
                 .order_by(Credential.created_at.desc())
                 .limit(1)
@@ -215,11 +232,12 @@ async def resolve_llm_api_key_for_agent(
                 )
                 return key
 
-    # 4th tier — a company shared key for the provider, designated to the run's org.
     if model is not None and model.provider in PROVIDER_TO_DEFINITION_KEY:
         definition_key = PROVIDER_TO_DEFINITION_KEY[model.provider]
         for company_cred in await company_credentials_for(db, subject.tenant_id, definition_key):
-            if not await _company_usable(db, company_cred, agent, access):
+            if not access.permits_connection(company_cred.id) or not await _company_usable(
+                db, company_cred, agent, access
+            ):
                 continue
             key = await _decrypt_api_key(company_cred)
             if key is not None:
@@ -232,13 +250,6 @@ async def resolve_llm_api_key_for_agent(
                 )
                 return key
 
-    # No usable credential found. The model factory's env fallback would
-    # otherwise serve up the operator's system credential (ADR-013 sync),
-    # leaking operator quota to whoever is chatting — *including* super_users,
-    # who'd pay the operator's bill for their own personal chats. System
-    # credentials are reserved for service flows (builder/assistant/image
-    # gen) routed through ``system_credential_resolver``. Agent chat always
-    # demands an owner-registered key; raise a clear 422 with guidance.
     logger.info(
         "agent %s: no user-owned LLM credential for owner %s — raising",
         agent.id,
@@ -267,7 +278,11 @@ def _credential_owned_by_subject(cred: Credential, subject: OrgContext) -> bool:
 
 
 async def llm_credential_delegated(
-    cred: Credential, agent: Agent, access: AgentCredentialAccess
+    cred: Credential,
+    agent: Agent,
+    access: AgentCredentialAccess,
+    *,
+    authz: AuthzService | None = None,
 ) -> bool:
     """Tier 1 delegation (11.3): a credential the run does not own is usable when the
     11.1 decision subject (``agent:A`` for fixed runs, ``user:caller`` for caller-identity
@@ -281,8 +296,8 @@ async def llm_credential_delegated(
         return False
     subject = subject_for_agent(agent, context, access.identity)
     try:
-        await require_decided(  # F-06: memoized, so a lease decides it before its locks
-            runtime_authz(),
+        await require_decided(
+            authz or runtime_authz(),
             subject.principal,
             "can_use",
             f"credential:{cred.id}",
@@ -299,7 +314,12 @@ async def llm_credential_delegated(
 
 
 async def _company_usable(
-    db: AsyncSession, cred: Credential, agent: Agent, access: AgentCredentialAccess
+    db: AsyncSession,
+    cred: Credential,
+    agent: Agent,
+    access: AgentCredentialAccess,
+    *,
+    authz: AuthzService | None = None,
 ) -> bool:
     context = access.context
     return await company_credential_usable(
@@ -309,6 +329,7 @@ async def _company_usable(
         org_id=context.org_id,
         tenant_id=context.tenant_id,
         run_source=subject_for_agent(agent, context, access.identity).principal.run_source,
+        authz=authz,
     )
 
 
@@ -317,7 +338,7 @@ async def _decrypt_api_key(cred: Credential) -> str | None:
 
     try:
         payload = await open_values(cred, "run")
-    except Exception:  # noqa: BLE001 — surface as missing key
+    except Exception:
         logger.exception("LLM credential %s decryption failed", cred.id)
         return None
     api_key = payload.get("api_key") or payload.get("token")

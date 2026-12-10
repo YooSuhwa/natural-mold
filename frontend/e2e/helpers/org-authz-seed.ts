@@ -4,10 +4,6 @@ import { isRecord, type CsrfHeaders } from '../fixtures'
 import { call, log, str, tenantVersion, orgVersion, type Json } from './org-authz-api'
 import { seedResources } from './org-authz-seed-resources'
 
-/**
- * Real org-authz data for the capture tour and the axe scan, seeded over the API as the
- * E2E super user (company + org admin of the E2E scope).
- */
 
 const PASSWORD = 'correct horse battery staple 42'
 
@@ -99,7 +95,6 @@ async function seedPlatformTenants(request: APIRequestContext, csrf: CsrfHeaders
   return ids
 }
 
-/** Members via org invitations (accepted by registering); pending ones keep their token. */
 async function seedMembers(
   playwright: PlaywrightRequests,
   request: APIRequestContext,
@@ -170,13 +165,11 @@ export async function seed(
   const tenantId = str(active, 'tenant_id') ?? ''
   log(`org=${orgId} tenant=${tenantId} me=${meId}`)
 
-  // Korean company / organization names instead of the "E2E Company" fixture names.
   const tenantHeaders = { ...csrf, 'If-Match': await tenantVersion(request, tenantId) }
   await call(request, 'PATCH', `/api/tenants/${tenantId}`, tenantHeaders, { name: '누리테크' })
   const orgHeaders = { ...csrf, 'If-Match': await orgVersion(request, orgId) }
   await call(request, 'PATCH', `/api/orgs/${orgId}`, orgHeaders, { name: '제품개발본부' })
 
-  // U-01 platform tenants exist only in multi_tenant installs; elsewhere the tour stubs them.
   const platformTenantIds = await seedPlatformTenants(request, csrf)
   const sessions = await seedMembers(playwright, request, csrf, orgId)
   log(`members=${JSON.stringify(sessions.members)} pending=${Object.keys(sessions.pendingTokens)}`)

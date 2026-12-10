@@ -10,6 +10,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import validate_identity_mode
+from app.agent_runtime.middleware_registry import (
+    reject_invalid_params,
+    reject_newly_disabled,
+    reject_unknown_types,
+)
 from app.agent_runtime.runtime_policy import runtime_policy_to_json
 from app.authz.agent_delegations import added_keys, lock_delegations, sync_agent_delegations
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
@@ -31,6 +36,7 @@ from app.models.tool import AgentToolLink
 from app.schemas.agent import AgentUpdate
 from app.services.agent_binding_service import Reattach, _validate_agent_binding_ids, relink
 from app.services.agent_query_service import get_agent
+from app.services.company_execution_settings import validate_agent_capabilities
 
 
 async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -> Agent:
@@ -50,12 +56,12 @@ async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -
 async def update_agent(
     db: AsyncSession, agent: Agent, data: AgentUpdate, *, context: OrgContext
 ) -> Agent:
-    assert_no_runtime_view(db)  # F-03: a run-prep session hides broken links
+    assert_no_runtime_view(db)
     if any(
         v is not None
         for v in (data.tool_ids, data.mcp_tool_ids, data.skill_ids, data.sub_agent_ids)
     ):
-        mark_org_writer(db)  # F-02: the prefix takes the org row FOR UPDATE (no upgrade)
+        mark_org_writer(db)
     await load_agent_tree_for_execution(db, AgentExecutionTarget(agent.id, context))
     scoped = await get_agent(db, agent.id, context)
     if scoped is None:
@@ -63,9 +69,10 @@ async def update_agent(
     agent = scoped
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
         raise HTTPException(status_code=400, detail="Cannot add self as sub-agent")
-    heal = Reattach(context.user_id, frozenset(data.reattach_ids or ()))  # F-03 (10.6)
-    await _validate_agent_binding_ids(db, _without_kept_broken(data, agent, heal), context)
-    # D17 (E-06): added account resources need can_share; a shared agent re-confirms.
+    heal = Reattach(context.user_id, frozenset(data.reattach_ids or ()))
+    await _validate_agent_binding_ids(
+        db, _without_kept_broken(data, agent, heal), context, current=agent
+    )
     await require_attachable(
         db,
         context,
@@ -74,7 +81,7 @@ async def update_agent(
     )
     relinks = (data.tool_ids, data.mcp_tool_ids, data.skill_ids, data.sub_agent_ids)
     before = await attach_baseline(db, agent.id) if any(v is not None for v in relinks) else None
-    if before is not None:  # E-02 order: org row before the agent/link/grant writes
+    if before is not None:
         await lock_delegations(db, context)
     added = await added_keys(
         db,
@@ -83,7 +90,7 @@ async def update_agent(
         skill_ids=_added(data.skill_ids, _linked(agent.skill_links, "skill_id", heal)),
         agent_ids=_added(data.sub_agent_ids, _linked(agent.sub_agent_links, "sub_agent_id", heal)),
     )
-    actor = context.user_id  # F-02: delegator of the link rows created below
+    actor = context.user_id
     if data.identity_mode is not None and data.identity_mode != agent.identity_mode:
         next_mode = validate_identity_mode(data.identity_mode)
         if next_mode == "per_user" and await _count_active_triggers(db, agent.id) > 0:
@@ -105,11 +112,29 @@ async def update_agent(
     if data.model_params is not None:
         agent.model_params = data.model_params
     if data.middleware_configs is not None:
+        stored = agent.middleware_configs or []
+        reject_unknown_types(
+            (mc.type for mc in data.middleware_configs),
+            (str(mc.get("type")) for mc in stored),
+        )
+        reject_newly_disabled(
+            (mc.type for mc in data.middleware_configs),
+            (str(mc.get("type")) for mc in stored),
+        )
+        reject_invalid_params(
+            ((mc.type, mc.params) for mc in data.middleware_configs),
+            ((str(mc.get("type")), mc.get("params", {})) for mc in stored),
+        )
         agent.middleware_configs = [mc.model_dump() for mc in data.middleware_configs]
     if "runtime_policy" in data.model_fields_set:
+        await validate_agent_capabilities(db, context.tenant_id, data.runtime_policy)
+        before = _tool_approval_json(agent.runtime_policy)
         agent.runtime_policy = (
             runtime_policy_to_json(data.runtime_policy) if data.runtime_policy is not None else None
         )
+        after = _tool_approval_json(agent.runtime_policy)
+        if before != after:
+            await _tool_approval_changed(db, agent, context, before, after)
     if data.opener_questions is not None:
         agent.opener_questions = data.opener_questions
     if data.model_fallback_ids is not None:
@@ -141,7 +166,6 @@ async def update_agent(
             heal,
         )
     if data.sub_agent_ids is not None:
-        # 자기참조 방어: DB CHECK 제약과 이중 가드
         agent.sub_agent_links = relink(
             agent.sub_agent_links,
             data.sub_agent_ids,
@@ -151,7 +175,7 @@ async def update_agent(
         )
         for idx, link in enumerate(agent.sub_agent_links):
             link.position = idx
-    if data.required_link_ids is not None:  # S29: after the relinks, over every link
+    if data.required_link_ids is not None:
         required = set(data.required_link_ids)
         for link, target in linked_targets(agent):
             link.required = target in required
@@ -161,14 +185,50 @@ async def update_agent(
         lent = await require_shared_attach(
             db, context, agent.id, before, confirm=data.confirm_delegation
         )
-        if lent and data.confirm_delegation:  # D17 audit: what the actor confirmed
+        if lent and data.confirm_delegation:
             await audit_delegation_confirm(db, context, agent, lent)
-        await sync_agent_delegations(db, context, agent.id, added=added)  # F-02 (10.6)
+        await sync_agent_delegations(db, context, agent.id, added=added)
     await db.refresh(
         agent,
         ["model", "tool_links", "mcp_tool_links", "skill_links", "sub_agent_links"],
     )
     return agent
+
+
+def _tool_approval_json(policy: Any) -> Any:
+    return (policy or {}).get("tool_approval") if isinstance(policy, dict) else None
+
+
+async def _tool_approval_changed(
+    db: AsyncSession, agent: Agent, context: OrgContext, before: Any, after: Any
+) -> None:
+    """Revoke the conversations' grants and audit the change (approval-modes-plan Q5, 3.6)."""
+    import hashlib
+    import json
+
+    from app.approvals.tool_grants import revoke_for_agent
+    from app.authz.audit_actions import AGENT_TOOL_APPROVAL_UPDATED
+    from app.services import audit_service
+
+    def digest(value: Any) -> str | None:
+        if value is None:
+            return None
+        text = json.dumps(value, sort_keys=True, ensure_ascii=True)
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+    revoked = await revoke_for_agent(db, agent.id)
+    await audit_service.record_event(
+        db,
+        actor_type="user",
+        actor_user_id=context.user_id,
+        owner_user_id=context.user_id,
+        action=AGENT_TOOL_APPROVAL_UPDATED,
+        target_type="agent",
+        target_id=agent.id,
+        target_owner_user_id=agent.user_id,
+        outcome="success",
+        metadata={"before": digest(before), "after": digest(after), "grants_revoked": revoked},
+    )
 
 
 def linked_targets(agent: Agent) -> list[tuple[Any, uuid.UUID]]:

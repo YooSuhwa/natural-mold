@@ -44,7 +44,7 @@ def test_a_token_carries_the_run_and_is_bound_to_one_server_for_five_minutes() -
     )
     assert claims["agent_id"] == str(IDENTITY.agent_id)
     assert claims["exp"] - claims["iat"] == 300
-    assert tokens.issue("openapi/abc", IDENTITY) != token  # each has its own id
+    assert tokens.issue("openapi/abc", IDENTITY) != token
 
 
 def test_the_session_secret_is_never_used(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -72,7 +72,6 @@ export function ChatRightRail({ className, conversationId }: Props) {
   const isStaleConversation =
     state.mode !== 'none' &&
     conversationId !== undefined &&
-    conversationId !== null &&
     stateConversationId !== undefined &&
     stateConversationId !== null &&
     stateConversationId !== conversationId
@@ -141,7 +140,6 @@ export function ChatRightRail({ className, conversationId }: Props) {
 
   return (
     <>
-      {/* 넓은 데스크톱: inline split */}
       <aside
         ref={rightRailRef}
         data-slot="chat-right-rail"
@@ -177,7 +175,6 @@ export function ChatRightRail({ className, conversationId }: Props) {
         ) : null}
       </aside>
 
-      {/* mobile/tablet: artifact는 독립 full-screen layer, 그 외 rail은 기존 drawer */}
       {isOpen ? (
         <div
           className={cn('fixed inset-0 z-40', isInlineRailAvailable && 'xl:hidden')}
@@ -227,7 +224,9 @@ function RailFrame({ state, className, onClose }: RailFrameProps) {
       ? selectedArtifact && artifactView === 'preview'
         ? selectedArtifact.display_name
         : t('artifacts.title')
-      : titleFor(state)
+      : state.mode === 'subagent' && state.subagent.conversationId
+        ? t('managedChildTitle')
+        : titleFor(state)
 
   return (
     <div data-slot="chat-right-rail-frame" className={cn('flex h-full flex-col', className)}>
@@ -404,9 +403,12 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
           variant="ghost"
           size="icon-sm"
           className="hidden xl:inline-flex"
-          aria-label={tArtifacts('download')}
           render={
-            <a href={resolveImageUrl(artifact.download_url) ?? artifact.download_url} download />
+            <a
+              aria-label={tArtifacts('download')}
+              href={resolveImageUrl(artifact.download_url) ?? artifact.download_url}
+              download
+            />
           }
         >
           <DownloadIcon className="size-4" />
@@ -465,7 +467,8 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
 }
 
 function titleFor(state: RightRailState): string {
-  if (state.mode === 'subagent') return state.subagent.agentName || 'Sub-agent'
+  if (state.mode === 'subagent')
+    return state.subagent.conversationId ? '' : state.subagent.agentName || 'Sub-agent'
   if (state.mode === 'tool-result') return state.toolResult.toolName
   if (state.mode === 'outline') return 'Outline'
   return ''

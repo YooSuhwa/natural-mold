@@ -1,0 +1,573 @@
+import {
+  enforceOutgoingInput,
+  HttpAgent,
+  runHttpRequest,
+  transformHttpEventStream,
+  type AgentSubscriber,
+} from '@ag-ui/client'
+import type { BaseEvent, RunAgentInput } from '@ag-ui/core'
+import { TokenUsageSchema } from '@ag-ui/core/schemas'
+import { catchError, defer, EMPTY, map, switchMap } from 'rxjs'
+import { z } from 'zod'
+import { apiFetchResponse } from '@/lib/api/client'
+import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
+import { ApiError, readApiErrorBody } from '@/lib/api/errors'
+import {
+  conversationGateFailure,
+  type ConversationGateNotice,
+} from '@/lib/chat-runs/conversation-gate-error'
+import { announceIfAgentNotReady } from '@/lib/chat/agent-not-ready-signal'
+import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
+import type { QueueRunStartAcceptance } from '@/lib/chat/message-queue/server-message-queue-contract'
+import { queueInputText } from '@/lib/chat/message-queue/queue-message-projection'
+import {
+  anySignal,
+  currentOrgScope,
+  isOrgScopeCurrent,
+  signalForOrgScope,
+  type OrgScopeToken,
+} from '@/lib/org-scope/org-scope-signal'
+import type { BudgetRecovery } from '@/lib/types/usage'
+import { quotaStop, parseWireChatSnapshot, type WireChatSnapshot } from './chat-history-types'
+import { parseHistoryPage } from './chat-history-page'
+import { initialChatRunId, moldyCommandInput, type MoldyRunOptions } from './moldy-agent-input'
+import { composerCommandId } from './web-command-id'
+import {
+  QUEUE_RECEIPT_MEDIA_TYPE,
+  readAcceptance,
+  type MoldyAgUiAcceptance,
+} from './moldy-agent-receipt'
+
+export type { MoldyAgUiAcceptance }
+
+const gateUsage = TokenUsageSchema.omit({ model: true, provider: true }).strip().array()
+const interruptedRead = z.object({ moldy: z.object({ readInterrupted: z.literal(true) }) })
+
+export interface MoldyAgUiAgentOptions {
+  readonly gateNotice?: (notice: ConversationGateNotice) => string
+  readonly workflowDraftRevision?: () => number | undefined
+  readonly conversationId: string
+  readonly onQuotaDenied?: (stop: BudgetRecovery) => void
+  readonly onBeforeSubmit?: () => void
+  readonly onAccepted?: (receipt: MoldyAgUiAcceptance) => void
+  readonly onRunClaimed?: (binding: { publicRunId: string; physicalRunId: string }) => void
+  readonly onPublicEvent?: (
+    event: BaseEvent,
+    context: { source: 'run' | 'attach'; runId: string },
+  ) => void
+}
+
+interface ConversationSession {
+  options: MoldyAgUiAgentOptions
+  path: string
+  scope: OrgScopeToken
+  lifetime: AbortController
+  document: AbortController
+  selection: string | null | undefined
+  generation: number
+  pendingPrimary?: Reader
+  localInput?: {
+    policyVersion: () => string | null | undefined
+    replace: (
+      id: string,
+      text: string,
+      outputPolicyVersion?: string | null,
+      attachmentIds?: readonly string[],
+    ) => void
+  }
+}
+
+interface Reader {
+  readonly runId: string
+  readonly source: 'run' | 'attach'
+  readonly signal: AbortSignal
+  claimRead?: AbortController
+  terminal?: boolean
+  displayRead?: AbortController
+}
+
+interface QueuedMessage {
+  readonly id: string
+  readonly text: string
+  readonly attachmentIds: readonly string[]
+  readonly resourceContext?: { readonly resources: readonly ResourceContextReference[] }
+}
+
+type RuntimeParameters = Parameters<HttpAgent['runAgent']>[0]
+
+export class MoldyAgUiAgent extends HttpAgent {
+  private session: ConversationSession
+  private reader?: Reader
+  private webCommandId?: string
+
+  constructor(options: MoldyAgUiAgentOptions) {
+    const path = '/api/conversations/' + encodeURIComponent(options.conversationId) + '/ag-ui'
+    super({ threadId: options.conversationId, url: path + '/runs' })
+    this.session = {
+      options,
+      path,
+      scope: currentOrgScope(),
+      lifetime: new AbortController(),
+      document: new AbortController(),
+      selection: undefined,
+      generation: 0,
+    }
+    this.subscribe({
+      onEvent: ({ event, agent }) => {
+        if (agent instanceof MoldyAgUiAgent) agent.observeEvent(event)
+      },
+    })
+  }
+
+  override clone(): MoldyAgUiAgent {
+    const copy = super.clone() as MoldyAgUiAgent
+    copy.session = this.session
+    return copy
+  }
+
+  bindLocalInput(display: NonNullable<ConversationSession['localInput']>) {
+    this.session.localInput = display
+    return () => {
+      if (this.session.localInput === display) this.session.localInput = undefined
+    }
+  }
+
+  private scopeSignal(input?: AbortSignal | null) {
+    const { document, lifetime, scope, path } = this.session
+    const signals = [document.signal, lifetime.signal]
+    if (input) signals.push(input)
+    const local = anySignal(signals)
+    return signalForOrgScope(scope, path, local) ?? local
+  }
+
+  private async request(path: string, init: RequestInit): Promise<Response> {
+    const { options } = this.session
+    const signal = this.scopeSignal(init.signal)
+    signal.throwIfAborted()
+    const send = () => apiFetchResponse(path, { ...init, signal, cache: 'no-store' })
+    let response: Response
+    try {
+      response = await send()
+    } catch (error) {
+      signal.throwIfAborted()
+      if (init.method !== 'POST' || !(error instanceof TypeError)) throw error
+      response = await send()
+    }
+    if (signal.aborted) {
+      void response.body?.cancel().catch(() => {})
+      signal.throwIfAborted()
+    }
+    if (!response.ok) {
+      await announceIfAgentNotReady(response, { conversationId: options.conversationId })
+      const { code, message, details } = await readApiErrorBody(response, {
+        fallbackCode: 'UNKNOWN_ERROR',
+      })
+      const gate = conversationGateFailure(code)
+      if (gate) {
+        throw new ApiError(
+          response.status,
+          gate.code,
+          options.gateNotice?.(gate.notice) ?? gate.code,
+          {
+            retryable: details?.retryable === true,
+          },
+        )
+      }
+      throw new ApiError(response.status, code, message, details)
+    }
+    return response
+  }
+
+  get documentDetached() {
+    return this.session.document.signal.aborted
+  }
+
+  detachDocument() {
+    this.session.document.abort()
+  }
+
+  restoreDocument() {
+    if (this.documentDetached) this.session.document = new AbortController()
+  }
+
+  async readSnapshot({
+    runId,
+    signal,
+    isCurrent,
+    includeDisplay,
+  }: {
+    runId?: string
+    signal?: AbortSignal
+    isCurrent?: () => boolean
+    includeDisplay?: boolean
+  } = {}): Promise<WireChatSnapshot> {
+    const session = this.session
+    const version = runId === undefined ? ++session.generation : session.generation
+    const params = new URLSearchParams()
+    if (runId !== undefined) params.set('runId', runId)
+    if (includeDisplay) params.set('display', 'true')
+    const response = await this.request(
+      session.path + '/snapshot' + (params.size ? '?' + params : ''),
+      {
+        method: 'GET',
+        signal,
+      },
+    )
+    const snapshot = parseWireChatSnapshot(await response.json(), session.options.conversationId)
+    session.lifetime.signal.throwIfAborted()
+    if (!isOrgScopeCurrent(session.scope))
+      throw new DOMException('Organization changed', 'AbortError')
+    signal?.throwIfAborted()
+    if (runId === undefined && version === session.generation && (isCurrent?.() ?? true)) {
+      session.selection = snapshot.activeRunId
+      this.pendingInterrupts = [...snapshot.interrupts]
+    }
+    return snapshot
+  }
+
+  async readTurnDelta(runId: string, afterCheckpointId: string, signal: AbortSignal) {
+    const scope = this.scopeSignal(signal)
+    const params = new URLSearchParams({ runId, afterCheckpointId })
+    const response = await this.request(this.session.path + '/turn-delta?' + params, {
+      method: 'GET',
+      signal: scope,
+    })
+    const turn: unknown = await response.json()
+    scope.throwIfAborted()
+    return turn
+  }
+
+  async readHistoryPage(before: string | null, signal: AbortSignal, isCurrent: () => boolean) {
+    const session = this.session
+    const scope = this.scopeSignal(signal)
+    const generation = before === null ? ++session.generation : session.generation
+    const query = before ? '?' + new URLSearchParams({ before }) : ''
+    const response = await this.request(session.path + '/history-page' + query, {
+      method: 'GET',
+      signal: scope,
+    })
+    const page = parseHistoryPage(await response.json(), session.options.conversationId)
+    scope.throwIfAborted()
+    if (before === null && generation === session.generation && isCurrent()) {
+      session.selection = page.snapshot.activeRunId
+      this.pendingInterrupts = [...page.snapshot.interrupts]
+    }
+    return page
+  }
+
+  private async replaceAcceptedInput(localId: string, headers: Headers) {
+    const { session, reader } = this
+    const display = session.localInput
+    const policyVersion = headers.get('X-Moldy-Output-Policy-Version')
+    if (!display || (!policyVersion && display.policyVersion() === undefined)) return
+    if (policyVersion) display.replace(localId, '')
+    const inputId = headers.get('X-Moldy-Input-Id')
+    if (!reader || !inputId) return
+
+    reader.displayRead = new AbortController()
+    const signal = anySignal([reader.signal, reader.displayRead.signal])
+    try {
+      const row = await conversationRunInputsApi.readAccepted(
+        session.options.conversationId,
+        inputId,
+        signal,
+      )
+      if (row && !signal.aborted && session.localInput === display)
+        display.replace(localId, queueInputText(row), policyVersion, row.attachment_ids)
+    } catch {}
+  }
+
+  private async submit(input: RunAgentInput, signal: AbortSignal, activate: boolean) {
+    const session = this.session
+    const command = enforceOutgoingInput(
+      moldyCommandInput(
+        input,
+        session.options.conversationId,
+        session.options.workflowDraftRevision?.(),
+        this.webCommandId,
+      ),
+      { maxEntries: this.maxEnforcedEntries },
+    )
+    const submissionScope = signalForOrgScope(session.scope, session.path, session.lifetime.signal)
+    submissionScope?.throwIfAborted()
+    signal.throwIfAborted()
+    if (activate) session.options.onBeforeSubmit?.()
+    const localInputId =
+      activate && !command.resume && !command.forwardedProps?.moldy?.operation
+        ? input.messages.at(-1)?.id
+        : undefined
+    const display = session.localInput
+    if (localInputId && display?.policyVersion()) display.replace(localInputId, '')
+    let response: Response
+    try {
+      response = await this.request(session.path + '/runs', {
+        method: 'POST',
+        headers: { Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE },
+        body: JSON.stringify(command),
+        signal,
+      })
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 429 && error.code === 'quota_exceeded') {
+        const parsed = quotaStop.safeParse(error.details)
+        if (parsed.success) session.options.onQuotaDenied?.(parsed.data)
+      }
+      if (localInputId && error instanceof ApiError && conversationGateFailure(error.code))
+        display?.replace(localInputId, '')
+      throw error
+    }
+    try {
+      const contentType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
+      if (
+        contentType !== 'text/event-stream' &&
+        (activate || contentType !== QUEUE_RECEIPT_MEDIA_TYPE)
+      ) {
+        throw new Error('Chat command did not return an event stream.')
+      }
+      const receipt = readAcceptance(response.headers, command.runId)
+      if (contentType === QUEUE_RECEIPT_MEDIA_TYPE) {
+        const body: unknown = await response.json()
+        if (
+          !receipt.queue ||
+          typeof body !== 'object' ||
+          !body ||
+          !('inputId' in body) ||
+          body.inputId !== receipt.queue.inputId
+        )
+          throw new Error('Chat queue receipt does not match the accepted input.')
+      }
+      if (localInputId) void this.replaceAcceptedInput(localInputId, response.headers)
+      if (activate || receipt.physicalRunId !== null) {
+        session.selection = receipt.publicRunId
+        session.pendingPrimary = activate && !receipt.physicalRunId ? this.reader : undefined
+        session.generation++
+      }
+      if (activate) session.options.onAccepted?.(receipt)
+      return { response, receipt }
+    } catch (error) {
+      void response.body?.cancel().catch(() => {})
+      throw error
+    }
+  }
+
+  private decode(reader: Reader, response: () => Promise<Response>) {
+    const conversationId = this.session.options.conversationId
+    this.reader = reader
+    return transformHttpEventStream(runHttpRequest(response), this.debugLogger).pipe(
+      catchError((error: unknown) => {
+        if (error instanceof TypeError) reader.signal.throwIfAborted()
+        throw error
+      }),
+      map((event) => {
+        if (event.type === 'RUN_STARTED' || event.type === 'RUN_FINISHED') {
+          if (
+            !('threadId' in event) ||
+            event.threadId !== conversationId ||
+            !('runId' in event) ||
+            event.runId !== reader.runId
+          ) {
+            throw new Error('Chat stream belongs to another run.')
+          }
+        }
+        if (event.type === 'RUN_FINISHED' || event.type === 'RUN_ERROR') {
+          reader.terminal = true
+          reader.claimRead?.abort()
+          if (event.type === 'RUN_ERROR') reader.displayRead?.abort()
+        }
+        if (event.type !== 'RUN_ERROR' || !('code' in event)) return event
+        const gate = conversationGateFailure(event.code)
+        if (!gate) return event
+        if (
+          ('runId' in event && event.runId !== reader.runId) ||
+          ('threadId' in event && event.threadId !== conversationId)
+        ) {
+          throw new Error('Chat stream belongs to another run.')
+        }
+        const usage = 'usage' in event && gateUsage.safeParse(event.usage)
+        const read = 'metadata' in event && interruptedRead.safeParse(event.metadata)
+        return {
+          type: event.type,
+          code: gate.code,
+          message: this.session.options.gateNotice?.(gate.notice) ?? gate.code,
+          ...(read && read.success && { metadata: read.data }),
+          ...(usage && usage.success && { usage: usage.data }),
+          ...(typeof event.timestamp === 'number' && { timestamp: event.timestamp }),
+        }
+      }),
+    )
+  }
+
+  override run(input: RunAgentInput) {
+    const reader: Reader = {
+      runId: input.runId,
+      source: 'run',
+      signal: this.scopeSignal(this.abortController.signal),
+    }
+    return this.decode(reader, async () => {
+      return (await this.submit(input, reader.signal, true)).response
+    })
+  }
+
+  protected override connect(input: RunAgentInput) {
+    const session = this.session
+    const signal = this.scopeSignal(this.abortController.signal)
+    return defer(async () =>
+      session.selection === undefined
+        ? (await this.readSnapshot({ signal })).activeRunId
+        : session.selection,
+    ).pipe(
+      switchMap((runId) => {
+        const requested: unknown = input.forwardedProps?.runConfig?.moldy?.attachRunId
+        if (!runId || (requested !== undefined && requested !== runId)) return EMPTY
+        const path = session.path + '/stream?' + new URLSearchParams({ runId })
+        return this.decode({ runId, source: 'attach', signal }, () =>
+          this.request(path, {
+            method: 'GET',
+            headers: { Accept: 'text/event-stream' },
+            signal,
+          }),
+        )
+      }),
+    )
+  }
+
+  private observeEvent(event: BaseEvent) {
+    const { session, reader } = this
+    if (
+      !reader ||
+      reader.signal.aborted ||
+      session.lifetime.signal.aborted ||
+      !isOrgScopeCurrent(session.scope)
+    )
+      return
+    if (event.type === 'RUN_FINISHED' || event.type === 'RUN_ERROR') {
+      if (session.pendingPrimary === reader) session.pendingPrimary = undefined
+      if (session.selection === reader.runId) {
+        session.selection = undefined
+        session.generation++
+      }
+    }
+    session.options.onPublicEvent?.(event, { source: reader.source, runId: reader.runId })
+    if (
+      event.type === 'RUN_STARTED' &&
+      !reader.terminal &&
+      session.pendingPrimary === reader &&
+      session.options.onRunClaimed
+    ) {
+      void this.resolveWorkerClaim(reader)
+    }
+  }
+
+  private async resolveWorkerClaim(reader: Reader) {
+    const session = this.session
+    const generation = session.generation
+    const claim = new AbortController()
+    reader.claimRead = claim
+    const signal = anySignal([reader.signal, claim.signal])
+    try {
+      const snapshot = await this.readSnapshot({ runId: reader.runId, signal })
+      if (
+        this.reader === reader &&
+        !reader.terminal &&
+        session.pendingPrimary === reader &&
+        (session.selection === reader.runId || session.generation === generation) &&
+        snapshot.runId === reader.runId &&
+        snapshot.activeRunId === reader.runId &&
+        snapshot.physicalRunId
+      ) {
+        session.pendingPrimary = undefined
+        session.selection = reader.runId
+        session.generation++
+        session.options.onRunClaimed?.({
+          publicRunId: reader.runId,
+          physicalRunId: snapshot.physicalRunId,
+        })
+      }
+    } catch {}
+  }
+
+  private finishReader() {
+    if (this.session.pendingPrimary === this.reader) this.session.pendingPrimary = undefined
+    this.reader?.claimRead?.abort()
+    if (!this.reader?.terminal) this.reader?.displayRead?.abort()
+    this.reader = undefined
+  }
+
+  override async runAgent(parameters?: RuntimeParameters, subscriber?: AgentSubscriber) {
+    if (this.isRunning) throw new Error('This chat agent is already consuming a run.')
+    const initialRunId = parameters?.resume?.length
+      ? undefined
+      : initialChatRunId(this.session.options.conversationId, parameters?.forwardedProps)
+    this.webCommandId =
+      parameters?.resume?.length || initialRunId
+        ? undefined
+        : composerCommandId(parameters?.context)
+    const commandId = initialRunId ?? this.webCommandId
+    try {
+      return await super.runAgent(
+        commandId ? { ...parameters, runId: commandId } : parameters,
+        subscriber,
+      )
+    } finally {
+      this.webCommandId = undefined
+      this.finishReader()
+    }
+  }
+
+  override async connectAgent(parameters?: RuntimeParameters, subscriber?: AgentSubscriber) {
+    if (this.isRunning) throw new Error('This chat agent is already consuming a run.')
+    this.abortController = parameters?.abortController ?? new AbortController()
+    try {
+      return await super.connectAgent(parameters, subscriber)
+    } finally {
+      this.finishReader()
+    }
+  }
+
+  private async submitQueueCommand(
+    runId: string,
+    messages: RunAgentInput['messages'],
+    options: MoldyRunOptions,
+  ): Promise<QueueRunStartAcceptance> {
+    const session = this.session
+    const { response, receipt } = await this.submit(
+      {
+        threadId: session.options.conversationId,
+        runId,
+        protocolVersion: '1.0',
+        messages,
+        state: {},
+        tools: [],
+        context: [],
+        forwardedProps: { moldy: options },
+      },
+      session.lifetime.signal,
+      false,
+    )
+    if (!response.bodyUsed) void response.body?.cancel().catch(() => {})
+    if (!receipt.queue) throw new Error('Missing chat queue acceptance.')
+    return receipt.queue
+  }
+
+  submitQueuedInput(message: QueuedMessage, strategy: 'enqueue' | 'interrupt', requestId: string) {
+    return this.submitQueueCommand(
+      requestId,
+      [{ role: 'user', id: message.id, content: message.text }],
+      {
+        strategy,
+        ...(message.attachmentIds.length ? { attachmentIds: [...message.attachmentIds] } : {}),
+        ...(message.resourceContext
+          ? { resourceContext: { resources: [...message.resourceContext.resources] } }
+          : {}),
+      },
+    )
+  }
+
+  retryFailedInput(inputId: string, requestId: string) {
+    return this.submitQueueCommand(requestId, [], { operation: 'retry', retryInputId: inputId })
+  }
+
+  dispose() {
+    this.session.lifetime.abort()
+    this.abortRun()
+  }
+}

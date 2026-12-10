@@ -65,12 +65,10 @@ async def test_agentless_history_uses_real_jwt_scope_and_rejects_continuation(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # Given: a real JWT owner session and complete purged Conversation history.
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path))
     async with agentless_history_app(monkeypatch) as stack:
         async with stack.sessions() as db:
-            # The deployable tip includes B11 while retaining the B08 lifecycle schema.
             schema_state = (
                 await db.execute(
                     text(
@@ -122,29 +120,35 @@ async def test_agentless_history_uses_real_jwt_scope_and_rejects_continuation(
         public_api_key = key.json()["key"]
         surfaces = await read_history_surfaces(stack.client, seed)
 
+        endpoint = f"/api/conversations/{seed.conversation_id}/ag-ui"
+        question = {"id": "purged-message", "role": "user", "content": "must not run"}
         message_mutation = await stack.client.post(
-            f"/api/conversations/{seed.conversation_id}/messages",
+            f"{endpoint}/runs",
             headers={"X-CSRF-Token": csrf},
-            json={"content": "must not run"},
+            json={
+                "threadId": str(seed.conversation_id),
+                "runId": "purged-send",
+                "messages": [question],
+            },
         )
-        state_mutation = await stack.client.post(
-            f"/api/conversations/{seed.conversation_id}/langgraph/threads/"
-            f"{seed.conversation_id}/state",
+        branch_mutation = await stack.client.post(
+            f"{endpoint}/runs",
             headers={"X-CSRF-Token": csrf},
-            json={"values": {"messages": []}},
+            json={
+                "threadId": str(seed.conversation_id),
+                "runId": "purged-edit",
+                "messages": [question],
+                "forwardedProps": {"moldy": {"operation": "edit", "checkpointId": "jwt-retained"}},
+            },
         )
 
-        # When: the same JWT actor selects a different company and organization.
         await select_second_company(
             stack,
             {"X-CSRF-Token": csrf},
             "history-owner@example.com",
         )
-        foreign_company_read = await stack.client.get(
-            f"/api/conversations/{seed.conversation_id}/history"
-        )
+        foreign_company_read = await stack.client.get(f"{endpoint}/history-page")
 
-        # When: a second real JWT session probes the first owner's identifier.
         foreign = await stack.client.post(
             "/api/auth/register",
             json={
@@ -154,17 +158,16 @@ async def test_agentless_history_uses_real_jwt_scope_and_rejects_continuation(
             },
         )
         assert foreign.status_code == 201, foreign.text
-        foreign_read = await stack.client.get(f"/api/conversations/{seed.conversation_id}/history")
+        foreign_read = await stack.client.get(f"{endpoint}/history-page")
         stack.client.cookies.clear()
         api_key_read = await stack.client.get(
-            f"/api/conversations/{seed.conversation_id}/history",
+            f"{endpoint}/history-page",
             headers={"X-API-Key": public_api_key},
         )
 
-    # Then: owner reads are complete and exact, while every continuation is fenced.
     assert_history_surfaces(surfaces)
     assert message_mutation.status_code == 409, message_mutation.text
-    assert state_mutation.status_code == 409, state_mutation.text
+    assert branch_mutation.status_code == 409, branch_mutation.text
     assert foreign_company_read.status_code == 404, foreign_company_read.text
     assert foreign_read.status_code == 404, foreign_read.text
     assert api_key_read.status_code == 401, api_key_read.text

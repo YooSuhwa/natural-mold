@@ -16,20 +16,20 @@ from datetime import UTC as _FIXTURE_UTC
 from datetime import datetime as _fixture_datetime
 
 import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from app.dependencies import owned_conversation
 from app.models.agent import Agent
 from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.model import Model
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, AuthSession, TestSession, register_session
-
-# ---------------------------------------------------------------------------
-# Test infrastructure
-# ---------------------------------------------------------------------------
 
 
 async def _seed_default_model() -> str:
@@ -51,8 +51,6 @@ async def _seed_default_model() -> str:
         return str(m.id)
 
 
-# ``AuthSession``/``register_session`` (tests/conftest.py) carry the shared
-# register + cookie/CSRF bundle; ``_Session`` was the local ancestor.
 _Session = AuthSession
 
 
@@ -72,11 +70,6 @@ def _apply(client: AsyncClient, sess: AuthSession) -> None:
     """Replace the client's cookies with this session's. Idempotent."""
 
     sess.apply(client)
-
-
-# ---------------------------------------------------------------------------
-# 1. Cross-user agent access
-# ---------------------------------------------------------------------------
 
 
 async def _make_agent(
@@ -193,11 +186,6 @@ async def test_agent_list_is_per_user(raw_client: AsyncClient):
     assert resp.json() == []
 
 
-# ---------------------------------------------------------------------------
-# 2. Cross-user trigger access
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_user_b_cannot_modify_user_a_trigger(raw_client: AsyncClient):
     model_id = await _seed_default_model()
@@ -205,7 +193,6 @@ async def test_user_b_cannot_modify_user_a_trigger(raw_client: AsyncClient):
     b = await _register(raw_client, email="b@test.com")
     agent_id = await _make_agent(raw_client, a, model_id, identity_mode="fixed")
 
-    # User A creates an interval trigger via the agent-scoped path.
     _apply(raw_client, a)
     create = await raw_client.post(
         f"/api/agents/{agent_id}/triggers",
@@ -219,8 +206,6 @@ async def test_user_b_cannot_modify_user_a_trigger(raw_client: AsyncClient):
     assert create.status_code == 201, create.text
     trigger_id = create.json()["id"]
 
-    # User B tries to update/delete via A's agent path. Service-level
-    # ``user_id`` filter on the trigger row → 404.
     _apply(raw_client, b)
     upd = await raw_client.put(
         f"/api/agents/{agent_id}/triggers/{trigger_id}",
@@ -233,7 +218,6 @@ async def test_user_b_cannot_modify_user_a_trigger(raw_client: AsyncClient):
     )
     assert delete.status_code == 404
 
-    # Global schedule center routes must apply the same trigger ownership filter.
     resp = await raw_client.get("/api/triggers", headers=b.headers())
     assert resp.status_code == 200
     assert resp.json() == []
@@ -250,11 +234,6 @@ async def test_user_b_cannot_modify_user_a_trigger(raw_client: AsyncClient):
 
     delete = await raw_client.delete(f"/api/triggers/{trigger_id}", headers=b.headers())
     assert delete.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# 3. System credentials — super_user gating
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -291,11 +270,6 @@ async def test_super_user_can_list_system_credentials(raw_client: AsyncClient):
     assert resp.status_code == 200, resp.text
 
 
-# ---------------------------------------------------------------------------
-# 4. Models / templates — super_user mutation gates
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_regular_user_cannot_create_model(raw_client: AsyncClient):
     a = await _register(raw_client, email="a@test.com")
@@ -312,11 +286,6 @@ async def test_regular_user_cannot_create_model(raw_client: AsyncClient):
     assert resp.status_code == 403
 
 
-# ---------------------------------------------------------------------------
-# 5. Cross-user usage / spend visibility
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_user_b_cannot_read_user_a_agent_usage(raw_client: AsyncClient):
     model_id = await _seed_default_model()
@@ -326,20 +295,12 @@ async def test_user_b_cannot_read_user_a_agent_usage(raw_client: AsyncClient):
 
     _apply(raw_client, b)
     resp = await raw_client.get(f"/api/agents/{agent_id}/usage")
-    # Either 404 (preferred) or zero-aggregate empty body. Spec mandates
-    # that we never expose A's totals to B.
     if resp.status_code == 200:
         body = resp.json()
-        # Must be empty / zeroed, not A's actual numbers.
         assert body.get("total_tokens", 0) == 0
         assert body.get("total_cost", 0) == 0
     else:
         assert resp.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# 6. Cross-user conversation access
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -380,7 +341,9 @@ async def test_user_b_cannot_modify_user_a_conversation(raw_client: AsyncClient)
 
 
 @pytest.mark.asyncio
-async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: AsyncClient):
+async def test_user_b_cannot_touch_user_a_conversation_surfaces(
+    raw_client: AsyncClient, raw_test_app: FastAPI
+):
     """BE-D1 gate matrix — every ``owned_conversation``-guarded route → 404 for B.
 
     Locks the routes converted in PR #292 (runs/active, runs/{id}, share,
@@ -416,16 +379,36 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: Asyn
 
     _apply(raw_client, a)
     owner_resp = await raw_client.get(f"/api/conversations/{conv_id}/runs/active")
-    assert owner_resp.status_code == 200  # sanity: gate passes for the owner
+    assert owner_resp.status_code == 200
 
     _apply(raw_client, b)
+    for route in raw_test_app.routes:
+        if not isinstance(route, APIRoute) or not route.path.startswith("/api/conversations/"):
+            continue
+        if not any(dep.call is owned_conversation for dep in route.dependant.dependencies):
+            continue
+        params = dict.fromkeys(route.param_convertors, run_id)
+        params["conversation_id"] = conv_id
+        url = route.path_format.format_map(params)
+        for method in route.methods:
+            if method not in {"GET", "HEAD", "OPTIONS"}:
+                denied = await raw_client.request(method, url)
+                assert denied.status_code == 403, (method, url, denied.text)
+            hidden = await raw_client.request(method, url, headers=b.headers())
+            assert hidden.status_code == 404, (method, url, hidden.text)
+            assert hidden.json()["error"]["code"] == "CONVERSATION_NOT_FOUND", (method, url)
+
     get_cases = [
         f"/api/conversations/{conv_id}/runs/active",
         f"/api/conversations/{conv_id}/runs/{run_id}",
-        f"/api/conversations/{conv_id}/runs/{run_id}/stream",
-        f"/api/conversations/{conv_id}/runs/{run_id}/ag-ui-stream",
+        f"/api/conversations/{conv_id}/ag-ui/snapshot",
+        f"/api/conversations/{conv_id}/ag-ui/history-page",
+        f"/api/conversations/{conv_id}/runs/{run_id}/steers",
+        f"/api/conversations/{conv_id}/steers",
+        f"/api/conversations/{conv_id}/inbox",
         f"/api/conversations/{conv_id}/share",
         f"/api/conversations/{conv_id}/messages",
+        f"/api/conversations/{conv_id}/independent-jobs/{uuid.uuid4()}/progress",
     ]
     for url in get_cases:
         resp = await raw_client.get(url)
@@ -433,6 +416,10 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: Asyn
         assert resp.json()["error"]["code"] == "CONVERSATION_NOT_FOUND", url
 
     post_cases = [
+        (
+            f"/api/conversations/{conv_id}/ag-ui/runs",
+            ag_ui_run_input(conv_id),
+        ),
         (f"/api/conversations/{conv_id}/followup-suggestion", None),
         (f"/api/conversations/{conv_id}/read", None),
         (
@@ -445,10 +432,6 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: Asyn
         assert resp.status_code == 404, url
         assert resp.json()["error"]["code"] == "CONVERSATION_NOT_FOUND", url
 
-    # 의도된 계약 (PR #292): 소유권 게이트가 body 검증보다 먼저 실행되므로,
-    # 미소유 대화 + invalid body 는 422 가 아니라 404 다 — 미소유 리소스에
-    # validation oracle 을 노출하지 않는다. (Depends 전환의 내재적 순서:
-    # sub-dependency → body 검증. 구 인라인 체크 시절에는 422 가 먼저였다.)
     invalid_body = await raw_client.patch(
         f"/api/conversations/{conv_id}",
         json={"title": 12345},
@@ -457,11 +440,61 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: Asyn
     assert invalid_body.status_code == 404
     assert invalid_body.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
 
-    # artifacts DELETE — #282 전환분 중 유일한 mutation 게이트 (R2에서
-    # decorator → 파라미터 위치로 정렬). 게이트 자체가 빠지면 여기서 잡는다.
     artifact_delete = await raw_client.delete(
         f"/api/conversations/{conv_id}/artifacts/{uuid.uuid4()}",
         headers=b.headers(),
     )
     assert artifact_delete.status_code == 404
     assert artifact_delete.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
+
+
+_INLINE_CONVERSATION_ACCESS = {
+    "get_conversation_detail",
+    "delete_conversation",
+    "revoke_share",
+    "read_conversation_goal",
+    "put_conversation_goal",
+    "change_conversation_goal_state",
+    "read_goal_history_reference",
+    "download_goal_evidence",
+    "list_conversation_child_tasks",
+    "cancel_conversation_child_task",
+    "wait_for_conversation_child_task",
+    "create_side_chat",
+    "save_side_chat",
+    "list_jobs",
+    "job_progress",
+    "create_job",
+    "cancel_job",
+    "cancel_conversation_run",
+    "list_conversation_run_inputs",
+    "edit_conversation_run_input",
+    "delete_conversation_run_input",
+    "promote_conversation_run_input",
+    "reorder_conversation_run_inputs",
+    "resume_conversation_run_inputs",
+    "post_ag_ui_run",
+    "read_snapshot",
+    "read_history_page",
+    "read_turn_delta",
+    "attach_by_query",
+    "attach_by_path",
+    "read_events_by_query",
+    "read_events_by_path",
+    "read_mcp_app_widget_result",
+    "execute_mcp_apps_command",
+}
+
+
+def test_conversation_routes_declare_an_ownership_gate_or_reviewed_inline_scope(
+    raw_test_app: FastAPI,
+) -> None:
+    inline = [
+        route
+        for route in raw_test_app.routes
+        if isinstance(route, APIRoute)
+        and route.path.startswith("/api/conversations/{conversation_id}")
+        and not any(dep.call is owned_conversation for dep in route.dependant.dependencies)
+    ]
+    assert {route.endpoint.__name__ for route in inline} == _INLINE_CONVERSATION_ACCESS
+    assert len(inline) == len(_INLINE_CONVERSATION_ACCESS)

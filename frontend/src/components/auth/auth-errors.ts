@@ -4,22 +4,14 @@ export type AuthErrorScope = 'login' | 'register'
 
 export interface FieldError {
   field: 'email' | 'password' | 'display_name' | 'name' | 'passwordConfirm' | null
-  /** i18n key under `auth.errors.*` or `auth.register.*`. */
   messageKey: string
 }
 
-/**
- * Map an ApiError → form-level + field-level message keys.
- *
- * Returns a single FieldError with `field === null` for form-level alerts.
- * The component decides where to render based on `field`.
- */
 export function mapAuthError(err: unknown, scope: AuthErrorScope): FieldError {
   if (!(err instanceof ApiError)) {
     return { field: null, messageKey: 'auth.errors.network' }
   }
 
-  // 422 validation_error — best-effort field detection from code/message.
   if (err.status === 422) {
     const msg = err.message.toLowerCase()
     if (msg.includes('password')) {

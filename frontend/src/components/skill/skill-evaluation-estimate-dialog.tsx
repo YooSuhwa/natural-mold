@@ -127,8 +127,6 @@ export function SkillEvaluationEstimateDialog({
                 checked={baselineComparison}
                 onCheckedChange={(next) => onBaselineComparisonChange(Boolean(next))}
                 disabled={isPending || isEstimating}
-                // Name from the title only (not the long hint paragraph); the
-                // hint is exposed as the description.
                 aria-labelledby={BASELINE_LABEL_ID}
                 aria-describedby={BASELINE_HINT_ID}
                 data-testid="estimate-baseline-toggle"

@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { useSystemCredentials } from '@/lib/hooks/use-credentials'
 import {
   useGuardrailModelSetting,
+  useRequiredDetectorReadiness,
   useResetGuardrailModelSetting,
   useTestGuardrailModelSetting,
   useUpdateGuardrailModelSetting,
@@ -42,11 +43,6 @@ const URL_ERROR_REASONS = [
   'query_or_fragment',
 ] as const
 
-/**
- * Guardrail model service (guardrail-minimum-plan.md §2.1): turn the Korean model pack on or
- * off, point it at a pii-detector service and test the address. super_user only; the backend
- * enforces it, this guard only avoids 403 noise for a bookmarked URL.
- */
 export function GuardrailModelSettingsContent() {
   const t = useTranslations('guardrailModel')
   const router = useRouter()
@@ -85,13 +81,31 @@ function GuardrailModelSettings() {
       {isLoading || !setting ? (
         <p className="text-sm text-muted-foreground">{t('loading')}</p>
       ) : (
-        // Remount on a new server value so the form never keeps a stale copy after a save,
-        // a reset or another operator's change.
         <SettingForm
           key={`${setting.source}|${setting.updated_at ?? ''}|${setting.environment_url}`}
           setting={setting}
           credentials={bearerCredentials}
         />
+      )}
+    </div>
+  )
+}
+
+function ConversationReadiness() {
+  const t = useTranslations('guardrailModel')
+  const readiness = useRequiredDetectorReadiness()
+  const status = readiness.isError ? 'unknown' : (readiness.data?.status ?? 'checking')
+  return (
+    <div role="status" data-testid="guardrail-model-readiness" data-status={status}>
+      <p className="text-sm font-medium">{t('readiness.title')}</p>
+      <p className="text-sm">{t(`readiness.${status}`)}</p>
+      {readiness.data && (
+        <p className="text-xs text-muted-foreground">
+          {t('readiness.details', {
+            model: readiness.data.required_model,
+            budget: readiness.data.admission_budget_ms,
+          })}
+        </p>
       )}
     </div>
   )
@@ -172,6 +186,7 @@ function SettingForm({
       }
     >
       <div className="space-y-5">
+        <ConversationReadiness />
         <FormFieldShell
           id="guardrail-model-enabled"
           label={t('enabled.label')}

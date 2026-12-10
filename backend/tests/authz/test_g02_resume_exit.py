@@ -13,23 +13,29 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.approvals.service import PendingInterrupt, RunOrigin, record_pending
 from app.authz.runtime import get_authz
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
-from app.routers import chat_resume_entries, conversation_protocol_fork
-from app.services import readiness_cache
+from app.services import ag_ui_accept_resume, readiness_cache
 from app.services.readiness_gate import abandons_run
 from tests.authz.d04_support import add_tool
 from tests.authz.e01_support import THIRD_USER_ID, add_agent, add_member, seed
 from tests.authz.e08_support import add_conversation
 from tests.authz.f05_support import CALLER
 from tests.authz.g01_support import enforce, link_tool, runnable
+from tests.authz.g03_support import ag_ui_resume_input, auth_payload, stub_pending_checkpoint
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 
 CANCEL = {"type": "respond", "message": "cancel"}
 REJECT = {"type": "reject", "message": "no"}
+REVIEW = {
+    "action_requests": [{"name": "write_file", "args": {}}],
+    "review_configs": [{"action_name": "write_file", "allowed_decisions": ["approve", "reject"]}],
+}
 
 
 @pytest.fixture(autouse=True)
@@ -87,13 +93,12 @@ async def _blocked_conversation(db: AsyncSession) -> tuple[Any, UUID]:
 
 @pytest.fixture
 def passed_gate(test_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
-    """After the gate the resume rebuilds the agent: stop there with a 418."""
+    """Stop with 418 at run allocation, immediately after the readiness gate."""
 
     async def stop(*_: Any, **__: Any) -> Any:
         raise AppError(code="gate_passed", message="gate passed", status=418)
 
-    monkeypatch.setattr(conversation_protocol_fork, "resolve_agent_context", stop)
-    monkeypatch.setattr(chat_resume_entries.chat_service, "get_owned_conversation_with_agent", stop)
+    monkeypatch.setattr(ag_ui_accept_resume, "admit_chat_execution", stop)
 
     def install(agent: Any) -> None:
         service = enforce(monkeypatch, *runnable(agent, account=CALLER))
@@ -104,40 +109,40 @@ def passed_gate(test_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[
 
 
 @pytest.mark.parametrize(
-    ("response", "status"),
+    ("pending", "decision", "status"),
     [
-        (CANCEL, 418),
-        ({"decisions": [REJECT]}, 418),
-        ({"type": "respond", "message": "retry"}, 409),
-        ({"decisions": [{"type": "approve"}]}, 409),
+        (auth_payload(), {**CANCEL, "attempt": 1}, 418),
+        (REVIEW, REJECT, 418),
+        (auth_payload(), {"type": "respond", "message": "retry", "attempt": 1}, 409),
+        (REVIEW, {"type": "approve"}, 409),
     ],
 )
-async def test_protocol_input_respond(
-    client: AsyncClient, db: AsyncSession, passed_gate: Any, response: object, status: int
+async def test_ag_ui_resume_respects_readiness_except_when_ending_a_turn(
+    client: AsyncClient,
+    db: AsyncSession,
+    passed_gate: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    pending: dict[str, Any],
+    decision: dict[str, Any],
+    status: int,
 ) -> None:
     agent, conversation_id = await _blocked_conversation(db)
     passed_gate(agent)
-    command = {
-        "id": 1,
-        "method": "input.respond",
-        "params": {"interrupt_id": "i-1", "response": response},
-    }
-    url = f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands"
+    if pending is REVIEW:
+        parent = (
+            await db.scalars(
+                select(ConversationRun).where(ConversationRun.conversation_id == conversation_id)
+            )
+        ).one()
+        await record_pending(db, parent, [PendingInterrupt("i-1", REVIEW, ())], origin=RunOrigin())
+        await db.commit()
+    stub_pending_checkpoint(monkeypatch, "i-1", pending)
+    command = ag_ui_resume_input(conversation_id, {"decisions": [decision]}, "i-1")
+    url = f"/api/conversations/{conversation_id}/ag-ui/runs"
     result = await client.post(url, json=command)
     assert result.status_code == status, result.text
     if status == 409:
         assert result.json()["error"]["code"] == "agent_not_ready"
-
-
-@pytest.mark.parametrize(("decision", "status"), [(REJECT, 418), ({"type": "approve"}, 409)])
-async def test_rest_resume(
-    client: AsyncClient, db: AsyncSession, passed_gate: Any, decision: object, status: int
-) -> None:
-    agent, conversation_id = await _blocked_conversation(db)
-    passed_gate(agent)
-    url = f"/api/conversations/{conversation_id}/messages/resume"
-    result = await client.post(url, json={"decisions": [decision]})
-    assert result.status_code == status, result.text
 
 
 def _now() -> datetime:

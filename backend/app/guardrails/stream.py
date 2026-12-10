@@ -40,7 +40,9 @@ class StreamRedactor:
         if not text:
             return text
         [applied] = await self.guard.check([text], stage)
-        return block_notice(applied.decisions) if applied.blocked else applied.text
+        if applied.blocked:
+            return block_notice(applied.decisions, stage, self.guard.rules, for_display=True)
+        return applied.text
 
     async def feed(self, key: tuple[Any, ...], text: str, stage: Stage) -> str:
         if key in self._blocked:
@@ -53,7 +55,7 @@ class StreamRedactor:
         if applied.blocked:
             self._blocked.add(key)
             self._held.pop(key, None)
-            return block_notice(applied.decisions)
+            return block_notice(applied.decisions, stage, self.guard.rules, for_display=True)
         cut = len(applied.text) - LOOKBACK
         self._held[key] = applied.text[cut:]
         return applied.text[:cut]
@@ -73,7 +75,7 @@ class StreamRedactor:
         elif isinstance(message, ToolMessage):
             stage = "tool_result"
         else:
-            return message  # the user's own input
+            return message
         content = message.content
         if isinstance(content, str):
             checked = await self.check(content, stage)
@@ -138,7 +140,7 @@ class GuardrailStreamTransformer(StreamTransformer):
         self.redactor = StreamRedactor(guard)
 
     def init(self) -> dict[str, Any]:
-        return {}  # mutates events in place; no projection
+        return {}
 
     def process(self, event: Any) -> bool:  # pragma: no cover - the mux uses aprocess
         raise RuntimeError("guardrails run on the async agent API only")
@@ -156,10 +158,10 @@ class GuardrailStreamTransformer(StreamTransformer):
 
     async def _messages(self, params: dict[str, Any]) -> None:
         data = params.get("data")
-        if not isinstance(data, tuple) or len(data) != 2:  # noqa: PLR2004
+        if not isinstance(data, tuple) or len(data) != 2:
             return
         payload, metadata = data
-        if isinstance(payload, BaseMessage):  # models without token streaming
+        if isinstance(payload, BaseMessage):
             params["data"] = (await self.redactor.message(payload), metadata)
             return
         if not isinstance(payload, dict):

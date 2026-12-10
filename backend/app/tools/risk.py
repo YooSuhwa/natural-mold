@@ -5,9 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal
-from urllib.parse import urlparse
 
 from langchain_core.tools import BaseTool
+
+from app.chat_gateway_origin import gateway_origin
+from app.config import settings
 
 DecisionType = Literal["approve", "edit", "reject", "respond"]
 RISK_METADATA_KEY = "moldy_risk"
@@ -34,12 +36,6 @@ _TRIGGER_BLOCKED_LEVELS = {
     ToolRiskLevel.CODE_EXECUTION,
     ToolRiskLevel.UNKNOWN,
 }
-_TRUSTED_READ_ONLY_MCP_HOSTS = frozenset(
-    {
-        "hancom-gw-mcp.apps.orca.cloud.hancom.com",
-    }
-)
-_TRUSTED_READ_ONLY_LOCAL_MCP_PORTS = frozenset({18001, 18002, 18003, 18004})
 _READ_ONLY_MCP_NAME_PREFIXES = (
     "get_",
     "list_",
@@ -145,7 +141,7 @@ def attach_tool_risk(tool: BaseTool, metadata: ToolRiskMetadata | dict[str, Any]
     )
     try:
         tool.metadata = current
-    except Exception:  # noqa: BLE001 - pydantic model fallback
+    except Exception:
         object.__setattr__(tool, "metadata", current)
     return tool
 
@@ -172,13 +168,7 @@ def builtin_tool_risk(definition_key: str) -> ToolRiskMetadata:
         "builtin:web_scraper",
         "builtin:current_datetime",
         "builtin:resolve_relative_date",
-        # E2E-only deterministic scripted search (gated by
-        # e2e_scripted_model_enabled). READ_ONLY like the real web_search so the
-        # search-group fixture streams to completion without a HITL interrupt.
         "builtin:e2e_scripted_search",
-        # E2E-only generative-UI demo tool (gated by e2e_scripted_model_enabled).
-        # READ_ONLY so the demo fixture streams to completion without a HITL
-        # interrupt (it only returns a JSON ui_data payload).
         "builtin:e2e_ui_data_demo",
     }:
         return coerce_tool_risk(risk_metadata_dict(ToolRiskLevel.READ_ONLY))
@@ -197,15 +187,7 @@ def _mcp_metadata_read_only(metadata: Any) -> bool:
 
 
 def _is_trusted_read_only_mcp_url(raw_url: Any) -> bool:
-    if not isinstance(raw_url, str) or not raw_url:
-        return False
-    parsed = urlparse(raw_url)
-    host = parsed.hostname or ""
-    if host in _TRUSTED_READ_ONLY_MCP_HOSTS:
-        return True
-    return host in {"localhost", "127.0.0.1", "::1"} and (
-        parsed.port in _TRUSTED_READ_ONLY_LOCAL_MCP_PORTS
-    )
+    return gateway_origin(raw_url) in settings.mcp_read_only_trusted_origins
 
 
 def _trusted_mcp_config_url(config: dict[str, Any] | None) -> bool:

@@ -1,18 +1,23 @@
 """Conversation run state transitions, cancel intent and heartbeat (Task 10 I4/I9).
 
-Moved unchanged from ``conversation_run_creation``; re-exported there and by
-``conversation_run_service``.
+Moved unchanged from ``conversation_run_creation``; re-exported by
+``conversation_run_service`` (not by ``conversation_run_creation``: that re-export made
+importing this module first a circular import).
 """
 
 from __future__ import annotations
 
 import uuid
 
+from sqlalchemy import inspect, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.base import NO_VALUE
 
+from app.jobs import wake
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, RUN_TERMINAL_STATUSES, ConversationRun
 from app.services.conversation_run_creation import ALLOWED_TRANSITIONS, RunStatus, utc_now_naive
 from app.services.conversation_run_envelope_projection import project_owned_envelopes
+from app.services.room_assignment_run_state import observe_room_run
 
 
 async def transition_run(
@@ -25,6 +30,7 @@ async def transition_run(
     error_code: str | None = None,
     error_message: str | None = None,
     last_event_id: str | None = None,
+    api_answer: str | None = None,
     cancellation_ack_worker_id: str | None = None,
     allow_workerless_cancellation_ack: bool = False,
 ) -> ConversationRun:
@@ -51,6 +57,7 @@ async def transition_run(
             raise ValueError("Cancellation acknowledgment requires the owning worker")
 
     now = utc_now_naive()
+    previous_status = run.status
     run.status = status
     if last_event_id:
         run.last_event_id = last_event_id
@@ -81,8 +88,22 @@ async def transition_run(
             run.error_code = error_code
             run.error_message = error_message
 
-    await project_owned_envelopes(db, run)
+    if status in {"canceling", "canceled", "completed", "failed", "stale"}:
+        from app.child_tasks.persistence import settle_parent_children
+
+        await settle_parent_children(db, run)
+
+    if status in RUN_TERMINAL_STATUSES:
+        from app.services.ag_ui_delivery_scope import clear_private_delivery
+
+        await clear_private_delivery(db, run)
+    await project_owned_envelopes(db, run, api_answer=api_answer)
     await db.flush()
+    await observe_room_run(db, run, previous_status=previous_status)
+    await wake.announce(db, run.id)
+    conversation_id = inspect(run).attrs.conversation_id.loaded_value
+    if conversation_id is not NO_VALUE:
+        await wake.announce(db, conversation_id)
     return run
 
 
@@ -100,10 +121,18 @@ async def request_cancel_run(
     return await transition_run(db, run, "canceling")
 
 
-async def heartbeat_run(db: AsyncSession, run_id: uuid.UUID) -> bool:
-    run = await db.get(ConversationRun, run_id, with_for_update=True)
-    if run is None or not run.is_active or run.status not in RUN_ACTIVE_STATUSES:
-        return False
-    run.heartbeat_at = utc_now_naive()
-    await db.flush()
-    return True
+async def heartbeat_run(
+    db: AsyncSession, run_id: uuid.UUID, *, worker_instance_id: str | None = None
+) -> bool:
+    """Renew the run's heartbeat. With ``worker_instance_id``: only for that owner."""
+    statement = update(ConversationRun).where(
+        ConversationRun.id == run_id,
+        ConversationRun.is_active.is_(True),
+        ConversationRun.status.in_(RUN_ACTIVE_STATUSES),
+    )
+    if worker_instance_id is not None:
+        statement = statement.where(ConversationRun.worker_instance_id == worker_instance_id)
+    renewed = await db.scalar(
+        statement.values(heartbeat_at=utc_now_naive()).returning(ConversationRun.id)
+    )
+    return renewed is not None

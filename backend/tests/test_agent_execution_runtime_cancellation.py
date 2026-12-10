@@ -281,8 +281,6 @@ async def test_executor_base_exception_is_terminalized_before_propagation() -> N
 async def test_cancel_poll_is_stopped_before_the_terminal_write(
     monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
-    # A poll still reading during ``finish`` rolled back its uncommitted terminal
-    # update on the shared SQLite connection (PR #323 CI): ``canceling`` was left.
     run, agent, conversation = await seed_runtime_run()
     polling = False
     polling_at_finish: list[bool] = []

@@ -55,7 +55,6 @@ async def test_installation_flags_use_mode_and_fresh_user_authority(
 ) -> None:
     monkeypatch.setattr(settings, "deployment_mode", mode)
     monkeypatch.setattr(settings, "org_multi_enabled", False)
-    # The JWT still carries the original operator claim; DB is the authority.
     await db.execute(
         update(User).where(User.id == org_fixture.user.id).values(is_super_user=operator)
     )

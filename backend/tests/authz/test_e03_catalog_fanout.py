@@ -28,7 +28,6 @@ async def _fanout_grants(db: AsyncSession, org_id) -> list[ResourceGrant]:
 
 
 async def test_turning_an_item_off_revokes_can_use_for_every_member(db: AsyncSession) -> None:
-    # Given: a fanned-out catalog in one organization with two active members.
     world, store, clock = await seed_world(db), FakeTupleStore(), Clock()
     catalog = await seed_catalog(db)
     grants = service(store, clock)
@@ -42,7 +41,6 @@ async def test_turning_an_item_off_revokes_can_use_for_every_member(db: AsyncSes
     for obj in catalog.objects().values():
         assert can_use(store, world.ctx.org_id, obj)
     assert not can_use(store, world.ctx.org_id, f"llm_model:{catalog.hidden_model}")
-    # When: the organization turns the tool and the model off.
     org.settings = {
         "catalog_policy": {
             "items": [
@@ -55,7 +53,6 @@ async def test_turning_an_item_off_revokes_can_use_for_every_member(db: AsyncSes
     change = await sync_fanout(db, world.ctx, await organization_fanout(db, org), service=grants)
     await db.commit()
     run = await apply_now(TestSession, store, change.outbox_ids, now=clock.tick())
-    # Then: no member keeps can_use on them; the MCP server stays usable.
     assert run.failed == ()
     objects = catalog.objects()
     assert not can_use(store, world.ctx.org_id, objects["tool"])
@@ -93,9 +90,7 @@ async def test_backfill_is_idempotent_and_queues_through_the_outbox(db: AsyncSes
     world, store = await seed_world(db), FakeTupleStore()
     catalog = await seed_catalog(db)
     first = await backfill_catalog_fanout(TestSession, world.ctx.user_id, tenant_id=world.tenant)
-    # tool, server: allowed_org + consumer; 2 visible models: consumer; two organizations.
     assert (first.organizations, first.queued) == (2, 12)
-    # The backfill stamps its rows with the wall clock, so drain at wall-clock time too.
     await process_outbox(TestSession, store)
     for ctx in (world.ctx, world.other_ctx):
         assert all(can_use(store, ctx.org_id, obj) for obj in catalog.objects().values())

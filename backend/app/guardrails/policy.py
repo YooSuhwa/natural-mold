@@ -25,6 +25,7 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz import company_catalog
 from app.config import settings
 from app.guardrails.approval import APPROVAL_PACKS
 from app.guardrails.rules import ACTION_STRENGTH, Rule, RuleSet, builtin
@@ -32,10 +33,14 @@ from app.guardrails.run import UnknownGuardrailTemplateError
 from app.guardrails.templates import BUILTIN_PREFIX, parse_ref, rules_from_json
 from app.guardrails.tool_risk import (
     DEFAULT_ACTIONS,
+    MAX_TOOL_POLICIES,
     InvalidToolRiskError,
+    ToolPolicy,
     ToolRiskPolicy,
     actions_from_json,
+    always_ask_from_json,
     policy_from_actions,
+    tool_policy_from_json,
 )
 from app.models.guardrail_template import (
     AgentGuardrailBinding,
@@ -43,6 +48,7 @@ from app.models.guardrail_template import (
     GuardrailTemplateVersion,
 )
 from app.models.organization import Tenant
+from app.models.resource_policy import ResourcePolicy
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +65,8 @@ class CompanyPolicy:
     mode: str
     default_template: str | None = None
     locked_rules: frozenset[str] = frozenset()
-    # Risk level → allow / approval / block (tool_risk.py); every level present.
     tool_risk: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_ACTIONS))
+    always_ask_tools: frozenset[str] = frozenset()
 
 
 def policy_from_settings(values: dict[str, Any] | None) -> CompanyPolicy | None:
@@ -70,24 +76,28 @@ def policy_from_settings(values: dict[str, Any] | None) -> CompanyPolicy | None:
     locked = raw.get("locked_rules") or []
     try:
         tool_risk = actions_from_json(raw.get("tool_risk"))
+        always_ask = always_ask_from_json(raw.get("always_ask_tools"))
     except InvalidToolRiskError:
-        # Only the policy API writes this and it validates; anything else is unreadable.
         raise GuardrailPolicyError("the stored tool risk policy is not valid") from None
     return CompanyPolicy(
         raw["mode"],
         raw.get("default_template") or None,
         frozenset(str(rule) for rule in locked if isinstance(rule, str)),
         tool_risk,
+        always_ask,
     )
 
 
 def policy_to_settings(policy: CompanyPolicy) -> dict[str, Any]:
-    return {
+    stored: dict[str, Any] = {
         "mode": policy.mode,
         "default_template": policy.default_template,
         "locked_rules": sorted(policy.locked_rules),
         "tool_risk": dict(policy.tool_risk),
     }
+    if policy.always_ask_tools:
+        stored["always_ask_tools"] = sorted(policy.always_ask_tools)
+    return stored
 
 
 def installation_policy() -> CompanyPolicy:
@@ -99,7 +109,9 @@ def installation_policy() -> CompanyPolicy:
     return CompanyPolicy("default", f"{BUILTIN_PREFIX}{name}")
 
 
-async def template_rules(db: AsyncSession, tenant_id: uuid.UUID, ref: str) -> RuleSet | None:
+async def template_rules(
+    db: AsyncSession, tenant_id: uuid.UUID, ref: str, *, refresh: bool = False
+) -> RuleSet | None:
     """The rules a reference points at now: a built-in, or a company template's latest version."""
     parsed = parse_ref(ref)
     if parsed is None:
@@ -107,9 +119,8 @@ async def template_rules(db: AsyncSession, tenant_id: uuid.UUID, ref: str) -> Ru
     kind, key = parsed
     if kind == "builtin":
         found = builtin(key)
-        # Named by its reference, like a company template, so runs and records say which.
         return replace(found, template=ref) if found else None
-    template = await db.get(GuardrailTemplate, uuid.UUID(key))
+    template = await db.get(GuardrailTemplate, uuid.UUID(key), populate_existing=refresh)
     if (
         template is None
         or template.tenant_id != tenant_id
@@ -125,7 +136,13 @@ async def template_rules(db: AsyncSession, tenant_id: uuid.UUID, ref: str) -> Ru
     )
     if version is None:
         return None
-    return RuleSet(ref, version.version, rules_from_json(version.rules))
+    return RuleSet(
+        ref,
+        version.version,
+        rules_from_json(version.rules),
+        replace_warning_history=version.replace_warning_history,
+        display_name=template.name,
+    )
 
 
 def apply_overrides(
@@ -141,11 +158,9 @@ def apply_overrides(
         if change.get("enabled") is False:
             continue
         action = change.get("action")
-        # The user's message stays as written: an input rule only blocks or warns.
         allowed = (
             action in ACTION_STRENGTH
             and ("input" not in rule.stages or action in ("block", "warn"))
-            # Approval follows the template rule's constraints (approval.py).
             and (
                 action != "approval"
                 or (rule.stages == {"tool_args"} and set(rule.packs) <= APPROVAL_PACKS)
@@ -174,7 +189,6 @@ async def resolve(
     if policy.mode == "enforced" or binding is None or binding.mode == "inherit":
         chosen = default if policy.mode != "open" else None
     elif binding.mode == "off":
-        # Off is the agent's choice except for what the company locked.
         return _locked_only(default, policy.locked_rules) if default else None
     else:
         chosen = await template_rules(db, tenant_id, binding.template_ref or "")
@@ -182,7 +196,6 @@ async def resolve(
             logger.warning("agent %s guardrail template unusable; using the default", agent_id)
             chosen = default
         elif default is not None:
-            # The agent's template keeps the company's locked rules too.
             extra = tuple(r for r in default.rules if r.id in policy.locked_rules)
             names = {r.id for r in chosen.rules}
             chosen = replace(
@@ -215,5 +228,94 @@ async def resolve_tool_risk(
     if runtime_profile != "standard":
         return None
     tenant = await db.get(Tenant, tenant_id)
-    saved = policy_from_settings(tenant.settings if tenant else None)
-    return policy_from_actions(saved.tool_risk) if saved else None
+    return await tool_risk_from_settings(db, tenant_id, tenant.settings if tenant else None)
+
+
+async def tool_risk_from_settings(
+    db: AsyncSession,
+    tenant_id: uuid.UUID,
+    tenant_settings: dict[str, Any] | None,
+    *,
+    resource_key: str | tuple[str, ...] | None = None,
+) -> ToolRiskPolicy | None:
+    """Resolve the company's current tool policies from its settings projection."""
+    saved = policy_from_settings(tenant_settings)
+    tools = await tool_policies(db, tenant_id, resource_key=resource_key)
+    for key in catalog_off(tenant_settings):
+        tools[key] = replace(tools.get(key, ToolPolicy()), enabled=False)
+    if saved is None:
+        return policy_from_actions(None, tools=tools)
+    return policy_from_actions(saved.tool_risk, saved.always_ask_tools, tools)
+
+
+def row_policy(row: ResourcePolicy) -> ToolPolicy:
+    return tool_policy_from_json(
+        {
+            "enabled": row.enabled,
+            "default_mode": row.default_mode,
+            "allowed_modes": row.allowed_modes,
+            "rule": row.rule,
+        }
+    )
+
+
+async def tool_policies(
+    db: AsyncSession, tenant_id: uuid.UUID, *, resource_key: str | tuple[str, ...] | None = None
+) -> dict[str, ToolPolicy]:
+    """The company-wide policy of each tool or MCP server, by resource key.
+
+    A row that cannot be read switches the tool off rather than dropping the policy: what the
+    company restricted must not open up because its row went bad.
+    """
+    statement = (
+        select(ResourcePolicy)
+        .where(ResourcePolicy.tenant_id == tenant_id, ResourcePolicy.org_id.is_(None))
+        .order_by(ResourcePolicy.resource_key)
+        .limit(MAX_TOOL_POLICIES)
+    )
+    if resource_key is not None:
+        keys = (resource_key,) if isinstance(resource_key, str) else resource_key
+        statement = statement.where(ResourcePolicy.resource_key.in_(keys)).execution_options(
+            populate_existing=True
+        )
+    rows = await db.scalars(statement)
+    found: dict[str, ToolPolicy] = {}
+    for row in rows:
+        try:
+            found[row.resource_key] = row_policy(row)
+        except InvalidToolRiskError:
+            logger.warning("tool policy %s is unreadable; the tool is off", row.resource_key)
+            found[row.resource_key] = ToolPolicy(False, None, None, None)
+    return found
+
+
+def catalog_off(values: Mapping[str, Any] | None) -> frozenset[str]:
+    """Keys of the platform tools and MCP servers the company's catalog switches off.
+
+    The catalog's own effect travels as permission tuples, which only an enforcing install
+    reads; here the same switch is read at run time, so it holds in every mode (plan 3.4).
+    """
+    try:
+        items = company_catalog.stored_policy(values).items
+    except ValueError:
+        logger.warning("the company catalog policy is unreadable; its switches are not applied")
+        return frozenset()
+    prefix = {"tool": "tool:", "mcp_server": "mcp_server:"}
+    return frozenset(
+        f"{prefix[item.type]}{item.id}"
+        for item in items
+        if item.type in prefix and not item.enabled
+    )
+
+
+async def disabled_tools(db: AsyncSession, tenant_id: uuid.UUID) -> frozenset[str]:
+    """Keys the company has switched off now (read on a resume: off applies at once)."""
+    rows = await db.scalars(
+        select(ResourcePolicy.resource_key).where(
+            ResourcePolicy.tenant_id == tenant_id,
+            ResourcePolicy.org_id.is_(None),
+            ResourcePolicy.enabled.is_(False),
+        )
+    )
+    settings_ = await db.scalar(select(Tenant.settings).where(Tenant.id == tenant_id))
+    return frozenset(rows) | catalog_off(settings_)

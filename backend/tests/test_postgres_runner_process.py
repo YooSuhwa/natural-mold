@@ -43,7 +43,6 @@ def _write_executable(path: Path) -> None:
 def test_run_command_records_unkillable_group_after_base_exception(
     stop_raises: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given a child interrupted by BaseException whose process group remains alive.
     postgres_runner_process.start_process_scope()
     monkeypatch.setattr(
         postgres_runner_process.subprocess,
@@ -59,11 +58,9 @@ def test_run_command_records_unkillable_group_after_base_exception(
     monkeypatch.setattr(postgres_runner_process, "_process_group_absent", lambda _group: False)
 
     try:
-        # When the command boundary handles the interruption.
         with pytest.raises(KeyboardInterrupt):
             postgres_runner_process.run_command(["owned-child"])
 
-        # Then active tracking is cleared but durable failure bookkeeping remains false-closed.
         assert postgres_runner_process.process_groups_stopped() is False
     finally:
         postgres_runner_process.start_process_scope()

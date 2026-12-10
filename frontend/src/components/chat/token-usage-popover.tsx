@@ -7,13 +7,13 @@ import { cn } from '@/lib/utils'
 import { formatCostUsd } from '@/components/usage/format'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatDisplayNumber } from '@/lib/utils/display-format'
+import { useAgUiMessageActivity } from '@/lib/ag-ui/activity-context'
 import type { TokenUsageBreakdown } from '@/lib/types'
 
 interface AssistantMetadataCustom {
   usage?: TokenUsageBreakdown
 }
 
-/** ms → 짧은 표기 ("0.42s" / "5.2s" / "1m 5s"). locale 무관. */
 function formatDurationMs(ms: number): string {
   const seconds = ms / 1000
   if (seconds < 1) return `${seconds.toFixed(2)}s`
@@ -23,19 +23,16 @@ function formatDurationMs(ms: number): string {
   return `${m}m ${s}s`
 }
 
-/**
- * Assistant 메시지 푸터의 토큰 사용량 hover 팝오버.
- *
- * - 데이터 출처: ``message.metadata.custom.usage`` (W7에서 ``convertMessage``가
- *   백엔드 ``message_end``의 4종 usage를 그대로 전달).
- * - 클릭 / 호버 둘 다 토글되도록: keyboard accessible button + onMouseEnter/Leave.
- * - 빈 usage(0/0/0/0)이거나 user 메시지면 렌더하지 않음.
- */
 export function TokenUsagePopover() {
-  const t = useTranslations('chat.tokenUsage')
-  const usage = useAuiState(
+  const activity = useAgUiMessageActivity()
+  const savedUsage = useAuiState(
     (s) => (s.message?.metadata?.custom as AssistantMetadataCustom | undefined)?.usage,
   )
+  return <UsageBreakdownPopover usage={activity?.usage ?? savedUsage} />
+}
+
+export function UsageBreakdownPopover({ usage }: { usage?: TokenUsageBreakdown | null }) {
+  const t = useTranslations('chat.tokenUsage')
 
   if (!usage) return null
   const total = usage.prompt_tokens + usage.completion_tokens

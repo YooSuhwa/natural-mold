@@ -5,13 +5,14 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_serializer
 
-from app.models.conversation_run_input import JsonValue
+from app.models.conversation_run_input import REFUSED_PAYLOAD_DIGEST, JsonValue
 from app.schemas.chat_resource_context import (
     INTERNAL_RESOURCE_CONTEXT_KEY,
     PUBLIC_RESOURCE_CONTEXT_KEY,
     FrozenChatResourceContext,
     PublicChatResourceReference,
 )
+from app.schemas.conversation_graph_input import OMITTED_MEDIA_KEY, PublicGraphInput
 
 
 class ConversationRunInputResponse(BaseModel):
@@ -44,11 +45,32 @@ class ConversationRunInputResponse(BaseModel):
 
     @field_serializer("input_payload")
     def serialize_input_payload(self, value: dict[str, JsonValue]) -> dict[str, JsonValue]:
-        return {
+        payload = {
             key: item
             for key, item in value.items()
-            if key not in {PUBLIC_RESOURCE_CONTEXT_KEY, INTERNAL_RESOURCE_CONTEXT_KEY}
+            if key
+            not in {
+                PUBLIC_RESOURCE_CONTEXT_KEY,
+                INTERNAL_RESOURCE_CONTEXT_KEY,
+                REFUSED_PAYLOAD_DIGEST,
+            }
         }
+        messages = payload.get("messages")
+        if isinstance(messages, list):
+            payload["messages"] = [_public_message(message) for message in messages]
+        return payload
+
+
+def _public_message(message: JsonValue) -> JsonValue:
+    if isinstance(message, dict):
+        metadata = message.get("additional_kwargs")
+        if isinstance(metadata, dict) and OMITTED_MEDIA_KEY in metadata:
+            public = {key: value for key, value in message.items() if key != "additional_kwargs"}
+            metadata = {key: value for key, value in metadata.items() if key != OMITTED_MEDIA_KEY}
+            if metadata:
+                public["additional_kwargs"] = metadata
+            return public
+    return message
 
 
 class ConversationRunInputListResponse(BaseModel):
@@ -62,7 +84,7 @@ class ConversationRunInputEditRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     expected_revision: int = Field(ge=1)
-    input: dict[str, JsonValue]
+    input: PublicGraphInput[JsonValue]
 
 
 class ConversationRunInputReorderRequest(BaseModel):
@@ -76,3 +98,4 @@ class ConversationRunInputPromoteRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     expected_revision: int = Field(ge=1)
+    target_run_id: uuid.UUID | None = None

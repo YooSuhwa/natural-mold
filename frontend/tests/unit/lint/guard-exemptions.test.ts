@@ -3,9 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { findE2eHygieneIssues } from '../../../scripts/check-e2e-hygiene.mjs'
 import { findTypeSafetyIssues } from '../../../scripts/check-type-safety.mjs'
 
-// The type-safety guard scans this tests/ tree with a raw-text regex, so the
-// suppression directives used as fixtures below are assembled at runtime —
-// a literal bare directive in this file would flag the guard on itself.
 const EXPECT_ERROR = '@ts-' + 'expect-error'
 const TS_IGNORE = '@ts-' + 'ignore'
 
@@ -15,8 +12,6 @@ function suppressionRules(source: string, filePath: string): string[] {
     .map((issue) => issue.rule)
 }
 
-// (the describe title also avoids the literal directive — the guard scans
-// this file's raw text, and the exemption under test must not vouch for it)
 describe('type-safety guard: test-file expect-error exemption', () => {
   const reasoned = `// ${EXPECT_ERROR} - SSR 환경 시뮬레이션을 위해 window를 제거한다.\nexport const x = 1\n`
 
@@ -27,9 +22,7 @@ describe('type-safety guard: test-file expect-error exemption', () => {
   })
 
   it('still flags a reasoned expect-error in production files', () => {
-    expect(suppressionRules(reasoned, 'src/lib/chat/foo.ts')).toEqual([
-      'ts-suppression-comment',
-    ])
+    expect(suppressionRules(reasoned, 'src/lib/chat/foo.ts')).toEqual(['ts-suppression-comment'])
   })
 
   it('still flags a bare expect-error even in test files', () => {
@@ -82,5 +75,33 @@ test.only('tour', async ({ page }) => {
       (issue) => issue.rule,
     )
     expect(rules).toEqual(['focused-test'])
+  })
+})
+
+it('rejects literal NUL bytes and accepts escaped source separators', () => {
+  const check = (source: string) => findTypeSafetyIssues(source, 'src/ids.ts').map((i) => i.rule)
+  expect(check("const id = 'a" + String.fromCharCode(0) + "b'")).toEqual(['literal-nul'])
+  expect(check(String.raw`const id = 'a\u0000b'`)).toEqual([])
+})
+
+it('rejects a page-wide sent prompt and accepts a bubble-scoped assertion', () => {
+  const check = (source: string) =>
+    findE2eHygieneIssues(source, 'e2e/chat.spec.ts').map((i) => i.rule)
+  expect(check('expect(page.getByText(prompt)).toBeVisible()')).toEqual(['unscoped-chat-message'])
+  expect(
+    check('sendMessage(page, "hello"); expect(page.getByText("hello")).toBeVisible()'),
+  ).toEqual(['unscoped-chat-message'])
+  expect(check('expect(bubble.getByText(prompt)).toBeVisible()')).toEqual([])
+  expect(check('expect(page.getByText("Settings")).toBeVisible()')).toEqual([])
+})
+
+describe('scripted model selection', () => {
+  it('rejects the provider-only chat-interactions lookup and names its replacement', () => {
+    const path = 'e2e/chat-interactions.spec.ts'
+    const source = "const scripted = models.find((m) => m.provider === 'e2e_scripted')"
+    expect(findE2eHygieneIssues(source, path)).toMatchObject([
+      { rule: 'scripted-model-selection', message: expect.stringContaining('scriptedModelId(request)') },
+    ])
+    expect(findE2eHygieneIssues('const id = await scriptedModelId(request)', path)).toEqual([])
   })
 })

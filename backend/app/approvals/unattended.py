@@ -54,7 +54,7 @@ class UnattendedApprovalMiddleware(AgentMiddleware):
         self.policy = {name: entry for name, entry in policy.items() if entry}
 
     @property
-    def name(self) -> str:  # type: ignore[override]
+    def name(self) -> str:
         return "MoldyUnattendedApprovalMiddleware"
 
     def _blocked(self, request: Any) -> ToolMessage | None:

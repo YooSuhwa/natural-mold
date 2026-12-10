@@ -26,10 +26,6 @@ export type MainFrameRequestFailure = {
 
 const NEXT_STATIC_CHUNKS_PREFIX = '/_next/static/chunks/'
 
-/**
- * Safely observe and bind an exact page-main-frame request to its navigation
- * generation. Unsafe accessors leave both the map and caller generation intact.
- */
 export function observeAndRecordMainFrameRequestAtStart<
   TRequest extends RequestStartAccess & object,
 >(
@@ -50,7 +46,6 @@ export function observeAndRecordMainFrameRequestAtStart<
   }
 }
 
-/** Consume and remove the exact request provenance before failure classification. */
 export function consumeMainFrameRequestFailure<TRequest extends object>(
   requestGenerations: WeakMap<TRequest, number>,
   request: TRequest,
@@ -79,7 +74,6 @@ function isSameOriginNextJavaScriptChunk(requestUrl: string, currentPageUrl: str
   }
 }
 
-/** Match the exact browser transport shape before applying request provenance. */
 export function isNextStaticChunkRequestAbort(
   input: Pick<
     NextStaticChunkAbortInput,
@@ -94,11 +88,6 @@ export function isNextStaticChunkRequestAbort(
   )
 }
 
-/**
- * A main-frame reload can intentionally cancel a generated Next JavaScript chunk
- * that was in flight from the previous document. This accepts only that exact
- * transport artifact; HTTP errors still reach the response listener.
- */
 export function isExpectedNextStaticChunkAbort(input: NextStaticChunkAbortInput): boolean {
   return (
     isNextStaticChunkRequestAbort(input) &&

@@ -83,7 +83,6 @@ def _process_writer(
 def test_migration_and_constructor_wait_then_fail_after_conversation_delete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     source_name = f"session_{'1' * 32}.md"
     backend = _backend(tmp_path, verified=frozenset({source_name}))
     source = tmp_path / "conversation_history" / source_name
@@ -107,7 +106,6 @@ def test_migration_and_constructor_wait_then_fail_after_conversation_delete(
 
     monkeypatch.setattr(offload_storage, "conversation_mutation_lock", observed)
 
-    # When
     with ThreadPoolExecutor(max_workers=3) as executor:
         deletion = executor.submit(
             delete_conversation_offloads,
@@ -131,13 +129,11 @@ def test_migration_and_constructor_wait_then_fail_after_conversation_delete(
         with pytest.raises(OffloadSecurityError, match="deleted"):
             constructor.result(timeout=10)
 
-    # Then
     assert backend.download_files([_history_path(backend)])[0].error is not None
     assert not backend._current_spill_root.exists()
 
 
 def test_process_writer_with_existing_backend_is_fenced_after_delete(tmp_path: Path) -> None:
-    # Given
     backend = _backend(tmp_path)
     context = multiprocessing.get_context("spawn")
     ready, start = context.Event(), context.Event()
@@ -150,7 +146,6 @@ def test_process_writer_with_existing_backend_is_fenced_after_delete(tmp_path: P
     worker.start()
     assert ready.wait(timeout=10)
 
-    # When
     delete_conversation_offloads(
         tmp_path,
         owner_id="user-a",
@@ -159,7 +154,6 @@ def test_process_writer_with_existing_backend_is_fenced_after_delete(tmp_path: P
     start.set()
     worker.join(timeout=15)
 
-    # Then
     assert worker.exitcode == 0 and attempted.is_set() and completed.is_set()
     assert results.get(timeout=2) == "conversation offload storage was deleted"
     assert not backend._current_spill_root.exists()

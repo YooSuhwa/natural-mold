@@ -1,4 +1,3 @@
-/** `['platform-tenants', ...]`: platform scope, independent of the active organization. */
 export const platformTenantQueryKeys = {
   all: ['platform-tenants'] as const,
   installation: () => ['installation'] as const,

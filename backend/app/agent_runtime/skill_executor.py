@@ -4,11 +4,15 @@ import asyncio
 import os
 import re
 import time
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from pathlib import Path
 
 from langchain_core.tools import BaseTool, StructuredTool
+from pydantic import PrivateAttr
 
 from app.agent_runtime import skill_sandbox
+from app.agent_runtime.goal_sandbox_scope import goal_sandbox_runner_for
 from app.agent_runtime.skill_execution_policy import (
     _expand_shell_vars,
     _prepare_skill_subprocess_args,
@@ -30,6 +34,7 @@ from app.marketplace.skill_runtime import (
     SkillRuntimeDescriptor,
     SkillToolContext,
 )
+from app.tools.keys import attach_parts, skill_ref
 from app.tools.risk import attach_tool_risk, execute_in_skill_risk
 
 __all__ = [
@@ -57,10 +62,6 @@ async def _run_on_host(
         await proc.wait()
         return SkillRunResult(stdout="", stderr="", returncode=None, timed_out=True)
     except asyncio.CancelledError:
-        # run cancel(Stop)/worker shutdown 이 이 await 를 취소하면 timeout
-        # kill 경로도 함께 취소되어 subprocess 가 고아로 남는다 — 즉시
-        # 종료시켜 취소된 대화 디렉토리에 출력이 계속 쌓이는 것을 막고
-        # 취소를 전파한다.
         if proc.returncode is None:
             proc.kill()
         await proc.wait()
@@ -78,6 +79,7 @@ async def _run_sandboxed(
     args: list[str],
     *,
     skill_dir: Path,
+    output_dir: Path | None,
     env: dict[str, str],
     timeout_seconds: float,
 ) -> SkillRunResult:
@@ -98,14 +100,31 @@ async def _run_sandboxed(
 
     with skill_sandbox.trace_span(ctx.run_id, {"skill_slug": descriptor.slug, **details}) as span:
         try:
-            run = await skill_sandbox.run_in_sandbox(
-                args,
-                skill_dir=skill_dir,
-                output_dir=ctx.output_dir,
-                env=env,
-                timeout_seconds=timeout_seconds,
-                domains=domains,
-            )
+            run = None
+            goal_runner = goal_sandbox_runner_for(ctx.goal_sandbox_run_id)
+            if (
+                output_dir is not None
+                and settings.goal_sandbox_enabled
+                and goal_runner is not None
+                and not domains
+            ):
+                run = await goal_runner(
+                    ctx,
+                    descriptor,
+                    args,
+                    skill_dir=skill_dir,
+                    env=env,
+                    timeout_seconds=timeout_seconds,
+                )
+            if run is None:
+                run = await skill_sandbox.run_in_sandbox(
+                    args,
+                    skill_dir=skill_dir,
+                    output_dir=output_dir,
+                    env=env,
+                    timeout_seconds=timeout_seconds,
+                    domains=domains,
+                )
         except SkillSandboxError as exc:
             await audit("failure", "sandbox_unavailable", error=str(exc))
             raise
@@ -124,6 +143,15 @@ async def _run_sandboxed(
     return run
 
 
+class RootGoalSkillTool(StructuredTool):
+    """The ordinary skill tool with a root-only authorization for retained workspaces."""
+
+    _child_coroutine: Callable[[str, str], Awaitable[str]] = PrivateAttr()
+
+    def for_subagent(self) -> StructuredTool:
+        return self.model_copy(update={"coroutine": self._child_coroutine})
+
+
 def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
     """스킬 디렉토리에서 Python 스크립트를 실행하는 도구를 생성.
 
@@ -136,39 +164,34 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
     body — see Bezos OI-3.
     """
 
-    output_dir = ctx.output_dir
-    api_file_prefix = f"/api/conversations/{ctx.thread_id}/files/" if ctx.thread_id else ""
+    output_dir = None if ctx.requires_sandbox else ctx.output_dir
+    api_file_prefix = (
+        f"/api/conversations/{ctx.thread_id}/files/"
+        if ctx.thread_id and output_dir is not None
+        else ""
+    )
     _path_re = re.compile(re.escape(str(output_dir)) + r"/([^\s\n]+)") if api_file_prefix else None
 
-    async def execute_in_skill(skill_directory: str, command: str) -> str:
+    async def dispatch(ctx: SkillToolContext, skill_directory: str, command: str) -> str:
         """스킬 디렉토리에서 Python 스크립트를 실행합니다.
 
         Args:
             skill_directory: 스킬 디렉토리의 가상 경로
                 (예: /runtime/<thread_id>/skills/<slug>/).
-            command: 실행할 명령어 (예: python scripts/mark_seat.py search 이상윤)
+            command: 실행할 명령어 (예: python scripts/mark_seat.py search 회의실)
         """
-        # ``Path(skill_directory).name`` extracts the final segment
-        # regardless of leading slashes / trailing slashes — the LLM may
-        # pass any of ``/skills/<slug>``, ``<slug>``, ``<slug>/``.
         requested_slug = Path(skill_directory.strip("/")).name
         descriptor = ctx.descriptors.get(requested_slug)
         if descriptor is None:
-            # Selected-skill mount (Spec §9) — even if the slug resolves
-            # to a real on-disk directory, refuse it when it wasn't
-            # attached to this agent. This is the regression guard for
-            # the legacy broad ``/skills/`` mount that leaked siblings.
             return f"Error: skill not attached to this agent: {requested_slug}"
 
-        # Resolve against the per-thread runtime root so traversal
-        # attempts (``../``, absolute paths like ``/etc/passwd``) all
-        # fail the ``is_relative_to`` check below.
         resolved = descriptor.runtime_storage_path.resolve()
         if not resolved.is_relative_to(ctx.runtime_root.resolve()) or not resolved.is_dir():
             return f"Error: invalid skill directory: {skill_directory}"
 
-        # A sandboxed command sees its own copies at fixed paths and the image's PATH.
         sandboxed = settings.skill_sandbox_enabled
+        if ctx.requires_sandbox and not sandboxed:
+            return "Error: a room skill requires an isolated skill sandbox."
         if sandboxed and descriptor.slug in skill_sandbox.HOST_WORKSPACE_SKILLS:
             await record_sandbox_denial(
                 ctx, descriptor, reason_code="sandbox_unsupported", executable="unknown"
@@ -194,11 +217,6 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 value = os.environ.get(key)
                 if value:
                     env[key] = value
-        # Slice E Stage 3 — credential env injection (Spec §8.2).
-        # ``descriptor.credential_bindings`` is populated by
-        # ``build_skill_runtime_context`` at agent build time so the
-        # hot path here only does an in-memory copy; no decrypt, no DB.
-        # ``env_map`` shape: ``{credential_field_name: env_var_name}``.
         injected_env: dict[str, str] = {}
         injected_credentials: list[tuple[str, ResolvedCredential]] = []
         for requirement_key, rc in descriptor.credential_bindings.items():
@@ -252,7 +270,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             timeout_seconds=timeout_seconds,
         )
 
-        await asyncio.to_thread(output_dir.mkdir, parents=True, exist_ok=True)
+        if output_dir is not None:
+            await asyncio.to_thread(output_dir.mkdir, parents=True, exist_ok=True)
         if sandboxed:
             try:
                 run = await _run_sandboxed(
@@ -260,6 +279,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                     descriptor,
                     args,
                     skill_dir=resolved,
+                    output_dir=output_dir,
                     env=env,
                     timeout_seconds=timeout_seconds,
                 )
@@ -273,19 +293,9 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         result = run.stdout
         if run.returncode != 0:
             result += f"\nSTDERR: {run.stderr}"
-        if sandboxed:
-            # Copied-back outputs live in output_dir; the rewrite below expects that path.
+        if sandboxed and output_dir is not None:
             result = result.replace(f"{skill_sandbox.OUTPUT_DIR}/", f"{output_dir}/")
 
-        # Phase 3 skill-axis usage (spec §5.3 — "성공 경로에서") — count a
-        # SUCCESSFUL (exit 0) sandbox execution for agent runs (chat + scheduled
-        # triggers + Agent-API; all use the default "execute_in_skill"
-        # audit_kind). Evaluation runs ("skill_evaluation") and builder draft
-        # tests ("skill_builder.draft_test") set a different audit_kind — and
-        # drafts carry no persisted skill row — so they never reach this ledger.
-        # Trigger/API runs whose thread_id is not a conversation UUID record with
-        # conversation_id NULL (self-describing). A failed script (nonzero exit)
-        # is NOT counted — the "실행" stat reflects successful executions.
         if run.returncode == 0 and ctx.audit_kind == "execute_in_skill" and ctx.user_id is not None:
             from app.services.skill_usage_service import record_chat_execution_nonfatal
 
@@ -297,13 +307,11 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 tenant_id=ctx.tenant_id,
             )
 
-        # IMAGE: 절대경로 → API URL 자동 변환
         if _path_re and str(output_dir) in result:
             result = _path_re.sub(lambda m: api_file_prefix + m.group(1), result)
 
-        # 출력 파일 수집
         def _collect_outputs() -> list[str]:
-            if output_dir.exists():
+            if output_dir is not None and output_dir.exists():
                 return [f.name for f in output_dir.iterdir() if f.is_file()]
             return []
 
@@ -311,11 +319,6 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         if files:
             result += "\n\nOUTPUT_FILES: " + ", ".join(files)
 
-        # Slice E Stage 4 — redact credential values that the script
-        # may have echoed back through stdout/stderr (debug prints,
-        # uncaught exceptions, etc.). The mapped env dict is the
-        # authoritative set of values the runtime injected for this
-        # skill; everything else passes through untouched.
         if injected_env:
             from app.marketplace.redaction import redact_credential_values
 
@@ -323,13 +326,42 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
 
         return result
 
-    tool = StructuredTool.from_function(
+    async def execute_in_skill(skill_directory: str, command: str) -> str:
+        return await dispatch(ctx, skill_directory, command)
+
+    tool_type = RootGoalSkillTool if ctx.goal_sandbox_run_id else StructuredTool
+    tool = tool_type.from_function(
         coroutine=execute_in_skill,
         name="execute_in_skill",
         description=(
             "Execute an allowed Python or Node script inside a skill directory. "
             "Use this when SKILL.md instructs you to run a script. "
-            "Output files (images etc.) will be in OUTPUT_FILES."
+            + (
+                "Use write_file for room result files."
+                if output_dir is None
+                else "Output files (images etc.) will be in OUTPUT_FILES."
+            )
         ),
+    )
+    if isinstance(tool, RootGoalSkillTool):
+        child_ctx = replace(ctx, goal_sandbox_run_id=None)
+
+        async def execute_as_child(skill_directory: str, command: str) -> str:
+            return await dispatch(child_ctx, skill_directory, command)
+
+        tool._child_coroutine = execute_as_child  # noqa: SLF001
+    attach_parts(
+        tool,
+        {
+            slug: skill_ref(
+                {
+                    "id": found.id,
+                    "slug": found.slug,
+                    "name": found.name,
+                    "approval_default": found.approval_default,
+                }
+            )
+            for slug, found in ctx.descriptors.items()
+        },
     )
     return attach_tool_risk(tool, execute_in_skill_risk())

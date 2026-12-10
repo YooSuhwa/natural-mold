@@ -24,21 +24,15 @@ import type { CredentialDefinition, FieldDef } from '@/lib/types/credential'
 interface CredentialCreateModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Optional starting definition. Skips the catalog step. */
   presetDefinitionKey?: string
   initialName?: string
   initialData?: Record<string, unknown>
-  /** `oauthStarted`: the OAuth popup (`popup`) for the new credential is at the provider. */
   onCreated?: (
     credentialId: string,
     options?: { oauthStarted: boolean; popup: Window | null },
   ) => void
-  /** Start the OAuth authorization of a new OAuth-type credential right away (G-05). */
   authorizeOAuth?: boolean
-  /**
-   * ``'system'`` posts to ``/api/system-credentials`` so the resulting row
-   * is operator-managed (Fix Agent / builder). Defaults to ``'user'``.
-   */
+  canContinue?: () => boolean
   mode?: 'user' | 'system'
 }
 
@@ -50,6 +44,7 @@ export function CredentialCreateModal({
   initialData,
   onCreated,
   authorizeOAuth = false,
+  canContinue,
   mode = 'user',
 }: CredentialCreateModalProps) {
   const t = useTranslations('credentials.create')
@@ -104,8 +99,7 @@ export function CredentialCreateModal({
     definition !== null && name.trim().length > 0 && Object.keys(errors).length === 0
 
   async function handleSubmit() {
-    if (!definition || !canSubmit) return
-    // The popup opens inside the click, before any await (popup blockers).
+    if (!definition || !canSubmit || canContinue?.() === false) return
     const popup = authorizeOAuth && definition.has_oauth ? openOAuthPopup() : null
     try {
       const cred = await create.mutateAsync({
@@ -114,10 +108,12 @@ export function CredentialCreateModal({
         data,
         is_shared: false,
       })
+      if (canContinue?.() === false) return
       toast.success(t('toast.saved'))
       let oauthStarted = false
       if (authorizeOAuth && definition.has_oauth) {
-        const result = await authorize(cred.id, popup)
+        const result = await authorize(cred.id, popup, canContinue)
+        if (canContinue?.() === false) return
         oauthStarted = result === 'started'
         if (!oauthStarted) {
           toast.error(
@@ -128,6 +124,7 @@ export function CredentialCreateModal({
       onCreated?.(cred.id, { oauthStarted, popup: oauthStarted ? popup : null })
       handleClose(false)
     } catch (e) {
+      if (canContinue?.() === false) return
       popup?.close()
       const msg = e instanceof Error ? e.message : t('toast.saveFailed')
       toast.error(msg)

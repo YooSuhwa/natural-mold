@@ -49,4 +49,4 @@ CONFIG.write_text(
 )
 os.environ["SANDBOX_CONFIG_PATH"] = str(CONFIG)
 print(f"opensandbox: sandbox ports on {publish_host}, reached at {host_ip}", flush=True)
-os.execvp("opensandbox-server", ["opensandbox-server"])  # noqa: S606, S607 - the image's server
+os.execvp("opensandbox-server", ["opensandbox-server"])

@@ -140,7 +140,7 @@ async def present_agent(
     row = await require_agent(
         db, authz, ctx, agent_id, "can_run", legacy=legacy, not_found=agent_not_found()
     )
-    if presentation is None:  # shared agent allowed by OpenFGA (enforce mode)
+    if presentation is None:
         presentation = await _shared_presentation(db, ctx, row)
     base = _base(to_response, presentation)
     if authz.mode == "legacy":
@@ -170,7 +170,7 @@ async def list_agent_views(
     for row in rows:
         if row.id in owned:
             base = to_response(row)
-        else:  # owner-scoped links differ per owner, so shared rows load one by one
+        else:
             base = _base(to_response, await _shared_presentation(db, ctx, row))
         items.append(_access_item(base, row, perms[row.id], favorites[row.id]))
     return items

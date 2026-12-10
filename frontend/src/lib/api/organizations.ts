@@ -29,10 +29,6 @@ import type {
   TenantOverview,
 } from '@/lib/types/organization'
 
-/**
- * Backend ``etag(updated_at)`` is the quoted ISO timestamp; mutations must echo
- * it as ``If-Match`` or the server answers ``stale_version``.
- */
 export function organizationVersionHeader(updatedAt: string): Record<string, string> {
   return { 'If-Match': `"${updatedAt}"` }
 }
@@ -104,10 +100,6 @@ function orgPath(orgId: string): string {
   return `/api/orgs/${encodeURIComponent(orgId)}`
 }
 
-/**
- * Organization administration (`/api/orgs/{org_id}/...`). Every write echoes the
- * organization version (`OrganizationView.updated_at` / `DirectoryPage.updated_at`).
- */
 export const orgAdminApi = {
   get: (orgId: string) => apiFetch<OrganizationView>(orgPath(orgId)),
   update: (orgId: string, data: OrganizationPatch, version: string) =>
@@ -196,8 +188,16 @@ export const orgAdminApi = {
       body: JSON.stringify(data),
     }),
 
-  searchPrincipals: (orgId: string, q: string, types: readonly PrincipalSearchType[]) => {
+  searchPrincipals: (
+    orgId: string,
+    q: string,
+    types: readonly PrincipalSearchType[],
+    cache?: RequestCache,
+  ) => {
     const params = new URLSearchParams({ q, types: types.join(',') })
-    return apiFetch<PrincipalSearchView[]>(`${orgPath(orgId)}/principals?${params.toString()}`)
+    const path = `${orgPath(orgId)}/principals?${params.toString()}`
+    return cache
+      ? apiFetch<PrincipalSearchView[]>(path, { cache })
+      : apiFetch<PrincipalSearchView[]>(path)
   },
 }

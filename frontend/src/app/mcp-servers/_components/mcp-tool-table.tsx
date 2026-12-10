@@ -2,7 +2,7 @@
 
 import { Fragment, useState } from 'react'
 import { useTranslations } from 'next-intl'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { Ban, ChevronDown, ChevronRight } from 'lucide-react'
 
 import {
   Table,
@@ -16,6 +16,9 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
+import { ApprovalDefaultControl } from '@/features/tool-approval/components/approval-default-control'
+import { McpToolBlocks } from './mcp-tool-blocks'
+import type { ToolApprovalToolV1 } from '@/lib/types/runtime-policy'
 import type {
   McpToolPendingVersion,
   McpToolReviewDecision,
@@ -24,33 +27,27 @@ import type {
 
 const STALE_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000
 
-/**
- * Minimal shape both ``McpTool`` (persisted) and ``McpProbeTool`` (preview)
- * satisfy — lets the same table render results from either source.
- */
 interface McpToolLike {
   id?: string
   name: string
   description: string | null
   enabled?: boolean
   input_schema?: Record<string, unknown>
-  /** ISO timestamp of the last successful discovery. Persisted tools only —
-   *  preview rows (probe results) leave this undefined. */
   last_seen_at?: string | null
-  /** D11 review (persisted tools only). */
   review_state?: McpToolReviewState
   pending_version?: McpToolPendingVersion | null
+  approval_default?: ToolApprovalToolV1 | null
 }
 
 interface McpToolTableProps {
   tools: McpToolLike[]
-  /** Optional toggler — local state in wizard mode. */
   selected?: Set<string>
   onToggle?: (toolName: string) => void
-  /** Server managers: approve or reject the version waiting for review. */
   onReview?: (toolId: string, decision: McpToolReviewDecision, fingerprint: string) => void
-  /** The tool whose decision is being sent (its buttons are disabled). */
   reviewingToolId?: string | null
+  onApprovalDefault?: (toolId: string, value: ToolApprovalToolV1 | null) => void
+  blocksServerId?: string
+  administratorsReview?: boolean
 }
 
 function ReviewBadge({ tool }: { tool: McpToolLike }) {
@@ -93,11 +90,13 @@ function ReviewRow({
   colSpan,
   onReview,
   busy,
+  administratorsReview,
 }: {
   tool: McpToolLike & { id: string; pending_version: McpToolPendingVersion }
   colSpan: number
   onReview?: McpToolTableProps['onReview']
   busy: boolean
+  administratorsReview: boolean
 }) {
   const t = useTranslations('mcp.toolTable.review')
   const pending = tool.pending_version
@@ -141,7 +140,9 @@ function ReviewRow({
               </Button>
             </div>
           ) : (
-            <p className="text-muted-foreground">{t('managersOnly')}</p>
+            <p className="text-muted-foreground">
+              {administratorsReview ? t('administratorsOnly') : t('managersOnly')}
+            </p>
           )}
         </div>
       </TableCell>
@@ -175,7 +176,6 @@ function isStale(lastSeen: string | null | undefined): boolean {
 }
 
 function isPersistedTool(tool: McpToolLike): boolean {
-  // Persisted rows have an id. Preview/probe rows do not.
   return typeof tool.id === 'string' && tool.id.length > 0
 }
 
@@ -185,9 +185,15 @@ export function McpToolTable({
   onToggle,
   onReview,
   reviewingToolId = null,
+  onApprovalDefault,
+  blocksServerId,
+  administratorsReview = false,
 }: McpToolTableProps) {
   const t = useTranslations('mcp.toolTable')
+  const ta = useTranslations('toolApproval.default')
+  const columns = 3 + (onToggle ? 1 : 0) + (onApprovalDefault ? 1 : 0)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [blocksOpen, setBlocksOpen] = useState<string | null>(null)
 
   if (tools.length === 0) {
     return (
@@ -214,7 +220,10 @@ export function McpToolTable({
             {onToggle && <TableHead className="w-8" />}
             <TableHead className="w-1/3">{t('columns.tool')}</TableHead>
             <TableHead>{t('columns.description')}</TableHead>
-            <TableHead className="w-20 text-right">{t('columns.schema')}</TableHead>
+            {onApprovalDefault && <TableHead className="w-40 text-right">{ta('column')}</TableHead>}
+            <TableHead className={cn('text-right', blocksServerId ? 'w-40' : 'w-20')}>
+              {t('columns.schema')}
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -264,7 +273,36 @@ export function McpToolTable({
                   <TableCell className="text-xs text-muted-foreground">
                     <ExpandableDescription text={tool.description} />
                   </TableCell>
+                  {onApprovalDefault && (
+                    <TableCell className="text-right">
+                      {tool.id ? (
+                        <ApprovalDefaultControl
+                          compact
+                          id={tool.id}
+                          label={ta('toolSetting', { tool: tool.name })}
+                          noneLabel={ta('followServer')}
+                          value={tool.approval_default}
+                          onChange={(value) => onApprovalDefault(tool.id as string, value)}
+                        />
+                      ) : null}
+                    </TableCell>
+                  )}
                   <TableCell className="text-right">
+                    {blocksServerId && tool.id ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        aria-expanded={blocksOpen === tool.id}
+                        aria-label={t('blocks.toggleLabel', { tool: tool.name })}
+                        onClick={() =>
+                          setBlocksOpen((open) => (open === tool.id ? null : (tool.id ?? null)))
+                        }
+                      >
+                        <Ban className="size-3" />
+                        {t('blocks.toggle')}
+                      </Button>
+                    ) : null}
                     {hasSchema ? (
                       <Button
                         variant="ghost"
@@ -279,7 +317,7 @@ export function McpToolTable({
                         )}
                         {t('columns.schema')}
                       </Button>
-                    ) : (
+                    ) : blocksServerId && tool.id ? null : (
                       <span className="moldy-ui-micro text-muted-foreground">—</span>
                     )}
                   </TableCell>
@@ -287,14 +325,26 @@ export function McpToolTable({
                 {persisted && tool.id && tool.pending_version ? (
                   <ReviewRow
                     tool={{ ...tool, id: tool.id, pending_version: tool.pending_version }}
-                    colSpan={onToggle ? 4 : 3}
+                    colSpan={columns}
                     onReview={onReview}
                     busy={reviewingToolId === tool.id}
+                    administratorsReview={administratorsReview}
                   />
+                ) : null}
+                {blocksServerId && tool.id && blocksOpen === tool.id ? (
+                  <TableRow data-blocks-row={tool.name}>
+                    <TableCell colSpan={columns} className="bg-muted/30">
+                      <McpToolBlocks
+                        serverId={blocksServerId}
+                        toolId={tool.id}
+                        toolName={tool.name}
+                      />
+                    </TableCell>
+                  </TableRow>
                 ) : null}
                 {showSchema && hasSchema ? (
                   <TableRow>
-                    <TableCell colSpan={onToggle ? 4 : 3} className="bg-muted/30 p-0">
+                    <TableCell colSpan={columns} className="bg-muted/30 p-0">
                       <pre className="max-h-64 overflow-auto p-3 font-mono moldy-ui-caption leading-relaxed text-foreground/80">
                         {JSON.stringify(tool.input_schema, null, 2)}
                       </pre>

@@ -71,17 +71,10 @@ from app.services import model_discovery
 
 router = APIRouter(tags=["credentials"])
 
-# Operator-managed system credentials (Fix Agent / builder / image gen).
-# Same Cipher / definition machinery as user credentials but stored with
-# ``is_system=True`` so user-facing pickers never surface them.
 system_router = APIRouter(prefix="/api/system-credentials", tags=["credentials"])
 
-# Catalog mounts at /api/credential-types; CRUD lives under /api/credentials.
 catalog_router = APIRouter(prefix="/api/credential-types", tags=["credentials"])
 crud_router = APIRouter(prefix="/api/credentials", tags=["credentials"])
-
-
-# -- Helpers -----------------------------------------------------------------
 
 
 def _to_response(cred: Credential) -> CredentialResponse:
@@ -139,9 +132,6 @@ async def _maybe_sync_env_fallback(db: AsyncSession, definition_key: str) -> Non
     await sync_env_fallback_from_credentials(db)
 
 
-# -- Catalog -----------------------------------------------------------------
-
-
 @catalog_router.get("", response_model=list[CredentialDefinitionSchema])
 @authz_policy(CATALOG)
 async def list_credential_types() -> list[CredentialDefinitionSchema]:
@@ -155,9 +145,6 @@ async def get_credential_type(key: str) -> CredentialDefinitionSchema:
     if definition is None:
         raise unknown_credential_definition(key)
     return CredentialDefinitionSchema(**definition.serialize())
-
-
-# -- CRUD --------------------------------------------------------------------
 
 
 @crud_router.get("", response_model=list[CredentialResponse])
@@ -227,7 +214,7 @@ async def create_credential(
     change = await on_resource_created(db, cred, mode=authz.mode)
     await db.commit()
     await db.refresh(cred)
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(change, authz)
     await _maybe_sync_env_fallback(db, payload.definition_key)
     return _to_response(cred)
 
@@ -257,7 +244,6 @@ async def update_credential(
 ) -> CredentialResponse:
     cred = await _load_owned(db, credential_id, context, authz, "can_edit")
     if payload.name is not None:
-        # Preserve marker reservation enforced by markers.check_reserved_marker
         from app.schemas.markers import check_reserved_marker
 
         check_reserved_marker(payload.name, "name")
@@ -304,9 +290,6 @@ async def delete_credential(
     await _maybe_sync_env_fallback(db, definition_key)
 
 
-# -- System credentials (operator-managed) ----------------------------------
-
-
 async def _load_system(db: AsyncSession, credential_id: uuid.UUID) -> Credential:
     cred = await credential_service.get_system(db, credential_id)
     if cred is None:
@@ -339,9 +322,6 @@ async def create_system_credential(
             status_code=400,
             detail=f"unknown definition '{payload.definition_key}'",
         )
-    # System credentials are operator-owned (user_id=NULL) so they survive
-    # any individual user's lifecycle and never leak through the user-scoped
-    # picker queries (``list_for_user`` filters ``is_system=False``).
     cred = await credential_service.create(
         db,
         CredentialCreation(
@@ -417,9 +397,6 @@ async def delete_system_credential(
     await _maybe_sync_env_fallback(db, definition_key)
 
 
-# -- Test --------------------------------------------------------------------
-
-
 @crud_router.post("/{credential_id}/test", response_model=CredentialTestResponse)
 @authz_policy(RES("credential", "can_edit", param="credential_id", min_visible="can_use"))
 async def test_credential(
@@ -464,9 +441,6 @@ async def preview_test(
     return CredentialTestResponse(**result.to_dict())
 
 
-# -- Model discovery ---------------------------------------------------------
-
-
 @crud_router.post(
     "/{credential_id}/discover-models",
     response_model=list[DiscoveredModelSchema],
@@ -496,9 +470,6 @@ async def discover_models(
     except AppError as missing:
         if missing.status != 404 or not user.is_super_user:
             raise
-        # System LLM settings (ADR-019) discovers models from is_system
-        # credentials, which _load_owned (user-scoped) can't see. super_user
-        # owns system credentials, so allow discovery against them here.
         cred = await credential_service.get_system(db, credential_id)
     if cred is None:
         raise credential_not_found()
@@ -506,7 +477,7 @@ async def discover_models(
         results = await model_discovery.discover_from_credential(db, cred, kind=kind)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001 — opaque external errors
+    except Exception as exc:
         raise HTTPException(
             status_code=502,
             detail=f"model discovery failed: {exc}",
@@ -525,9 +496,6 @@ async def discover_models(
     )
     await db.commit()
     return [DiscoveredModelSchema(**m.to_dict()) for m in results]
-
-
-# -- Audit log ---------------------------------------------------------------
 
 
 @crud_router.get(
@@ -562,8 +530,6 @@ async def list_audit_logs(
         for log in logs
     ]
 
-
-# -- Composition -------------------------------------------------------------
 
 router.include_router(catalog_router)
 router.include_router(crud_router)

@@ -17,7 +17,6 @@ interface Props {
   onTestSelected: () => void
 }
 
-/** Catalog toolbar: ranking filter, operator-only hidden toggle, bulk test. */
 export function ModelCatalogToolbar({
   onlyWithRanking,
   onOnlyWithRankingChange,

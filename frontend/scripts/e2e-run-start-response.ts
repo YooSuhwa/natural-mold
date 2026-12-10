@@ -31,7 +31,6 @@ export function commandMethodFromRequest(
   }
 }
 
-/** Parses only the exact same-conversation LangGraph command endpoint on this API origin. */
 export function parseConversationRunStartUrl(responseUrl: string, apiBase: string): string | null {
   try {
     const response = new URL(responseUrl)
@@ -81,7 +80,6 @@ function acceptedResultId(result: Record<string, unknown>, key: string): string 
   return value
 }
 
-/** Parses the non-secret protocol contract for an accepted run.start response. */
 export function acceptedRunStart(response: RunStartCommandResponse): AcceptedRunStart {
   if (!response.ok) throw new Error('run.start command did not succeed')
   if (!isRecord(response.body) || response.body.type !== 'success') {

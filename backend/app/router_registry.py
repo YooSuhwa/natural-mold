@@ -39,17 +39,20 @@ def include_app_routers(app: FastAPI) -> None:
         mcp_apps,
         me_installation,
         me_orgs,
+        me_settings,
         memory,
         models,
         notifications,
         org_assignments,
         org_audit,
         org_catalog,
+        org_features,
         org_group_members,
         org_groups,
         org_invitations,
         org_limits,
         org_members,
+        org_research_search,
         org_retention,
         org_search,
         org_usage,
@@ -61,6 +64,11 @@ def include_app_routers(app: FastAPI) -> None:
         platform_tenant_usage,
         resource_permissions,
         resource_shares,
+        room_automations,
+        room_commands,
+        room_files,
+        room_timeline,
+        rooms,
         shares,
         skill_builder,
         skill_builder_trigger,
@@ -77,6 +85,7 @@ def include_app_routers(app: FastAPI) -> None:
         tenant_audit,
         tenant_catalog,
         tenant_credentials,
+        tenant_features,
         tenant_guardrails,
         tenant_invitations,
         tenant_members,
@@ -89,11 +98,14 @@ def include_app_routers(app: FastAPI) -> None:
         tenant_sso,
         tenant_sso_connections,
         tenant_usage,
+        tool_approval,
         tools,
         triggers,
         uploads,
         usage,
         usage_limits,
+        workflow_starts,
+        workflows,
     )
 
     app.include_router(audit.router)
@@ -119,12 +131,15 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(agent_memo.router)
     app.include_router(me_installation.router)
     app.include_router(me_orgs.router)
+    app.include_router(me_settings.router)
     app.include_router(mcp.router)
     app.include_router(mcp.catalog_router)
     app.include_router(mcp_apps.router)
     app.include_router(models.router)
     app.include_router(orgs.router)
     app.include_router(org_catalog.router)
+    app.include_router(org_research_search.router)
+    app.include_router(org_features.router)
     app.include_router(org_retention.router)
     app.include_router(org_search.router)
     app.include_router(org_usage.router)
@@ -137,6 +152,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(org_assignments.router)
     app.include_router(tenant_overview.router)
     app.include_router(tenant_policies.router)
+    app.include_router(tenant_features.router)
     app.include_router(tenant_sso.router)
     app.include_router(tenant_sso_connections.router)
     app.include_router(tenant_catalog.router)
@@ -159,6 +175,11 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(shares.router)
     app.include_router(resource_shares.router)
     app.include_router(resource_permissions.router)
+    app.include_router(rooms.router)
+    app.include_router(room_timeline.router)
+    app.include_router(room_files.router)
+    app.include_router(room_automations.router)
+    app.include_router(room_commands.router)
     app.include_router(access_requests.router)
     app.include_router(notifications.router)
     app.include_router(approvals.router)
@@ -186,6 +207,10 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(uploads.router)
     app.include_router(feedback.router)
     app.include_router(usage.router)
+    app.include_router(workflows.router)
+    app.include_router(workflows.runs_router)
+    app.include_router(workflow_starts.router)
+    app.include_router(tool_approval.router)
 
     if settings.e2e_test_helpers_enabled:
         from app.routers import e2e_chat_run_helpers, e2e_mcp_apps_helpers

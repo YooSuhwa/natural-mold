@@ -26,7 +26,13 @@ class ApprovalView(BaseModel):
     source: str
     agent_id: uuid.UUID | None
     agent_name: str
-    conversation_id: uuid.UUID
+    kind: str = "tool"
+    conversation_id: uuid.UUID | None
+    room_id: uuid.UUID | None = None
+    assignment_id: uuid.UUID | None = None
+    workflow_run_id: uuid.UUID | None = None
+    resource_type: str | None = None
+    resource_id: uuid.UUID | None = None
     trigger_id: uuid.UUID | None
     actions: list[ApprovalAction]
     attempt: int
@@ -92,3 +98,25 @@ class RunStatusView(BaseModel):
 
 class RunStatusPage(BaseModel):
     items: list[RunStatusView]
+
+
+RegistrationState = Literal["approved", "pending", "rejected"]
+
+
+class RegistrationRequestView(BaseModel):
+    """The last request for a tool or MCP server's registration (tool-governance-plan 3.7)."""
+
+    id: uuid.UUID
+    status: str
+    reason: str | None = None
+    requested_at: datetime
+    decided_at: datetime | None = None
+
+
+class RegistrationStatus(BaseModel):
+    """Whether a tool or MCP server may be used, as its registrant sees it."""
+
+    state: RegistrationState
+    can_request: bool
+    administrators_review_tools: bool = False
+    request: RegistrationRequestView | None = None

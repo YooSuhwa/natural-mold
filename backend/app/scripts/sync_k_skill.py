@@ -38,11 +38,6 @@ from app.marketplace.k_skill_importer import SyncReport, run_sync
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Git plumbing
-# ---------------------------------------------------------------------------
-
-
 def _git_resolve_head(repo_dir: Path) -> str:
     """Return the current ``HEAD`` commit SHA. Used as ``source_commit``
     on every imported version."""
@@ -97,7 +92,6 @@ def ensure_upstream_checkout(*, url: str, ref: str, sync_dir: Path) -> tuple[boo
             return False, ""
         return True, _git_resolve_head(sync_dir)
 
-    # Existing checkout — fetch the requested ref, hard-reset to it.
     try:
         subprocess.check_call(["git", "fetch", "origin", ref], cwd=sync_dir)  # noqa: S603, S607 — operator CLI; git via PATH
         subprocess.check_call(  # noqa: S603 — operator CLI; ref from argv
@@ -108,11 +102,6 @@ def ensure_upstream_checkout(*, url: str, ref: str, sync_dir: Path) -> tuple[boo
     except subprocess.CalledProcessError:
         return False, ""
     return True, _git_resolve_head(sync_dir)
-
-
-# ---------------------------------------------------------------------------
-# Argparse
-# ---------------------------------------------------------------------------
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -163,11 +152,6 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
-
-
 def _resolve_path(value: str) -> Path:
     """Sync helper for ``Path.resolve`` — kept out of the async fn to
     satisfy ASYNC240 (no pathlib I/O methods inside async)."""
@@ -177,9 +161,6 @@ def _resolve_path(value: str) -> Path:
 
 async def _run(args: argparse.Namespace) -> SyncReport:
     sync_dir = await asyncio.to_thread(_resolve_path, settings.k_skill_sync_dir)
-    # ADR-018 — k-skill snapshots land under ``<data_root>/marketplace/k-skill``
-    # to match the relative form ``marketplace/k-skill/<vid>`` written into
-    # ``marketplace_versions.storage_path``.
     storage_dir = await asyncio.to_thread(
         _resolve_path, str(Path(settings.data_root) / "marketplace" / "k-skill")
     )

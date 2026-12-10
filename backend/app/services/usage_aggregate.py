@@ -19,6 +19,8 @@ from typing import Any, Literal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.org_context import OrgContext
+from app.authz.usage_limit_queries import billed_user_rows
 from app.models.agent import Agent
 from app.models.daily_spend_user import DailySpendUser
 from app.models.model import Model
@@ -28,8 +30,6 @@ from app.services.usage_caller_breakdown import own_daily_rows
 TargetKind = Literal["user", "agent", "model"]
 GroupBy = Literal["date", "target"]
 
-# Hard cap on the lookback window so a careless query can't scan the entire
-# spend history. 365 days is enough for a year-over-year dashboard view.
 _MAX_LOOKBACK_DAYS = 365
 
 
@@ -52,7 +52,7 @@ def _resolve_window(
     return from_date, to_date
 
 
-resolve_window = _resolve_window  # shared with the org usage views (H-03)
+resolve_window = _resolve_window
 
 
 async def _label_map(
@@ -94,6 +94,7 @@ async def _user_rows(
     from_date: date_type,
     to_date: date_type,
     group_by: GroupBy,
+    context: OrgContext | None,
 ) -> list[Any]:
     """``daily_spend_user`` rows for the current user (the billed requester)."""
     table = DailySpendUser
@@ -109,7 +110,7 @@ async def _user_rows(
         columns.append(table.user_id.label("target_id"))
         groups.append(table.user_id)
     query = select(*columns).where(
-        table.date >= from_date, table.date <= to_date, table.user_id == user_id
+        table.date >= from_date, table.date <= to_date, billed_user_rows(user_id, context)
     )
     if target_id is not None:
         query = query.where(table.user_id == target_id)
@@ -126,6 +127,7 @@ async def get_daily_spend(
     from_date: date_type | None = None,
     to_date: date_type | None = None,
     group_by: GroupBy = "date",
+    context: OrgContext | None = None,
 ) -> list[dict[str, Any]]:
     """Return aggregated daily spend rows.
 
@@ -136,10 +138,8 @@ async def get_daily_spend(
 
     from_date, to_date = _resolve_window(from_date, to_date)
     if target_kind == "user":
-        rows = await _user_rows(db, user_id, target_id, from_date, to_date, group_by)
+        rows = await _user_rows(db, user_id, target_id, from_date, to_date, group_by, context)
     else:
-        # F-14: agent/model breakdowns are the user's own billed usage (caller_user_id),
-        # so they add up to the user total and never show other callers' cost.
         rows = await own_daily_rows(
             db,
             user_id=user_id,
@@ -148,15 +148,14 @@ async def get_daily_spend(
             from_date=from_date,
             to_date=to_date,
             by_target=group_by == "target",
+            context=context,
         )
 
-    # -- Resolve labels for ``group_by=target`` ----------------------------
     label_lookup: dict[uuid.UUID, str] = {}
     if group_by == "target":
         target_ids = [r.target_id for r in rows if getattr(r, "target_id", None) is not None]
         label_lookup = await _label_map(db, target_kind, list(set(target_ids)))
 
-    # -- Marshal --------------------------------------------------------
     output: list[dict[str, Any]] = []
     for row in rows:
         entry: dict[str, Any] = {

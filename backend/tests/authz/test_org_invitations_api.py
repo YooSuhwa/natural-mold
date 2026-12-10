@@ -87,7 +87,6 @@ async def test_finished_invitation_is_never_reused_for_a_new_invite(
     org_fixture: OrgFixture,
     state: str,
 ) -> None:
-    # Given: a previous invitation which is no longer pending.
     await grant_admin(db, org_fixture)
     path = f"/api/orgs/{org_fixture.first}/invitations"
     payload = {"email": "previous@example.com"}
@@ -103,9 +102,7 @@ async def test_finished_invitation_is_never_reused_for_a_new_invite(
     else:
         row.revoked_at = now
     await db.commit()
-    # When: the organization invites the same address again.
     result = await raw_client.post(path, json=payload, headers=org_fixture.session.headers())
-    # Then: the new link has its own hash and the old lifecycle state remains visible.
     assert result.status_code == 201
     assert result.json()["id"] != original.json()["id"]
     assert result.json()["token"] != original.json()["token"]
@@ -120,7 +117,6 @@ async def test_invitation_retry_after_signing_key_rotation_never_changes_stored_
     org_fixture: OrgFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: a pending invitation minted under the previous signing key.
     await grant_admin(db, org_fixture)
     path = f"/api/orgs/{org_fixture.first}/invitations"
     payload = {"email": "rotation@example.com"}
@@ -128,7 +124,6 @@ async def test_invitation_retry_after_signing_key_rotation_never_changes_stored_
     row = await db.get(OrgInvitation, UUID(original.json()["id"]))
     assert row is not None
     old_hash = row.token_hash
-    # Only the invitation signer is changed; authentication still verifies the original JWT.
     import app.services.orgs.invitations as service
 
     original_signer = service.create_org_invitation_token
@@ -139,9 +134,7 @@ async def test_invitation_retry_after_signing_key_rotation_never_changes_stored_
             return original_signer(invitation_id)
 
     monkeypatch.setattr(service, "create_org_invitation_token", rotated_signer)
-    # When: an authorized caller retries after rotation.
     retried = await raw_client.post(path, json=payload, headers=org_fixture.session.headers())
-    # Then: it returns metadata without substituting a link which cannot match the stored hash.
     assert retried.status_code == 200
     assert retried.json()["id"] == original.json()["id"]
     assert retried.json()["token"] is None
@@ -155,7 +148,6 @@ async def test_repeated_revocation_preserves_timestamp_and_scoped_lookup(
     raw_client: AsyncClient,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: an already revoked invitation.
     await grant_admin(db, org_fixture)
     path = f"/api/orgs/{org_fixture.first}/invitations"
     created = await raw_client.post(
@@ -167,9 +159,7 @@ async def test_repeated_revocation_preserves_timestamp_and_scoped_lookup(
     row = await db.get(OrgInvitation, key)
     assert row is not None
     timestamp = row.revoked_at
-    # When: the same organization revokes again.
     repeated = await raw_client.delete(f"{path}/{key}", headers=org_fixture.session.headers())
-    # Then: the response is idempotent and the first revocation time is retained.
     assert repeated.status_code == 204
     await db.refresh(row)
     assert row.revoked_at == timestamp

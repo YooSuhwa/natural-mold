@@ -27,6 +27,11 @@ from app.authz.account_erasure import (
 from app.models.conversation_run import ConversationRun
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
+from app.services.room_usage_retention import (
+    lock_erased_room_budgets,
+    lock_erased_room_runs,
+    retain_erased_room_usage,
+)
 
 if TYPE_CHECKING:
     from app.authz.resource_lifecycle import LifecycleChange
@@ -34,9 +39,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# 5 failures within the lockout window triggers a 15-minute account lock.
-# Window/threshold are intentionally hard-coded — the values come from
-# ADR-016 §5.1 and are tuned for human typing errors, not config knobs.
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_DURATION = timedelta(minutes=15)
 
@@ -51,7 +53,7 @@ class DeletedUser:
 
     change: LifecycleChange
     conversations: tuple[DeletedConversation, ...] = ()
-    upload_paths: tuple[str, ...] = ()  # uploads outside those conversations (never sent)
+    upload_paths: tuple[str, ...] = ()
 
 
 async def get_by_id(db: AsyncSession, user_id: uuid.UUID) -> User | None:
@@ -137,26 +139,6 @@ def is_locked(user: User) -> bool:
     return locked_until > datetime.now(UTC)
 
 
-# ---------------------------------------------------------------------------
-# Deletion / cleanup (ADR-016 §6)
-# ---------------------------------------------------------------------------
-#
-# Most of a user's owned rows go away via ``ON DELETE CASCADE`` on the FK
-# (m36 added it for ``agents``, ``builder_sessions``, ``agent_triggers``,
-# ``credentials``, ``refresh_tokens`` etc). What CASCADE *cannot* clean is
-# the LangGraph PostgreSQL checkpoint store — it's a separate set of tables
-# (``checkpoints``, ``checkpoint_writes``, ``checkpoint_blobs``) keyed by
-# ``thread_id`` (= ``conversations.id``) with no FK back to ``users``. If
-# we drop the User without deleting those threads first the checkpoint rows
-# linger forever, leaking the user's transcript content even after delete.
-#
-# ``cleanup_user_resources`` walks the user's conversations, deletes the
-# corresponding LangGraph threads and internal offloads, then revokes
-# outstanding refresh tokens.
-# ``delete_user`` is the higher-level call that runs cleanup and then
-# removes the User row (CASCADE finishes the rest).
-
-
 async def cleanup_user_resources(db: AsyncSession, user_id: uuid.UUID) -> None:
     """Tear down external resources tied to ``user_id`` before User row delete.
 
@@ -177,13 +159,13 @@ async def cleanup_user_resources(db: AsyncSession, user_id: uuid.UUID) -> None:
     by deleting its ownership rows.
     """
 
-    locked_user_id = await db.scalar(select(User.id).where(User.id == user_id).with_for_update())
-    if locked_user_id is None:
-        return
+    if await db.scalar(select(User.id).where(User.id == user_id).with_for_update()) is not None:
+        history = await _lock_inactive_account_history(db, user_id)
+        await _cleanup_locked_history(db, user_id, history)
 
-    # 1. Histories directly owned by the account, including agentless history. The
-    # deterministic row-lock order matches run creation's User -> Conversation
-    # order and keeps the active-run check valid until the caller commits.
+
+async def _lock_inactive_account_history(db: AsyncSession, user_id: uuid.UUID) -> list[uuid.UUID]:
+
     conv_rows = await lock_account_history(db, user_id)
 
     if conv_rows:
@@ -198,6 +180,12 @@ async def cleanup_user_resources(db: AsyncSession, user_id: uuid.UUID) -> None:
         if active_run_id is not None:
             raise ActiveConversationRunConflict("user cleanup blocked by active conversation run")
 
+    return conv_rows
+
+
+async def _cleanup_locked_history(
+    db: AsyncSession, user_id: uuid.UUID, conv_rows: list[uuid.UUID]
+) -> None:
     offload_cleanup_failed = False
     if conv_rows:
         from app.agent_runtime import checkpointer as cp
@@ -208,7 +196,7 @@ async def cleanup_user_resources(db: AsyncSession, user_id: uuid.UUID) -> None:
             thread_id = str(conversation_id)
             try:
                 await cp.delete_thread(thread_id)
-            except Exception:  # noqa: BLE001 — checkpoint cleanup must not block user delete
+            except Exception:
                 logger.warning("cleanup_user_resources: checkpoint cleanup failed")
             try:
                 delete_conversation_offloads(
@@ -216,17 +204,13 @@ async def cleanup_user_resources(db: AsyncSession, user_id: uuid.UUID) -> None:
                     owner_id=str(user_id),
                     conversation_id=thread_id,
                 )
-            except Exception:  # noqa: BLE001 — finish siblings, then fail closed
+            except Exception:
                 logger.warning("cleanup_user_resources: offload cleanup failed")
                 offload_cleanup_failed = True
 
     if offload_cleanup_failed:
         raise RuntimeError("user offload cleanup incomplete")
 
-    # 2. Revoke active refresh tokens. The CASCADE on the FK will remove the
-    # rows themselves when the User is deleted; we mark them revoked first so
-    # ``auth_service`` replay-detection treats any stray token as compromised
-    # if it shows up between cleanup and delete.
     now = datetime.now(UTC).replace(tzinfo=None)
     await db.execute(
         update(RefreshToken)
@@ -291,13 +275,14 @@ async def delete_user(
     actor, then the User row is locked and both checks repeat; a grant that slipped in
     answers 409 ``conflict``. No route calls this yet (E-02 follow-up).
     """
-    from app.authz.membership_capture import capture_account  # call-time: import cycle
-    from app.authz.resource_lifecycle import LifecycleChange  # call-time: import cycle
+    from app.authz.membership_capture import capture_account
+    from app.authz.resource_lifecycle import LifecycleChange
 
     if await db.scalar(select(User.id).where(User.id == user_id)) is None:
         return DeletedUser(LifecycleChange())
     await require_account_resources_released(db, user_id)
     await lock_account_scopes(db, user_id)
+    await lock_erased_room_budgets(db, user_id)
     change = await revoke_account_grants(db, user_id, operator_id or user_id)
     user = await db.scalar(select(User).where(User.id == user_id).with_for_update())
     if user is None:
@@ -305,9 +290,19 @@ async def delete_user(
     await require_account_resources_released(db, user_id)
     await require_no_account_grants(db, user_id)
     syncs = await capture_account(db, user_id)
-    await cleanup_user_resources(db, user_id)
+    history = await _lock_inactive_account_history(db, user_id)
+    await lock_erased_room_runs(db, user_id)
+    await _cleanup_locked_history(db, user_id, history)
     conversations, upload_paths = await _account_files(db, user_id)
+    from app.models.room_work import RoomMessage
+
+    await db.execute(
+        update(RoomMessage)
+        .where(RoomMessage.author_user_id == user_id, RoomMessage.author_name_snapshot.is_not(None))
+        .values(author_name_snapshot=None)
+    )
+    await retain_erased_room_usage(db, user_id)
     await db.delete(user)
     await db.flush()
-    queued = [i for sync in syncs for i in await sync.queue(db)]  # membership rows cascade
+    queued = [i for sync in syncs for i in await sync.queue(db)]
     return DeletedUser(LifecycleChange((*change.outbox_ids, *queued)), conversations, upload_paths)

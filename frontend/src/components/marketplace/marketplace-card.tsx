@@ -36,7 +36,6 @@ export interface PrimaryCta {
   disabled?: boolean
 }
 
-/** `canInstall`: the item's `can_install` (`marketplaceItemAccess`, plan 13.9). */
 export function derivePrimaryCta(item: MarketplaceItem, canInstall = true): PrimaryCta {
   const installation = item.installation
   const supportLevel = item.execution_profile?.support_level
@@ -46,10 +45,6 @@ export function derivePrimaryCta(item: MarketplaceItem, canInstall = true): Prim
     return { kind: 'disabled', variant: 'outline', disabled: true }
   }
 
-  // Owner of a published item should not "install" their own source — the
-  // skill row already exists on their side as the publication origin
-  // (PRD §6: install creates a copy from someone else's marketplace version).
-  // Route them to detail/management instead.
   if (publicationState && publicationState !== 'not_published' && !installation?.installed) {
     return { kind: 'manage', variant: 'outline' }
   }
@@ -62,7 +57,6 @@ export function derivePrimaryCta(item: MarketplaceItem, canInstall = true): Prim
   }
 
   if (!installation?.installed) {
-    // Plan 13.9: install needs `can_install`; a view-only grant just opens the details.
     if (!canInstall) return { kind: 'view_details', variant: 'outline' }
     return { kind: 'install', variant: 'default' }
   }
@@ -89,7 +83,6 @@ export function derivePrimaryCta(item: MarketplaceItem, canInstall = true): Prim
 interface MarketplaceCardProps {
   item: MarketplaceItem
   onAction?: (item: MarketplaceItem, cta: PrimaryCta) => void
-  /** `can_install` from the page's permissions answer (`useMarketplaceItemAccess`). */
   canInstall?: boolean
   className?: string
 }

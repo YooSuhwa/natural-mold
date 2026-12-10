@@ -23,8 +23,14 @@ from app.authz.tuple_types import RelationTuple, TupleRuleError
 from app.authz.tuples import tuples_for
 from app.models.authz import ResourceGrant
 from app.models.marketplace import MarketplaceItem
+from app.models.organization import Organization
 
 Key = tuple[str, str, str]
+
+
+async def lock_org_row(db: AsyncSession, org_id: UUID) -> None:
+    """Serialize membership and grant changes before taking member, grant or room locks."""
+    await db.execute(select(Organization.id).where(Organization.id == org_id).with_for_update())
 
 
 def org_scope(
@@ -90,7 +96,6 @@ def written_tuples(row: rows.GrantRow) -> tuple[RelationTuple, ...]:
 
 
 def _safe(row: rows.Row, now: datetime) -> tuple[RelationTuple, ...]:
-    # Another row's bad data must never block a revocation; reconcile reports it.
     try:
         return tuples_for(row, now=now)
     except TupleRuleError:

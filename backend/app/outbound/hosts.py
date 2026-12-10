@@ -74,7 +74,6 @@ def is_ip_literal(host: str) -> bool:
     return _ip_literal(normalize_host(host))
 
 
-# Development only (``APP_ENV=dev``) and only while the setting is empty.
 DEV_LOCAL_HOSTS = ("localhost", "127.0.0.1", "host.docker.internal")
 
 

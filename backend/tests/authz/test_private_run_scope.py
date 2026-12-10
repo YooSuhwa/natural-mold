@@ -20,7 +20,6 @@ from tests.integration._seed import seed_conversation_with_agent
 
 @pytest.mark.asyncio
 async def test_same_owner_foreign_org_cannot_read_or_create_runs(db: AsyncSession) -> None:
-    # Given one private conversation and a run in organization A.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None and conversation.agent_id is not None
@@ -36,7 +35,6 @@ async def test_same_owner_foreign_org_cannot_read_or_create_runs(db: AsyncSessio
     await db.flush()
     foreign = replace(unit_context(TEST_USER_ID), org_id=uuid4())
 
-    # When the same owner queries from another explicit organization.
     with pytest.raises(AppError) as active_denied:
         await runs.get_active_run(db, conversation_id=conversation.id, context=foreign)
     with pytest.raises(AppError) as latest_denied:
@@ -44,7 +42,6 @@ async def test_same_owner_foreign_org_cannot_read_or_create_runs(db: AsyncSessio
     with pytest.raises(AppError) as batch_denied:
         await runs.active_runs_for_conversations(db, [conversation.id], foreign)
 
-    # This invented organization has no membership; authority denies before reading rows.
     assert (
         active_denied.value.status == latest_denied.value.status == batch_denied.value.status == 403
     )
@@ -62,7 +59,6 @@ async def test_same_owner_foreign_org_cannot_read_or_create_runs(db: AsyncSessio
 
 @pytest.mark.asyncio
 async def test_message_run_links_are_absent_in_same_owner_foreign_org(db: AsyncSession) -> None:
-    # Given a historical message linked to a private conversation run.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None and conversation.agent_id is not None
@@ -86,7 +82,6 @@ async def test_message_run_links_are_absent_in_same_owner_foreign_org(db: AsyncS
         )
     )
     await db.flush()
-    # When the same owner requests the link from another organization.
     result = await list_run_message_links(
         db,
         RunMessageLinkQuery(
@@ -95,7 +90,6 @@ async def test_message_run_links_are_absent_in_same_owner_foreign_org(db: AsyncS
             message_ids=[message_id],
         ),
     )
-    # Then the private run identifier is absent.
     assert result == []
 
 
@@ -103,7 +97,6 @@ async def test_message_run_links_are_absent_in_same_owner_foreign_org(db: AsyncS
 async def test_foreign_conversation_resume_child_does_not_hide_interrupted_parent(
     db: AsyncSession,
 ) -> None:
-    # Given an interrupted parent and an invalid resume link from another conversation.
     conversation_id = await seed_conversation_with_agent()
     foreign_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
@@ -131,9 +124,7 @@ async def test_foreign_conversation_resume_child_does_not_hide_interrupted_paren
         )
     )
     await db.flush()
-    # When unresolved approval metadata is queried in the parent's organization.
     result = await runs.get_latest_interrupted_run(
         db, conversation_id=conversation.id, context=unit_context(TEST_USER_ID)
     )
-    # Then the unrelated resume link cannot suppress the genuine interrupted parent.
     assert result is not None and result.id == parent.id

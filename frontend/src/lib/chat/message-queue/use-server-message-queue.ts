@@ -2,18 +2,26 @@
 
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 
+import { useAgentInboxAccepting } from '@/lib/hooks/use-feature-settings'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
 import { createServerMessageQueue } from './server-message-queue'
-import type { ServerMessageQueueOptions } from './server-message-queue-contract'
+import type {
+  ServerMessageQueueController,
+  ServerMessageQueueOptions,
+  ServerMessageQueueSnapshot,
+} from './server-message-queue-contract'
 
 const CLAIM_POLL_INTERVAL_MS = 1_000
+const INBOX_POLL_INTERVAL_MS = 10_000
 
 type UseServerMessageQueueOptions = Pick<
   ServerMessageQueueOptions,
-  'conversationId' | 'submit' | 'onClaimedRun'
+  'conversationId' | 'submit' | 'onClaimedRun' | 'resolveRequestInputId'
 > & {
   readonly createRequestId?: () => string
   readonly pollIntervalMs?: number
+  readonly enabled?: boolean
+  readonly outputPolicyVersion?: string
 }
 
 function randomRequestId(): string {
@@ -29,8 +37,11 @@ export function useServerMessageQueue({
   conversationId,
   submit,
   onClaimedRun,
+  resolveRequestInputId,
   createRequestId = randomRequestId,
   pollIntervalMs = CLAIM_POLL_INTERVAL_MS,
+  enabled = true,
+  outputPolicyVersion,
 }: UseServerMessageQueueOptions) {
   const controller = useMemo(
     () =>
@@ -41,11 +52,19 @@ export function useServerMessageQueue({
         onClaimedRun: ignoreClaimedRun,
         createRequestId: randomRequestId,
       }),
-    [conversationId],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [conversationId, outputPolicyVersion],
   )
   useLayoutEffect(() => {
-    controller.updateCallbacks({ submit, onClaimedRun, createRequestId })
-  }, [controller, createRequestId, onClaimedRun, submit])
+    controller.updateCallbacks({ submit, onClaimedRun, createRequestId, resolveRequestInputId })
+    return () => {
+      controller.updateCallbacks({
+        submit: uninitializedSubmit,
+        onClaimedRun: ignoreClaimedRun,
+        createRequestId,
+      })
+    }
+  }, [controller, createRequestId, onClaimedRun, submit, resolveRequestInputId])
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -53,20 +72,44 @@ export function useServerMessageQueue({
   )
 
   useEffect(() => {
-    void controller.refresh()
-  }, [controller])
+    if (enabled) void controller.refresh()
+  }, [controller, enabled])
 
+  const awaitingClaim = isAwaitingClaim(snapshot)
   useEffect(() => {
-    if (
-      snapshot.lastOperation.kind !== 'queued' &&
-      snapshot.lastOperation.kind !== 'reconciling' &&
-      !snapshot.items.some((item) => item.status === 'pending')
-    ) {
-      return
-    }
+    if (!enabled || !awaitingClaim) return
     const timer = window.setInterval(() => void controller.refresh(), pollIntervalMs)
     return () => window.clearInterval(timer)
-  }, [controller, pollIntervalMs, snapshot.items, snapshot.lastOperation.kind])
+  }, [awaitingClaim, controller, enabled, pollIntervalMs])
 
   return { controller, snapshot }
+}
+
+function isAwaitingClaim(snapshot: ServerMessageQueueSnapshot): boolean {
+  return (
+    snapshot.lastOperation.kind === 'queued' ||
+    snapshot.lastOperation.kind === 'reconciling' ||
+    snapshot.items.some((item) => item.status === 'pending')
+  )
+}
+
+export function useWatchForQueueArrivals(
+  conversationId: string | null | undefined,
+  controller: ServerMessageQueueController,
+  snapshot: ServerMessageQueueSnapshot,
+) {
+  const enabled = useAgentInboxAccepting()
+  const watch = Boolean(conversationId) && enabled && !isAwaitingClaim(snapshot)
+  useEffect(() => {
+    if (!watch) return
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') void controller.refresh()
+    }
+    const timer = window.setInterval(refreshVisible, INBOX_POLL_INTERVAL_MS)
+    document.addEventListener('visibilitychange', refreshVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshVisible)
+    }
+  }, [watch, controller])
 }

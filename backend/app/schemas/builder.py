@@ -11,10 +11,6 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
 
-# ---------------------------------------------------------------------------
-# BuilderStatus StrEnum
-# ---------------------------------------------------------------------------
-
 
 class BuilderStatus(enum.StrEnum):
     """빌드 세션 상태."""
@@ -27,22 +23,36 @@ class BuilderStatus(enum.StrEnum):
     FAILED = "failed"
 
 
-# ---------------------------------------------------------------------------
-# Builder 요청/응답
-# ---------------------------------------------------------------------------
+class BuilderRoomOrigin(BaseModel):
+    room_id: uuid.UUID
+    task_id: uuid.UUID
+
+
+class BuilderRoomReturn(BuilderRoomOrigin):
+    request_id: uuid.UUID
+    agent_id: uuid.UUID | None
+    open: bool
+    own_request: bool
+    message_id: uuid.UUID
+    message: str | None
+    confirmation_key: uuid.UUID | None = None
+    new_work_key: uuid.UUID | None = None
 
 
 class BuilderStartRequest(BaseModel):
-    """POST /api/builder/start — 빌드 세션 시작 요청."""
+    """POST /api/builder — 빌드 세션 시작 요청."""
 
     user_request: str = Field(..., min_length=1, max_length=2000)
+    client_request_id: uuid.UUID | None = None
+    room_origin: BuilderRoomOrigin | None = None
 
 
-class BuilderSessionResponse(BaseModel):
+class _BuilderSessionDetails(BaseModel):
     """빌드 세션 상태 응답."""
 
     id: uuid.UUID
     status: BuilderStatus
+    has_room_return: bool = False
     current_phase: int = 0
     user_request: str
     intent: AgentCreationIntent | None = None
@@ -58,9 +68,13 @@ class BuilderSessionResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-# ---------------------------------------------------------------------------
-# AgentCreationIntent (Phase 2 출력)
-# ---------------------------------------------------------------------------
+class BuilderSessionResponse(_BuilderSessionDetails):
+    conversation_id: uuid.UUID | None = None
+
+
+class BuilderConversationResponse(_BuilderSessionDetails):
+    conversation_id: uuid.UUID
+    conversation_agent_id: uuid.UUID
 
 
 class AgentCreationIntent(BaseModel):
@@ -91,11 +105,6 @@ class AgentCreationIntent(BaseModel):
         return validate_identity_mode(v)
 
 
-# ---------------------------------------------------------------------------
-# Tool Recommendation (Phase 3 출력)
-# ---------------------------------------------------------------------------
-
-
 class ToolRecommendation(BaseModel):
     """도구 추천 서브에이전트의 개별 추천 항목.
 
@@ -111,22 +120,12 @@ class ToolRecommendation(BaseModel):
     kind: Literal["tool", "mcp", "skill"] = "tool"
 
 
-# ---------------------------------------------------------------------------
-# Middleware Recommendation (Phase 4 출력)
-# ---------------------------------------------------------------------------
-
-
 class MiddlewareRecommendation(BaseModel):
     """미들웨어 추천 서브에이전트의 개별 추천 항목."""
 
     middleware_name: str
     description: str
     reason: str
-
-
-# ---------------------------------------------------------------------------
-# DraftAgentConfig (Phase 6-7 출력, confirm 입력)
-# ---------------------------------------------------------------------------
 
 
 class DraftAgentConfig(BaseModel):
@@ -147,11 +146,6 @@ class DraftAgentConfig(BaseModel):
     @classmethod
     def _validate_identity_mode(cls, v: str) -> str:
         return validate_identity_mode(v)
-
-
-# ---------------------------------------------------------------------------
-# Builder SSE 이벤트 데이터
-# ---------------------------------------------------------------------------
 
 
 class PhaseProgressEvent(BaseModel):
@@ -184,11 +178,6 @@ class BuildErrorEvent(BaseModel):
     recoverable: bool = False
 
 
-# ---------------------------------------------------------------------------
-# BuilderState (LangGraph 내부 상태 — TypedDict로 실제 사용, 여기는 문서용)
-# ---------------------------------------------------------------------------
-
-
 class BuilderStateSchema(BaseModel):
     """LangGraph BuilderState의 Pydantic 미러 (문서/검증용).
 
@@ -213,5 +202,4 @@ class BuilderStateSchema(BaseModel):
     default_model_name: str = ""
 
 
-# Pydantic v2 모델 재구성 (forward references 해결)
 BuilderSessionResponse.model_rebuild()

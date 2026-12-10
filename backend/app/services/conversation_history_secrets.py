@@ -80,8 +80,6 @@ async def _collect_agent_secrets(
         matched = await _provider_credential_id(db, agent)
         if matched is not None:
             credential_ids.add(matched)
-    # Tier 4 may serve any active company key of the provider; masking every one of them
-    # over-masks at worst.
     definition_key = PROVIDER_TO_DEFINITION_KEY.get(model.provider)
     if definition_key is not None and agent.tenant_id is not None:
         for company in await company_credentials_for(db, agent.tenant_id, definition_key):
@@ -110,6 +108,8 @@ async def _collect_agent_secrets(
         if {row.id for row in fallback_models} != set(fallback_ids):
             raise HistorySecretSourceError("fallback model source is incomplete")
         for fallback in fallback_models:
+            if fallback.default_credential_id is not None:
+                credential_ids.add(fallback.default_credential_id)
             collect_url_userinfo(fallback.base_url, secrets)
 
     payloads = await _credential_payloads(db, credential_ids)

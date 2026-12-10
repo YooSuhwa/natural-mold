@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from e2e_runner_contract import (  # noqa: E402
+from e2e_runner_contract import (
     E2eContractError,
     E2eDsns,
     build_e2e_dsns,

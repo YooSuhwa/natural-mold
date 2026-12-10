@@ -30,7 +30,6 @@ export function TriggersTab({ agentId, onRequestDelete }: TriggersTabProps) {
   const { data: triggers } = useTriggers(agentId)
   const createTrigger = useCreateTrigger(agentId)
   const updateTrigger = useUpdateTrigger(agentId)
-  // Plan 13.9 row 3: creating a schedule needs can_run on the agent.
   const { canRun } = useAgentAccess()
 
   const [showForm, setShowForm] = useState(false)

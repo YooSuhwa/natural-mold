@@ -27,7 +27,6 @@ def test_normalize_litellm_drops_sample_spec_and_keeps_known_models() -> None:
     }
     out = normalize.normalize_litellm(raw)
 
-    # sample_spec dropped, two real entries remain.
     keys = sorted(out.keys())
     assert ("anthropic", "claude-haiku-4-5") in keys
     assert ("openai", "gpt-4o") in keys
@@ -56,7 +55,6 @@ def test_normalize_openrouter_extracts_pricing_and_modalities() -> None:
                 "pricing": {"prompt": "0.000001", "completion": "0.000005"},
                 "supported_parameters": ["tools", "reasoning"],
             },
-            # Missing 'id' is dropped.
             {"name": "no-id"},
         ]
     }
@@ -69,8 +67,8 @@ def test_normalize_openrouter_extracts_pricing_and_modalities() -> None:
     assert entry.max_output_tokens == 64000
     assert entry.cost_per_input_token == Decimal("0.000001")
     assert entry.cost_per_output_token == Decimal("0.000005")
-    assert entry.supports_vision is True  # image in input modalities
-    assert entry.supports_function_calling is True  # tools in supported
+    assert entry.supports_vision is True
+    assert entry.supports_function_calling is True
     assert entry.supports_reasoning is True
     assert entry.sources == ["openrouter"]
 
@@ -82,16 +80,15 @@ def test_normalize_llm_prices_converts_per_million_to_per_token() -> None:
                 "id": "claude-3-haiku",
                 "vendor": "anthropic",
                 "name": "Claude 3 Haiku",
-                "input": 0.25,  # per million
+                "input": 0.25,
                 "output": 1.25,
             },
-            {"id": "broken"},  # vendor missing → dropped
+            {"id": "broken"},
         ]
     }
     out = normalize.normalize_llm_prices(raw)
     assert ("anthropic", "claude-3-haiku") in out
     entry = out[("anthropic", "claude-3-haiku")]
-    # 0.25 / 1_000_000 = 2.5e-07
     assert entry.cost_per_input_token == Decimal("0.25") / Decimal("1000000")
     assert entry.cost_per_output_token == Decimal("1.25") / Decimal("1000000")
     assert entry.sources == ["llm_prices"]
@@ -112,7 +109,6 @@ def test_normalize_pydantic_genai_handles_dict_and_list_prices() -> None:
                     "id": "claude-opus-4-6",
                     "name": "Claude Opus 4.6",
                     "context_window": 200000,
-                    # Tiered pricing wrapped in a list — pick the unconstrained baseline.
                     "prices": [
                         {
                             "prices": {
@@ -127,7 +123,6 @@ def test_normalize_pydantic_genai_handles_dict_and_list_prices() -> None:
                 },
             ],
         },
-        # Garbage entry should be ignored, not crash.
         "junk",
     ]
     out = normalize.normalize_pydantic_genai(raw)
@@ -138,7 +133,6 @@ def test_normalize_pydantic_genai_handles_dict_and_list_prices() -> None:
     assert haiku.context_window == 200000
 
     opus = out[("anthropic", "claude-opus-4-6")]
-    # base = 5 / 1M
     assert opus.cost_per_input_token == Decimal("5") / Decimal("1000000")
     assert opus.cost_per_output_token == Decimal("25") / Decimal("1000000")
 
@@ -147,6 +141,5 @@ def test_provider_alias_normalizes_known_variants() -> None:
     assert normalize._normalize_provider("Azure_OpenAI") == "azure_openai"
     assert normalize._normalize_provider("googleai") == "google_genai"
     assert normalize._normalize_provider("x-ai") == "xai"
-    # Unknown values pass through lowercased so we never silently drop data.
     assert normalize._normalize_provider("WeirdNew") == "weirdnew"
     assert normalize._normalize_provider(None) is None

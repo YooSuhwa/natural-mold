@@ -141,7 +141,6 @@ async def test_worker_metrics_baseline_excludes_pre_input_checkpoint_usage(
 async def test_owner_worker_polls_durable_steer_and_acknowledges_terminal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a running worker whose executor is blocked in model work.
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
         conversation = await db.get(Conversation, conversation_id)
@@ -207,7 +206,6 @@ async def test_owner_worker_polls_durable_steer_and_acknowledges_terminal(
     with anyio.fail_after(2):
         await entered.wait()
 
-    # When another process persists steer cancellation intent without local task access.
     async with TestSession() as db:
         active = await db.get(ConversationRun, run_id, with_for_update=True)
         assert active is not None
@@ -217,7 +215,6 @@ async def test_owner_worker_polls_durable_steer_and_acknowledges_terminal(
     assert task is not None
     await task
 
-    # Then the owning worker observes DB intent and writes terminal acknowledgement.
     async with TestSession() as db:
         terminal = await db.get(ConversationRun, run_id)
         assert terminal is not None
@@ -319,7 +316,6 @@ async def test_failed_worker_persists_partial_usage_once(
 
 @pytest.mark.asyncio
 async def test_duplicate_nonowner_does_not_acknowledge_owned_canceling_run() -> None:
-    # Given a canceling run that another worker already owns.
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
         conversation = await db.get(Conversation, conversation_id)
@@ -364,7 +360,6 @@ async def test_duplicate_nonowner_does_not_acknowledge_owned_canceling_run() -> 
     assert duplicate_task is not None
     await duplicate_task
 
-    # Then the duplicate exits without pretending the owning worker acknowledged.
     async with TestSession() as db:
         durable = await db.get(ConversationRun, run_id)
     assert executor_called is False
@@ -375,7 +370,6 @@ async def test_duplicate_nonowner_does_not_acknowledge_owned_canceling_run() -> 
 
 @pytest.mark.asyncio
 async def test_repeated_steer_inputs_dispatch_in_persisted_order(db: AsyncSession) -> None:
-    # Given two corrections accepted while one predecessor remains active.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
@@ -423,7 +417,6 @@ async def test_repeated_steer_inputs_dispatch_in_persisted_order(db: AsyncSessio
         is None
     )
 
-    # When the predecessor acknowledges cancellation and each correction completes.
     await conversation_run_service.transition_run(
         db,
         active,
@@ -439,7 +432,6 @@ async def test_repeated_steer_inputs_dispatch_in_persisted_order(db: AsyncSessio
         db, conversation_id=conversation_id, context=unit_context(TEST_USER_ID)
     )
 
-    # Then no correction overlaps and persisted FIFO breaks ties between steers.
     assert first_claim.input.id == first.id
     assert second_claim is not None
     assert second_claim.input.id == second.id
@@ -450,7 +442,6 @@ async def test_recovery_launches_claim_committed_before_task_start(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a claimed run committed with no process-local task.
     conversation_id = await seed_conversation_with_agent()
     queued = await conversation_run_queue_service.enqueue_input(
         db,
@@ -477,17 +468,14 @@ async def test_recovery_launches_claim_committed_before_task_start(
 
     monkeypatch.setattr(conversation_run_queue_worker, "launch_claimed_input", record_launch)
 
-    # When periodic recovery scans durable state.
     count = await conversation_run_queue_worker.recover_conversation_queue()
 
-    # Then it launches the exact committed input once.
     assert count == 1
     assert launched == [queued.id]
 
 
 @pytest.mark.asyncio
 async def test_recovery_terminalizes_claim_for_inactive_user(db: AsyncSession) -> None:
-    # Given a claim committed before its user is deactivated.
     conversation_id = await seed_conversation_with_agent()
     queued = await conversation_run_queue_service.enqueue_input(
         db,
@@ -510,10 +498,8 @@ async def test_recovery_terminalizes_claim_for_inactive_user(db: AsyncSession) -
     user.is_active = False
     await db.commit()
 
-    # When recovery rehydrates the stored identity.
     await conversation_run_queue_worker.launch_claimed_input(queued.id)
 
-    # Then invalid identity cannot leave the one-active slot stuck.
     await db.refresh(claimed.run)
     failed_input = await db.get(ConversationRunInput, queued.id)
     assert failed_input is not None
@@ -529,7 +515,6 @@ async def test_stale_sweep_does_not_ack_or_dispatch_over_live_remote_owner(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a remotely owned canceling run, a correction, and an owner still executing.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
@@ -579,7 +564,6 @@ async def test_stale_sweep_does_not_ack_or_dispatch_over_live_remote_owner(
         owner_alive.set()
         await release_owner.wait()
 
-    # When a non-owner stale sweep and recovery run, including after manual resume.
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(remote_owner)
         await owner_alive.wait()
@@ -595,7 +579,6 @@ async def test_stale_sweep_does_not_ack_or_dispatch_over_live_remote_owner(
         second_recovery = await conversation_run_queue_worker.recover_conversation_queue()
         release_owner.set()
 
-    # Then no non-owner path fabricates ACK or claims a concurrent successor.
     await db.refresh(active)
     await db.refresh(conversation)
     queued = await db.scalar(
@@ -614,7 +597,6 @@ async def test_startup_sweep_then_recovery_finishes_workerless_cancel_before_sta
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an old workerless claimed run canceled before launch and a successor.
     conversation_id = await seed_conversation_with_agent()
     first = await conversation_run_queue_service.enqueue_input(
         db,
@@ -671,7 +653,6 @@ async def test_startup_sweep_then_recovery_finishes_workerless_cancel_before_sta
     registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="startup-worker")
     conversation_run_worker.reset_run_task_registry_for_tests(registry)
 
-    # When startup runs stale sweep before queue recovery.
     await conversation_run_service.sweep_stale_conversation_runs(session_factory=TestSession)
     await db.refresh(claimed.run)
     assert claimed.run.status == "canceling"
@@ -684,7 +665,6 @@ async def test_startup_sweep_then_recovery_finishes_workerless_cancel_before_sta
         if task is not None:
             await task
 
-    # Then the proven workerless finalizer ACKs and exactly one successor runs.
     await db.refresh(claimed.run)
     await db.refresh(first)
     successor = await db.scalar(
@@ -706,7 +686,6 @@ async def test_stale_remote_owner_with_ordinary_queue_pauses_automatic_dispatch(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an old remotely owned run with no cancel intent and a normal queued input.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
@@ -749,11 +728,9 @@ async def test_stale_remote_owner_with_ordinary_queue_pauses_automatic_dispatch(
         conversation_run_worker.RunTaskRegistry(worker_instance_id="sweeper")
     )
 
-    # When heartbeat-based stale sweep runs while the remote executor may still be alive.
     await conversation_run_service.sweep_stale_conversation_runs(session_factory=TestSession)
     recovered = await conversation_run_queue_worker.recover_conversation_queue()
 
-    # Then legacy stale status may advance, but automatic queue dispatch remains paused.
     await db.refresh(active)
     await db.refresh(conversation)
     assert active.status == "stale"
@@ -768,7 +745,6 @@ async def test_startup_recovers_workerless_direct_cancel_then_dispatches_once(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an old direct/reject run canceled before worker start and a paused successor.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
@@ -822,7 +798,6 @@ async def test_startup_recovers_workerless_direct_cancel_then_dispatches_once(
     registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="startup-worker")
     conversation_run_worker.reset_run_task_registry_for_tests(registry)
 
-    # When startup sweeps then recovers, followed by the user's explicit resume.
     await conversation_run_service.sweep_stale_conversation_runs(session_factory=TestSession)
     await db.refresh(direct)
     assert direct.status == "canceling"
@@ -842,7 +817,6 @@ async def test_startup_recovers_workerless_direct_cancel_then_dispatches_once(
         if task is not None:
             await task
 
-    # Then workerless proof ACKs the direct run and one successor executes.
     await db.refresh(direct)
     successor = await db.scalar(
         select(ConversationRunInput).where(

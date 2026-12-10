@@ -2,7 +2,7 @@
 
 Mirrors :mod:`tests.test_migration_m20` so the in-memory SQLite engine is
 enough to catch regressions; a Postgres round-trip is verified manually
-(see CHECKPOINT.md).
+(see tasks/archive/CHECKPOINT-greenfield-credentials.md).
 """
 
 from __future__ import annotations
@@ -70,11 +70,7 @@ async def test_upgrade_downgrade_roundtrip() -> None:
     engine = create_engine("sqlite://")
     try:
         with engine.connect() as conn:
-            # The aggregate tables FK to users / agents / models — bootstrap
-            # those so foreign-key DDL succeeds even on SQLite.
-            conn.exec_driver_sql(
-                "CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT, name TEXT)"
-            )
+            conn.exec_driver_sql("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT, name TEXT)")
             conn.exec_driver_sql(
                 "CREATE TABLE models (id TEXT PRIMARY KEY, provider TEXT, "
                 "model_name TEXT, display_name TEXT)"
@@ -118,9 +114,7 @@ def test_upgrade_idempotent_when_table_exists() -> None:
     engine = create_engine("sqlite://")
     try:
         with engine.connect() as conn:
-            conn.exec_driver_sql(
-                "CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT, name TEXT)"
-            )
+            conn.exec_driver_sql("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT, name TEXT)")
             conn.exec_driver_sql(
                 "CREATE TABLE models (id TEXT PRIMARY KEY, provider TEXT, "
                 "model_name TEXT, display_name TEXT)"
@@ -129,8 +123,6 @@ def test_upgrade_idempotent_when_table_exists() -> None:
                 "CREATE TABLE agents (id TEXT PRIMARY KEY, user_id TEXT, "
                 "name TEXT, system_prompt TEXT, model_id TEXT, status TEXT)"
             )
-            # Pre-create one of the aggregate tables to exercise the
-            # ``_has_table`` short-circuit.
             conn.exec_driver_sql(
                 "CREATE TABLE daily_spend_user "
                 "(id TEXT PRIMARY KEY, date DATE, user_id TEXT, "

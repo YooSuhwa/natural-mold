@@ -61,7 +61,7 @@ async def _turn(db: AsyncSession, *, attempts: list[int]) -> tuple[uuid.UUID, Me
         tool_call_id=None,
         created_at=conv.created_at,
     )
-    for attempt in attempts:  # each re-ask is its own (resume) run record
+    for attempt in attempts:
         run_id = str(uuid.uuid4())
         await trace_storage.append_events(
             db,
@@ -80,7 +80,7 @@ async def _turn(db: AsyncSession, *, attempts: list[int]) -> tuple[uuid.UUID, Me
 
 
 async def _hydrate(db: AsyncSession, conversation_id: uuid.UUID, *responses: MessageResponse):
-    await chat_service._hydrate_pending_interrupt_tool_calls(  # noqa: SLF001
+    await chat_service._hydrate_pending_interrupt_tool_calls(
         db, conversation_id=conversation_id, responses=list(responses)
     )
 

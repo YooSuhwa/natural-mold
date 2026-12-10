@@ -108,6 +108,7 @@ class SkillResponse(BaseModel):
     size_bytes: int
     used_by_count: int
     package_metadata: dict[str, Any] | None
+    approval_default: dict[str, Any] | None = None
     credential_requirements: list[dict[str, Any]] | None = None
     execution_profile: dict[str, Any] | None = None
     current_revision_id: uuid.UUID | None = None
@@ -117,10 +118,6 @@ class SkillResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    # ADR-017 Slice A — origin/publication/installation derivation
-    # populated by the router via ``origin_service.derive_*``. ``origin``
-    # is always populated; ``publication`` defaults to ``not_published``;
-    # ``installation`` defaults to ``installed=False``.
     origin_summary: ResourceOriginSummaryOut | None = None
     publication_summary: ResourcePublicationSummaryOut | None = None
     installation: MarketplaceInstallationSummary | None = None
@@ -143,11 +140,6 @@ class SkillBrief(BaseModel):
 
 class SkillTextContentResponse(BaseModel):
     content: str
-
-
-# ---------------------------------------------------------------------------
-# Credential binding API (ADR-017 Slice D)
-# ---------------------------------------------------------------------------
 
 
 class SkillCredentialRequirementOut(BaseModel):

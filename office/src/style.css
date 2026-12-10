@@ -1,0 +1,267 @@
+@import "tailwindcss" source(none);
+@import "@moldy/design-tokens/tokens.css";
+@source "./studio.tsx";
+:root {
+  font-family: "Inter", system-ui, sans-serif;
+  color: #243e37;
+  background: #f4f1e7;
+}
+* {
+  box-sizing: border-box;
+}
+main {
+  display: grid;
+  grid-template-rows: auto minmax(18rem, 1fr) auto;
+  min-height: 100svh;
+  height: 100svh;
+}
+header,
+aside,
+nav {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+header,
+aside {
+  padding: 0.9rem clamp(1rem, 3vw, 3rem);
+  background: #faf8ee;
+}
+header {
+  justify-content: space-between;
+  border-bottom: 1px solid #d3cbb7;
+}
+h1 {
+  font-family: Georgia, serif;
+  font-weight: 600;
+  font-size: 1.5rem;
+}
+header span,
+h2 {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+section {
+  position: relative;
+  min-height: 0;
+}
+canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+nav {
+  position: absolute;
+  bottom: 0.8rem;
+  left: 50%;
+  transform: translateX(-50%);
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  padding: 0.35rem;
+  border-radius: 0.8rem;
+  background: #faf9f0ed;
+}
+button {
+  min-height: 2.5rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid #d6d4c7;
+  border-radius: 0.5rem;
+  background: #fffdf4;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+button:is(:hover, [aria-pressed="true"]) {
+  background: #d4e9dd;
+  border-color: #738f80;
+}
+button:focus-visible {
+  outline: 3px solid #186955;
+}
+.studio-period,
+.studio-period [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.studio-period {
+  flex-wrap: wrap;
+}
+.weather-controls {
+  padding-inline-start: 0.55rem;
+  margin-inline-start: 0.3rem;
+  border-inline-start: 1px solid #d3cbb7;
+}
+.studio-period > span {
+  margin-right: 0.5rem;
+}
+.studio-period button {
+  min-height: 2.1rem;
+  padding: 0.2rem 0.55rem;
+}
+section p {
+  position: absolute;
+  inset: 30% 1rem auto;
+  text-align: center;
+}
+@media (max-width: 600px) {
+  nav {
+    gap: 0.2rem;
+  }
+  .office-studio:has(.water-trial[open], .leisure-trial[open]) > section {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .office-studio:has(.water-trial[open], .leisure-trial[open]) > section > nav {
+    position: static;
+    transform: none;
+    width: 100%;
+    max-width: none;
+    border-radius: 0;
+  }
+  aside {
+    padding: 0.55rem;
+  }
+  button {
+    padding: 0.3rem 0.48rem;
+  }
+  h2 {
+    width: 100%;
+  }
+}
+.measurement {
+  padding: 0.75rem;
+  max-width: 90rem;
+  margin: 0 auto;
+}
+.measure-stage {
+  height: 65svh;
+  margin-top: 0.5rem;
+}
+.measurement pre {
+  font: 0.85rem/1.5 monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.room-roster {
+  display: block;
+  height: auto;
+}
+.room-roster article {
+  max-width: 52rem;
+  margin: 2rem auto;
+  padding: 0 1.25rem;
+}
+.room-roster h2 {
+  font-size: 1.45rem;
+  margin-bottom: 1rem;
+}
+.room-roster section {
+  padding: 1rem 0;
+  border-top: 1px solid var(--border);
+}
+.room-roster h3 {
+  font-weight: 650;
+}
+.room-roster a {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.room-roster small {
+  color: var(--muted-foreground);
+}
+.room-roster li {
+  margin-top: 0.35rem;
+}
+.traffic-panel {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+}
+.traffic-panel summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 600;
+}
+.traffic-panel fieldset {
+  margin-top: 0.5rem;
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.traffic-panel ul {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.25rem;
+}
+
+@media (min-width: 980px) {
+  .office-studio > aside {
+    padding-block: 0.55rem;
+  }
+  .office-studio .traffic-panel:not([open]) {
+    flex-basis: auto;
+    margin-inline-start: 0.75rem;
+  }
+}
+.passage-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+:is(.office-product, .room-roster, .real-office) {
+  color-scheme: light;
+  color: var(--foreground);
+  background: var(--moldy-surface);
+}
+.dark :is(.office-product, .room-roster, .real-office) {
+  color-scheme: dark;
+}
+:is(.office-product, .room-roster, .real-office) :is(header, aside) {
+  color: var(--foreground);
+  background: var(--moldy-surface-raised);
+  border-color: var(--border);
+}
+:is(.office-product, .room-roster, .real-office) h1 {
+  font-family: inherit;
+}
+:is(.office-product, .room-roster, .real-office) :is(button, select, input) {
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--input);
+  border-radius: var(--moldy-radius-control);
+}
+:is(.office-product, .room-roster, .real-office)
+  button:is(:hover, [aria-pressed="true"]) {
+  color: var(--accent-foreground);
+  background: var(--accent);
+  border-color: var(--moldy-border-mint);
+}
+:is(.office-product, .room-roster, .real-office) a {
+  color: var(--primary-strong-text);
+}
+:is(.office-product, .room-roster, .real-office)
+  :is(button, a, input, select, summary):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 1px var(--primary-strong);
+}
+.office-room-panel,
+.office-room-card {
+  color: var(--card-foreground);
+  background: var(--moldy-surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--moldy-radius-card);
+  padding: var(--moldy-card-pad);
+}
+.office-room-panel {
+  box-shadow: var(--moldy-shadow-card);
+}
+.office-room-card {
+  box-shadow: var(--moldy-shadow-soft);
+}

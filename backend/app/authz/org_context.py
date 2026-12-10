@@ -6,6 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 from sqlalchemy.sql import Select
 
 from app.exceptions import AppError
@@ -55,6 +56,8 @@ async def resolve_org_context(
     database on every request so suspension/removal never depends on a process TTL.
     """
     query = active_memberships(user.id).execution_options(populate_existing=True)
+    if not db.identity_map and not db.new:
+        query = query.options(load_only(Organization.status), load_only(Tenant.status))
     if cookie is not None:
         try:
             requested = UUID(cookie)
@@ -77,14 +80,18 @@ async def resolve_org_context(
                 )
             ).first()
         if membership is None:
-            # Plan 8.1: a suspended company denies every request with tenant_suspended,
-            # including members whose fallback found no active company to pick.
             membership = (
                 await db.execute(query.where(Tenant.status == "suspended").limit(1))
             ).first()
         if membership is None:
             raise AppError(code="no_organization", message="참여한 조직이 없습니다", status=409)
-    organization, tenant = membership
+    return context_from_membership(user, *membership)
+
+
+def context_from_membership(
+    user: OrganizationActor, organization: Organization, tenant: Tenant
+) -> OrgContext:
+    """Validate the selected membership's organization and company lifecycle."""
     if tenant.status == "suspended":
         raise AppError(code="tenant_suspended", message="회사가 정지되었습니다", status=403)
     if tenant.status != "active" or organization.status != "active":

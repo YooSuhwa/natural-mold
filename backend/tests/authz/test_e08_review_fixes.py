@@ -107,7 +107,7 @@ async def test_re_add_during_the_sweep_keeps_the_member_conversation(db: AsyncSe
     assert member is not None
     member.status, member.removed_at = "active", None
     await db.commit()
-    prelock = retention_sweep._member_prelock(ORG)  # noqa: SLF001 - the sweep's lock order
+    prelock = retention_sweep._member_prelock(ORG)
     deleted = await retention_conversations.delete_conversations(db, listed, owned, prelock)
     assert deleted == 0
     assert await exists(Conversation, conversation)
@@ -158,7 +158,7 @@ async def test_sweep_removes_the_company_artifact_tree(
     await set_retention(db, conversation_days=30)
     conversation = await add_conversation(db, agent, user=TEST_USER_ID, last_activity=days_ago(40))
     company = tmp_path / "tenants" / str(TEST_TENANT_ID) / "conversations" / str(conversation)
-    legacy = tmp_path / "conversations" / str(conversation)  # written before I-08
+    legacy = tmp_path / "conversations" / str(conversation)
     for tree in (company, legacy):
         (tree / "artifact" / "v1").mkdir(parents=True)
         (tree / "artifact" / "v1" / "report.md").write_text("x")

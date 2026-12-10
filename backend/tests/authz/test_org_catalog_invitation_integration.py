@@ -93,19 +93,16 @@ async def test_live_catalog_scope_and_serialized_invitation_retries(
                             .where(physical.c.id == model.id)
                             .values(tenant_id=tenant.id)
                         )
-                # Given: actual company-scoped models and a platform system tool.
                 path = f"/api/orgs/{organization.id}/catalog-policy"
                 original = await client.get(path)
                 assert original.status_code == 200
                 ids = {row["id"] for row in original.json()["items"]}
                 assert str(models[0].id) in ids and str(models[1].id) not in ids
-                # When: policy is changed through authenticated HTTP on B11.
                 changed = await client.put(
                     path,
                     json={"items": [{"type": "tool", "id": str(tool.id), "enabled": False}]},
                     headers={**login.headers(), "If-Match": original.headers["etag"]},
                 )
-                # Then: one durable audit and override commit atomically.
                 assert changed.status_code == 200
                 async with sessions() as db:
                     events = list(
@@ -135,12 +132,9 @@ async def test_live_catalog_scope_and_serialized_invitation_retries(
                         )
                     )
 
-                # Given: two HTTP retries for the same pending invitation.
-                # When: separate PostgreSQL request transactions race.
                 async with anyio.create_task_group() as tasks:
                     tasks.start_soon(invite)
                     tasks.start_soon(invite)
-                # Then: the organization lock prevents duplicate rows and token hashes.
                 assert sorted(reply.status_code for reply in replies) == [200, 201]
                 assert replies[0].json()["id"] == replies[1].json()["id"]
                 assert replies[0].json()["token"] == replies[1].json()["token"]
@@ -155,7 +149,6 @@ async def test_live_catalog_scope_and_serialized_invitation_retries(
                     assert len(rows) == 1
                     assert rows[0].id == UUID(replies[0].json()["id"])
 
-                # Reissuing the same original link is also serialized across request sessions.
                 resent: list[Response] = []
 
                 async def resend() -> None:

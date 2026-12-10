@@ -20,7 +20,6 @@ pytestmark = pytest.mark.integration
 
 
 async def test_auth_interrupt_survives_closed_connection_and_rebuilt_graph() -> None:
-    # Given: a dedicated schema inside the runner-owned throwaway database.
     url = (
         make_url(os.environ["INTEGRATION_DATABASE_URL"])
         .set(drivername="postgresql")
@@ -61,7 +60,6 @@ async def test_auth_interrupt_survives_closed_connection_and_rebuilt_graph() -> 
                 first = await graph.ainvoke({"messages": [HumanMessage(content="act")]}, config)
                 interrupt_id = first["__interrupt__"][0].id
                 assert calls == []
-            # When: the HTTP/DB connection and graph are reconstructed after authentication.
             async with await AsyncConnection[DictRow].connect(
                 url, autocommit=True, row_factory=dict_row
             ) as conn:
@@ -77,7 +75,6 @@ async def test_auth_interrupt_survives_closed_connection_and_rebuilt_graph() -> 
                 final = await graph.ainvoke(
                     Command(resume={"type": "respond", "message": "retry"}), config
                 )
-                # Then: the persisted call resumes once, rather than rerunning the model request.
                 assert "__interrupt__" not in final
                 assert calls == ["action"]
         finally:

@@ -10,14 +10,11 @@ import { useIsToolGroupChild } from './tool-group-child-context'
 import { useMcpToolServer, useToolIcon } from './tool-icon-context'
 import { SearchRender } from './search-tool-ui'
 import { looksLikeSearchResults } from './search-tool-data'
+import { isWorkflowToolName, WorkflowToolCard } from './workflow-tool-ui'
 import { ChatImage } from '@/components/chat/chat-image'
 import { useChatConversationId } from '@/components/chat/conversation-context'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
 import { toolCallChildLabel } from '@/lib/chat/tool-group-meta'
-
-// ──────────────────────────────────────────────
-// ToolFallbackPanel — 확장 가능 도구 패널
-// ──────────────────────────────────────────────
 
 interface ToolFallbackPanelProps {
   toolName: string
@@ -27,7 +24,6 @@ interface ToolFallbackPanelProps {
   toolCallId?: string
 }
 
-/** 도구 결과 JSON에서 이미지 URL을 추출 */
 function extractImageUrls(data: unknown): string[] {
   const urls: string[] = []
   if (!data) return urls
@@ -54,18 +50,14 @@ function extractImageUrls(data: unknown): string[] {
     }
   }
 
-  // 도구 결과가 JSON 문자열로 전달되는 경우 파싱 시도 (일부 MCP/HTTP 도구)
   if (typeof data === 'string') {
     try {
       walk(JSON.parse(data))
-    } catch {
-      // not JSON
-    }
+    } catch {}
   } else if (typeof data === 'object') {
     walk(data)
   }
 
-  // MCP 도구 결과: [{type:'text', text:'JSON문자열'}] 형태 처리
   if (Array.isArray(data)) {
     for (const item of data) {
       if (
@@ -76,9 +68,7 @@ function extractImageUrls(data: unknown): string[] {
       ) {
         try {
           walk(JSON.parse((item as Record<string, unknown>).text as string))
-        } catch {
-          // not JSON
-        }
+        } catch {}
       }
     }
   }
@@ -166,7 +156,6 @@ export function ToolFallbackPanel({
   const conversationId = useChatConversationId()
   const leadingIcon = useToolIcon(toolName)
   const mcpServerName = useMcpToolServer(toolName)
-  // 그룹 자식이면 도구명(그룹 헤더에 이미 있음) 대신 호출별 인자/결과 요약을 제목으로.
   const isGroupChild = useIsToolGroupChild()
   const pillTitle = (isGroupChild ? toolCallChildLabel(args, result) : null) ?? toolName
   const hasArgs = args && Object.keys(args).length > 0
@@ -248,17 +237,12 @@ export function ToolFallbackPanel({
   )
 }
 
-// ──────────────────────────────────────────────
-// GenericToolFallback — 미등록 도구용 폴백 UI
-// ──────────────────────────────────────────────
-
 function resolveStatus(statusType: string): 'running' | 'complete' | 'error' {
   if (statusType === 'running') return 'running'
   if (statusType === 'complete') return 'complete'
   return 'error'
 }
 
-/** 등록되지 않은 도구를 위한 GroupedParts 폴백 UI. */
 export function GenericToolFallback({
   toolName,
   args,
@@ -269,9 +253,9 @@ export function GenericToolFallback({
   readonly toolCallId?: string
   readonly status: { readonly type: string }
 }) {
-  // shape 기반 검색 라우팅 — 이름 매칭이 어긋난 검색 도구(사용자가 이름을
-  // 바꾼 registry 도구, MCP 검색 도구)도 결과가 검색 shape이면 리치 카드로
-  // 렌더한다. 판정은 보수적(results|items 배열 + title + url|link 필수).
+  if (isWorkflowToolName(toolName) && toolCallId) {
+    return <WorkflowToolCard toolCallId={toolCallId} result={result} />
+  }
   if (looksLikeSearchResults(result)) {
     return <SearchRender args={args as Record<string, unknown>} result={result} status={status} />
   }

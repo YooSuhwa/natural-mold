@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING
@@ -9,6 +10,7 @@ from app.config import settings
 
 if TYPE_CHECKING:
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from psycopg import AsyncConnection
     from psycopg_pool import AsyncConnectionPool
 
     from app.agent_runtime.lease_checkpoint_saver import LeaseCheckpointSaver
@@ -35,6 +37,18 @@ def _pool_size_kwargs(
     return {"min_size": pool_min_size, "max_size": pool_max_size}
 
 
+async def _check_connection(connection: AsyncConnection) -> None:
+    """Refuse a pooled connection that no longer answers, so the pool opens another.
+
+    A connection the database or the network closed while it sat in the pool is replaced
+    when it is taken out, before any statement uses it. A statement that was already sent
+    is never repeated here: whether it was applied is for its caller to find out.
+    """
+    from psycopg_pool import AsyncConnectionPool
+
+    await AsyncConnectionPool.check_connection(connection)
+
+
 async def _needs_setup(pool: AsyncConnectionPool) -> bool:
     """I-06: skip ``setup()`` (it issues CREATE) once every LangGraph migration is recorded.
 
@@ -52,6 +66,24 @@ async def _needs_setup(pool: AsyncConnectionPool) -> bool:
         return True
     latest = len(AsyncPostgresSaver.MIGRATIONS) - 1
     return row is None or row[0] is None or row[0] < latest
+
+
+async def _setup_schema(
+    conn_string: str, pool: AsyncConnectionPool, saver: AsyncPostgresSaver
+) -> None:
+    from psycopg import AsyncConnection
+
+    async with await AsyncConnection.connect(conn_string, autocommit=True) as gate:
+        while True:
+            async with gate.transaction():
+                cursor = await gate.execute(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended('moldy.ckpt_schema', 0))"
+                )
+                if await cursor.fetchone() == (True,):
+                    if await _needs_setup(pool):
+                        await saver.setup()
+                    return
+            await asyncio.sleep(0.1)
 
 
 async def init_checkpointer(
@@ -75,6 +107,7 @@ async def init_checkpointer(
         min_size=pool_size_kwargs["min_size"],
         max_size=pool_size_kwargs["max_size"],
         kwargs={"autocommit": True, "prepare_threshold": 0},
+        check=_check_connection,
     )
     try:
         await candidate_pool.open()
@@ -82,11 +115,11 @@ async def init_checkpointer(
             conn=candidate_pool  # type: ignore[arg-type]  # Pool도 Conn 인터페이스 호환
         )
         if await _needs_setup(candidate_pool):
-            await candidate_checkpointer.setup()
-    except BaseException:  # noqa: BLE001 - ownership boundary must close on cancellation too
+            await _setup_schema(conn_string, candidate_pool, candidate_checkpointer)
+    except BaseException:
         try:
             await candidate_pool.close()
-        except Exception:  # noqa: BLE001 - preserve the original setup/open failure
+        except Exception:
             logger.exception("Failed to close unsuccessful checkpointer candidate")
         raise
     _pool = candidate_pool

@@ -25,7 +25,6 @@ from tests.authz.membership_write_lock_fixture import (
 async def test_invitation_acceptance_locks_tenant_before_organization(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: a token hint identifying one existing company and organization.
     tenant = Tenant(name="Lock company", slug="lock-company", secrets_namespace="lock-company")
     db.add(tenant)
     await db.flush()
@@ -58,17 +57,14 @@ async def test_invitation_acceptance_locks_tenant_before_organization(
 
     monkeypatch.setattr(db, "scalar", record_locked_table)
 
-    # When: acceptance resolves and locks the hinted scope.
     await locked_invitation_scope(db, invitation.token_hash)
 
-    # Then: the shared parent is locked before its organization and invitation child.
     assert locked_tables == ["tenants", "organizations", "org_invitations"]
 
 
 async def test_default_registration_locks_tenant_before_organization(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: the fixed bootstrap company and its default organization.
     tenant = Tenant(
         id=DEFAULT_COMPANY_ID,
         name="Default lock company",
@@ -100,17 +96,14 @@ async def test_default_registration_locks_tenant_before_organization(
 
     monkeypatch.setattr(db, "scalar", record_locked_table)
 
-    # When: default registration resolves its company and organization.
     await locked_default_organization(db)
 
-    # Then: the fixed company is the parent lock.
     assert locked_tables == ["tenants", "organizations"]
 
 
 async def test_cross_company_invited_signup_locks_all_tenants_before_any_organization(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: first-account bootstrap is possible and an invitation targets another company.
     default = Tenant(
         id=DEFAULT_COMPANY_ID,
         name="Default company",
@@ -165,7 +158,6 @@ async def test_cross_company_invited_signup_locks_all_tenants_before_any_organiz
     monkeypatch.setattr(settings, "allow_first_user_as_admin", True)
     monkeypatch.setattr(settings, "registration_policy", "invite_only")
 
-    # When: registration prepares both possible bootstrap and invited scopes.
     await prepare_registration(
         db,
         RegisterRequest(
@@ -177,7 +169,6 @@ async def test_cross_company_invited_signup_locks_all_tenants_before_any_organiz
         ),
     )
 
-    # Then: every company parent precedes every organization and invitation child.
     assert locked_tables == [
         "tenants",
         "tenants",

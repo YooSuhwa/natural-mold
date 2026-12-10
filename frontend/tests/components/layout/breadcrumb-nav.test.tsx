@@ -1,12 +1,14 @@
 import { BreadcrumbNav } from '@/components/layout/breadcrumb-nav'
 import { render, screen } from '../../test-utils'
 
-const nav = vi.hoisted(() => ({ pathname: '/' }))
+const nav = vi.hoisted(() => ({ pathname: '/', roomQuery: vi.fn() }))
 const data = vi.hoisted(() => ({
   agent: undefined as { name: string } | undefined,
   skill: undefined as { name: string } | undefined,
   tenant: undefined as { name: string } | undefined,
   item: undefined as { name: string } | undefined,
+  workflow: undefined as { name: string } | undefined,
+  room: undefined as { name: string | null } | undefined,
 }))
 
 vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }))
@@ -22,6 +24,13 @@ vi.mock('@/lib/hooks/use-conversations', () => ({
 vi.mock('@/lib/hooks/use-skills', () => ({ useSkill: () => ({ data: data.skill }) }))
 vi.mock('@/lib/hooks/use-marketplace', () => ({
   useMarketplaceItem: () => ({ data: data.item }),
+}))
+vi.mock('@/lib/hooks/use-workflows', () => ({ useWorkflow: () => ({ data: data.workflow }) }))
+vi.mock('@/lib/hooks/use-rooms', () => ({
+  useRoom: (id: string) => {
+    nav.roomQuery(id)
+    return { data: data.room }
+  },
 }))
 vi.mock('@/lib/hooks/use-platform-tenants', () => ({
   usePlatformTenant: () => ({ data: data.tenant }),
@@ -41,13 +50,15 @@ function trail(pathname: string): string[] {
 
 describe('BreadcrumbNav (org-authz routes)', () => {
   beforeEach(() => {
-    data.agent = data.skill = data.tenant = data.item = undefined
+    nav.roomQuery.mockClear()
+    data.agent = data.skill = data.tenant = data.item = data.workflow = data.room = undefined
   })
 
   it('labels every settings route of the organization and company screens', () => {
     expect(trail('/settings/company')).toEqual(['설정', '회사'])
     expect(trail('/settings/company/policies')).toEqual(['설정', '회사', '회사 정책'])
     expect(trail('/settings/company/guardrails')).toEqual(['설정', '회사', '가드레일'])
+    expect(trail('/settings/company/audit')).toEqual(['설정', '회사', '회사 감사 기록'])
     expect(trail('/settings/company/members')).toEqual(['설정', '회사', '회사 구성원'])
     expect(trail('/settings/company/models')).toEqual(['설정', '회사', '모델과 LLM 설정'])
     expect(trail('/settings/company/sso')).toEqual(['설정', '회사', 'SSO와 도메인'])
@@ -79,12 +90,34 @@ describe('BreadcrumbNav (org-authz routes)', () => {
     expect(trail('/agents/new')).toEqual(['에이전트 만들기'])
   })
 
+  it('labels Projects and shows a room title only when the shared detail query returns it', () => {
+    expect(trail('/projects')).toEqual(['Projects'])
+    expect(trail('/projects/invalid-id')).toEqual(['Projects', '룸'])
+    expect(nav.roomQuery).not.toHaveBeenCalled()
+    expect(trail(`/projects/${UUID}`)).toEqual(['Projects', '룸'])
+    data.room = { name: null }
+    expect(trail(`/projects/${UUID}`)).toEqual(['Projects', '새 룸'])
+    data.room = { name: '회의 자료' }
+    expect(trail(`/projects/${UUID.toUpperCase()}`)).toEqual(['Projects', '회의 자료'])
+    expect(nav.roomQuery).toHaveBeenLastCalledWith(UUID)
+  })
+
   it('labels the trace debugger segment', () => {
     data.agent = { name: '사내 IT 헬프데스크' }
     expect(trail(`/agents/${UUID}/conversations/${UUID}/traces`)).toEqual([
       '사내 IT 헬프데스크',
       '대화',
       '실행 추적',
+    ])
+  })
+
+  it('labels a workflow run by its short id under the run history', () => {
+    data.workflow = { name: '고객 문의 처리' }
+    expect(trail(`/workflows/${UUID}/runs/${UUID}`)).toEqual([
+      '워크플로',
+      '고객 문의 처리',
+      '실행 기록',
+      `실행 ${UUID.slice(0, 8)}`,
     ])
   })
 

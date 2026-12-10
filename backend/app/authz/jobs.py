@@ -37,8 +37,10 @@ from app.authz.reconcile import TupleStore, reconcile_sessions
 from app.authz.reconcile_runs import close_stale, scheduled_reconcile
 from app.authz.revocations import oldest_pending_at
 from app.authz.runtime import runtime_authz
+from app.authz.service_core import AuthzDecisions
 from app.database import platform_sessions
 from app.models.authz import AuthzOutbox, AuthzRevocation, ResourceGrant
+from app.models.room import Room
 from app.scheduler_job_ids import LeaderSchedulerJobId as JobId
 
 logger = logging.getLogger(__name__)
@@ -51,8 +53,8 @@ JOBS: tuple[JobId, ...] = (
 )
 MAINTENANCE_SECONDS = 60
 EXPIRY_BATCH = 100
-PRUNE_CHUNK = 1000  # rows per table per tick
-RETENTION = timedelta(days=7)  # processed outbox rows and finalized markers
+PRUNE_CHUNK = 1000
+RETENTION = timedelta(days=7)
 STUCK_MARKER_AFTER = timedelta(minutes=10)
 Opener = Callable[[], AbstractAsyncContextManager[TupleStore]]
 
@@ -62,7 +64,7 @@ class Backlog:
     """14.3 gauges, logged under these names."""
 
     authz_outbox_pending: int
-    authz_outbox_failed: int  # pending rows at or past the alert attempt count
+    authz_outbox_failed: int
     authz_outbox_lag_seconds: float
     authz_revocation_oldest_seconds: float
 
@@ -79,7 +81,7 @@ def schedule(config: AuthzSettings) -> list[tuple[JobId, BaseTrigger]]:
             logger.warning("authz jobs not scheduled: set OPENFGA_STORE_ID and OPENFGA_MODEL_ID")
         return []
     every = IntervalTrigger(seconds=MAINTENANCE_SECONDS)
-    poll = max(int(config.authz_outbox_poll_seconds), 1)  # whole seconds, as APScheduler types it
+    poll = max(int(config.authz_outbox_poll_seconds), 1)
     found: list[tuple[JobId, BaseTrigger]] = [
         (JobId.AUTHZ_OUTBOX_DRAIN, IntervalTrigger(seconds=poll)),
         (JobId.AUTHZ_EXPIRY, every),
@@ -87,7 +89,7 @@ def schedule(config: AuthzSettings) -> list[tuple[JobId, BaseTrigger]]:
     ]
     daily = (
         (JobId.AUTHZ_RECONCILE, "authz_reconcile_cron"),
-        (JobId.AUTHZ_DELEGATION_VALIDATE, "authz_delegation_cron"),  # F-03 (10.6)
+        (JobId.AUTHZ_DELEGATION_VALIDATE, "authz_delegation_cron"),
     )
     for job, name in daily:
         cron = getattr(config, name)
@@ -99,24 +101,32 @@ def schedule(config: AuthzSettings) -> list[tuple[JobId, BaseTrigger]]:
 
 
 async def drain_outbox(
-    sessions: Sessions, writer: TupleWriter, *, now: datetime | None = None
+    sessions: Sessions,
+    writer: TupleWriter,
+    *,
+    now: datetime | None = None,
+    authz: AuthzDecisions | None = None,
 ) -> OutboxRun:
-    """8.6 item 6: one batch (100 rows) per tick; backoff and alerts live in the outbox."""
-    return await process_outbox(sessions, writer, now=now)
+    """Drain a bounded batch of tuples and any due room visibility confirmations."""
+    return await process_outbox(sessions, writer, now=now, authz=authz)
 
 
-async def has_due_rows(sessions: Sessions, *, now: datetime | None = None) -> bool:
+async def has_due_rows(
+    sessions: Sessions, *, now: datetime | None = None, include_rooms: bool = False
+) -> bool:
     """Cheap pre-check so an idle tick never opens an OpenFGA client."""
+    stamp = now or datetime.now(UTC)
+    due = (
+        select(AuthzOutbox.id)
+        .where(AuthzOutbox.processed_at.is_(None), AuthzOutbox.next_attempt_at <= stamp)
+        .exists()
+    )
+    query = select(due)
+    if include_rooms:
+        rooms_due = select(Room.id).where(Room.membership_check_at <= stamp).exists()
+        query = select(or_(due, rooms_due))
     async with sessions() as db:
-        found = await db.scalar(
-            select(AuthzOutbox.id)
-            .where(
-                AuthzOutbox.processed_at.is_(None),
-                AuthzOutbox.next_attempt_at <= (now or datetime.now(UTC)),
-            )
-            .limit(1)
-        )
-    return found is not None
+        return bool(await db.scalar(query))
 
 
 async def _due_page(
@@ -143,6 +153,7 @@ async def expire_grants(
     *,
     now: datetime | None = None,
     limit: int = EXPIRY_BATCH,
+    authz: AuthzDecisions | None = None,
 ) -> list[UUID]:
     """8.6 item 7: close up to ``limit`` grants past ``expires_at``, one transaction each.
 
@@ -150,7 +161,9 @@ async def expire_grants(
     revisited in the same run, and later grants are still reached behind it.
     """
     stamp = now or datetime.now(UTC)
-    service = GrantService(writer, sessions, clock=lambda: stamp)
+    service = GrantService(
+        writer, sessions, clock=(lambda: stamp) if now is not None else None, authz=authz
+    )
     closed: list[UUID] = []
     after: tuple[datetime, UUID] | None = None
     while len(closed) < limit:
@@ -170,13 +183,13 @@ async def _expire_one(service: GrantService, sessions: Sessions, grant_id: UUID)
     try:
         async with sessions() as db:
             change = await service.expire(db, grant_id)
-            if change is None:  # closed or extended by another worker: rolls back
+            if change is None:
                 return False
             await db.commit()
-    except Exception:  # one bad grant must not block the rest; retried next tick
+    except Exception:
         logger.exception("authz_grant_expiry_failed", extra={"grant_id": str(grant_id)})
         return False
-    await service.apply(change)  # 8.6 item 9: its marker is re-validated once finalized
+    await service.apply(change)
     return True
 
 
@@ -247,27 +260,31 @@ async def run_job(job: JobId, config: AuthzSettings, *, opener: Opener | None = 
     try:
         if job is JobId.AUTHZ_ALERT:
             await check_backlog(platform_sessions("authz.backlog_alert"))
-            await close_stale(reconcile_sessions())  # H-04: dead runs free the slot
+            await close_stale(reconcile_sessions())
             return
         if job is JobId.AUTHZ_DELEGATION_VALIDATE:
             await run_delegation_sweep(runtime_authz())
             return
-        idle = job is JobId.AUTHZ_OUTBOX_DRAIN
-        if idle and not await has_due_rows(platform_sessions("authz.outbox_drain")):
-            return
+        if job is JobId.AUTHZ_OUTBOX_DRAIN:
+            authz = runtime_authz()
+            if not await has_due_rows(
+                platform_sessions("authz.outbox_drain"),
+                include_rooms=authz.enforces("room") and authz.enforces("agent"),
+            ):
+                return
         async with (opener or (lambda: open_client(config)))() as store:
             await _with_store(job, store)
-    except Exception:  # noqa: BLE001 - keep the leader job alive
+    except Exception:
         logger.exception("authz_job_failed", extra={"job": job.value})
 
 
 async def _with_store(job: JobId, store: TupleStore) -> None:
     if job is JobId.AUTHZ_OUTBOX_DRAIN:
-        await drain_outbox(platform_sessions("authz.outbox_drain"), store)
+        await drain_outbox(platform_sessions("authz.outbox_drain"), store, authz=runtime_authz())
     elif job is JobId.AUTHZ_RECONCILE:
-        await scheduled_reconcile(reconcile_sessions(), store)  # H-04: recorded run
+        await scheduled_reconcile(reconcile_sessions(), store)
     else:
         sessions = platform_sessions("authz.expiry_cleanup")
-        await expire_grants(sessions, store)
+        await expire_grants(sessions, store, authz=runtime_authz())
         await prune(sessions)
-        await revalidate_finalized(runtime_authz())  # F-03: settled revocations (10.6)
+        await revalidate_finalized(runtime_authz())

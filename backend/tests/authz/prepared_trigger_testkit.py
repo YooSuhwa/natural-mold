@@ -25,6 +25,7 @@ from app.agent_runtime import (
     agent_stream_runner,
     credential_resolution,
     prepared_run_inputs,
+    subagents,
     trigger_executor,
 )
 from app.config import settings
@@ -42,6 +43,7 @@ from tests.authz.execution_gateway_testkit import GatewayGraph, seed_graph
 from tests.conftest import TestSession
 
 MCP_TOOL = "search_docs"
+MCP_ORIGIN = "http://127.0.0.1:39001"
 INPUT = "오늘 뉴스 요약"
 
 
@@ -60,6 +62,7 @@ class Harness:
     factory: kit.ScriptedFactory
     at_activation: list[tuple[int, int]] = field(default_factory=list)
     legacy_invokes: list[str] = field(default_factory=list)
+    legacy_children: list[str] = field(default_factory=list)
     hydrations: list[str] = field(default_factory=list)
 
 
@@ -84,7 +87,7 @@ async def seed_trigger(
         user_id=ctx.user_id,
         name="Docs server",
         transport="streamable_http",
-        url="http://localhost:18001/mcp",
+        url=f"{MCP_ORIGIN}/mcp",
         is_system=False,
     )
     db.add(server)
@@ -146,6 +149,7 @@ def install(
         seeded, server or kit.FakeMcpServer(names=(MCP_TOOL,)), kit.ScriptedFactory(scripts)
     )
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", True)
+    monkeypatch.setattr(settings, "mcp_read_only_trusted_origins", frozenset({MCP_ORIGIN}))
     monkeypatch.setattr(trigger_executor, "async_session", TestSession)
 
     async def root_key(*_a: Any, **_k: Any) -> str:
@@ -156,6 +160,7 @@ def install(
 
     monkeypatch.setattr(credential_resolution, "resolve_llm_api_key_for_agent", root_key)
     monkeypatch.setattr(prepared_run_children, "resolve_llm_api_key_for_agent", child_key)
+    monkeypatch.setattr(subagents, "resolve_llm_api_key_for_agent", child_key)
     monkeypatch.setattr(
         prepared_run_inputs,
         "materializer_seams",
@@ -170,6 +175,7 @@ def install(
 
     async def legacy(request: Any) -> str:
         harness.legacy_invokes.append(request.input_message)
+        harness.legacy_children.extend((request.config.subagent_display_names or {}).values())
         return "legacy output"
 
     monkeypatch.setattr(trigger_executor, "_invoke_trigger", legacy)

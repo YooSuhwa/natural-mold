@@ -27,7 +27,6 @@ interface SettingsHeaderProps {
   saveDisabled: boolean
 }
 
-/** Settings header; edit controls follow the caller's access (plan 13.9 row 2). */
 export function SettingsHeader({
   agentId,
   agentName,

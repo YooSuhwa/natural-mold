@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useLayoutEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSetAtom } from 'jotai'
 import { artifactKeys, listConversationArtifacts } from '@/lib/api/artifacts'
@@ -15,10 +15,12 @@ export function useConversationArtifacts(conversationId: string | null | undefin
     staleTime: 15_000,
   })
 
-  useEffect(() => {
-    if (!conversationId || !query.data) return
-    setConversationArtifacts({ conversationId, items: query.data })
-  }, [conversationId, query.data, setConversationArtifacts])
+  const data = query.isError ? undefined : query.data
+  useLayoutEffect(() => {
+    if (conversationId && (query.isError || data)) {
+      setConversationArtifacts({ conversationId, items: data ?? [] })
+    }
+  }, [conversationId, data, query.isError, setConversationArtifacts])
 
-  return query
+  return query.isError ? { ...query, data: undefined } : query
 }

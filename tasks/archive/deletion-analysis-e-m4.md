@@ -158,9 +158,9 @@ const [customCredentialId, setCustomCredentialId] = useState<string>(CREDENTIAL_
 
 ## 6. 팀원에게 전달할 사전 사실 (S2~S5 진입 전 공유)
 
-> 젠슨 S3 / 저커버그 S4 / 피차이 S2에 해당하는 정보만 아래 요약. 실제 파일 경계는 `progress.txt`의 표를 따른다.
+> 젠슨 S3 / 저커버그 S4 / 피차이 S2에 해당하는 정보만 아래 요약. 실제 파일 경계는 `tasks/archive/progress-backlog-e-m4.txt`의 표를 따른다.
 
-1. **피차이 S2 (Alembic m11)** — `progress.txt` "Alembic m11 상세 설계" 그대로 충분. 분석서가 추가로 지시할 사항 없음. `(user_id, credential_id)` dedup + `M11_SEED_MARKER = "[m11-auto-seed]"` + `m11_custom_connection` 22자 revision ID 모두 합의대로.
+1. **피차이 S2 (Alembic m11)** — `tasks/archive/progress-backlog-e-m4.txt` "Alembic m11 상세 설계" 그대로 충분. 분석서가 추가로 지시할 사항 없음. `(user_id, credential_id)` dedup + `M11_SEED_MARKER = "[m11-auto-seed]"` + `m11_custom_connection` 22자 revision ID 모두 합의대로.
 2. **젠슨 S3 (`_resolve_custom_auth` 신설)** — [S-1] 권고: PREBUILT 대칭 구조. PREBUILT의 "connection 없음 = env fallback" vs CUSTOM의 "connection 없음 = legacy fallback" 시맨틱 차이 docstring 필수. `build_tools_config`의 `else:` 혼합 분기를 `elif tool.type == CUSTOM:` + `else: _resolve_legacy_tool_auth(tool)`(BUILTIN 전용)로 분리하면 M6 cleanup이 직관적.
 3. **저커버그 S4 (add-tool-dialog Custom 탭)** — [S-2] 권고: Submit 시점 find-or-create connection → body에 `credential_id` 금지, `connection_id`만 전달. `ToolCreateRequest.connection_id?` 필드가 `frontend/src/lib/types/index.ts`에 이미 있는지 확인(M2에서 Tool에 추가됐지만 Create 요청 스키마에는 누락됐을 수 있음 — 누락 시 저커버그가 S4에서 추가). `useConnections` 훅은 M3 저커버그 산출.
-4. **베조스 S5 (본인)** — 테스트 시나리오는 CHECKPOINT.md S5 체크리스트 그대로. 분석서 [S-3] 로그 계측은 선택 사항이므로 테스트에서도 생략 가능. `_resolve_custom_auth` 헬퍼가 실제로 만들어져 있어야 `inspect.getsource` 소스 계약 가드를 적용할 수 있으므로 S3 완료 후 진입. Alembic m11 왕복은 M9/M10 precedent대로 aiosqlite에서는 `inspect.getsource` 가드로, PG 실제 왕복은 S6 integration 게이트에서.
+4. **베조스 S5 (본인)** — 테스트 시나리오는 tasks/archive/CHECKPOINT-backlog-e-m4.md S5 체크리스트 그대로. 분석서 [S-3] 로그 계측은 선택 사항이므로 테스트에서도 생략 가능. `_resolve_custom_auth` 헬퍼가 실제로 만들어져 있어야 `inspect.getsource` 소스 계약 가드를 적용할 수 있으므로 S3 완료 후 진입. Alembic m11 왕복은 M9/M10 precedent대로 aiosqlite에서는 `inspect.getsource` 가드로, PG 실제 왕복은 S6 integration 게이트에서.

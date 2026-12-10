@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
+from uuid import UUID
 
 if TYPE_CHECKING:
     from app.jobs.context import JobContext
@@ -21,9 +22,9 @@ Handler = Callable[["JobContext"], Awaitable[dict[str, Any] | None]]
 class JobType:
     name: str
     handler: Handler
-    # How long a claim lasts without a heartbeat before another worker may take the job.
     lease_seconds: int = 120
     max_attempts: int = 3
+    first_claim_note: Callable[[UUID], str] | None = None
 
 
 class JobFailed(Exception):
@@ -37,6 +38,10 @@ class JobFailed(Exception):
 
 class JobCanceled(Exception):
     """Raised by ``JobContext.check_canceled`` once someone asked to cancel the job."""
+
+
+class JobDeferred(Exception):
+    """The job is intact, but a precondition temporarily prevents starting it."""
 
 
 _TYPES: dict[str, JobType] = {}

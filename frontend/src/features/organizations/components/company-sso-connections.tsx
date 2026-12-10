@@ -14,7 +14,6 @@ import { useTenantSsoConnections, useTenantSsoMutations } from '@/lib/hooks/use-
 import { useSsoErrorText } from '../lib/sso-error-text'
 import { CompanySsoConnectionForm } from './company-sso-connection-form'
 
-/** S30 connections: create, test login, activate after a passed test, remove. */
 export function CompanySsoConnections({ tenantId }: { tenantId: string }) {
   const t = useTranslations('orgAdmin.sso.connections')
   const connections = useTenantSsoConnections(tenantId)

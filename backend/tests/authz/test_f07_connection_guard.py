@@ -67,7 +67,7 @@ async def test_pre_call_problems_are_one_bundled_interrupt_before_anything_runs(
     assert ledger.ran == []
     assert payload["type"] == "auth_required" and payload["allowed_decisions"] == ["respond"]
     by_credential = {item["credential_id"]: item for item in payload["items"]}
-    assert by_credential["c1"]["tool_names"] == ["a", "b"]  # same connection: one item
+    assert by_credential["c1"]["tool_names"] == ["a", "b"]
     assert by_credential["c2"]["tool_names"] == ["c"]
     assert by_credential["c1"]["fixable_by"] == "me"
 
@@ -80,19 +80,21 @@ async def test_pre_call_problems_are_one_bundled_interrupt_before_anything_runs(
 
 
 async def test_retry_re_reads_the_credential_and_asks_again_until_connected() -> None:
-    ledger = Ledger(flip_after=3)  # reads: start, re-run, retry
+    ledger = Ledger(flip_after=3)
     _broken(ledger, "c1")
     tools = [plain_tool(ledger, "a")]
     run = run_graph([calls("a"), DONE], tools, [guard(ledger, guarded={"a": guarded("a", "c1")})])
 
     first = await run.start()
-    again = await run.resume(respond("retry"))  # second read: still broken
-    assert [p["type"] for p in interrupts(again)] == ["auth_required"]
-    # Same LangGraph interrupt id (same task), so the re-ask carries a new attempt.
-    assert [i.id for i in again["__interrupt__"]] == [i.id for i in first["__interrupt__"]]
-    assert [interrupts(first)[0]["attempt"], interrupts(again)[0]["attempt"]] == [1, 2]
+    (initial,) = first["__interrupt__"]
+    again = await run.resume({initial.id: respond("retry")})
+    (pending,) = again["__interrupt__"]
+    assert pending.value["type"] == "auth_required"
+    assert pending.id != initial.id
+    assert pending.value["auth_request_id"] == initial.value["auth_request_id"] == initial.id
+    assert [initial.value["attempt"], pending.value["attempt"]] == [1, 2]
     assert ledger.ran == []
-    await run.resume(respond("retry"))  # connected now
+    await run.resume({pending.id: respond("retry")})
     assert ledger.ran == ["a"]
 
 
@@ -122,12 +124,12 @@ async def test_post_call_auth_errors_bundle_after_all_siblings_without_re_runnin
 
     first = await run.start()
     (payload,) = interrupts(first)
-    assert sorted(ledger.ran) == ["free", "slack_post", "slack_read"]  # all siblings finished
+    assert sorted(ledger.ran) == ["free", "slack_post", "slack_read"]
     (item,) = payload["items"]
     assert item["tool_names"] == ["slack_post", "slack_read"]
 
     done = await run.resume(respond("skip"))
-    assert sorted(ledger.ran) == ["free", "slack_post", "slack_read"]  # nothing ran twice
+    assert sorted(ledger.ran) == ["free", "slack_post", "slack_read"]
     skipped = tool_messages(done)["call-slack_post"]
     assert skipped.artifact["connection_guard"] == {"code": "skipped"}
     assert skipped.artifact["mcp_auth_error"]["interrupt"] is None
@@ -136,7 +138,7 @@ async def test_post_call_auth_errors_bundle_after_all_siblings_without_re_runnin
 
 async def test_owner_fixable_problems_notify_the_owner_instead_of_interrupting(caplog) -> None:
     ledger = Ledger()
-    _broken(ledger, "c1", owner=OTHER)  # someone else's shared connection
+    _broken(ledger, "c1", owner=OTHER)
     tools = [plain_tool(ledger, "a")]
     run = run_graph([calls("a"), DONE], tools, [guard(ledger, guarded={"a": guarded("a", "c1")})])
     with caplog.at_level("INFO"):
@@ -149,6 +151,25 @@ async def test_owner_fixable_problems_notify_the_owner_instead_of_interrupting(c
     assert "owner_notification" in caplog.text
 
 
+async def test_room_blocks_owner_reconnects_without_personal_notifications(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.agent_runtime.runtime import connection_guard_items as items
+
+    sent = AsyncMock()
+    monkeypatch.setattr(items, "owner_needed", sent)
+    ledger = Ledger()
+    _broken(ledger, "c1", owner=OTHER)
+    middleware = [guard(ledger, guarded={"a": guarded("a", "c1")}, notify_connection_owners=False)]
+    tools = [plain_tool(ledger, "a"), auth_failing_tool(ledger, "b", "c2", owner="owner")]
+    result = await run_graph([calls("a", "b"), DONE], tools, middleware).start()
+
+    assert ledger.ran == ["b"] and not interrupts(result)
+    for message in tool_messages(result).values():
+        assert message.artifact["connection_guard"]["code"] == "owner_reconnect_required"
+    sent.assert_not_awaited()
+
+
 async def test_runs_without_a_user_end_blocked_with_a_recorded_reason() -> None:
     ledger = Ledger()
     _broken(ledger, "c1")
@@ -157,7 +178,7 @@ async def test_runs_without_a_user_end_blocked_with_a_recorded_reason() -> None:
     with pytest.raises(ConnectionBlockedError) as blocked:
         await run.start()
     assert denial_error_code(blocked.value) == "auth_required"
-    assert block_reason(blocked.value) == "auth_required"  # F-08 BLOCKED trigger reason
+    assert block_reason(blocked.value) == "auth_required"
     assert blocked.value.payload["items"][0]["credential_id"] == "c1"
 
     post = run_graph(
@@ -193,7 +214,7 @@ async def test_the_guard_checks_connections_before_the_approval_step() -> None:
     ledger.flip_after = ledger.reads
     approval = await run.resume(respond("retry"))
     (hitl,) = interrupts(approval)
-    assert [a["name"] for a in hitl["action_requests"]] == ["risky"]  # refused call not offered
+    assert [a["name"] for a in hitl["action_requests"]] == ["risky"]
     await run.resume({"decisions": [{"type": "approve"}]})
     assert ledger.ran == ["risky"]
 
@@ -222,7 +243,7 @@ async def test_the_last_check_refuses_unknown_tools_and_fresh_denials() -> None:
 
 async def test_auth_needed_and_unknown_states_do_not_block_before_the_call() -> None:
     ledger = Ledger()
-    ledger.states["c1"] = CredentialState("auth_needed", ME, "mcp_oauth2")  # F-05 refresh path
+    ledger.states["c1"] = CredentialState("auth_needed", ME, "mcp_oauth2")
     tools = [plain_tool(ledger, "refreshable"), plain_tool(ledger, "unknown")]
     policy = {"refreshable": guarded("refreshable", "c1"), "unknown": guarded("unknown", "gone")}
     run = run_graph([calls("refreshable", "unknown"), DONE], tools, [guard(ledger, guarded=policy)])
@@ -258,7 +279,7 @@ async def test_subagent_graphs_only_refuse_and_never_raise_or_interrupt() -> Non
     ).start()
     assert not interrupts(post)
     message = tool_messages(post)["call-slack_post"]
-    assert message.artifact["mcp_auth_error"]["interrupt"] is not None  # left as the error
+    assert message.artifact["mcp_auth_error"]["interrupt"] is not None
     assert post["messages"][-1].content == "done"
 
 
@@ -268,7 +289,7 @@ async def test_owner_notifications_are_sent_once_per_run_and_credential(
     from app.agent_runtime.runtime import connection_guard_items as items
 
     sent = AsyncMock()
-    monkeypatch.setattr(items, "owner_needed", sent)  # H-02 delivery: test_h02_runtime_events
+    monkeypatch.setattr(items, "owner_needed", sent)
     item = {"resource_name": "Slack", "credential_id": "c-owner", "tool_names": ["a"]}
     with caplog.at_level("INFO"):
         await items.notify_owner([item, item], run="run-1")

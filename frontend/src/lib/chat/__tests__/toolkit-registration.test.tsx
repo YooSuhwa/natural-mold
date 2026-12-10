@@ -13,11 +13,14 @@ import {
 import { render, screen, waitFor } from '../../../../tests/test-utils'
 import { AssistantMessageParts } from '@/components/chat/assistant-message-parts'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
-import { ALL_TOOLKIT, BUILDER_TOOLKIT, SETTINGS_TEST_TOOLKIT } from '@/lib/chat/tool-ui-registry'
+import { ALL_TOOLKIT, BUILDER_TOOLKIT, WORKFLOW_EDITOR_TOOLKIT } from '@/lib/chat/tool-ui-registry'
+import { getChatPreset } from '@/components/chat/chat-presets'
 
 interface SourceMessage {
   readonly id: string
   readonly toolName: string
+  readonly args?: Record<string, string | (null | Record<string, string>)[]>
+  readonly result?: string
 }
 
 function convertMessage(message: SourceMessage): ThreadMessageLike {
@@ -29,8 +32,9 @@ function convertMessage(message: SourceMessage): ThreadMessageLike {
         type: 'tool-call',
         toolCallId: `call-${message.id}`,
         toolName: message.toolName,
-        args: message.toolName === 'write_todos' ? { todos: [] } : { input: 'value' },
-        result: 'done',
+        args:
+          message.args ?? (message.toolName === 'write_todos' ? { todos: [] } : { input: 'value' }),
+        ...(message.args ? {} : { result: message.result ?? 'done' }),
       },
     ],
   }
@@ -44,10 +48,20 @@ function AssistantMessage() {
   )
 }
 
-function Harness({ toolName, toolkit }: { readonly toolName: string; readonly toolkit: Toolkit }) {
+function Harness({
+  toolName,
+  toolkit,
+  result,
+  args,
+}: {
+  readonly toolName: string
+  readonly toolkit: Toolkit
+  readonly args?: Record<string, string | (null | Record<string, string>)[]>
+  readonly result?: string
+}) {
   const runtime = useExternalStoreRuntime<SourceMessage>({
-    messages: [{ id: 'message-1', toolName }],
-    isRunning: false,
+    messages: [{ id: 'message-1', toolName, result, args }],
+    isRunning: Boolean(args),
     onNew: async () => {},
     convertMessage,
   })
@@ -70,6 +84,43 @@ describe('assistant-ui toolkit registration', () => {
 
     await waitFor(() => expect(screen.getByText('Plan')).toBeInTheDocument())
     expect(screen.queryByText('write_todos')).not.toBeInTheDocument()
+  })
+
+  it('renders the responding research provider and every original source from a saved tool result', async () => {
+    const results = Array.from({ length: 6 }, (_, i) => ({
+      title: i === 0 ? '' : `Article ${i + 1}`,
+      url: `https://publisher.example/papers/${i + 1}?lang=ko#summary`,
+      provider: 'searxng',
+      published_date: '2026-11-24T00:00:00+00:00',
+    }))
+    render(
+      <Harness
+        toolName="research_search"
+        toolkit={ALL_TOOLKIT}
+        result={JSON.stringify({ query: 'AI', provider: 'searxng', results })}
+      />,
+    )
+    expect(await screen.findByText('SearXNG · 6건')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: results[0].url })).toHaveAttribute(
+      'href',
+      results[0].url,
+    )
+    expect(screen.getByRole('link', { name: 'Article 6' })).toHaveAttribute('href', results[5].url)
+    expect(screen.getAllByText(/발행일.*2026/)).toHaveLength(6)
+  })
+
+  it('restores a failed research call even when its old tool message has no error flag', async () => {
+    const error = 'Research search is temporarily unavailable. Retry later.'
+    render(<Harness toolName="research_search" toolkit={ALL_TOOLKIT} result={error} />)
+    expect(await screen.findByText(error)).toBeInTheDocument()
+    expect(screen.queryByText('1건')).not.toBeInTheDocument()
+  })
+
+  it('keeps the responding provider for a successful search with no sources', async () => {
+    const result = JSON.stringify({ provider: 'tavily', results: [] })
+    render(<Harness toolName="research_search" toolkit={ALL_TOOLKIT} result={result} />)
+    expect(await screen.findByText('Tavily · 0건')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('renders an unknown tool through the Moldy grouped-parts fallback', async () => {
@@ -96,11 +147,9 @@ describe('assistant-ui toolkit registration', () => {
     expect(ALL_TOOLKIT.request_approval?.render).toBeTypeOf('function')
   })
 
-  it('excludes only HITL renderers from the settings test-chat policy', () => {
-    expect(SETTINGS_TEST_TOOLKIT.ask_user).toBeUndefined()
-    expect(SETTINGS_TEST_TOOLKIT.request_approval).toBeUndefined()
-    expect(SETTINGS_TEST_TOOLKIT.ask_clarifying_question?.render).toBeTypeOf('function')
-    expect(SETTINGS_TEST_TOOLKIT.write_todos?.render).toBeTypeOf('function')
+  it('uses the conversation approval and authentication cards in settings test chat', () => {
+    expect(getChatPreset('settingsTest').toolkit).toBe(ALL_TOOLKIT)
+    expect(ALL_TOOLKIT.moldy_auth_required?.render).toBeTypeOf('function')
   })
 
   it('keeps builder controls and approvals in the builder policy', () => {
@@ -112,3 +161,15 @@ describe('assistant-ui toolkit registration', () => {
     expect(BUILDER_TOOLKIT.draft_approval?.render).toBeTypeOf('function')
   })
 })
+
+const registeredTools = { ...ALL_TOOLKIT, ...BUILDER_TOOLKIT, ...WORKFLOW_EDITOR_TOOLKIT }
+it.each(Object.keys(registeredTools))(
+  'renders %s while its arguments are still streaming',
+  (toolName) => {
+    for (const fragment of ['[', [null, {}]]) {
+      const args = { todos: fragment, items: fragment, questions: fragment, options: fragment }
+      const view = render(<Harness toolName={toolName} toolkit={registeredTools} args={args} />)
+      view.unmount()
+    }
+  },
+)

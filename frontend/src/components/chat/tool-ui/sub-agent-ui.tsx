@@ -71,6 +71,7 @@ export function SubAgentToolCard({ toolCallId, args, statusType }: SubAgentToolC
     () => taskToolCallIdsFromKey(turnToolCallIdKey),
     [turnToolCallIdKey],
   )
+  const parentMessageId = useAuiState((state) => state.message.id)
   const agentName = resolveAgentName(args, t('fallbackName'))
   const input = resolveInput(args)
 
@@ -82,21 +83,16 @@ export function SubAgentToolCard({ toolCallId, args, statusType }: SubAgentToolC
         status: pillStatusFromAssistantUi(statusType),
       }}
       toolCallId={toolCallId}
+      parentMessageId={parentMessageId}
       turnToolCallIds={turnToolCallIds}
     />
   )
 }
 
-/**
- * deepagents의 sub-agent 호출은 표준 `task` 도구로 들어온다.
- * (backend/app/agent_runtime/executor.py 참조 — task tool의 subagent_type 인자)
- */
 export function SubAgentToolUI({
   args,
   status,
   toolCallId,
 }: ToolCallMessagePartProps<SubagentArgs, unknown>) {
-  return (
-    <SubAgentToolCard toolCallId={toolCallId} args={args} statusType={status?.type} />
-  )
+  return <SubAgentToolCard toolCallId={toolCallId} args={args} statusType={status?.type} />
 }

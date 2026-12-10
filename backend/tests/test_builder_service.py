@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.resource_lifecycle import LifecycleChange
 from app.dependencies import CurrentUser
 from app.models.agent import Agent
 from app.models.mcp_server import McpServer
@@ -16,6 +19,7 @@ from app.models.skill import Skill
 from app.models.tool import Tool
 from app.models.user import User
 from app.schemas.builder import BuilderStatus
+from app.services import builder_agent_finalization
 from app.services.builder_service import (
     _get_middlewares_catalog,
     claim_for_confirming,
@@ -71,7 +75,7 @@ async def _seed_mcp_tools(db: AsyncSession, *, names: list[str]) -> tuple[McpSer
     """McpServer 한 개 + names 만큼의 McpTool 생성."""
     server = McpServer(
         user_id=TEST_USER_ID,
-        name="Hancom Org Chart",
+        name="Example Directory",
         transport="sse",
         url="https://example.com/mcp",
         org_id=TEST_ORG_ID,
@@ -106,11 +110,6 @@ async def _seed_skills(db: AsyncSession, *, names: list[str]) -> list[Skill]:
     return skills
 
 
-# ---------------------------------------------------------------------------
-# create_session
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_create_session(db: AsyncSession):
     await _seed_user(db)
@@ -123,11 +122,6 @@ async def test_create_session(db: AsyncSession):
     assert session.user_id == TEST_USER_ID
     assert session.current_phase == 0
     assert session.draft_config is None
-
-
-# ---------------------------------------------------------------------------
-# get_session / get_session_not_found
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -149,11 +143,6 @@ async def test_get_session_not_found(db: AsyncSession) -> None:
     assert result is None
 
 
-# ---------------------------------------------------------------------------
-# claim_for_confirming
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_claim_for_confirming(db: AsyncSession):
     """PREVIEW -> CONFIRMING transition succeeds."""
@@ -161,7 +150,6 @@ async def test_claim_for_confirming(db: AsyncSession):
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "테스트")
-    # Manually set status to PREVIEW
     session.status = BuilderStatus.PREVIEW
     await db.commit()
 
@@ -173,11 +161,6 @@ async def test_claim_for_confirming(db: AsyncSession):
     assert reloaded.status == BuilderStatus.CONFIRMING
 
 
-# ---------------------------------------------------------------------------
-# confirm_build
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_confirm_build_success(db: AsyncSession):
     """draft_config + model match -> Agent created."""
@@ -187,7 +170,7 @@ async def test_confirm_build_success(db: AsyncSession):
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "날씨 봇")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "Weather Bot",
         "name_ko": "날씨 봇",
@@ -200,7 +183,7 @@ async def test_confirm_build_success(db: AsyncSession):
     }
     await db.commit()
 
-    agent = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent is not None
     assert agent.name == "날씨 봇"
     assert agent.system_prompt == "You are a weather bot."
@@ -214,13 +197,36 @@ async def test_confirm_build_success(db: AsyncSession):
 
 
 @pytest.mark.asyncio
+async def test_confirm_build_leaves_out_disabled_middleware(db: AsyncSession):
+    """A recommendation from an older catalog never stores a host shell."""
+    await _seed_user(db)
+    await _seed_model(db)
+    await db.commit()
+
+    session = await create_session(db, unit_context(TEST_USER_ID), "봇")
+    session.status = BuilderStatus.PREVIEW
+    session.draft_config = {
+        "name": "Bot",
+        "system_prompt": "p",
+        "tools": [],
+        "middlewares": ["tool_retry", "shell_tool", "anthropic_bash_tool"],
+        "model_name": "GPT-4o",
+    }
+    await db.commit()
+
+    agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
+    assert agent is not None
+    assert agent.middleware_configs == [{"type": "tool_retry", "params": {}}]
+
+
+@pytest.mark.asyncio
 async def test_confirm_build_uses_fixed_identity_from_draft(db: AsyncSession):
     await _seed_user(db)
     await _seed_model(db)
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "스케줄 봇")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "Scheduler",
         "name_ko": "스케줄 봇",
@@ -233,7 +239,7 @@ async def test_confirm_build_uses_fixed_identity_from_draft(db: AsyncSession):
     }
     await db.commit()
 
-    agent = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent is not None
     assert agent.identity_mode == "fixed"
 
@@ -253,7 +259,7 @@ async def test_confirm_build_links_mcp_tools(db: AsyncSession):
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "조직도 봇")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "OrgChart",
         "name_ko": "조직도 봇",
@@ -265,11 +271,9 @@ async def test_confirm_build_links_mcp_tools(db: AsyncSession):
     }
     await db.commit()
 
-    agent = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent is not None
-    # Tool 테이블에는 없으므로 agent.tool_links 는 비어 있어야 함
     assert len(agent.tool_links) == 0
-    # McpTool 두 개 모두 연결되어야 함
     linked_ids = {link.mcp_tool_id for link in agent.mcp_tool_links}
     assert linked_ids == {mt.id for mt in mcp_tools}
 
@@ -279,12 +283,12 @@ async def test_confirm_build_mixed_tool_and_mcp(db: AsyncSession):
     """동일 draft.tools 안에 Tool 과 McpTool 이 섞여 있어도 양쪽 모두 링크."""
     await _seed_user(db)
     await _seed_model(db)
-    tool = await _seed_tool(db)  # name="Web Search"
+    tool = await _seed_tool(db)
     _, mcp_tools = await _seed_mcp_tools(db, names=["list_departments"])
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "혼합 봇")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "Mixed",
         "name_ko": "혼합",
@@ -296,7 +300,7 @@ async def test_confirm_build_mixed_tool_and_mcp(db: AsyncSession):
     }
     await db.commit()
 
-    agent = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent is not None
     assert {link.tool_id for link in agent.tool_links} == {tool.id}
     assert {link.mcp_tool_id for link in agent.mcp_tool_links} == {mt.id for mt in mcp_tools}
@@ -316,7 +320,7 @@ async def test_confirm_build_links_skills(db: AsyncSession):
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "위치 안내 봇")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "Locate",
         "name_ko": "위치 봇",
@@ -328,7 +332,7 @@ async def test_confirm_build_links_skills(db: AsyncSession):
     }
     await db.commit()
 
-    agent = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent is not None
     assert len(agent.tool_links) == 0
     assert len(agent.mcp_tool_links) == 0
@@ -340,13 +344,13 @@ async def test_confirm_build_mixed_tool_mcp_skill(db: AsyncSession):
     """draft.tools 안에 Tool + McpTool + Skill 이 섞여도 모두 정확히 분리 링크."""
     await _seed_user(db)
     await _seed_model(db)
-    tool = await _seed_tool(db)  # name="Web Search"
+    tool = await _seed_tool(db)
     _, mcp_tools = await _seed_mcp_tools(db, names=["list_departments"])
     skills = await _seed_skills(db, names=["seat_layout_guide"])
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "혼합")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "All",
         "name_ko": "전체",
@@ -358,7 +362,7 @@ async def test_confirm_build_mixed_tool_mcp_skill(db: AsyncSession):
     }
     await db.commit()
 
-    agent = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent is not None
     assert {link.tool_id for link in agent.tool_links} == {tool.id}
     assert {link.mcp_tool_id for link in agent.mcp_tool_links} == {mt.id for mt in mcp_tools}
@@ -388,7 +392,7 @@ async def test_confirm_build_skill_cross_user_blocked(db: AsyncSession):
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "차단")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "X",
         "name_ko": "X",
@@ -400,7 +404,7 @@ async def test_confirm_build_skill_cross_user_blocked(db: AsyncSession):
     }
     await db.commit()
 
-    agent = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent is not None
     assert len(agent.tool_links) == 0
     assert len(agent.mcp_tool_links) == 0
@@ -413,7 +417,6 @@ async def test_confirm_build_mcp_cross_user_blocked(db: AsyncSession):
     await _seed_user(db)
     await _seed_model(db)
 
-    # 다른 사용자의 server + tool 시드
     other_user_id = uuid.uuid4()
     other = User(id=other_user_id, email="other@test.com", name="Other")
     db.add(other)
@@ -432,7 +435,7 @@ async def test_confirm_build_mcp_cross_user_blocked(db: AsyncSession):
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "차단")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "X",
         "name_ko": "X",
@@ -444,7 +447,7 @@ async def test_confirm_build_mcp_cross_user_blocked(db: AsyncSession):
     }
     await db.commit()
 
-    agent = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent is not None
     assert len(agent.tool_links) == 0
     assert len(agent.mcp_tool_links) == 0
@@ -458,7 +461,7 @@ async def test_confirm_build_no_model(db: AsyncSession):
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "테스트")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "Test Agent",
         "name_ko": "테스트 에이전트",
@@ -470,9 +473,8 @@ async def test_confirm_build_no_model(db: AsyncSession):
     }
     await db.commit()
 
-    agent = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent is not None
-    # Should fall back to default model
     assert agent.model_id == model.id
 
 
@@ -483,9 +485,8 @@ async def test_confirm_build_idempotent(db: AsyncSession):
     await _seed_model(db)
     await db.commit()
 
-    # Create session and confirm
     session = await create_session(db, unit_context(TEST_USER_ID), "테스트")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "Bot",
         "name_ko": "봇",
@@ -497,23 +498,63 @@ async def test_confirm_build_idempotent(db: AsyncSession):
     }
     await db.commit()
 
-    agent1 = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    agent1 = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent1 is not None
     assert session.status == BuilderStatus.COMPLETED
 
-    # Second confirm on COMPLETED session — confirm_build returns None
-    # because draft_config is still there but status is COMPLETED.
-    # The router handles idempotency via agent_id check before calling confirm.
-    # Here we verify that confirm_build still works (no crash) on the session.
-    # Since session is now COMPLETED, the router would not call confirm_build again.
+    agent2 = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
+    assert agent2.id == agent1.id
     reloaded = await get_session(db, session.id, unit_context(TEST_USER_ID))
     assert reloaded is not None
     assert reloaded.agent_id == agent1.id
 
 
-# ---------------------------------------------------------------------------
-# _get_middlewares_catalog
-# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_builder_confirmation_recovers_on_both_sides_of_the_commit(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _seed_user(db)
+    await _seed_model(db)
+    await db.commit()
+    context = unit_context(TEST_USER_ID)
+    session = await create_session(db, context, "Weather bot")
+    session.status = BuilderStatus.PREVIEW
+    session.draft_config = {
+        "name": "Weather bot",
+        "image_url": f"/api/builder/{session.id}/image/phase6.png",
+    }
+    session_id = session.id
+    await db.commit()
+
+    projection = AsyncMock(side_effect=[RuntimeError("commit interrupted"), LifecycleChange()])
+    monkeypatch.setattr(builder_agent_finalization, "on_resource_created", projection)
+    with pytest.raises(RuntimeError, match="commit interrupted"):
+        await confirm_build(db, session_id, context)
+    await db.rollback()
+    assert list(await db.scalars(select(Agent.id))) == []
+    session = await get_session(db, session_id, context)
+    assert session is not None and session.status == BuilderStatus.PREVIEW
+
+    transfer_attempts = []
+
+    def transfer(session_id: uuid.UUID, agent_id: uuid.UUID, _url: str) -> str:
+        transfer_attempts.append((session_id, agent_id))
+        if len(transfer_attempts) == 1:
+            raise OSError("image copy failed")
+        return "agent_images/avatar.builder.png"
+
+    monkeypatch.setattr(builder_agent_finalization, "_transfer_builder_image_sync", transfer)
+    agent = await confirm_build(db, session_id, context)
+    assert agent.image_path is None
+    session = await get_session(db, session_id, context)
+    assert session is not None
+    assert session.status == BuilderStatus.COMPLETED and session.agent_id == agent.id
+
+    again = await confirm_build(db, session_id, context)
+    assert again.id == agent.id and again.image_path == "agent_images/avatar.builder.png"
+    assert transfer_attempts == [(session_id, agent.id), (session_id, agent.id)]
+    assert list(await db.scalars(select(Agent.id))) == [agent.id]
+    assert projection.await_count == 2
 
 
 def test_get_middlewares_catalog():
@@ -522,14 +563,8 @@ def test_get_middlewares_catalog():
     assert isinstance(result, list)
     assert len(result) > 0
     types = {item["type"] for item in result}
-    # deepagents 빌트인 타입(summarization, todo_list 등)은 제외됨
     assert "summarization" not in types
     assert "tool_retry" in types
-
-
-# ---------------------------------------------------------------------------
-# _get_default_model_name
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -606,39 +641,34 @@ async def test_get_default_model_name_empty(db: AsyncSession):
         assert result == ""
 
 
-# ---------------------------------------------------------------------------
-# confirm_build — no draft_config
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_confirm_build_no_draft_config(db: AsyncSession):
-    """confirm_build returns None when draft_config is None."""
+    """An approved session requires a persisted draft."""
     await _seed_user(db)
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "테스트")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = None
     await db.commit()
 
-    result = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
-    assert result is None
+    from app.exceptions import ValidationError
 
-
-# ---------------------------------------------------------------------------
-# confirm_build — no models at all
-# ---------------------------------------------------------------------------
+    with pytest.raises(ValidationError) as captured:
+        await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
+    assert captured.value.code == "NO_DRAFT_CONFIG"
 
 
 @pytest.mark.asyncio
 async def test_confirm_build_no_models_raises(db: AsyncSession):
-    """confirm_build raises ValueError when no models are available."""
+    """The builder can report that no model is configured without creating an agent."""
+    from app.exceptions import ValidationError
+
     await _seed_user(db)
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "테스트")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "Bot",
         "name_ko": "봇",
@@ -650,18 +680,13 @@ async def test_confirm_build_no_models_raises(db: AsyncSession):
     }
     await db.commit()
 
-    with pytest.raises(ValueError, match="사용 가능한 모델이 없습니다"):
-        await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    with pytest.raises(ValidationError, match="사용 가능한 모델이 없습니다") as captured:
+        await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
+    assert captured.value.code == "MODEL_NOT_FOUND"
 
-    # Session should be rolled back to PREVIEW
     reloaded = await get_session(db, session.id, unit_context(TEST_USER_ID))
     assert reloaded is not None
     assert reloaded.status == BuilderStatus.PREVIEW
-
-
-# ---------------------------------------------------------------------------
-# get_agent_by_id
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

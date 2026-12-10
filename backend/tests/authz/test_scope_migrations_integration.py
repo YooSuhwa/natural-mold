@@ -24,7 +24,6 @@ pytestmark = pytest.mark.integration
 
 
 def test_live_alembic_m80_m83_round_trip_preserves_data_and_semantic_constraints() -> None:
-    # Given: a disposable database built by the actual complete legacy history.
     with organization_lab() as lab:
         with lab.engine.connect() as connection:
             before = relational_contract(connection)
@@ -44,7 +43,6 @@ def test_live_alembic_m80_m83_round_trip_preserves_data_and_semantic_constraints
                     connection.execute(sa.select(users).order_by(users.c.id)).mappings().all()
                 )
                 original_rows = legacy_rows(connection, columns)
-            # When: real command.upgrade commits m82 and its following m83 constraints.
             command.upgrade(lab.config, "m83_org_scope_not_null")
             with lab.engine.begin() as connection:
                 scoped = reflect_metadata(connection).tables["conversations"]
@@ -59,7 +57,6 @@ def test_live_alembic_m80_m83_round_trip_preserves_data_and_semantic_constraints
                 assert scoped.c.agent_id.nullable
             command.downgrade(lab.config, "m80_org_capabilities_invitations")
             with lab.engine.begin() as connection:
-                # Then: actual DDL, user preferences, timestamps and all legacy rows survive.
                 assert relational_contract(connection) == before
                 assert legacy_rows(connection, columns) == original_rows
                 restored = reflect_metadata(connection)
@@ -95,10 +92,8 @@ def test_unresolvable_owner_rolls_back_alembic_version_and_all_backfill_writes()
             metadata = schema_metadata(scope_columns=True)
             seed(connection, metadata)
             connection.execute(metadata.tables["skill_builder_sessions"].delete())
-        # When: ownership cannot be established for a hidden builder conversation.
         with pytest.raises(ValueError, match="Cannot resolve conversation owners"):
             command.upgrade(lab.config, "m82_default_org_backfill")
-        # Then: Alembic's PostgreSQL transaction retains m81 and no company/grants/scopes.
         with lab.engine.connect() as connection:
             assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
                 "m81_org_scope_columns"
@@ -136,7 +131,6 @@ def test_live_downgrade_locks_second_writer_through_verified_restore(
             try:
                 assert preflight.wait(10), "live downgrade never reached verified restore"
 
-                # When: a separate connection attempts an FK child insertion in that window.
                 def conflicting_writer() -> None:
                     with lab.engine.begin() as writer:
                         writer.execute(sa.text("SET LOCAL lock_timeout = '300ms'"))
@@ -156,7 +150,6 @@ def test_live_downgrade_locks_second_writer_through_verified_restore(
             finally:
                 release.set()
             pending.result(timeout=10)
-        # Then: the conflicting event did not commit and every original scope is restored.
         with lab.engine.connect() as connection:
             assert connection.scalar(sa.text("SELECT count(*) FROM message_events")) == 0
             assert (
@@ -198,11 +191,9 @@ def test_real_saver_keys_block_rollback_without_recording_private_payload() -> N
                     "checkpoint_migrations",
                 }
                 assert "saver-fixture-secret" not in snapshot.model_dump_json()
-            # When: a real saver adds a pending task identity after the migration.
             saver.put_writes(saved, [("private", "saver-fixture-secret")], "new-task")
             with pytest.raises(ValueError, match="m82.*checkpoint_writes"):
                 command.downgrade(lab.config, "m81_org_scope_columns")
-            # Then: rejection leaves the Alembic revision and current company scopes intact.
             with lab.engine.connect() as connection:
                 assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
                     "m82_default_org_backfill"

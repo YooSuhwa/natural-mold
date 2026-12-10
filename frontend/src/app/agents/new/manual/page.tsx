@@ -1,17 +1,18 @@
 'use client'
 
+import { returnNewAgentToOffice } from '@/lib/office-builder-return'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { ArrowLeftIcon, ClipboardListIcon, Loader2Icon, WorkflowIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslations } from 'next-intl'
-import { storeFixInitialMessage } from '@/lib/agents/fix-message-handoff'
 import { buildAgentCreateRequest } from '@/lib/agents/build-agent-create-request'
 import { isRuntimePolicyCompatibleWithContextWindow } from '@/lib/agents/runtime-policy-validation'
+import { useManualAssistantHandoff } from '@/lib/agents/use-manual-assistant-handoff'
 import { useCreateAgent } from '@/lib/hooks/use-agents'
 import { useModels } from '@/lib/hooks/use-models'
-import { useTools } from '@/lib/hooks/use-tools'
+import { useAttachableTools } from '@/lib/hooks/use-attachable-tools'
 import { useSkills } from '@/lib/hooks/use-skills'
 import { useMiddlewares } from '@/lib/hooks/use-middlewares'
 import type { AgentIdentityMode, RuntimePolicyV1 } from '@/lib/types'
@@ -62,10 +63,11 @@ export default function ManualCreationPage() {
     isError: modelsError,
     refetch: refetchModels,
   } = useModels()
-  const { data: tools } = useTools()
+  const { data: tools } = useAttachableTools()
   const { data: skills } = useSkills()
   const { data: middlewares } = useMiddlewares()
   const createAgent = useCreateAgent()
+  const handoff = useManualAssistantHandoff(true)
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -169,7 +171,6 @@ export default function ManualCreationPage() {
     ],
   )
 
-  // 첫 모델을 기본값으로 prefill
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!modelId && models && models.length > 0) {
@@ -216,7 +217,7 @@ export default function ManualCreationPage() {
     try {
       const created = await createAgent.mutateAsync(buildCreateRequest())
       toast.success(t('toast.saved'))
-      router.replace(`/agents/${created.id}/settings`)
+      if (!returnNewAgentToOffice(created.id)) router.replace(`/agents/${created.id}/settings`)
     } catch {
       toast.error(t('toast.saveFailed'))
     }
@@ -228,9 +229,7 @@ export default function ManualCreationPage() {
       return
     }
     try {
-      const created = await createAgent.mutateAsync(buildCreateRequest())
-      storeFixInitialMessage(msg)
-      router.replace(`/agents/${created.id}/settings`)
+      await handoff.start(buildCreateRequest(), msg)
     } catch {
       toast.error(t('toast.saveFailed'))
     }
@@ -281,12 +280,24 @@ export default function ManualCreationPage() {
           />
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button onClick={handleSave} disabled={!canSave || createAgent.isPending}>
+          <Button
+            onClick={handleSave}
+            disabled={!canSave || createAgent.isPending || handoff.isPending || handoff.canRetry}
+          >
             {createAgent.isPending ? <Loader2Icon className="mr-1 size-4 animate-spin" /> : null}
             {t('save')}
           </Button>
         </div>
       </header>
+
+      {handoff.canRetry && (
+        <div role="alert" className="flex items-center gap-3 border-b px-6 py-2 text-sm">
+          {t('toast.saveFailed')}
+          <Button variant="outline" size="sm" onClick={handoff.retry}>
+            {tCommon('errorState.retry')}
+          </Button>
+        </div>
+      )}
 
       <div className="grid flex-1 grid-cols-1 overflow-hidden lg:grid-cols-2">
         <section className="flex min-h-0 flex-col overflow-hidden border-b lg:border-b-0 lg:border-r">
@@ -345,7 +356,7 @@ export default function ManualCreationPage() {
                   models={models}
                   tools={tools ?? EMPTY_RESOURCE_LIST}
                   skills={skills ?? EMPTY_RESOURCE_LIST}
-                  middlewares={middlewares ?? EMPTY_RESOURCE_LIST}
+                  middlewares={middlewares}
                   mode="create"
                   embedded
                   controlledState={visualControlledState}

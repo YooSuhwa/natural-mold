@@ -35,7 +35,6 @@ from tests.integration.test_conversation_run_delete_races import pg_factory as p
 async def test_archive_lock_wins_before_acceptance(
     pg_factory: async_sessionmaker[AsyncSession], graph: SeededGraph
 ) -> None:
-    # Given: archive holds the lifecycle lock before execution acceptance.
     sentinel = LifecycleSentinel()
     async with pg_factory() as archive_db, pg_factory() as acceptance_db:
         await lock_agent_tree(archive_db, graph.agent_id)
@@ -58,7 +57,6 @@ async def test_archive_lock_wins_before_acceptance(
             await acceptance_db.rollback()
             finished.set()
 
-        # When: acceptance overlaps archive commit.
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(accept)
             await attempted.wait()
@@ -68,7 +66,6 @@ async def test_archive_lock_wins_before_acceptance(
             with anyio.fail_after(5):
                 await finished.wait()
 
-    # Then: execution never registers ownership or invokes a provider.
     assert sentinel.observed_stage_counts == (0, 0, 0, 0, 0)
     assert sentinel.provider_invocations == 0
 
@@ -76,7 +73,6 @@ async def test_archive_lock_wins_before_acceptance(
 async def test_acceptance_registers_before_archive(
     pg_factory: async_sessionmaker[AsyncSession], graph: SeededGraph
 ) -> None:
-    # Given: acceptance holds the lifecycle lock and stages durable ownership.
     sentinel = LifecycleSentinel()
     async with pg_factory() as acceptance_db, pg_factory() as archive_db:
         await load_agent_tree_for_execution(
@@ -107,7 +103,6 @@ async def test_acceptance_registers_before_archive(
             await archive_db.commit()
             finished.set()
 
-        # When: archive overlaps the uncommitted accepted Run.
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(archive)
             await attempted.wait()
@@ -117,7 +112,6 @@ async def test_acceptance_registers_before_archive(
             with anyio.fail_after(5):
                 await finished.wait()
 
-    # Then: durable registration won, while execution/provider start did not occur.
     async with pg_factory() as verify_db:
         persisted = await verify_db.get(ConversationRun, run.id)
         assert persisted is not None
@@ -187,7 +181,6 @@ async def test_dirty_execution_lock_blocks_archive_without_flushing_pending_writ
 async def test_graph_retry_returns_complete_tree_after_delegation_change(
     pg_factory: async_sessionmaker[AsyncSession], graph: SeededGraph
 ) -> None:
-    # Given: a blocker pauses acceptance after its pre-lock graph read.
     async with pg_factory() as seed_db:
         root = await seed_db.get(Agent, graph.agent_id)
         assert root is not None
@@ -218,7 +211,6 @@ async def test_graph_retry_returns_complete_tree_after_delegation_change(
             result = await lock_agent_tree(acceptance_db, graph.agent_id)
             finished.set()
 
-        # When: delegation changes while acceptance waits on the advisory lock.
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(accept)
             await _wait_for_lock(blocker_db, acceptance_pid)
@@ -230,7 +222,6 @@ async def test_graph_retry_returns_complete_tree_after_delegation_change(
             with anyio.fail_after(5):
                 await finished.wait()
 
-        # Then: the full transaction retried and accepted the complete new tree.
         assert result is not None
         assert result.agent_ids == tuple(
             sorted((graph.agent_id, child_id), key=lambda item: item.bytes)
@@ -248,7 +239,6 @@ async def test_graph_retry_returns_complete_tree_after_delegation_change(
 async def test_transaction_lock_releases_on_commit(
     pg_factory: async_sessionmaker[AsyncSession], graph: SeededGraph
 ) -> None:
-    # Given: one transaction owns the Agent lifecycle lock.
     async with pg_factory() as first_db, pg_factory() as second_db:
         await lock_agent_tree(first_db, graph.agent_id)
         second_pid = await _backend_pid(second_db)
@@ -258,7 +248,6 @@ async def test_transaction_lock_releases_on_commit(
             await lock_agent_tree(second_db, graph.agent_id)
             finished.set()
 
-        # When: the first transaction commits.
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(acquire)
             await _wait_for_lock(first_db, second_pid)
@@ -267,7 +256,6 @@ async def test_transaction_lock_releases_on_commit(
             with anyio.fail_after(5):
                 await finished.wait()
 
-        # Then: the transaction-scoped lock is released for the waiter.
         assert finished.is_set()
         await second_db.rollback()
 

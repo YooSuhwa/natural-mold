@@ -34,7 +34,6 @@ async def _pending(db: AsyncSession, conversation_id: uuid.UUID, *, request_id: 
 async def test_promote_pending_input_requests_predecessor_cancel_atomically(
     db: AsyncSession,
 ) -> None:
-    # Given an active predecessor and an ordinary pending input.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
@@ -49,7 +48,6 @@ async def test_promote_pending_input_requests_predecessor_cancel_atomically(
     await conversation_run_service.transition_run(db, active, "running", worker_instance_id="owner")
     queued = await _pending(db, conversation_id)
 
-    # When the pending input is promoted with its current revision.
     result = await promote_pending_input(
         db,
         conversation_id=conversation_id,
@@ -58,7 +56,6 @@ async def test_promote_pending_input_requests_predecessor_cancel_atomically(
         expected_revision=1,
     )
 
-    # Then priority/revision and predecessor cancellation intent coexist before commit.
     assert result.input.priority == 100
     assert result.input.revision == 2
     assert result.predecessor_run_id == active.id
@@ -70,11 +67,9 @@ async def test_promote_pending_input_requests_predecessor_cancel_atomically(
 async def test_promote_pending_input_without_active_run_is_dispatchable(
     db: AsyncSession,
 ) -> None:
-    # Given an idle conversation with one pending input.
     conversation_id = await seed_conversation_with_agent()
     queued = await _pending(db, conversation_id)
 
-    # When the input is promoted.
     result = await promote_pending_input(
         db,
         conversation_id=conversation_id,
@@ -83,7 +78,6 @@ async def test_promote_pending_input_without_active_run_is_dispatchable(
         expected_revision=1,
     )
 
-    # Then the router can dispatch after commit without a cancellation side effect.
     assert result.input.priority == 100
     assert result.predecessor_run_id is None
 
@@ -92,7 +86,6 @@ async def test_promote_pending_input_without_active_run_is_dispatchable(
 async def test_promote_pending_input_rejects_replay_before_canceling_again(
     db: AsyncSession,
 ) -> None:
-    # Given an active predecessor and an input already promoted once.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
@@ -115,7 +108,6 @@ async def test_promote_pending_input_rejects_replay_before_canceling_again(
     )
     first_cancel_requested_at = active.cancel_requested_at
 
-    # When the client repeats promotion with the newly returned revision.
     with pytest.raises(HTTPException) as exc:
         await promote_pending_input(
             db,
@@ -125,7 +117,6 @@ async def test_promote_pending_input_rejects_replay_before_canceling_again(
             expected_revision=2,
         )
 
-    # Then it fails before changing revision or cancellation intent.
     assert exc.value.status_code == 409
     assert queued.revision == 2
     assert active.cancel_requested_at == first_cancel_requested_at
@@ -135,7 +126,6 @@ async def test_promote_pending_input_rejects_replay_before_canceling_again(
 async def test_promote_pending_input_rejects_paused_queue(
     db: AsyncSession,
 ) -> None:
-    # Given a stopped, paused queue with one pending input.
     conversation_id = await seed_conversation_with_agent()
     queued = await _pending(db, conversation_id)
     await conversation_run_queue_service.pause_queue(
@@ -144,7 +134,6 @@ async def test_promote_pending_input_rejects_paused_queue(
         context=unit_context(TEST_USER_ID),
     )
 
-    # When promotion is requested before explicit resume.
     with pytest.raises(HTTPException) as exc:
         await promote_pending_input(
             db,
@@ -154,7 +143,6 @@ async def test_promote_pending_input_rejects_paused_queue(
             expected_revision=1,
         )
 
-    # Then stop semantics remain authoritative and the input is unchanged.
     assert exc.value.status_code == 409
     assert queued.priority == 0
     assert queued.revision == 1
@@ -164,11 +152,9 @@ async def test_promote_pending_input_rejects_paused_queue(
 async def test_promote_pending_input_hides_foreign_conversation(
     db: AsyncSession,
 ) -> None:
-    # Given a conversation and pending input owned by another account.
     conversation_id = await seed_conversation_with_agent()
     queued = await _pending(db, conversation_id)
 
-    # When a different user attempts promotion through the service boundary.
     with pytest.raises(HTTPException) as exc:
         await promote_pending_input(
             db,
@@ -178,7 +164,6 @@ async def test_promote_pending_input_hides_foreign_conversation(
             expected_revision=1,
         )
 
-    # Then ownership is enumeration-safe and the durable input is untouched.
     assert exc.value.status_code == 404
     assert queued.priority == 0
     assert queued.revision == 1
@@ -186,16 +171,13 @@ async def test_promote_pending_input_hides_foreign_conversation(
 
 @pytest.mark.asyncio
 async def test_promote_route_requires_csrf(raw_client: AsyncClient) -> None:
-    # Given an authenticated cookie session without a matching CSRF header.
     await register_session(raw_client, email="queue-promote-csrf@test.com", name="Queue CSRF")
 
-    # When promotion is attempted against any identifier.
     response = await raw_client.post(
         f"/api/conversations/{uuid.uuid4()}/run-inputs/{uuid.uuid4()}/promote",
         json={"expected_revision": 1},
     )
 
-    # Then the mutation is rejected at the CSRF boundary before resource lookup.
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "csrf_mismatch"
 
@@ -206,7 +188,6 @@ async def test_promote_route_dispatches_idle_input_after_commit(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an idle conversation with one ordinary pending input.
     conversation_id = await seed_conversation_with_agent()
     queued = await _pending(db, conversation_id)
     await db.commit()
@@ -220,13 +201,11 @@ async def test_promote_route_dispatches_idle_input_after_commit(
         record_dispatch,
     )
 
-    # When the owner promotes it through the HTTP contract.
     response = await client.post(
         f"/api/conversations/{conversation_id}/run-inputs/{queued.id}/promote",
         json={"expected_revision": 1},
     )
 
-    # Then the committed promotion is returned and idle dispatch is triggered exactly once.
     assert response.status_code == 200
     assert response.json()["priority"] == 100
     assert response.json()["revision"] == 2
@@ -239,7 +218,6 @@ async def test_promote_route_rejects_repeat_without_dispatch_or_second_cancel(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an idle input already promoted through the service.
     conversation_id = await seed_conversation_with_agent()
     queued = await _pending(db, conversation_id)
     await promote_pending_input(
@@ -260,13 +238,11 @@ async def test_promote_route_rejects_repeat_without_dispatch_or_second_cancel(
         record_dispatch,
     )
 
-    # When the newly returned revision is replayed as another promotion.
     response = await client.post(
         f"/api/conversations/{conversation_id}/run-inputs/{queued.id}/promote",
         json={"expected_revision": 2},
     )
 
-    # Then it fails honestly without dispatching or mutating the item again.
     assert response.status_code == 409
     assert dispatched == []
     await db.refresh(queued)

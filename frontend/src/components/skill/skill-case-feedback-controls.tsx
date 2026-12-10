@@ -1,10 +1,5 @@
 'use client'
 
-/**
- * 평가 케이스별 grader 판정 피드백 (Phase 3 §7, D2) — 동의/비동의 + 코멘트.
- * 같은 판정을 다시 누르면 취소(삭제)된다. 표시 전용.
- */
-
 import { useState } from 'react'
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -38,7 +33,6 @@ export function SkillCaseFeedbackControls({
   const isPending = upsert.isPending || remove.isPending
 
   function toggleComment(): void {
-    // Seed the editor from the saved comment when opening (view/edit, not blank).
     if (!commentOpen) setComment(mine?.comment ?? '')
     setCommentOpen((open) => !open)
   }
@@ -48,8 +42,6 @@ export function SkillCaseFeedbackControls({
       remove.mutate(caseIndex)
       return
     }
-    // Preserve the saved comment on a verdict-only change (agree↔disagree) —
-    // only overwrite when the editor is open.
     const nextComment = commentOpen ? comment.trim() || null : (mine?.comment ?? null)
     upsert.mutate(
       {

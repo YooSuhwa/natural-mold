@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
+import { ApiError } from '@/lib/api/errors'
 import type { ConversationRunInput } from '@/lib/api/conversation-run-inputs'
 import { useFailedInputRetryAction } from '@/lib/chat/commands/failed-input-retry'
 import {
@@ -8,6 +10,9 @@ import {
   FailedMessageRetryProvider,
   useFailedMessageRetryAction,
 } from '@/components/chat/failed-message-retry'
+import { render, screen } from '../../../../tests/test-utils'
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 
 function input(overrides: Partial<ConversationRunInput> = {}): ConversationRunInput {
   return {
@@ -50,7 +55,7 @@ function RetryHarness({
       setAttemptIds((current) => [...current, candidate.id])
       if (outcome === 'reject') {
         setResult(`rejected:${candidate.id}`)
-        throw new Error('retry rejected')
+        throw new ApiError(503, 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE', 'private error details')
       }
       await new Promise<void>((resolve) => setRelease(() => resolve))
       setResult(`accepted:${candidate.id}`)
@@ -112,15 +117,30 @@ describe('FailedMessageRetryButton', () => {
     const { rerender } = render(<RetryHarness inputs={[input({ status: 'pending' })]} />)
     expect(screen.queryByRole('button', { name: 'Retry failed input' })).not.toBeInTheDocument()
 
+    rerender(<RetryHarness inputs={[input({ source: 'steer' })]} />)
+    expect(screen.queryByRole('button', { name: 'Retry failed input' })).not.toBeInTheDocument()
+
     rerender(<RetryHarness failedRunId="run-failed" messageId="moldy-failed-run-history" />)
     expect(screen.queryByRole('button', { name: 'Retry failed input' })).not.toBeInTheDocument()
   })
 
-  it('does not restore retry after the shared action rejects', async () => {
-    render(<RetryHarness outcome="reject" />)
+  it('restores the same input after a rejected retry and hides it once the retry is accepted', async () => {
+    const { rerender } = render(<RetryHarness outcome="reject" />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry failed input' }))
     expect(await screen.findByText('rejected:input-failed')).toBeInTheDocument()
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      '개인정보 보호 검사를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.',
+    )
+    expect(await screen.findByRole('button', { name: 'Retry failed input' })).toBeEnabled()
+
+    rerender(<RetryHarness outcome="accept" />)
+    const retry = screen.getByRole('button', { name: 'Retry failed input' })
+    fireEvent.click(retry)
+    fireEvent.click(retry)
+    expect(screen.getByTestId('retry-attempt-ids')).toHaveTextContent(/^input-failed,input-failed$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Accept retry' }))
+    expect(await screen.findByText('accepted:input-failed')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry failed input' })).not.toBeInTheDocument()
   })
 })

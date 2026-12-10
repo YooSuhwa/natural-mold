@@ -51,7 +51,7 @@ async def test_issuer_mismatch_or_missing_blocks_code_exchange(
     assert "evil" not in response.text and ISSUER not in response.text
     assert server.token_requests == []
     await db.refresh(row)
-    assert row.consumed_at is not None  # one-shot
+    assert row.consumed_at is not None
 
     replay = await client.get(
         "/api/oauth2-credential/callback",
@@ -102,9 +102,7 @@ async def _discover(routes: dict[str, dict[str, object]], url: str):
 @pytest.mark.parametrize(
     ("url", "routes"),
     [
-        # issuer missing
         (ISSUER, {f"{ISSUER}/.well-known/oauth-authorization-server": _as_metadata(None)}),
-        # issuer names another authorization server
         (
             ISSUER,
             {
@@ -113,7 +111,6 @@ async def _discover(routes: dict[str, dict[str, object]], url: str):
                 )
             },
         ),
-        # found only via the origin-root fallback, claiming the origin as issuer
         (
             f"{ISSUER}/tenant",
             {f"{ISSUER}/.well-known/oauth-authorization-server": _as_metadata(ISSUER)},

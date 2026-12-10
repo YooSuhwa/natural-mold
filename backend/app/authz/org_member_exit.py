@@ -13,7 +13,7 @@ from app.authz.error_codes import authorization_error
 from app.authz.org_administrators import active_administrators
 from app.authz.org_control import OrgControlContext
 from app.authz.tenant_org_write_locks import lock_member_rows
-from app.models.agent import Agent
+from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.agent_api import AgentApiKey, AgentDeployment
 from app.models.agent_trigger import AgentTrigger
 from app.models.credential import Credential
@@ -21,6 +21,7 @@ from app.models.marketplace import MarketplaceItem
 from app.models.mcp_server import McpServer
 from app.models.organization import OrganizationMember, OrganizationRoleGrant
 from app.models.organization_group import GroupMember, OrgCapabilityGrant
+from app.models.room import Room
 from app.models.skill import Skill
 from app.models.tool import Tool
 
@@ -31,17 +32,22 @@ class MemberExitPlan:
     member: OrganizationMember
 
 
-ExitSettlement = Callable[[], Awaitable[None]]  # E-02 writes between the member and resource locks
+ExitSettlement = Callable[[], Awaitable[None]]
 
 
 def owner_queries(
-    user_id: UUID, *, include_archived: bool = True
+    user_id: UUID, *, org_exit: bool = False
 ) -> tuple[tuple[str, Select[tuple[UUID]]], ...]:
-    """Restricted owner FKs by resource type. An organization exit leaves archived agents
-    (trash, 10.7 "보관") with their owner; account erasure counts them (m83 RESTRICT)."""
+    """Archived and private runtime agents stay with an account during organization
+    exit. Rooms require a new owner on both paths until soft deletion."""
     agents = select(Agent.id).where(Agent.user_id == user_id)
+    if org_exit:
+        agents = agents.where(
+            Agent.archived_at.is_(None), Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD
+        )
     return (
-        ("agent", agents if include_archived else agents.where(Agent.archived_at.is_(None))),
+        ("agent", agents),
+        ("room", select(Room.id).where(Room.user_id == user_id, Room.deleted_at.is_(None))),
         ("skill", select(Skill.id).where(Skill.user_id == user_id)),
         ("mcp_server", select(McpServer.id).where(McpServer.user_id == user_id)),
         ("tool", select(Tool.id).where(Tool.user_id == user_id)),
@@ -58,10 +64,9 @@ async def require_no_owned_resources(
 ) -> None:
     """409 ``resource_transfer_required`` listing the org resources the member still owns."""
     remaining: dict[str, list[str]] = {}
-    for kind, query in owner_queries(user_id, include_archived=False):
+    for kind, query in owner_queries(user_id, org_exit=True):
         if await db.scalar(query.limit(1)) is None:
             continue
-        # m81's physical scope exists before B-06 promotes the corresponding ORM mappings.
         owned = await db.scalars(
             query.where(column("org_id", Uuid()) == context.organization.id)
             .order_by(column("id", Uuid()))
@@ -204,7 +209,7 @@ async def stop_locked_member_entry_points(
             )
             .values(revoked_at=datetime.now(UTC).replace(tzinfo=None))
         )
-    await db.execute(  # owner-bound Agent API entry points (10.7 item 4)
+    await db.execute(
         update(AgentDeployment)
         .where(
             AgentDeployment.user_id == user_id,

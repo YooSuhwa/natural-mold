@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections.abc import Callable
 from datetime import datetime
@@ -19,6 +20,7 @@ from app.database import (
 )
 from app.dependencies import CurrentUser
 from app.models.audit_event import AuditEvent
+from app.schemas.conversation_gate import MAX_OBSERVED_COUNT, PII_ENTITIES
 from app.services.audit_listing import (
     AuditEventPage,
     AuditScope,
@@ -27,11 +29,13 @@ from app.services.audit_listing import (
     page_of,
     tenant_scope_conditions,
 )
-from app.services.audit_org_scope import event_org_scope
+from app.services.audit_org_scope import event_org_scope, references_room_execution
 
 logger = logging.getLogger(__name__)
 
 AuditOutcome = Literal["success", "failure", "denied", "skipped"]
+ROOM_EXECUTION_TARGET = "room_execution"
+ADMISSION_ACTIONS = frozenset({"conversation.message_send", "conversation.run_steer_request"})
 
 
 def _truncate(value: str | None, limit: int) -> str | None:
@@ -61,9 +65,34 @@ def request_id(request: Request | None) -> str | None:
     return _truncate(getattr(request.state, "request_id", None), 80)
 
 
-def sanitize_metadata(metadata: dict[str, Any] | None) -> dict[str, Any] | None:
+def admission_audit_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Only a versioned gate decision and bounded counts are public in the company summary."""
+    version = metadata.get("policy_version")
+    decision = metadata.get("decision")
+    if not isinstance(version, str) or not re.fullmatch("[a-f0-9]{64}", version):
+        return {}
+    if decision not in ("allowed", "redacted"):
+        return {}
+    summary: dict[str, Any] = {"policy_version": version, "decision": decision}
+    counts = metadata.get("observed_counts")
+    if isinstance(counts, dict):
+        valid = {
+            entity: count
+            for entity in PII_ENTITIES
+            if type(count := counts.get(entity)) is int and 0 < count <= MAX_OBSERVED_COUNT
+        }
+        if valid or not counts:
+            summary["observed_counts"] = valid
+    return summary
+
+
+def sanitize_metadata(
+    metadata: dict[str, Any] | None, *, action: str | None = None
+) -> dict[str, Any] | None:
     if metadata is None:
         return None
+    if action in ADMISSION_ACTIONS and "observed_counts" in metadata:
+        return admission_audit_metadata(metadata) or None
     from app.marketplace.redaction import redact_keys
 
     redacted = redact_keys(metadata)
@@ -98,20 +127,31 @@ async def record_event(
     request_id_override: str | None = None,
     trace_id: str | None = None,
     run_id: str | uuid.UUID | None = None,
+    execution_conversation_id: str | uuid.UUID | None = None,
     ip_address: str | None = None,
     user_agent_value: str | None = None,
     metadata: dict[str, Any] | None = None,
     tenant_id: uuid.UUID | None = None,
     org_id: uuid.UUID | None = None,
+    company_only: bool = False,
 ) -> AuditEvent:
-    tenant_id, org_id = await event_org_scope(
-        db,
-        tenant_id=tenant_id or session_tenant(db),
-        org_id=org_id,
-        target_type=target_type,
-        target_id=target_id,
-        metadata=metadata,
-    )
+    if company_only:
+        if tenant_id is None or org_id is not None:
+            raise ValueError("company-only audit requires a company and no organization")
+    else:
+        tenant_id, org_id = await event_org_scope(
+            db,
+            tenant_id=tenant_id or session_tenant(db),
+            org_id=org_id,
+            target_type=target_type,
+            target_id=target_id,
+            metadata=metadata,
+        )
+    stored_metadata = sanitize_metadata(metadata, action=action)
+    conversation = target_id if target_type == "conversation" else execution_conversation_id
+    if await references_room_execution(db, conversation, run_id):
+        stored_metadata = {**(stored_metadata or {}), "resource_type": target_type}
+        target_type = ROOM_EXECUTION_TARGET
     row = AuditEvent(
         tenant_id=tenant_id,
         org_id=org_id,
@@ -135,7 +175,7 @@ async def record_event(
         run_id=_truncate(str(run_id), 128) if run_id is not None else None,
         ip_address=ip_address or client_ip(request),
         user_agent=user_agent_value or user_agent(request),
-        event_metadata=sanitize_metadata(metadata),
+        event_metadata=stored_metadata,
     )
     db.add(row)
     return row
@@ -266,8 +306,7 @@ async def list_events(
     if (after := cursor_condition(cursor)) is not None:
         conditions.append(after)
 
-    if conditions:
-        stmt = stmt.where(*conditions)
+    stmt = stmt.where(AuditEvent.target_type != ROOM_EXECUTION_TARGET, *conditions)
 
     safe_limit = min(max(limit, 1), 100)
     result = await db.execute(

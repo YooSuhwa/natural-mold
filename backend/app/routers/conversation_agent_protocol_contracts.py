@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from app.agent_runtime.protocol_events import SubscribeParams
+from app.schemas.conversation_graph_input import PublicGraphInput
 from app.schemas.conversation_history_protocol import (
     HistoryRequest as HistoryRequest,
 )
@@ -21,6 +22,7 @@ from app.schemas.conversation_history_protocol import (
     ThreadHistoryCursor as ThreadHistoryCursor,
 )
 from app.schemas.conversation_refs import ConversationRefSource, JsonValue, conversation_ref
+from app.schemas.conversation_resume import InputRespondParams
 
 LANGGRAPH_PROTOCOL_HEADER = "langgraph_v3"
 SUPPORTED_COMMAND_METHODS = {"run.start", "input.respond"}
@@ -38,19 +40,9 @@ class CommandSuccessResult(TypedDict):
     position: NotRequired[int | None]
 
 
-class InputRespondEntry(BaseModel):
-    model_config = ConfigDict(extra="allow", frozen=True)
-
-    namespace: list[str] = Field(default_factory=list)
-    interrupt_id: str
-    response: Any
-
-
-class AgentCommandParams(BaseModel):
-    model_config = ConfigDict(extra="allow", frozen=True)
-
+class AgentCommandParams(InputRespondParams):
     assistant_id: str | None = None
-    input: dict[str, JsonValue] | None = None
+    input: PublicGraphInput[JsonValue] | None = None
     config: dict[str, Any] | None = None
     metadata: dict[str, Any] | None = None
     checkpoint: ThreadCheckpoint | None = None
@@ -64,10 +56,6 @@ class AgentCommandParams(BaseModel):
         max_length=200,
         validation_alias=AliasChoices("client_request_id", "clientRequestId"),
     )
-    namespace: list[str] | None = None
-    interrupt_id: str | None = None
-    response: Any = None
-    responses: list[InputRespondEntry] | None = Field(default=None, min_length=1)
 
 
 class AgentCommandRequest(BaseModel):
@@ -102,7 +90,7 @@ class SubscribeRequest(BaseModel):
 class UpdateStateRequest(BaseModel):
     model_config = ConfigDict(extra="allow", frozen=True)
 
-    values: dict[str, Any] = Field(default_factory=dict)
+    values: PublicGraphInput[Any] = Field(default_factory=dict)
     checkpoint: ThreadCheckpoint | None = None
     as_node: str | None = None
     task_id: str | None = None

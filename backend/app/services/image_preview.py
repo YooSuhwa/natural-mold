@@ -25,9 +25,7 @@ def get_or_create_image_preview(
 
     stat = target.stat()
     safe_name = cache_name.replace("/", "__")
-    cache_key = sha256(
-        f"{safe_name}:{stat.st_size}:{stat.st_mtime_ns}".encode()
-    ).hexdigest()[:24]
+    cache_key = sha256(f"{safe_name}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()[:24]
     preview = cache_dir / f"{safe_name}.{cache_key}.webp"
     if preview.is_file():
         return preview
@@ -51,7 +49,7 @@ def get_or_create_image_preview(
                 method=6,
             )
         return preview
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.exception("Failed to create image preview for %s", target)
         return None
 

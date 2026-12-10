@@ -9,20 +9,26 @@ import type {
   StopScope,
 } from '@/lib/types/approval'
 
-/** Approval inbox API (plan 17.2): the caller's requests, decided once. */
 export const approvalsApi = {
-  list: (status: 'pending' | 'done') => apiFetch<ApprovalPage>(`/api/approvals?status=${status}`),
+  list: (status: 'pending' | 'done', parentConversationId?: string) =>
+    apiFetch<ApprovalPage>(
+      `/api/approvals?status=${status}${
+        parentConversationId
+          ? `&parent_conversation_id=${encodeURIComponent(parentConversationId)}`
+          : ''
+      }`,
+    ),
   pendingCount: () => apiFetch<{ count: number }>('/api/approvals/pending-count'),
-  decide: (id: string, decisions: InboxDecision[]) =>
+  decide: (id: string, decisions: InboxDecision[], signal?: AbortSignal) =>
     apiFetch<ApprovalView>(`/api/approvals/${encodeURIComponent(id)}/decision`, {
       method: 'POST',
       body: JSON.stringify({ decisions }),
+      signal,
     }),
   runs: (state: RunState) =>
     apiFetch<{ items: RunStatusView[] }>(`/api/approvals/runs?state=${state}`),
 }
 
-/** Emergency stop API (plan 17.4). */
 export const emergencyStopsApi = {
   list: (active: boolean) =>
     apiFetch<{ items: EmergencyStopView[] }>(`/api/emergency-stops?active=${active}`),

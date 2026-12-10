@@ -19,12 +19,6 @@ function shouldShow(user: User): boolean {
   return Date.now() - createdAt < 5 * 60 * 1000
 }
 
-/**
- * Self-deciding root — reads session and only mounts the inner dialog when
- * onboarding should fire. The Inner component owns its own `open` state and
- * remounts via `key={user.id}` so we never need to sync prop→state in an
- * effect (React 19 anti-pattern, see frontend/AGENTS.md).
- */
 export function OnboardingDialog() {
   const { data: user } = useSession()
   if (!user) return null
@@ -34,7 +28,6 @@ export function OnboardingDialog() {
 function OnboardingDialogInner({ user }: { user: User }) {
   const t = useTranslations('auth.onboarding')
   const router = useRouter()
-  // Initial visibility computed once — no effect-driven setState.
   const initialOpen = useMemo(() => shouldShow(user), [user])
   const [open, setOpen] = useState(initialOpen)
 

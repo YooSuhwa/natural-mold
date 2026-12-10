@@ -54,12 +54,11 @@ async def test_admin_creates_a_designated_company_model(
     row = await db.get(Model, UUID(body["id"]), populate_existing=True)
     assert row is not None and row.tenant_id == TEST_TENANT_ID
     listed = {item["id"]: item for item in (await client.get(MODELS)).json()["items"]}
-    assert str(foreign.id) not in listed  # never another company's models
-    assert listed[str(platform.id)]["allowed_org_ids"] is None  # platform: every org
+    assert str(foreign.id) not in listed
+    assert listed[str(platform.id)]["allowed_org_ids"] is None
     assert listed[body["id"]]["company_enabled"] is True
     events = [e.action for e in await actions(body["id"])]
     assert events == ["tenant.catalog_update"]
-    # The company model is never listed or resolved on platform-wide paths.
     assert body["id"] not in {str(m["id"]) for m in await model_service.list_models(db)}
     assert await model_service.resolve_model(db, "사내 Qwen", strict=True) is None
 
@@ -119,10 +118,40 @@ async def test_enforced_create_fans_out_to_designated_org_only(
         obj = f"llm_model:{created.json()['id']}"
         assert (f"organization:{TEST_ORG_ID}#member", "consumer", obj) in stored(store)
         assert (f"organization:{OTHER_ORG_ID}#member", "consumer", obj) not in stored(store)
-        # Re-designating to the sibling organization moves the grant.
         moved = await client.patch(
             f"{MODELS}/{created.json()['id']}", json={"allowed_org_ids": [str(OTHER_ORG_ID)]}
         )
         assert moved.status_code == 200, moved.text
         assert (f"organization:{TEST_ORG_ID}#member", "consumer", obj) not in stored(store)
         assert (f"organization:{OTHER_ORG_ID}#member", "consumer", obj) in stored(store)
+
+
+async def test_company_prompt_cache_migration_and_reset(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import settings
+    from app.services.tenants.prompt_cache import selected_orgs
+
+    path = f"{MODELS}/prompt-cache"
+    monkeypatch.setattr(settings, "openai_prompt_cache_org_ids", {TEST_ORG_ID, uuid4()})
+    assert (await client.put(path, json={"org_ids": []})).status_code == 403
+    await make_admin(db)
+    view = (await client.get(MODELS)).json()["prompt_cache"]
+    assert view["source"] == "installation" and view["org_ids"] == [str(TEST_ORG_ID)]
+
+    async def save(ids, version):
+        return await client.put(path, json={"org_ids": ids}, headers={"If-Match": f'"{version}"'})
+
+    assert (await save([str(uuid4())], view["updated_at"])).status_code == 404
+    off = await save([], view["updated_at"])
+    assert off.status_code == 200, off.text
+    version = off.json()["updated_at"]
+    assert off.json()["source"] == "company" and off.json()["org_ids"] == []
+    tenant = await db.get(Tenant, TEST_TENANT_ID, populate_existing=True)
+    assert tenant is not None and TEST_ORG_ID not in selected_orgs(tenant.settings)
+    assert (await save([], version)).json()["updated_at"] == version
+    assert (await save(None, view["updated_at"])).status_code == 409
+    restored = await save(None, version)
+    assert restored.json()["org_ids"] == [str(TEST_ORG_ID)]
+    await db.refresh(tenant)
+    assert TEST_ORG_ID in selected_orgs(tenant.settings)

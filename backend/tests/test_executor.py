@@ -39,10 +39,23 @@ def _expected_interrupt_policy() -> dict:
     }
 
 
-def test_stored_interrupt_filter_preserves_unrelated_hitl_entries() -> None:
-    from app.agent_runtime.runtime_preparation import _without_stored_filesystem_interrupts
+@pytest.mark.parametrize(
+    ("explicit", "retained"),
+    [
+        ({}, {}),
+        ({"edit_file": True, "write_file": False}, {"edit_file": True}),
+        (
+            {"write_file": {"allowed_decisions": ["approve", "reject"]}, "shell": True},
+            {"write_file": {"allowed_decisions": ["approve", "reject"]}},
+        ),
+    ],
+)
+def test_stored_interrupt_filter_preserves_explicit_approvals(
+    explicit: dict, retained: dict
+) -> None:
+    from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 
-    result = _without_stored_filesystem_interrupts(
+    result = stored_interrupt_policy(
         {
             "write_file": True,
             "edit_file": True,
@@ -53,13 +66,16 @@ def test_stored_interrupt_filter_preserves_unrelated_hitl_entries() -> None:
             "ask_user": {"allowed_decisions": ["respond"]},
             "publish_record": {"allowed_decisions": ["approve", "reject"]},
             "read_file": True,
-        }
+            **explicit,
+        },
+        [{"type": "human_in_the_loop", "params": {"interrupt_on": explicit}}],
     )
 
     assert result == {
         "ask_user": {"allowed_decisions": ["respond"]},
         "publish_record": {"allowed_decisions": ["approve", "reject"]},
         "read_file": True,
+        **retained,
     }
 
 
@@ -88,14 +104,14 @@ def _stored_policy(mode: str, *, todo_enabled: bool = True):
     )
 
 
-def _deep_research_skill() -> dict[str, object]:
+def _deep_research_skill(dependency: str = "tavily_search") -> dict[str, object]:
     return {
         "id": "00000000-0000-0000-0000-0000000000d1",
         "slug": "deep-research",
         "name": "Deep Research",
         "description": "Deep research",
         "storage_path": "skills/deep-research",
-        "execution_profile": {"tool_dependencies": ["tavily_search"]},
+        "execution_profile": {"tool_dependencies": [dependency]},
     }
 
 
@@ -122,11 +138,6 @@ def _capture_runtime_tool_configs(captured: list[dict[str, object]]):
     return _factory
 
 
-# ---------------------------------------------------------------------------
-# build_agent
-# ---------------------------------------------------------------------------
-
-
 @patch("app.agent_runtime.runtime_component_builder.create_deep_agent")
 def test_build_agent_calls_deep_agent(mock_create: MagicMock):
     from deepagents.backends import StateBackend
@@ -149,6 +160,7 @@ def test_build_agent_calls_deep_agent(mock_create: MagicMock):
     assert [item.name for item in call["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
     filesystem = call["middleware"][0]
     assert tuple(tool.name for tool in filesystem.tools) == _MOLDY_FILESYSTEM_TOOL_NAMES
@@ -161,13 +173,12 @@ def test_build_agent_calls_deep_agent(mock_create: MagicMock):
     assert call["permissions"] is None
     assert call["name"] is None
 
-    # 0.7 no longer auto-adds todo support. Moldy provides an equivalent
-    # general-purpose declarative spec so task-mode keeps the same contract.
     subagents = call["subagents"]
     assert [spec["name"] for spec in subagents] == ["general-purpose"]
     assert [item.name for item in subagents[0]["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
     assert subagents[0]["middleware"][0].backend is call["backend"]
 
@@ -190,7 +201,7 @@ def test_build_agent_forwards_subagents_to_deep_agents(mock_create: MagicMock):
         "You are helpful.",
         name="agent_parent12",
         subagents=subagents,
-    )  # type: ignore[arg-type]
+    )
 
     assert mock_create.call_args.kwargs["name"] == "agent_parent12"
     normalized = mock_create.call_args.kwargs["subagents"]
@@ -200,6 +211,7 @@ def test_build_agent_forwards_subagents_to_deep_agents(mock_create: MagicMock):
     assert [item.name for item in normalized[1]["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
 
 
@@ -304,6 +316,7 @@ def test_build_agent_replaces_duplicate_compatibility_middleware_and_uses_child_
         "FilesystemMiddleware",
         "TodoListMiddleware",
         "RetainedMiddleware",
+        "SummarizationMiddleware",
     ]
     assert call["middleware"][0].backend is backend
     assert call["middleware"][0]._permissions == parent_permissions
@@ -312,12 +325,12 @@ def test_build_agent_replaces_duplicate_compatibility_middleware_and_uses_child_
         "FilesystemMiddleware",
         "TodoListMiddleware",
         "RetainedMiddleware",
+        "SummarizationMiddleware",
     ]
     assert child["middleware"][0].backend is backend
     assert child["middleware"][0]._permissions == child_permissions
     inherited_child = next(spec for spec in call["subagents"] if spec["name"] == "inherited-child")
     assert inherited_child["middleware"][0]._permissions == parent_permissions
-    # Caller-owned declarative specs and middleware lists are never modified.
     assert subagents[0]["middleware"] is incoming
 
 
@@ -342,6 +355,7 @@ def test_build_agent_normalizes_explicit_general_purpose_without_duplicate(
     assert [item.name for item in specs[0]["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
 
 
@@ -439,7 +453,7 @@ def test_build_agent_applies_stored_todo_policy_to_parent_and_children(
     expected_with_summarization = [*expected_middleware_names, "SummarizationMiddleware"]
     assert [item.name for item in call["middleware"]] == expected_with_summarization
     for child in call["subagents"]:
-        assert [item.name for item in child["middleware"]] == expected_middleware_names
+        assert [item.name for item in child["middleware"]] == expected_with_summarization
         assert [tool.name for tool in child["tools"]] == ["safe_search"]
     custom_child = next(spec for spec in call["subagents"] if spec["name"] == "custom-child")
     assert custom_child["tools"] == [safe_tool]
@@ -485,10 +499,12 @@ def test_build_agent_preserves_nonstored_filesystem_manifest(
     assert [item.name for item in call["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
     assert [item.name for item in call["subagents"][0]["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
 
 
@@ -772,11 +788,6 @@ async def test_prepare_agent_skips_memory_tools_when_trigger_writes_are_off(
     assert "Long-term Memory Tool Rules" not in build_args[2]
 
 
-# ---------------------------------------------------------------------------
-# middleware model credential boundary
-# ---------------------------------------------------------------------------
-
-
 def test_resolve_middleware_model_requires_user_key():
     from app.agent_runtime.runtime_component_builder import (
         MiddlewareModelCredentialRequiredError,
@@ -821,11 +832,6 @@ def test_resolve_middleware_model_uses_user_key_without_env_fallback(
         allow_env_fallback=False,
     )
     assert result[0]["params"]["model"] is sentinel
-
-
-# ---------------------------------------------------------------------------
-# execute_agent_stream
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -933,10 +939,6 @@ async def test_execute_stream_runtime_tool_called_per_entry(
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
     from app.config import settings
 
-    # builtin:e2e_scripted_search는 E2E 전용 도구(e2e_scripted_model_enabled로
-    # gating)인데 dev .env가 E2E_SCRIPTED_MODEL_ENABLED=true라 unit 빌드에 새어
-    # 든다. 이 테스트는 production-like runtime-tool 구성(개수)을 검증하므로
-    # 명시적으로 비활성화한다.
     monkeypatch.setattr(settings, "e2e_scripted_model_enabled", False)
 
     mock_model_factory.return_value = MagicMock()
@@ -975,10 +977,62 @@ async def test_execute_stream_runtime_tool_called_per_entry(
 
     assert mock_factory.call_count == 2
     tools_passed = mock_build.call_args[0][1]
-    # 2 user tools + temporal helpers + ask_user auto-injected helper
     assert len(tools_passed) == 5
 
 
+@pytest.mark.parametrize(
+    ("dependency", "other_tool"),
+    [
+        ("research_search", {"definition_key": "http_request", "name": "research search"}),
+        (
+            "research_search",
+            {
+                "mcp_server_url": "https://example.invalid",
+                "mcp_tool_name": "research_search",
+                "name": "friendly name",
+                "definition_key": "mcp",
+            },
+        ),
+        ("tavily_search", {"definition_key": "http_request", "name": "tavily_search"}),
+    ],
+)
+def test_skill_dependency_rejects_unrelated_tool_using_runtime_name(
+    dependency: str, other_tool: dict[str, str]
+) -> None:
+    from app.agent_runtime.skill_tool_dependencies import build_skill_dependency_tool_configs
+
+    with pytest.raises(ValueError, match="Skill requires the registered tool"):
+        build_skill_dependency_tool_configs(
+            agent_skills=[_deep_research_skill(dependency)],
+            existing_tool_configs=[
+                {"name": dependency, "definition_key": dependency},
+                other_tool,
+            ],
+            user_id=str(TEST_USER_ID),
+            agent_id=None,
+        )
+
+
+def test_missing_definition_does_not_shadow_registered_skill_dependency() -> None:
+    from app.agent_runtime.skill_tool_dependencies import build_skill_dependency_tool_configs
+
+    configs = build_skill_dependency_tool_configs(
+        agent_skills=[_deep_research_skill("research_search")],
+        existing_tool_configs=[{"name": "research_search", "definition_key": "deleted_tool"}],
+        user_id=str(TEST_USER_ID),
+        agent_id=None,
+    )
+
+    assert [config["definition_key"] for config in configs] == ["research_search"]
+
+
+@pytest.mark.parametrize(
+    ("dependency", "description"),
+    [
+        ("tavily_search", "Hosted Tavily web search used by attached skills."),
+        ("research_search", "Search approved providers for cited research."),
+    ],
+)
 @pytest.mark.asyncio
 @patch("app.agent_runtime.checkpointer.get_checkpointer")
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
@@ -995,6 +1049,8 @@ async def test_execute_stream_injects_skill_tool_dependency(
     mock_checkpointer: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    dependency: str,
+    description: str,
 ):
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
 
@@ -1009,7 +1065,7 @@ async def test_execute_stream_injects_skill_tool_dependency(
         yield "done"
 
     mock_stream.return_value = fake_stream()
-    cfg = _cfg(agent_skills=[_deep_research_skill()])
+    cfg = _cfg(agent_skills=[_deep_research_skill(dependency)])
 
     async for _ in execute_agent_stream(cfg, []):
         pass
@@ -1017,14 +1073,16 @@ async def test_execute_stream_injects_skill_tool_dependency(
     assert cfg.tools_config == []
     assert captured_configs == [
         {
-            "tool_id": "skill-dependency:tavily_search",
-            "definition_key": "tavily_search",
-            "name": "tavily_search",
-            "description": "Hosted Tavily web search used by attached skills.",
+            "tool_id": f"skill-dependency:{dependency}",
+            "definition_key": dependency,
+            "name": dependency,
+            "description": description,
             "parameters": {},
             "credential_id": None,
             "credentials": None,
-            "user_id": None,
+            "user_id": str(cfg.org_context.user_id),
+            "org_id": str(cfg.org_context.org_id),
+            "tenant_id": str(cfg.org_context.tenant_id),
             "agent_id": None,
             "is_skill_dependency": True,
         }
@@ -1210,9 +1268,7 @@ async def test_execute_stream_skips_custom_without_api_url(
 
     mock_stream.return_value = fake_stream()
 
-    tools_config = [
-        {"type": "custom", "name": "No URL Tool"}  # missing api_url
-    ]
+    tools_config = [{"type": "custom", "name": "No URL Tool"}]
 
     async for _ in execute_agent_stream(_cfg(tools_config=tools_config), []):
         pass
@@ -1379,9 +1435,7 @@ async def test_execute_stream_skips_unknown_tool_type(
 
     mock_stream.return_value = fake_stream()
 
-    tools_config = [
-        {"type": "mcp", "name": "Some MCP Tool"}  # not handled in executor
-    ]
+    tools_config = [{"type": "mcp", "name": "Some MCP Tool"}]
 
     async for _ in execute_agent_stream(_cfg(tools_config=tools_config), []):
         pass
@@ -1619,15 +1673,10 @@ async def test_execute_stream_passes_skills_and_memory(
             pass
 
     build_kwargs = mock_build.call_args[1]
-    # ADR-017 Slice E (2026-05-19) — skill mount moved from the global
-    # ``/skills/`` to a per-thread ``/runtime/<thread_id>/skills/`` so
-    # one agent can never see another agent's selected skills
-    # (Spec §9). The ``_cfg`` fixture uses ``thread_id="t-1"``.
     assert build_kwargs["skills"] == ["/runtime/t-1/skills/"]
     assert build_kwargs["memory"] == ["/agents/agent-123/AGENTS.md"]
     assert isinstance(build_kwargs["backend"], ScopedOffloadBackend)
 
-    # Verify agent directory was created
     assert (mock_data_dir / "agents" / "agent-123").exists()
 
 
@@ -1863,11 +1912,6 @@ async def test_execute_stream_no_skills_no_memory_when_not_provided(
     assert build_kwargs["memory"] is None
 
 
-# ---------------------------------------------------------------------------
-# interrupt_on extraction
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 @patch("app.agent_runtime.checkpointer.get_checkpointer")
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
@@ -1903,8 +1947,6 @@ async def test_interrupt_on_with_write_tools(
         pass
 
     build_kwargs = mock_build.call_args[1]
-    # Read-only tools do not add approval, but interactive agents still wrap
-    # ask_user and DeepAgents write tools through the standard policy.
     assert build_kwargs["interrupt_on"] == _expected_interrupt_policy()
 
 

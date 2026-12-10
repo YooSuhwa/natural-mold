@@ -15,13 +15,6 @@ import {
   warmUpChatRoute,
 } from './_capture-helpers'
 
-/**
- * Wave 4 — chat UI state/component matrix. Drives each chat component via the
- * deterministic scripted-model markers and screenshots it. One agent (with the
- * docx skill + a subagent, via setupLangGraphV3Agent) drives everything; each
- * component runs in a FRESH conversation for isolation. Best-effort per item.
- * Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave4-chat-states'
 
@@ -51,9 +44,6 @@ async function settleStream(page: Page, timeout = 90_000): Promise<void> {
 test.describe('Wave 4 — chat state captures', () => {
   test.skip(process.env.E2E_CAPTURE_TOUR !== '1', 'Set E2E_CAPTURE_TOUR=1 to run the capture tour')
 
-  // This spec runs first (alphabetical), so it pays the chat route's one-time cold
-  // compile. Warm it here, out of the matrix test's 600s budget, so all 14 steps
-  // fit. Raise the hook timeout first — the config default (60s) < a cold compile.
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(300_000)
     await warmUpChatRoute(browser)
@@ -65,20 +55,14 @@ test.describe('Wave 4 — chat state captures', () => {
     const setup = await setupLangGraphV3Agent(request)
     const { parentAgentId: agentId, childAgentId, childRuntimeName, csrfHeaders } = setup
 
-    // Each entry: a fresh conversation, send a marker prompt, wait for a ready
-    // signal, then capture. Wrapped so one failing component never drops the rest.
     type Step = {
       readonly file: string
       readonly title: string
       readonly run: (conversationId: string) => Promise<void>
-      // Capture only the last assistant message element instead of the full page.
-      // The chat thread is a nested overflow-y-auto viewport that auto-scrolls to
-      // the bottom, so a full-page screenshot clips the top of a tall message.
       readonly captureMessageEl?: boolean
     }
 
     const gotoChat = async (conversationId: string): Promise<void> => {
-      // Retry: the chat route cold-compiles past the first goto budget on a fresh stack.
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         try {
           await page.goto(`/agents/${agentId}/conversations/${conversationId}`, {
@@ -104,10 +88,6 @@ test.describe('Wave 4 — chat state captures', () => {
         title: 'Empty chat',
         run: async (conversationId) => {
           await gotoChat(conversationId)
-          // Gate on the composer (the route-ready signal sendMessage relies on) so
-          // we never screenshot a half-hydrated/blank chat. As the FIRST step this
-          // also absorbs the chat route's one-time cold compile, warming it for the
-          // rest of the matrix; the timeout is generous for that first compile.
           await page
             .locator('textarea[data-moldy-composer-input="true"]')
             .last()
@@ -125,7 +105,6 @@ test.describe('Wave 4 — chat state captures', () => {
             '체크리스트, 표, TypeScript 코드, 수식, 이미지, 링크, 인용문, Mermaid 다이어그램을 모두 포함해서 채팅 출력 예시를 보여줘',
           )
           await settleStream(page)
-          // Mermaid renders to SVG asynchronously after the text settles.
           await page.locator('svg').first().waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {})
           await page.waitForTimeout(1_500)
         },

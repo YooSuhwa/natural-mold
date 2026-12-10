@@ -9,11 +9,6 @@ import { companyAndOrgSteps } from './org-authz-tour-admin'
 import { accessSteps } from './org-authz-tour-access'
 import { sharingSteps } from './org-authz-tour-sharing'
 
-/**
- * Every org-authz screen (U-01..U-04, E-04, G-04/G-05, H-01..H-08, invite page) in one
- * walk. Each reached screen is handed to `screen`: the capture tour screenshots it and
- * the axe scan analyzes it. A step that cannot reach its screen is recorded in `failed`.
- */
 
 export interface ScreenOptions {
   fullPage?: boolean
@@ -63,7 +58,6 @@ export function tourContext(hooks: TourHooks): TourContext {
 
 async function platformSteps(t: TourContext): Promise<void> {
   const { page, seed: s, dialog } = t
-  // Real platform tenants exist only with DEPLOYMENT_MODE=multi_tenant; otherwise stub them.
   const stubbed = s.platformTenantIds.length === 0
   const tenantIds = stubbed ? ['stub-tenant-1'] : s.platformTenantIds
   const stub = async () => {

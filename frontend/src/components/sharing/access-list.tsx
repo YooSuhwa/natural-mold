@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { DeleteConfirmDialog } from '@/components/shared/delete-confirm-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { formatMediumDate } from '@/lib/utils/format-relative-time'
 
 import type { ShareBackend, ShareEntry } from './share-backend'
@@ -24,13 +25,12 @@ function entryName(entry: ShareEntry, t: ReturnType<typeof useTranslations>): st
 
 interface AccessListProps {
   backend: ShareBackend
+  labelledBy: string
   currentUserId: string | null
-  /** Called after the caller revoked their own grant (they can no longer see the list). */
   onLostAccess: () => void
 }
 
-/** Current access (`/access`): inherited rows are labelled, direct grants are revocable. */
-export function AccessList({ backend, currentUserId, onLostAccess }: AccessListProps) {
+export function AccessList({ backend, labelledBy, currentUserId, onLostAccess }: AccessListProps) {
   const t = useTranslations('sharing')
   const [target, setTarget] = useState<ShareEntry | null>(null)
   const entries = [...(backend.snapshot?.entries ?? [])].sort(
@@ -52,6 +52,22 @@ export function AccessList({ backend, currentUserId, onLostAccess }: AccessListP
     }
   }
 
+  async function changeRoomRole(entry: ShareEntry, name: string, level: string | null) {
+    if (!level || level === entry.level || backend.pending) return
+    try {
+      const outcome = await backend.share({
+        principal: { ...entry.principal, displayName: name },
+        level,
+        expiresAt: entry.expiresAt,
+        confirmDelegation: false,
+      })
+      if (outcome === 'confirmed') toast.success(t('toast.roleChanged', { name }))
+      if (outcome === 'unverified') toast.error(t('projection.unknown'))
+    } catch (error) {
+      toast.error(shareErrorMessage(error, t))
+    }
+  }
+
   if (entries.length === 0) {
     return <p className="text-sm text-muted-foreground">{t('access.empty')}</p>
   }
@@ -60,13 +76,14 @@ export function AccessList({ backend, currentUserId, onLostAccess }: AccessListP
     <>
       <ul
         className="divide-y divide-border rounded-md border border-border"
-        aria-label={t('access.title')}
+        aria-labelledby={labelledBy}
       >
         {entries.map((entry) => {
           const name = entryName(entry, t)
           const self = entry.principal.type === 'user' && entry.principal.id === currentUserId
-          // A recipient may drop their own grant without can_revoke (E-01 R1).
           const revocable = entry.revocable && (backend.snapshot?.canRevoke || self)
+          const editable =
+            backend.surface === 'room' && entry.revokeId && backend.snapshot?.canShare
           return (
             <li key={entry.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
               <span className="min-w-0 flex-1">
@@ -86,7 +103,28 @@ export function AccessList({ backend, currentUserId, onLostAccess }: AccessListP
                     : null}
                 </span>
               </span>
-              {entry.level ? (
+              {entry.level && editable ? (
+                <Select
+                  value={entry.level}
+                  disabled={backend.pending}
+                  onValueChange={(value) => void changeRoomRole(entry, name, value)}
+                >
+                  <SelectTrigger size="sm" aria-label={t('access.changeRole', { name })}>
+                    {t(levelLabelKey(backend.surface, entry.level))}
+                  </SelectTrigger>
+                  <SelectContent>
+                    {backend.levels.map((level, index) => (
+                      <SelectItem
+                        key={level}
+                        value={level}
+                        disabled={self && index > backend.levels.indexOf(entry.level ?? '')}
+                      >
+                        {t(levelLabelKey(backend.surface, level))}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : entry.level ? (
                 <Badge variant="secondary">{t(levelLabelKey(backend.surface, entry.level))}</Badge>
               ) : null}
               {revocable ? (

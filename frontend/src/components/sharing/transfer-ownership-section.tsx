@@ -16,10 +16,8 @@ import { shareErrorMessage, transferBlockers, type TransferBlocker } from './sha
 interface TransferOwnershipSectionProps {
   backend: ShareBackend
   resourceName: string
-  /** Governors (not the owner) must give a reason (10.7). */
   isOwner: boolean
   ownerKey: string | null
-  /** Called when the transfer leaves the caller without sharing rights. */
   onLostAccess: () => void
 }
 
@@ -43,16 +41,16 @@ export function TransferOwnershipSection({
   const [blockers, setBlockers] = useState<TransferBlocker[]>([])
   const transfer = backend.transfer
   if (!transfer || !backend.snapshot?.canGovern) return null
-  const reasonMissing = !isOwner && reason.trim().length === 0
+  const acceptsReason = backend.surface !== 'room'
+  const reasonMissing = acceptsReason && !isOwner && reason.trim().length === 0
 
   async function run() {
     if (!owner || !transfer) return
-    // Only an owner who keeps a manager grant stays in a dialog that still applies.
     const keepsAccess = isOwner && keepManager
     try {
       await transfer({
         new_owner_id: owner.id,
-        reason: reason.trim() || null,
+        ...(acceptsReason && { reason: reason.trim() || null }),
         keep_manager: isOwner && keepManager,
       })
       toast.success(t('done', { name: owner.displayName }))
@@ -93,21 +91,24 @@ export function TransferOwnershipSection({
         ) : (
           <PrincipalPicker
             types={['user']}
+            freshSearch={backend.surface === 'room'}
             excludeKeys={ownerKey ? new Set([ownerKey]) : undefined}
             label={t('newOwner')}
             onPick={setOwner}
           />
         )}
-        <div className="space-y-1.5">
-          <label htmlFor={reasonId}>{isOwner ? t('reasonOptional') : t('reasonRequired')}</label>
-          <Textarea
-            id={reasonId}
-            value={reason}
-            maxLength={500}
-            aria-required={!isOwner}
-            onChange={(event) => setReason(event.target.value)}
-          />
-        </div>
+        {acceptsReason ? (
+          <div className="space-y-1.5">
+            <label htmlFor={reasonId}>{isOwner ? t('reasonOptional') : t('reasonRequired')}</label>
+            <Textarea
+              id={reasonId}
+              value={reason}
+              maxLength={500}
+              aria-required={!isOwner}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </div>
+        ) : null}
         {isOwner ? (
           <div className="flex items-center gap-2 text-sm">
             <Checkbox

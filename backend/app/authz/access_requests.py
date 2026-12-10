@@ -42,7 +42,7 @@ from app.services import audit_service
 
 @dataclass(frozen=True, slots=True)
 class CreateResult:
-    request: AccessRequest | None  # ``None``: the 202 answer, nothing written
+    request: AccessRequest | None
     created: bool = False
 
 
@@ -97,7 +97,7 @@ async def create_request(
     wanted = level_permission(kind, body.level)
     if await authz.my_permissions(principal, obj, [wanted], legacy=[wanted] if owner else []):
         raise invalid("already_granted")
-    await lock_org_row(db, ctx.org_id)  # org → access request: serializes dedupe + quota
+    await lock_org_row(db, ctx.org_id)
     await expire_stale(db, ctx.org_id)
     found = await pending_duplicate(db, ctx.org_id, kind, row.id, ctx.user_id, body.level)
     if found is not None:
@@ -119,7 +119,7 @@ async def create_request(
     try:
         async with db.begin_nested():
             db.add(request)
-    except IntegrityError:  # a concurrent identical request won the partial unique index
+    except IntegrityError:
         found = await pending_duplicate(db, ctx.org_id, kind, row.id, ctx.user_id, body.level)
         if found is None:
             raise

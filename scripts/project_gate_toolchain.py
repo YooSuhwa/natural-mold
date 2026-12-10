@@ -111,8 +111,7 @@ def _one_hop_executable(path: Path) -> Path:
         raise ProjectGateError("runtime_preflight_failed") from error
     if not target.is_absolute():
         target = path.parent / target
-    # Lexically collapse ``..`` without resolving the target's second symlink hop.
-    return Path(os.path.abspath(target))  # noqa: PTH100
+    return Path(os.path.abspath(target))
 
 
 def _trusted_system_paths() -> tuple[str, ...]:
@@ -333,7 +332,6 @@ def resolve_toolchain(repo_root: Path) -> tuple[TrustedToolchain, dict[str, str]
         for path, required, allowed in runtime_specs
     )
     runtime_paths = tuple(str(identity.path) for identity in directory_identities)
-    runtime_path = os.pathsep.join((*runtime_paths, *system_paths))
     identities = (
         _capture_executable(python),
         _capture_executable(node),

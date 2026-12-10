@@ -124,7 +124,6 @@ async def _enqueue(
 
 @pytest.mark.asyncio
 async def test_two_concurrent_claims_bind_exactly_one_active_run() -> None:
-    # Given one pending input in an isolated PostgreSQL conversation.
     session_factory, engine = _postgres_session_factory()
     user_id, _agent_id, conversation_id = await _seed_conversation(session_factory)
     queued_id = await _enqueue(
@@ -145,13 +144,11 @@ async def test_two_concurrent_claims_bind_exactly_one_active_run() -> None:
             await db.commit()
             results.append(claimed.input.id if claimed is not None else None)
 
-    # When two workers claim concurrently.
     try:
         async with anyio.create_task_group() as task_group:
             task_group.start_soon(claim)
             task_group.start_soon(claim)
 
-        # Then one claim wins and the one-active-run index remains satisfied.
         assert sorted(item is not None for item in results) == [False, True]
         async with session_factory() as db:
             active_count = await db.scalar(
@@ -171,7 +168,6 @@ async def test_two_concurrent_claims_bind_exactly_one_active_run() -> None:
 
 @pytest.mark.asyncio
 async def test_concurrent_duplicate_request_ids_return_one_input() -> None:
-    # Given two workers retrying the same client request id.
     session_factory, engine = _postgres_session_factory()
     user_id, _agent_id, conversation_id = await _seed_conversation(session_factory)
     results: list[uuid.UUID] = []
@@ -186,13 +182,11 @@ async def test_concurrent_duplicate_request_ids_return_one_input() -> None:
             )
         )
 
-    # When both transactions persist concurrently.
     try:
         async with anyio.create_task_group() as task_group:
             task_group.start_soon(enqueue_retry)
             task_group.start_soon(enqueue_retry)
 
-        # Then conversation locking and the unique constraint produce one identity.
         assert len(set(results)) == 1
         async with session_factory() as db:
             count = await db.scalar(
@@ -210,7 +204,6 @@ async def test_concurrent_duplicate_request_ids_return_one_input() -> None:
 
 @pytest.mark.asyncio
 async def test_stop_and_claim_share_conversation_first_lock_order() -> None:
-    # Given an active predecessor plus a pending follow-up.
     session_factory, engine = _postgres_session_factory()
     user_id, agent_id, conversation_id = await _seed_conversation(session_factory)
     await _enqueue(
@@ -261,14 +254,12 @@ async def test_stop_and_claim_share_conversation_first_lock_order() -> None:
             await db.commit()
             claims.append(result is not None)
 
-    # When stop and claim race under PostgreSQL row locks.
     try:
         with anyio.fail_after(5):
             async with anyio.create_task_group() as task_group:
                 task_group.start_soon(stop)
                 task_group.start_soon(claim)
 
-        # Then neither deadlocks nor starts overlapping graph state.
         assert claims == [False]
         async with session_factory() as db:
             conversation = await db.get(Conversation, conversation_id)
@@ -290,7 +281,6 @@ async def test_stop_and_claim_share_conversation_first_lock_order() -> None:
 
 @pytest.mark.asyncio
 async def test_concurrent_stop_steer_and_claim_do_not_deadlock_or_overlap() -> None:
-    # Given an active predecessor and a normal pending follow-up.
     session_factory, engine = _postgres_session_factory()
     user_id, agent_id, conversation_id = await _seed_conversation(session_factory)
     await _enqueue(
@@ -365,7 +355,6 @@ async def test_concurrent_stop_steer_and_claim_do_not_deadlock_or_overlap() -> N
             await db.commit()
             claims.append(result is not None)
 
-    # When stop, steer, and claim all contend on the same conversation.
     try:
         with anyio.fail_after(5):
             async with anyio.create_task_group() as task_group:
@@ -373,7 +362,6 @@ async def test_concurrent_stop_steer_and_claim_do_not_deadlock_or_overlap() -> N
                 task_group.start_soon(steer)
                 task_group.start_soon(claim)
 
-        # Then all operations finish and no second active run is allocated.
         assert claims == [False]
         async with session_factory() as db:
             active = await db.get(ConversationRun, run_id)

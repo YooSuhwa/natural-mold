@@ -1,0 +1,52 @@
+"""Tests that exercise a feature a company has off by default turn the default on."""
+
+from dataclasses import replace
+from typing import cast
+
+import pytest
+
+from app.config import settings
+from app.feature_settings import CHAT_STEER, CHAT_WORK_NOTIFICATIONS, REGISTRY, Setting
+
+
+def company_default_on(monkeypatch: pytest.MonkeyPatch, key: str = CHAT_STEER) -> None:
+    setting = REGISTRY[key]
+    monkeypatch.setitem(
+        cast("dict[str, Setting]", REGISTRY),
+        key,
+        replace(setting, defaults={"personal": True, "company": True}),
+    )
+
+
+def enable_company_work_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    company_default_on(monkeypatch, CHAT_WORK_NOTIFICATIONS)
+
+
+@pytest.fixture
+def steering_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enable same-run delivery before the test's chat admission captures its settings."""
+    company_default_on(monkeypatch)
+
+
+def company_allows_independent_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A company whose administrator allowed independent work and its notices.
+
+    Both are off for a company by default; the installation's stop flags are separate.
+    """
+    from app.feature_settings import AGENTS_ASYNC_SUBAGENTS, CHAT_WORK_NOTIFICATIONS
+
+    for key in (CHAT_WORK_NOTIFICATIONS, AGENTS_ASYNC_SUBAGENTS):
+        company_default_on(monkeypatch, key)
+
+
+def enable_child_instructions(monkeypatch: pytest.MonkeyPatch, enabled: bool = True) -> None:
+    """F04 as a run of a company sees it: the emergency stop and the company's switch.
+
+    Instructions to a running child live under ``agents.async_subagents``, which a
+    company has off by default.
+    """
+    from app.feature_settings import AGENTS_ASYNC_SUBAGENTS
+
+    monkeypatch.setattr(settings, "child_tasks_enabled", enabled)
+    company_default_on(monkeypatch, AGENTS_ASYNC_SUBAGENTS)

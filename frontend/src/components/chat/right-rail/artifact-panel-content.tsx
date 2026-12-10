@@ -46,7 +46,6 @@ function selectedArtifactForPayload(
   return items[0] ?? null
 }
 
-/** 생성 산출물 1개 행 — 클릭 시 우측 레일 미리보기 페인으로 전환(기존 동작 유지). */
 function GeneratedFileRow({
   artifact,
   active,
@@ -98,7 +97,6 @@ function GeneratedFileRow({
   )
 }
 
-/** 사용자 첨부 1개 카드 — 읽기 전용(제거/수정 없음). 클릭 시 commit-5 미리보기 다이얼로그. */
 function AttachedFileCard({ file }: { file: FileItem }) {
   const t = useTranslations('chat.rightRail.artifacts')
   const tFiles = useTranslations('chat.files')

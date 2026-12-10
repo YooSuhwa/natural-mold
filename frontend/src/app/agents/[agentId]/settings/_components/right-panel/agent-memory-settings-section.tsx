@@ -1,19 +1,38 @@
 'use client'
 
-import { useState } from 'react'
-import { BrainIcon, Loader2Icon, SaveIcon } from 'lucide-react'
+import { useId, useState, type ReactNode } from 'react'
+import { BrainIcon, InfoIcon, Loader2Icon, SaveIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
+import { ApiError } from '@/lib/api/client'
 import { useAgentMemorySettings, useUpdateAgentMemorySettings } from '@/lib/hooks/use-memory'
 import type {
   AgentMemoryPolicyOverride,
   AgentMemoryScopesOverride,
   AgentMemorySettings,
+  AgentMemorySettingsUpdate,
   AgentTriggerMemoryPolicyOverride,
+  CompanyRecordsCeiling,
 } from '@/lib/types'
+import { cn } from '@/lib/utils'
+
+const EDITABLE_KEYS = [
+  'memory_policy_override',
+  'memory_scopes_override',
+  'trigger_memory_policy_override',
+] as const
+
+function overrideAllowed(
+  override: AgentMemoryPolicyOverride,
+  ceiling: CompanyRecordsCeiling,
+): boolean {
+  if (override === 'auto') return ceiling === 'auto'
+  if (override === 'ask') return ceiling !== 'off'
+  return true
+}
 
 interface AgentMemorySettingsSectionProps {
   agentId: string
@@ -48,12 +67,32 @@ function AgentMemorySettingsForm({
   const update = useUpdateAgentMemorySettings(agentId)
   const [draft, setDraft] = useState<AgentMemorySettings>(settings)
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings)
+  const ceiling: CompanyRecordsCeiling = settings.company_records_ceiling ?? 'auto'
+  const writeNoteId = useId()
+  const writeOptions = (['inherit', 'off', 'ask', 'auto'] as const).map((value) => ({
+    value,
+    label: t(`writePolicyOptions.${value}`),
+    disabled: !overrideAllowed(value, ceiling),
+  }))
+  const writeNote = !overrideAllowed(draft.memory_policy_override, ceiling)
+    ? 'notApplied'
+    : writeOptions.some((option) => option.disabled)
+      ? 'blocked'
+      : null
 
   async function handleSave() {
+    const changes: AgentMemorySettingsUpdate = {}
+    for (const key of EDITABLE_KEYS) {
+      if (draft[key] !== settings[key]) Object.assign(changes, { [key]: draft[key] })
+    }
     try {
-      await update.mutateAsync(draft)
+      await update.mutateAsync(changes)
       toast.success(t('toast.saved'))
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'AGENT_MEMORY_OVERRIDE_EXCEEDS_COMPANY') {
+        toast.error(t('companyCeiling.exceeds'))
+        return
+      }
       toast.error(error instanceof Error ? error.message : t('toast.saveFailed'))
     }
   }
@@ -75,10 +114,23 @@ function AgentMemorySettingsForm({
           label={t('writePolicy')}
           testId="agent-memory-write-policy"
           value={draft.memory_policy_override}
-          options={(['inherit', 'off', 'ask', 'auto'] as const).map((value) => ({
-            value,
-            label: t(`writePolicyOptions.${value}`),
-          }))}
+          options={writeOptions}
+          note={
+            writeNote ? (
+              <span
+                id={writeNoteId}
+                data-testid="agent-memory-write-policy-ceiling-note"
+                className={cn(
+                  'flex items-start gap-1 text-xs leading-5 text-muted-foreground',
+                  writeNote === 'notApplied' && 'text-status-warn',
+                )}
+              >
+                <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <span>{t(`companyCeiling.${writeNote}`)}</span>
+              </span>
+            ) : null
+          }
+          noteId={writeNote ? writeNoteId : undefined}
           onChange={(value) =>
             setDraft((prev) => ({
               ...prev,
@@ -143,12 +195,16 @@ function PanelSelect({
   testId,
   value,
   options,
+  note,
+  noteId,
   onChange,
 }: {
   label: string
   testId: string
   value: string
-  options: Array<{ value: string; label: string }>
+  options: Array<{ value: string; label: string; disabled?: boolean }>
+  note?: ReactNode
+  noteId?: string
   onChange: (value: string) => void
 }) {
   const selected = options.find((option) => option.value === value)
@@ -156,7 +212,11 @@ function PanelSelect({
     <div className="space-y-1.5">
       <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <Select value={value} onValueChange={(next) => next && onChange(next)}>
-        <SelectTrigger className="w-full" data-testid={`${testId}-trigger`}>
+        <SelectTrigger
+          className="w-full"
+          aria-describedby={noteId}
+          data-testid={`${testId}-trigger`}
+        >
           <span className="truncate">{selected?.label ?? value}</span>
         </SelectTrigger>
         <SelectContent>
@@ -164,6 +224,7 @@ function PanelSelect({
             <SelectItem
               key={option.value}
               value={option.value}
+              disabled={option.disabled}
               data-testid={`${testId}-option-${option.value}`}
             >
               {option.label}
@@ -171,6 +232,7 @@ function PanelSelect({
           ))}
         </SelectContent>
       </Select>
+      {note}
     </div>
   )
 }

@@ -63,6 +63,7 @@ async def _api_inputs(
         root_agent_id=request.root_agent_id,
         context=request.context,
         public_run_id="api-run",
+        write_completion=request.write_completion,
     )
     return execution, SimpleNamespace(handle=SimpleNamespace(digest="d"), cfg=None)
 

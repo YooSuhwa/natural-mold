@@ -8,12 +8,6 @@ import {
   scriptedModelId,
 } from './_capture-helpers'
 
-/**
- * Wave 9 (feedback): the background-run lifecycle — a chat run keeps going after
- * you leave the conversation; the sidebar session row shows a spinner while it
- * runs, an attention icon when it needs input, and an unread badge once it
- * finishes. Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave9-run-status'
 
@@ -57,19 +51,15 @@ test.describe('Wave 9 — background run status captures', () => {
       const other = await createConversation(request, csrf, agent.id, '다른 대화')
 
       await gotoCommit(page, `/agents/${agent.id}/conversations/${running}`)
-      // A long (~22s) streaming run that keeps going after we navigate away.
       await sendMessage(page, 'E2E_VISUAL_SLOW_STREAM')
       const runId = await waitForActiveRun(request, running)
 
-      // Leave the running conversation for another one of the same agent — the
-      // sidebar keeps the agent expanded so the running session row is visible.
       await gotoCommit(page, `/agents/${agent.id}/conversations/${other}`)
       const spinner = page.locator(`[data-moldy-run-spinner="${running}"]`)
       await spinner.waitFor({ state: 'visible', timeout: 25_000 }).catch(() => {})
       await page.waitForTimeout(400)
       await capture(page, WAVE, '01-session-running-spinner.png')
 
-      // Wait for the run to finish in the background.
       await expect_poll_complete(request, running, runId)
       await spinner.waitFor({ state: 'hidden', timeout: 30_000 }).catch(() => {})
       await page.waitForTimeout(1_200)
@@ -102,7 +92,6 @@ test.describe('Wave 9 — background run status captures', () => {
         `E2E_LANGGRAPH_V3 slow_subagent=true subagent=${setup.childRuntimeName}`,
       )
       await waitForActiveRun(request, setup.conversationId)
-      // Leave the conversation; the run continues and eventually interrupts (HITL).
       await gotoCommit(page, `/agents/${setup.parentAgentId}/conversations/${other}`)
       const attention = page.locator(`[data-moldy-run-attention="${setup.conversationId}"]`)
       const spinner = page.locator(`[data-moldy-run-spinner="${setup.conversationId}"]`)

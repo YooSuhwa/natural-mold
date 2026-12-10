@@ -19,12 +19,10 @@ import { OrgMultiSelect } from './org-multi-select'
 
 interface CompanyCredentialDialogProps {
   tenantId: string
-  /** `null` creates a shared credential. */
   credential: TenantCredential | null
   onClose: () => void
 }
 
-/** Create, rotate ("교체") or narrow a company shared credential. Values are write-only. */
 export function CompanyCredentialDialog({
   tenantId,
   credential,
@@ -36,7 +34,6 @@ export function CompanyCredentialDialog({
   const errorMessage = useOrgErrorMessage()
   const { data: definitions } = useCredentialTypes()
   const { create, update } = useTenantCredentialMutations(tenantId)
-  // Personal account types (plan 10.4) can never be shared (E-05).
   const shareable = (definitions ?? []).filter((definition) => !definition.personal)
   const [definitionKey, setDefinitionKey] = useState(credential?.definition_key ?? '')
   const [name, setName] = useState(credential?.name ?? '')

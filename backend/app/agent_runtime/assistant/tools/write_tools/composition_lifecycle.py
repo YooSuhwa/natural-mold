@@ -12,6 +12,7 @@ from app.authz.agent_execution_scope import (
     load_agent_tree_for_execution,
 )
 from app.authz.assistant_scope import WRITE, assistant_target_scope
+from app.authz.organization_execution_gateway import require_execution_prefix
 from app.models.agent import Agent
 
 
@@ -21,6 +22,8 @@ async def get_executable_agent(ctx: WriteToolContext, session: AsyncSession) -> 
     The actor needs ``can_edit`` (plan 11.7); an allowed non-owner mutates the tree
     in its owner's scope. Legacy keeps the actor's own scope and query order.
     """
+    if ctx.dedicated_chat:
+        await require_execution_prefix(session, ctx.org_context)
     scope = await assistant_target_scope(session, ctx.org_context, ctx.agent_id, WRITE)
     if scope is None:
         return None

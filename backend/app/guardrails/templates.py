@@ -22,7 +22,6 @@ _STAGES = frozenset(get_args(Stage))
 _ACTIONS = frozenset(get_args(Action))
 _PACK_NAMES = frozenset(PACKS) | {MODEL_PACK}
 _STYLES = frozenset({"tag", "natural"})
-# The user's message stays as written in the history: input rules block or record only.
 _INPUT_ACTIONS = frozenset({"block", "warn"})
 
 
@@ -42,19 +41,27 @@ def rule_to_json(rule: Rule) -> dict[str, Any]:
     }
 
 
-def rules_to_json(rules: RuleSet) -> dict[str, Any]:
+def policy_rules_to_json(rules: RuleSet) -> dict[str, Any]:
     return {
         "template": rules.template,
         "version": rules.version,
+        "replace_warning_history": rules.replace_warning_history,
         "rules": [rule_to_json(rule) for rule in rules.rules],
     }
+
+
+def rules_to_json(rules: RuleSet) -> dict[str, Any]:
+    snapshot = policy_rules_to_json(rules)
+    if rules.display_name:
+        snapshot["display_name"] = rules.display_name
+    return snapshot
 
 
 def rule_from_json(data: Any, index: int) -> Rule:
     if not isinstance(data, dict):
         raise InvalidRulesError(f"rule {index}: not an object")
     rule_id = data.get("id")
-    if not isinstance(rule_id, str) or not 0 < len(rule_id) <= 64:  # noqa: PLR2004
+    if not isinstance(rule_id, str) or not 0 < len(rule_id) <= 64:
         raise InvalidRulesError(f"rule {index}: id must be 1-64 characters")
     packs = data.get("packs")
     if not isinstance(packs, list) or not packs or not set(packs) <= _PACK_NAMES:
@@ -68,7 +75,7 @@ def rule_from_json(data: Any, index: int) -> Rule:
     entities = data.get("entities")
     if entities is not None and (
         not isinstance(entities, list)
-        or not all(isinstance(e, str) and 0 < len(e) <= 40 for e in entities)  # noqa: PLR2004
+        or not all(isinstance(e, str) and 0 < len(e) <= 40 for e in entities)
     ):
         raise InvalidRulesError(f"rule {rule_id}: entities must be a list of names or null")
     style = data.get("pseudonym_style", "tag")
@@ -107,7 +114,13 @@ def rules_from_json(items: Any) -> tuple[Rule, ...]:
 
 def snapshot_from_json(data: dict[str, Any]) -> RuleSet:
     """A run's pinned rule set, as ``rules_to_json`` stored it."""
-    return RuleSet(str(data["template"]), int(data["version"]), rules_from_json(data["rules"]))
+    return RuleSet(
+        str(data["template"]),
+        int(data["version"]),
+        rules_from_json(data["rules"]),
+        replace_warning_history=data.get("replace_warning_history") is True,
+        display_name=data.get("display_name"),
+    )
 
 
 def company_ref(template_id: uuid.UUID) -> str:

@@ -5,13 +5,13 @@ from contextlib import suppress
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import raiseload
 
-from app.agent_api.access import ensure_key_can_access_deployment
+from app.agent_api.access import ensure_key_can_access_deployment, require_deployment_scope
 from app.agent_api.dependencies import ApiKeyPrincipal, refresh_api_key_principal
 from app.authz.agent_api_access import require_can_deploy
 from app.authz.agent_api_scope import private_deployment_predicate
-from app.exceptions import ForbiddenError, NotFoundError
+from app.exceptions import NotFoundError
 from app.models.agent_api import AgentDeployment
 
 
@@ -34,7 +34,7 @@ async def resolve_deployment_for_agent_id(
         .where(private_deployment_predicate(principal.context))
         .where(AgentDeployment.status == "active")
         .where(or_(*conditions))
-        .options(selectinload(AgentDeployment.agent))
+        .options(raiseload(AgentDeployment.agent))
         .execution_options(populate_existing=True, autoflush=False)
     )
     deployment = result.scalar_one_or_none()
@@ -49,8 +49,5 @@ async def resolve_deployment_for_agent_id(
         opaque=True,
     )
 
-    if required_scope == "stream" and not deployment.allow_streaming:
-        raise ForbiddenError("AGENT_API_STREAM_DISABLED", "streaming is disabled")
-    if required_scope == "background" and not deployment.allow_background:
-        raise ForbiddenError("AGENT_API_BACKGROUND_DISABLED", "background is disabled")
+    require_deployment_scope(principal, deployment, required_scope)
     return deployment

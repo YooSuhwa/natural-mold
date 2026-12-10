@@ -22,7 +22,9 @@ reservation) deterministically falls back to the legacy path, logged and
 counted in :data:`FALLBACKS`: OpenAI moderation, fallback chains, configured
 middleware, memory tools and legacy-compat policies are not leasable yet.
 ``RUN_NOT_MATERIALIZABLE`` (not queued / authority gone) is classified by the
-legacy transition without starting. Every other failure is raised as
+legacy transition without starting. Before lease reservation the worker can
+defer a Room run on temporary authority loss or settle its permission or budget
+denial. Other preparation failures are raised as
 :class:`PreparedStartError` so the worker durably fails the still-queued row
 (the I15 caller contract). The regenerate entry's ``config_transform`` is
 reapplied to the locked re-resolution.
@@ -44,6 +46,7 @@ from app.agent_runtime.prepared_run_dispatch import PreparedRunHandle, handle_fo
 from app.agent_runtime.prepared_run_input_policy import (
     PreparedRunUnsupportedError,
     is_legacy_fallback,
+    unsupported,
 )
 from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.agent_runtime.prepared_run_transaction import (
@@ -52,9 +55,17 @@ from app.agent_runtime.prepared_run_transaction import (
 )
 from app.agent_runtime.run_error_codes import PREPARED_START_FAILED
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
-from app.agent_runtime.runtime_config import AgentConfig, PreparedRunBinding, PreparedRunLease
+from app.agent_runtime.runtime_config import (
+    AgentConfig,
+    AssistantGraphConfig,
+    BuilderGraphConfig,
+    PreparedRunBinding,
+    PreparedRunLease,
+    WorkflowEditGraphConfig,
+)
 from app.authz.conversation_run_scope import RunExecutionTarget
 from app.dependencies import CurrentUser
+from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.services.conversation_run_task_registry import worker_attr
 from app.services.prepared_conversation_executor import (
@@ -72,12 +83,12 @@ from app.services.prepared_run_adapter import (
     chat_config_resolver,
 )
 from app.services.prepared_run_decisions import predecided_run
+from app.services.room_work_budget import RoomBudgetExceeded
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
 ConfigTransform = Callable[[AgentConfig], AgentConfig]
 Transition = Callable[..., Awaitable[tuple[ConversationRun | None, bool]]]
-# Deterministic legacy fallbacks, keyed by the unsupported reason.
 FALLBACKS: Counter[str] = Counter()
 
 
@@ -105,8 +116,6 @@ class PreparedRunStart:
     started: bool
     executor: Executor | None = None
     run_metrics: RunMetricsAccumulator | None = None
-    # Resolver's locked metadata config + the lease's run-scoped secret set: the
-    # worker uses it for redaction, cost model and the artifact recorder.
     cfg: AgentConfig | None = None
     binding: PreparedRunBinding | None = None
 
@@ -170,12 +179,29 @@ async def start_owned_run(
 ) -> PreparedRunStart:
     """Start through the prepared lease when enabled, else the legacy transition."""
 
-    runner = prepared_runner_for(inputs.executor_fn)
+    required = inputs.cfg.independent_job
+    runner = (
+        None
+        if isinstance(
+            inputs.cfg, BuilderGraphConfig | AssistantGraphConfig | WorkflowEditGraphConfig
+        )
+        else prepared_runner_for(inputs.executor_fn, required=required)
+    )
+    if required and runner is None:
+        raise PreparedStartError from AppError(
+            "independent_job_unsupported", "독립 작업 실행 경로를 사용할 수 없습니다", status=409
+        )
     if runner is not None:
         try:
             start = await _start_prepared(
                 target, inputs, runner, worker_instance_id, started_at, transition
             )
+        except (AppError, RoomBudgetExceeded) as error:
+            if inputs.cfg.room_execution is not None:
+                raise
+            raise PreparedStartError from error
+        except PreparedStartError:
+            raise
         except Exception as error:
             raise PreparedStartError from error
         if start is not None:
@@ -214,6 +240,12 @@ async def _start_prepared(
     handles: list[tuple[PreparedRunHandle, frozenset[str]]] = []
 
     async def prepare(db: Any, run: ConversationRun) -> Any:
+        from app.services.conversation_goal_worker import automatic_run_can_start
+
+        if not await automatic_run_can_start(db, run, conversation.context):
+            raise PreparedRunTransactionError(RUN_NOT_MATERIALIZABLE)
+        if runner.resume and inputs.cfg.output_schema is not None:
+            raise unsupported("workflow_resume_schema")
         prepared = await resolver(db, run)
         locked.append(run)
         return prepared
@@ -222,16 +254,25 @@ async def _start_prepared(
         handles.append((handle_for(lease), lease.secret_values))
 
     request = RuntimeOwnershipRequest(
-        target.run_id, conversation.conversation_id, conversation.agent_id, conversation.context
+        target.run_id,
+        conversation.conversation_id,
+        conversation.agent_id,
+        conversation.context,
+        independent_job=inputs.cfg.independent_job,
     )
     context = conversation.context
     try:
-        # F-06: decide the run before the materialization locks (sealed memo under them).
+        from app.authz.room_execution_context import RoomExecutionContext
+
         async with predecided_run(
             context,
             conversation.agent_id,
-            source=AgentRunSource.CHAT,
-            caller_user_id=context.user_id,
+            source=context.root_source
+            if isinstance(context, RoomExecutionContext)
+            else AgentRunSource.CHAT,
+            caller_user_id=context.human_caller
+            if isinstance(context, RoomExecutionContext)
+            else context.user_id,
         ):
             await materialize_prepared_execution(
                 request,
@@ -239,7 +280,20 @@ async def _start_prepared(
                 schedule=schedule,
                 seams=prepared_run_inputs.materializer_seams(),
             )
+    except (AppError, RoomBudgetExceeded) as error:
+        if locked:
+            raise PreparedStartError from error
+        raise
     except PreparedRunUnsupportedError as error:
+        if inputs.cfg.independent_job:
+            logger.info(
+                "unsupported independent work run_id=%s reason=%s", target.run_id, error.reason
+            )
+            raise AppError(
+                "independent_job_unsupported",
+                "독립 작업에 지원되지 않는 실행 설정입니다",
+                status=409,
+            ) from error
         if locked or not is_legacy_fallback(error.reason):
             raise
         FALLBACKS[error.reason] += 1

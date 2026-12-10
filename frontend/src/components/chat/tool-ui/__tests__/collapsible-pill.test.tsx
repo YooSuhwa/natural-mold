@@ -26,8 +26,6 @@ describe('CollapsiblePill expansion', () => {
   })
 
   it('auto-expands when defaultExpanded flips false→true after mount (reload hydration)', () => {
-    // A subagent card mounts collapsed (snapshot not yet seeded), then its
-    // discovery snapshot lands and defaultExpanded flips true.
     const { rerender } = render(pill(false))
     expect(screen.queryByText(BODY)).not.toBeInTheDocument()
     rerender(pill(true))
@@ -36,13 +34,12 @@ describe('CollapsiblePill expansion', () => {
 
   it('does not re-open a user collapse when defaultExpanded later oscillates false→true', () => {
     const { rerender } = render(pill(false))
-    rerender(pill(true)) // hydration → auto-expands
+    rerender(pill(true))
     expect(screen.getByText(BODY)).toBeInTheDocument()
 
-    fireEvent.click(screen.getByLabelText('Collapse')) // user collapses
+    fireEvent.click(screen.getByLabelText('Collapse'))
     expect(screen.queryByText(BODY)).not.toBeInTheDocument()
 
-    // Snapshot drops then re-seeds across runs: defaultExpanded false→true again.
     rerender(pill(false))
     rerender(pill(true))
     expect(screen.queryByText(BODY)).not.toBeInTheDocument()

@@ -1,51 +1,58 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import type { FeedbackAdapter } from '@assistant-ui/react'
 import { feedbackApi } from '@/lib/api/feedback'
 import { sourceMessageIdFromThreadMessageId } from './langgraph-runtime/message-list'
 import { reportClientError } from '@/lib/logging/client-logger'
+import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
 import type { Message } from '@/lib/types'
 
 type Rating = 'up' | 'down'
 
-/** A public feedback target read from a freshly fetched messages list. */
 export interface RefreshedFeedbackTarget {
   readonly id: string
   readonly rating: Rating | undefined
 }
 
-/**
- * Wire the assistant-ui FeedbackAdapter to ``POST/DELETE /api/messages/{id}/feedback``.
- *
- * Toggle behaviour: re-clicking the active rating clears it. assistant-ui
- * doesn't expose the prior rating to ``submit`` directly, so the caller hands
- * us a ``getActiveRating(messageId)`` lookup over the latest message store.
- */
 export function useChatFeedbackAdapter(
   conversationId: string | undefined,
   getActiveRating: (messageId: string) => Rating | undefined,
   options?: {
-    readonly onMutate?: () => void
+    readonly onMutate?: (messageId: string, rating: Rating | undefined) => void
     readonly resolveMessageId?: (messageId: string) => string | undefined
     readonly refreshMessageId?: (messageId: string) => Promise<RefreshedFeedbackTarget | undefined>
   },
 ): FeedbackAdapter | undefined {
   const { onMutate, resolveMessageId, refreshMessageId } = options ?? {}
+  const conversationScope = useMemo(() => ({ conversationId }), [conversationId])
+  const current = useRef<typeof conversationScope | null>(null)
+  useLayoutEffect(() => {
+    current.current = conversationScope
+    return () => {
+      current.current = null
+    }
+  }, [conversationScope])
   return useMemo(() => {
-    if (!conversationId) return undefined
+    const targetConversationId = conversationScope.conversationId
+    if (!targetConversationId) return undefined
     return {
       submit: ({ message, type }) => {
+        if (current.current !== conversationScope) return
+        const scope = currentOrgScope()
         const next: Rating = type === 'positive' ? 'up' : 'down'
-        const persist = (messageId: string, current: Rating | undefined) => {
+        const persist = (messageId: string, currentRating: Rating | undefined) => {
+          if (current.current !== conversationScope || !isOrgScopeCurrent(scope)) return
+          const rating = currentRating === next ? undefined : next
           const promise =
-            current === next
+            rating === undefined
               ? feedbackApi.clear(messageId)
-              : feedbackApi.set(messageId, next, conversationId)
-          // Fire-and-forget — assistant-ui already updates local UI
-          // optimistically via metadata.submittedFeedback. We just persist.
+              : feedbackApi.set(messageId, next, targetConversationId)
           promise
-            .then(() => onMutate?.())
+            .then(() => {
+              if (current.current === conversationScope && isOrgScopeCurrent(scope))
+                onMutate?.(messageId, rating)
+            })
             .catch((err) => {
               reportClientError('feedback', 'submit failed:', err)
             })
@@ -55,9 +62,6 @@ export function useChatFeedbackAdapter(
           persist(messageId, getActiveRating(messageId))
           return
         }
-        // A reply that just finished is not in the messages query yet, and the server
-        // would 404 its runtime id. Refresh the query once, then persist; dropping the
-        // click here would lose the rating silently.
         if (!refreshMessageId) return
         refreshMessageId(message.id)
           .then((target) => {
@@ -68,10 +72,9 @@ export function useChatFeedbackAdapter(
           })
       },
     }
-  }, [conversationId, getActiveRating, onMutate, resolveMessageId, refreshMessageId])
+  }, [conversationScope, getActiveRating, onMutate, resolveMessageId, refreshMessageId])
 }
 
-/** Map every runtime and public message id to the public id feedback is stored under. */
 export function publicMessageIdMap(messages: readonly Message[]): Map<string, string> {
   const map = new Map<string, string>()
   for (const message of messages) {

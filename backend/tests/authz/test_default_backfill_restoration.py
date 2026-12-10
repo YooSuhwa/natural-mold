@@ -14,7 +14,6 @@ from tests.authz.test_schema_draft_migrations import execute
 async def test_clean_rollback_restores_existing_owner_scope_and_user_preferences(
     prepared_connection: AsyncConnection,
 ) -> None:
-    # Given: the original state includes an explicit owner and an existing tenant scope.
     connection = prepared_connection
     metadata = schema_metadata(scope_columns=True)
     conversations = metadata.tables["conversations"]
@@ -90,10 +89,8 @@ async def test_clean_rollback_restores_existing_owner_scope_and_user_preferences
         .tuples()
         .all()
     )
-    # When: a clean upgrade and downgrade run without later data edits.
     await connection.run_sync(execute, m82.upgrade)
     await connection.run_sync(execute, m82.downgrade)
-    # Then: the exact original owner, scope, preference and timestamp values are restored.
     assert (
         dict(
             (

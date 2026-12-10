@@ -1,7 +1,17 @@
 'use client'
 
-import { Suspense } from 'react'
+import { Suspense, useContext } from 'react'
 import { MessagePrimitive, useAuiState } from '@assistant-ui/react'
+import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
+import {
+  AgUiInboxMessageContext,
+  AgUiSteerMessageContext,
+  steeredAnswerPosition,
+  isSteerBubble,
+  mayDisplayUserInput,
+  storedChatMessageId,
+  wireChatMessageId,
+} from '@/lib/ag-ui/chat-message-identity'
 import { AlertTriangleIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
@@ -35,13 +45,42 @@ import {
 import { AssistantMessageParts } from '@/components/chat/assistant-message-parts'
 import { MessageRunSummary } from '@/components/chat/run-summary'
 import { useAssistantThreadDynamicContext } from '@/components/chat/assistant-thread-context'
-import type { TerminalNoticeStatus } from '@/lib/chat/langgraph-runtime/terminal-notice'
+import type { TerminalNoticeStatus } from '@/lib/chat/run-terminal-notice'
+import type { ConversationGateNotice } from '@/lib/chat-runs/conversation-gate-error'
 import { quotedResourcesFromText } from '@/lib/chat/context/quoted-resource-message'
 import { QuotedResourceMessage } from '@/components/chat/side-chat/quoted-resource-message'
+import { InboxMessageNote } from '@/components/chat/inbox-message-note'
+import { parseInboxMessage } from '@/lib/chat/inbox-message'
+
+function useTranscriptAnchor() {
+  const agUi = useContext(AgUiChatActionContext)
+  const messageId = useAuiState((s) =>
+    agUi && s.message
+      ? (storedChatMessageId(s.message) ?? wireChatMessageId(s.message))
+      : s.message?.id,
+  )
+  const wireId = useAuiState((s) => (agUi && s.message ? wireChatMessageId(s.message) : undefined))
+  return { messageId, wireId }
+}
 
 function UserMessage() {
-  const { isBuilder, showMessageTimestamp, user } = useAssistantThreadDynamicContext()
-  const messageId = useAuiState((s) => s.message?.id)
+  const policyVersion = useContext(AgUiChatActionContext)?.outputPolicyVersion
+  const visible = useAuiState((s) => mayDisplayUserInput(s.message, policyVersion))
+  return visible ? <VisibleUserMessage /> : null
+}
+
+function VisibleUserMessage() {
+  const {
+    isBuilder,
+    enableBranchActions = true,
+    readOnlyConversation,
+    showMessageTimestamp,
+    user,
+  } = useAssistantThreadDynamicContext()
+  const { messageId, wireId } = useTranscriptAnchor()
+  const t = useTranslations('chat.runSteer')
+  const liveSteerIds = useContext(AgUiSteerMessageContext)
+  const isSteer = useAuiState((s) => isSteerBubble(s.message, liveSteerIds))
   const text = useAuiState((s) =>
     s.message.content
       .filter((part) => part.type === 'text')
@@ -49,10 +88,27 @@ function UserMessage() {
       .join('\n'),
   )
   const quotedResources = quotedResourcesFromText(text)
+  const inboxIds = useContext(AgUiInboxMessageContext)
+  const fromInbox = useAuiState((s) => s.message.metadata?.custom?.isInboxInput === true)
+  const isInboxMessage =
+    fromInbox || (wireId && inboxIds.has(wireId)) || (messageId && inboxIds.has(messageId))
+  if (isInboxMessage) {
+    return (
+      <div
+        className="flex"
+        data-moldy-message-id={messageId}
+        data-moldy-wire-message-id={wireId !== messageId ? wireId : undefined}
+        data-moldy-message-role="user"
+        tabIndex={-1}
+      >
+        <InboxMessageNote message={parseInboxMessage(text)} fallbackText={text} />
+      </div>
+    )
+  }
   const metaRow = (
     <MessageMetaRow>
-      <BranchPicker />
-      <EditButton />
+      {enableBranchActions && !readOnlyConversation && <BranchPicker />}
+      {enableBranchActions && !readOnlyConversation && !isSteer && <EditButton />}
       <CopyButton />
       {showMessageTimestamp && <MessageTimestamp />}
     </MessageMetaRow>
@@ -64,15 +120,17 @@ function UserMessage() {
       </Suspense>
     )
   }
-  if (quotedResources) return <QuotedResourceMessage quotes={quotedResources} />
+  if (!isSteer && quotedResources) return <QuotedResourceMessage quotes={quotedResources} />
   return (
     <div
       className="group relative flex justify-end gap-3"
       data-moldy-message-id={messageId}
+      data-moldy-wire-message-id={wireId !== messageId ? wireId : undefined}
       data-moldy-message-role="user"
       tabIndex={-1}
     >
       <div className="flex w-full max-w-[80%] flex-col items-end">
+        {isSteer && <span className="text-xs text-muted-foreground">{t('bubbleLabel')}</span>}
         <div
           className="moldy-chat-bubble-user px-4 py-2.5 text-sm leading-relaxed"
           data-chat-quote-text
@@ -115,24 +173,38 @@ function AssistantMessage() {
     builderAgentSubtitle,
     deepAgentsState,
     isBuilder,
+    enableBranchActions = true,
+    readOnlyConversation,
     showMessageTimestamp,
   } = useAssistantThreadDynamicContext()
-  const messageId = useAuiState((s) => s.message?.id)
+  const { messageId, wireId } = useTranscriptAnchor()
   const tChat = useTranslations('chat')
   const terminalNotice = useAuiState(
     (s) =>
       (s.message?.metadata as { custom?: { terminalNotice?: TerminalNoticeStatus } } | undefined)
         ?.custom?.terminalNotice,
   )
+  const gateNotice = useAuiState(
+    (s) => s.message?.metadata?.custom?.gateNotice as ConversationGateNotice | undefined,
+  )
+  const hasMessageContent = useAuiState((s) => Boolean(s.message?.content.length))
+  const liveSteerIds = useContext(AgUiSteerMessageContext)
+  const steer = useAuiState((s) => isSteerBubble(s.message, liveSteerIds))
+  const position = useAuiState((s) =>
+    steeredAnswerPosition(s.thread.messages, s.message.index, liveSteerIds),
+  )
+  if (steer) return <UserMessage />
   const isFailedNotice = terminalNotice === 'failed'
   const metaRow = isFailedNotice ? null : (
     <MessageMetaRow>
-      <BranchPicker />
+      {enableBranchActions && !readOnlyConversation && <BranchPicker />}
       <CopyButton />
       <PinSummaryButton />
-      <RegenerateButton />
+      {enableBranchActions && !readOnlyConversation && position !== 'earlier' && (
+        <RegenerateButton />
+      )}
       <FeedbackButtons />
-      <TokenUsagePopover />
+      {!position && <TokenUsagePopover />}
       {showMessageTimestamp && <MessageTimestamp />}
     </MessageMetaRow>
   )
@@ -153,6 +225,7 @@ function AssistantMessage() {
     <div
       className="group relative flex gap-3"
       data-moldy-message-id={messageId}
+      data-moldy-wire-message-id={wireId !== messageId ? wireId : undefined}
       data-moldy-message-role="assistant"
       tabIndex={-1}
     >
@@ -171,9 +244,13 @@ function AssistantMessage() {
           <div className="moldy-status-surface moldy-status-danger flex items-start gap-2 rounded-lg px-3 py-2.5 leading-normal">
             <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
             <div className="moldy-chat-failed-notice-content min-w-0 flex-1 space-y-2">
-              <AssistantMessageParts />
+              {hasMessageContent ? (
+                <AssistantMessageParts />
+              ) : (
+                <p>{tChat(gateNotice ? `page.recovery.${gateNotice}` : 'page.runFailed')}</p>
+              )}
               <MessageRunSummary />
-              <RetryButton />
+              {!readOnlyConversation && <RetryButton />}
             </div>
           </div>
         ) : (
@@ -181,7 +258,7 @@ function AssistantMessage() {
             <AssistantMessageParts />
             <AssistantArtifactCards />
             <AssistantCompactionMarker />
-            <MessageRunSummary />
+            {position !== 'earlier' && <MessageRunSummary showTokenUsage={position === 'final'} />}
           </>
         )}
         {metaRow}

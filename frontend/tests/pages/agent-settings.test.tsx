@@ -23,7 +23,6 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
-// Mock React.use() for params Promise
 vi.mock('react', async () => {
   const actual = await vi.importActual('react')
   return {
@@ -77,6 +76,11 @@ vi.mock('@/lib/hooks/use-mcp-servers', () => ({
 }))
 
 vi.mock('@/lib/hooks/use-memory', () => ({
+  useAgentMemo: () => ({ isPending: true }),
+  useAgentMemoProposals: () => ({ isPending: true }),
+  useSetAgentMemoEnabled: () => ({ isPending: false }),
+  useUpdateAgentMemoContent: () => ({ isPending: false }),
+  useDecideAgentMemoProposal: () => ({ isPending: false }),
   useAgentMemorySettings: () => ({
     data: {
       memory_policy_override: 'inherit',
@@ -104,7 +108,6 @@ vi.mock('@/lib/hooks/use-triggers', () => ({
 
 const mockUseTriggers = vi.fn()
 
-// Mock ModelSelect to avoid complex providers dependency
 vi.mock('@/components/model/model-select', () => ({
   ModelSelect: ({
     value,
@@ -124,12 +127,10 @@ vi.mock('@/components/model/model-select', () => ({
   ),
 }))
 
-// Mock AssistantPanel
 vi.mock('@/components/agent/assistant-panel', () => ({
   AssistantPanel: () => <div data-testid="assistant-panel" />,
 }))
 
-// Mock complex UI components
 vi.mock('@/components/ui/alert-dialog', () => ({
   AlertDialog: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   AlertDialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -172,12 +173,10 @@ vi.mock('@/components/shared/delete-confirm-dialog', () => ({
     ) : null,
 }))
 
-// Mock Slider component
 vi.mock('@/components/ui/slider', () => ({
   Slider: () => <div data-testid="slider" />,
 }))
 
-// Agent fixture with new required fields
 const fullAgent = {
   ...mockAgent,
   runtime_name: 'test_agent',
@@ -190,20 +189,6 @@ const fullAgent = {
   middleware_configs: [],
 }
 
-/**
- * 페이지 구조 (M10 이후): form/visual 두 탭 + 좌측은 form/visual 토글, 우측은
- * AssistantPanel. 옛 테스트의 "모델/도구·스킬/트리거" 탭 단위 검증은 모두
- * FormMode 내부 구현으로 흡수되어 페이지 단위로는 의미가 없어졌다.
- *
- * 페이지 단위 테스트는 다음만 책임진다:
- *   - 로딩 스켈레톤
- *   - 헤더 컨트롤(이름/설명 입력, save/delete 버튼, back 버튼)
- *   - form/visual 탭 존재
- *   - save 클릭 시 updateAgent 호출
- *
- * FormMode 내부의 detail 시나리오는 form-mode 컴포넌트 단위 테스트와 e2e가
- * 책임진다.
- */
 describe('AgentSettingsPage', () => {
   beforeEach(() => {
     mockUpdateAgent.mockClear()
@@ -278,7 +263,6 @@ describe('AgentSettingsPage', () => {
         params={{ agentId: 'agent-1' } as unknown as Promise<{ agentId: string }>}
       />,
     )
-    // ``tabs.form`` = "폼", ``tabs.visual`` = "비주얼"
     expect(screen.getByRole('tab', { name: /폼/ })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /비주얼/ })).toBeInTheDocument()
   })
@@ -576,6 +560,4 @@ describe('AgentSettingsPage', () => {
     expect(mockUpdateAgent).not.toHaveBeenCalled()
   })
 
-  // FormMode 내부 동작(모델 셀렉트, 도구 체크박스 토글, 트리거 CRUD 등)은
-  // form-mode 컴포넌트 단위 테스트와 e2e/smoke로 분리된다 (페이지 단위에서 제외).
 })

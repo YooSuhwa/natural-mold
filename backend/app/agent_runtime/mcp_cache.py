@@ -134,9 +134,24 @@ class MCPToolWithRetry(BaseTool):
 
         try:
             return await server_stopped(context.tenant_id, uuid.UUID(context.server_id))
-        except Exception:  # noqa: BLE001 - unknown stop state: refuse the call
+        except Exception:
             logger.warning("emergency stop check failed for MCP server %s", context.server_id)
             return True
+
+    async def _refused(self) -> str | None:
+        """Switched off, no longer registered or blocked for this person (plan 3.11)."""
+        context = self._decision_context
+        if context is None or not context.tool_id:
+            return None
+        from app.authz import tool_blocks
+
+        try:
+            return await tool_blocks.call_refusal(
+                context.tenant_id, context.org_id, context.user_id, uuid.UUID(context.tool_id)
+            )
+        except Exception:
+            logger.warning("tool availability check failed for MCP tool %s", context.tool_id)
+            return "availability_unknown"
 
     async def _arun(
         self,
@@ -158,9 +173,13 @@ class MCPToolWithRetry(BaseTool):
             )
 
         if await self._server_stopped():
-            # 17.4: an emergency-stopped MCP server takes no call.
             await decided("denied", "emergency_stop", 0)
             message = f"[MCP Tool Error] {self.name}: this MCP server is emergency-stopped"
+            return (message, None) if self.response_format == "content_and_artifact" else message
+        refusal = await self._refused()
+        if refusal is not None:
+            await decided("denied", refusal, 0)
+            message = f"[MCP Tool Error] {self.name}: this tool is not available to you now"
             return (message, None) if self.response_format == "content_and_artifact" else message
         for attempt in range(self._max_retries):
             try:
@@ -196,18 +215,15 @@ class MCPToolWithRetry(BaseTool):
                 await decided("success", None, attempt + 1)
                 return result
             except GatewayRefused as refused:
-                # The gateway refused it for this run (D10): re-sending changes nothing.
                 await decided("denied", "mcp_gateway_refused", attempt + 1)
                 message = f"[MCP Tool Error] {self.name}: {refused}"
                 return (
                     (message, None) if self.response_format == "content_and_artifact" else message
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 auth_error = classify_mcp_error(exc)
-                if auth_error is not None:  # 401/403: never re-sent, typed for the runtime
+                if auth_error is not None:
                     await decided("denied", "mcp_auth_required", attempt + 1)
-                    # ``from None``: the httpx error carries the request URL; keep it out
-                    # of any later traceback/exc_info log (kind/status stay on the error).
                     raise auth_error from None
                 last_error = exc
                 if attempt + 1 < self._max_retries and self._retry_delay > 0:
@@ -257,7 +273,7 @@ class MCPToolWithRetry(BaseTool):
                 safe_result_meta,
                 safe_structured,
             )
-        except Exception:  # noqa: BLE001 - provenance failure keeps ordinary tool fallback
+        except Exception:
             logger.warning("MCP App provenance write failed", exc_info=True)
             return None
         if binding_id is None:

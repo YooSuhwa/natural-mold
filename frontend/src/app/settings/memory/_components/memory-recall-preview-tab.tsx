@@ -24,11 +24,6 @@ function score(value: number | null): string {
   return formatDisplayNumber(value, { maximumFractionDigits: 2, minimumFractionDigits: 2 })
 }
 
-/**
- * 회상 미리 보기 탭 (plan 15, 5.9): 질문을 넣으면 채팅 실행과 같은 검색으로 무엇을
- * 떠올리는지 점수와 함께 보여 준다. 기준을 못 넘었거나 예산·범위 상한으로 빠진 후보도
- * 흐리게 보여 준다. 미리 보기는 아무것도 기록하지 않는다.
- */
 export function MemoryRecallPreviewTab({ agents }: { agents: MemoryAgentOption[] }) {
   const t = useTranslations('appSettings.memory.preview')
   const preview = useMemoryRecallPreview()

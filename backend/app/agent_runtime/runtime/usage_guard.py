@@ -19,16 +19,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Any, Final
 from uuid import UUID
 
+from fastapi.encoders import jsonable_encoder
 from langchain.agents.middleware import AgentMiddleware, AgentState, hook_config
 from langchain_core.messages import AIMessage
 from langgraph.runtime import Runtime
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 from app.database import SessionTenant, async_session, tenant_session
-from app.tenancy.limits import Subject, UsageLimits
+from app.tenancy.limits import Subject, UsageLimits, quota_error
 
 logger = logging.getLogger(__name__)
 
@@ -43,32 +47,49 @@ def _session(subject: Subject) -> Any:
 
 
 class UsageLimitGuardMiddleware(AgentMiddleware):
-    def __init__(self, subject: Subject) -> None:
+    def __init__(
+        self,
+        subject: Subject,
+        *,
+        room: RoomExecutionContext | None = None,
+        sessions: Callable[[], AsyncSession] | None = None,
+    ) -> None:
         super().__init__()
+        self.sessions = sessions or (lambda: _session(subject))
         self.subject = subject
+        self.room = room
 
     @property
     def name(self) -> str:
         return GUARD_NAME
 
-    async def _blocking_scope(self) -> str | None:
+    async def _stop_details(self) -> dict[str, Any] | None:
         try:
-            async with _session(self.subject) as db:
-                blocked = await UsageLimits.blocking(db, self.subject)
-        except Exception:  # noqa: BLE001 - never fail a model call on the check itself
+            async with self.sessions() as db:
+                budget = await UsageLimits.assessment(db, self.subject)
+        except Exception:
             tenant = self.subject.tenant_id
             logger.warning("usage limit check failed tenant=%s", tenant, exc_info=True)
             return None
-        return None if blocked is None else blocked.scope
+        if not budget.blocked:
+            return None
+        error = quota_error(budget, amounts=False)
+        return {"code": error.code, **jsonable_encoder(error.details)}
 
     @hook_config(can_jump_to=["end"])
     async def abefore_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
-        scope = await self._blocking_scope()
-        if scope is None:
+        details = await self._stop_details()
+        if details is None:
             return None
+        if self.room is not None:
+            from app.agent_runtime.runtime.room_quota_stop import record_room_quota_stop
+
+            async with self.sessions() as db:
+                await record_room_quota_stop(db, self.room)
+                await db.commit()
         stop = AIMessage(
             content=STOP_MESSAGE,
-            additional_kwargs={"moldy_stop": {"code": "quota_exceeded", "scope": scope}},
+            additional_kwargs={"moldy_stop": details},
         )
         return {"messages": [stop], "jump_to": "end"}
 
@@ -85,28 +106,39 @@ def subject_of_cfg(cfg: Any) -> Subject | None:
     return Subject(context.tenant_id, context.org_id, context.user_id, agent_id)
 
 
-async def _limited(subject: Subject) -> bool:
-    async with _session(subject) as db:
-        return bool(await UsageLimits.states(db, subject))
+async def configured_guard(
+    subject: Subject,
+    *,
+    sessions: Callable[[], AsyncSession],
+    room: RoomExecutionContext | None = None,
+) -> UsageLimitGuardMiddleware | None:
+    try:
+        async with asyncio.timeout(PREPARE_TIMEOUT), sessions() as db:
+            if not await UsageLimits.states(db, subject):
+                return None
+    except Exception:
+        logger.warning("usage limit lookup failed tenant=%s", subject.tenant_id, exc_info=True)
+        return None
+    return UsageLimitGuardMiddleware(subject, room=room, sessions=sessions)
 
 
 async def with_usage_guard(middleware: list[Any], cfg: Any) -> list[Any]:
-    """``middleware`` plus the guard when any tier of the run's subject has a limit."""
+    """Install a before-model check when the billed subject has a spend limit."""
     subject = subject_of_cfg(cfg)
     if subject is None:
         return middleware
-    try:
-        limited = await asyncio.wait_for(_limited(subject), PREPARE_TIMEOUT)
-    except Exception:  # noqa: BLE001 - preparation never fails on the limit lookup
-        logger.warning("usage limit lookup failed tenant=%s", subject.tenant_id, exc_info=True)
-        return middleware
-    return [*middleware, UsageLimitGuardMiddleware(subject)] if limited else middleware
+    context = cfg.org_context
+    is_root = getattr(cfg, "usage_root_agent_id", None) is None
+    room = context if isinstance(context, RoomExecutionContext) and is_root else None
+    guard = await configured_guard(subject, sessions=lambda: _session(subject), room=room)
+    return [*middleware, guard] if guard else middleware
 
 
 __all__ = [
     "GUARD_NAME",
     "STOP_MESSAGE",
     "UsageLimitGuardMiddleware",
+    "configured_guard",
     "subject_of_cfg",
     "with_usage_guard",
 ]

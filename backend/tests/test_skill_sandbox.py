@@ -53,7 +53,6 @@ class FakeSandbox:
     outputs: dict[str, bytes] = field(default_factory=dict)
     listing: str | None = None
     hang: bool = False
-    # Set when a hanging command has started, so a test cancels only once it is in flight.
     hanging: asyncio.Event = field(default_factory=asyncio.Event)
     id: str = "fake-sandbox"
     written: dict[str, bytes] = field(default_factory=dict)
@@ -124,7 +123,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSandbox:
 
 
 def _tool(
-    tmp_path: Path, profile: dict[str, Any] | None = None, slug: str = "demo"
+    tmp_path: Path, profile: dict[str, Any] | None = None, slug: str = "demo", *, room: bool = False
 ) -> tuple[Any, Path]:
     skill_dir = tmp_path / "runtime" / slug
     (skill_dir / "scripts").mkdir(parents=True)
@@ -157,6 +156,7 @@ def _tool(
         runtime_root=tmp_path / "runtime",
         descriptors={slug: descriptor},
         run_id="run-1",
+        requires_sandbox=room,
     )
     return _create_skill_execute_tool(ctx), output_dir
 
@@ -181,7 +181,7 @@ async def test_command_runs_in_the_sandbox_and_its_outputs_come_back(
     command, opts = fake.user_command
     assert command == "python scripts/run.py --out /workspace/outputs/a.png"
     assert (opts.uid, opts.gid, opts.working_directory) == (1000, 1000, "/workspace/skill")
-    assert opts.envs["OPENAI_API_KEY"] == SECRET  # per command, never at create time
+    assert opts.envs["OPENAI_API_KEY"] == SECRET
     assert opts.envs["OUTPUTS_DIR"] == "/workspace/outputs" and "PATH" not in opts.envs
     assert fake.written["/workspace/skill/scripts/run.py"] == b"print('hi')\n"
     assert fake.written["/workspace/outputs/earlier.txt"] == b"from an earlier turn"
@@ -198,6 +198,28 @@ async def test_command_runs_in_the_sandbox_and_its_outputs_come_back(
     assert event.event_metadata["exit_code"] == 0
     assert event.event_metadata["network_domains"] == []
     assert SECRET not in str(event.event_metadata)
+
+
+async def test_room_skill_returns_text_without_exchanging_conversation_files(
+    fake: FakeSandbox, tmp_path: Path
+) -> None:
+    tool, output_dir = _tool(tmp_path, room=True)
+    fake.run_stdout = "room text: /workspace/outputs/unchecked.bin"
+    fake.outputs = {"unchecked.bin": b"unchecked output"}
+    result = await _invoke(tool)
+
+    assert result.strip() == fake.run_stdout
+    assert "/api/conversations/" not in result
+    assert "OUTPUT_FILES:" not in result
+    assert "write_file" in tool.description
+    assert "/workspace/outputs/earlier.txt" not in fake.written
+    assert set(fake.written) == {"/workspace/skill/scripts/run.py", "/workspace/skill/SKILL.md"}
+    assert not (output_dir / "unchecked.bin").exists()
+    assert not any(cmd.startswith("find") for cmd, _ in fake.commands_seen)
+    setup = fake.commands_seen[0][0]
+    assert "chmod 0555 /workspace/outputs" in setup
+    assert "chown -R 1000:1000 /workspace/skill" in setup
+    assert fake.killed and fake.closed
 
 
 async def _run_event() -> AuditEvent:
@@ -272,8 +294,6 @@ async def test_a_cancelled_run_still_deletes_its_sandbox(fake: FakeSandbox, tmp_
     fake.hang = True
     tool, _ = _tool(tmp_path)
     task = asyncio.create_task(_invoke(tool))
-    # Wait for the command itself, not a fixed number of loop turns: the run first does real
-    # IO (database, thread offload) that a busy CI runner can make slower than any count.
     hanging = asyncio.create_task(fake.hanging.wait())
     await asyncio.wait({task, hanging}, timeout=30, return_when=asyncio.FIRST_COMPLETED)
     hanging.cancel()

@@ -23,7 +23,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.notifications import Target, notify
+from app.authz.notifications import Target, lock_notification_key, notify
 from app.authz.org_administrators import active_administrators
 from app.authz.usage_limit_queries import company_admins
 from app.database import SessionTenant, async_session, tenant_session
@@ -42,7 +42,13 @@ _SENT: OrderedDict[UUID, None] = OrderedDict()
 _SENT_LIMIT: Final = 10_000
 
 
-def alert_target(state: LimitState, threshold: int) -> UUID:
+def alert_target(state: LimitState, threshold: int, subject: Subject | None = None) -> UUID:
+    if state.scope == "user" and subject is not None:
+        return uuid5(
+            NAMESPACE_URL,
+            f"moldy/member-limit/{subject.tenant_id}/{subject.org_id}/{state.scope_id}/"
+            f"{state.period.kind}/{state.period.start}/{threshold}",
+        )
     return uuid5(
         NAMESPACE_URL,
         f"moldy/usage-limit/{state.scope}/{state.scope_id}/{state.period.key}/{threshold}",
@@ -53,15 +59,17 @@ def reset_sent() -> None:
     _SENT.clear()
 
 
-def due_alerts(states: Iterable[LimitState]) -> list[tuple[LimitState, int, list[UUID]]]:
+def due_alerts(
+    states: Iterable[LimitState], subject: Subject
+) -> list[tuple[LimitState, int, list[UUID]]]:
     """(state, highest crossed threshold, every crossed target id) not yet sent here."""
     due: list[tuple[LimitState, int, list[UUID]]] = []
     for state in states:
         if state.limit is None or state.limit <= 0:
-            continue  # a zero limit blocks every run; nothing to warn about
+            continue
         crossed = [t for t in THRESHOLDS if state.used * 100 >= state.limit * Decimal(t)]
-        targets = [alert_target(state, t) for t in crossed]
-        if crossed and any(target not in _SENT for target in targets):
+        targets = [alert_target(state, t, subject) for t in crossed]
+        if crossed and (state.scope == "user" or any(target not in _SENT for target in targets)):
             due.append((state, crossed[-1], targets))
     return due
 
@@ -81,16 +89,25 @@ async def _write(due: list[tuple[LimitState, int, list[UUID]]], subject: Subject
     async with tenant_session(scope, maker=async_session) as db:
         for state, threshold, targets in due:
             target_id = targets[-1]
+            org_id = None if state.scope in ("tenant", "org") else subject.org_id
+            candidates = sorted(await recipients(db, state, subject))
+            for user_id in candidates:
+                await lock_notification_key(db, KIND, user_id, alert_target(state, 100, subject))
+            already = [alert_target(state, t, subject) for t in THRESHOLDS if t >= threshold]
+            if state.scope == "user" and state.period.kind == "month":
+                already.extend(alert_target(state, t) for t in THRESHOLDS if t >= threshold)
             sent = set(
                 await db.scalars(
                     select(Notification.user_id).where(
                         Notification.kind == KIND,
                         Notification.tenant_id == subject.tenant_id,
-                        Notification.target_id == target_id,
+                        Notification.org_id.is_not_distinct_from(org_id),
+                        Notification.target_id.in_(already),
+                        Notification.user_id.in_(candidates),
                     )
                 )
             )
-            fresh = await recipients(db, state, subject) - sent
+            fresh = set(candidates) - sent
             if not fresh:
                 continue
             await notify(
@@ -98,7 +115,7 @@ async def _write(due: list[tuple[LimitState, int, list[UUID]]], subject: Subject
                 kind=KIND,
                 recipients=sorted(fresh),
                 tenant_id=subject.tenant_id,
-                org_id=None if state.scope in ("tenant", "org") else subject.org_id,
+                org_id=org_id,
                 target=Target(TARGET_TYPE, target_id),
                 payload={
                     "scope": state.scope,
@@ -107,6 +124,7 @@ async def _write(due: list[tuple[LimitState, int, list[UUID]]], subject: Subject
                     "limit": str(state.limit),
                     "used": str(state.used),
                     "period": state.period.key,
+                    "period_kind": state.period.kind,
                     "resets_at": state.period.resets_at.isoformat(),
                 },
                 link=LINK,
@@ -115,15 +133,17 @@ async def _write(due: list[tuple[LimitState, int, list[UUID]]], subject: Subject
 
 
 async def send_alerts(states: Iterable[LimitState], subject: Subject) -> None:
-    due = due_alerts(states)
+    due = due_alerts(states, subject)
     if not due:
         return
     try:
         await asyncio.wait_for(_write(due, subject), ALERT_TIMEOUT)
-    except Exception:  # noqa: BLE001 - a warning never blocks or fails a run
+    except Exception:
         logger.warning("usage limit alert failed tenant=%s", subject.tenant_id, exc_info=True)
         return
-    for _, _, targets in due:
+    for state, _, targets in due:
+        if state.scope == "user":
+            continue
         for target in targets:
             _SENT[target] = None
     while len(_SENT) > _SENT_LIMIT:

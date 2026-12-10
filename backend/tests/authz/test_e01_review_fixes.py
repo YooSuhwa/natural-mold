@@ -61,11 +61,11 @@ async def test_non_owner_with_can_share_cannot_share_a_credential(
     credential = await add_credential(db, owner=OTHER_USER_ID)
     obj = f"credential:{credential.id}"
     path = f"{base('credential', credential.id)}/grants"
-    authz.use(allow(("can_use", obj), ("can_share", obj)))  # manager grantee / company admin
+    authz.use(allow(("can_use", obj), ("can_share", obj)))
     visible = await client.post(path, json=_to(OTHER_USER_ID))
     assert visible.status_code == 403
     assert visible.json()["error"]["code"] == "permission_required"
-    authz.use(allow(("can_share", obj)))  # company admin who cannot use it: hidden
+    authz.use(allow(("can_share", obj)))
     assert (await client.post(path, json=_to(OTHER_USER_ID))).status_code == 404
 
 
@@ -74,7 +74,7 @@ async def test_non_owner_cannot_grant_themselves_more(
 ) -> None:
     tool = await add_tool(db, owner=OTHER_USER_ID)
     obj = f"tool:{tool.id}"
-    authz.use(allow(("can_use", obj), ("can_share", obj)))  # manager through a group
+    authz.use(allow(("can_use", obj), ("can_share", obj)))
     path = f"{base('tool', tool.id)}/grants"
     raised = await client.post(path, json=_to(TEST_USER_ID, "manager"))
     assert raised.status_code == 422
@@ -89,7 +89,7 @@ async def test_grantee_revokes_their_own_grant_without_can_revoke(
 ) -> None:
     tool = await add_tool(db, owner=OTHER_USER_ID)
     grant_id = await _direct(db, "tool", tool.id, TEST_USER_ID, "viewer")
-    authz.use()  # no permission at all
+    authz.use()
     assert (await client.delete(f"/api/grants/{grant_id}")).status_code == 204
     event = await audit_event(tool.id, "grant.revoke")
     assert event.event_metadata is not None

@@ -80,9 +80,6 @@ def _project_structural_mapping(
         and projection.kind is not OffloadKind.HISTORY
     ):
         projection = None
-    # ``offload_path`` is always authoritative.  A projected summary can be
-    # projected again while it is replayed, but an offload payload without its
-    # path must not turn a caller-supplied ``spill_id`` into trusted state.
     existing = (
         _existing_logical_id(data, path_key=path_key)
         if path_key == "file_path" and raw_path is None
@@ -91,6 +88,8 @@ def _project_structural_mapping(
     projected: dict[Any, Any] = {}
     for raw_key, item in data.items():
         if raw_key == path_key or raw_key in _RESERVED_OFFLOAD_KEYS:
+            continue
+        if path_key == "file_path" and raw_key == "summary_message":
             continue
         key = _project_value(raw_key, context=context)
         if raw_key == "_summarization_event" and isinstance(item, Mapping):
@@ -135,8 +134,6 @@ def _project_mapping(data: Mapping[Any, Any], *, context: _ProjectionContext) ->
                 item, roots=context.roots, tool_call_id=content_tool_call_id
             )
         else:
-            # A nested arbitrary mapping is not a tool message merely because
-            # an ancestor happened to carry ``tool_call_id``.
             projected[key] = _project_value(item, context=_ProjectionContext(context.roots))
     return projected
 
@@ -232,4 +229,6 @@ def _project_value(data: Any, *, context: _ProjectionContext) -> Any:
 def project_offload_egress_data(data: Any, *, roots: Collection[Path] | None = None) -> Any:
     """Copy protocol data and replace trusted internal paths with logical IDs."""
 
+    if isinstance(data, str) and ("/" not in data or not contains_internal_offload_marker(data)):
+        return data
     return _project_value(data, context=_ProjectionContext(_frozen_roots(roots)))

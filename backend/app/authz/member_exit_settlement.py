@@ -48,7 +48,7 @@ from app.models.marketplace import SkillCredentialBinding
 from app.schemas.grant import OwnershipTransfer
 from app.schemas.org_member_exit import ExitResolution, MemberRemoval
 
-RESOLUTION_ORDER: Final = ("credential", "tool", "mcp_server", "skill", "agent")
+RESOLUTION_ORDER: Final = ("credential", "tool", "mcp_server", "skill", "agent", "room")
 
 
 @dataclass(slots=True)
@@ -102,8 +102,8 @@ class MemberExitSettlement:
     authz: AuthzService
     context: OrgControlContext
     user_id: UUID
-    removal: MemberRemoval | None = None  # None: plain DELETE, grants only
-    service: GrantService = field(default_factory=GrantService)
+    removal: MemberRemoval | None = None
+    service: GrantService | None = None
     result: ExitSettlementResult = field(default_factory=ExitSettlementResult)
 
     async def __call__(self) -> None:
@@ -117,7 +117,7 @@ class MemberExitSettlement:
             else:
                 await self._transfer(ctx, item, row)
         await self.revoke_held()
-        await cancel_member_requests(self.db, ctx, self.user_id)  # H-01, audited
+        await cancel_member_requests(self.db, ctx, self.user_id)
 
     @property
     def _reason(self) -> str | None:
@@ -155,9 +155,10 @@ class MemberExitSettlement:
     async def revoke_held(self) -> None:
         """Every active grant naming the leaver in the organization (idempotent)."""
         ctx = actor_context(self.context)
+        service = self.service or GrantService(authz=self.authz)
         query = held_grants_query(ctx.org_id, self.user_id).order_by(ResourceGrant.id)
         for grant in list(await self.db.scalars(query)):
             audit = {"member_exit": True, "governance": True}
-            change = await self.service.revoke(self.db, ctx, grant.id, audit=audit)
+            change = await service.revoke(self.db, ctx, grant.id, audit=audit)
             self.result.revoked_grant_ids.append(grant.id)
             self.result.outbox_ids.extend(change.outbox_ids)

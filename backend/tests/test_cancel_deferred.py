@@ -26,7 +26,7 @@ async def test_cancel_waits_for_the_step_in_flight_then_propagates() -> None:
     await started.wait()
     task.cancel()
     await asyncio.sleep(0.01)
-    assert not task.done()  # the cancel is held while the step runs
+    assert not task.done()
     release.set()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -50,6 +50,6 @@ async def test_replaced_connection_keeps_tables_and_rows() -> None:
         db.add(User(id=TEST_USER_ID, email="t@test.com", name="T"))
         await db.commit()
     async with engine.connect() as conn:
-        (await conn.get_raw_connection()).invalidate()  # what a mid-statement cancel does
+        (await conn.get_raw_connection()).invalidate()
     async with TestSession() as db:
         assert await db.scalar(select(User.email).where(User.id == TEST_USER_ID)) == "t@test.com"

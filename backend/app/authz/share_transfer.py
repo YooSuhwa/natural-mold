@@ -2,7 +2,8 @@
 
 * Who: the owner or a ``can_govern`` holder (organization/company admin). A governor
   who is not the owner may not name themselves (governance must not become content
-  access) and must give a reason.
+  access). Room transfers derive their audit reason from the authorized operation.
+  Other governed transfers require the caller's reason.
 * To whom: an active member of the resource's organization (D21). Naming the current
   owner returns the unchanged state (9.7.1 duplicate rule).
 * Effects in one transaction: the owner column, the ``owner`` tuple swap with an
@@ -33,14 +34,18 @@ from app.authz.grants import GrantService, GrantTarget
 from app.authz.notification_events import ownership_transferred
 from app.authz.org_context import OrgContext
 from app.authz.resource_lifecycle import LifecycleChange, on_owner_changed
+from app.authz.room_member_audit import RoomTransferReason, room_ownership_transferred
 from app.authz.service import AuthzService
 from app.authz.share_targets import ShareRow, ShareType, authorize_target, is_owner
 from app.authz.share_transfer_blocks import check_transferable
 from app.authz.sharing import lock_org_row, share_grants
 from app.models.agent import Agent
+from app.models.room import Room
 from app.models.skill import Skill
 from app.schemas.grant import OwnershipTransfer, OwnershipTransferResult
 from app.services import audit_service
+from app.services.room_agent_bindings import retire_room_agent
+from app.services.room_membership import reconcile_room_members
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +80,16 @@ async def transfer(
     *,
     service: GrantService | None = None,
 ) -> TransferResult:
-    row = await authorize_target(db, authz, ctx, kind, resource_id, "can_govern")
+    row = await authorize_target(
+        db,
+        authz,
+        ctx,
+        kind,
+        resource_id,
+        "can_govern",
+        for_update=kind.name == "room",
+        access="write",
+    )
     return await transfer_row(db, authz, ctx, kind, row, body, service=service)
 
 
@@ -95,7 +109,17 @@ async def transfer_row(
     ``exiting``: dependents of that leaving member are stopped by the caller."""
     previous = row.user_id
     governing = not is_owner(row, ctx)
+    room_reason: RoomTransferReason = "governance_transfer" if governing else "owner_transfer"
     reason = (body.reason or "").strip() or None
+    if isinstance(row, Room):
+        if exiting is not None:
+            room_reason = "member_exit"
+        else:
+            if body.reason is not None:
+                raise invalid("reason")
+            if row.archived_at is not None:
+                raise invalid("archived")
+        reason = room_reason
     if governing and body.new_owner_id == ctx.user_id:
         raise invalid("self_transfer")
     if governing and reason is None:
@@ -108,36 +132,56 @@ async def transfer_row(
         owner_id=body.new_owner_id,
         previous_owner_id=previous,
     )
+    if body.new_owner_id != previous or isinstance(row, Room):
+        await lock_org_row(db, ctx.org_id)
+        await check_principal(
+            db, ctx, GrantRequest("manager", "user", body.new_owner_id), resource_type=kind.name
+        )
     if body.new_owner_id == previous:
         return TransferResult(result, LifecycleChange())
-    await lock_org_row(db, ctx.org_id)  # org → member row → grants → resource (E-02 order)
-    await check_principal(db, ctx, GrantRequest("manager", "user", body.new_owner_id))
     await _check_name_free(db, row, body.new_owner_id)
-    await check_transferable(db, row, previous, exiting=exiting)  # 409, nothing written
-    grants = service or GrantService()
+    await check_transferable(db, row, previous, exiting=exiting)
+    grants = service or GrantService(authz=authz)
     outbox: list[UUID] = []
     for held in await share_grants(db, ctx, kind, row.id):
         if (held.principal_type, held.principal_id) == ("user", body.new_owner_id):
-            outbox += (await grants.revoke(db, ctx, held.id)).outbox_ids
+            outbox += (await grants.revoke(db, ctx, held.id, reconcile_members=False)).outbox_ids
     model = kind.model
-    try:  # compare-and-set after the org-row locks above (8.6 lock order); no row lock
+    move = update(model).where(model.id == row.id, model.user_id == previous)
+    if isinstance(row, Room):
+        move = move.where(Room.deleted_at.is_(None))
+        if exiting is None:
+            move = move.where(Room.archived_at.is_(None))
+    try:
         moved = await db.execute(
-            update(model)
-            .where(model.id == row.id, model.user_id == previous)
-            .values(user_id=body.new_owner_id)
-            .execution_options(synchronize_session="fetch")
+            move.values(user_id=body.new_owner_id).execution_options(synchronize_session="fetch")
         )
-    except IntegrityError as error:  # a concurrent rename took the name
+    except IntegrityError as error:
         raise authorization_error("transfer_name_conflict") from error
     if moved.rowcount != 1:  # type: ignore[attr-defined]  # CursorResult for DML
-        raise authorization_error("stale_version")  # transferred concurrently
+        raise authorization_error("stale_version")
+    if isinstance(row, Agent):
+        await retire_room_agent(db, agent_id=row.id, org_id=ctx.org_id, tenant_id=ctx.tenant_id)
     owner_change = await on_owner_changed(db, row, previous_owner_id=previous, mode=authz.mode)
     outbox += owner_change.outbox_ids
     if body.keep_manager and previous is not None:
         request = GrantRequest("manager", "user", previous)
-        kept = await grants.grant(db, ctx, GrantTarget(kind.name, row.id), request)
+        kept = await grants.grant(
+            db, ctx, GrantTarget(kind.name, row.id), request, reconcile_members=False
+        )
         outbox += kept.outbox_ids
         result.manager_grant_id = kept.grant.id
+    if isinstance(row, Room):
+        await reconcile_room_members(db, row, authz=authz)
+        await room_ownership_transferred(
+            db,
+            row,
+            ctx.user_id,
+            previous_owner=previous,
+            new_owner=body.new_owner_id,
+            keep_manager=body.keep_manager,
+            reason=room_reason,
+        )
     await audit_service.record_event(
         db,
         actor_type="user",

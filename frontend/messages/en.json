@@ -1,4 +1,133 @@
 {
+  "roomsList": {
+    "personalActivity": "{count} new personal notifications",
+    "decisionsCount": "{count} decisions awaiting my response",
+    "needsResponse": "Needs response",
+    "myRunning": "My work in progress",
+    "actions": "Menu for {name}",
+    "markRead": "Mark as read",
+    "markedRead": "Marked as read.",
+    "markReadFailed": "Could not update read status.",
+    "projects": "Projects",
+    "room": "Room",
+    "untitled": "New room",
+    "search": "Search rooms",
+    "create": "Create room",
+    "creating": "Preparing your room.",
+    "createPending": "Room created. Waiting for access permissions to take effect.",
+    "retryCreate": "Check room access again",
+    "active": "Active",
+    "archived": "Archived",
+    "disabled": "Projects is unavailable in this organization.",
+    "empty": "No active rooms.",
+    "emptyArchived": "No archived rooms.",
+    "emptySearch": "No rooms match your search.",
+    "previous": "Previous page",
+    "next": "Next page",
+    "lastActivity": "Last activity {date}",
+    "allRooms": "View all rooms",
+    "recentRooms": "Recent rooms",
+    "filterGroup": "Room status",
+    "loading": "Loading rooms."
+  },
+  "roomAutomation": {
+    "title": "Schedules and webhooks",
+    "back": "Back to Room",
+    "loading": "Loading…",
+    "unavailable": "You do not have access to manage triggers in this Room.",
+    "agent": "Fixed agent",
+    "choose": "Choose an agent",
+    "name": "Name",
+    "instruction": "Instruction for the agent",
+    "budget": "Cost limit per run (USD)",
+    "connections": "Connections allowed for this work",
+    "connectionId": "Connection {id}",
+    "noConnections": "No connections are required for this work.",
+    "required": " (required)",
+    "kind": "Start from",
+    "schedule": "Schedule",
+    "webhook": "Webhook",
+    "repeat": "Schedule type",
+    "once": "Once",
+    "interval": "Interval",
+    "cron": "Cron",
+    "at": "Run at (local time)",
+    "minutes": "Interval in minutes",
+    "expression": "Cron expression",
+    "create": "Create",
+    "createFailed": "Could not create the trigger. Check the agent, connections, cost limit and schedule.",
+    "noAgents": "Invite a fixed agent you own to this Room to create a trigger.",
+    "hookSetup": "Webhook connection",
+    "hookHelp": "This token is shown once. Send a POST request with the Bearer token in the Authorization header and the source event identifier in the event_id JSON field.",
+    "dismiss": "Dismiss token",
+    "registered": "Your schedules and webhooks",
+    "empty": "No triggers yet.",
+    "active": "Active",
+    "paused": "Paused",
+    "finished": "Finished",
+    "revoked": "Revoked",
+    "pause": "Pause schedule",
+    "revoke": "Revoke key",
+    "stopFailed": "Could not stop the trigger. Please try again.",
+    "history": "Recent requests",
+    "noRuns": "No requests yet.",
+    "open": "Open request in Room"
+  },
+  "roomDetail": {
+    "viewInOffice": "View in 3D",
+    "back": "Back to rooms",
+    "unavailable": "This room is unavailable",
+    "governance": "Room administration",
+    "governanceDescription": "Manage ownership and the archive status of this room.",
+    "loading": "Loading room…",
+    "archive": "Archive room",
+    "restore": "Restore room",
+    "delete": "Delete room",
+    "archiveTitle": "Archive this room?",
+    "archiveDescription": "The room will be read-only until you restore it.",
+    "deleteTitle": "Delete this room?",
+    "deleteDescription": "Participants will lose access to the room and its shared resources.",
+    "confirmArchive": "Archive",
+    "restored": "Room restored.",
+    "archived": "Room archived.",
+    "deleted": "Room deleted.",
+    "archivedNotice": "This room is archived. Restore it to make changes.",
+    "actionFailed": "Couldn’t save your changes.",
+    "sections": "Room sections",
+    "overview": "Overview",
+    "participants": "Participants",
+    "files": "Files",
+    "purpose": "Room purpose",
+    "emptyPurpose": "No purpose has been added.",
+    "instructions": "Shared instructions",
+    "emptyInstructions": "Shared instructions are coming soon.",
+    "responseMode": "Agent response mode",
+    "modeDescription": "Choose how agents respond to requests in this room.",
+    "modes": {
+      "mention_only": "Only when mentioned",
+      "suggest": "Suggest an agent",
+      "automatic": "Auto-assign in a single-person room"
+    },
+    "modeUpdated": "Response mode updated.",
+    "people": "{count, plural, one {# person} other {# people}}",
+    "manageMembers": "Invite people and manage access",
+    "revokeAccess": "Revoke access",
+    "retainedNotice": "Rooms is turned off. Existing rooms are read-only.",
+    "archivedLabel": "This room is archived.",
+    "unknownMember": "Unnamed participant",
+    "roles": {
+      "owner": "Owner",
+      "manager": "Manager",
+      "editor": "Editor",
+      "member": "Member"
+    },
+    "sources": {
+      "direct": "Invited directly",
+      "group": "Group membership"
+    },
+    "emptyFiles": "Shared file storage is coming soon.",
+    "chat": "Chat"
+  },
   "metadata": {
     "title": "Moldy - AI Agent Builder",
     "description": "Create, chat with, and schedule AI agents."
@@ -170,7 +299,12 @@
     }
   },
   "common": {
+    "retry": "Try again",
     "apiError": {
+      "codes": {
+        "registrationNotApproved": "A tool or MCP server waiting for an administrator cannot be attached yet.",
+        "registrationReviewRequired": "Tools of an MCP server under administrator approval are reviewed by administrators."
+      },
       "unauthenticated": {
         "title": "Please sign in again",
         "description": "Your session has expired."
@@ -306,6 +440,43 @@
     }
   },
   "orgAdmin": {
+    "budgetForm": {
+      "ownWeek": "Personal weekly limit",
+      "ownMonth": "Personal monthly limit",
+      "defaultWeek": "Default weekly member limit",
+      "defaultMonth": "Default monthly member limit",
+      "amount": "{period} amount (USD)",
+      "unset": "No limit",
+      "inherited": "Use organization default · {amount}",
+      "cap": "Monthly cap {amount}",
+      "invalid": "Enter a nonnegative amount with up to 8 decimal places.",
+      "overCap": "This amount exceeds the monthly cap.",
+      "weeklyLocked": "You can only clear the existing weekly limit at this time.",
+      "weekAboveMonth": "The weekly limit exceeds the monthly limit and may never take effect.",
+      "conflict": "The policy changed. The saved limits are {week} weekly and {month} monthly. Compare them with your entries.",
+      "review": "Confirm current values",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saved": "Usage limits saved."
+    },
+    "researchSearch": {
+      "title": "Research search providers",
+      "description": "Choose which providers receive research queries and in what order.",
+      "unconfigured": "No policy has been saved. Existing Tavily tools use the operator configuration. Saving “Allow none” also stops those tools.",
+      "providers": "Providers and order",
+      "orders": {
+        "off": "Allow none",
+        "tavily": "Tavily",
+        "searxng": "SearXNG",
+        "tavilyFirst": "Tavily, then SearXNG",
+        "searxngFirst": "SearXNG, then Tavily"
+      },
+      "endpoint": "SearXNG search URL (HTTPS)",
+      "limit": "Monthly call limit",
+      "limitHint": "Fallback attempts count as calls. Set to zero to pause searches.",
+      "save": "Save search policy",
+      "saved": "Organization search policy saved."
+    },
     "requests": {
       "title": "Access requests",
       "description": "Decide requests for resources you manage and track the requests you sent.",
@@ -415,9 +586,30 @@
         "submit": "Restore organization",
         "done": "Organization restored."
       },
+      "imageDescription": {
+        "title": "Image descriptions",
+        "description": "For text-only chats, send the attached image and question to the selected model for a description.",
+        "allow": "Allow image descriptions",
+        "model": "Image description model",
+        "modelHint": "Choose an organization-approved vision model with a configured credential and pricing.",
+        "choose": "Select a model",
+        "empty": "No eligible vision model is available. Check the model settings and organization catalog.",
+        "changed": "The saved model or destination has changed. Select a model to confirm its destination.",
+        "loadError": "The allowed model list could not be loaded.",
+        "provider": "Provider",
+        "destination": "Image destination",
+        "max_input_bytes": "Maximum image size (bytes)",
+        "max_output_tokens": "Maximum output tokens",
+        "timeout_seconds": "Request timeout (seconds)",
+        "max_cost_usd": "Maximum cost per call (USD)",
+        "invalidLimits": "Enter 1–8,388,608 bytes, 1–1,024 output tokens and 1–60 seconds. The cost must be above zero and at most $10, with up to eight decimal places.",
+        "budgetTooLow": "The full input context and configured output token limit exceed the maximum cost per call.",
+        "submit": "Save image description policy",
+        "saved": "Image description policy saved."
+      },
       "policy": {
-        "title": "Join and sharing policy",
-        "description": "Set the default role for new members, how people join, and whether public links are allowed.",
+        "title": "Membership, sharing, and execution policies",
+        "description": "Manage how members join, their default role and public conversation links.",
         "defaultRole": "Default role for new members",
         "defaultRoleHint": "You can change it when inviting.",
         "role": {
@@ -443,6 +635,11 @@
         "description": "How long conversations, the agent trash and removed members' data are kept.",
         "conversation_days": {
           "label": "Conversation retention (days)"
+        },
+        "archive_days": {
+          "label": "Pre-summary archive retention (days)",
+          "help": "For standard chat runs, keep new pre-summary copies for 1–3650 days, or set to 0 to stop creating copies. Existing copies keep their original retention period.",
+          "paused": "The operator has paused archiving. This period applies to copies created after archiving resumes."
         },
         "agent_trash_days": {
           "label": "Agent trash period (days)"
@@ -474,7 +671,7 @@
       },
       "limits": {
         "title": "Usage limits",
-        "description": "This month's organization usage against the company-set limit (read-only), and the default monthly limit for members.",
+        "description": "View monthly organization usage and set default limits for members.",
         "usage": "Used this month {used} / limit {limit}",
         "noLimit": "none",
         "resets": "Resets on {date}.",
@@ -514,7 +711,7 @@
         "suspend": "Suspend",
         "reactivate": "Reactivate",
         "remove": "Remove",
-        "limit": "Monthly limit",
+        "limit": "Usage limits",
         "grants": "Capabilities"
       },
       "role": {
@@ -561,8 +758,8 @@
         "revoked": "Invitation revoked."
       },
       "limit": {
-        "title": "Monthly limit for {name}",
-        "description": "The monthly spend limit within this organization. Leave empty to use the organization default.",
+        "title": "Usage limits for {name}",
+        "description": "Set the weekly and monthly limits for this membership.",
         "usage": "Used this month {used} / applied limit {limit}",
         "noLimit": "none",
         "label": "Monthly limit (USD)",
@@ -594,6 +791,7 @@
       "resources": {
         "empty": "This member owns no resources.",
         "applyAll": "New owner for every transfer",
+        "roomReference": "Room {id}",
         "resource": "Resource",
         "handling": "Handling",
         "type": {
@@ -602,6 +800,7 @@
           "tool": "Tool",
           "mcp_server": "MCP server",
           "credential": "Credential",
+          "room": "Room",
           "marketplace_item": "Marketplace item",
           "other": "Other"
         },
@@ -920,6 +1119,9 @@
       "adminOnly": "Company admins only",
       "adminOnlyDescription": "This page needs company administrator permission. Ask a company admin if you need access.",
       "profile": {
+        "activeRuns": "Runs in progress",
+        "activeRunsOf": "{used} / {limit}",
+        "noRunLimit": "no limit",
         "title": "Company overview",
         "description": "Manage the organizations, members and shared settings of the company. Organization conversations and resource contents are not visible here.",
         "access": {
@@ -957,6 +1159,32 @@
           "label": "Audit log retention (days)",
           "description": "Between {min} and {max} days. The default is 365 days.",
           "invalid": "Enter a whole number between {min} and {max}."
+        },
+        "execution": {
+          "timezone": "Company time zone",
+          "zoneHint": "Enter an IANA time zone for monthly usage, such as Asia/Seoul.",
+          "schedules": "Schedules per user",
+          "scheduleHint": "Leave empty to use the deployment limit.",
+          "registration": "Registration policy",
+          "inherit": "Use deployment default",
+          "default_org": "Join the default organization",
+          "invite_only": "Invitation required",
+          "closed": "Registration closed",
+          "runtimeHint": "Applies when a new conversation first runs.",
+          "artifact_write": "Write artifact files",
+          "todo": "Use the task list",
+          "enabled": "Enabled by default",
+          "opt_in": "Allow agents to opt in",
+          "disabled": "Blocked by the company"
+        },
+        "refusalRetry": {
+          "label": "Resend a request a model refused",
+          "description": "Whether a request that a model provider refused on policy grounds is sent once more to a fallback model. Resending passes the refused content to that model's provider.",
+          "off": "Do not resend",
+          "same_provider": "Another model of the same provider",
+          "allowed_providers": "Allowed providers",
+          "providersLabel": "Choose the providers a refused request may be resent to.",
+          "providersEmpty": "The company has no models, so there is no provider to choose."
         },
         "save": "Save policies",
         "saved": "Company policies saved.",
@@ -1083,6 +1311,16 @@
         }
       },
       "models": {
+        "promptCache": {
+          "title": "OpenAI prompt cache",
+          "description": "Choose which organizations send a conversation-specific cache key to the official OpenAI API.",
+          "installation": "Using the organization list from the installation.",
+          "company": "Using the organization list saved by this company.",
+          "organizations": "Organizations",
+          "save": "Save company setting",
+          "inherit": "Use installation setting",
+          "saved": "Prompt cache settings saved."
+        },
         "title": "Models",
         "description": "Platform models only take allowed organizations; company models are registered and edited here.",
         "platformDisabled": "This company cannot use platform keys. Platform models need a company key to be turned on.",
@@ -1245,6 +1483,7 @@
       "discardDraftsConfirm": "You have unsaved changes. Switching organization discards them. Switch anyway?"
     },
     "nav": {
+      "projects": "Projects",
       "home": "Home",
       "connectors": "Connectors",
       "tools": "Tools",
@@ -1263,7 +1502,8 @@
       "marketplace": "Marketplace",
       "marketplaceExplore": "Explore",
       "moderation": "Moderation",
-      "approvals": "Approvals"
+      "approvals": "Approvals",
+      "workflows": "Workflows"
     },
     "section": {
       "capabilities": "Capabilities",
@@ -1453,6 +1693,11 @@
     "tip": "Tip: Templates help you get started faster."
   },
   "agent": {
+    "workflowUsage": {
+      "title": "{count} workflows use this agent:",
+      "republish": "republish needed",
+      "hint": "Publishing pins agent settings; after a change, publish again to run."
+    },
     "triggerStopReason": {
       "label": "Stopped: {reason}",
       "reasons": {
@@ -1623,7 +1868,7 @@
         "failed": "Failed"
       },
       "initialQuestion": "What kind of agent do you want to build?",
-      "initialPlaceholder": "Example: \"An agent that summarizes Hancom news every day\"",
+      "initialPlaceholder": "Example: \"An agent that summarizes technology news every day\"",
       "startButton": "Start build",
       "building": "Building your agent...",
       "buildingPhase": "Phase {phase}: {label}",
@@ -1662,7 +1907,9 @@
       "example": "Example: \"Create an agent that searches the web\" or \"Create an agent that sends stock prices every morning at 9.\"",
       "back": "Go back",
       "sessionLabel": "Session #{id}",
-      "builderModelLabel": "Conversational Agent Builder · GPT-4 Turbo",
+      "loadingSession": "Opening your builder conversation.",
+      "sessionUnavailable": "Could not open your builder conversation.",
+      "builderModelLabel": "Conversational Agent Builder",
       "builderAgentSubtitle": "Agent Builder",
       "builderAgentName": "Agent Builder",
       "breadcrumb": {
@@ -1768,6 +2015,33 @@
         },
         "emptyKeys": "Create a key from Settings > Agent API after deployment."
       },
+      "sharedMemo": {
+        "title": "Shared memo",
+        "notice": "This memo may include notes from other users. Approved suggestions are added to the shared memo this agent uses for reference.",
+        "enabled": "Accept suggestions for the shared memo",
+        "currentMemo": "View the current shared memo",
+        "content": "Shared memo text",
+        "noContent": "The shared memo is empty.",
+        "edit": "Edit shared memo",
+        "clear": "Clear shared memo",
+        "clearDescription": "This removes the current shared memo text. Existing suggestions and conversation history are kept.",
+        "saved": "Saved the shared memo.",
+        "cleared": "Cleared the shared memo.",
+        "changed": "Another change was saved first. Cancel editing and review the latest memo.",
+        "saveFailed": "Could not save the shared memo.",
+        "pending": "Suggestions awaiting review",
+        "empty": "There are no suggestions to review.",
+        "loading": "Loading.",
+        "loadMemoFailed": "Could not load the shared memo.",
+        "loadProposalsFailed": "Could not load the suggestions.",
+        "changeFailed": "Could not change the shared memo setting.",
+        "decisionFailed": "Could not review the suggestion. Check the latest list and try again.",
+        "reason": "Reason · {reason}",
+        "approve": "Approve",
+        "reject": "Reject",
+        "approved": "Added the suggestion to the shared memo.",
+        "rejected": "Rejected the suggestion."
+      },
       "memory": {
         "title": "Memory policy",
         "description": "Choose a stricter memory policy for this agent.",
@@ -1795,6 +2069,11 @@
         "toast": {
           "saved": "Agent memory policy saved.",
           "saveFailed": "Could not save agent memory policy."
+        },
+        "companyCeiling": {
+          "blocked": "Options your company's memory policy does not allow can't be chosen.",
+          "notApplied": "Your company's policy changed, so this no longer applies. Choose an allowed option.",
+          "exceeds": "Your company's memory policy does not allow this way of saving."
         }
       },
       "subAgents": {
@@ -1892,7 +2171,9 @@
         "addButton": "Add Button",
         "addNew": "Add New"
       },
-      "testWarning": "Test Warning",
+      "testWarning": "The test uses the saved settings. Saving changes starts a new test conversation.",
+      "testStarting": "Opening the test conversation.",
+      "testUnavailable": "Could not open the test conversation.",
       "manageModels": "Manage Models",
       "image": {
         "generate": "Generate",
@@ -1914,6 +2195,34 @@
           "title": "Task list",
           "description": "Keep work steps visible in the conversation.",
           "label": "Use task list"
+        },
+        "pastConversations": {
+          "title": "Past conversations",
+          "description": "The agent can find and read the user's earlier conversations with it and the files made in them. Works only where the organization and the user allow it.",
+          "label": "Connect past conversations"
+        },
+        "conversationMessages": {
+          "title": "Send requests to other conversations",
+          "description": "The agent can send a request to another conversation of the same user and get its reply. Works only where the organization and the user allow it.",
+          "label": "Connect requests to other conversations"
+        },
+        "goals": {
+          "title": "Goals and completion criteria",
+          "description": "Conversations with this agent can set a goal and keep running follow-ups until its criteria are met.",
+          "label": "Allow goals"
+        },
+        "asyncSubagents": {
+          "title": "Background subagents",
+          "description": "Run a connected subagent apart from the conversation and get its result when it ends. Works only where the organization allows it.",
+          "empty": "No subagents are connected.",
+          "allow": "Allow background runs",
+          "allowLabel": "Allow background runs of {name}",
+          "notifyParent": "Give the result to the agent",
+          "notifyParentLabel": "Give the result of {name} to the agent",
+          "updateStrategy": "Follow-up while running",
+          "updateStrategyLabel": "Follow-up while {name} is running",
+          "enqueue": "Apply while running",
+          "interrupt": "Stop and start over"
         },
         "filesystem": {
           "title": "File work",
@@ -2024,6 +2333,17 @@
         "remove": "Remove",
         "removeNamed": "Remove {name}",
         "superseded": "Replaced by guardrails. When a guardrail checks the same value, this middleware does not run.",
+        "disabled": "This middleware no longer runs. Remove it.",
+        "disabledReason": {
+          "host_execution": "It ran commands on the server, so it is blocked. Remove it.",
+          "workspace_files": "The workspace file search (glob, grep) does the same job. Remove it.",
+          "agent_fallback_models": "Fallback models are set in the model settings' fallback list. Remove it.",
+          "test_only": "It is a test-only feature and does not run. Remove it."
+        },
+        "disabledShort": "Not running",
+        "missing": "It is not in the middleware list, so its saved setting is not used when the agent runs. Remove it.",
+        "missingShort": "Not in list",
+        "loadFailed": "Could not load the middleware list.",
         "selectToPreview": "Select To Preview",
         "configSchema": "Config Schema",
         "providerOnly": "{provider} only",
@@ -2296,6 +2616,7 @@
     }
   },
   "conversationExport": {
+    "waiting": "You can export the conversation when the current response finishes.",
     "title": "Export conversation",
     "description": "Save this conversation to a file.",
     "loading": "Loading messages...",
@@ -2339,6 +2660,7 @@
     },
     "title": "Share {name}",
     "description": "Share with people, groups, or the whole organization at the level you choose.",
+    "roomDescription": "Invite people or groups from your organization and choose their room roles.",
     "loading": "Loading access",
     "retry": "Try again",
     "readOnly": "You can see who has access but cannot share.",
@@ -2367,7 +2689,7 @@
       "level": "Access level",
       "levelHint": "Changing the level for the same recipient replaces the existing share.",
       "expiry": "Expires on (optional)",
-      "expiryHint": "Only run shares can expire. Leave empty for no expiry.",
+      "expiryHint": "Leave empty to share without an expiry date.",
       "submit": "Share",
       "sharing": "Sharing…"
     },
@@ -2379,6 +2701,7 @@
     "level": {
       "consumer": "Use",
       "consumerAgent": "Run",
+      "member": "Member",
       "viewer": "View",
       "editor": "Edit",
       "manager": "Manage",
@@ -2388,6 +2711,7 @@
     },
     "levelHelp": {
       "consumer": "Can only run or use it.",
+      "member": "Can participate in the room, post messages and request work.",
       "viewer": "Can view its settings.",
       "editor": "Can change its settings.",
       "manager": "Can edit and share it with others.",
@@ -2426,12 +2750,14 @@
     },
     "access": {
       "title": "Who has access",
+      "roomTitle": "Configured room access",
       "empty": "Not shared with anyone yet.",
       "you": "(you)",
       "groupMembers": "Group · {count, plural, one {# member} other {# members}}",
       "expires": "Until {date}",
       "revoke": "Revoke",
-      "revokeLabel": "Revoke access for {name}"
+      "revokeLabel": "Revoke access for {name}",
+      "changeRole": "Change role for {name}"
     },
     "source": {
       "governance": "Organization or company admin"
@@ -2443,7 +2769,16 @@
     },
     "toast": {
       "shared": "Shared with {name}.",
-      "revoked": "Revoked access for {name}."
+      "revoked": "Revoked access for {name}.",
+      "roleChanged": "Changed the room role for {name}."
+    },
+    "projection": {
+      "pending": "Role change saved. Checking whether room access has taken effect.",
+      "confirmed": "The room access change has taken effect.",
+      "stopped": "Room access is still unconfirmed. Open sharing again later to check.",
+      "obsolete": "The share has changed. Checking the current access list.",
+      "denied": "The requested room access could not be verified. Check the current access list.",
+      "unknown": "Could not confirm whether room access has taken effect."
     },
     "transfer": {
       "toggle": "Transfer ownership",
@@ -2463,6 +2798,7 @@
       },
       "submit": "Transfer ownership",
       "confirmTitle": "Transfer {resource} to {name}?",
+      "confirmRoomTitle": "Transfer ownership of this room to {name}?",
       "confirmDescription": "To undo, the new owner has to transfer it back.",
       "done": "Transferred ownership to {name}."
     },
@@ -2478,6 +2814,9 @@
       "permission_required": "You don't have permission.",
       "capability_required": "You can't share with the whole organization.",
       "transfer_name_conflict": "The new owner already has a resource with this name.",
+      "ROOM_SHARING_UNAVAILABLE": "Room sharing is unavailable under the current organization settings.",
+      "ROOM_READ_ONLY": "You can only revoke existing shares for this room right now.",
+      "ROOM_GRANT_PROJECTION_DENIED": "The requested room access did not take effect. Check the current access list.",
       "stale_version": "Someone changed this first. Try again.",
       "conflict": "Someone changed this first. Try again.",
       "authz_unavailable": "Try again in a moment.",
@@ -2486,9 +2825,9 @@
       "personal_account_shared": "Resources that carry a personal account credential can't be shared. Switch a tool or MCP server to per-user connections to share it.",
       "grantInvalid": {
         "default": "This recipient can't get this access.",
-        "archived": "Archived agents can't be shared or transferred.",
+        "archived": "Archived resources can't be shared or transferred.",
         "expired": "The expiry date must be in the future.",
-        "expires_at": "Only run shares can have an expiry date.",
+        "expires_at": "This access level can't have an expiry date.",
         "level": "This resource doesn't support that access level.",
         "owner": "The owner already has every permission.",
         "principal": "Choose an active member or group of this organization.",
@@ -2521,6 +2860,62 @@
     }
   },
   "chat": {
+    "independentJobs": {
+      "runtimeUnavailable": "This agent’s runtime settings do not support separate jobs.",
+      "targetUnavailable": "This job cannot be started. Reopen the chat to check which agents are available.",
+      "noTarget": "No agents are available for a separate job.",
+      "jobs": "Separate jobs",
+      "start": "Continue as a separate job",
+      "howItRuns": "The selected agent will keep working in its own chat after this chat finishes.",
+      "target": "Agent for this job",
+      "selectTarget": "Select an agent",
+      "instruction": "Task instructions",
+      "submit": "Start job",
+      "back": "Go back",
+      "startFailed": "The job could not be confirmed. Retry with the same instructions.",
+      "reference": "#{id}",
+      "openApproval": "Open request",
+      "openResult": "Open result",
+      "openJob": "Open job",
+      "stopJob": "Stop this job",
+      "cancelFailed": "The job could not be stopped. Please try again.",
+      "openParent": "Open original chat",
+      "originAgent": "Started by the agent",
+      "needsApproval": "Needs your approval",
+      "model": "Model {name}",
+      "showProgress": "Show progress and result",
+      "hideProgress": "Hide",
+      "progressLoading": "Loading progress.",
+      "progressFailed": "Couldn't load the progress.",
+      "noSteps": "No steps yet.",
+      "steps": "{count} steps · latest: {names}",
+      "answer": "Final result",
+      "summary": {
+        "completed": "{count} done",
+        "waiting": "{count} waiting for approval",
+        "running": "{count} running",
+        "queued": "{count} waiting for a turn",
+        "failed": "{count} failed",
+        "canceled": "{count} stopped"
+      },
+      "status": {
+        "queued": "Queued",
+        "running": "Running",
+        "waiting_for_approval": "Waiting for input or approval",
+        "canceling": "Stopping",
+        "canceled": "Stopped",
+        "completed": "Completed",
+        "failed": "Failed",
+        "needs_review": "Outcome needs review"
+      },
+      "cancelScope": {
+        "title": "What would you like to stop?",
+        "description": "{count, plural, one {One separate job is} other {# separate jobs are}} still active for this run.",
+        "parentOnly": "Stop parent run only",
+        "withChildren": "Stop parent and separate jobs",
+        "dismiss": "Go back"
+      }
+    },
     "defaultAgentName": "Default Agent Name",
     "emptyState": {
       "canDo": "What this agent can do",
@@ -2744,12 +3139,47 @@
       "expired": "Expired"
     },
     "page": {
+      "historyUnavailable": "This chat is unavailable.",
+      "historyReadPaused": "We’re checking whether it’s safe to display this chat. It will reopen automatically once the check succeeds.",
+      "loadOlderHistory": "Load older messages",
+      "loadingOlderHistory": "Loading older messages",
+      "olderHistoryFailed": "Could not load older messages. Try again.",
+      "draftStartFailed": "Could not start a new chat.",
+      "retryDraft": "Try again",
+      "sourceUnavailable": "The chat type could not be verified.",
+      "retrySource": "Check again",
       "settings": "Settings",
       "newConversation": "New Conversation",
       "emptyState": "Empty State",
       "error": "Error",
       "canceling": "Canceling",
       "canceled": "Canceled",
+      "partialOutput": "Saved partial response",
+      "partialOutputLoading": "Loading the response…",
+      "partialOutputUnavailable": "The saved response for this run is unavailable.",
+      "recovery": {
+        "gate_blocked": "The privacy policy prevents this message from being processed.",
+        "gate_unsupported": "This message includes an item that cannot be checked for personal information. Remove it and try again.",
+        "gate_limit": "This message exceeds the privacy check limit. Shorten it and try again.",
+        "gate_unavailable": "The privacy check could not finish. Please try again later.",
+        "recovery_disabled": "The run stopped because automatic recovery is turned off.",
+        "recovery_tool_not_allowed": "The run stopped because this tool cannot be used during automatic recovery.",
+        "tool_result_unavailable": "The run stopped because its saved tool result is unavailable.",
+        "tool_receipt_conflict": "The run stopped because the tool request differs from the saved record.",
+        "tool_call_in_progress": "The run stopped because a tool call is already in progress.",
+        "recovery_steer_unconfirmed": "We paused because delivery of an instruction could not be confirmed. Check its status before continuing.",
+        "recovery_effect_unconfirmed": "We could not confirm whether the external action completed. Check the result in the external service before sending the same request again.",
+        "recovery_checkpoint_unavailable": "We could not verify the saved checkpoint for this run, so it could not resume.",
+        "recovery_policy_changed": "The execution settings changed, so the previous run could not resume.",
+        "recovery_limit_reached": "The run stopped after reaching its recovery attempt limit.",
+        "recovery_model_attempt_limit": "The run stopped because this model call reached its send limit.",
+        "recovery_model_attempt_unproven": "The run stopped because the previous number of sends for this model call could not be verified.",
+        "recovery_output_started": "Recovery stopped because part of the response was already delivered. Open the activity details to read the saved response.",
+        "recovery_authority_revoked": "The run stopped because permission to continue is no longer available.",
+        "recovery_launch_failed": "The run stopped because the saved work could not restart.",
+        "model_refused": "The model provider declined to answer this request under its policy. Change the request rather than sending it again."
+      },
+      "partialModelStream": "The response stopped partway through.",
       "runFailed": "The request couldn't be completed. Please try again.",
       "interruptStateLost": "Interrupt State Lost",
       "conversationList": "Conversation List",
@@ -2772,7 +3202,70 @@
         "failed": "Voice input could not start. Check microphone permission and your browser state, then try again."
       }
     },
+    "applyNow": {
+      "label": "Apply now",
+      "sameRun": "Apply to the running work",
+      "restart": "Stop and start over",
+      "cancel": "Cancel apply now"
+    },
+    "inboxMessage": {
+      "agentInput": "Message from an agent",
+      "source": {
+        "subagent_result": "Subagent result",
+        "parent_instruction": "Follow-up from the parent agent",
+        "conversation_message": "Request from another conversation",
+        "conversation_reply": "Reply from another conversation"
+      },
+      "status": {
+        "success": "Done",
+        "error": "Failed",
+        "timeout": "Timed out",
+        "cancelled": "Cancelled",
+        "waiting": "Waiting for approval"
+      },
+      "superseded": "Result of an earlier instruction",
+      "empty": "No content",
+      "placement": {
+        "running": "Applied at the next step",
+        "held": "Applied after approval",
+        "needs_review": "Check whether it was applied"
+      }
+    },
+    "runSteer": {
+      "bubbleLabel": "Supplement",
+      "olderHistory": "Earlier run instructions",
+      "older": "View earlier instructions",
+      "newer": "View newer instructions",
+      "recent": "View recent instructions",
+      "noOlder": "No earlier instructions.",
+      "loading": "Loading earlier instructions",
+      "retry": "Retry instruction",
+      "history": "Recent run instructions",
+      "pending": "Received",
+      "held": "Applied after approval",
+      "applied": "Applied",
+      "queued": "Moved to next request",
+      "needs_review": "Delivery needs review",
+      "receivedAt": "Received {time}",
+      "appliedAt": "Applied {time}",
+      "textOnly": "Run instructions support plain text. Remove attachments and references to continue.",
+      "tooLong": "An instruction can contain up to {limit} characters.",
+      "attachmentsNotReady": "You can apply this to the running work once the attachments are ready.",
+      "tooManyAttachments": "An instruction can include up to {limit} attachments.",
+      "attachmentsDisabled": "This installation cannot apply attachments or references to running work. Send text only, or send it as the next request.",
+      "uploadFailed": "Could not upload the attachment.",
+      "attachmentCount": "{count, plural, one {# attachment} other {# attachments}}",
+      "referenceCount": "{count, plural, one {# reference} other {# references}}",
+      "approvalPending": "An earlier approval is still waiting for a decision.",
+      "inactive": "This run has ended. You can send your draft as the next request.",
+      "unavailable": "Instructions are unavailable for this run.",
+      "failed": "Could not confirm receipt of this instruction.",
+      "refreshFailed": "Could not load instruction statuses.",
+      "refresh": "Refresh",
+      "reviewCriterion": "Review as a completion criterion"
+    },
     "queue": {
+      "sendNext": "Queue as next request",
       "title": "Queued messages",
       "paused": "The queue is paused after stopping the response.",
       "resume": "Resume queue",
@@ -2780,11 +3273,10 @@
       "save": "Save",
       "cancelEdit": "Cancel editing",
       "remove": "Remove queued message",
-      "steer": "Stop the current response and run this next",
-      "steerAction": "Steer",
-      "steerNew": "Stop the current response and send now",
-      "sendNow": "Send now",
-      "cancelSteer": "Cancel immediate send",
+      "steer": "Apply now",
+      "steerAction": "Apply now",
+      "sendNow": "Stop and start over",
+      "cancelSteer": "Cancel apply now",
       "moreActions": "More queued message actions",
       "moveUp": "Move up",
       "moveDown": "Move down",
@@ -2827,6 +3319,16 @@
       "pinSummary": "Pin as conversation summary",
       "unpinSummary": "Unpin conversation summary",
       "retry": "Retry",
+      "partialStream": {
+        "record": "Saved before the interruption",
+        "tool": "{name} · {state}",
+        "started": "Call started, outcome unconfirmed",
+        "completed": "Tool returned",
+        "unknown": "Outcome unconfirmed",
+        "truncated": "Only part of the saved output is shown.",
+        "continue": "Draft a follow-up",
+        "instruction": "The following notes were saved before the response stopped. Continue the explanation using the confirmed information. Do not call any previously attempted tool again. Flag any action whose outcome needs confirmation."
+      },
       "feedbackUp": "Feedback Up",
       "feedbackDown": "Feedback Down",
       "attach": "Attach",
@@ -2839,8 +3341,124 @@
         "openLabel": "Open {name} file",
         "notSent": "Not sent to the model",
         "notSentNoVision": "The current model does not support images, so this image was not sent to it.",
-        "notSentUnsupported": "This file type is not sent to the model."
+        "notSentUnsupported": "This file type is not sent to the model.",
+        "imageDescription": {
+          "heading": "Attached image description",
+          "policyDenied": "You do not have permission to use image descriptions for this attachment.",
+          "unavailable": "A description is unavailable for this version of the attachment.",
+          "sizeLimit": "The image or question exceeds the allowed size.",
+          "budget": "The cost limit does not allow this image description request.",
+          "timeout": "The image description request timed out.",
+          "invalidImage": "The image file could not be read.",
+          "providerError": "The model could not return an image description.",
+          "pending": "Waiting for the image description.",
+          "unconfirmed": "The run ended before the image description result could be confirmed.",
+          "failed": "The image description is unavailable."
+        }
       }
+    },
+    "goal": {
+      "showHistoryEvidence": "View chat history for this result",
+      "hideHistoryEvidence": "Hide chat history for this result",
+      "heading": "Conversation goal",
+      "create": "Create goal",
+      "edit": "Edit goal",
+      "pause": "Pause",
+      "resume": "Resume",
+      "cancelGoal": "Cancel goal",
+      "keepGoal": "Keep goal",
+      "confirmCancel": "Cancel this goal?",
+      "title": "Goal name",
+      "save": "Save",
+      "close": "Close",
+      "reload": "Reopen latest goal",
+      "addCondition": "Add condition",
+      "removeCondition": "Remove condition",
+      "conditionNumber": "Completion condition {number}",
+      "type": "Check type",
+      "manualText": "What needs review",
+      "manualHint": "Automatic completion pauses for this condition. Review the result and edit the condition to make it verifiable.",
+      "path": "Result file path",
+      "pathHint": "e.g. reports/vendors.csv",
+      "csvHint": "Checks columns and cells in a CSV or TSV file. Add trusted reference rows to compare the actual values.",
+      "column": "Required column {number}",
+      "filter": "Required value in column {number} (optional)",
+      "removeColumn": "Remove column",
+      "addColumn": "Add required column",
+      "uniqueBy": "Column with unique values",
+      "minimumRows": "Minimum row count",
+      "referenceTitle": "Compare trusted reference rows (optional)",
+      "referenceHint": "Enter trusted rows as a JSON array of objects. Each row must include every required column and its value.",
+      "csvSummary": "Required columns {columns} · at least {count} distinct values in {key}",
+      "equals": "{name} = {value}",
+      "references": "Compare against {count} reference rows",
+      "versionAndRuns": "Goal version {version} · {count} automatic follow-ups",
+      "passed": "Verified",
+      "tableRulesPassed": "Checked the table structure and the specified column rules.",
+      "tableReferenceMatched": "All required cells match the reference rows you supplied.",
+      "unmet": "Condition unverified.",
+      "awaitingCheck": "Waiting for a run result",
+      "evidence": "{path} · version {version}",
+      "blockedFallback": "Review the goal and run status before continuing.",
+      "readOnly": "Goals are disabled for this organization. This record is read-only.",
+      "conflict": "The goal has changed. Reopen the latest goal to review your edits.",
+      "saveError": "Could not apply this change. Check the goal status and fields before retrying.",
+      "invalid": "Check the completion conditions, including paths, required columns, unique keys and reference-row JSON.",
+      "kinds": {
+        "nonempty_file": "Nonempty file",
+        "csv_table": "Table rows and columns",
+        "manual": "Manual review"
+      },
+      "statuses": {
+        "active": "Active",
+        "paused": "Paused",
+        "blocked": "Blocked",
+        "completed": "Completed",
+        "canceled": "Canceled"
+      },
+      "checks": {
+        "invalid_header": "Could not read the table header.",
+        "missing_columns": "Required columns are missing.",
+        "invalid_row": "A row has an invalid format.",
+        "empty_cell": "A required cell is empty.",
+        "column_mismatch": "A column value does not match.",
+        "duplicate_key": "The key column has a duplicate value.",
+        "reference_mismatch": "The table differs from the trusted reference rows.",
+        "insufficient_rows": "Too few rows satisfy this condition.",
+        "invalid_table": "Could not parse the table.",
+        "table_too_large": "The table exceeds the check size limit.",
+        "unreadable_version": "This file version could not be opened and verified.",
+        "manual_review": "Human review is needed.",
+        "run_unavailable": "No completed run is available for this check.",
+        "artifact_missing": "The specified file was not found in this run.",
+        "invalid_criterion": "Review this condition.",
+        "evidence_too_large": "Evidence exceeds the combined 8 MiB verification limit. Select smaller result files.",
+        "empty_file": "The file is empty."
+      },
+      "reasons": {
+        "approval_pending": "Resolve the pending approval first.",
+        "input_required": "Answer the question or connect the requested account in chat.",
+        "followup_limit": "The automatic follow-up limit has been reached.",
+        "cost_limit": "The automatic follow-up cost cap was reached.",
+        "no_progress": "Several runs made no progress toward the conditions.",
+        "manual_review": "Review the result and edit the condition so it can be verified automatically.",
+        "steer_changed": "The updated goal needs a fresh check.",
+        "steer_pending": "Waiting for the run to apply the latest instruction.",
+        "run_failed": "The run failed. Review the error before resuming.",
+        "run_stale": "The run lost its worker. Review its history.",
+        "run_canceled": "The run was canceled. Resume the goal to continue.",
+        "queue_paused": "The input queue is paused.",
+        "history_changed": "Conversation history changed. Review the goal and its conditions.",
+        "permission_revoked": "Review the permissions needed to continue.",
+        "policy_blocked": "Organization policy blocked this work.",
+        "usage_limit": "The usage limit has been reached.",
+        "user_input_pending": "An earlier user input has priority.",
+        "feature_disabled": "Goals are disabled for this organization.",
+        "goal_disabled": "Goals are disabled for this organization.",
+        "goal_agent_unavailable": "Check your access to this conversation’s agent.",
+        "goal_action_unavailable": "This action is unavailable. Review the latest goal state."
+      },
+      "startHint": "Send a request in this chat. The goal conditions are checked when the run finishes."
     },
     "pinnedSummary": {
       "heading": "Pinned conversation summary",
@@ -2964,6 +3582,8 @@
         "defaultTitle": "Default Title",
         "running": "Running",
         "count": "{count} results",
+        "countByProvider": "{provider} · {count, plural, one {# result} other {# results}}",
+        "published": "Published {date}",
         "answer": "Answer",
         "price": "From ₩{price}",
         "thumbnailAlt": "Search result thumbnail"
@@ -3001,6 +3621,7 @@
       "openPanel": "Files"
     },
     "rightRail": {
+      "managedChildTitle": "Delegated task",
       "closePanel": "Close panel",
       "resizePanel": "Resize files panel",
       "collapsedPanel": "Files panel collapsed",
@@ -3106,6 +3727,7 @@
       "reconnecting": "Reconnecting stream",
       "done": "Done",
       "error": "Something went wrong",
+      "refusalRetried": "Retried with another model",
       "summaryAria": "Run summary",
       "elapsedUnknown": "Time unavailable",
       "durationSeconds": "{count}s",
@@ -3123,13 +3745,50 @@
       "activityElapsed": "At {value}"
     },
     "compaction": {
-      "summary": "Older messages were summarized to free up context"
+      "summary": "Older messages were summarized to free up context",
+      "view": "View messages before summary",
+      "hide": "Collapse",
+      "loading": "Loading earlier messages…",
+      "unavailable": "The messages linked to this summary are unavailable.",
+      "empty": "There are no messages to display.",
+      "user": "User",
+      "assistant": "Assistant",
+      "more": "Show more"
     },
     "subagents": {
       "progress": "{completed}/{total} sub-agents done",
       "progressLabel": "Sub-agent progress",
       "running": "{count} running",
       "failed": "{count} failed"
+    },
+    "childTasks": {
+      "older": "Load older tasks",
+      "retry": "Retry",
+      "input": "Send an instruction to {role}",
+      "instructions": "Follow-up instructions",
+      "send": "Send instruction",
+      "wait": "Wait for result",
+      "waiting": "Waiting for result",
+      "stillActive": "The task is still active. You can close this panel.",
+      "cancel": "Stop task",
+      "loading": "Loading the delegated task.",
+      "unavailable": "This task is unavailable.",
+      "sendError": "Receipt could not be confirmed. You can retry the same instruction.",
+      "actionError": "The task status could not be confirmed. Try again.",
+      "status": {
+        "running": "Running",
+        "awaiting_approval": "Awaiting approval",
+        "completed": "Completed",
+        "cancelled": "Stopped",
+        "failed": "Failed"
+      },
+      "delivery": {
+        "pending": "Pending",
+        "delivering": "Delivering",
+        "applied": "Applied",
+        "review_required": "Delivery needs review",
+        "cancelled": "Delivery cancelled"
+      }
     },
     "teamStrip": {
       "title": "Team",
@@ -3597,7 +4256,24 @@
         "newDescription": "New description",
         "approve": "Approve",
         "reject": "Reject",
-        "managersOnly": "People who manage this server can review it."
+        "managersOnly": "People who manage this server can review it.",
+        "administratorsOnly": "This server goes through administrator approval. Administrators review this tool in the approval inbox."
+      },
+      "blocks": {
+        "toggle": "Restrict",
+        "toggleLabel": "Restrict who can use {tool}",
+        "help": "People and teams added here cannot use this tool. Runs already in progress are refused too.",
+        "pickerLabel": "Person or team to keep from {tool}",
+        "empty": "Nobody is restricted.",
+        "loadFailed": "Could not load the restrictions.",
+        "person": "Person",
+        "team": "Team · {count, plural, one {# member} other {# members}}",
+        "unknownPrincipal": "Unknown",
+        "unblock": "Remove",
+        "unblockLabel": "Remove the restriction on {name}",
+        "ownerRefused": "The server's owner cannot be restricted.",
+        "blockFailed": "Could not add the restriction.",
+        "unblockFailed": "Could not remove the restriction."
       }
     },
     "importDialog": {
@@ -3850,7 +4526,153 @@
       "saveFailed": "Operation failed."
     }
   },
+  "roomAgents": {
+    "openHistory": "Open work history for {name}",
+    "history": "Work history",
+    "title": "Agents",
+    "unavailable": "Unavailable",
+    "empty": "No agents have joined this room.",
+    "inviteTitle": "Invite an agent",
+    "invite": "Invite",
+    "search": "Search for an agent to invite",
+    "candidates": "Agents available to invite",
+    "loading": "Looking for agents…",
+    "noCandidates": "No agents are available to invite.",
+    "role": "Room role",
+    "teamLead": "Team lead",
+    "teamLeadAgent": "Set {name} as team lead",
+    "agentRole": "Room role for {name}",
+    "roles": {
+      "member": "Member",
+      "researcher": "Researcher",
+      "writer": "Writer",
+      "reviewer": "Reviewer"
+    },
+    "removeAgent": "Remove {name} from this room",
+    "removeTitle": "Remove this agent from the room?",
+    "removeDescription": "{name} will leave this room.",
+    "remove": "Remove",
+    "inviteFailed": "Could not invite the agent. Try again.",
+    "updateFailed": "Could not change the role. Try again.",
+    "removeFailed": "Could not remove the agent. Try again."
+  },
   "guardrails": {
+    "conversationGate": {
+      "title": "Chat input and output protection",
+      "description": "When protection is on, standard web chats accept text only. Messages with attachments or resource references are rejected. Enforcement mode or mandatory company rules can also restrict tool calls, structured responses, and automatic summaries.",
+      "configured": "Company settings",
+      "webMode": "Web chat protection mode",
+      "mode": {
+        "off": "Off",
+        "observe": "Observe",
+        "enforce": "Enforce"
+      },
+      "onDetection": "When personal data is detected",
+      "action": {
+        "redact": "Redact the match",
+        "block": "Block the request or response"
+      },
+      "outputHold": "When to display replies",
+      "hold": {
+        "progressive": "Show inspected sections as they are ready",
+        "complete": "Show after inspecting the entire reply"
+      },
+      "entityActions": "Handling by personal data type",
+      "entityHint": "Observe mode records detection counts. Enforce mode uses the action selected for each type. Mandatory company rules take precedence in both modes.",
+      "entitySelect": "Personal data type",
+      "entityAction": "Action for this type",
+      "inherit": "Use the default action",
+      "observeEntity": "Observe only",
+      "noOverrides": "All types use the default action.",
+      "observationRetentionHint": "Change types set to “Observe only” before prohibiting storage of originals.",
+      "detectorPaused": "Processing is paused because the required Korean detector is unavailable.",
+      "outputPaused": "Reply display paused",
+      "entity": {
+        "ACCOUNT": "Bank account",
+        "ADDRESS": "Address",
+        "AGE": "Age",
+        "BUSINESS_REG": "Business registration number",
+        "CARD": "Payment card",
+        "CORP_REG": "Corporate registration number",
+        "COURT_CASE": "Court case number",
+        "DOC_ID": "Document ID",
+        "DRIVER_LICENSE": "Driver’s license",
+        "DT_BIRTH": "Date of birth",
+        "EDI_DRUG": "Drug code",
+        "EDUCATION": "Education",
+        "EMAIL": "Email",
+        "EMPLOYEE_ID": "Employee ID",
+        "FAX": "Fax number",
+        "FRN": "Foreign resident number",
+        "HEIGHT": "Height",
+        "IP": "IP address",
+        "MAJOR": "Academic major",
+        "MEDICAL_INSURANCE": "Health insurance number",
+        "NATIONALITY": "Nationality",
+        "PASSPORT": "Passport number",
+        "PERSON": "Name",
+        "PETITION_ID": "Petition ID",
+        "PHONE": "Phone number",
+        "PNU": "Parcel number",
+        "POSITION": "Position",
+        "POSTAL_CODE": "Postal code",
+        "PRESCRIPTION_ID": "Prescription ID",
+        "RRN": "Resident registration number",
+        "URL": "Web address",
+        "VEHICLE": "Vehicle registration",
+        "WEIGHT": "Weight",
+        "SECRET": "Secret"
+      },
+      "preview": {
+        "run": "Compare policies with a sample",
+        "sample": "Synthetic sample",
+        "results": "Sample results by path",
+        "path": "Path",
+        "before": "Current policy",
+        "after": "Draft policy",
+        "impact": "Inputs already admitted run under their admission policy. Replayed replies follow the current display policy.",
+        "decision": {
+          "allowed": "Allowed",
+          "observed": "Observed",
+          "redacted": "Redacted",
+          "blocked": "Blocked",
+          "paused": "Inspection paused",
+          "not_applied": "Not applied"
+        }
+      },
+      "requiredDetector": "Required detector",
+      "detector": {
+        "common": "Common and Korean rules",
+        "kr_model": "Installation-local Korean model"
+      },
+      "prohibitOriginal": "Prohibit storage of original content",
+      "prohibitOriginalHint": "Select Enforce as the web chat protection mode to enable this option.",
+      "publish": "Apply saved settings",
+      "save": "Save chat protection settings",
+      "saved": "Chat protection settings saved.",
+      "conflict": "Another administrator changed the company settings. Your draft is still visible here. Load the latest settings before editing again.",
+      "reload": "Discard draft and load latest settings",
+      "effective": "Server status",
+      "surface": {
+        "web_ingress": "Standard web chat text input storage",
+        "web_output": "Standard web chat text output and replay",
+        "other_web": "Other web surfaces",
+        "room_ingress": "Room input storage",
+        "room_output": "Room output and replay for each member",
+        "slack_dm": "Slack direct messages",
+        "slack_channel": "Slack shared channels",
+        "agent_api": "External Agent API"
+      },
+      "status": {
+        "pending": "Waiting for a company admin to apply settings",
+        "paused": "New submissions paused",
+        "not_applied": "Not applied · path not connected",
+        "off": "Off",
+        "observe": "Observing",
+        "enforce": "Enforced"
+      },
+      "policyVersion": "Policy version {version}"
+    },
     "title": "Guardrails",
     "description": "Decide how the company's agents handle personal data and secrets.",
     "agent": {
@@ -3905,12 +4727,105 @@
       "action": {
         "allow": "Allow",
         "approval": "Approval",
-        "block": "Block"
+        "block": "Block",
+        "approval_relaxable": "Approval (agents may lift)"
       },
       "default": "Default",
       "triggerNote": "Scheduled runs have nobody to approve, so a run with non-read-only tools still stops. Blocked tools are not run, so they are left out of that check.",
       "save": "Save default actions",
-      "saved": "Default actions per tool risk level saved."
+      "saved": "Default actions per tool risk level saved.",
+      "alwaysAsk": "Tools a person always approves",
+      "alwaysAskPlaceholder": "send_mail, http_request",
+      "alwaysAskHint": "Tool names separated by commas. Agent settings and conversation grants cannot lift them."
+    },
+    "toolPolicies": {
+      "title": "Policy per tool",
+      "description": "For each tool or MCP server, set whether it can be used, which approval modes can be picked and which mode it starts from. It applies before the action per risk level and agent settings cannot change it. A change applies from the next run; switching a tool off also applies when a run waiting for approval continues.",
+      "readOnly": "The policies your company set per tool. Company admins change them.",
+      "empty": "No tool has a policy of its own. Every tool follows the action for its risk level.",
+      "add": "Add a policy",
+      "pick": "Pick a tool or an MCP server",
+      "kind": {
+        "mcp_server": "MCP servers",
+        "mcp_tool": "MCP tools",
+        "tool": "Tools",
+        "builtin": "Built-in tools",
+        "skill": "Skills",
+        "agent": "Delegating to agents"
+      },
+      "edit": "Edit",
+      "editOf": "Edit the policy for {tool}",
+      "off": "Off",
+      "on": "On",
+      "allowedSummary": "Allowed: {modes}",
+      "defaultSummary": "Default: {mode}",
+      "enabled": {
+        "label": "Use",
+        "follow": "Follow the risk level",
+        "on": "On (even when the level is blocked)",
+        "off": "Off"
+      },
+      "offHint": "Nobody can use this tool and agents do not see it.",
+      "allowed": "Approval modes that can be picked",
+      "allowedHint": "A mode you leave out cannot be used in agent settings, tool defaults or conversation grants. Leaving one mode fixes every agent to it.",
+      "default": "Default mode",
+      "defaultNone": "None (follows the risk level)",
+      "needsDefault": "Pick a default mode when you limit the modes.",
+      "needsRule": "A conditional default needs a condition. Enter an argument name.",
+      "save": "Save",
+      "confirm": "Save anyway",
+      "remove": "Remove the policy",
+      "cancel": "Cancel",
+      "saved": "Saved the tool policy.",
+      "removed": "Removed the tool policy.",
+      "impactTitle": "Saving stops {count} agent settings from applying.",
+      "impact": {
+        "disabled": "{agent} · {tool}: the tool can no longer be used ({mode} setting).",
+        "mode_not_allowed": "{agent} · {tool}: the {mode} setting is not allowed and will be ignored."
+      },
+      "warning": {
+        "risky_without_asking": "This tool's risk level is {level}, and it will run without asking. This is recorded in the audit log."
+      }
+    },
+    "registration": {
+      "title": "Registration",
+      "description": "Set who may register tools, MCP servers, skills and agents, whether an administrator checks them first, and whether the person who registered one may share it. A change applies from the next registration.",
+      "readOnly": "The registration rules your company set. A company administrator changes them.",
+      "kind": {
+        "mcp_server": "MCP servers",
+        "tool": "Tools",
+        "skill": "Skills",
+        "agent": "Agents"
+      },
+      "field": {
+        "who": "Who may register",
+        "review": "Administrator check",
+        "member_sharing": "Sharing what members register"
+      },
+      "choice": {
+        "who": { "members": "Every member", "granted": "Permitted people only" },
+        "review": { "off": "Use without a check", "on": "Use after a check" },
+        "member_sharing": { "shareable": "Can be shared", "private": "Owner only" }
+      },
+      "hint": {
+        "who": {
+          "members": "Every company member can register one.",
+          "granted": "Only people with the registration permission and company administrators can register one."
+        },
+        "review": {
+          "off": "It can be used as soon as it is registered.",
+          "on": "What a person without the registration permission registers can be used after an administrator approves it."
+        },
+        "member_sharing": {
+          "shareable": "The person who registered it can share it with other people or teams.",
+          "private": "What a person without the registration permission registers stays with them and cannot be shared."
+        }
+      },
+      "choiceLabel": "{kind}: {field}",
+      "capabilityNote": "The registration permission comes from an organization role (builder, admin) or an individual grant.",
+      "rolesLink": "Go to roles",
+      "save": "Save registration rules",
+      "saved": "Registration rules saved."
     },
     "policy": {
       "title": "Company policy",
@@ -3968,6 +4883,8 @@
         "title": "Versions of {name}",
         "description": "Published versions never change. Reverting publishes that version's rules again as a new version and makes them the draft. Runs in progress keep their rules.",
         "current": "Published now",
+        "warningsReplaced": "Warned content uses a placeholder on later turns",
+        "warningsKept": "Warned content stays unchanged on later turns",
         "meta": "{date} · {count} rules",
         "showRules": "Show rules",
         "hideRules": "Hide rules",
@@ -3994,6 +4911,8 @@
         "stages": "Checked at",
         "style": "Pseudonym form",
         "restoreForTools": "Give tools the real values",
+        "replaceWarnings": "Replace warned content on subsequent turns",
+        "replaceWarningsHint": "The model receives the original on the current turn. When enabled, later model requests use a placeholder. The conversation history keeps the original.",
         "restoreForToolsHint": "Pseudonymized names and addresses are restored in tool arguments.",
         "removeRule": "Remove rule {rule}",
         "needStage": "Choose at least one stage.",
@@ -4042,6 +4961,8 @@
     "errors": {
       "GUARDRAIL_DEFAULT_TEMPLATE_REQUIRED": "Company default and Enforced need a default template.",
       "GUARDRAIL_TEMPLATE_UNUSABLE": "The chosen template cannot be used. Check that it is published.",
+      "CONVERSATION_GATE_WORKER_INCOMPATIBLE": "Worker compatibility could not be verified. Ask the operator to check the version and connection of every chat worker, then apply these settings again.",
+      "CONVERSATION_GATE_ROLLOUT_PAUSED": "The operator has paused new requests. Apply these settings again after intake resumes.",
       "GUARDRAIL_LOCKED_RULE_UNKNOWN": "A locked rule is not in the default template.",
       "GUARDRAIL_RULES_INVALID": "The rule settings are not valid.",
       "GUARDRAIL_TEMPLATE_ARCHIVED": "An archived template cannot be changed.",
@@ -4051,12 +4972,14 @@
       "GUARDRAIL_TEMPLATE_VERSION_CURRENT": "That version is already the published one.",
       "GUARDRAIL_TEMPLATE_VERSION_NOT_FOUND": "Version not found.",
       "GUARDRAIL_POLICY_ENFORCED": "The company policy fixes the template.",
-      "GUARDRAIL_RULE_LOCKED": "Rules the company locked cannot be changed."
+      "GUARDRAIL_RULE_LOCKED": "Rules the company locked cannot be changed.",
+      "TOOL_POLICY_INVALID": "The tool policy could not be saved. Check the values.",
+      "TOOL_POLICY_TARGET_NOT_FOUND": "The tool was not found."
     }
   },
   "guardrailModel": {
     "title": "Guardrail model",
-    "description": "Set the model service the guardrails use to find Korean personal data (names, addresses and more). When it is off or does not answer, the rules (ko-pii) check instead; the check is never skipped.",
+    "description": "Configure the model that guardrails use to detect Korean personal data such as names and addresses.",
     "loading": "Loading…",
     "operatorOnly": {
       "title": "Operators only",
@@ -4072,7 +4995,15 @@
     },
     "enabled": {
       "label": "Use the model",
-      "description": "When off, only the rules (ko-pii) check."
+      "description": "Guardrails that use the model optionally run the ko-pii rules when the model is off."
+    },
+    "readiness": {
+      "title": "Required Korean checks for web chat",
+      "ready": "The required detector is responding.",
+      "paused": "Companies that require Korean checks pause web chat intake, reply display and replay.",
+      "checking": "Checking the detector with the current settings.",
+      "unknown": "Detector status is unavailable.",
+      "details": "Required model {model} · Input admission time limit {budget} ms"
     },
     "url": {
       "label": "Service address",
@@ -4581,6 +5512,7 @@
       },
       "settings": {
         "metadataTitle": "Metadata",
+        "approvalTitle": "Approval before running",
         "credentialsTitle": "Credential bindings",
         "actionsTitle": "Publish · Export · Delete",
         "deleteHint": "Connected to {count} agents — deleting also removes those links.",
@@ -5792,6 +6724,7 @@
       "companyMembers": "Company members",
       "companyPolicies": "Company policies",
       "companyGuardrails": "Guardrails",
+      "companyAudit": "Company audit log",
       "companyModels": "Models and LLM settings",
       "platformTenants": "Companies",
       "organizationCatalog": "Catalog policy"
@@ -5916,6 +6849,12 @@
         "memoryEntity": "memory",
         "pin": "Add to profile",
         "unpin": "Remove from profile",
+        "createdAt": "Created {date}",
+        "revokedAt": "Revoked {date}",
+        "revokeReasonShown": "Reason for revocation: {reason}",
+        "revoke": "Revoke memory",
+        "restore": "Restore memory",
+        "history": "View memory history",
         "pinnedBadge": "In profile"
       },
       "toast": {
@@ -5960,24 +6899,29 @@
           "revoke": "Revoke",
           "profileAdd": "Add profile line",
           "profileRemove": "Remove profile line",
-          "unknown": "Memory change"
+          "unknown": "Memory change",
+          "triggerMemo": "Schedule memo status"
         },
         "before": "Now",
         "after": "After",
         "sources": "Source memories",
+        "triggerRecent": "New recent status",
+        "triggerTips": "Tips to add",
         "missingSource": "The original memory could not be found.",
         "subjectOther": "About another person",
         "reason": "Reason: {reason}",
         "profileTarget": {
           "user_profile": "My profile",
-          "work_memo": "Work memo"
+          "work_memo": "Work memo",
+          "trigger_memo": "Schedule memo"
         },
         "outcome": {
           "expire": "Expires past its date. Recall leaves it out from the next run.",
           "revoke": "Revokes it. Runs stop using it from the next run.",
           "pin": "Adds it to your profile.",
           "profileAdd": "Adds this line to {target}.",
-          "profileRemove": "Removes this line from {target}."
+          "profileRemove": "Removes this line from {target}.",
+          "triggerMemoBefore": "The whole ‘Recent status’ section is replaced by these lines. Other sections stay as they are."
         },
         "approve": "Approve",
         "reject": "Reject",
@@ -6039,6 +6983,11 @@
           "contacts_allowed": {
             "label": "Allow contact memories",
             "help": "Allows memories that hold contacts such as phone numbers or emails."
+          },
+          "shared_memo_proposals": {
+            "label": "Shared memo proposals",
+            "help": "An agent never edits its shared memo directly. When on, it can propose a change that the agent's owner approves.",
+            "notice": "The shared memo is visible to everyone who uses the agent and may include text other people wrote, so the model gets it as reference only. Changes from other users are proposals the agent owner approves."
           }
         },
         "on": "On",
@@ -6262,22 +7211,35 @@
         "agent_label": "Agent"
       },
       "vector": {
-        "title": "Memory search vector model",
-        "description": "The embedding model used alongside keywords to find memories. It is set for the whole company; when off, memories are found by keywords only.",
+        "title": "Memory search",
+        "description": "The company shares one embedding model. Each organization can turn on comparison or hybrid search independently.",
         "loading": "Loading vector settings...",
         "loadFailed": "Could not load the vector settings.",
-        "onBadge": "On",
-        "offBadge": "Off",
-        "select": "Vector model",
+        "onBadge": "Embedding on",
+        "offBadge": "Embedding off",
+        "select": "Company embedding model",
         "off": "Off",
         "option": "{name} ({dimensions} dims)",
         "currentOff": "Off. Memories are found by keywords only.",
-        "current": "Current embedding: {name} ({dimensions} dims) — {embedded}/{total} done",
-        "jobQueued": "Waiting to embed again. Until it finishes, memories are found by keywords only.",
-        "jobRunning": "Embedding again, {progress}%. Until it finishes, memories are found by keywords only.",
-        "floorUnmeasured": "Threshold not measured: memories are found by keywords only until it is evaluated.",
-        "otherVectorsReplacing": "{count} vectors of the previous model remain. They are removed when embedding finishes.",
-        "otherVectorsKept": "{count} stored vectors remain. Turning the same model back on will not embed again.",
+        "current": "{name} ({dimensions} dims) · {embedded} of {total} company memories have a vector from this model.",
+        "jobQueued": "Re-embedding is queued.",
+        "jobRunning": "Re-embedding is {progress}% complete.",
+        "floorUnmeasured": "Comparison and hybrid search become available when this model passes its quality evaluation.",
+        "qualityFloor": "The minimum cosine similarity from this model’s evaluation is {floor}.",
+        "recallLabel": "Memory search mode for the current organization",
+        "recallModes": {
+          "off": "Keyword search",
+          "shadow": "Compare only",
+          "serve": "Hybrid search"
+        },
+        "recallHelp": {
+          "off": "Replies use memories found by keyword search.",
+          "shadow": "Compare keyword and hybrid search results. Replies use only the memories found by keyword search.",
+          "serve": "Replies use memories found by combining keyword and semantic search."
+        },
+        "recallSaved": "Memory search mode updated for the current organization.",
+        "otherVectorsReplacing": "{count} vectors from previous models remain.",
+        "otherVectorsKept": "{count} stored vectors remain. Turning the same model back on can reuse them.",
         "noModels": "No embedding model is registered, so this cannot be turned on.",
         "registerHint": "Register an embedding model on the models page.",
         "readOnly": "Only a company admin can change this.",
@@ -6287,16 +7249,16 @@
         "chooseDialog": {
           "title": "Switch to {name}?",
           "model": "{name} · {dimensions} dims",
-          "body": "{count} memories will be embedded again. Until it finishes, memories are found by keywords only. Switch?",
+          "body": "The company has {count} candidate memories for re-embedding. Only memories their organization allows this model to process will be embedded. Changing the model resets every organization to keyword search.",
           "recounted": "The number of memories changed meanwhile. Please confirm the new count.",
           "confirm": "Switch"
         },
         "offDialog": {
           "title": "Turn off vector search?",
-          "description": "When off, memories are found by keywords only.",
+          "description": "Turning off the company embedding model resets every organization to keyword search.",
           "drop": "Also delete stored vectors",
-          "keepHelp": "Kept vectors mean turning the same model back on will not embed again.",
-          "dropHelp": "All stored vectors are deleted. Turning it back on embeds from scratch.",
+          "keepHelp": "Turning the same model back on can reuse stored vectors.",
+          "dropHelp": "This deletes all stored vectors for the company. Turning embedding back on builds new vectors.",
           "confirm": "Turn off"
         }
       },
@@ -6360,7 +7322,8 @@
         "origin": {
           "user": "Written by you",
           "pinned": "Added from a memory",
-          "consolidation": "Consolidation"
+          "consolidation": "Consolidation",
+          "schedule": "Schedule run"
         },
         "unreadable": "Skipped in runs",
         "removeLine": "Remove line {index}",
@@ -6369,7 +7332,18 @@
         "reset": "Revert",
         "save": "Save",
         "saved": "Profile saved.",
-        "saveFailed": "Could not save the profile."
+        "saveFailed": "Could not save the profile.",
+        "triggerTitle": "Schedule memo",
+        "triggerDescription": "A memo kept per schedule. Only that schedule's runs read it; when a run ends, a proposal to update its ‘Recent status’ section appears under approvals.",
+        "triggerLabel": "Schedule",
+        "triggerNone": "Choose a schedule",
+        "triggerEmpty": "This agent has no schedules.",
+        "sectionLabel": "Section of line {index}",
+        "section": {
+          "recent": "Recent status and next run",
+          "basics": "Basics",
+          "tips": "Tips"
+        }
       },
       "preview": {
         "title": "Recall preview",
@@ -6451,6 +7425,33 @@
         "description": "Choose the display language for Moldy.",
         "ko": "Korean",
         "en": "English"
+      },
+      "chatInput": {
+        "title": "Chat input",
+        "description": "What Enter does while the agent is working. ⌘/Ctrl+Enter always does the other one.",
+        "queue": "Queue it and wait its turn",
+        "steer": "Apply to the running work now",
+        "failed": "Could not save the setting."
+      },
+      "workNotices": {
+        "title": "Work notices",
+        "description": "Notices in your inbox when work you were not watching ends or needs you. Approval requests stay in the approval inbox whatever you pick.",
+        "all": "Every work notice",
+        "needs_me": "Only when something needs me (approval requests, stuck goals)",
+        "off": "No work notices",
+        "failed": "Couldn't save the setting."
+      },
+      "pastConversations": {
+        "title": "Past conversations",
+        "description": "Let the agent find and read my earlier conversations and the files made in them. Only conversations with the same agent.",
+        "label": "Use past conversations",
+        "failed": "Could not save the setting."
+      },
+      "conversationMessages": {
+        "title": "Requests from other conversations",
+        "description": "Let my conversations receive requests an agent sends from another conversation of mine. When off, my conversations take no such requests.",
+        "label": "Receive requests from other conversations",
+        "failed": "Could not save the setting."
       }
     },
     "agentApi": {
@@ -6532,6 +7533,9 @@
       "title": "My Activity Log",
       "description": "Review changes, executions, failures, and denials tied to your account.",
       "adminTitle": "All Activity",
+      "companyTitle": "Company audit log",
+      "companyDescription": "Review activity and policy changes across this company.",
+      "companyDenied": "Only company administrators and auditors can view the company audit log.",
       "adminDescription": "Review audit events across every user in chronological order.",
       "loading": "Loading activity.",
       "refresh": "Refresh",
@@ -6574,6 +7578,15 @@
         "requestId": "Request",
         "runId": "Run",
         "traceId": "Trace",
+        "eventId": "Event ID",
+        "gateDecision": "Admission decision",
+        "gateDecisionLabel": {
+          "allowed": "Allowed",
+          "redacted": "Redacted"
+        },
+        "policyVersion": "Chat protection policy version",
+        "observations": "Observed personal data",
+        "observationCount": "{count, plural, one {# match} other {# matches}}",
         "reason": "Reason",
         "ip": "IP",
         "metadata": "Metadata",
@@ -6617,6 +7630,9 @@
     "newConversation": "New conversation",
     "agentDetail": "Agent",
     "skillDetail": "Skill details",
+    "workflowDetail": "Workflow",
+    "workflowRuns": "Runs",
+    "workflowRun": "Run {id}",
     "companyDetail": "Company details",
     "marketplaceItem": "Marketplace item",
     "traces": "Traces"
@@ -6905,6 +7921,47 @@
     }
   },
   "usage": {
+    "memberBudget": {
+      "lessThanCent": "Less than $0.01",
+      "panelTitle": "Context and usage limits",
+      "open": "Open context and usage limits · {context}",
+      "unknownContext": "Context window not configured",
+      "unknownShort": "Unknown",
+      "beforeFirst": "Before first response",
+      "contextUsed": "{used} / {limit} tokens · {percent}%",
+      "available": "My remaining budget in this organization",
+      "unset": "No limit configured",
+      "binding": "Limited by {reason}",
+      "remaining": "{amount} remaining",
+      "usedOf": "{used} used / {limit} limit",
+      "resets": "Resets {when}",
+      "exhausted": "Exhausted: {reasons}",
+      "separator": ", ",
+      "retryAt": "Expected availability: {when}",
+      "policyChange": "An administrator must change the policy to restore access",
+      "resize": "Resize usage sheet",
+      "settings": "View usage in settings",
+      "overview": "My usage limits",
+      "billingMonth": "Billing month · {start} – {end}",
+      "history": "My usage history in this organization",
+      "error": "Could not load usage.",
+      "retry": "Retry",
+      "loading": "Loading usage",
+      "period": {
+        "week": "This week",
+        "month": "This month"
+      },
+      "source": {
+        "member": "Personal limit",
+        "org_default": "Organization default"
+      },
+      "reason": {
+        "week": "weekly limit",
+        "month": "monthly limit",
+        "shared": "organization budget",
+        "agent": "this agent’s monthly budget"
+      }
+    },
     "pageTitle": "Usage",
     "subtitle": "Review token usage and costs by period.",
     "totalTokens": "Total tokens",
@@ -6997,6 +8054,8 @@
     "hidden": "An item you can't access",
     "unnamed": "Untitled",
     "someone": "Someone",
+    "workUnavailable": "This notification's destination is unavailable",
+    "resultFilename": "Task result",
     "unreadMark": "Unread",
     "levels": {
       "consumer": "run",
@@ -7016,6 +8075,12 @@
       "other": "check the reason"
     },
     "kinds": {
+      "roomCompleted": "Your room task is complete.",
+      "roomFailed": "Your room task failed.",
+      "roomQuestion": "Your room task needs an answer.",
+      "roomProposal": "A manager proposed a change to your room task.",
+      "roomConnection": "Your room task needs a connection.",
+      "roomMention": "You were mentioned in a room message.",
       "accessRequestCreated": "{actor} requested {level} access to {target}",
       "accessRequestCreatedNoActor": "New request for {level} access to {target}",
       "accessRequestApproved": "Your request for {level} access to {target} was approved",
@@ -7032,10 +8097,17 @@
       "approvalRequested": "{target} is waiting for your approval",
       "approvalExpiring": "An approval request of {target} expires soon",
       "approvalDecided": "An approval request of {target} expired and was rejected",
+      "roomApprovalRequested": "A room task needs your approval",
+      "roomApprovalExpiring": "Approval for a room task expires soon",
+      "roomApprovalDecided": "A room task approval request has been resolved",
       "emergencyStopApplied": "{target} was emergency-stopped",
       "emergencyStopReleased": "The emergency stop of {target} was released",
+      "goalCompleted": "Your goal is complete",
+      "goalBlocked": "Your goal needs attention",
+      "taskCompleted": "Your background task is complete",
       "memoryConsolidationStopped": "Memory consolidation stopped after failing three times in 24 hours",
-      "generic": "You have a new notification"
+      "generic": "You have a new notification",
+      "workflowNotify": "Workflow notice: {title}"
     }
   },
   "readiness": {
@@ -7083,7 +8155,8 @@
         "tool": "Tool",
         "mcp_server": "MCP server",
         "skill": "Skill",
-        "sub_agent": "Sub-agent"
+        "sub_agent": "Sub-agent",
+        "middleware": "Middleware"
       },
       "counted": "{count} {kind}",
       "result": {
@@ -7093,7 +8166,10 @@
         "owner_must_connect": "The owner's account needs to be connected",
         "no_permission": "Left out of this run: no permission",
         "no_permission_required": "Can't run: no permission",
-        "unavailable": "Waiting for an administrator check"
+        "unavailable": "Waiting for an administrator check",
+        "middleware_fails": "Can't run with this middleware setup: the agent settings need a change",
+        "middleware_skipped": "This middleware is left out of the run",
+        "mcp_tool_missing": "The server no longer offers {tools}: refresh its tools on the MCP servers screen, or remove them from the agent"
       },
       "chip": {
         "ready": "Ready",
@@ -7237,9 +8313,49 @@
     "unknownAgent": "Unknown agent",
     "source": {
       "chat": "Chat",
+      "room": "Room",
       "trigger": "Schedule",
       "api": "API",
-      "subagent": "Subagent"
+      "subagent": "Subagent",
+      "workflow": "Workflow",
+      "registration": "Registration"
+    },
+    "registration": {
+      "unnamed": "Unnamed registration",
+      "type": {
+        "mcp_server": "MCP server",
+        "tool": "Tool"
+      },
+      "reason": {
+        "new": "New registration",
+        "changed": "Connection changed",
+        "tools": "Tool definitions changed"
+      },
+      "registrant": "Registered by",
+      "unknownRegistrant": "Unknown",
+      "transport": "Transport",
+      "url": "Address",
+      "command": "Command",
+      "definition": "Tool kind",
+      "toolDescription": "Description",
+      "credential": "Credential",
+      "credentialShared": "everyone uses the registrant's account",
+      "credentialPerUser": "each person connects their own",
+      "noCredential": "None",
+      "headerKeys": "Header names",
+      "envKeys": "Environment variable names",
+      "tools": "{count, plural, one {# tool} other {# tools}}",
+      "readOnly": "Read-only",
+      "change": {
+        "new": "New",
+        "changed": "Changed"
+      },
+      "noteLabel": "Note to the registrant",
+      "notePlaceholder": "Why you reject it or what to fix (optional, up to 200 characters)",
+      "note": "Administrator's note: {note}",
+      "approved": "Registration approved",
+      "rejected": "Registration rejected",
+      "stale": "This registration changed. Review the new details again."
     },
     "status": {
       "pending": "Waiting",
@@ -7251,6 +8367,9 @@
     },
     "reasons": {
       "approval_expired": "Ended as rejected after the deadline",
+      "room_authority_lost": "Canceled because permissions for the room task changed",
+      "room_wait_ended": "The room task is no longer waiting for approval",
+      "room_stop": "Canceled because the room task stopped",
       "emergency_stop": "Canceled by an emergency stop",
       "arguments_changed": "Canceled: the tool arguments changed",
       "no_longer_pending": "The run no longer waits"
@@ -7267,8 +8386,17 @@
     "rejectAll": "Reject all",
     "submit": "Send decision",
     "openConversation": "Open conversation",
+    "roomRequest": "Room task approval",
+    "roomAction": "Action {number}",
+    "roomClockAction": "Check current time",
+    "roomClockPrivacy": "Execution arguments are hidden in this view.",
+    "roomNewsAction": "Count matching Naver news articles",
+    "roomNewsPrivacy": "Approval sends the search terms to Naver using your connection and returns only the number of matching articles.",
+    "roomActionPrivacy": "Tool names and arguments are hidden in this view.",
+    "openRoom": "View in room",
     "toast": {
-      "decided": "Decision sent. The run continues"
+      "decided": "Decision sent. The run continues",
+      "roomDecided": "Your decision for the room task has been sent"
     },
     "errors": {
       "approval_stale": "This request was already handled or no longer waits",
@@ -7323,5 +8451,1249 @@
     "confirm": "Stop now",
     "stopped": "Emergency stop applied",
     "failed": "Could not apply the emergency stop"
+  },
+  "workflows": {
+    "title": "Workflows",
+    "description": "Run agents one after another in a fixed order.",
+    "create": "New workflow",
+    "createTitle": "Create a workflow",
+    "nameLabel": "Name",
+    "namePlaceholder": "e.g. Customer inquiries",
+    "createSubmit": "Create",
+    "cancel": "Cancel",
+    "empty": "No workflows yet",
+    "emptyHint": "Create a workflow to chain your agents in order.",
+    "draft": "Draft",
+    "published": "Published v{version}",
+    "updated": "Edited {time}",
+    "open": "Open",
+    "chatTool": {
+      "label": "Workflow {name}",
+      "workflow": "Workflow",
+      "openRun": "Run details",
+      "cancel": "Cancel workflow",
+      "cancelFailed": "Couldn't cancel",
+      "waitingHint": "The chat continues with the result once the workflow ends. Decide any approval below or in the inbox.",
+      "notStarted": "The workflow did not start: {reason}",
+      "starting": "Starting the workflow…",
+      "settings": {
+        "title": "Workflows to call in chat",
+        "hint": "The agent runs these workflows as tools during a chat. Only your published workflows can be added.",
+        "linked": "Added workflows",
+        "unknown": "(not found)",
+        "broken": {
+          "workflow_archived": "archived",
+          "workflow_not_published": "not published",
+          "workflow_unavailable": "unavailable"
+        },
+        "remove": "Remove {name}",
+        "add": "Workflow to add",
+        "pick": "Choose a workflow",
+        "none": "No published workflows to add",
+        "addButton": "Add",
+        "saveFailed": "Couldn't save"
+      }
+    },
+    "loop": {
+      "title": "Loop",
+      "maxRounds": "Max rounds",
+      "maxRoundsHint": "How many times the steps it goes back to may run (the first time included, 1-{max}). Then it takes 'When the limit is reached'.",
+      "onLimit": "When the limit is reached",
+      "goBack": "↺ Go back (loop)",
+      "backTo": "↺ Back to {step}",
+      "badge": "↺ up to {count}",
+      "badgeUnset": "↺ no limit set"
+    },
+    "ai": {
+      "tabs": "Side panel",
+      "settingsTab": "Settings",
+      "tab": "AI",
+      "privacy": "AI only gets this draft and the names and descriptions of your agents. No prompts, credentials or run history.",
+      "empty": "Say what to build or change. For example: classify inquiries, ask for my approval when urgent, then draft a reply.",
+      "conversation": "Conversation with AI",
+      "you": "You",
+      "assistant": "AI",
+      "input": "Ask AI",
+      "placeholder": "What should I build or change?",
+      "send": "Send",
+      "sending": "Thinking…",
+      "needsSave": "You can send once the draft is saved.",
+      "failed": "Couldn't send the request.",
+      "planTitle": "Here's the plan",
+      "review": "Show the changes",
+      "reviewHint": "Check the changes on the canvas, then apply or discard them all.",
+      "reviewTitle": "Review AI proposal",
+      "accept": "Apply all",
+      "discard": "Discard",
+      "applied": "Applied the proposal. Undo reverts it.",
+      "discarded": "Discarded the proposal. The draft is unchanged.",
+      "stale": "The draft changed in the meantime, so nothing was applied. Please ask again.",
+      "issues": "{count} things to check after applying"
+    },
+    "templates": {
+      "rewrite": {
+        "name": "Rewrite until it passes",
+        "hint": "Writes a draft and reviews it; if it fails, rewrites with the review's feedback, up to three times. Then you decide.",
+        "writerAgent": "Agent that writes the draft",
+        "reviewerAgent": "Agent that reviews it",
+        "inputLabel": "Topic and requirements",
+        "draft": "Write draft",
+        "draftPrompt": "Write a text that meets these requirements.\n\nRequirements: ",
+        "feedbackLabel": "\n\nLast review feedback (apply it if any): ",
+        "textHint": "The finished text",
+        "review": "Quality review",
+        "reviewPrompt": "Check whether the text below meets the requirements. Set passed to true if it does, otherwise false with specific fixes.\n\nRequirements: ",
+        "draftLabel": "\n\nText: ",
+        "passedHint": "true if it meets the requirements",
+        "feedbackHint": "What to fix",
+        "passed": "Passed?",
+        "done": "Output final text",
+        "escalate": "Manager check",
+        "escalateTitle": "Still failing the review after three rewrites: ",
+        "accepted": "Output after check",
+        "rejected": "End as rejected",
+        "rejectedReason": "The manager did not accept the last draft"
+      },
+      "title": "Start from",
+      "pickAgent": "Choose an agent",
+      "blank": {
+        "name": "Blank draft",
+        "hint": "Build it yourself from a draft with only the start node."
+      },
+      "inquiry": {
+        "name": "Customer inquiry reply draft",
+        "hint": "Classifies the inquiry, gets a manager's approval when urgent, then drafts a reply.",
+        "classifierAgent": "Agent that classifies the inquiry",
+        "writerAgent": "Agent that writes the reply",
+        "inputLabel": "Inquiry",
+        "classify": "Classify inquiry",
+        "classifyPrompt": "Sort the customer inquiry below into a category (refund, bug, account, other) and mark it urgent if it must be handled today. Also write a one-sentence summary.\n\nInquiry: ",
+        "categoryHint": "Inquiry category",
+        "urgentHint": "true if it must be handled today",
+        "summaryHint": "One-sentence summary of the inquiry",
+        "isUrgent": "Urgent?",
+        "review": "Manager approval",
+        "reviewTitle": "Check urgent inquiry: ",
+        "draft": "Reply draft",
+        "draftPrompt": "Write a polite reply draft to the customer inquiry below.\n\nInquiry: ",
+        "draftCategory": "\nCategory: ",
+        "answerHint": "The reply to send to the customer",
+        "format": "Format as email",
+        "subjectPrefix": "[Inquiry reply] ",
+        "done": "Output reply draft",
+        "rejected": "End as rejected",
+        "rejectedReason": "The manager declined to handle the urgent inquiry"
+      }
+    },
+    "editor": {
+      "back": "Workflows",
+      "saved": "Saved",
+      "saving": "Saving…",
+      "unsaved": "Waiting to save",
+      "conflict": "Saved somewhere else first",
+      "reload": "Reload",
+      "saveFailed": "Could not save",
+      "undo": "Undo",
+      "redo": "Redo",
+      "addNode": "Add node",
+      "addNodeShortcut": "Add node (Ctrl/⌘+K)",
+      "publish": "Publish",
+      "publishing": "Publishing…",
+      "published": "Published as v{version}",
+      "publishBlocked": "Resolve {count} issues first",
+      "issues": "{count} to check",
+      "noIssues": "Ready to publish",
+      "issuesTitle": "To check",
+      "listView": "List view",
+      "canvasView": "Canvas view",
+      "insertHere": "Add a node here",
+      "addAfter": "Add next node",
+      "deleteNode": "Delete node",
+      "selectedTitle": "Selected node",
+      "selectHint": "Select a node to see it here. Editing settings opens in the next step.",
+      "nodeId": "Node ID",
+      "reuse": "Uses {count} existing agents",
+      "contract": "Data contract"
+    },
+    "addDialog": {
+      "title": "Add node",
+      "search": "Search node kinds or agents",
+      "kinds": "Node kinds",
+      "agents": "Agents",
+      "noAgents": "No agents you can use",
+      "noResults": "Nothing matches"
+    },
+    "kind": {
+      "start": "Start",
+      "agent": "Agent",
+      "decision_bool": "Decision (yes/no)",
+      "approval": "Approval",
+      "transform": "Transform",
+      "output": "Output",
+      "fail": "Fail",
+      "switch": "Switch",
+      "llm": "LLM call",
+      "ask": "Ask a person",
+      "notify": "Notify",
+      "for_each": "For each",
+      "parallel": "Parallel agents",
+      "tool": "Tool call"
+    },
+    "kindHint": {
+      "agent": "An agent answers in a fixed shape",
+      "decision_bool": "Branches on an earlier value",
+      "approval": "A person approves or rejects",
+      "transform": "Combines earlier values into text or fields",
+      "output": "Returns the run's result",
+      "fail": "Ends the run as failed",
+      "switch": "Picks one of several exits by one value",
+      "llm": "Asks the model once, without an agent",
+      "ask": "Asks the runner and waits for a written answer",
+      "notify": "Sends the runner an in-app notification",
+      "for_each": "Runs the same agent for each item of a list",
+      "parallel": "Runs several agents at once and merges them",
+      "tool": "Calls a read-only tool directly"
+    },
+    "branch": {
+      "limit": "limit reached",
+      "true": "Yes",
+      "false": "No",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "answered": "Answered",
+      "timeout": "Timed out",
+      "default": "Otherwise"
+    },
+    "search": "Search workflows",
+    "detail": {
+      "output": "Output: {fields}",
+      "timeout": "Answer within {minutes} min",
+      "forEach": "For each item of {source}"
+    },
+    "run": {
+      "open": "Test run",
+      "title": "Test run · v{version}",
+      "hint": "Runs the published version's inputs. Republish to include draft changes.",
+      "noInputs": "No inputs",
+      "start": "Run",
+      "starting": "Starting…",
+      "cancel": "Cancel",
+      "started": "Run started ({id})",
+      "failed": "Could not start the run",
+      "needsPublish": "Publish first to run",
+      "uploadFailed": "Could not upload the file"
+    },
+    "settings": {
+      "previousRound": "Previous round",
+      "nextSteps": "Next steps",
+      "nextStep": "When done",
+      "nextOn": "When {branch}",
+      "noNext": "Not connected",
+      "nextHint": "Steps that would lead back here are not listed. A step left unconnected shows up in the checks.",
+      "nodeLabel": "Node name",
+      "inputs": "Run inputs",
+      "inputsHint": "The fields the run form asks for.",
+      "inputName": "Input name (letters)",
+      "inputLabel": "Display name",
+      "addInput": "Add input",
+      "agent": "Agent",
+      "pickAgent": "Choose an agent",
+      "openAgent": "Open agent settings",
+      "agentPinned": "Publishing pins this agent's settings. Change the agent and you must publish again to run.",
+      "prompt": "Message to the agent",
+      "output": "Output shape",
+      "outputHint": "The agent answers with JSON in this shape. Fields: {fields}",
+      "passedValues": "Values passed to this step",
+      "passedNone": "No earlier values yet",
+      "passedHint": "Only the chosen values are passed, never the whole conversation.",
+      "insertValue": "Insert value",
+      "noValues": "No earlier values to insert",
+      "evaluator": "Evaluator",
+      "evaluatorKind": {
+        "rule": "Rule",
+        "llm": "LLM",
+        "model": "Decision model"
+      },
+      "evaluatorLater": "LLM and decision model evaluators open after the decision model work (item 22).",
+      "condition": "Condition",
+      "conditionMode": "Combine",
+      "modeAll": "Yes when all match",
+      "modeAny": "Yes when any matches",
+      "conditionValue": "Value",
+      "conditionOp": "Comparison",
+      "conditionOperand": "Compare with",
+      "pickValue": "Choose a value",
+      "addClause": "Add condition",
+      "boolTrue": "Yes (true)",
+      "boolFalse": "No (false)",
+      "removeClause": "Remove condition",
+      "op": {
+        "eq": "=",
+        "ne": "≠",
+        "gt": ">",
+        "gte": "≥",
+        "lt": "<",
+        "lte": "≤",
+        "contains": "contains",
+        "exists": "has a value"
+      },
+      "approvalTitle": "Approval title",
+      "approvalBody": "Approval details",
+      "timeout": "Answer within (minutes)",
+      "timeoutHint": "When time runs out the rejected path runs.",
+      "template": "Text",
+      "fields": "Fields",
+      "outputFields": "Output fields",
+      "newFieldName": "New field name, then Enter",
+      "reason": "Failure reason",
+      "fieldName": "Field name (letters)",
+      "fieldType": "Type",
+      "fieldDescription": "Description (sent to the agent)",
+      "required": "Required",
+      "enumOptions": "Choices",
+      "enumPlaceholder": "Comma separated: refund, bug, other",
+      "addField": "Add field",
+      "removeField": "Remove",
+      "type": {
+        "string": "Text",
+        "number": "Number",
+        "integer": "Integer",
+        "boolean": "Yes/No",
+        "enum": "Choice",
+        "string_list": "Text list",
+        "file": "File"
+      },
+      "item": "Item",
+      "question": "Question",
+      "llmDecisionHint": "The system model answers yes or no with a confidence and a one-line reason. A confidence below 0.6 is marked in the record.",
+      "switchSource": "Value to check",
+      "cases": "Cases",
+      "caseName": "Case {n} name",
+      "caseValue": "Case {n} value",
+      "removeCase": "Remove case {n}",
+      "addCase": "Add case",
+      "casesHint": "Goes to the first case with the same value; with no match, the otherwise exit.",
+      "llmPrompt": "Message to the model",
+      "llmHint": "Use an agent node when the step needs tools or agent instructions.",
+      "askTimeoutHint": "With no answer in this time, the timed-out exit is taken.",
+      "notifyTitle": "Notification title",
+      "notifyBody": "Notification body",
+      "notifyHint": "The runner gets one in-app notification. The run does not stop.",
+      "forEachSource": "List value",
+      "forEachHint": "Runs the agent for each item of an earlier list (at most {max}). Insert the item value in the message.",
+      "maxItems": "Most items",
+      "parallelHint": "Runs 2 to {max} agents at once on the same values and merges their results by name.",
+      "branchTitle": "Branch {name}",
+      "branchName": "Branch {n} name",
+      "removeBranch": "Remove {name}",
+      "branchAgent": "{name} agent",
+      "branchPrompt": "Message to {name}",
+      "addBranch": "Add agent",
+      "tool": "Tool",
+      "toolHint": "Only read-only tools. Anything that sends or changes something belongs in an agent step.",
+      "toolName": {
+        "web_search": "Web search",
+        "web_scraper": "Read a web page",
+        "current_datetime": "Current time"
+      },
+      "toolArg": {
+        "query": "Search query",
+        "url": "Address"
+      },
+      "approver": "Approver",
+      "approverKind": {
+        "runner": "The person who runs it",
+        "owner": "The workflow owner",
+        "named": "A named person (not in the share list)"
+      },
+      "approverHint": "A named approver must be able to run this workflow. If they cannot when it runs, the runner decides."
+    },
+    "versions": {
+      "open": "Versions",
+      "title": "{name} versions",
+      "description": "Compare published versions and, if needed, restore the draft to one.",
+      "backToEditor": "Back to design",
+      "list": "Published versions",
+      "versionNo": "v{version}",
+      "live": "Live",
+      "empty": "No published versions yet",
+      "emptyHint": "Versions appear here when you publish from the design screen.",
+      "compare": "Version comparison",
+      "compareWith": "Compare with",
+      "mode": {
+        "previous": "Previous version",
+        "draft": "Current draft"
+      },
+      "previousHint": "What changed from v{previous} to v{version}.",
+      "firstHint": "This is the first version, so every step shows as added.",
+      "draftHint": "What the draft becomes if you restore v{version}.",
+      "summary": "Changed steps",
+      "count": {
+        "added": "Added {count}",
+        "removed": "Removed {count}",
+        "changed": "Changed {count}"
+      },
+      "status": {
+        "added": "Added",
+        "removed": "Removed",
+        "changed": "Changed"
+      },
+      "changes": "Changed steps",
+      "noChanges": "No steps changed.",
+      "inputsChanged": "Run inputs changed",
+      "restore": "Restore this version",
+      "restoreTitle": "Restore the draft to v{version}?",
+      "restoreDescription": "The current draft is replaced with this version. Published versions stay as they are; publish again for runs to use it. This can't be undone from the design screen, so publish first if you need to keep the draft.",
+      "restored": "Draft restored to v{version}.",
+      "restoreConflict": "The draft changed elsewhere. Refresh and try again.",
+      "restoreFailed": "Couldn't restore the draft."
+    },
+    "runs": {
+      "fromChat": "Started from chat",
+      "round": "round {round}",
+      "open": "Runs",
+      "listTitle": "{name} runs",
+      "listDescription": "Newest first.",
+      "backToEditor": "Back to design",
+      "backToRuns": "Runs",
+      "version": "v{version}",
+      "empty": "No runs yet",
+      "emptyHint": "Publish, then start a test run.",
+      "detailTitle": "Run",
+      "detailDescription": "Step results and the path taken, in one record.",
+      "atNode": "Now: {node}",
+      "meta": "Run {id} · v{version} · {time}",
+      "stepsDone": "steps done",
+      "cancel": "Cancel run",
+      "cancelFailed": "Could not cancel",
+      "timeline": "Steps",
+      "noSteps": "No step has started",
+      "output": "Output",
+      "input": "Input",
+      "unknownHint": "The run stopped mid-step, so the result is unknown. The agent may have done outside work, so it is not run again automatically; it waits for your check in the approval inbox.",
+      "toolApprovalTitle": "Waiting for an agent tool approval",
+      "toolApprovalHint": "The agent paused before a tool that needs approval. Decide in the inbox to continue.",
+      "openInbox": "Open inbox",
+      "approvalTitle": "Approval",
+      "businessApprovalHint": "This is a business step approval. Agent tool approvals are shown separately.",
+      "approve": "Approve and continue",
+      "reject": "Reject and end",
+      "unknownCheckHint": "Running it again starts this step over in a new conversation. The earlier conversation stays on record.",
+      "retryStep": "Run again and continue",
+      "failRun": "End as failed",
+      "decideFailed": "Could not decide",
+      "status": {
+        "queued": "Queued",
+        "running": "Running",
+        "waiting": "Waiting",
+        "unknown": "Unknown",
+        "completed": "Completed",
+        "failed": "Failed",
+        "canceling": "Canceling",
+        "canceled": "Canceled"
+      },
+      "askTitle": "Question",
+      "children": "Child runs",
+      "item": "Item {n}",
+      "startedFrom": {
+        "chat_tool": "Chat",
+        "schedule": "Schedule",
+        "webhook": "Webhook"
+      }
+    },
+    "ask": {
+      "answer": "Answer",
+      "placeholder": "Write your answer",
+      "send": "Send answer",
+      "failed": "Could not send the answer"
+    },
+    "starts": {
+      "schedulesTitle": "Schedules",
+      "schedulesHint": "Runs at a set time or interval with set inputs. Runs are recorded under the person who made the schedule; three failed starts in a row pause it.",
+      "addSchedule": "Add schedule",
+      "needsPublish": "Publish before scheduling",
+      "scheduleList": "Schedules",
+      "newSchedule": "New schedule",
+      "every": "Every {minutes} min",
+      "onceAt": "Once at {at}",
+      "dailyAt": "Daily at {time}",
+      "cronAt": "Repeats: {expression}",
+      "scheduleStatus": {
+        "active": "On",
+        "paused": "Paused"
+      },
+      "nextRun": "Next run {at}",
+      "pause": "Pause",
+      "resume": "Resume",
+      "removeSchedule": "Delete schedule {name}",
+      "defaultName": "Scheduled run",
+      "scheduleName": "Schedule name",
+      "kindLabel": "Repeat",
+      "kind": {
+        "daily": "Daily",
+        "interval": "Interval",
+        "cron": "Custom (cron)",
+        "once": "Once"
+      },
+      "time": "Time",
+      "minutes": "Interval (minutes)",
+      "expression": "Cron expression",
+      "at": "Run at",
+      "save": "Save schedule",
+      "cancel": "Cancel",
+      "created": "Schedule created",
+      "failed": "Could not save",
+      "webhooksTitle": "Webhooks",
+      "webhooksHint": "An outside system starts runs with this address and token and reads results with the same token. Runs are recorded under the person who made the webhook.",
+      "defaultHookName": "Outside system",
+      "hookName": "Webhook name",
+      "addWebhook": "Create webhook",
+      "tokenOnce": "The {name} token is shown only now. Keep it somewhere safe.",
+      "tokenSaved": "I saved it",
+      "webhookList": "Webhooks",
+      "hookStatus": {
+        "active": "On",
+        "disabled": "Off"
+      },
+      "tokenHint": "Token …{hint}",
+      "rotate": "New token",
+      "disable": "Turn off",
+      "enable": "Turn on",
+      "removeWebhook": "Delete webhook {name}"
+    },
+    "sharing": {
+      "runOnly": "Run only"
+    }
+  },
+  "registration": {
+    "state": {
+      "pending": "Awaiting approval",
+      "rejected": "Registration rejected"
+    },
+    "notice": {
+      "pending": {
+        "title": "Waiting for an administrator",
+        "body": "Until it is approved it cannot be attached to agents and no run uses it. You can still test the connection and edit it."
+      },
+      "rejected": {
+        "title": "An administrator rejected this registration",
+        "body": "Fix it and ask again. Until it is approved it cannot be attached to agents."
+      },
+      "note": "Administrator's note: {note}",
+      "request": "Ask for approval again",
+      "requested": "Approval requested",
+      "requestFailed": "Could not request approval."
+    }
+  },
+  "toolApproval": {
+    "title": "Tool approval",
+    "description": "Decide whether a person is asked before a tool runs. Approvals the company requires cannot be changed.",
+    "becomesCustom": "Changing this saves the runtime policy as custom.",
+    "modes": "Mode per run path",
+    "modesHint": "Auto runs without asking only the risk levels the company opened. Schedules and the API wait or block by their own setting; workflows wait in the inbox.",
+    "path": {
+      "chat": "Chat",
+      "trigger": "Schedule",
+      "workflow": "Workflow",
+      "api": "API"
+    },
+    "mode": {
+      "ask_all": "Ask all",
+      "auto": "Auto"
+    },
+    "tools": "Per tool",
+    "noTools": "No tools are attached.",
+    "parts": "Skills and sub-agents",
+    "partsHint": "Choose whether to ask before a skill runs or before work is handed to a sub-agent. With nothing set, a skill follows the execute_in_skill setting and a sub-agent is not asked about.",
+    "partKind": {
+      "skill": "Skill",
+      "agent": "Sub-agent"
+    },
+    "toolSetting": "Approval setting for {tool}",
+    "default": {
+      "hint": "The value an agent starts from when it attaches this. Each agent can change it, and it applies only within the company policy.",
+      "toolLabel": "Approval default",
+      "skillLabel": "Approval default for this skill",
+      "serverLabel": "Approval default for this server's tools",
+      "none": "No default",
+      "followServer": "Server default",
+      "column": "Approval default",
+      "toolSetting": "Approval default for {tool}",
+      "saveFailed": "Could not save the approval default."
+    },
+    "companyAllows": "Modes your company allows: {modes}",
+    "toolMode": {
+      "default": "Default (follows the mode)",
+      "always": "Always ask",
+      "never": "Never ask",
+      "when": "Conditional"
+    },
+    "level": {
+      "read_only": "Read only",
+      "write_internal": "Write (internal)",
+      "external_mutation": "External change",
+      "code_execution": "Code execution",
+      "unknown": "Unknown"
+    },
+    "effectiveFor": "Effective for {tool}",
+    "effectiveHint": "Computed from the saved settings. Save to see your changes here.",
+    "unresolved": "Settings to check",
+    "unresolvedHint": "These settings do not point to a single attached tool (the tool was removed, or several tools share the name). Remove them and set the tool above.",
+    "unresolvedRemove": "Remove the {tool} setting",
+    "kind": {
+      "ask": "Ask",
+      "auto": "Auto",
+      "when": "Conditional",
+      "hidden": "Blocked"
+    },
+    "ruleAskWhen": "Ask when argument",
+    "ruleArg": "Argument name",
+    "ruleOp": "Comparison",
+    "ruleValue": "Value",
+    "op": {
+      "eq": "equals",
+      "ne": "differs from",
+      "contains": "contains",
+      "starts_with": "starts with",
+      "ends_with": "ends with",
+      "exists": "is present"
+    },
+    "grant": {
+      "button": "Don't ask for this tool in this conversation",
+      "done": "Allowed {tool} for this conversation",
+      "failed": "Could not allow it",
+      "chipsLabel": "Tools allowed in this conversation",
+      "revoke": "Revoke {tool}"
+    }
+  },
+  "featureSettings": {
+    "title": "Features",
+    "description": {
+      "company": "Choose which features the company can use. Organizations can only use what is turned on here.",
+      "organization": "Choose which of the company's allowed features this organization uses."
+    },
+    "saved": "Feature settings saved",
+    "workspaceReadiness": {
+      "ready": "Applies only to the {count} skills the operator measured and approved for time and cost. Other skills run in a new workspace on every call.",
+      "image_not_pinned": "The operator has not pinned the sandbox image to a digest, so every skill runs in a new workspace on every call.",
+      "no_evidence": "The operator has not registered a reuse measurement, so every skill runs in a new workspace on every call.",
+      "evidence_invalid": "The operator's measurement can't be read, so every skill runs in a new workspace on every call.",
+      "profile_mismatch": "The measured sandbox setup (image, CPU, memory, proxy) differs from this installation, so every skill runs in a new workspace on every call.",
+      "not_better": "The measurement did not show reuse doing better on time and cost, so every skill runs in a new workspace on every call."
+    },
+    "features": {
+      "projects": {
+        "rooms": {
+          "label": "Project rooms",
+          "description": "Create rooms for your work and manage their members and agents in Projects.",
+          "office": {
+            "label": "Moldy Office",
+            "description": "Let members open rooms they can view in the 3D office and see what their agents are working on. Turning this off leaves the existing room view available."
+          },
+          "profile_photos": {
+            "label": "Room participant photos",
+            "description": "Show profile photos to members of the same room. Turn this off to show initials and colors instead."
+          },
+          "max_assignments": {
+            "label": "Assignments per request",
+            "description": "Counts each assignment, including reassignments, across all agents working on a request."
+          },
+          "max_concurrent_runs": {
+            "label": "Concurrent runs per request",
+            "description": "Limits how many runs can work on one request at once. Work waiting for approval or a reply gives up its turn."
+          },
+          "max_runs": {
+            "label": "Total runs per request",
+            "description": "Counts all runs for the request, including retries and runs resumed after approval."
+          },
+          "max_auto_runs": {
+            "label": "Consecutive automatic runs per request",
+            "description": "The count resets when a new input from the requester starts a run. Adding instructions to a running task keeps the current count."
+          },
+          "max_elapsed_seconds": {
+            "label": "Request time limit (seconds)",
+            "description": "Holds new runs and model calls after this much time has passed since the request was received, including time spent waiting. Runs in progress still follow this limit when rooms are turned off."
+          },
+          "max_request_cost_usd": {
+            "label": "Spend per request (USD)",
+            "description": "Adds measured costs across all agents working on a request. When the total reaches the limit, the next call is held, including for work still running after rooms are turned off."
+          },
+          "max_spend_usd": {
+            "label": "Lifetime spend per room (USD)",
+            "description": "Adds measured costs across all requests since the room was created. When the total reaches the limit, the next call is held, including for work still running after rooms are turned off."
+          },
+          "allow_unmeasured_cost": {
+            "label": "Allow unmeasured costs in rooms",
+            "description": "Turn this off to hold calls when usage or cost cannot be verified before the call. Runs already in progress still follow this policy when rooms are turned off."
+          }
+        }
+      },
+      "chat": {
+        "steer": {
+          "label": "Add instructions to running work",
+          "description": "Messages sent while the agent is answering are applied to the same run. When off, the running work is stopped and a new one starts."
+        },
+        "past_conversations": {
+          "label": "Past conversations",
+          "description": "The agent can find and read the user's earlier conversations and the files made in them, by title and name. Only conversations of the same user with the same agent."
+        },
+        "goals": {
+          "label": "Goals with completion criteria",
+          "description": "When a conversation has a goal and completion criteria, the agent keeps running follow-up work until the criteria are met.",
+          "max_followups": {
+            "label": "Automatic goal follow-ups",
+            "description": "How many runs a goal may start on its own without user input."
+          },
+          "max_no_progress": {
+            "label": "Goal evaluations without progress",
+            "description": "The goal stops after this many evaluations in a row without progress on its criteria."
+          },
+          "max_cost_usd": {
+            "label": "Goal follow-up cost cap (USD)",
+            "description": "The goal stops once the estimated cost of its automatic follow-ups reaches this value."
+          }
+        },
+        "workspace": {
+          "label": "Conversation workspace reuse",
+          "description": "Later work in the same conversation can reuse intermediate files. It applies to skills whose time and cost the installation operator has verified on a pinned image with skill sandboxing enabled.",
+          "idle_seconds": {
+            "label": "Workspace idle time (seconds)",
+            "description": "Pause an unused workspace after this time. It is deleted if the retention period ends first."
+          },
+          "retention_seconds": {
+            "label": "Workspace retention (seconds)",
+            "description": "Clean up the workspace and its intermediate files this long after its last use."
+          }
+        },
+        "work_notifications": {
+          "label": "Work finished notices",
+          "description": "Controls only the notice left in the user's notification inbox when work they are not watching ends. Results still arrive in the conversation that started the work, even when this is off."
+        },
+        "conversation_messages": {
+          "label": "Requests to other conversations",
+          "description": "The agent can send a request to another conversation of the same user and get its reply. Each user chooses whether to receive them."
+        }
+      },
+      "agents": {
+        "async_subagents": {
+          "label": "Background subagents",
+          "description": "The agent runs a connected subagent apart from the conversation and gets its result.",
+          "user_started": {
+            "label": "Background work started by the user",
+            "description": "The user can start background work from the chat screen."
+          },
+          "child_instructions": {
+            "label": "Instructions to a running subagent",
+            "description": "While the agent's subagents work, the user can send an instruction to one of them."
+          },
+          "max_concurrent": {
+            "label": "Background tasks at once",
+            "description": "How many tasks of one conversation work at the same time. More can be accepted and wait their turn, and a task waiting for approval gives its turn up."
+          },
+          "max_open": {
+            "label": "Unfinished background tasks",
+            "description": "How many unfinished tasks one conversation may keep: tasks that are working, waiting their turn, and waiting for your approval are all counted. Beyond it, a new task is refused."
+          },
+          "max_minutes": {
+            "label": "Background task time limit (minutes)",
+            "description": "A background task that runs longer than this is stopped."
+          },
+          "parent_auto_runs": {
+            "label": "Runs started by results in a row",
+            "description": "How many times in a row a conversation can run on background results alone, without input from the user."
+          }
+        }
+      }
+    },
+    "limits": {
+      "inherit": {
+        "company": "Default",
+        "organization": "Follow the company setting",
+        "operator": "Follow the installation limit"
+      },
+      "applied": "In effect: {value}",
+      "notInUse": "Not in use now. {value} applies once the feature is on.",
+      "appliesTo": "Applies to: {features}"
+    },
+    "unavailable": {
+      "operator": "The installation operator has paused “{feature}”. Contact the operator.",
+      "here": "Turn on “{feature}” on this screen first.",
+      "hereAdmin": {
+        "company": "A company administrator has to turn on “{feature}” on this screen first.",
+        "organization": "An organization administrator has to turn on “{feature}” on this screen first."
+      },
+      "above": {
+        "company": "“{feature}” has to be turned on first in {screen} → {section}. Ask a company administrator.",
+        "organization": "“{feature}” has to be turned on first in {screen} → {section}. Ask an organization administrator."
+      },
+      "requires": "“{feature}” has to be turned on first.",
+      "readOnly": {
+        "company": "Only company administrators can change this.",
+        "organization": "Only organization administrators can change this."
+      },
+      "other": "Unavailable because of another setting."
+    },
+    "reset": {
+      "company": "Reset to default",
+      "organization": "Follow the company setting",
+      "default": "Reset to default"
+    },
+    "history": {
+      "title": "Change history",
+      "entry": "{at} · {actor} · {feature}: {before} → {after}",
+      "on": "On",
+      "off": "Off",
+      "inherit": "Default",
+      "unknownActor": "Unknown"
+    }
+  },
+  "roomComposer": {
+    "replyConflict": "Remove the selected recipients and files to continue this assignment. Remove the reply target to start a new one.",
+    "replyAmbiguous": "There are multiple possible assignments. Reply to the specific result or send to people only.",
+    "replyRevision": "Start a new attempt based on the result of attempt {attempt}.",
+    "replySupplement": "Send a follow-up to attempt {attempt} of the original assignment.",
+    "replyNewWork": "Start new work in your name with the selected agents.",
+    "replyRecord": "Post a reply to the room without running an agent.",
+    "combinedFileLimit": "Instructions and message attachments can include up to 16 distinct file versions.",
+    "combinedFiles": "Files for this assignment: {count, number} of {limit, number}",
+    "form": "Compose a room message",
+    "input": "Message to the room",
+    "placeholder": "Write a message. Type @ to choose a participant.",
+    "picker": "Mention a participant",
+    "options": "Room participants and files",
+    "people": "Participants",
+    "files": "Room files",
+    "agent": "Agent",
+    "user": "Person",
+    "file": "File",
+    "empty": "No participants or files to choose from.",
+    "forbidden": "You don’t have permission to assign work to this agent.",
+    "humansReason": "Turn off people only to select an agent.",
+    "outputOwner": "Final result owner",
+    "separateOutputs": "Each agent replies",
+    "requestAgent": "Ask a room agent",
+    "humansOnly": "People only",
+    "remove": "Remove {name}",
+    "stale": "Unavailable selection",
+    "staleHint": "Access to a participant or file changed. Remove the unavailable selection and send again.",
+    "reply": "Reply to {name}",
+    "removeReply": "Remove reply target",
+    "send": "Send",
+    "sending": "Sending",
+    "error": "Delivery hasn’t been confirmed. Send the same message again.",
+    "blocked": "This message couldn’t be posted. Review the content and try again.",
+    "unavailable": "Message checking is unavailable. Try sending again shortly.",
+    "changed": "A participant or target changed. Check your recipients and reply target.",
+    "resultFormat": "Output file format",
+    "noResultFile": "No file",
+    "textFile": "Text (.txt)",
+    "markdownFile": "Markdown (.md)",
+    "resultUnavailable": "The file format was cleared because an output file is no longer available. Check the recipients and format before sending again.",
+    "textLimit": "Messages can contain up to 8,000 characters.",
+    "recipientLimit": "You can select up to 32 participants per message.",
+    "fileLimit": "You can select up to 10 files per message."
+  },
+  "roomFiles": {
+    "rename": {
+      "title": "Rename",
+      "label": "New file name",
+      "version": "Save the contents of version {version} under a new name.",
+      "save": "Save",
+      "cancel": "Cancel",
+      "invalid": "Enter a valid name and keep the {extension} extension.",
+      "failed": "The change could not be confirmed. Retry with the same name.",
+      "conflict": "The file version changed. Check the latest version in the list.",
+      "blocked": "This name cannot be used. Enter another name.",
+      "unavailable": "This version cannot be renamed."
+    },
+    "details": {
+      "reference": "Reference file",
+      "shared_result": "Shared result",
+      "by": "By {name}",
+      "assignment": "Related assignment"
+    },
+    "preview": "Preview",
+    "publish": "Publish this version",
+    "publishFailed": "The file could not be published. You can retry this version.",
+    "previewFailed": "This version cannot be previewed.",
+    "nameVersion": "{name} · Version {version}",
+    "metadata": "Version {version} · {size}",
+    "loading": "Checking files…",
+    "retry": "Try again",
+    "shared": "Shared files",
+    "candidates": "Files for review",
+    "unavailable": "Files are unavailable.",
+    "noCandidates": "There are no files to review for publication.",
+    "empty": "No files have been shared yet.",
+    "download": "Download",
+    "withdraw": "Withdraw publication",
+    "withdrawTitle": "Withdraw this version from the room?",
+    "withdrawFailed": "The file could not be withdrawn. Try again.",
+    "downloadFailed": "This version cannot be downloaded.",
+    "upload": {
+      "title": "Register a file",
+      "target": "Register as",
+      "newFile": "New file",
+      "targetVersion": "{name} · Version {version}",
+      "file": "File to upload",
+      "formats": "Upload a UTF-8 text (.txt) or Markdown (.md) file.",
+      "submit": "Register",
+      "addVersion": "Register new version",
+      "busy": "Registering…",
+      "retry": "Retry registration",
+      "registered": "File registered.",
+      "unsupported": "Choose a text (.txt) or Markdown (.md) file.",
+      "tooLarge": "This file exceeds the upload limit.",
+      "blocked": "The sharing policy prevents this file from being registered.",
+      "failed": "Registration could not be confirmed. Retry with the same file.",
+      "unavailable": "Permission to register this file could not be confirmed.",
+      "conflict": "The file version changed. Choose the target again.",
+      "useLatest": "Select latest version"
+    }
+  },
+  "roomTimeline": {
+    "deleteWork": {
+      "title": "Stop a linked assignment?",
+      "description": "Your message was deleted. Choose an assignment to stop. The others will continue.",
+      "attempt": "{name} · Attempt {number, number}",
+      "stopLabel": "Stop attempt {number, number} for {name}",
+      "stop": "Stop this assignment",
+      "keep": "Keep working",
+      "dismiss": "Dismiss",
+      "verify": "Check deletion receipt",
+      "verifyError": "The deletion could not be confirmed. Please check again.",
+      "stopError": "The stop request could not be confirmed. Please try again."
+    },
+    "inlineDecision": {
+      "reviewTool": "Review tool request",
+      "answer": "Answer here",
+      "close": "Collapse",
+      "approve": "Approve execution",
+      "reject": "Reject execution",
+      "loading": "Checking the current request…",
+      "accepted": "Decision submitted.",
+      "unavailable": "This request is no longer available.",
+      "failed": "Couldn’t confirm the outcome. Check the current request again.",
+      "peerRecipient": "Recipient: {name}",
+      "tools": {
+        "current_datetime": "Get the current time",
+        "ask_room_agent": "Send a question to a teammate",
+        "naver_search_news": "Count Naver News search results"
+      }
+    },
+    "answer": {
+      "response": "Answer",
+      "customResponse": "Or write your own answer",
+      "multiChoices": "Choose {min, number}–{max, number} answers",
+      "submit": "Send response",
+      "connection": "Connection check · Attempt {attempt}",
+      "actions": {
+        "retry": "Retry",
+        "skip": "Skip",
+        "cancel": "Cancel"
+      },
+      "accepted": "Response accepted.",
+      "stale": "The wait changed. Checking its current state…",
+      "blocked": "The publication policy blocked this response. Edit your answer and try again.",
+      "error": "Couldn’t send the response. Try again.",
+      "openApprovals": "Review in approval inbox",
+      "supplementNeedsReview": "A follow-up instruction could not be delivered."
+    },
+    "assignments": {
+      "peerAsked": "Question · {sender} → {recipient}",
+      "peerLateReply": "Late reply · {recipient} → {sender}",
+      "peerReplied": "Reply · {recipient} → {sender}",
+      "peerPending": "Awaiting reply",
+      "peerDone": "Reply received",
+      "peerLate": "Late reply",
+      "handoff": {
+        "source": "Sources for {purpose}",
+        "resultNumber": "Result {number}",
+        "materials": "Other published results to include",
+        "action": "Hand off result",
+        "recipient": "Next assignee",
+        "choose": "Choose an assignee",
+        "purpose": "Next task",
+        "investigate": "Investigate sources",
+        "draft": "Draft",
+        "review": "Review",
+        "aggregate": "Aggregate results",
+        "confirm": "Hand off this result",
+        "error": "Handoff failed. Check the task status and permissions.",
+        "sent": "Handed off to the next assignee."
+      },
+      "peerHistory": "Teammate activity",
+      "peerDetail": "View teammate task",
+      "followup": {
+        "open": "Add instructions",
+        "openLabel": "Add instructions to attempt {number} for {name}",
+        "newAttempt": "Request a revision",
+        "newAttemptLabel": "Request a revision of {name}’s result from attempt {number}",
+        "newAttemptHint": "Sending a revision request creates another attempt on this task.",
+        "input": "Instructions",
+        "send": "Send instructions",
+        "cancel": "Cancel",
+        "tooLong": "Instructions can contain up to {limit, number} characters.",
+        "applied": "Your revision was accepted as a new attempt.",
+        "waiting": "Your instructions were accepted for the next model call.",
+        "held": "Your instructions were accepted for delivery when work resumes.",
+        "blocked": "The protection policy blocked these instructions. Edit them before sending again.",
+        "unavailable": "We can’t check these instructions right now. Try again shortly.",
+        "changed": "Check whether this attempt can still receive instructions.",
+        "error": "We couldn’t confirm receipt. You can send the same instructions again."
+      },
+      "label": "Assignments for this request",
+      "attempt": "Attempt {number}",
+      "details": "Open {name}’s work details for attempt {number}",
+      "restricted": "Access to these work details is restricted.",
+      "status": {
+        "queued": "Assigned",
+        "running": "Working",
+        "waiting": "Waiting",
+        "completed": "Completed",
+        "failed": "Failed",
+        "canceled": "Canceled",
+        "rejected": "Rejected"
+      },
+      "wait": {
+        "turn": "Waiting for a turn",
+        "approval": "Awaiting approval",
+        "question": "Awaiting an answer",
+        "connection": "Awaiting an account connection",
+        "budget": "Execution limit reached",
+        "stop": "Stopping",
+        "held": "On hold",
+        "result_unknown": "Outcome needs confirmation",
+        "peer_reply": "Waiting for a teammate’s reply.",
+        "peer_approval": "Approval is required to send the question.",
+        "observe_interrupt": "Checking wait status"
+      },
+      "file": "Result file",
+      "openFile": "Open {name}",
+      "result": "Result",
+      "stop": "Stop work",
+      "stopLabel": "Stop {name}’s attempt {number}",
+      "open": "Work details",
+      "requestAgain": "Request a new attempt",
+      "requestAgainLabel": "Ask {name} to start a new attempt with the edited message",
+      "actionError": "We couldn’t confirm the action. Try again.",
+      "openResult": "Go to result message"
+    },
+    "profile": {
+      "human": "Person",
+      "agent": "Agent",
+      "self": "You",
+      "system": "System",
+      "anonymous": "Anonymous",
+      "unverified": "Unverified author",
+      "open": "Open profile for {name}",
+      "close": "Close",
+      "owner": "Owned by {name}",
+      "former": "Name when posted · {name}",
+      "qualified": "{name} · {qualifier}",
+      "suffix": "{name} · #{suffix}",
+      "selectAgent": "Select assignee",
+      "mention": "Mention",
+      "cannotRequest": "You do not have permission to run this agent.",
+      "roles": {
+        "owner": "Room owner",
+        "manager": "Manager",
+        "editor": "Editor",
+        "member": "Member",
+        "researcher": "Researcher",
+        "writer": "Writer",
+        "reviewer": "Reviewer"
+      }
+    },
+    "message": {
+      "schedule": "Started by schedule",
+      "webhook": "Started by webhook",
+      "openThread": "Open thread",
+      "reply": "Reply",
+      "edit": "Edit",
+      "delete": "Delete",
+      "hide": "Hide",
+      "save": "Save",
+      "cancel": "Cancel",
+      "reason": "Reason for hiding",
+      "selectReason": "Select a reason",
+      "reasons": {
+        "personal_data": "Personal information",
+        "inappropriate": "Inappropriate content",
+        "other": "Other"
+      },
+      "deletePrompt": "Delete this message? Linked tasks will continue.",
+      "failed": "Could not confirm the change. Please try again.",
+      "deleted": "This message was deleted.",
+      "hidden": "A moderator hid this message.",
+      "edited": "Edited",
+      "refreshing": "Loading the updated message…",
+      "replyTo": "Reply to {name}",
+      "unavailableReply": "Original message unavailable.",
+      "recipients": "Mentioned participants",
+      "mention": "@{name}"
+    },
+    "detail": {
+      "inProgress": "Response in progress",
+      "title": "Assignment details",
+      "summary": "{name} · Attempt {attempt} · {status}",
+      "loading": "Loading assignment details…",
+      "denied": "You can’t view this assignment’s details.",
+      "empty": "No activity to show.",
+      "preview": "Result preview",
+      "published": "Published result",
+      "publish": "Publish result to room",
+      "confirm": "Publish",
+      "confirmPrompt": "Publish this version of the result to room participants?",
+      "back": "Go back",
+      "accepted": "Publication request accepted.",
+      "error": "Couldn’t publish the result. Try again.",
+      "waitPending": "Waiting for a response.",
+      "waitClosed": "Response wait ended.",
+      "message": "Work activity",
+      "openFile": "Open file · {name}"
+    }
+  },
+  "roomMetadata": {
+    "pins": {
+      "title": "File versions pinned to these instructions",
+      "clear": "Remove all file pins",
+      "changed": "Review your pinned files. Select a currently published version or remove all pins.",
+      "limit": "You can pin up to {count} file versions to these instructions."
+    },
+    "fields": {
+      "name": "Room name",
+      "purpose": "Room purpose",
+      "instructions": "Room instructions"
+    },
+    "empty": {
+      "name": "No name to display.",
+      "purpose": "No purpose to display.",
+      "instructions": "No instructions to display."
+    },
+    "edit": "Edit {field}",
+    "editAction": "Edit",
+    "save": "Save",
+    "cancel": "Cancel",
+    "reload": "Edit latest version",
+    "notice": {
+      "saved": "Saved.",
+      "conflict": "Someone updated this field. Review the latest version.",
+      "denied": "Check your editing permissions.",
+      "blocked": "Revise the text to meet the room’s publication policy.",
+      "retry": "We couldn’t confirm the save. Try saving again."
+    }
+  },
+  "roomWork": {
+    "builder": {
+      "start": "Create an agent",
+      "initial": "Help me build an agent for a request in my room.",
+      "created": "The new agent is ready to invite.",
+      "invite": "Invite to this room",
+      "assign": "Assign to the original request",
+      "propose": "Propose to the original requester",
+      "share": "Share with the requester",
+      "own": "Start work in my name",
+      "failed": "Check access to the room and the original request."
+    },
+    "routing": {
+      "output": { "opinion": "Individual answer", "contribution": "Intermediate result", "final": "Final result" },
+      "awaitingPublication": "Publish this result to start the next step.",
+      "planStopped": "Further assignments in this plan have stopped.",
+      "opinions": "Individual opinions",
+      "synthesis": "One final result",
+      "startPlan": "Start this plan",
+      "step": {
+        "opinion": "Individual opinion",
+        "investigate": "Research",
+        "draft": "Draft",
+        "review": "Review",
+        "aggregate": "Synthesize"
+      },
+      "noAction": "This message may not need agent work. You can still choose an agent.",
+      "openExisting": "Open the related task thread",
+      "recommend": "Assign this request to {name}?",
+      "dismiss": "Dismiss suggestion",
+      "cancel": "Cancel request",
+      "choose": "Who should handle this request?",
+      "empty": "No agents are available for this request.",
+      "assign": "Assign to {name}",
+      "invite": "Invite an agent",
+      "failed": "Assignment failed. Check which agents are available."
+    },
+    "history": "Work history",
+    "agentHistory": "Work history for {name}",
+    "current": "Current attempts",
+    "previousAttempts": "Previous attempts",
+    "attemptStatus": "Attempt {attempt} · {status} · {time}",
+    "result": "Published result {number}",
+    "fileVersion": "{name} · Version {version}",
+    "title": "Room work",
+    "group": {
+      "unassigned": "Unassigned requests",
+      "waiting": "Waiting assignments",
+      "decisions": "Awaiting my response"
+    },
+    "kind": {
+      "unassigned": "No assignee",
+      "queued": "Queued for execution",
+      "waiting": "Execution waiting",
+      "question": "Answer a question",
+      "approval": "Approve tool use",
+      "connection": "Review connection",
+      "result_unknown": "Confirm the execution outcome",
+      "result_review": "Review result for publication",
+      "file_review": "Review file for publication",
+      "proposal": "Assignee change proposed"
+    },
+    "assignee": "{name} · Attempt {attempt}",
+    "target": "Proposed assignee · {name}",
+    "execution": "{mode} · Models {models}, tools {tools}, MCP servers {servers}, skills {skills}",
+    "fixed": "Uses the agent owner’s connections",
+    "per_user": "Uses my connections",
+    "zeroCost": "Estimated cost $0",
+    "unknownCost": "Estimated cost unavailable",
+    "budget": "Request spending limit USD {limit}",
+    "thread": "Open request thread",
+    "detail": "Open work details",
+    "accept": "Accept assignee change",
+    "reject": "Decline proposal",
+    "failure": "Confirm failure",
+    "retry": "Request another attempt",
+    "decisionFailed": "Could not confirm the outcome. Check the refreshed list.",
+    "count": "{name} ({count})",
+    "loading": "Loading work…",
+    "empty": "No matching work.",
+    "previous": "Previous page",
+    "next": "Next page"
+  },
+  "roomThread": {
+    "retrying": "The thread will reload shortly.",
+    "missingMessage": "This message is unavailable. Your reading position has been restored.",
+    "firstUnread": "Unread messages start here",
+    "title": "Thread",
+    "close": "Back to room conversation",
+    "replies": "Thread replies",
+    "unavailable": "This thread is unavailable.",
+    "older": "Earlier messages",
+    "newer": "Later messages",
+    "latest": "Go to latest reply",
+    "work": "Work history"
+  },
+  "roomChat": {
+    "replyUnavailable": "The message you wanted to reply to is no longer available.",
+    "removeReply": "Remove reply target",
+    "timeline": "Room conversation",
+    "roster": "Participants",
+    "people": "{count, plural, one {# person} other {# people}}",
+    "agents": "{count, plural, one {# agent} other {# agents}}",
+    "empty": "No one has posted in this room yet.",
+    "readOnly": "You have read access to this conversation.",
+    "connecting": "Loading the room conversation…",
+    "retrying": "Reconnecting to the room…",
+    "denied": "You can’t view this conversation.",
+    "error": "Couldn’t load the room conversation.",
+    "retry": "Try again",
+    "fileVersion": "{name} · version {version}"
   }
 }

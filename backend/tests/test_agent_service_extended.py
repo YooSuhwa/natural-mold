@@ -70,11 +70,6 @@ async def _seed_all(db: AsyncSession) -> tuple[Model, Tool, Skill, Template]:
     return model, tool, skill, template
 
 
-# ---------------------------------------------------------------------------
-# create_agent — with template auto-link tools
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_create_agent_with_template_tools(db: AsyncSession):
     """create_agent auto-links tools from template.recommended_tools."""
@@ -126,11 +121,6 @@ async def test_create_agent_flushes_without_committing(db: AsyncSession):
     assert persisted is None
 
 
-# ---------------------------------------------------------------------------
-# create_agent — with skills
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_create_agent_with_skills(db: AsyncSession):
     """create_agent with skill_ids creates AgentSkillLink records."""
@@ -154,11 +144,6 @@ async def test_create_agent_with_skills(db: AsyncSession):
     assert agent.skill_links[0].skill_id == skill.id
 
 
-# ---------------------------------------------------------------------------
-# update_agent — change tool_ids (replaces existing)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_update_agent_tool_ids(db: AsyncSession):
     """update_agent with tool_ids replaces all existing tool links."""
@@ -179,16 +164,10 @@ async def test_update_agent_tool_ids(db: AsyncSession):
     )
     assert len(agent.tool_links) == 1
 
-    # Update with empty tool_ids (remove all tools)
     updated = await update_agent(
         db, agent, AgentUpdate(tool_ids=[]), context=unit_context(TEST_USER_ID)
     )
     assert len(updated.tool_links) == 0
-
-
-# ---------------------------------------------------------------------------
-# update_agent — update multiple fields
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -232,11 +211,6 @@ async def test_update_agent_multiple_fields(db: AsyncSession):
     assert len(updated.middleware_configs) == 1
 
 
-# ---------------------------------------------------------------------------
-# update_agent — update skill_ids
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_update_agent_skill_ids(db: AsyncSession):
     """update_agent with skill_ids replaces existing skill links."""
@@ -257,7 +231,6 @@ async def test_update_agent_skill_ids(db: AsyncSession):
     )
     assert len(agent.skill_links) == 1
 
-    # Remove skills
     updated = await update_agent(
         db, agent, AgentUpdate(skill_ids=[]), context=unit_context(TEST_USER_ID)
     )
@@ -268,13 +241,11 @@ async def test_update_agent_skill_ids(db: AsyncSession):
 async def test_create_agent_persists_omitted_null_and_explicit_runtime_policy(
     db: AsyncSession,
 ) -> None:
-    # Given the same model and three create payload policy states.
     from app.schemas.agent import AgentCreate
 
     model, _, _, _ = await _seed_all(db)
     await db.commit()
 
-    # When agents are created with omitted, explicit NULL, and explicit v1 policy.
     omitted = await create_agent(
         db,
         AgentCreate(name="Omitted", system_prompt="test", model_id=model.id),
@@ -304,7 +275,6 @@ async def test_create_agent_persists_omitted_null_and_explicit_runtime_policy(
         unit_context(TEST_USER_ID),
     )
 
-    # Then NULL remains legacy-compatible and explicit false is stored canonically.
     assert omitted.runtime_policy is None
     assert explicit_null.runtime_policy is None
     assert explicit.runtime_policy == {
@@ -319,7 +289,6 @@ async def test_create_agent_persists_omitted_null_and_explicit_runtime_policy(
 async def test_update_agent_distinguishes_omitted_policy_from_explicit_null(
     db: AsyncSession,
 ) -> None:
-    # Given an agent with an explicit false-bearing v1 policy.
     from app.schemas.agent import AgentCreate, AgentUpdate
 
     model, _, _, _ = await _seed_all(db)
@@ -339,20 +308,16 @@ async def test_update_agent_distinguishes_omitted_policy_from_explicit_null(
     )
     original = dict(agent.runtime_policy or {})
 
-    # When an unrelated update omits runtime_policy.
     unchanged = await update_agent(
         db, agent, AgentUpdate(name="Renamed"), context=unit_context(TEST_USER_ID)
     )
 
-    # Then the stored policy is preserved exactly.
     assert unchanged.runtime_policy == original
 
-    # When a later update explicitly sends NULL.
     cleared = await update_agent(
         db, agent, AgentUpdate(runtime_policy=None), context=unit_context(TEST_USER_ID)
     )
 
-    # Then the stored override is cleared back to legacy-compatible NULL.
     assert cleared.runtime_policy is None
 
 
@@ -360,7 +325,6 @@ async def test_update_agent_distinguishes_omitted_policy_from_explicit_null(
 async def test_agent_response_exposes_stored_effective_and_source_policy(
     db: AsyncSession,
 ) -> None:
-    # Given one legacy-NULL agent and one explicit stored policy.
     from app.routers.agents import _agent_to_response
     from app.schemas.agent import AgentCreate
 
@@ -385,11 +349,9 @@ async def test_agent_response_exposes_stored_effective_and_source_policy(
         unit_context(TEST_USER_ID),
     )
 
-    # When both rows are serialized through the public Agent response adapter.
     legacy_response = _agent_to_response(legacy)
     explicit_response = _agent_to_response(explicit)
 
-    # Then stored/effective/source remain distinct and explicit false survives.
     assert legacy_response.runtime_policy is None
     assert legacy_response.runtime_policy_source == "legacy_compat"
     assert legacy_response.runtime_policy_effective == RuntimePolicyV1(version=1)
@@ -404,11 +366,9 @@ async def test_agent_api_roundtrips_runtime_policy_tristate_and_rejects_malforme
     client: AsyncClient,
     db: AsyncSession,
 ) -> None:
-    # Given an authenticated API client and an available model.
     model, _, _, _ = await _seed_all(db)
     await db.commit()
 
-    # When an agent is created with the policy omitted.
     created = await client.post(
         "/api/agents",
         json={
@@ -418,7 +378,6 @@ async def test_agent_api_roundtrips_runtime_policy_tristate_and_rejects_malforme
         },
     )
 
-    # Then the response distinguishes stored NULL from effective defaults.
     assert created.status_code == 201
     body = created.json()
     agent_id = body["id"]
@@ -431,7 +390,6 @@ async def test_agent_api_roundtrips_runtime_policy_tristate_and_rejects_malforme
         "summarization": {"mode": "auto"},
     }
 
-    # When explicit false is stored and an unrelated update omits the policy.
     explicit = await client.put(
         f"/api/agents/{agent_id}",
         json={"runtime_policy": {"version": 1, "todo": {"enabled": False}}},
@@ -439,7 +397,6 @@ async def test_agent_api_roundtrips_runtime_policy_tristate_and_rejects_malforme
     omitted = await client.put(f"/api/agents/{agent_id}", json={"description": "kept"})
     fetched = await client.get(f"/api/agents/{agent_id}")
 
-    # Then update and GET preserve the complete canonical policy and false value.
     assert explicit.status_code == 200
     assert omitted.status_code == 200
     assert fetched.status_code == 200
@@ -450,16 +407,13 @@ async def test_agent_api_roundtrips_runtime_policy_tristate_and_rejects_malforme
     assert fetched.json()["runtime_policy_effective"]["todo"]["enabled"] is False
     assert fetched.json()["runtime_policy_source"] == "stored"
 
-    # When an explicit NULL clears the stored policy.
     cleared = await client.put(f"/api/agents/{agent_id}", json={"runtime_policy": None})
 
-    # Then the response returns to legacy provenance without changing effective defaults.
     assert cleared.status_code == 200
     assert cleared.json()["runtime_policy"] is None
     assert cleared.json()["runtime_policy_source"] == "legacy_compat"
     assert cleared.json()["runtime_policy_effective"]["todo"]["enabled"] is True
 
-    # When malformed and unknown-version policy is submitted.
     malformed = await client.put(
         f"/api/agents/{agent_id}",
         json={"runtime_policy": {"version": 1, "todo": {"enabled": 0}}},
@@ -469,6 +423,5 @@ async def test_agent_api_roundtrips_runtime_policy_tristate_and_rejects_malforme
         json={"runtime_policy": {"version": 2}},
     )
 
-    # Then the public boundary fails closed with bounded validation responses.
     assert malformed.status_code == 422
     assert unknown.status_code == 422

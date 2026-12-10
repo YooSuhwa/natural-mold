@@ -66,7 +66,7 @@ This plan is a development-completion plan, not a design-only handoff. The work 
 
 - Do not copy Anthropic Claude skill package files from `/Users/chester/.claude/plugins/marketplaces/anthropic-agent-skills/skills`. Their license file is restrictive and unsuitable for direct inclusion in Moldy.
 - Use the Claude DOCX/XLSX/PPTX skills only as a high-level feature reference. Implement new Moldy-owned package contents and scripts.
-- The local Korean patent HWPX skill source at `/Users/chester/dev/claude_prj/ranian963-skills/plugins/patent-hwpx-generator/skills/patent-hwpx-generator` is MIT according to its repo README. It can be adapted, but private team and organization details in the script/references must be removed before adding it as a Moldy built-in.
+- Use a standalone sample template for the built-in Korean patent HWPX skill.
 - `@rhwp/core@0.7.15` is MIT and supports HWP/HWPX parsing/rendering through Rust/WASM. Local source also exists at `/Users/chester/dev/claude_prj/rhwp`.
 - `docx-preview@0.3.7` is Apache-2.0 and renders DOCX into HTML in the browser.
 - SheetJS CE should be installed from the official SheetJS CDN tarball rather than the stale public npm registry package. Use `xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` unless the official docs publish a newer CE tarball during implementation.
@@ -459,7 +459,7 @@ backend/app/seed/system_skill_packages/patent-hwpx-generator/
     └── generate_hwpx.py
 ```
 
-- [ ] Adapt from the MIT source under `/Users/chester/dev/claude_prj/ranian963-skills/plugins/patent-hwpx-generator/skills/patent-hwpx-generator`.
+- [ ] Prepare the sample HWPX template.
 - [ ] Remove all private names, team info, organization info, and personal contact details from copied references and script defaults.
 - [ ] Keep `assets/template.hwpx` only after confirming it contains no private text:
 

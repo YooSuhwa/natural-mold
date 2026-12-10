@@ -31,15 +31,6 @@ const NONE_VALUE = '__none__'
 
 const LLM_CREDENTIAL_KEYS = SYSTEM_LLM_CREDENTIAL_KEYS as readonly string[]
 
-/**
- * System LLM Settings — operators pick a System Credential + model for each
- * role slot (text_primary / text_fallback / image). super_user only:
- * Builder/Assistant/image generation read these at runtime (ADR-019, no .env
- * fallback). Credential registration stays on the System Credentials screen.
- *
- * Backend enforces `require_super_user` on every endpoint; this guard hides
- * the chrome and avoids 403 noise for users who land via a bookmarked URL.
- */
 export default function SystemLlmSettingsPage() {
   const t = useTranslations('systemLlm')
   const router = useRouter()
@@ -136,8 +127,6 @@ function SlotCard({
     if (id) loadModels(id)
   }
 
-  // Discovered models, ensuring the currently-saved model stays selectable
-  // even before the operator re-runs discovery.
   const modelOptions = useMemo(() => {
     const names = models.map((m) => m.model_name)
     if (modelName && !names.includes(modelName)) return [modelName, ...names]

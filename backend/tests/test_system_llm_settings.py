@@ -38,11 +38,6 @@ async def _make_system_credential(
     return cred.id
 
 
-# --------------------------------------------------------------------------- #
-# M4 router — GET
-# --------------------------------------------------------------------------- #
-
-
 async def test_get_returns_three_unconfigured_roles(client: AsyncClient) -> None:
     resp = await client.get(BASE)
     assert resp.status_code == 200, resp.text
@@ -54,11 +49,6 @@ async def test_get_returns_three_unconfigured_roles(client: AsyncClient) -> None
         assert row["credential_id"] is None
         assert row["provider"] is None
         assert row["model_name"] is None
-
-
-# --------------------------------------------------------------------------- #
-# M4 router — PUT happy paths
-# --------------------------------------------------------------------------- #
 
 
 async def test_put_selects_llm_credential(client: AsyncClient, db: AsyncSession) -> None:
@@ -116,11 +106,6 @@ async def test_put_clear_resets_slot(client: AsyncClient, db: AsyncSession) -> N
     assert body["credential_id"] is None
 
 
-# --------------------------------------------------------------------------- #
-# M4 router — validation / error paths (enumeration oracle unified message)
-# --------------------------------------------------------------------------- #
-
-
 async def test_put_unknown_role_404(client: AsyncClient) -> None:
     resp = await client.put(f"{BASE}/bogus", json={"credential_id": None, "model_name": None})
     assert resp.status_code == 404
@@ -146,7 +131,6 @@ async def test_put_non_llm_credential_422(client: AsyncClient, db: AsyncSession)
         json={"credential_id": str(cred_id), "model_name": "x"},
     )
     assert resp.status_code == 422
-    # Same detail message as the 404 path — reason logged server-side only.
     assert "system LLM credential" in resp.json()["error"]["message"]
 
 
@@ -154,7 +138,6 @@ async def test_put_user_credential_rejected(client: AsyncClient, db: AsyncSessio
     await ensure_unit_scope(
         db, CurrentUser(id=TEST_USER_ID, email="test@test.com", name="Test User")
     )
-    # A non-system (user) credential must not be selectable as a system slot.
     cred = await create_test_credential(
         db,
         CredentialCreation(definition_key="openai", name="user-key", data={"api_key": "sk-user"}),
@@ -166,11 +149,6 @@ async def test_put_user_credential_rejected(client: AsyncClient, db: AsyncSessio
         json={"credential_id": str(cred.id), "model_name": "gpt-5.4"},
     )
     assert resp.status_code == 404
-
-
-# --------------------------------------------------------------------------- #
-# M2 resolver
-# --------------------------------------------------------------------------- #
 
 
 async def test_resolve_raises_when_unconfigured(db: AsyncSession) -> None:
@@ -211,11 +189,6 @@ async def test_resolve_raises_when_model_name_missing(db: AsyncSession) -> None:
         await resolve_system_model(db, "image")
 
 
-# --------------------------------------------------------------------------- #
-# S3 wiring — image base_url resolution (ADR-019 image role)
-# --------------------------------------------------------------------------- #
-
-
 async def test_image_base_url_prefers_payload() -> None:
     from app.services.image_service import (
         ResolvedSystemModel,
@@ -228,7 +201,6 @@ async def test_image_base_url_prefers_payload() -> None:
         api_key="k",
         base_url="https://litellm.local/v1/",
     )
-    # trailing slash trimmed
     assert resolve_image_base_url(resolved) == "https://litellm.local/v1"
 
 
@@ -259,35 +231,28 @@ async def test_image_base_url_raises_for_unknown_provider_without_base_url() -> 
         resolve_image_base_url(resolved)
 
 
-# --------------------------------------------------------------------------- #
-# S3 wiring — assistant surfaces SystemModelNotConfiguredError as SSE error
-# --------------------------------------------------------------------------- #
+async def test_assistant_ag_ui_surfaces_unconfigured(
+    db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from functools import partial
 
+    from app.database import platform_session
+    from app.services import assistant_conversation
+    from tests.authz.g03_support import ag_ui_run_input
+    from tests.conftest import TestSession
 
-async def test_assistant_stream_surfaces_unconfigured(db: AsyncSession) -> None:
-    from app.services.assistant_service import stream_assistant_message
+    monkeypatch.setattr(
+        assistant_conversation, "platform_session", partial(platform_session, maker=TestSession)
+    )
 
     _, _, authorized_agent = await seed_agent(db)
     await db.commit()
-    chunks = [
-        chunk
-        async for chunk in stream_assistant_message(
-            db=db,
-            agent_id=authorized_agent.id,
-            context=unit_context(authorized_agent.user_id),
-            thread_id="assistant_test",
-            user_message="hi",
-        )
-    ]
-    # text_primary unconfigured (no seed in test DB) → single SSE error event.
-    assert len(chunks) == 1
-    assert "event: error" in chunks[0]
-    assert "system_model_not_configured" in chunks[0]
-
-
-# --------------------------------------------------------------------------- #
-# S2 hardening (bezos review) — super_user guard + enumeration oracle parity
-# --------------------------------------------------------------------------- #
+    bind = await client.put(f"/api/agents/{authorized_agent.id}/assistant/conversation/global")
+    assert bind.status_code == 200, bind.text
+    cid = bind.json()["conversation_id"]
+    response = await client.post(f"/api/conversations/{cid}/ag-ui/runs", json=ag_ui_run_input(cid))
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "SYSTEM_LLM_NOT_CONFIGURED"
 
 
 @pytest.fixture
@@ -391,7 +356,7 @@ async def test_credential_delete_sets_slot_null() -> None:
     )
 
     @event.listens_for(eng.sync_engine, "connect")
-    def _fk_on(dbapi_conn, _record):  # noqa: ANN001
+    def _fk_on(dbapi_conn, _record):
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA foreign_keys=ON")
         cur.close()
@@ -432,7 +397,6 @@ async def test_credential_delete_sets_slot_null() -> None:
                     select(SystemLlmSetting).where(SystemLlmSetting.role == "text_primary")
                 )
             ).scalar_one()
-            # Slot still exists, but credential reference is cleared.
             assert setting.credential_id is None
     finally:
         await eng.dispose()

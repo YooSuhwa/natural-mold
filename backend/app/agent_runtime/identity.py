@@ -29,6 +29,17 @@ class AgentRunSource(StrEnum):
     TRIGGER = "trigger"
     CHANNEL = "channel"
     SUBAGENT = "subagent"
+    WORKFLOW = "workflow"
+
+    @classmethod
+    def require(cls, value: str) -> AgentRunSource:
+        try:
+            return cls(value)
+        except ValueError:
+            raise AgentIdentityError("unsupported agent run source") from None
+
+
+_HUMAN_STARTED = frozenset({AgentRunSource.CHAT, AgentRunSource.WORKFLOW})
 
 
 @dataclass(frozen=True)
@@ -78,13 +89,14 @@ def resolve_agent_run_identity(
 ) -> AgentRunIdentity:
     validate_runtime_name(runtime_name)
     validate_identity_mode(identity_mode)
+    source = AgentRunSource.require(source)
 
     if identity_mode == AGENT_IDENTITY_FIXED:
         subject = agent_owner_user_id
-    elif source == AgentRunSource.CHAT and caller_user_id is not None:
+    elif source in _HUMAN_STARTED and caller_user_id is not None:
         subject = caller_user_id
     else:
-        raise AgentIdentityError("per_user identity requires an authenticated chat caller")
+        raise AgentIdentityError("per_user identity requires an authenticated human caller")
 
     return AgentRunIdentity(
         agent_id=agent_id,

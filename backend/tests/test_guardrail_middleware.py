@@ -77,9 +77,6 @@ async def _stored(agent: Any, config: RunnableConfig) -> list[BaseMessage]:
     return (await agent.aget_state(config)).values["messages"]
 
 
-# --- ② what goes to the model ---------------------------------------------------------
-
-
 async def test_identifiers_are_replaced_only_in_the_request() -> None:
     model = _model(AIMessage(content="확인했습니다."))
 
@@ -111,7 +108,11 @@ async def test_a_secret_blocks_the_call() -> None:
     assert model.seen == []
     reply = (await _stored(agent, config))[-1]
     assert isinstance(reply, AIMessage)
-    assert "가드레일 정책(secrets)" in str(reply.content)
+    assert "kr-default" in str(reply.content)
+    assert "비밀값이" in str(reply.content)
+    assert "모델에 보내지 않았습니다" in str(reply.content)
+    assert "해당 내용을 빼고 다시 요청해 주세요" in str(reply.content)
+    assert "secrets" not in str(reply.content)
     assert SECRET not in str(reply.content)
 
 
@@ -122,9 +123,6 @@ async def test_observe_mode_changes_nothing_and_records() -> None:
 
     assert RRN in _text(model.seen[0])
     assert {(d.entity, d.action) for d in guard.decisions} == {("RRN", "warn")}
-
-
-# --- ③④ tools -------------------------------------------------------------------------
 
 
 @tool
@@ -151,6 +149,44 @@ async def test_tool_args_with_a_secret_are_refused_before_the_tool_runs() -> Non
     result = next(m for m in await _stored(agent, config) if isinstance(m, ToolMessage))
     assert result.status == "error"
     assert "다시 시도하지 마세요" in str(result.content)
+    assert "도구 실행 전에 요청을 차단했습니다" in str(result.content)
+    assert "입력값에 포함된 비밀값" in str(result.content)
+    assert "secrets" not in str(result.content)
+
+
+async def test_blocked_tool_result_preserves_the_call_and_withholds_its_payload() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.guardrails.history import BLOCKED_RESULT
+
+    request = SimpleNamespace(tool_call={"name": "lookup", "id": "c1", "args": {}})
+    result = ToolMessage(
+        content=SECRET,
+        artifact={"value": SECRET},
+        name="lookup",
+        tool_call_id="c1",
+        id="result-1",
+        response_metadata={"source": "fixture"},
+    )
+    handler = AsyncMock(return_value=result)
+    guarded = await GuardrailMiddleware(Guard(KR_DEFAULT, None)).awrap_tool_call(request, handler)
+
+    handler.assert_awaited_once_with(request)
+    assert (guarded.id, guarded.name, guarded.tool_call_id, guarded.status) == (
+        "result-1",
+        "lookup",
+        "c1",
+        "success",
+    )
+    assert guarded.artifact is None
+    assert guarded.response_metadata == {"source": "fixture", BLOCKED_RESULT: True}
+    assert (
+        "도구 실행이 끝났습니다" in guarded.content
+        and "결과를 전달하지 않았습니다" in guarded.content
+    )
+    for forbidden in (SECRET, "secrets", "다시", "재시도", "요청을 보내지", "실행하지"):
+        assert forbidden not in guarded.content
 
 
 async def test_tool_results_are_redacted_before_the_model_and_the_history() -> None:
@@ -164,11 +200,7 @@ async def test_tool_results_are_redacted_before_the_model_and_the_history() -> N
     assert RRN not in _text(model.seen[1])
 
 
-# --- paths the middleware does not cover by registration alone (plan §3.4.1) -------------
-
-
 async def test_a_declarative_subagent_gets_its_own_guard() -> None:
-    # ② only, so the root's ③ check cannot hide a missing child guard.
     send_only = RuleSet("send-only", 1, (Rule("ids", ("kr",), frozenset({"llm_send"}), "redact"),))
     child = _model(AIMessage(content="하위 작업 완료"))
     call = {
@@ -188,7 +220,6 @@ async def test_a_declarative_subagent_gets_its_own_guard() -> None:
 
 
 async def test_the_summary_call_is_guarded() -> None:
-    # A tiny context window makes Deep Agents summarize the earlier turns with the model.
     model = _model(
         AIMessage(content="요약: 고객 정보를 확인함"),
         AIMessage(content="답변"),
@@ -212,9 +243,6 @@ async def test_the_summary_call_is_guarded() -> None:
     assert len(model.seen) >= 2, "the summarizer did not run"
     for request in model.seen:
         assert RRN not in _text(request)
-
-
-# --- set-up ----------------------------------------------------------------------------
 
 
 def test_guardrails_are_off_by_default_and_only_for_standard_agents(
@@ -244,9 +272,6 @@ def test_the_sync_agent_api_is_refused() -> None:
     middleware = GuardrailMiddleware(Guard(KR_DEFAULT, None))
     with pytest.raises(RuntimeError, match="async"):
         middleware.wrap_model_call(object(), lambda request: request)
-
-
-# --- actions ---------------------------------------------------------------------------
 
 
 def test_overlapping_findings_take_the_strongest_action() -> None:
@@ -281,9 +306,6 @@ def test_hashes_are_stable_within_a_company_and_differ_across_companies() -> Non
     assert first.startswith("번호 [주민등록번호:") and RRN not in first
 
 
-# --- model calls outside the agent (plan §3.4.1) ------------------------------------------
-
-
 class _FakeDb:
     def __init__(self, profile: str) -> None:
         self.profile = profile
@@ -294,7 +316,7 @@ class _FakeDb:
         from app.models.guardrail_template import AgentGuardrailBinding
 
         if model is AgentGuardrailBinding:
-            return None  # no agent choice: the installation default applies
+            return None
         return SimpleNamespace(id=key, runtime_profile=self.profile, settings={})
 
 

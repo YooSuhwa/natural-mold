@@ -1,4 +1,4 @@
-# progress.txt — System LLM Settings (ADR-019) 팀 공유 메모리
+# tasks/system-llm/progress.txt — System LLM Settings (ADR-019) 팀 공유 메모리
 
 모든 팀원: 스토리 시작 전 필독, 완료/실패 후 기록.
 worktree: /Users/chester/dev/ref/natural-mold/.claude/worktrees/system-llm-settings

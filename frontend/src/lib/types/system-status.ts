@@ -1,5 +1,3 @@
-// Operator system status — mirrors backend `app/schemas/system_status.py` (app/install).
-
 export const INSTALL_PROFILES = [
   'minimal',
   'external_api',
@@ -30,7 +28,6 @@ export interface ComponentStatusOut {
   requirement: ComponentRequirement
   found: ComponentFound
   verdict: SystemVerdict
-  /** Technical detail from the check (English, shown as-is). */
   detail: string
 }
 

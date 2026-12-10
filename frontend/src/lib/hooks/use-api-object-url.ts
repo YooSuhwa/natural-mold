@@ -14,13 +14,6 @@ interface LoadedEntry {
   readonly state: ApiObjectUrlState
 }
 
-/**
- * Load an API resource through `apiFetchBinary` (refresh retry, structured
- * errors, org-scoped abort — plan 13.10) and expose it as an object URL. The
- * object URL is revoked when `url` changes or the component unmounts (an
- * organization switch unmounts the whole org subtree), and the request is
- * aborted with it.
- */
 export function useApiObjectUrl(url: string | null): ApiObjectUrlState {
   const [entry, setEntry] = useState<LoadedEntry | null>(null)
 
@@ -49,9 +42,13 @@ export function useApiObjectUrl(url: string | null): ApiObjectUrlState {
   return entry.state
 }
 
-/** Download an API resource as `filename` via a short-lived object URL. */
-export async function downloadApiFile(url: string, filename: string): Promise<void> {
-  const blob = await apiFetchBinary(url)
+export async function downloadApiFile(
+  url: string,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const blob = await apiFetchBinary(url, signal)
+  signal?.throwIfAborted()
   const objectUrl = URL.createObjectURL(blob)
   try {
     const anchor = document.createElement('a')
@@ -62,7 +59,6 @@ export async function downloadApiFile(url: string, filename: string): Promise<vo
     anchor.click()
     anchor.remove()
   } finally {
-    // Revoke after the click has been dispatched to the download manager.
     setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
   }
 }

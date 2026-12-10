@@ -58,14 +58,15 @@ class ResolvedCredential:
     resource_type: str
     resource_id: uuid.UUID
     resource_owner_id: uuid.UUID | None
-    credential_subject_id: uuid.UUID | None  # the account holder
+    credential_subject_id: uuid.UUID | None
     allowed_hosts: tuple[str, ...]
     values: SecretValues = field(repr=False)
+    revision: str | None = None
 
 
 async def open_values(credential: Credential, purpose: DecryptPurpose) -> dict[str, Any]:
     """Decrypt ``credential`` (external references resolved) for ``purpose``."""
-    del purpose  # recorded by the call site; the static check pins who may call
+    del purpose
     return await credential_service.decrypt_with_external(credential)
 
 

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
-import { render, screen } from '../../../../tests/test-utils'
+import { render, screen, userEvent } from '../../../../tests/test-utils'
 import { RunActivityStrip } from '../run-activity-strip'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-model'
+import type { RunActivity } from '@/lib/chat/activity-types'
 
 function activity(overrides: Partial<RunActivity>): RunActivity {
   return {
@@ -45,7 +45,7 @@ describe('RunActivityStrip', () => {
     expect(screen.getByText('도구 총 1')).toBeInTheDocument()
     expect(screen.getByText('서브 에이전트 총 1')).toBeInTheDocument()
 
-    await screen.getByRole('button', { name: '활동 보기' }).click()
+    await userEvent.click(screen.getByRole('button', { name: '활동 보기' }))
 
     expect(screen.getAllByRole('listitem')).toHaveLength(4)
     expect(screen.getByText('web_search')).toBeInTheDocument()
@@ -61,7 +61,7 @@ describe('RunActivityStrip', () => {
     )
 
     expect(screen.getByText('시간 정보 없음')).toBeInTheDocument()
-    await screen.getByRole('button', { name: '활동 보기' }).click()
+    await userEvent.click(screen.getByRole('button', { name: '활동 보기' }))
     expect(screen.getByText('Error')).toBeInTheDocument()
   })
 

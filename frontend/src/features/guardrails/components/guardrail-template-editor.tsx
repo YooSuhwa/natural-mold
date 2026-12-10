@@ -31,10 +31,6 @@ interface GuardrailTemplateEditorProps {
   onClose: () => void
 }
 
-/**
- * Edits a template's draft: each rule's action and stages, pseudonym options, removal.
- * What a rule detects (packs, entities) stays as copied; publishing makes the draft a version.
- */
 export function GuardrailTemplateEditor({
   tenantId,
   template,
@@ -48,6 +44,7 @@ export function GuardrailTemplateEditor({
   const [name, setName] = useState(template.name)
   const [description, setDescription] = useState(template.description)
   const [rules, setRules] = useState<GuardrailRule[]>(template.draft_rules)
+  const [replaceWarnings, setReplaceWarnings] = useState(template.replace_warning_history ?? false)
   const [error, setError] = useState<string | null>(null)
   const stageless = rules.some((rule) => rule.stages.length === 0)
   const badInput = rules.some((rule) => !actionsFor(rule).includes(rule.action))
@@ -67,7 +64,12 @@ export function GuardrailTemplateEditor({
     update.mutate(
       {
         id: template.id,
-        data: { name: name.trim(), description: description.trim(), rules },
+        data: {
+          name: name.trim(),
+          description: description.trim(),
+          rules,
+          replace_warning_history: replaceWarnings,
+        },
         version: template.updated_at,
       },
       {
@@ -107,6 +109,25 @@ export function GuardrailTemplateEditor({
               onChange={(event) => setDescription(event.target.value)}
             />
           </FormFieldShell>
+          <div className="flex items-start gap-3 text-sm">
+            <Switch
+              checked={replaceWarnings}
+              aria-labelledby="guardrail-warning-history"
+              aria-describedby="guardrail-warning-history-hint"
+              onCheckedChange={(value) => setReplaceWarnings(value === true)}
+            />
+            <span>
+              <span id="guardrail-warning-history" className="block text-foreground">
+                {t('templates.editor.replaceWarnings')}
+              </span>
+              <span
+                id="guardrail-warning-history-hint"
+                className="moldy-ui-caption block text-muted-foreground"
+              >
+                {t('templates.editor.replaceWarningsHint')}
+              </span>
+            </span>
+          </div>
           <section className="space-y-3">
             <h3 className="moldy-ui-label text-foreground">{t('templates.editor.rules')}</h3>
             {rules.length === 0 ? (

@@ -16,7 +16,16 @@ export function focusTextareaAtEnd(textarea: HTMLTextAreaElement | null): boolea
 }
 
 export function autoFocusComposerInput(textarea: HTMLTextAreaElement | null): boolean {
-  if (!canAutoFocusComposer()) return false
+  if (!textarea || !canAutoFocusComposer()) return false
+  const { activeElement, body, documentElement } = textarea.ownerDocument
+  if (
+    activeElement &&
+    activeElement !== body &&
+    activeElement !== documentElement &&
+    activeElement !== textarea
+  ) {
+    return false
+  }
   return focusTextareaAtEnd(textarea)
 }
 

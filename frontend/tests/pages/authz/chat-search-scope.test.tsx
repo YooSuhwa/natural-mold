@@ -5,9 +5,6 @@ import { useResourceContextCandidates } from '@/lib/chat/context/use-resource-co
 import type { Agent } from '@/lib/types'
 import { render, screen, userEvent } from '../../test-utils'
 
-// Plan 13.9 row 13: pickers show only what the org/permission-filtered server APIs
-// returned. Clearing every cache on an organization switch is locked by
-// tests/components/layout/org-switch-reset.test.tsx (zero previous-org ids in the cache).
 const server = vi.hoisted(() => ({ files: vi.fn(), artifacts: vi.fn(), conversations: vi.fn() }))
 
 vi.mock('@/lib/hooks/use-conversation-files', () => ({

@@ -176,7 +176,7 @@ m12_drop_legacy_columns → m13_drop_mcp_legacy → m12 → m13
 - `tasks/deletion-analysis-e-m6-1.md` (M1, 베조스)
 - `tasks/manual-e2e-e-m6-1.md` (M6, 베조스)
 - `tasks/verification-report-e-m6-1.md` (M6, 베조스, 본 파일)
-- `HANDOFF.md` (M6, 베조스 갱신)
+- `1c0448185:HANDOFF.md` (M6, 베조스 갱신)
 
 ### 삭제
 - `frontend/src/components/tool/mcp-server-rename-dialog.tsx`

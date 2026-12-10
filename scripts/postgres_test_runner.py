@@ -190,6 +190,10 @@ def _run_scenario(
         expected = {
             "all": 0,
             "migration-roundtrip": 0,
+            "shard-1": 0,
+            "shard-2": 0,
+            "shard-3": 0,
+            "shard-4": 0,
             "stream-resume": 0,
             "run-lifecycle+stream-resume": 0,
             "queue-concurrency": 0,
@@ -224,6 +228,10 @@ def _run_scenario(
                 if kind
                 in {
                     "all",
+                    "shard-1",
+                    "shard-2",
+                    "shard-3",
+                    "shard-4",
                     "stream-resume",
                     "run-lifecycle+stream-resume",
                     "queue-concurrency",
@@ -234,7 +242,16 @@ def _run_scenario(
                 "tmpfs_storage": tmpfs_owned,
             }
         )
-        if exit_code != expected and kind in {"agent-lifecycle", "all"}:
+        if kind in {"shard-1", "shard-2", "shard-3", "shard-4"} and exit_code == 0:
+            outcome["collection_sha256"] = (run_root / "collection.sha256").read_text().strip()
+        if exit_code != expected and kind in {
+            "agent-lifecycle",
+            "all",
+            "shard-1",
+            "shard-2",
+            "shard-3",
+            "shard-4",
+        }:
             outcome["child_failure_diagnostics"] = build_child_failure_diagnostics(output)
         if kind == "agent-lifecycle":
             graph_receipt = run_root / "lifecycle-graph-receipt.json"

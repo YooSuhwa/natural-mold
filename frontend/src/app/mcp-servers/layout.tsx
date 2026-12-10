@@ -6,6 +6,7 @@ const MCP_MESSAGE_NAMESPACES = [
   'emergencyStop',
   'marketplace',
   'mcp',
+  'registration',
   'shared',
 ] as const
 

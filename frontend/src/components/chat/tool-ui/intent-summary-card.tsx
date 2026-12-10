@@ -8,15 +8,10 @@ import { PhaseCard, PhaseCardHeader } from './phase-card'
 export type IntentConfidence = 'high' | 'medium' | 'low'
 
 export interface IntentSummaryCardProps {
-  /** 에이전트 이름 (예: '한컴 뉴스 모니터'). */
   name: string
-  /** 에이전트 설명 (한 단락). */
   description: string
-  /** 태그 (요약 키워드, 0~N개). */
   tags?: string[]
-  /** 의도 분석 확신도. 헤더 우측 라벨에 반영. */
   confidence?: IntentConfidence
-  /** 헤더 phase 라벨 (예: 'Phase 2'). */
   phaseLabel?: string
 }
 
@@ -51,13 +46,6 @@ function IntentLabel({ text }: { text: string }) {
   )
 }
 
-/**
- * Phase 2 결과 카드 — 의도 분석 요약.
- *
- * 현재 backend가 별도 tool로 emit하지 않으므로 presentational 컴포넌트로만 제공.
- * 이후 builder graph가 `intent_summary` ToolMessage를 emit하면 그 tool UI에서
- * 이 컴포넌트를 그대로 wrap해서 사용한다.
- */
 export function IntentSummaryCard({
   name,
   description,

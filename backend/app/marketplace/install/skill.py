@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz import registration
 from app.authz.catalog_scope import load_private_installation
 from app.authz.org_context import OrgContext
 from app.authz.skill_binding_scope import require_private_skill
@@ -99,7 +100,7 @@ async def _install_skill_item(
     lock and the reuse/overwrite pre-dispatch.
     """
 
-    # ----- create new install -------------------------------------------
+    await registration.admit(db, context, "skill")
     skill_id = uuid.uuid4()
     skill_dir = _skill_dir(skill_id, context.tenant_id)
     target = _target_for(skill_dir)
@@ -149,15 +150,12 @@ async def _install_skill_item(
         await asyncio.to_thread(shutil.rmtree, tmp, ignore_errors=True)
         raise
 
-    # Bind credentials (validate_binding rejects mismatches → 422).
     try:
         await _persist_bindings(db, skill=skill, context=context, bindings=body.credential_bindings)
     except Exception:
         await asyncio.to_thread(shutil.rmtree, tmp, ignore_errors=True)
         raise
 
-    # Determine install_status. ``reject`` mode = caller wants a hard
-    # error when something's missing; ``needs_setup`` mode = soft state.
     missing = await credential_requirements.missing_required_keys(db, skill=skill, context=context)
     if missing and body.install_missing_credentials == "reject":
         await asyncio.to_thread(shutil.rmtree, tmp, ignore_errors=True)
@@ -186,9 +184,6 @@ async def _install_skill_item(
         await asyncio.to_thread(shutil.rmtree, tmp, ignore_errors=True)
         raise
 
-    # Atomic rename — the request only "succeeds" once the directory is
-    # in its final location. Anything that needs a rollback past this
-    # point must remove ``target`` explicitly.
     if target.exists():
         await asyncio.to_thread(shutil.rmtree, target, ignore_errors=True)
     await asyncio.to_thread(tmp.rename, target)

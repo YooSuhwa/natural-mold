@@ -124,7 +124,6 @@ def _call(middleware: AttachmentInputMiddleware, messages: list[Any]) -> list[An
     [
         ("image/png", True, "image"),
         ("image/png", False, "image_no_vision"),
-        # Unknown support never sends an image: a text-only model would fail every turn.
         ("image/jpeg", None, "image_no_vision"),
         ("image/svg+xml", True, "unsupported"),
         ("text/plain; charset=utf-8", None, "text"),
@@ -155,7 +154,7 @@ def test_tag_input_marks_last_human_and_drops_client_refs() -> None:
     assert ATTACHMENT_REFS_KEY not in first
     assert last["additional_kwargs"][ATTACHMENT_REFS_KEY] == [ref]
     assert tagged["other"] == 1
-    assert payload["messages"][0][ATTACHMENT_REFS_KEY] == forged  # input not mutated
+    assert payload["messages"][0][ATTACHMENT_REFS_KEY] == forged
     assert tag_input_with_attachments(payload, [])["messages"][2]["additional_kwargs"] == {}
 
 
@@ -192,8 +191,8 @@ def test_middleware_expands_image_and_text_without_touching_state(tmp_path: Path
     assert "안녕 첨부" in file_block["text"]
     assert "doc.zip" in archive_note["text"] and "application/zip" in archive_note["text"]
     assert sent.id == state_message.id
-    assert ATTACHMENT_REFS_KEY not in sent.additional_kwargs  # not sent to the provider
-    assert state_message.content == "look"  # the checkpointed message keeps references only
+    assert ATTACHMENT_REFS_KEY not in sent.additional_kwargs
+    assert state_message.content == "look"
 
 
 def test_middleware_rechecks_vision_and_missing_rows(tmp_path: Path) -> None:
@@ -204,7 +203,6 @@ def test_middleware_rechecks_vision_and_missing_rows(tmp_path: Path) -> None:
         "mime_type": "image/png",
         "form": "image",
     }
-    # Pinned as an image, but the agent's model no longer has vision.
     middleware = AttachmentInputMiddleware(AttachmentInputs({image.id: image}, False))
 
     (sent,) = _call(middleware, [_human("hi", [_ref(image, "image"), gone])])
@@ -250,7 +248,6 @@ def test_middleware_downscales_large_images_and_caps_text(tmp_path: Path) -> Non
 
 def test_middleware_sends_pdf_text_not_the_file(tmp_path: Path) -> None:
     pdf = _file(tmp_path, "report.pdf", "application/pdf", _pdf("First page", "", "Third page"))
-    # Vision does not matter: only the extracted text is sent.
     middleware = AttachmentInputMiddleware(AttachmentInputs({pdf.id: pdf}, None))
 
     (sent,) = _call(middleware, [_human("read", [_ref(pdf, "pdf")])])
@@ -377,7 +374,6 @@ def upload_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     from app import database
 
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
-    # The runtime opens its own company session (``runtime_db_session_factory``).
     monkeypatch.setattr(database, "async_session", TestSession)
     return tmp_path / "uploads"
 
@@ -430,7 +426,6 @@ async def test_prepare_tags_input_and_records_the_run(
         (str(pdf_id), "pdf"),
     ]
     assert inputs is not None
-    # this conversation only
     assert set(inputs.files) == {str(text_id), str(image_id), str(pdf_id)}
     assert inputs.supports_vision is vision
     async with TestSession() as db:
@@ -602,7 +597,7 @@ async def test_prepare_agent_installs_the_middleware_only_with_inputs(
     if with_inputs:
         assert isinstance(middleware[-1], AttachmentInputMiddleware)
     else:
-        assert len(middleware) == 1
+        assert not any(isinstance(item, AttachmentInputMiddleware) for item in middleware)
 
 
 @pytest.mark.asyncio
@@ -620,7 +615,7 @@ async def test_worker_runs_with_tagged_input_and_attachment_inputs(upload_dir: P
 
     async def capture(run_cfg: Any, payload: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
         captured["cfg"], captured["payload"] = run_cfg, payload
-        if False:  # pragma: no cover - async generator shape
+        if False:
             yield ""
 
     registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="attachment-worker")
@@ -670,7 +665,6 @@ async def test_file_list_shows_the_latest_recorded_form(upload_dir: Path) -> Non
             .values(is_active=False, status="completed")
         )
         await db.commit()
-    # A regenerate after the model gained vision records the image again.
     second = await _seed_run(conversation_id, supports_vision=True)
     await _prepare(second, conversation_id, [image_id], payload)
 
@@ -684,3 +678,69 @@ async def test_file_list_shows_the_latest_recorded_form(upload_dir: Path) -> Non
 
     forms = {item.id: item.model_input for item in files}
     assert forms == {str(image_id): "image", str(unrecorded): None}
+
+
+@pytest.mark.asyncio
+async def test_fork_preserves_trusted_image_refs_and_replaces_only_the_submitted_refs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from langgraph.types import Overwrite
+
+    from app.agent_runtime.attachment_inputs import (
+        last_attachment_message_id,
+        last_attachment_question,
+    )
+    from app.services import thread_branch_service as branches
+
+    previous = _human("first", [{"id": "old", "form": "image_description"}])
+    forged = _human("second", [{"id": "unauthorized", "form": "image_description"}])
+    forged.id = None
+    monkeypatch.setattr(
+        branches, "materialize_messages_at_checkpoint", AsyncMock(return_value=[previous])
+    )
+    fork = await branches.build_fork_overwrite_input(
+        None, "thread", "checkpoint", append=[forged], track_attachment_input=True
+    )
+    assert last_attachment_question(fork) == "second"
+    refs = [{"id": "new", "form": "image_description"}]
+    tagged = tag_input_with_attachments(fork, refs, default_message_id="new-server-id")
+    assert isinstance(tagged["messages"], Overwrite)
+    history, edited = tagged["messages"].value
+    assert history.additional_kwargs[ATTACHMENT_REFS_KEY][0]["id"] == "old"
+    assert edited.additional_kwargs[ATTACHMENT_REFS_KEY] == refs
+    assert last_attachment_message_id(tagged) == "new-server-id"
+    assert forged.additional_kwargs[ATTACHMENT_REFS_KEY][0]["id"] == "unauthorized"
+
+    regenerate = await branches.build_fork_overwrite_input(
+        None, "thread", "checkpoint", track_attachment_input=True
+    )
+    assert last_attachment_question(regenerate) == ""
+    assert tag_input_with_attachments(regenerate, [])["messages"].value == [previous]
+
+
+@pytest.mark.asyncio
+async def test_description_expansion_bounds_old_history_and_total_extra_text(
+    tmp_path: Path,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.agent_runtime.attachment_inputs import MAX_DESCRIPTION_INPUT_CHARS
+
+    image = _file(tmp_path, "test.png", "image/png", _png())
+    describe = AsyncMock(return_value="■" * 12000)
+    inputs = AttachmentInputs({image.id: image}, False, describe)
+    messages = [_human(f"turn {i}", [_ref(image, "image_description")]) for i in range(35)]
+    request = ModelRequest(model=None, messages=messages, system_message=None)  # type: ignore[arg-type]
+
+    async def capture(sent: Any) -> Any:
+        return sent.messages
+
+    expanded = await AttachmentInputMiddleware(inputs).awrap_model_call(request, capture)
+    assert describe.await_count == MAX_IMAGES_PER_CALL
+    assert [c.args[1] for c in describe.await_args_list] == [
+        f"turn {i}" for i in range(35 - MAX_IMAGES_PER_CALL, 35)
+    ]
+    assert "생략" in expanded[0].content[-1]["text"]
+    assert sum(m.content[-1]["text"].count("■") for m in expanded) <= MAX_DESCRIPTION_INPUT_CHARS

@@ -1,15 +1,20 @@
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import Protocol, overload
 from uuid import UUID
 
 import anyio
 from sqlalchemy import event, text
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import URL, Connection
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import DeclarativeBase, Session, SessionTransaction
 
 from app.config import settings
@@ -20,8 +25,6 @@ class ShieldedAsyncSession(AsyncSession):
         await close_session_shielded(self)
 
 
-# Pool knobs apply only to postgresql URLs — sqlite's NullPool/StaticPool
-# rejects them (dev/test envs may point DATABASE_URL at sqlite).
 _pool_kwargs: dict[str, int] = (
     {
         "pool_size": settings.db_pool_size,
@@ -34,29 +37,17 @@ _pool_kwargs: dict[str, int] = (
 )
 engine = create_async_engine(settings.database_url, echo=False, pool_pre_ping=True, **_pool_kwargs)
 async_session = async_sessionmaker(engine, class_=ShieldedAsyncSession, expire_on_commit=False)
+_guardrail_metadata_engines: dict[URL, AsyncEngine] = {}
 
 
 class Base(DeclarativeBase):
     pass
 
 
-# ---------------------------------------------------------------------------
-# Scoped sessions (plan 8.8, B-13). Only these factories create sessions; the
-# scope lives in ``session.info`` and ``after_begin`` re-applies it with
-# transaction-local ``set_config(..., true)`` on every transaction, so commits
-# inside one request never drop it. Settings are issued only on PostgreSQL with
-# ``DB_RLS_ENABLED`` on, so the default install has zero runtime change.
-#
-# I-06: pre-company lookups use ``identity_scope``/``platform_scope``; the
-# LangGraph checkpointer (own psycopg pool, outside RLS) is gated by
-# ``agent_runtime.conversation_checkpointer``.
-# ---------------------------------------------------------------------------
-
 logger = logging.getLogger(__name__)
 
 SCOPE_INFO_KEY = "moldy_db_scope"
 REASON_INFO_KEY = "moldy_db_reason"
-# Audit attribution only (14.1, H-03): never part of the RLS scope above.
 ORG_INFO_KEY = "moldy_db_org"
 _SETTINGS = ("app.tenant_id", "app.user_id", "app.scope")
 
@@ -91,7 +82,7 @@ def _tenant_values(ctx: TenantScoped) -> dict[str, str]:
 
 
 def _scoped[S](session: S, values: dict[str, str] | None, reason: str | None = None) -> S:
-    info = getattr(session, "info", None)  # test doubles may return context managers
+    info = getattr(session, "info", None)
     if isinstance(info, dict):
         if values is not None:
             info[SCOPE_INFO_KEY] = values
@@ -128,6 +119,21 @@ def platform_session[S](reason: str, *, maker: Callable[[], S]) -> S: ...
 def platform_session(reason: str, *, maker: Callable[[], object] | None = None) -> object:
     """Trusted infrastructure scope; reasons are pinned by the B-13 ratchet test."""
     return _scoped((maker or async_session)(), {"app.scope": "platform"}, reason)
+
+
+def guardrail_metadata_session(source: AsyncSession | None = None) -> ShieldedAsyncSession:
+    """Reserve one app-role connection for platform metadata while tenant transactions are open."""
+    url = engine.url if source is None else source.get_bind().engine.url
+    if url.get_backend_name() != "postgresql":
+        return platform_session("guardrail.model_settings")
+    reader = _guardrail_metadata_engines.get(url)
+    if reader is None:
+        reader = create_async_engine(url, pool_size=1, max_overflow=0, pool_pre_ping=True)
+        _guardrail_metadata_engines[url] = reader
+    return platform_session(
+        "guardrail.model_settings",
+        maker=lambda: ShieldedAsyncSession(reader, expire_on_commit=False),
+    )
 
 
 @overload
@@ -191,7 +197,7 @@ def _apply_scope(
 
 def session_tenant(session: object) -> UUID | None:
     """The company a scoped session is bound to, else ``None`` (E-08 audit retention)."""
-    info = getattr(session, "info", None)  # test doubles may not carry a dict
+    info = getattr(session, "info", None)
     values = info.get(SCOPE_INFO_KEY) if isinstance(info, dict) else None
     raw = values.get("app.tenant_id") if isinstance(values, dict) else None
     return UUID(raw) if isinstance(raw, str) else None
@@ -252,7 +258,7 @@ async def bind_identity(session: AsyncSession) -> None:
     Call sites are pinned by ``tests/authz/test_i06_identity_scope.py``.
     """
     info = getattr(session, "info", None)
-    if not isinstance(info, dict):  # test doubles
+    if not isinstance(info, dict):
         return
     current = info.get(SCOPE_INFO_KEY)
     if current is not None and current.get("app.scope") != "identity":
@@ -260,6 +266,55 @@ async def bind_identity(session: AsyncSession) -> None:
     if current is None:
         info[SCOPE_INFO_KEY] = _identity_values(None)
         await _apply_now(session, info[SCOPE_INFO_KEY])
+
+
+@asynccontextmanager
+async def _projection_tenant(
+    session: AsyncSession, tenant_id: UUID, *, from_scope: str
+) -> AsyncIterator[None]:
+    original = session.info.get(SCOPE_INFO_KEY)
+    bound_tenant = session_tenant(session)
+    if bound_tenant is not None and bound_tenant != tenant_id:
+        raise SessionScopeError("projection requires the same company")
+    if original is None or original.get("app.scope") != from_scope:
+        yield
+        return
+
+    await session.flush()
+    company = {"app.tenant_id": str(tenant_id)}
+    session.info[SCOPE_INFO_KEY] = company
+    try:
+        await _apply_now(session, company)
+        yield
+        await session.flush()
+    except BaseException:
+        session.info[SCOPE_INFO_KEY] = original
+        with suppress(SQLAlchemyError):
+            await _apply_now(session, original)
+        raise
+    session.info[SCOPE_INFO_KEY] = original
+    await _apply_now(session, original)
+
+
+def identity_membership_tenant(
+    session: AsyncSession, tenant_id: UUID
+) -> AbstractAsyncContextManager[None]:
+    """Project a directory mutation into its company's Rooms in the same transaction."""
+    return _projection_tenant(session, tenant_id, from_scope="identity")
+
+
+@asynccontextmanager
+async def room_run_projection_tenant(session: AsyncSession, tenant_id: UUID) -> AsyncIterator[None]:
+    """Narrow maintenance to the registered physical room run's company."""
+    original = session.info.get(SCOPE_INFO_KEY)
+    if original is None:
+        async with _lookup_scope(session, {"app.tenant_id": str(tenant_id)}):
+            yield
+    elif original.get("app.scope") not in (None, "platform"):
+        raise SessionScopeError("room run projection requires a company or maintenance session")
+    else:
+        async with _projection_tenant(session, tenant_id, from_scope="platform"):
+            yield
 
 
 @asynccontextmanager
@@ -294,7 +349,7 @@ async def _lookup_scope(session: AsyncSession, values: dict[str, str]) -> AsyncI
     except BaseException:
         if info.get(SCOPE_INFO_KEY) is values:
             del info[SCOPE_INFO_KEY]
-            with suppress(SQLAlchemyError):  # an aborted transaction keeps nothing
+            with suppress(SQLAlchemyError):
                 await _apply_now(session, {})
         raise
     if info.get(SCOPE_INFO_KEY) is values:
@@ -331,6 +386,9 @@ async def close_session_shielded(session: AsyncSession) -> None:
 async def shutdown_database() -> None:
     """Dispose the application engine after all DB-backed owners stop."""
     await engine.dispose()
+    for metadata_engine in _guardrail_metadata_engines.values():
+        await metadata_engine.dispose()
+    _guardrail_metadata_engines.clear()
 
 
 def is_postgres(db: AsyncSession) -> bool:

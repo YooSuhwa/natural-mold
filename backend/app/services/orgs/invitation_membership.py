@@ -71,7 +71,7 @@ async def join_invited_membership(db: AsyncSession, target: InvitationMembership
     if any(group.source != "manual" for group in groups):
         raise authorization_error("policy_locked")
     if company is None:
-        await require_member_capacity(db, organization.tenant_id)  # H-06 member_limit
+        await require_member_capacity(db, organization.tenant_id)
     sync = await capture_user(db, organization.tenant_id, user.id, organization.id)
     if company is None:
         db.add(TenantMember(tenant_id=organization.tenant_id, user_id=user.id))
@@ -125,5 +125,5 @@ async def join_invited_membership(db: AsyncSession, target: InvitationMembership
                 )
             )
             added_groups.append(group_id)
-    await sync.queue(db)  # 7.2.1 "구성원 추가(초대 수락)"
+    await sync.queue(db)
     return JoinedFacts(target, member_added, role_added, tuple(added_groups), company is None)

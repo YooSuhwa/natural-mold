@@ -13,7 +13,8 @@ from app.agent_runtime.assistant.tools.write_tools.context import (
     WriteToolContext,
     get_agent_with_session,
 )
-from app.authz.scoping import private_scope_predicate
+from app.authz.trigger_scope import personal_trigger_predicate
+from app.exceptions import NotFoundError
 from app.models.agent_trigger import AgentTrigger
 from app.schemas.trigger import TriggerCreate, TriggerUpdate
 from app.services import trigger_service
@@ -43,7 +44,7 @@ async def _resolve_trigger_for_write(
             select(AgentTrigger).where(
                 AgentTrigger.id == sid,
                 AgentTrigger.agent_id == ctx.agent_id,
-                private_scope_predicate(AgentTrigger, ctx.org_context),
+                personal_trigger_predicate(ctx.org_context),
             )
         )
         trigger = result.scalar_one_or_none()
@@ -58,7 +59,7 @@ async def _resolve_trigger_for_write(
         select(AgentTrigger)
         .where(
             AgentTrigger.agent_id == ctx.agent_id,
-            private_scope_predicate(AgentTrigger, ctx.org_context),
+            personal_trigger_predicate(ctx.org_context),
             AgentTrigger.name == schedule_name,
         )
         .order_by(AgentTrigger.created_at.desc())
@@ -80,8 +81,6 @@ async def _resolve_trigger_for_write(
 
 def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
     """크론 스케줄 도구 5개를 생성한다."""
-
-    # ------ 14. create_cron_schedule ------
 
     async def create_cron_schedule(
         schedule_type: str,
@@ -163,13 +162,13 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                         }
                     ),
                 )
+            except NotFoundError as exc:
+                return exc.message
             except ValueError as exc:
                 return f"스케줄 설정이 올바르지 않습니다: {exc}"
             return (
                 f"스케줄 생성 완료 (ID: {trigger.id}, 다음 실행: {trigger.next_run_at or '미정'})"
             )
-
-    # ------ 15. update_cron_schedule ------
 
     async def update_cron_schedule(
         schedule_id: str | None = None,
@@ -248,11 +247,11 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                     update,
                     context=ctx.org_context,
                 )
+            except NotFoundError as exc:
+                return exc.message
             except ValueError as exc:
                 return f"스케줄 설정이 올바르지 않습니다: {exc}"
             return "스케줄 수정 완료."
-
-    # ------ 16. delete_cron_schedule ------
 
     async def delete_cron_schedule(
         schedule_id: str | None = None,
@@ -272,8 +271,6 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 return error or "스케줄을 찾을 수 없습니다."
             await trigger_service.delete_trigger(session, trigger, ctx.org_context)
             return "스케줄 삭제 완료."
-
-    # ------ 17. enable_cron_schedule ------
 
     async def enable_cron_schedule(
         schedule_id: str | None = None,
@@ -298,11 +295,11 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                     TriggerUpdate(status="active"),
                     context=ctx.org_context,
                 )
+            except NotFoundError as exc:
+                return exc.message
             except ValueError as exc:
                 return f"스케줄 설정이 올바르지 않습니다: {exc}"
             return "스케줄 활성화 완료."
-
-    # ------ 18. disable_cron_schedule ------
 
     async def disable_cron_schedule(
         schedule_id: str | None = None,

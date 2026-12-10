@@ -19,7 +19,7 @@ Modes (``ConnectionGuardPolicy.mode``): ``interrupt`` (user-facing root run), ``
 ``refuse`` (subagent graphs: pre-call problems are ``auth_required`` refusals, post-call
 auth errors stay error ToolMessages; never an interrupt or a raise — the subagent runs
 inside the parent's ToolNode). ``fixable_by=owner`` problems never interrupt the runner:
-the owner is notified once per (run, credential). Every interrupt carries ``attempt``
+personal runs notify the owner once per (run, credential). Every interrupt carries ``attempt``
 (1, 2, ... within one node execution) because LangGraph derives the interrupt id from the
 task namespace, so a still-broken ``retry`` re-asks under the same id. Resume (11.5):
 ``retry`` re-reads (pre-call) or lets the model call again on the re-resolved run
@@ -57,7 +57,7 @@ from app.agent_runtime.runtime.connection_guard_resume import ask, recorded_answ
 from app.authz.runtime_access_planner import runtime_access_enforced
 
 GUARD_NAME = "ConnectionGuardMiddleware"
-Problem = tuple[ToolCall, str, dict[str, Any]]  # call, reason, 11.5 item
+Problem = tuple[ToolCall, str, dict[str, Any]]
 
 
 def _last_step(messages: Sequence[AnyMessage]) -> tuple[AIMessage | None, list[ToolMessage]]:
@@ -99,7 +99,6 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         """Run in another middleware's stack slot (``connection_guard_order``)."""
         self._name = name
 
-    # -- before the ToolNode -------------------------------------------------------
     @hook_config(can_jump_to=["end"])
     async def aafter_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
         ai, answered = _last_step(state["messages"])
@@ -113,11 +112,12 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         messages: list[ToolMessage] = list(refused)
         jump: str | None = None
         problems, attempt, recorded = await self._problems(pending), 0, recorded_answers()
-        while problems or attempt < recorded:  # G-03: replay a waiting answer
+        while problems or attempt < recorded:
             done |= {message.tool_call_id for message in messages}
             owner = [p for p in problems if p[2]["fixable_by"] == "owner"]
             owner = [p for p in owner if p[0]["id"] not in done]
-            await notify_owner([i for _, _, i in owner], run=_run_key(), tenants=self._tenants)
+            if self.policy.notify_connection_owners:
+                await notify_owner([i for _, _, i in owner], run=_run_key(), tenants=self._tenants)
             messages += [refusal(call, "owner_reconnect_required") for call, _, _ in owner]
             mine = [p for p in problems if p[2]["fixable_by"] != "owner"]
             payload = bundle((reason, item) for _, reason, item in mine)
@@ -129,11 +129,10 @@ class ConnectionGuardMiddleware(AgentMiddleware):
                 messages += [refusal(call, "auth_required") for call, _, _ in mine]
                 break
             decision, attempt = ask(payload or {}, attempt, recorded)
-            # Repaired since asked: the answer applies to the calls the guard watches.
             asked = [c for c, _, _ in mine] or [
                 c for c in pending if c["name"] in self.policy.guarded
             ]
-            if decision in ("retry", None):  # 11.5: re-read; still broken → ask again
+            if decision in ("retry", None):
                 problems = await self._problems(asked)
                 continue
             calls = asked if decision == "skip" else pending
@@ -155,20 +154,20 @@ class ConnectionGuardMiddleware(AgentMiddleware):
             return []
         try:
             states = await self.policy.read_states([tool for _, tool in targets])
-        except Exception:  # noqa: BLE001 - best effort: the leaf call still fails closed
+        except Exception:
             return []
         problems: list[Problem] = []
         actor = self.policy.actor_user_id
         for call, tool in targets:
             state = states.get(tool.credential_id)
             if state is None:
-                continue  # unknown (no tenant, not visible): the leaf call fails closed
+                continue
             if state.status not in USABLE:
                 reason = "expired" if state.status == "expired" else "auth_needed"
                 mine = state.user_id is not None and state.user_id == actor
                 kind = "oauth" if "oauth" in state.definition_key else "api_key"
             elif tool.credential_mode == "per_user" and state.bound is False:
-                reason, kind = "auth_needed", "binding"  # the account's binding is gone
+                reason, kind = "auth_needed", "binding"
                 mine = tool.account_user_id is not None and tool.account_user_id == actor
             else:
                 continue
@@ -183,7 +182,6 @@ class ConnectionGuardMiddleware(AgentMiddleware):
             problems.append((call, reason, item))
         return problems
 
-    # -- after the ToolNode --------------------------------------------------------
     @hook_config(can_jump_to=["end"])
     async def abefore_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
         messages = state["messages"]
@@ -200,7 +198,8 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         mine = [(m, p) for m, p in asked if any(i["fixable_by"] != "owner" for i in p["items"])]
         mine_ids = {id(m) for m, _ in mine}
         owner = [i for _, p in asked for i in p["items"] if i["fixable_by"] == "owner"]
-        await notify_owner(owner, run=_run_key(), tenants=self._tenants)
+        if self.policy.notify_connection_owners:
+            await notify_owner(owner, run=_run_key(), tenants=self._tenants)
         owner_only = [m for m, _ in asked if id(m) not in mine_ids]
         replaced = [resolved(m, "owner_reconnect_required") for m in owner_only]
         payload = bundle(
@@ -212,9 +211,9 @@ class ConnectionGuardMiddleware(AgentMiddleware):
             raise ConnectionBlockedError(payload)
         attempt, recorded = 0, recorded_answers()
         while True:
-            decision, attempt = ask(payload, attempt, recorded)  # the latest recorded answer wins
+            decision, attempt = ask(payload, attempt, recorded)
             if decision is None or (decision == "retry" and await self._still_broken(payload)):
-                continue  # 11.5: still not connected → the same interrupt again
+                continue
             break
         code = {"retry": "reconnected", "skip": "skipped", "cancel": "cancelled"}[decision]
         update: dict[str, Any] = {"messages": [*replaced, *(resolved(m, code) for m, _ in mine)]}
@@ -229,12 +228,11 @@ class ConnectionGuardMiddleware(AgentMiddleware):
             return False
         try:
             states = await self.policy.read_states(tools)
-        except Exception:  # noqa: BLE001 - let the model try again
+        except Exception:
             return False
         current = [states.get(tool.credential_id) for tool in tools]
         return any(state is not None and state.status != "active" for state in current)
 
-    # -- last re-check around each call ---------------------------------------------
     async def awrap_tool_call(
         self,
         request: ToolCallRequest,
@@ -262,8 +260,13 @@ def with_connection_guard(
 ) -> list[Any]:
     """``middleware`` plus the run's guard while run types are enforced (else unchanged)."""
 
-    if cfg.access_plan is None or not runtime_access_enforced():
+    if cfg.access_plan is None:
         return middleware
+    if not runtime_access_enforced():
+        from app.agent_runtime.room_news_connection import is_room_news_tool
+
+        if mode != "interrupt" or not any(is_room_news_tool(tool) for tool in tools):
+            return middleware
     policy = build_connection_guard_policy(cfg, tools, mode=mode)
     return [*middleware, ConnectionGuardMiddleware(policy)]
 

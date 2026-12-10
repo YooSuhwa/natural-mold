@@ -8,6 +8,7 @@ import { CompanyAdminGate } from './company-admin-gate'
 import { CompanyCatalogPolicyTab } from './company-catalog-policy-tab'
 import { CompanyCredentialsTab } from './company-credentials-tab'
 import { CompanyLlmTab } from './company-llm-tab'
+import { CompanyPromptCacheSection } from './company-prompt-cache-section'
 import { CompanyModelsTab } from './company-models-tab'
 
 const TABS = ['models', 'credentials', 'llm', 'catalog'] as const
@@ -17,7 +18,6 @@ function isTab(value: string): value is Tab {
   return (TABS as readonly string[]).includes(value)
 }
 
-/** S07 company models, shared credentials, service LLM and company catalog (admins only). */
 export function CompanyCatalogContent() {
   const t = useTranslations('orgAdmin.companySettings.catalogPage')
   const [tab, setTab] = useState<Tab>('models')
@@ -33,6 +33,7 @@ export function CompanyCatalogContent() {
             tabs={TABS.map((value) => ({ value, label: t(`tabs.${value}`) }))}
           />
           {tab === 'models' ? <CompanyModelsTab tenantId={tenantId} /> : null}
+          {tab === 'models' ? <CompanyPromptCacheSection tenantId={tenantId} /> : null}
           {tab === 'credentials' ? <CompanyCredentialsTab tenantId={tenantId} /> : null}
           {tab === 'llm' ? <CompanyLlmTab tenantId={tenantId} /> : null}
           {tab === 'catalog' ? <CompanyCatalogPolicyTab tenantId={tenantId} /> : null}

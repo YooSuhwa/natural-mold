@@ -62,13 +62,10 @@ async def _seed_run(status: str, *, active: bool) -> tuple[uuid.UUID, uuid.UUID,
 async def test_agent_delete_archives_and_requests_active_run_cancellation(
     client: AsyncClient, status: str
 ) -> None:
-    # Given: the agent owns a durable run whose worker still needs its rows.
     agent_id, conversation_id, run_id = await _seed_run(status, active=True)
 
-    # When: the owner deletes the agent through the real HTTP endpoint.
     response = await client.delete(f"/api/agents/{agent_id}")
 
-    # Then: archive preserves the graph and durably requests owner cancellation.
     assert response.status_code == 204
     async with TestSession() as db:
         agent = await db.get(Agent, agent_id)
@@ -84,10 +81,8 @@ async def test_agent_delete_archives_and_requests_active_run_cancellation(
         assert run.cancel_requested_at is not None
         assert run.cancellation_acknowledged_at is None
 
-    # When: restore is attempted before the durable owner acknowledgment.
     restore = await client.post(f"/api/agents/{agent_id}/restore")
 
-    # Then: archived state remains unchanged behind the typed conflict.
     assert restore.status_code == 409
     assert restore.json()["error"]["code"] == "AGENT_LIFECYCLE_EXECUTION_PENDING"
 
@@ -95,13 +90,10 @@ async def test_agent_delete_archives_and_requests_active_run_cancellation(
 async def test_agent_delete_archives_completed_history_without_physical_delete(
     client: AsyncClient,
 ) -> None:
-    # Given: durable finalization has finished and released the active run.
     agent_id, conversation_id, run_id = await _seed_run("completed", active=False)
 
-    # When: the owner deletes the agent.
     response = await client.delete(f"/api/agents/{agent_id}")
 
-    # Then: compatibility DELETE archives while retaining completed history.
     assert response.status_code == 204
     async with TestSession() as db:
         agent = await db.get(Agent, agent_id)

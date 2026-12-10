@@ -7,11 +7,10 @@ requires an active Tenant and both active owner memberships for the lease's
 exact binding. Only Organization ``archived`` is bypassed, and only for the
 exact live lease.
 
-Order is lock -> decide -> record -> release -> I/O: the authority
-transaction is rolled back (it only read) and its session/pooled connection
-returned *before* the context manager yields, so no row lock, transaction or
-connection is held across the dispatched leaf (provider HTTP send, tool call,
-child launch). The yielded :class:`DispatchPermit` carries no session.
+The authority transaction commits a Room supplement's dispatch receipt when
+the provider will receive a new requester instruction. Other dispatches
+roll back their read transaction. Both release the locks and connection before
+yielding the permit for the external provider, tool or child call.
 
 Parent-contract interpretation ("a serialized permit under these locks so
 archive and membership mutation have a deterministic winner"): the winner is
@@ -42,9 +41,10 @@ from app.agent_runtime.runtime_config import PreparedRunLease
 from app.authz.execution_lock_cursor import ExecutionProofError
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
+from app.chat_recovery.fence import current_run_fence
 from app.exceptions import AppError
 
-PermitKind = Literal["provider", "tool", "backend", "child_launch", "summary"]
+PermitKind = Literal["provider", "tool", "backend", "child_launch", "child_control", "summary"]
 SessionFactory = Callable[[], AsyncSession]
 
 DESCRIPTOR_NOT_PREPARED = "descriptor_not_prepared"
@@ -86,10 +86,68 @@ async def open_dispatch_permit(
     registry = get_prepared_run_registry()
     if registry.state(lease.binding.run_id) not in (LeaseState.ACTIVE, LeaseState.DISPATCHING):
         raise DispatchDeniedError("prepared_run_lease_missing")
+    binding = lease.binding
+    if binding.independent_job and kind in {"child_launch", "child_control"}:
+        raise DispatchDeniedError("independent_job_depth_exceeded")
+    context = _context(lease)
     async with session_factory() as db:
+        reserved = False
         try:
-            proof = await acquire_execution_proof(db, _context(lease), lease=lease)
-            registry.acquire(lease.binding, token=lease.token, digest=lease.digest)
+            if (room := binding.room_context) is not None:
+                from app.agent_runtime.room_credentials import (
+                    prepared_room_actor_policy,
+                    recheck_room_actor,
+                )
+                from app.authz.room_execution_scope import recheck_room_execution
+
+                policy = prepared_room_actor_policy(lease, kind=kind, descriptor_id=descriptor_id)
+                await recheck_room_execution(
+                    db,
+                    room,
+                    before_model=kind in {"provider", "summary"},
+                    before_tool=kind not in {"provider", "summary"},
+                    model_id=policy.model_id,
+                )
+                await recheck_room_actor(db, room, policy)
+                if kind in {"provider", "summary"}:
+                    from app.conversation_gate.room_model_materials import recheck_material_bytes
+
+                    await recheck_material_bytes(db, room)
+            if binding.independent_job:
+                from app.authz.independent_job_execution import authorize_independent_job_execution
+
+                if not await authorize_independent_job_execution(
+                    db,
+                    run_id=binding.run_id,
+                    conversation_id=binding.conversation_id,
+                    context=context,
+                ):
+                    raise DispatchDeniedError("independent_job_unavailable")
+            proof = await acquire_execution_proof(
+                db,
+                room or context,
+                lease=None if binding.independent_job or room is not None else lease,
+            )
+            if room is not None:
+                from app.agent_runtime.room_clock_approval import recheck_locked_clock
+                from app.agent_runtime.room_news_access import recheck_locked_news
+
+                await recheck_locked_clock(db, room, policy.tools)
+                await recheck_locked_news(db, room, policy.tools)
+                if kind in {"provider", "summary"}:
+                    from app.conversation_gate.room_model_materials import recheck_locked_materials
+
+                    await recheck_locked_materials(db, room)
+                from app.conversation_gate.room_model_supplements import lock_room_dispatch_owner
+
+                if (room.run_id, room.conversation_id) != (binding.run_id, binding.conversation_id):
+                    raise DispatchDeniedError("prepared_run_scope")
+                await lock_room_dispatch_owner(db, room, current_run_fence())
+            registry.acquire(binding, token=lease.token, digest=lease.digest)
+            if room is not None and kind == "provider":
+                from app.conversation_gate.room_model_supplements import reserve_locked_supplements
+
+                reserved = await reserve_locked_supplements(db, room)
         except AppError as error:
             await db.rollback()
             code = (
@@ -100,5 +158,8 @@ async def open_dispatch_permit(
             await db.rollback()
             raise DispatchDeniedError(error.code) from None
         permit = DispatchPermit(kind, descriptor_id, proof.archived_bypass)
-        await db.rollback()  # read-only proof: release every lock before the leaf
+        if reserved:
+            await db.commit()
+        else:
+            await db.rollback()
     yield permit

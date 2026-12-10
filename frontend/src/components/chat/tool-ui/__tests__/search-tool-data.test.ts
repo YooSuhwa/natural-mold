@@ -9,7 +9,7 @@ describe('parseSearchResults', () => {
   it('parses Tavily search response objects', () => {
     expect(
       parseSearchResults({
-        query: 'agentic os',
+        query: '에이전트 실행 환경',
         answer: 'summary',
         results: [
           {
@@ -166,6 +166,8 @@ describe('URL sanitize (신뢰 경계 밖 도구 결과)', () => {
     expect(searchItemUrl({ url: 'javascript:alert(1)' })).toBeUndefined()
     expect(searchItemUrl({ link: 'data:text/html,<script>1</script>' })).toBeUndefined()
     expect(searchItemUrl({ url: 'https://ok.example/a' })).toBe('https://ok.example/a')
+    expect(sanitizeExternalUrl('https://')).toBeUndefined()
+    expect(sanitizeExternalUrl('https://public.example@other.example/file')).toBeUndefined()
     expect(sanitizeExternalUrl('  http://ok.example ')).toBe('http://ok.example')
   })
 
@@ -173,6 +175,8 @@ describe('URL sanitize (신뢰 경계 밖 도구 결과)', () => {
     const { sanitizeThumbnailUrl } = await import('../search-tool-data')
     expect(sanitizeThumbnailUrl('https://img.example/a.jpg')).toBe('https://img.example/a.jpg')
     expect(sanitizeThumbnailUrl('/logo.webp')).toBe('/logo.webp')
+    expect(sanitizeThumbnailUrl('https://')).toBeUndefined()
+    expect(sanitizeThumbnailUrl('https://user@example.test/image.png')).toBeUndefined()
     expect(sanitizeThumbnailUrl('//evil.example/a.jpg')).toBeUndefined()
     expect(sanitizeThumbnailUrl('javascript:alert(1)')).toBeUndefined()
   })

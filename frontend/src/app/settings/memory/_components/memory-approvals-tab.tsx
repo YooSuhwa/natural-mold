@@ -21,7 +21,6 @@ import {
 import type { MemoryProposal, MemoryProposalSource } from '@/lib/types'
 import type { MemoryAgentOption } from './memory-form-fields'
 
-/** How a proposal is labelled and grouped; `profile` splits into add and remove. */
 const CHANGE_KINDS = [
   'create',
   'merge',
@@ -32,6 +31,7 @@ const CHANGE_KINDS = [
   'pin',
   'profileAdd',
   'profileRemove',
+  'triggerMemo',
   'unknown',
 ] as const
 type ChangeKind = (typeof CHANGE_KINDS)[number]
@@ -47,21 +47,23 @@ const BULK_REASONS = new Set([
 
 function changeKind(proposal: MemoryProposal): ChangeKind {
   if (proposal.action === 'profile') {
-    return proposal.profile_change?.op === 'remove' ? 'profileRemove' : 'profileAdd'
+    const op = proposal.profile_change?.op
+    if (op === 'replace_section') return 'triggerMemo'
+    return op === 'remove' ? 'profileRemove' : 'profileAdd'
   }
   return (CHANGE_KINDS as readonly string[]).includes(proposal.action)
     ? (proposal.action as ChangeKind)
     : 'unknown'
 }
 
-/** Truthy flag keys, minus what the sensitivity and origin badges already show. */
 function proposalFlags(proposal: MemoryProposal): string[] {
   return Object.entries(proposal.flags ?? {})
     .filter(
       ([key, value]) =>
         Boolean(value) &&
         key !== proposal.sensitivity &&
-        !(key === 'consolidation' && proposal.origin === 'consolidation'),
+        !(key === 'consolidation' && proposal.origin === 'consolidation') &&
+        key !== 'trigger_memo',
     )
     .map(([key]) => key)
 }
@@ -76,10 +78,6 @@ interface SkippedRow {
   content: string
 }
 
-/**
- * 승인 대기 (plan 15, 5.9): memory and profile proposals with a before/after view. Only
- * unmarked proposals (`bulk_block === null`) can be approved in bulk (5.6).
- */
 export function MemoryApprovalsTab({ agents }: { agents: MemoryAgentOption[] }) {
   const t = useTranslations('appSettings.memory.approvals')
   const proposals = useMemoryProposals('pending')
@@ -89,7 +87,6 @@ export function MemoryApprovalsTab({ agents }: { agents: MemoryAgentOption[] }) 
   const [skipped, setSkipped] = useState<SkippedRow[]>([])
 
   const eligible = rows.filter((row) => row.bulk_block === null).map((row) => row.id)
-  // Derived, so a decided or refetched-away proposal never stays selected.
   const chosen = selected.filter((id) => eligible.includes(id))
   const excluded = rows.length - eligible.length
   const allChosen = eligible.length > 0 && chosen.length === eligible.length
@@ -247,7 +244,6 @@ function ProposalItem({
   const [draft, setDraft] = useState(proposal.content)
   const pending = approve.isPending || reject.isPending || editAndApprove.isPending
   const kind = changeKind(proposal)
-  // The server refuses edits of consolidation proposals (MEMORY_PROPOSAL_NOT_EDITABLE).
   const editable = proposal.action === 'create'
   const flags = proposalFlags(proposal)
 
@@ -257,7 +253,6 @@ function ProposalItem({
       setEditing(false)
       toast.success(done)
     } catch (error) {
-      // A stale proposal answers with the server's reason; the hook refetches the queue.
       toast.error(errorMessage(error, t('toast.failed')))
     }
   }
@@ -394,7 +389,17 @@ function ProposalItem({
   )
 }
 
-/** Before (`sources`, as they are now) and after (`content` / `profile_change`). */
+function LineList({ lines }: { lines?: string[] }) {
+  const items = Array.isArray(lines) ? lines.filter((line) => typeof line === 'string') : []
+  return (
+    <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-foreground">
+      {items.map((line, index) => (
+        <li key={`${index}-${line}`}>{line}</li>
+      ))}
+    </ul>
+  )
+}
+
 function ProposalDiff({ proposal, kind }: { proposal: MemoryProposal; kind: ChangeKind }) {
   const t = useTranslations('appSettings.memory.approvals')
   const sources = proposal.sources
@@ -440,6 +445,22 @@ function ProposalDiff({ proposal, kind }: { proposal: MemoryProposal; kind: Chan
                   <p className="text-xs font-medium text-muted-foreground">{t('sources')}</p>
                   {sourceList}
                 </div>
+              ) : null}
+            </div>
+          ),
+        }
+      case 'triggerMemo':
+        return {
+          before: <p className="text-sm text-muted-foreground">{t('outcome.triggerMemoBefore')}</p>,
+          after: (
+            <div className="space-y-2" data-testid={`memory-proposal-trigger-memo-${proposal.id}`}>
+              <p className="text-xs font-medium text-muted-foreground">{t('triggerRecent')}</p>
+              <LineList lines={change?.recent} />
+              {change?.tips && change.tips.length > 0 ? (
+                <>
+                  <p className="text-xs font-medium text-muted-foreground">{t('triggerTips')}</p>
+                  <LineList lines={change.tips} />
+                </>
               ) : null}
             </div>
           ),

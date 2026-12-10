@@ -40,7 +40,6 @@ class LdapSettings:
     group_filter: str | None
     attributes: dict[str, str]
     ca_certificate: str | None
-    # Checked public addresses to dial (SSRF guard); empty = dial the host name.
     addresses: tuple[str, ...] = ()
 
 
@@ -73,7 +72,7 @@ class UnavailableDirectory:
 
 
 _directory: LdapDirectory = UnavailableDirectory()
-RESOLVER: Resolver = system_resolver  # test seam
+RESOLVER: Resolver = system_resolver
 
 
 def directory() -> LdapDirectory:

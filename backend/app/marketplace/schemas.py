@@ -1,7 +1,5 @@
 """Pydantic schemas — marketplace catalog/install/publish API contracts.
 
-Per ``docs/design-docs/marketplace-module-contracts.md`` §3 + Spec §10.8.
-
 Leaf module — must not import from any other ``app.marketplace`` module.
 Only standard typing + ``app.models`` (forward refs) allowed.
 """
@@ -13,10 +11,6 @@ from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-
-# ---------------------------------------------------------------------------
-# Origin / publication / installation summaries (embedded in many responses)
-# ---------------------------------------------------------------------------
 
 
 class ResourceOriginSummaryOut(BaseModel):
@@ -51,9 +45,7 @@ class ResourcePublicationSummaryOut(BaseModel):
         "disabled",
     ]
     item_id: uuid.UUID | None = None
-    visibility: Literal[
-        "private", "restricted", "public", "unlisted", "system"
-    ] | None = None
+    visibility: Literal["private", "restricted", "public", "unlisted", "system"] | None = None
     status: Literal["draft", "published", "deprecated", "disabled"] | None = None
     is_listed: bool = False
     latest_version_id: uuid.UUID | None = None
@@ -77,11 +69,6 @@ class CredentialSummaryOut(BaseModel):
     required_count: int = 0
     optional_count: int = 0
     missing_required_count: int = 0
-
-
-# ---------------------------------------------------------------------------
-# Version
-# ---------------------------------------------------------------------------
 
 
 class MarketplaceVersionSummary(BaseModel):
@@ -119,11 +106,6 @@ class MarketplaceVersionDetail(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-# ---------------------------------------------------------------------------
-# Item
-# ---------------------------------------------------------------------------
-
-
 class MarketplaceItemOut(BaseModel):
     """Catalog row + detail response (Spec §10.8).
 
@@ -155,9 +137,6 @@ class MarketplaceItemOut(BaseModel):
     origin_summary: ResourceOriginSummaryOut | None = None
     publication_summary: ResourcePublicationSummaryOut
     installation: MarketplaceInstallationSummary
-    # owner / super_user 시점에만 채워진다 (frontend 가 ACL revoke UI 에서
-    # 사용). 다른 user 응답에서는 None — list 자체가 leak 되면 enumeration
-    # oracle 위반.
     acl_user_ids: list[uuid.UUID] | None = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -172,11 +151,6 @@ class MarketplaceItemsPage(BaseModel):
     total: int | None = None
     has_more: bool
     next_offset: int | None = None
-
-
-# ---------------------------------------------------------------------------
-# Credential requirements
-# ---------------------------------------------------------------------------
 
 
 class CredentialRequirementOut(BaseModel):
@@ -198,19 +172,12 @@ class CredentialRequirementIn(CredentialRequirementOut):
     env_map: dict[str, str] | None = None
 
 
-# ---------------------------------------------------------------------------
-# Install / update
-# ---------------------------------------------------------------------------
-
-
 class InstallMarketplaceItemIn(BaseModel):
     version_id: uuid.UUID | None = None
     name_override: str | None = None
     credential_bindings: dict[str, uuid.UUID] = Field(default_factory=dict)
     install_missing_credentials: Literal["reject", "needs_setup"] = "needs_setup"
-    install_mode: Literal[
-        "reuse_or_update", "new_copy", "overwrite_existing"
-    ] = "reuse_or_update"
+    install_mode: Literal["reuse_or_update", "new_copy", "overwrite_existing"] = "reuse_or_update"
 
 
 class UpdateMarketplaceInstallationIn(BaseModel):
@@ -243,8 +210,6 @@ class AgentBlueprintOut(BaseModel):
     icon_id: str | None = None
     tags: list[str] | None = None
     categories: list[str] | None = None
-    # ``spec`` is omitted (None) in list responses to keep the payload
-    # small; the detail endpoint always populates it.
     spec: dict[str, Any] | None = None
     spec_hash: str
     source_marketplace_item_id: uuid.UUID | None = None
@@ -264,14 +229,9 @@ class CreateAgentFromBlueprintIn(BaseModel):
     model_id: uuid.UUID | None = None
     model_fallback_ids: list[uuid.UUID] | None = None
     credential_bindings: dict[str, uuid.UUID] = Field(default_factory=dict)
-    dependency_strategy: Literal[
-        "reuse_existing", "install_missing", "always_new"
-    ] = "install_missing"
-
-
-# ---------------------------------------------------------------------------
-# Publish (Slice C; declared here so origin_service / routers can reference)
-# ---------------------------------------------------------------------------
+    dependency_strategy: Literal["reuse_existing", "install_missing", "always_new"] = (
+        "install_missing"
+    )
 
 
 class PublishSkillIn(BaseModel):
@@ -289,7 +249,6 @@ class PublishSkillIn(BaseModel):
     @model_validator(mode="after")
     def _validate_acl(self) -> PublishSkillIn:
         if self.visibility == "restricted" and not self.acl_user_ids:
-            # Match the error_codes ``marketplace_acl_required`` (400).
             raise ValueError("marketplace_acl_required")
         return self
 
@@ -377,11 +336,6 @@ class MarketplaceItemACLIn(BaseModel):
 
     user_ids: list[uuid.UUID] = Field(default_factory=list)
     permission: Literal["view", "install", "manage"] = "install"
-
-
-# ---------------------------------------------------------------------------
-# Catalog filters
-# ---------------------------------------------------------------------------
 
 
 class MarketplaceItemListFilters(BaseModel):

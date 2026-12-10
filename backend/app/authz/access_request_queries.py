@@ -52,7 +52,7 @@ def _box_filter(box: RequestBox, ctx: OrgContext) -> ColumnElement[bool]:
 
 def effective_status(row: AccessRequest) -> str:
     expires = row.expires_at
-    if expires.tzinfo is None:  # SQLite returns naive UTC
+    if expires.tzinfo is None:
         expires = expires.replace(tzinfo=UTC)
     if row.status == "pending" and expires <= now():
         return "expired"
@@ -89,8 +89,8 @@ async def _owned(db: AsyncSession, rows: Sequence[AccessRequest], ctx: OrgContex
     return found
 
 
-async def _names(db: AsyncSession, rows: Sequence[AccessRequest]) -> dict[UUID, str]:
-    names: dict[UUID, str] = {}
+async def _names(db: AsyncSession, rows: Sequence[AccessRequest]) -> dict[UUID, str | None]:
+    names: dict[UUID, str | None] = {}
     for name, kind in SHARE_TYPES.items():
         ids = {row.resource_id for row in rows if row.resource_type == name}
         if ids:

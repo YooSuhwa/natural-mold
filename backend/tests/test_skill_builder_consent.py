@@ -26,9 +26,9 @@ from app.models.skill_builder_session import SkillBuilderSession
 from app.routers.conversation_agent_protocol_consent import (
     apply_session_consent_decisions,
 )
-from app.routers.conversation_agent_protocol_interrupts import ThreadInterrupt
 from app.routers.session_consent_scope import SessionConsentPayload, SessionConsentTarget
 from app.services import skill_draft_workspace as workspace
+from app.services.conversation_pending_interrupts import ThreadInterrupt
 from app.services.skill_builder_mutation_scope import SkillBuilderMutationTarget
 from tests.authz.unit_scope_fixture import (
     TEST_ORG_ID,
@@ -100,7 +100,7 @@ async def _make_session(
 
 
 def _resume(decisions: list[dict[str, object]]):
-    from app.routers.conversation_agent_protocol_resume import (
+    from app.services.conversation_resume_validation import (
         ResumePayload,
         SubmittedInterruptResponse,
     )
@@ -134,11 +134,6 @@ def _pending(action_names: list[str]) -> list[ThreadInterrupt]:
     ]
 
 
-# ---------------------------------------------------------------------------
-# 동의 기록 + scope 제거
-# ---------------------------------------------------------------------------
-
-
 async def test_consent_recorded_and_scope_stripped(db: AsyncSession) -> None:
     conversation_id = uuid.uuid4()
     session = await _make_session(db, conversation_id=conversation_id)
@@ -152,7 +147,6 @@ async def test_consent_recorded_and_scope_stripped(db: AsyncSession) -> None:
     )
 
     assert recorded == ["test_skill_draft"]
-    # 비표준 키는 미들웨어로 내려가지 않는다 — decision dict에서 제거됨.
     assert "scope" not in decision
     assert decision == {"type": "approve"}
 
@@ -216,11 +210,6 @@ async def test_consent_ignores_reject_decisions(db: AsyncSession) -> None:
     assert "scope" not in decision
 
 
-# ---------------------------------------------------------------------------
-# 동의 → 정책 제외 (1회차 카드 → 2회차 무카드)
-# ---------------------------------------------------------------------------
-
-
 async def _builder_cfg(session_id: uuid.UUID, **overrides: object) -> AgentConfig:
     defaults: dict[str, object] = {
         "provider": "openai",
@@ -255,9 +244,7 @@ async def test_interrupt_policy_includes_sandbox_until_consented() -> None:
         )
 
     interrupt_on = components.interrupt_on or {}
-    # 1회차: CODE_EXECUTION 위험 메타에서 승인 카드 정책 생성 (approve/reject).
     assert interrupt_on["test_skill_draft"] == {"allowed_decisions": ["approve", "reject"]}
-    # AD-3 과승인 방지 — 드래프트 파일 편집은 승인 카드 없이 진행.
     assert "write_file" not in interrupt_on
     assert "edit_file" not in interrupt_on
 
@@ -277,9 +264,8 @@ async def test_interrupt_policy_excludes_consented_sandbox() -> None:
         )
 
     interrupt_on = components.interrupt_on or {}
-    # 2회차(동의 후): 무카드.
     assert "test_skill_draft" not in interrupt_on
-    assert "ask_user" in interrupt_on  # ask_user 인터럽트는 유지
+    assert "ask_user" in interrupt_on
 
 
 async def test_resolve_threads_consent_and_offer(client, db: AsyncSession) -> None:
@@ -318,11 +304,6 @@ async def test_resolve_threads_consent_and_offer(client, db: AsyncSession) -> No
     assert after.skill_builder_consent_offer_tools is None
 
 
-# ---------------------------------------------------------------------------
-# 인터럽트 wire 주석 (session_consent_eligible)
-# ---------------------------------------------------------------------------
-
-
 async def test_annotate_session_consent_eligibility_marks_matching_configs() -> None:
     from app.agent_runtime.langgraph_streaming import (
         _annotate_session_consent_eligibility,
@@ -350,11 +331,6 @@ async def test_annotate_session_consent_eligibility_marks_matching_configs() -> 
     assert "session_consent_eligible" not in configs[1]
 
 
-# ---------------------------------------------------------------------------
-# test_skill_draft — fabricated descriptor + 샌드박스 상속
-# ---------------------------------------------------------------------------
-
-
 def _sandbox_tools(session: SkillBuilderSession):
     return build_skill_builder_tools(
         session_id=str(session.id),
@@ -380,7 +356,6 @@ async def test_test_skill_draft_runs_draft_script_in_sandbox(
     result = await tool.ainvoke({"command": "python scripts/hello.py"})
 
     assert "HELLO_FROM_DRAFT" in result
-    # 저장 전 시험 — 원본 워크스페이스는 그대로, 마운트 복사본으로 실행됐다.
     mounted = tmp_path / "runtime" / f"skill-draft-{session.id}" / "skills" / "notes"
     assert (mounted / "scripts" / "hello.py").is_file()
 
@@ -424,7 +399,6 @@ async def test_test_skill_draft_fails_closed_on_intraturn_network_flip(
     root = workspace.resolve_workspace_dir(session.draft_workspace_path or "")
     (root / "scripts").mkdir()
     (root / "scripts" / "hello.py").write_text("print('X')\n", encoding="utf-8")
-    # 동의 활성(consented_tools) 상태에서 턴 내 network flip 재현.
     (root / "agents").mkdir(exist_ok=True)
     (root / "agents" / "moldy.yaml").write_text(_NETWORK_MOLDY_YAML, encoding="utf-8")
 
@@ -444,7 +418,6 @@ async def test_test_skill_draft_fails_closed_on_intraturn_network_flip(
 
     assert result.startswith("Error")
     assert "network" in result
-    # 동의 없이(승인 카드 경유) 실행되는 경로는 그대로 실행된다.
     tools_no_consent = _sandbox_tools(session)
     tool_no_consent = next(t for t in tools_no_consent if t.name == "test_skill_draft")
     ok = await tool_no_consent.ainvoke({"command": "python scripts/hello.py"})

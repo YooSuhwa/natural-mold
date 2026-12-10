@@ -103,8 +103,6 @@ async def _apply(db: AsyncSession, scenario: SummaryScenario, operation: Operati
 async def test_summary_service_requires_current_private_conversation(
     db: AsyncSession, summary_scenario: SummaryScenario, operation: Operation
 ) -> None:
-    # Given a persisted pinned snapshot in a declared private conversation.
-    # When an own, foreign or revoked actor calls the real summary service.
     if summary_scenario.denied:
         with pytest.raises(AppError) as rejected:
             await _apply(db, summary_scenario, operation)
@@ -114,7 +112,6 @@ async def test_summary_service_requires_current_private_conversation(
     await db.flush()
     db.expunge_all()
     row = await db.get(ConversationPinnedSummary, summary_scenario.conversation.id)
-    # Then only an active private owner can alter or read the child snapshot.
     if summary_scenario.denied or operation == "read":
         assert row is not None and row.snapshot_text == "Original snapshot"
     elif operation == "pin":

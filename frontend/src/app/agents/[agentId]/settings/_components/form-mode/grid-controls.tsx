@@ -7,8 +7,6 @@ import { PlusIcon, Trash2Icon } from 'lucide-react'
 import { useAgentAccess } from '@/components/agent/agent-access-context'
 import { Button } from '@/components/ui/button'
 
-// "+ 추가" and the row trash button edit the agent: read-only viewers see neither (13.9).
-
 export function EditOnlyAddButton({ label, onClick }: { label: string; onClick: () => void }) {
   const { canEdit } = useAgentAccess()
   if (!canEdit) return null
@@ -23,10 +21,11 @@ export function EditOnlyAddButton({ label, onClick }: { label: string; onClick: 
 interface RowProps {
   icon: ReactNode
   name: string
+  note?: string
   onRemove: () => void
 }
 
-export function Row({ icon, name, onRemove }: RowProps) {
+export function Row({ icon, name, note, onRemove }: RowProps) {
   const tc = useTranslations('common')
   const { canEdit } = useAgentAccess()
   return (
@@ -34,6 +33,9 @@ export function Row({ icon, name, onRemove }: RowProps) {
       <div className="flex min-w-0 items-center gap-2">
         {icon}
         <span className="truncate text-sm">{name}</span>
+        {note ? (
+          <span className="shrink-0 moldy-ui-caption text-muted-foreground">{note}</span>
+        ) : null}
       </div>
       {canEdit ? (
         <div className="flex shrink-0 items-center gap-1">

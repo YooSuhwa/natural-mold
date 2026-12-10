@@ -15,8 +15,11 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.memory_scope import memory_owned_by
+from app.agent_runtime.memory_paths import memory_access
+from app.authz.memory_agent_access import shared_memory_agent_ids
+from app.authz.memory_scope import memory_owned_by, private_memory_record_predicate
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 from app.exceptions import ValidationError
 from app.models.memory import (
     AgentMemorySettings,
@@ -36,6 +39,7 @@ from app.services.memory_policy import (
     tenant_memory_policy,
 )
 from app.services.memory_service import MemoryShape, WriteChannel
+from app.services.memory_settings_reads import peek_user_settings
 
 WriteResultKind = Literal["saved", "proposed", "duplicate", "rejected"]
 
@@ -96,13 +100,13 @@ async def _forget_erasure(db: AsyncSession, context: OrgContext, content: str) -
 
 
 async def _duplicate(
-    db: AsyncSession, context: OrgContext, write: MemoryWrite
+    db: AsyncSession, context: OrgContext, write: MemoryWrite, shared: frozenset[uuid.UUID]
 ) -> MemoryRecord | None:
     """An active memory of the same scope with the same normalized text (always safe)."""
     agent = write.agent_id if write.scope == "agent" else None
     rows = await db.scalars(
         select(MemoryRecord).where(
-            memory_owned_by(MemoryRecord, context),
+            private_memory_record_predicate(context, shared),
             MemoryRecord.scope == write.scope,
             MemoryRecord.agent_id.is_(None) if agent is None else MemoryRecord.agent_id == agent,
             MemoryRecord.status == "active",
@@ -112,8 +116,14 @@ async def _duplicate(
     return next((row for row in rows if content_fingerprint(row.content) == wanted), None)
 
 
-async def _mode(db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | None):
-    settings = await memory_service.get_user_settings(db, context.user_id)
+async def _mode(
+    db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | None, *, peek: bool = False
+):
+    settings = (
+        await peek_user_settings(db, context.user_id)
+        if peek
+        else await memory_service.get_user_settings(db, context.user_id)
+    )
     tenant = tenant_memory_policy(await _tenant_settings(db, context.tenant_id))
     mode = effective_mode(
         memory_enabled=settings.memory_enabled,
@@ -128,7 +138,6 @@ async def _mode(db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | Non
                 AgentMemorySettings.agent_id == agent_id
             )
         )
-        # The agent's override narrows only (5.2 "더 좁게만").
         if override == "off":
             axes["records"] = "off"
         elif override == "ask" and axes["records"] == "auto":
@@ -136,22 +145,34 @@ async def _mode(db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | Non
     return mode, axes, tenant
 
 
-mode_for = _mode  # the consolidation job reads the same axes (plan 15, 5.6)
+mode_for = _mode
 
 
 async def write_memory(
     db: AsyncSession, *, context: OrgContext, write: MemoryWrite
 ) -> MemoryWriteResult:
     """Check, decide and store; raises ``ValidationError`` for text that may never be kept."""
+    access = memory_access(write.run_path)
+    attached = access.user_scope if write.scope == "user" else access.agent_scope
+    if isinstance(context, RoomExecutionContext) or not attached:
+        return MemoryWriteResult("rejected", reason="scope_not_attached")
+    shared = await shared_memory_agent_ids(db, write.agent_id, context)
+    if write.conversation_id is not None:
+        await memory_service.validate_source_conversation(
+            db,
+            conversation_id=write.conversation_id,
+            context=context,
+            shared=shared,
+        )
     checked = memory_service.check_text(write.content)
     mode, axes, tenant = await _mode(db, context, write.agent_id)
     if "contact" in checked.flags and not tenant.contacts_allowed:
         raise ValidationError("MEMORY_CONTACT_NOT_ALLOWED", "연락처는 기억으로 저장할 수 없습니다")
     if write.shape.origin == "user_stated":
-        await _forget_erasure(db, context, write.content)  # the person chose to keep it again
+        await _forget_erasure(db, context, write.content)
     elif await _erased(db, context, write.content):
         return MemoryWriteResult("rejected", reason="MEMORY_ERASED")
-    existing = await _duplicate(db, context, write)
+    existing = await _duplicate(db, context, write, shared)
     if existing is not None:
         return MemoryWriteResult("duplicate", record=existing)
     shape = memory_service.with_check(write.shape, checked)

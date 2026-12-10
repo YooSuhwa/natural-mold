@@ -74,11 +74,11 @@ class _ImportVisitor(ast.NodeVisitor):
             return True
         return False
 
-    def visit_Import(self, node: ast.Import) -> None:  # noqa: N802
+    def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             self._add_target(alias.name)
 
-    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:  # noqa: N802
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         package = (
             self.source.module
             if self.source.path.endswith("/__init__.py")
@@ -106,7 +106,7 @@ class _ImportVisitor(ast.NodeVisitor):
     visit_AsyncFunctionDef = _visit_scope  # noqa: N815
     visit_ClassDef = _visit_scope  # noqa: N815
 
-    def visit_Call(self, node: ast.Call) -> None:  # noqa: N802
+    def visit_Call(self, node: ast.Call) -> None:
         callee = self._dynamic_callee(node.func)
         if callee is not None:
             literal = (

@@ -14,7 +14,7 @@ from datetime import date as date_type
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.models.daily_spend_agent import DailySpendAgent
 from app.models.daily_spend_model import DailySpendModel
@@ -34,7 +34,7 @@ def queue() -> DailySpendUpdateQueue:
     """Fresh queue per test, wired to the test session factory."""
 
     q = DailySpendUpdateQueue(flush_interval_sec=0.1, batch_size=50, max_queue_size=1000)
-    q._session_factory = TestSession  # type: ignore[assignment] — test-only override
+    q._session_factory = TestSession
     return q
 
 
@@ -56,7 +56,7 @@ def _entry(
         tokens_in=tokens_in,
         tokens_out=tokens_out,
         cost_usd=Decimal(cost),
-        org_id=ORG_ID,  # F-14: aggregates are keyed (org_id, date, target)
+        org_id=ORG_ID,
         tenant_id=TENANT_ID,
     )
 
@@ -129,7 +129,6 @@ async def test_loop_flushes_after_interval(queue: DailySpendUpdateQueue) -> None
     await queue.start()
     try:
         queue.add(_entry(user_id))
-        # Wait up to 1.5s for the loop to flush (interval is 0.1s).
         for _ in range(15):
             async with TestSession() as db:
                 rows = (await db.execute(select(DailySpendUser))).scalars().all()
@@ -147,13 +146,11 @@ async def test_stop_drains_remaining_entries(queue: DailySpendUpdateQueue) -> No
     """``stop`` flushes whatever is buffered before cancelling the task."""
 
     user_id = uuid.uuid4()
-    # Use a long flush interval so the loop won't fire on its own.
-    queue._flush_interval = 30.0  # type: ignore[assignment]
+    queue._flush_interval = 30.0
     await queue.start()
     try:
         for _ in range(5):
             queue.add(_entry(user_id, tokens_in=1, tokens_out=1, cost="0.0001"))
-        # Give the loop a beat to pick up the first entry.
         await asyncio.sleep(0.05)
     finally:
         await queue.stop()
@@ -166,18 +163,44 @@ async def test_stop_drains_remaining_entries(queue: DailySpendUpdateQueue) -> No
 
 
 @pytest.mark.asyncio
-async def test_add_outside_running_loop_is_noop() -> None:
-    """``add`` from a sync context degrades to a warning instead of raising."""
+async def test_saturated_queue_warns_and_only_books_the_accepted_entry(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    queue = DailySpendUpdateQueue(max_queue_size=1)
+    queue._session_factory = TestSession
+    accepted, dropped = uuid.uuid4(), uuid.uuid4()
+    queue.add(_entry(accepted))
+    queue.add(_entry(dropped))
+    await queue.stop()
+    async with TestSession() as db:
+        assert list(await db.scalars(select(DailySpendUser.user_id))) == [accepted]
+    assert "spend queue is full" in caplog.text
 
-    q = DailySpendUpdateQueue()
-    # Calling without ``start`` and without an active loop binding
-    # should not raise — but the test runner *is* running an event loop, so
-    # we exercise the QueueFull degrade path instead by saturating it.
-    q._max_queue_size = 1  # type: ignore[assignment]
-    q._session_factory = TestSession  # type: ignore[assignment]
-    q.add(_entry(uuid.uuid4()))
-    # Second add should be silently dropped.
-    q.add(_entry(uuid.uuid4()))
+
+@pytest.mark.asyncio
+async def test_failed_batch_rolls_back_all_axes_and_logs_loss(
+    queue: DailySpendUpdateQueue, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with TestSession() as db:
+        await db.execute(
+            text(
+                "CREATE TRIGGER fail_agent_charge BEFORE INSERT ON daily_spend_agent "
+                "BEGIN SELECT RAISE(ABORT, 'simulated database failure'); END"
+            )
+        )
+        await db.commit()
+    try:
+        await queue.start()
+        queue.add(_entry(uuid.uuid4(), agent_id=uuid.uuid4()))
+        await asyncio.wait_for(queue.stop(), 5)
+        async with TestSession() as db:
+            assert await db.scalar(select(DailySpendUser.id)) is None
+            assert await db.scalar(select(DailySpendAgent.id)) is None
+        assert "spend batch flush raised" in caplog.text
+    finally:
+        async with TestSession() as db:
+            await db.execute(text("DROP TRIGGER fail_agent_charge"))
+            await db.commit()
 
 
 @pytest.mark.asyncio
@@ -185,7 +208,7 @@ async def test_distinct_dates_create_separate_rows(queue: DailySpendUpdateQueue)
     user_id = uuid.uuid4()
     yesterday = date_type.today().replace(day=max(1, date_type.today().day - 1))
     today = date_type.today()
-    if yesterday == today:  # first of month edge — skip
+    if yesterday == today:
         return
 
     await queue._flush_batch(
@@ -203,7 +226,6 @@ async def test_distinct_dates_create_separate_rows(queue: DailySpendUpdateQueue)
 @pytest.mark.asyncio
 async def test_decimal_cost_precision_preserved(queue: DailySpendUpdateQueue) -> None:
     user_id = uuid.uuid4()
-    # Sub-cent precision (Anthropic Haiku territory).
     await queue._flush_batch(
         [
             _entry(user_id, cost="0.00000037"),
@@ -213,5 +235,32 @@ async def test_decimal_cost_precision_preserved(queue: DailySpendUpdateQueue) ->
     async with TestSession() as db:
         rows = (await db.execute(select(DailySpendUser))).scalars().all()
         assert len(rows) == 1
-        # 0.00000037 + 0.00000063 = 0.00000100
         assert rows[0].total_cost_usd == Decimal("0.00000100")
+
+
+@pytest.mark.asyncio
+async def test_stop_waits_for_an_in_flight_database_write(
+    queue: DailySpendUpdateQueue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+    flush = queue._flush_batch
+    user_id = uuid.uuid4()
+
+    async def slow_flush(entries: list[SpendEntry]) -> None:
+        started.set()
+        await release.wait()
+        await flush(entries)
+
+    monkeypatch.setattr(queue, "_flush_batch", slow_flush)
+    await queue.start()
+    queue.add(_entry(user_id))
+    await asyncio.wait_for(started.wait(), 5)
+    stopping = asyncio.create_task(queue.stop())
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.wait_for(stopping, 5)
+
+    async with TestSession() as db:
+        row = await db.scalar(select(DailySpendUser).where(DailySpendUser.user_id == user_id))
+        assert row is not None and row.request_count == 1

@@ -48,7 +48,6 @@ def _write_spill(backend: ScopedOffloadBackend, name: str, content: str = "secre
 def test_gc_rejects_target_replaced_before_lock_without_deleting_replacement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     _write_spill(backend, "tool", "original")
     target = backend._current_run_root
@@ -64,7 +63,6 @@ def test_gc_rejects_target_replaced_before_lock_without_deleting_replacement(
 
     monkeypatch.setattr(offload_storage_lifecycle, "conversation_mutation_lock", swap_before_lock)
 
-    # When / Then
     with pytest.raises(OffloadSecurityError, match="changed"):
         backend.gc_spill_run()
     assert (target / "replacement").read_text() == "keep"
@@ -73,7 +71,6 @@ def test_gc_rejects_target_replaced_before_lock_without_deleting_replacement(
 def test_gc_rejects_target_replaced_after_validation_without_deleting_replacement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     _write_spill(backend, "tool", "original")
     target = backend._current_run_root
@@ -93,7 +90,6 @@ def test_gc_rejects_target_replaced_after_validation_without_deleting_replacemen
         offload_storage_cleanup, "_remove_directory_contents", swap_after_validation
     )
 
-    # When / Then
     with pytest.raises(OffloadSecurityError, match="changed"):
         backend.gc_spill_run()
     assert (target / "replacement").read_text() == "keep"
@@ -102,7 +98,6 @@ def test_gc_rejects_target_replaced_after_validation_without_deleting_replacemen
 def test_gc_rejects_file_replaced_before_unlink_without_deleting_replacement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     _write_spill(backend, "tool", "original")
     physical = next(backend._current_spill_root.iterdir())
@@ -119,7 +114,6 @@ def test_gc_rejects_file_replaced_before_unlink_without_deleting_replacement(
 
     monkeypatch.setattr(offload_storage_cleanup, "_unlink_regular", swap_before_unlink)
 
-    # When / Then
     with pytest.raises(OffloadSecurityError, match="changed"):
         backend.gc_spill_run()
     assert physical.read_text() == "replacement"
@@ -128,7 +122,6 @@ def test_gc_rejects_file_replaced_before_unlink_without_deleting_replacement(
 def test_delete_fences_and_removes_conversation_created_before_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     original_lock = offload_storage_lifecycle.conversation_deletion_lock
     created: list[ScopedOffloadBackend] = []
 
@@ -140,14 +133,12 @@ def test_delete_fences_and_removes_conversation_created_before_lock(
 
     monkeypatch.setattr(offload_storage_lifecycle, "conversation_deletion_lock", create_before_lock)
 
-    # When
     receipt = delete_conversation_offloads(
         tmp_path,
         owner_id="user-a",
         conversation_id="conversation-a",
     )
 
-    # Then
     assert receipt.history_files == 0 and receipt.spill_files == 0
     assert len(created) == 1
     assert not created[0]._current_spill_root.exists()
@@ -158,7 +149,6 @@ def test_delete_fences_and_removes_conversation_created_before_lock(
 def test_run_gc_preserves_run_created_after_absent_preflight(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     assert backend.gc_spill_run().removed_runs == 1
     original_lock = offload_storage_lifecycle.conversation_mutation_lock
@@ -172,10 +162,8 @@ def test_run_gc_preserves_run_created_after_absent_preflight(
 
     monkeypatch.setattr(offload_storage_lifecycle, "conversation_mutation_lock", create_before_lock)
 
-    # When
     receipt = backend.gc_spill_run()
 
-    # Then
     assert (receipt.removed_runs, receipt.removed_files) == (0, 0)
     assert len(created) == 1
     assert created[0]._current_run_root.is_dir()
@@ -184,7 +172,6 @@ def test_run_gc_preserves_run_created_after_absent_preflight(
 def test_deletion_fence_creation_fsyncs_fence_and_lock_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     observed: list[tuple[int, int]] = []
     original_fsync = os.fsync
@@ -196,11 +183,9 @@ def test_deletion_fence_creation_fsyncs_fence_and_lock_root(
 
     monkeypatch.setattr(offload_storage_lock.os, "fsync", record_fsync)
 
-    # When
     with offload_storage_lock.conversation_deletion_lock(backend._mutation_scope):
         pass
 
-    # Then
     lock_root = tmp_path / ".moldy-internal" / "gc-lock"
     fence = next(lock_root.glob("*.deleted"))
     expected = {

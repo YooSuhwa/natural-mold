@@ -107,7 +107,6 @@ async def test_manual_http_archive_restore_and_api_request(
     assert disabled is not None and disabled.status == "disabled"
 
     denied = await _wait(lifecycle_client, api.cleartext, public_id)
-    # The key's organization is archived: authentication refuses before any run row.
     assert denied.status_code == 401
     assert denied.json()["error"]["code"] == "AGENT_API_KEY_INVALID"
     assert [api.seeded.root_model] == kit.SENDS and api.server.discoveries == 1
@@ -122,7 +121,6 @@ async def test_manual_http_archive_restore_and_api_request(
     still_disabled = await db.get(AgentDeployment, deployment_id)
     assert org is not None and (org.status, org.archived_at) == ("active", None)
     assert still_disabled is not None and still_disabled.status == "disabled"
-    # Restore never re-enables the deployment: the retried request is still refused.
     retried = await _wait(lifecycle_client, api.cleartext, public_id)
     assert retried.status_code == 404
     assert retried.json()["error"]["code"] == "AGENT_DEPLOYMENT_NOT_FOUND"

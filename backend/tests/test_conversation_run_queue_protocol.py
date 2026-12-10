@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.dependencies import CurrentUser
+from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -21,18 +23,30 @@ from app.services import (
     conversation_run_service,
     conversation_run_worker,
 )
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.run_fixture_config import run_fixture_config
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
+from tests.test_ag_ui_command_http import detached_reader as detached_reader
+from tests.test_chat_resource_context_support import input_for_command
+
+
+def queued_turn(cid: uuid.UUID, run_id: str, text: str, strategy: str = "enqueue") -> dict:
+    return ag_ui_run_input(
+        cid,
+        runId=run_id,
+        messages=[{"id": "message", "role": "user", "content": text}],
+        forwardedProps={"moldy": {"strategy": strategy}},
+    )
 
 
 @pytest.mark.asyncio
 async def test_interrupt_persists_correction_and_cancellation_in_one_request(
     client: AsyncClient,
+    detached_reader: list[str],
     db: AsyncSession,
 ) -> None:
-    # Given an active predecessor owned by the conversation user.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
@@ -52,43 +66,30 @@ async def test_interrupt_persists_correction_and_cancellation_in_one_request(
     )
     await db.commit()
 
-    # When the client sends a correction with interrupt semantics.
     response = await client.post(
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
-        json={
-            "id": "steer-command",
-            "method": "run.start",
-            "params": {
-                "client_request_id": "steer-request",
-                "multitask_strategy": "interrupt",
-                "input": {"messages": [{"role": "user", "content": "use the corrected direction"}]},
-            },
-        },
+        f"/api/conversations/{conversation_id}/ag-ui/runs",
+        json=queued_turn(
+            conversation_id, "steer-command", "use the corrected direction", "interrupt"
+        ),
     )
 
-    # Then correction remains pending while durable cancellation awaits owner ack.
     assert response.status_code == 200
-    assert response.json()["result"]["input_status"] == "pending"
     await db.refresh(active)
     assert active.status == "canceling"
     assert active.cancel_reason == "steer"
-    queued = (
-        await db.execute(
-            select(ConversationRunInput).where(
-                ConversationRunInput.client_request_id == "steer-request"
-            )
-        )
-    ).scalar_one()
+    assert detached_reader == ["steer-command"]
+    queued = await input_for_command(db, conversation_id, "steer-command")
     assert queued.run_id is None
     assert queued.priority == 100
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
     client: AsyncClient,
+    detached_reader: list[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a local owning worker that records an effect before blocking.
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
         conversation = await db.get(Conversation, conversation_id)
@@ -106,7 +107,9 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
 
     predecessor_entered = anyio.Event()
     predecessor_effect_recorded = anyio.Event()
-    correction_completed = anyio.Event()
+    correction_started: asyncio.Future[asyncio.Task[Any]] = (
+        asyncio.get_running_loop().create_future()
+    )
     correction_payloads: list[dict[str, Any]] = []
 
     async def predecessor_executor(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
@@ -121,9 +124,11 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
         input_payload: dict[str, Any],
         **_kwargs: Any,
     ) -> AsyncGenerator[str, None]:
+        task = asyncio.current_task()
+        assert task is not None
+        correction_started.set_result(task)
         assert predecessor_effect_recorded.is_set()
         correction_payloads.append(input_payload)
-        correction_completed.set()
         if False:
             yield ""
 
@@ -146,39 +151,23 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
     )
     predecessor_task = registry.get(predecessor_id)
     assert predecessor_task is not None
-    with anyio.fail_after(2):
+    with anyio.fail_after(15):
         await predecessor_entered.wait()
 
-    # When the API accepts an interrupt correction.
     response = await client.post(
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
-        json={
-            "id": "durable-handoff",
-            "method": "run.start",
-            "params": {
-                "client_request_id": "durable-handoff",
-                "multitask_strategy": "interrupt",
-                "input": {"messages": [{"role": "user", "content": "corrected"}]},
-            },
-        },
+        f"/api/conversations/{conversation_id}/ag-ui/runs",
+        json=queued_turn(conversation_id, "durable-handoff", "corrected", "interrupt"),
     )
     assert response.status_code == 200
-    input_id = uuid.UUID(response.json()["result"]["input_id"])
+    assert detached_reader == ["durable-handoff"]
     await predecessor_task
 
-    # Then the predecessor acknowledges cancellation before the correction is claimed.
-    with anyio.fail_after(3):
-        await correction_completed.wait()
-    async with TestSession() as db:
-        claimed_input = await db.get(ConversationRunInput, input_id)
-        assert claimed_input is not None and claimed_input.run_id is not None
-        successor_id = claimed_input.run_id
-    successor_task = registry.get(successor_id)
-    assert successor_task is not None
-    await successor_task
+    with anyio.fail_after(15):
+        successor_task = await correction_started
+        await successor_task
     async with TestSession() as db:
         acknowledged = await db.get(ConversationRun, predecessor_id)
-        queued = await db.get(ConversationRunInput, input_id)
+        queued = await input_for_command(db, conversation_id, "durable-handoff")
         assert acknowledged is not None
         assert queued is not None and queued.run_id is not None
         successor = await db.get(ConversationRun, queued.run_id)
@@ -187,16 +176,17 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
     assert queued.claimed_at is not None
     assert queued.claimed_at >= acknowledged.cancellation_acknowledged_at
     assert successor is not None and successor.status == "completed"
-    assert correction_payloads == [{"messages": [{"role": "user", "content": "corrected"}]}]
+    assert len(correction_payloads) == 1
+    assert correction_payloads[0]["messages"][0]["content"] == "corrected"
 
 
 @pytest.mark.asyncio
 async def test_enqueue_request_retry_returns_same_durable_input(
     client: AsyncClient,
+    detached_reader: list[str],
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an idle conversation and dispatch held before claim.
     conversation_id = await seed_conversation_with_agent()
 
     async def hold_dispatch(_conversation_id: uuid.UUID):
@@ -206,35 +196,25 @@ async def test_enqueue_request_retry_returns_same_durable_input(
         "app.services.conversation_run_queue_worker.dispatch_next_for_conversation",
         hold_dispatch,
     )
-    payload = {
-        "id": "enqueue-command",
-        "method": "run.start",
-        "params": {
-            "clientRequestId": "stable-request-id",
-            "multitaskStrategy": "enqueue",
-            "input": {"messages": [{"role": "user", "content": "durable"}]},
-        },
-    }
+    payload = queued_turn(conversation_id, "enqueue", "durable")
 
-    # When the identical accepted request is retried.
     first = await client.post(
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
+        f"/api/conversations/{conversation_id}/ag-ui/runs",
         json=payload,
     )
     second = await client.post(
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
+        f"/api/conversations/{conversation_id}/ag-ui/runs",
         json=payload,
     )
 
-    # Then both responses bind to one persisted input and no run is duplicated.
     assert first.status_code == 200
     assert second.status_code == 200
-    assert first.json()["result"]["input_id"] == second.json()["result"]["input_id"]
+    assert detached_reader == ["enqueue", "enqueue"]
     rows = list(
         (
             await db.execute(
                 select(ConversationRunInput).where(
-                    ConversationRunInput.client_request_id == "stable-request-id"
+                    ConversationRunInput.conversation_id == conversation_id
                 )
             )
         ).scalars()
@@ -245,8 +225,8 @@ async def test_enqueue_request_retry_returns_same_durable_input(
 @pytest.mark.asyncio
 async def test_enqueue_does_not_cancel_same_process_active_run(
     client: AsyncClient,
+    detached_reader: list[str],
 ) -> None:
-    # Given a healthy active worker registered in this process.
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
         conversation = await db.get(Conversation, conversation_id)
@@ -286,23 +266,16 @@ async def test_enqueue_does_not_cancel_same_process_active_run(
     with anyio.fail_after(2):
         await entered.wait()
 
-    # When an ordinary follow-up is enqueued through the real route.
     response = await client.post(
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
-        json={
-            "id": "ordinary-enqueue",
-            "method": "run.start",
-            "params": {
-                "client_request_id": "ordinary-enqueue",
-                "multitask_strategy": "enqueue",
-                "input": {"messages": [{"role": "user", "content": "later"}]},
-            },
-        },
+        f"/api/conversations/{conversation_id}/ag-ui/runs",
+        json=queued_turn(conversation_id, "ordinary-enqueue", "later", "enqueue"),
     )
 
-    # Then no process-local or durable cancellation is issued.
     assert response.status_code == 200
-    assert response.json()["result"]["input_status"] == "pending"
+    assert detached_reader == ["ordinary-enqueue"]
+    async with TestSession() as inspection:
+        queued = await input_for_command(inspection, conversation_id, "ordinary-enqueue")
+        assert queued.status == "pending"
     assert not task.done()
     async with TestSession() as db:
         await conversation_run_queue_service.pause_queue(
@@ -321,11 +294,12 @@ async def test_enqueue_does_not_cancel_same_process_active_run(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_interrupt_retry_does_not_cancel_its_resulting_run(
     client: AsyncClient,
+    detached_reader: list[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an active predecessor and a correction executor that remains running.
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
         conversation = await db.get(Conversation, conversation_id)
@@ -372,39 +346,32 @@ async def test_interrupt_retry_does_not_cancel_its_resulting_run(
         executor_fn=predecessor_executor,
         registry=registry,
     )
-    with anyio.fail_after(2):
+    with anyio.fail_after(15):
         await predecessor_entered.wait()
-    payload = {
-        "id": "retry-interrupt",
-        "method": "run.start",
-        "params": {
-            "client_request_id": "retry-interrupt",
-            "multitask_strategy": "interrupt",
-            "input": {"messages": [{"role": "user", "content": "correction"}]},
-        },
-    }
+    payload = queued_turn(conversation_id, "retry-interrupt", "correction", "interrupt")
 
-    # When the accepted interrupt is delivered, starts, and the request is retried.
     first = await client.post(
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
+        f"/api/conversations/{conversation_id}/ag-ui/runs",
         json=payload,
     )
+    assert first.status_code == 200, first.text
     with anyio.fail_after(3):
         await correction_entered.wait()
     second = await client.post(
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
+        f"/api/conversations/{conversation_id}/ag-ui/runs",
         json=payload,
     )
 
-    # Then replay returns the same input without canceling its resulting run.
     assert first.status_code == 200 and second.status_code == 200
-    assert first.json()["result"]["input_id"] == second.json()["result"]["input_id"]
+    assert detached_reader == ["retry-interrupt", "retry-interrupt"]
     active_ids = registry.active_run_ids()
     assert len(active_ids) == 1
     successor_id = next(iter(active_ids))
     successor_task = registry.get(successor_id)
     assert successor_task is not None and not successor_task.done()
     async with TestSession() as db:
+        queued = await input_for_command(db, conversation_id, "retry-interrupt")
+        assert queued.run_id == successor_id
         successor = await db.get(ConversationRun, successor_id, with_for_update=True)
         assert successor is not None
         assert successor.status == "running"
@@ -416,24 +383,15 @@ async def test_interrupt_retry_does_not_cancel_its_resulting_run(
 
 
 @pytest.mark.asyncio
-async def test_queued_fork_is_rejected_before_checkpoint_mutation(client: AsyncClient) -> None:
-    # Given a run.start request that combines queueing and branch edit state.
+async def test_interrupt_cannot_combine_with_a_fork_or_mutate_the_branch(
+    client: AsyncClient,
+    db: AsyncSession,
+) -> None:
     conversation_id = await seed_conversation_with_agent()
-
-    # When the unsupported combination reaches the protocol boundary.
-    response = await client.post(
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
-        json={
-            "id": "queued-edit",
-            "method": "run.start",
-            "params": {
-                "multitask_strategy": "enqueue",
-                "checkpoint": {"checkpoint_id": "ck-old"},
-                "input": {"messages": [{"role": "user", "content": "edit"}]},
-            },
-        },
-    )
-
-    # Then it fails explicitly rather than writing concurrent graph state.
-    assert response.status_code == 200
-    assert response.json()["error"]["code"] == "QUEUED_FORK_UNSUPPORTED"
+    body = queued_turn(conversation_id, "interrupt-edit", "edit", "interrupt")
+    body["forwardedProps"]["moldy"].update(operation="edit", checkpointId="ck-old")
+    response = await client.post(f"/api/conversations/{conversation_id}/ag-ui/runs", json=body)
+    assert response.status_code == 422
+    assert await db.get(AgUiCommandReceipt, (conversation_id, "interrupt-edit")) is None
+    conversation = await db.get(Conversation, conversation_id)
+    assert conversation is not None and conversation.active_branch_checkpoint_id is None

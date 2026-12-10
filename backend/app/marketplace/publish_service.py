@@ -80,11 +80,6 @@ PUBLIC_DISTRIBUTION_VISIBILITIES = {"public", "unlisted"}
 NON_PRIVATE_VISIBILITIES = {"public", "unlisted", "restricted"}
 
 
-# ---------------------------------------------------------------------------
-# Storage layout
-# ---------------------------------------------------------------------------
-
-
 def _version_snapshot_dir(tenant_id: uuid.UUID | None, version_id: uuid.UUID) -> str:
     """Immutable version snapshot — distinct from per-user ``data/skills/<id>`` so
     deleting a user-owned skill never strands an installed copy elsewhere (Spec §6.4).
@@ -101,11 +96,6 @@ def _slugify(value: str) -> str:
     base = value.strip().lower().replace("_", "-").replace(" ", "-")
     cleaned = re.sub(r"[^a-z0-9-]+", "-", base).strip("-")
     return cleaned or "item"
-
-
-# ---------------------------------------------------------------------------
-# Internal: snapshot the skill payload
-# ---------------------------------------------------------------------------
 
 
 async def _snapshot_skill(skill: Skill, *, dest: Path) -> tuple[Path, int, dict]:
@@ -170,11 +160,6 @@ def _dir_size(p: Path) -> int:
             except OSError:
                 continue
     return total
-
-
-# ---------------------------------------------------------------------------
-# Publish
-# ---------------------------------------------------------------------------
 
 
 async def _next_version_number(db: AsyncSession, item_id: uuid.UUID) -> int:
@@ -269,17 +254,13 @@ async def publish_skill(
         private_scoped(select(Skill).where(Skill.id == skill_id), Skill, context)
     )
     if skill is None or skill.user_id != user.id:
-        # Ownership check first — enumeration safety.
         raise skill_not_found()
 
     if body.visibility not in ("private", "restricted", "public", "unlisted"):
         raise marketplace_invalid_visibility(f"unsupported publish visibility: {body.visibility}")
     if body.visibility == "restricted" and not body.acl_user_ids:
-        # Defence-in-depth — the Pydantic validator already rejects
-        # this shape, but a hand-crafted call site could bypass it.
         raise marketplace_acl_required()
 
-    # Resolve / create the item row -----------------------------------------
     item: MarketplaceItem | None = None
     if body.item_id is not None:
         if authorize is None or not authorize.enforced:
@@ -294,13 +275,6 @@ async def publish_skill(
         if item.resource_type != "skill":
             raise marketplace_invalid_package("marketplace item is not a Skill item")
     else:
-        # ``body.item_id`` 없음 — 신규 publish 흐름이지만 ``(owner, slug)``
-        # UNIQUE constraint를 침해하지 않으려면 동일 owner+slug 기존 item을
-        # 먼저 검색해 재사용해야 한다. 사용자가 자기 skill을 publish→삭제→
-        # 재publish 할 때 publication_link 는 CASCADE 로 사라지지만
-        # marketplace_items 자체는 남기 때문에, naive insert 는 IntegrityError
-        # 로 500 을 던지고 CORS 헤더가 누락되어 브라우저는 "네트워크 오류"
-        # 처럼 표시한다.
         item_slug = _slugify(body.name)
         existing = (
             await db.execute(
@@ -312,11 +286,7 @@ async def publish_skill(
             )
         ).scalar_one_or_none()
         if existing is not None:
-            # 기존 item 재사용 — 새 version 을 추가하는 흐름으로 자연스럽게
-            # 합류. metadata 갱신은 아래 ``if body.item_id is None`` 분기에서
-            # name/description/tags/categories 를 다시 채운다.
             if not can_manage_item(existing, user):
-                # 동일 slug 가 시스템 item 등에 잡혔을 때의 방어선.
                 raise marketplace_manage_forbidden()
             item = existing
         else:
@@ -327,7 +297,7 @@ async def publish_skill(
                 org_id=context.org_id,
                 tenant_id=context.tenant_id,
                 is_system=False,
-                is_listed=False,  # Spec §0.1 — public items start unlisted.
+                is_listed=False,
                 name=body.name,
                 slug=item_slug,
                 description=body.description,
@@ -342,9 +312,6 @@ async def publish_skill(
             db.add(item)
             await db.flush()
 
-    # Snapshot the skill payload off disk into the immutable
-    # versions storage. Use a temp directory so a secret_scan failure
-    # cleans up cleanly without leaving partial data.
     version_id = uuid.uuid4()
     snapshot_target = resolve_data_path(_version_snapshot_dir(item.tenant_id, version_id))
     tmp_target = snapshot_target.with_suffix(".publish.tmp")
@@ -352,7 +319,6 @@ async def publish_skill(
         await asyncio.to_thread(shutil.rmtree, tmp_target, ignore_errors=True)
 
     snapshot_path, total_bytes, payload = await _snapshot_skill(skill, dest=tmp_target)
-    # Compute the canonical content hash for dedup.
     hash_obj = hashlib.sha256()
     if snapshot_path.is_file():
         hash_obj.update(snapshot_path.read_bytes())
@@ -367,15 +333,12 @@ async def publish_skill(
                     continue
     content_hash = hash_obj.hexdigest()
 
-    # Secret_scan AFTER snapshot, so we scan the exact bytes the install
-    # path will receive (Spec §13.1).
     try:
         await _scan_or_raise(snapshot_path)
     except Exception:
         await asyncio.to_thread(shutil.rmtree, tmp_target, ignore_errors=True)
         raise
 
-    # Dedup against the most recent version on this item.
     existing_version = (
         await db.execute(
             select(MarketplaceVersion)
@@ -387,7 +350,6 @@ async def publish_skill(
     ).scalar_one_or_none()
 
     if existing_version is not None:
-        # Re-use the prior snapshot — discard the tmp copy.
         await asyncio.to_thread(shutil.rmtree, tmp_target, ignore_errors=True)
         version = existing_version
     else:
@@ -412,19 +374,15 @@ async def publish_skill(
         )
         db.add(version)
         await db.flush()
-        # Atomic rename only after the row is committed-to (flushed).
         if await asyncio.to_thread(snapshot_target.exists):
             await asyncio.to_thread(shutil.rmtree, snapshot_target, ignore_errors=True)
         await asyncio.to_thread(tmp_target.rename, snapshot_target)
 
-    # Update item metadata: visibility, name (if not bumping an existing item
-    # without explicit name change), pointer to latest version, status.
     item.latest_version_id = version.id
     item.visibility = body.visibility
     item.status = "published"
     item.published_at = _now()
     item.updated_at = _now()
-    # First publish — capture name / description / tags supplied in the body.
     if body.item_id is None:
         item.name = body.name
         item.slug = _slugify(body.name)
@@ -433,9 +391,6 @@ async def publish_skill(
         item.tags = list(body.tags) or None
         item.categories = list(body.categories) or None
     else:
-        # Re-publish: leave name/slug alone (use PATCH for metadata
-        # edits), but allow visibility / description bumps via this
-        # path so a private-→-public transition doesn't need two calls.
         if body.description is not None:
             item.description = body.description
         if body.icon_id is not None:
@@ -448,7 +403,6 @@ async def publish_skill(
     if body.visibility == "restricted":
         await _create_acl(db, item=item, user_ids=list(body.acl_user_ids), permission="install")
     else:
-        # Visibility transitioned away from restricted — drop the ACL.
         existing = (
             (
                 await db.execute(
@@ -472,11 +426,6 @@ async def publish_skill(
         content_hash[:8],
     )
     return item
-
-
-# ---------------------------------------------------------------------------
-# Item management
-# ---------------------------------------------------------------------------
 
 
 async def _managed_item(
@@ -654,7 +603,7 @@ async def _apply_visibility_change(
     if item.visibility == "public" and next_visibility != "public":
         item.is_listed = False
 
-    item.visibility = next_visibility  # type: ignore[assignment]
+    item.visibility = next_visibility
 
 
 async def replace_acl(

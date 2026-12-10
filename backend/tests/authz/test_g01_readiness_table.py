@@ -55,7 +55,7 @@ async def test_no_permission_for_a_denied_or_broken_link(
     found = results(readiness)
     assert found[("tool", denied.id)] == ("no_permission", False)
     assert found[("tool", broken.id)] == ("no_permission", False)
-    assert readiness.overall == "limited"  # only optional items are wrong
+    assert readiness.overall == "limited"
     required = await shared_agent(db, mode="fixed")
     await link_tool(db, required, await add_tool(db, owner=THIRD_USER_ID), required=True)
     assert (await assess(db, required, enforce(monkeypatch, *runnable(required)))).overall == (
@@ -83,7 +83,7 @@ async def test_connect_by_me_for_my_missing_or_expired_per_user_connection(
     item = next(i for i in (await assess(db, agent, authz)).items if i.kind == "tool")
     assert (item.result, item.credential, item.action) == (
         "connect_by_me",
-        {"mode": "per_user", "status": "missing", "definition_key": "http_bearer"},  # G-04
+        {"mode": "per_user", "status": "missing", "definition_key": "http_bearer"},
         {"type": "connect"},
     )
     mine = await secret(db, CALLER, "v")
@@ -126,13 +126,13 @@ async def test_owner_must_connect_for_the_owner_credential(
     credential.status = "auth_needed"
     await db.commit()
     await link_tool(db, agent, tool, required=True)
-    per_user = await per_user_tool(db, agent)  # fixed: the owner's own binding is missing
+    per_user = await per_user_tool(db, agent)
     readiness = await assess(db, agent, enforce(monkeypatch, *runnable(agent)))
     found = results(readiness)
     assert found[("tool", tool.id)] == ("owner_must_connect", True)
     assert found[("tool", per_user.id)] == ("owner_must_connect", False)
     item = next(i for i in readiness.items if i.id == tool.id)
-    assert item.credential == {"mode": "shared", "status": "auth_needed"}  # not my credential
+    assert item.credential == {"mode": "shared", "status": "auth_needed"}
     assert item.action == {"type": "notify_owner"}
     assert readiness.overall == "blocked"
 
@@ -186,7 +186,7 @@ async def test_platform_rows_follow_the_catalog_policy(
     authz = enforce(monkeypatch, *runnable(agent), (f"user:{OWNER}", "can_use", f"tool:{on.id}"))
     found = results(await assess(db, agent, authz))
     assert found[("tool", on.id)] == ("ready", False)
-    assert found[("tool", off.id)] == ("no_permission", False)  # catalog switched off
+    assert found[("tool", off.id)] == ("no_permission", False)
 
 
 async def test_subagent_items_follow_their_link(
@@ -202,7 +202,7 @@ async def test_subagent_items_follow_their_link(
     readiness = await assess(db, agent, legacy_service())
     found = results(readiness)
     assert found[("sub_agent", child.id)] == ("ready", False)
-    assert found[("llm_model", child.model_id)] == ("unavailable", False)  # optional link
+    assert found[("llm_model", child.model_id)] == ("unavailable", False)
     assert readiness.overall == "limited"
     link = await db.get(AgentSubAgentLink, (agent.id, child.id))
     assert link is not None
@@ -221,4 +221,4 @@ async def test_hidden_or_not_runnable_agents_keep_the_run_answers(
     authz = enforce(monkeypatch, (AS_CALLER, "can_view_config", f"agent:{agent_id}"))
     with pytest.raises(AppError) as caught:
         await assess(db, agent_id, authz)
-    assert caught.value.status == 404  # agent visibility starts at can_run
+    assert caught.value.status == 404

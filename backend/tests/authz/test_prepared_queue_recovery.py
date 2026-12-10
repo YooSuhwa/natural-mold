@@ -70,7 +70,7 @@ async def test_restart_with_paired_run_and_no_live_lease_terminalizes(
     assert queued.status == "failed"
     assert len(harness.resolutions) == resolutions and kit.SENDS == []
     assert registry.state(run_id) is None and harness.prepare_agent_calls == 0
-    await lost.terminalize(run_id)  # test hygiene: close the lost process's lease
+    await lost.terminalize(run_id)
 
 
 @pytest.mark.asyncio
@@ -165,7 +165,7 @@ async def test_gateway_denied_orphan_terminalizes_but_live_lease_is_kept(
         db, tmp_path, monkeypatch
     )
     if live:
-        reset_prepared_run_registry_for_tests(lost)  # the lease is still live here
+        reset_prepared_run_registry_for_tests(lost)
     ctx = harness.seeded.graph.context
     if denial == "tenant_suspended":
         statement = update(Tenant).where(Tenant.id == ctx.tenant_id)

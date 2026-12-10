@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 
 import { companyNavItems } from '@/components/layout/company-nav-items'
+import { OrganizationSwitcher } from '@/components/layout/organization-switcher'
 import { organizationNavItems } from '@/components/layout/organization-nav-items'
 import { SidebarBrandHeader } from '@/components/layout/sidebar-brand-header'
 import { SidebarNavSection } from '@/components/layout/sidebar-nav-section'
@@ -64,7 +65,6 @@ export function SettingsSidebar() {
   const { data: organizationInfo } = useOrganizationInfo(activeOrganization?.id)
   const { data: tenantOverview } = useTenantOverview(activeOrganization?.tenant_id)
   const access = orgAccess(activeOrganization, organizationInfo?.permissions)
-  // S03 is listed only for the SaaS platform operator (plan 13.16), fail closed.
   const platformOperator = usePlatformOperatorAccess().allowed
 
   const baseSections: SidebarNavSectionConfig[] = [
@@ -191,6 +191,7 @@ export function SettingsSidebar() {
       />
 
       <SidebarContent className="min-h-0 px-1">
+        {pathname === '/settings/usage' && <OrganizationSwitcher />}
         <SidebarGroup className="py-1.5">
           <SidebarGroupContent>
             <SidebarMenu className="gap-1">

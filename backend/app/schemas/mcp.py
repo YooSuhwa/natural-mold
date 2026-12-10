@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.mcp_server import STATUSES, TRANSPORTS
 from app.schemas.credential_binding import CredentialMode
+from app.schemas.timestamp import UtcDatetime
 
 Transport = Literal["stdio", "sse", "streamable_http"]
 Status = Literal["unknown", "connected", "auth_needed", "unreachable", "disabled"]
@@ -22,9 +22,6 @@ assert set(STATUSES) == {  # noqa: S101 — import-time consistency check
     "unreachable",
     "disabled",
 }
-
-
-# ---- McpServer -------------------------------------------------------------
 
 
 class McpServerCreate(BaseModel):
@@ -71,20 +68,41 @@ class McpToolResponse(BaseModel):
     description: str | None = None
     input_schema: dict[str, Any] = Field(default_factory=dict)
     enabled: bool = True
-    # D11: ``pending`` tools are hidden from agents until approved; an approved tool with
-    # ``pending_version`` keeps its approved definition until the change is reviewed.
     review_state: Literal["pending", "approved", "rejected"] = "approved"
     pending_version: McpToolPendingVersion | None = None
-    reviewed_at: datetime | None = None
-    last_seen_at: datetime | None = None
-    created_at: datetime
-    updated_at: datetime
+    reviewed_at: UtcDatetime | None = None
+    approval_default: dict[str, Any] | None = None
+    last_seen_at: UtcDatetime | None = None
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class McpToolReviewRequest(BaseModel):
     decision: Literal["approve", "reject"]
-    # The version the manager looked at; a newer one arriving in between is a conflict.
     fingerprint: str = Field(min_length=64, max_length=64)
+
+
+class McpToolBlockCreate(BaseModel):
+    """Keep one person or team from this tool (tool-governance-plan 3.6)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    principal_type: Literal["user", "group"]
+    principal_id: uuid.UUID
+
+
+class McpToolBlockView(BaseModel):
+    grant_id: uuid.UUID
+    principal_type: Literal["user", "group"]
+    principal_id: uuid.UUID
+    display_name: str | None = None
+    member_count: int | None = None
+    granted_by: uuid.UUID | None = None
+    granted_at: UtcDatetime
+
+
+class McpToolBlockList(BaseModel):
+    items: list[McpToolBlockView]
 
 
 class McpServerResponse(BaseModel):
@@ -102,15 +120,17 @@ class McpServerResponse(BaseModel):
     credential_mode: CredentialMode = "none"
     credential_definition_key: str | None = None
     status: str
-    last_pinged_at: datetime | None = None
+    last_pinged_at: UtcDatetime | None = None
     last_tool_count: int | None = None
     last_error: str | None = None
     is_system: bool = False
     health_status: str | None = None
-    health_polled_at: datetime | None = None
+    health_polled_at: UtcDatetime | None = None
     health_message: str | None = None
-    created_at: datetime
-    updated_at: datetime
+    approval_default: dict[str, Any] | None = None
+    registration_state: Literal["approved", "pending", "rejected"] = "approved"
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class McpServerDetailResponse(McpServerResponse):
@@ -130,9 +150,6 @@ class McpDiscoverResponse(BaseModel):
     status: str
     tools: list[McpToolResponse] = Field(default_factory=list)
     error: str | None = None
-
-
-# ---- Probe (preview without persistence) -----------------------------------
 
 
 class McpProbeRequest(BaseModel):
@@ -177,9 +194,6 @@ class McpToolWithServerResponse(BaseModel):
     server_name: str
 
 
-# ---- Registry (curated catalog) --------------------------------------------
-
-
 class McpRegistryEntry(BaseModel):
     """A single entry from ``app/data/mcp_server_registry.json``."""
 
@@ -196,9 +210,6 @@ class McpRegistryEntry(BaseModel):
     documentation_url: str | None = None
 
 
-# ---- Import / Export ------------------------------------------------------
-
-
 class McpImportEntry(BaseModel):
     """One entry inside ``mcpServers`` map.
 
@@ -209,7 +220,6 @@ class McpImportEntry(BaseModel):
     caller bind a previously stored credential by id.
     """
 
-    # Inferred to ``stdio`` when missing and ``command`` is present.
     transport: Transport | None = None
     command: str | None = None
     args: list[Any] = Field(default_factory=list)

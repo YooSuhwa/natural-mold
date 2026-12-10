@@ -11,14 +11,13 @@ from app.agent_runtime.assistant.tools.write_tools.context import (
     get_agent_with_session,
 )
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
+from app.agent_runtime.middleware_registry import param_change_errors
 from app.authz.assistant_scope import actor_active_trigger_count
 from app.services.model_service import resolve_model
 
 
 def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
     """에이전트 설정 도구 8개를 생성한다."""
-
-    # ------ 7. edit_system_prompt ------
 
     async def edit_system_prompt(
         old_string: str, new_string: str, replace_all: bool = False
@@ -55,8 +54,6 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             await session.commit()
             return "시스템 프롬프트 수정 완료."
 
-    # ------ 8. update_system_prompt ------
-
     async def update_system_prompt(new_system_prompt: str) -> str:
         """시스템 프롬프트를 전체 교체합니다.
 
@@ -77,8 +74,6 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             await session.commit()
             return "시스템 프롬프트 전체 교체 완료."
 
-    # ------ 9. update_model_config ------
-
     async def update_model_config(
         model_name: str | None = None,
         temperature: float | None = None,
@@ -93,7 +88,6 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             max_tokens: 최대 응답 토큰
             top_p: 누적 확률 샘플링
         """
-        # W-8: 입력값 범위 검증
         if temperature is not None and not (0.0 <= temperature <= 2.0):
             return "temperature는 0.0~2.0 범위여야 합니다."
         if max_tokens is not None and max_tokens <= 0:
@@ -131,8 +125,6 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             await session.commit()
             return f"모델 설정 변경 완료: {', '.join(changes)}" if changes else "변경 사항 없음."
 
-    # ------ 11. update_middleware_config ------
-
     async def update_middleware_config(middleware_name: str, params: dict) -> str:
         """미들웨어의 설정 파라미터를 변경합니다.
 
@@ -145,17 +137,19 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if not agent:
                 return "에이전트를 찾을 수 없습니다."
 
-            # W-7: deepcopy로 SQLAlchemy JSON mutation detection 보장
             configs = copy.deepcopy(list(agent.middleware_configs or []))
             for mc in configs:
                 if mc.get("type", "").lower() == middleware_name.lower():
-                    mc["params"] = {**mc.get("params", {}), **params}
+                    merged = {**mc.get("params", {}), **params}
+                    errors = param_change_errors(mc["type"], mc.get("params", {}), params)
+                    if errors:
+                        details = "; ".join(f"{key}: {why}" for key, why in errors.items())
+                        return f"'{middleware_name}' 미들웨어 설정을 바꿀 수 없습니다: {details}"
+                    mc["params"] = merged
                     agent.middleware_configs = configs
                     await session.commit()
                     return f"'{middleware_name}' 미들웨어 설정 변경 완료."
             return f"미들웨어 '{middleware_name}'을(를) 찾을 수 없습니다."
-
-    # ------ 12. update_chat_openers ------
 
     async def update_chat_openers(openers: list[str]) -> str:
         """채팅 시작 질문(오프너)을 변경합니다.
@@ -177,8 +171,6 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             agent.opener_questions = cleaned
             await session.commit()
             return f"오프너 {len(cleaned)}개 설정 완료."
-
-    # ------ 12-2. update_agent_metadata ------
 
     async def update_agent_metadata(
         name: str | None = None,
@@ -212,8 +204,6 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             await session.commit()
             return f"에이전트 메타데이터 변경 완료: {', '.join(changes)}"
 
-    # ------ 13. update_agent_identity_mode ------
-
     async def update_agent_identity_mode(identity_mode: str) -> str:
         """credential 사용 방식을 변경합니다.
 
@@ -246,8 +236,6 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             agent.identity_mode = normalized
             await session.commit()
             return f"credential 사용 모드 변경 완료: {normalized}"
-
-    # ------ 14. update_recursion_limit ------
 
     async def update_recursion_limit(limit: int) -> str:
         """재귀 한도를 변경합니다.

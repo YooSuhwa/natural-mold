@@ -64,7 +64,12 @@ async def update_agent_memo(
 ) -> AgentMemoOut:
     agent = await memo_agent(db, authz, context, agent_id, "can_edit")
     content, enabled = await agent_memo_service.update_memo(
-        db, actor=context, agent=agent, content=payload.content, enabled=payload.enabled
+        db,
+        actor=context,
+        agent=agent,
+        content=payload.content,
+        enabled=payload.enabled,
+        expected_revision=payload.expected_revision,
     )
     return AgentMemoOut(agent_id=agent_id, content=content, enabled=enabled)
 
@@ -103,7 +108,7 @@ async def create_agent_memo_proposal(
         reason=payload.reason,
         conversation_id=payload.conversation_id,
     )
-    if proposal is None:  # e.g. an archived agent: no new memory references it
+    if proposal is None:
         raise agent_not_found()
     return AgentMemoProposalOut.model_validate(proposal)
 

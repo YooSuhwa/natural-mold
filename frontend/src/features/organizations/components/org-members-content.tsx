@@ -54,7 +54,6 @@ function OrgMembersBody({ organization }: { organization: OrganizationSummary })
   const pager = useCursorPager()
   const page = useOrgMembers(organization.id, { cursor: pager.cursor })
   const info = useOrganizationInfo(organization.id)
-  // Server permissions also cover company administrators who are plain org members.
   const access = orgAccess(organization, info.data?.permissions)
   const add = useAddOrgMember(organization.id)
   const setStatus = useSetOrgMemberStatus(organization.id)
@@ -198,7 +197,6 @@ function OrgMembersBody({ organization }: { organization: OrganizationSummary })
         <MemberLimitDialog
           orgId={organization.id}
           member={limiting}
-          version={version}
           onClose={() => setLimiting(null)}
         />
       ) : null}

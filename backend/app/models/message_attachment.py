@@ -30,12 +30,11 @@ class MessageAttachment(RequiredOrgScope, Base):
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversations.id", ondelete="CASCADE"), nullable=True, index=True
     )
-    # Backed by LangGraph checkpoint id (no FK). Nullable until the user
-    # actually sends the message that references this upload.
     message_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    content_sha256: Mapped[str | None] = mapped_column(String(64))
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     storage_path: Mapped[str] = mapped_column(String(500), nullable=False)
     url: Mapped[str] = mapped_column(String(500), nullable=False)

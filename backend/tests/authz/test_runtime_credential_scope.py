@@ -49,7 +49,6 @@ async def test_runtime_credential_tiers_follow_exact_current_scope(
     private_scopes: PrivateScopes,
     case: RuntimeCase,
 ) -> None:
-    # Given: a credential owned by this user in company B, while the run is in A.
     foreign = await credential_service.create(
         db,
         CredentialCreation(
@@ -87,10 +86,8 @@ async def test_runtime_credential_tiers_follow_exact_current_scope(
         caller_user_id=private_scopes.first.user_id,
     )
     access = AgentCredentialAccess(private_scopes.first, identity)
-    # When: the runtime resolves the selected tier in organization A.
     if case.foreign:
         with pytest.raises(LLMCredentialRequiredError):
             await resolve_llm_api_key_for_agent(db, agent, access)
     else:
         assert await resolve_llm_api_key_for_agent(db, agent, access) == "dummy-foreign-only"
-    # Then: none of the tiers can decrypt or select the same user's B credential.

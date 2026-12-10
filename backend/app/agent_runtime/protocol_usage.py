@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, NotRequired, TypedDict
 
 from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_custom_protocol_event
@@ -7,6 +8,7 @@ from app.agent_runtime.protocol_usage_normalization import (
     UsageCandidate,
     usage_candidate_from_event,
 )
+from app.agent_runtime.recovery_stream import UsageKey
 from app.agent_runtime.usage_timing import compute_usage_timing
 
 
@@ -16,7 +18,6 @@ class UsageMetricsPayload(TypedDict):
     cache_creation_tokens: int
     cache_read_tokens: int
     estimated_cost: NotRequired[float]
-    # 스트리밍 timing (live-only) — usage 옆에 실어 같은 경로로 흐른다.
     ttft_ms: NotRequired[float]
     generation_ms: NotRequired[float]
     tokens_per_second: NotRequired[float]
@@ -27,33 +28,89 @@ class UsagePayload(UsageMetricsPayload):
     assistant_msg_id: NotRequired[str]
 
 
+def _usage_key(payload: Mapping[str, Any]) -> UsageKey:
+    return (
+        payload.get("assistant_msg_id"),
+        payload["prompt_tokens"],
+        payload["completion_tokens"],
+        payload["cache_creation_tokens"],
+        payload["cache_read_tokens"],
+        payload.get("estimated_cost"),
+    )
+
+
+class DeferredFinishUsage:
+    """v3 finish rows lack a call ID. The checked finish supplies it, and values can add TTFT."""
+
+    def __init__(self) -> None:
+        self._pending: dict[tuple[str, ...], StoredProtocolEvent] = {}
+
+    @staticmethod
+    def is_finish(event: StoredProtocolEvent) -> bool:
+        return (
+            event["method"] == "messages"
+            and isinstance(event["data"], dict)
+            and event["data"].get("event") == "message-finish"
+        )
+
+    def hold(
+        self, receipt: StoredProtocolEvent, last_checked: StoredProtocolEvent
+    ) -> StoredProtocolEvent | None:
+        if not self.is_finish(last_checked):
+            return None
+        message_id = last_checked["data"].get("id")
+        if not isinstance(message_id, str) or not message_id:
+            return None
+        payload = {**receipt["data"]["payload"], "assistant_msg_id": message_id}
+        bound: StoredProtocolEvent = {**receipt, "data": {**receipt["data"], "payload": payload}}
+        self._pending[tuple(receipt["namespace"])] = bound
+        return bound
+
+    def prefer_values(self, receipt: StoredProtocolEvent) -> None:
+        scope = tuple(receipt["namespace"])
+        previous = self._pending.get(scope)
+        if previous and (
+            previous["data"]["payload"]["assistant_msg_id"]
+            == receipt["data"]["payload"].get("assistant_msg_id")
+        ):
+            del self._pending[scope]
+
+    def drain(self, scope: tuple[str, ...], seen: set[UsageKey]) -> StoredProtocolEvent | None:
+        receipt = self._pending.pop(scope, None)
+        if receipt is None:
+            return None
+        key = _usage_key(receipt["data"]["payload"])
+        if key in seen:
+            return None
+        seen.add(key)
+        return receipt
+
+    def scopes(self) -> tuple[tuple[str, ...], ...]:
+        return tuple(self._pending)
+
+
 def collect_protocol_usage_event(
     event: StoredProtocolEvent,
     *,
     next_seq: int,
-    seen_keys: set[tuple[str | None, int, int, int, int, float | None]],
+    seen_keys: set[UsageKey],
     usage_sink: dict[str, Any] | None,
     cost_per_input_token: float | None,
     cost_per_output_token: float | None,
     started_at: float | None = None,
     first_token_at: float | None = None,
+    bounded_usage: bool = False,
 ) -> tuple[StoredProtocolEvent | None, int]:
     candidate = usage_candidate_from_event(
         event,
         cost_per_input_token=cost_per_input_token,
         cost_per_output_token=cost_per_output_token,
+        bounded_usage=bounded_usage,
     )
     if candidate is None:
         return None, next_seq
 
-    key = (
-        candidate["assistant_msg_id"],
-        candidate["prompt_tokens"],
-        candidate["completion_tokens"],
-        candidate["cache_creation_tokens"],
-        candidate["cache_read_tokens"],
-        candidate["estimated_cost"],
-    )
+    key = _usage_key(candidate)
     if key in seen_keys:
         return None, next_seq
     seen_keys.add(key)
@@ -71,6 +128,8 @@ def collect_protocol_usage_event(
         if first_token_at is not None and "tokens_per_second" in timing:
             sink_payload["tokens_per_second"] = timing["tokens_per_second"]
     if usage_sink is not None:
+        if "estimated_cost" not in sink_payload:
+            usage_sink.pop("estimated_cost", None)
         usage_sink.update(sink_payload)
 
     seq = max(next_seq, event["seq"]) + 1

@@ -80,6 +80,15 @@ async def test_full_unique_role_set_accepts_admin_and_auditor_then_empty_plain_m
     )
     assert cleared.status_code == 200
     assert cleared.json()["roles"] == []
+    changes = await fixture.db.execute(
+        select(AuditEvent.action, AuditEvent.tenant_id, AuditEvent.org_id).where(
+            AuditEvent.target_id == str(fixture.member.id), AuditEvent.target_type == "tenant_role"
+        )
+    )
+    assert sorted(changes.all()) == [
+        ("tenant.role_grant", fixture.tenant.id, None),
+        ("tenant.role_revoke", fixture.tenant.id, None),
+    ]
     assert (
         await fixture.db.scalar(
             select(func.count())

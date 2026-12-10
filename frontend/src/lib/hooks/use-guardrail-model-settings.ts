@@ -17,11 +17,22 @@ export function useGuardrailModelSetting() {
   })
 }
 
+export function useRequiredDetectorReadiness() {
+  return useQuery({
+    queryKey: guardrailModelSettingQueryKeys.readiness,
+    queryFn: guardrailModelSettingsApi.readiness,
+    refetchInterval: 30_000,
+  })
+}
+
 export function useUpdateGuardrailModelSetting() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data: GuardrailModelSettingUpdate) => guardrailModelSettingsApi.update(data),
-    onSuccess: (saved) => qc.setQueryData(guardrailModelSettingQueryKeys.all, saved),
+    onSuccess: (saved) => {
+      qc.setQueryData(guardrailModelSettingQueryKeys.all, saved)
+      return qc.invalidateQueries({ queryKey: guardrailModelSettingQueryKeys.readiness })
+    },
   })
 }
 

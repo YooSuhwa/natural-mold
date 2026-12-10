@@ -8,12 +8,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from e2e_failure_diagnostics import FailureDiagnostic, FailureLocation  # noqa: E402
-from e2e_runner_contract import FinalE2eRun  # noqa: E402
-from e2e_runner_export import ExportFile, ExportReceipt  # noqa: E402
-from e2e_runner_failure_phase import FailurePhase  # noqa: E402
-from e2e_runner_manifest import RunFacts, build_manifest  # noqa: E402
-from e2e_runner_network_failure import NetworkFailureCode  # noqa: E402
+from e2e_failure_diagnostics import FailureDiagnostic, FailureLocation
+from e2e_runner_contract import FinalE2eRun
+from e2e_runner_export import ExportFile, ExportReceipt
+from e2e_runner_failure_phase import FailurePhase
+from e2e_runner_manifest import RunFacts, build_manifest
+from e2e_runner_network_failure import NetworkFailureCode
 
 
 def test_manifest_is_versioned_and_omits_physical_root_and_secrets() -> None:

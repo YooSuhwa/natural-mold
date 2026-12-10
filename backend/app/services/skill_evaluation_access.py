@@ -67,7 +67,7 @@ class SkillEvaluationAccessPlanner:
         if self.authz is None:
             try:
                 self.authz = authz_runtime.runtime_authz()
-            except RuntimeError:  # the process service is not running
+            except RuntimeError:
                 raise SkillEvaluationAuthzUnavailable from None
         return self.authz
 
@@ -82,7 +82,7 @@ class SkillEvaluationAccessPlanner:
                 f"skill:{run.skill_id}",
                 min_visible=SKILL_MIN_VISIBLE,
                 resource_org_id=target.skill.org_id,
-                legacy=Verdict.ALLOW,  # the owner-scoped load above
+                legacy=Verdict.ALLOW,
             )
         except AppError as denied:
             if denied.code == "authz_unavailable":

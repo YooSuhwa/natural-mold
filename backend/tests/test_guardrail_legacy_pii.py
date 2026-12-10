@@ -23,11 +23,11 @@ def _pii(pii_type: str) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("config", "rules", "covered"),
     [
-        (_pii("email"), KR_DEFAULT, True),  # contacts rule masks EMAIL before sending
+        (_pii("email"), KR_DEFAULT, True),
         (_pii("credit_card"), BUILTIN_TEMPLATES["common-basic"], True),
-        (_pii("mac_address"), KR_DEFAULT, False),  # guardrails do not detect it
-        (_pii("email"), None, False),  # guardrails off: the old middleware stays
-        (_pii("ip"), KR_DEFAULT, False),  # kr-default has no IP rule
+        (_pii("mac_address"), KR_DEFAULT, False),
+        (_pii("email"), None, False),
+        (_pii("ip"), KR_DEFAULT, False),
         ({"type": "tool_retry", "params": {}}, KR_DEFAULT, False),
     ],
 )
@@ -38,7 +38,7 @@ def test_coverage(config: dict[str, Any], rules: Any, covered: bool) -> None:
 def test_new_agents_are_not_offered_the_old_pii_middleware() -> None:
     assert is_superseded("pii") and not is_superseded("tool_retry")
     catalog = {entry["type"]: entry for entry in get_middleware_registry(exclude_builtin=True)}
-    assert catalog["pii"]["superseded_by"] == "guardrails"  # existing agents still show it
+    assert catalog["pii"]["superseded_by"] == "guardrails"
     assert "pii" not in {entry["type"] for entry in _get_middlewares_catalog()}
 
 
@@ -70,7 +70,7 @@ async def test_a_guarded_run_drops_the_covered_middleware_and_keeps_the_rest() -
         guardrail_resolved=True,
     )
 
-    assert names.count("PIIMiddleware") == 1  # mac_address only
+    assert names.count("PIIMiddleware") == 1
 
 
 async def test_without_guardrails_the_old_middleware_runs_as_configured() -> None:

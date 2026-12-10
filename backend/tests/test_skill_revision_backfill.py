@@ -71,7 +71,7 @@ async def test_prune_revisions_keeps_latest_current_published_and_active_builder
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         skill = await _create_text_skill(db)
         revisions: list[SkillRevision] = []
-        for index in range(25):
+        for index in range(105):
             await skill_service.update_text_content(
                 db,
                 skill=skill,
@@ -115,12 +115,13 @@ async def test_prune_revisions_keeps_latest_current_published_and_active_builder
             db,
             skill=skill,
             user_id=TEST_USER_ID,
+            limit=None,
         )
         if not revision.metadata_json.get("snapshot_pruned")
     }
 
-    assert pruned_numbers == {1, 4, 5}
-    assert {2, 3, *range(6, 26)} <= kept_numbers
+    assert pruned_numbers == {1, *range(4, 86)}
+    assert {2, 3, *range(86, 106)} <= kept_numbers
     for revision in pruned:
         assert revision.metadata_json["snapshot_pruned"] is True
         assert not (tmp_path / revision.object_key).exists()

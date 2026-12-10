@@ -1,5 +1,6 @@
 'use client'
 
+import { rememberOfficeReturn } from '@/lib/auth/office-return'
 import { useTranslations } from 'next-intl'
 import { useState, type FormEvent } from 'react'
 
@@ -8,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import type { SsoDiscovery, SsoLoginOption } from '@/lib/types/sso'
 
 import { AuthAlert } from './AuthAlert'
+import { useOfficeIdentifierGaze } from './use-office-identifier-gaze'
 
 interface Props {
   discovery: SsoDiscovery
@@ -16,7 +18,6 @@ interface Props {
   ldapError: boolean
 }
 
-/** "Continue with the company account" step of the email-first login (S30). */
 export function SsoLoginOptions({ discovery, onLdapLogin, ldapPending, ldapError }: Props) {
   const t = useTranslations('auth.sso')
   if (discovery.method !== 'sso') return null
@@ -30,7 +31,10 @@ export function SsoLoginOptions({ discovery, onLdapLogin, ldapPending, ldapError
             type="button"
             variant="outline"
             className="w-full"
-            onClick={() => window.location.assign(option.start_url ?? '/')}
+            onClick={() => {
+              rememberOfficeReturn(new URLSearchParams(window.location.search).get('callbackUrl'))
+              window.location.assign(option.start_url ?? '/')
+            }}
           >
             {t('continueWith', { name: option.name })}
           </Button>
@@ -60,15 +64,14 @@ function LdapForm({
   error: boolean
 }) {
   const t = useTranslations('auth.sso')
+  const identifierGaze = useOfficeIdentifierGaze()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
 
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!username || !password) return
-    void onSubmit(option, username, password).catch(() => {
-      // The mutation state renders the uniform error.
-    })
+    void onSubmit(option, username, password).catch(() => {})
   }
 
   return (
@@ -81,6 +84,7 @@ function LdapForm({
       <Input
         id={`ldap-user-${option.id}`}
         autoComplete="username"
+        {...identifierGaze}
         value={username}
         onChange={(event) => setUsername(event.target.value)}
       />

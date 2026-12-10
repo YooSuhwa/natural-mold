@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { render as renderWithoutProviders } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { render, screen } from '../../../../tests/test-utils'
+import { ChatConversationContext } from '../conversation-context'
 import { RunSummaryPanel } from '../run-summary'
 import type { RunSummary } from '@/lib/chat/run-summary-model'
 import englishMessages from '../../../../messages/en.json'
@@ -62,6 +63,71 @@ describe('RunSummaryPanel', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0]).toHaveTextContent('search')
     expect(rows[1]).toHaveTextContent('researcher')
+  })
+
+  it('shows an authorized refusal retry without opening the activity history', () => {
+    render(<RunSummaryPanel summary={summary({ refusalRetried: true })} />)
+    expect(screen.getByText('다른 모델로 다시 시도함')).toBeInTheDocument()
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('reads only the root response of the selected failed run when opening its history', async () => {
+    const page = (events: object[], cursor: string, hasMore: boolean) =>
+      Response.json({ frames: events.map((event) => ({ event })), cursor, hasMore })
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        page(
+          [
+            { type: 'TEXT_MESSAGE_START', messageId: 'root', role: 'assistant' },
+            { type: 'TEXT_MESSAGE_CONTENT', messageId: 'root', delta: '안녕' },
+            { type: 'CUSTOM', value: { text: 'private reasoning' } },
+          ],
+          'first',
+          true,
+        ),
+      )
+      .mockResolvedValueOnce(
+        page(
+          [
+            {
+              type: 'TEXT_MESSAGE_CONTENT',
+              messageId: 'root',
+              delta: 'child',
+              subagentRunId: 'child-1',
+            },
+            { type: 'TOOL_CALL_RESULT', content: 'tool payload' },
+            { type: 'TEXT_MESSAGE_CONTENT', messageId: 'root', delta: '하세요' },
+          ],
+          'last',
+          false,
+        ),
+      )
+    vi.stubGlobal('fetch', fetch)
+    render(
+      <ChatConversationContext.Provider value="conversation-1">
+        <RunSummaryPanel
+          summary={summary({ status: 'failed', recoveryError: 'recovery_output_started' })}
+        />
+      </ChatConversationContext.Provider>,
+    )
+    expect(fetch).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '활동 보기' }))
+    expect(await screen.findByText('안녕하세요')).toBeInTheDocument()
+    expect(screen.queryByText(/private reasoning|child|tool payload/)).not.toBeInTheDocument()
+    const url = '/conversations/conversation-1/ag-ui/events?physicalRunId=run-1'
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining(url),
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    )
+    expect(fetch).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining(url + '&after=first'),
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    )
   })
 
   it('formats elapsed time with the active English locale', () => {

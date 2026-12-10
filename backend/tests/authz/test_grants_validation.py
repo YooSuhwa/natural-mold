@@ -36,15 +36,15 @@ def invalid_cases(world: World) -> list[tuple[str, GrantRequest]]:
     later = Clock().now + timedelta(days=1)
     member = world.member
     return [
-        ("agent", GrantRequest("installer", "user", member)),  # no such relation on agents
-        ("agent", GrantRequest("owner", "user", member)),  # not a grant relation
-        ("agent", GrantRequest("viewer", "user", member, expires_at=later)),  # model: no expiry
-        ("agent", GrantRequest("consumer", "user", member, expires_at=Clock().now)),  # expired
-        ("agent", GrantRequest("viewer", "user", world.outsider)),  # other organization
-        ("agent", GrantRequest("viewer", "group", uuid4())),  # missing/deleted group
+        ("agent", GrantRequest("installer", "user", member)),
+        ("agent", GrantRequest("owner", "user", member)),
+        ("agent", GrantRequest("viewer", "user", member, expires_at=later)),
+        ("agent", GrantRequest("consumer", "user", member, expires_at=Clock().now)),
+        ("agent", GrantRequest("viewer", "user", world.outsider)),
+        ("agent", GrantRequest("viewer", "group", uuid4())),
         ("agent", GrantRequest("viewer", "organization", world.other_ctx.org_id)),
         ("mcp", GrantRequest("consumer", "agent", world.agent, grant_kind="delegation")),
-        ("agent", GrantRequest("consumer", "agent", world.agent)),  # delegation kind required
+        ("agent", GrantRequest("consumer", "agent", world.agent)),
         ("agent", GrantRequest("viewer", "user", member, grant_kind="migration")),
         ("agent", GrantRequest("viewer", "user", member, condition_name="nope")),
     ]
@@ -108,7 +108,7 @@ async def test_another_organizations_grant_on_the_same_key_is_never_updated(db: 
     world, clock = await seed_world(db), Clock()
     grants = service(FakeTupleStore(), clock)
     item = GrantTarget("marketplace_item", await system_item(db))
-    actor = GrantRequest("installer", "user", world.ctx.user_id)  # a member of both orgs
+    actor = GrantRequest("installer", "user", world.ctx.user_id)
     await grants.grant(db, world.ctx, item, actor)
     await db.commit()
     with pytest.raises(AppError) as error:
@@ -128,7 +128,7 @@ async def test_concurrent_first_share_is_a_conflict(
     await grants.grant(db, world.ctx, target, request)
     await db.commit()
 
-    async def unseen(*args: object) -> None:  # the other transaction's insert is invisible
+    async def unseen(*args: object) -> None:
         return None
 
     monkeypatch.setattr(grants_module, "_active", unseen)
@@ -149,7 +149,7 @@ async def test_revoke_of_unknown_or_foreign_grant_is_not_found(db: AsyncSession)
         assert error.value.status == 404
     await grants.revoke(db, world.ctx, change.grant.id)
     await db.commit()
-    with pytest.raises(AppError):  # already revoking
+    with pytest.raises(AppError):
         await grants.revoke(db, world.ctx, change.grant.id)
 
 

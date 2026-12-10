@@ -42,7 +42,6 @@ async def test_user_memory_settings_default_and_patch(client: AsyncClient) -> No
         "memory_write_policy": "ask",
         "allowed_scopes": "both",
         "trigger_memory_write_policy": "off",
-        # Plan 15 (5.11): no chosen mode yet; the tenant default applies.
         "approval_mode": None,
         "approval_axes": None,
         "consolidation_enabled": True,
@@ -90,6 +89,7 @@ async def test_agent_memory_settings_default_and_patch(
         "memory_policy_override": "inherit",
         "memory_scopes_override": "inherit",
         "trigger_memory_policy_override": "inherit",
+        "company_records_ceiling": "auto",
     }
 
     response = await client.patch(

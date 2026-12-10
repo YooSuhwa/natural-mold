@@ -15,7 +15,7 @@ from collections.abc import Callable, Collection, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID, uuid4
 
 import anyio
@@ -26,6 +26,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.grant_completion import complete_sources
 from app.authz.tuple_types import RelationTuple
 from app.models.authz import AuthzOutbox
+
+if TYPE_CHECKING:
+    from app.authz.service_core import AuthzDecisions
 
 logger = logging.getLogger(__name__)
 MAX_BATCH = 100
@@ -93,7 +96,7 @@ async def enqueue(
     One INSERT per row, so ``seq`` follows ``ops`` order on every dialect. No RETURNING:
     request scopes may insert queue rows under RLS but only the platform drain reads them.
     """
-    await db.flush()  # pending ORM rows first, so their tuples keep their place in the queue
+    await db.flush()
     ids: list[UUID] = []
     for op in ops:
         row_id = uuid4()
@@ -120,21 +123,42 @@ async def process_outbox(
     ids: Collection[UUID] | None = None,
     limit: int = MAX_BATCH,
     now: datetime | None = None,
+    authz: "AuthzDecisions | None" = None,
 ) -> OutboxRun:
-    """Apply one batch of due rows, then close revocations whose deletes all landed."""
+    """Apply due tuples, settle revocations, then confirm room visibility after commit."""
     stamp = now or datetime.now(UTC)
+    room_ids: list[UUID] = []
+    if authz is not None and not (authz.enforces("room") and authz.enforces("agent")):
+        authz = None
+    run = OutboxRun()
     async with sessions() as db:
         batch = await _due(db, ids, limit, stamp)
-        if not batch:
-            return OutboxRun()
-        run = await _apply(writer, batch, await _older_pending(db, batch), stamp)
-        done = {(row.source_table, row.source_id) for row in batch if row.id in run.processed}
-        try:  # a completion bug must not lose the applied rows; markers stay pending
-            async with db.begin_nested():
-                await complete_sources(db, done, now=stamp)
+        if batch:
+            run = await _apply(writer, batch, await _older_pending(db, batch), stamp)
+            processed = set(run.processed)
+            landed = [row for row in batch if row.id in processed]
+            if authz is not None:
+                from app.authz.room_membership_wake import wake_projected_room_memberships
+
+                room_ids = await wake_projected_room_memberships(
+                    db, (decode(row.op, row.tuple).tuple for row in landed), now=stamp
+                )
+            done = {(row.source_table, row.source_id) for row in landed}
+            try:
+                async with db.begin_nested():
+                    await complete_sources(db, done, now=stamp)
+            except Exception:
+                logger.exception("authz_outbox_completion_failed")
+            await db.commit()
+    if authz is not None and (ids is None or room_ids):
+        from app.authz.room_membership_drain import drain_room_memberships
+
+        try:
+            await drain_room_memberships(
+                sessions, authz, now=now, room_ids=room_ids if ids is not None else None
+            )
         except Exception:
-            logger.exception("authz_outbox_completion_failed")
-        await db.commit()
+            logger.exception("room_membership_drain_failed")
     return run
 
 
@@ -145,6 +169,7 @@ async def apply_now(
     *,
     budget_seconds: float | None = None,
     now: datetime | None = None,
+    authz: "AuthzDecisions | None" = None,
 ) -> OutboxRun:
     """8.6 item 2: right after commit; any failure leaves the rows to the worker.
 
@@ -155,9 +180,11 @@ async def apply_now(
     budget = IMMEDIATE_TIMEOUT_SECONDS if budget_seconds is None else budget_seconds
     try:
         with anyio.move_on_after(budget):
-            return await process_outbox(sessions, writer, ids=ids, limit=len(ids), now=now)
+            return await process_outbox(
+                sessions, writer, ids=ids, limit=len(ids), now=now, authz=authz
+            )
         logger.warning("authz_outbox_immediate_timeout", extra={"rows": len(ids)})
-    except Exception as error:  # CancelledError is a BaseException and propagates
+    except Exception as error:
         logger.warning("authz_outbox_immediate_failed", extra={"error": type(error).__name__})
     return OutboxRun()
 
@@ -205,7 +232,7 @@ async def _apply(
             continue
         try:
             await _send(writer, decode(row.op, row.tuple))
-        except Exception as error:  # any failure: back off this row, hold its key
+        except Exception as error:
             _back_off(row, error, stamp)
             failed.append(row.id)
             blocked.add(key)
@@ -227,7 +254,7 @@ def _back_off(row: AuthzOutbox, error: Exception, stamp: datetime) -> None:
     row.attempts = (row.attempts or 0) + 1
     row.next_attempt_at = stamp + min(timedelta(seconds=2**row.attempts), _MAX_BACKOFF)
     row.last_error = f"{type(error).__name__}: {error}"[:_ERROR_WIDTH]
-    if row.attempts % ALERT_ATTEMPTS == 0:  # 8.6 item 6: alert at 10, 20, ... (C-05/S27)
+    if row.attempts % ALERT_ATTEMPTS == 0:
         logger.error(
             "authz_outbox_failed", extra={"outbox_id": str(row.id), "attempts": row.attempts}
         )

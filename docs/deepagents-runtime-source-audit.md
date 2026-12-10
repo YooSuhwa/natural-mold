@@ -1162,7 +1162,7 @@ assistant fixer의 목적은 DB 설정을 읽고 제한된 write tools로 수정
 해결 상태(2026-06-07):
 
 - `AGENTS.md`, `CLAUDE.md`, `README.md`, `README_KO.md`, `docs/ARCHITECTURE.md`,
-  `docs/PRD.md`, `TASKS.md`, `docs/design-docs/index.md`,
+  `docs/PRD.md`, `docs/TASKS.md`, `docs/design-docs/index.md`,
   `docs/marketplace-resources-prd.md`를 현재 소스 기준으로 갱신했다.
 
 개선안:

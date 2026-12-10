@@ -29,7 +29,6 @@ interface ColumnOptions {
   onTest: (model: Model) => void
 }
 
-/** Model catalog table columns (moved out of the models page, H-05 size cap). */
 export function useModelCatalogColumns({
   healthByModel,
   checkPending,

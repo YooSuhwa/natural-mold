@@ -11,12 +11,31 @@ concurrency:
 
 jobs:
   scripted-full:
-    # Pinned: Playwright has no Chromium build for ubuntu-latest (26.04) yet.
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: scripted-full
+            controls: {}
+            specs: []
+          - name: goal-notifications
+            controls:
+              E2E_CHAT_GOAL_NOTIFICATIONS: "1"
+            specs:
+              - e2e/chat-goal-approval-notification.spec.ts
+              - e2e/chat-goal-notifications.spec.ts
+              - e2e/chat-goal-steer-notice.spec.ts
+          - name: org-authz-axe
+            controls:
+              E2E_ORG_AUTHZ: "1"
+            specs:
+              - e2e/a11y/org-authz-axe.spec.ts
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@v2
@@ -28,10 +47,11 @@ jobs:
       - name: Install Playwright Chromium
         run: bun run --cwd frontend playwright install --with-deps chromium
       - name: Govern skips and run deterministic full suite
+        env: ${{ matrix.controls }}
         run: |
           bun run --cwd frontend lint:e2e-skips
           E2E_RUN_MANIFEST="$PWD/.omo/evidence/project-restart-consolidated-roadmap/ci-nightly-full.json" \
-            bun run --cwd frontend test:e2e:scripted --project=scripted-full --workers=1
+            bun run --cwd frontend test:e2e:scripted --project=scripted-full --workers=1 ${{ join(matrix.specs, ' ') }}
       - name: Validate cleanup and redacted artifact contract
         id: nightly_artifact_contract
         if: ${{ always() }}
@@ -47,21 +67,21 @@ jobs:
         run: |
           backend/.venv/bin/python scripts/check-e2e-server-errors.py \
             "${{ steps.nightly_artifact_contract.outputs.artifact_directory }}/results/execution.stderr.log"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: >-
           ${{ always() && steps.nightly_artifact_contract.outcome == 'success' &&
               steps.nightly_artifact_contract.outputs.artifact_scope == 'manifest-only' }}
         with:
-          name: nightly-scripted-full
+          name: nightly-${{ matrix.name }}
           path: .omo/evidence/project-restart-consolidated-roadmap/ci-nightly-full.json
           if-no-files-found: error
           retention-days: 30
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: >-
           ${{ always() && steps.nightly_artifact_contract.outcome == 'success' &&
               steps.nightly_artifact_contract.outputs.artifact_scope == 'full' }}
         with:
-          name: nightly-scripted-full
+          name: nightly-${{ matrix.name }}
           path: |
             .omo/evidence/project-restart-consolidated-roadmap/ci-nightly-full.json
             ${{ steps.nightly_artifact_contract.outputs.artifact_directory }}

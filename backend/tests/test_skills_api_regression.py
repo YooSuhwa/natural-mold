@@ -34,18 +34,12 @@ from app.skills import service as skill_service
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def _make_skill_row(
     *,
     user_id: uuid.UUID = TEST_USER_ID,
     name: str,
     kind: str,
-    # Explicitly leave these None to simulate a "pre-m41" snapshot — the
-    # m41 backfill is the system under test.
     origin_kind: str = "created_by_me",
     source_kind: str | None = None,
 ) -> Skill:
@@ -83,11 +77,6 @@ def _zip_minimal_skill(name: str = "demo") -> bytes:
 
 def _skill_md(name: str, description: str = "demo") -> str:
     return f'---\nname: {name}\ndescription: "{description}"\nversion: "1.0.0"\n---\n\nBody\n'
-
-
-# ===========================================================================
-# m41 — column defaults + backfill semantics
-# ===========================================================================
 
 
 class TestM41ColumnDefaults:
@@ -129,19 +118,16 @@ class TestM41ColumnDefaults:
         """Apply the m41 backfill SQL verbatim — package rows must flip.
 
         Mirror of ``m41_skills_marketplace_columns.py:179-184`` UPDATE.
-        Bezos OI-5 / progress.txt L42: 빠뜨리면 모든 기존 package skill이
-        잘못 'created_by_me'로 표시된다.
+        Bezos OI-5 / docs/archive/agent-sessions/progress.txt L42: omitting the backfill
+        mislabels existing package skills as 'created_by_me'.
         """
 
-        # Seed pre-m41 snapshots — origin_kind already at 'created_by_me'
-        # (column default), source_kind NULL like a freshly migrated row.
         text_skill = _make_skill_row(name="text-one", kind="text")
         pkg_skill = _make_skill_row(name="pkg-one", kind="package")
         pkg_skill2 = _make_skill_row(name="pkg-two", kind="package")
         db.add_all([text_skill, pkg_skill, pkg_skill2])
         await db.flush()
 
-        # Apply backfill SQL — same statements ship in m41.
         await db.execute(
             text(
                 "UPDATE skills SET source_kind = 'user' WHERE source_kind IS NULL AND kind = 'text'"
@@ -168,11 +154,6 @@ class TestM41ColumnDefaults:
         assert pkg_skill2.origin_kind == "imported_by_me"
 
 
-# ===========================================================================
-# to_runtime_dict — deepagents contract preserved
-# ===========================================================================
-
-
 class TestRuntimeDictContract:
     @pytest.mark.asyncio
     async def test_to_runtime_dict_keys_unchanged(self, db: AsyncSession) -> None:
@@ -188,9 +169,6 @@ class TestRuntimeDictContract:
         await db.flush()
 
         rd = skill_service.to_runtime_dict(row)
-        # Legacy contract — adding a key here breaks the FilesystemBackend
-        # mount in executor.py:544. Adding new metadata should go to a
-        # *separate* descriptor function, not this one.
         assert set(rd.keys()) == {
             "id",
             "name",
@@ -201,11 +179,6 @@ class TestRuntimeDictContract:
         }
         assert rd["storage_path"] == "/tmp/rd/SKILL.md"
         assert rd["description"] == "skill description"
-
-
-# ===========================================================================
-# Routers — legacy upload + GET shape preservation
-# ===========================================================================
 
 
 class TestLegacyRoutersStillWork:
@@ -221,7 +194,6 @@ class TestLegacyRoutersStillWork:
         )
         assert resp.status_code == 201, resp.text
         body = resp.json()
-        # Legacy SkillResponse contract — these must remain.
         for key in (
             "id",
             "name",
@@ -268,7 +240,6 @@ class TestLegacyRoutersStillWork:
     async def test_legacy_list_response_includes_legacy_fields(
         self, client: AsyncClient, db: AsyncSession
     ) -> None:
-        # Seed one skill directly so the GET shape is deterministic.
         row = _make_skill_row(name="list-shape", kind="text")
         db.add(row)
         await db.commit()
@@ -277,7 +248,6 @@ class TestLegacyRoutersStillWork:
         assert resp.status_code == 200
         rows = resp.json()
         assert any(r["slug"] == "list-shape" for r in rows)
-        # Every row keeps the legacy contract.
         for r in rows:
             for key in (
                 "id",
@@ -354,11 +324,6 @@ class TestLegacyRoutersStillWork:
         assert probe["health"]["state"] == "needs_evaluation"
 
 
-# ===========================================================================
-# Slice A embed contract — origin_summary / publication_summary / installation
-# ===========================================================================
-
-
 class TestResponseEmbedsAfterSliceA:
     """``GET /api/skills/{id}`` and the list endpoint must populate the three
     new summary embeds (Spec §10.8 D8). They may be ``None`` when the user
@@ -375,7 +340,6 @@ class TestResponseEmbedsAfterSliceA:
         )
         assert resp.status_code == 201, resp.text
         body = resp.json()
-        # Embed keys must always be present — value can be None.
         for embed_key in (
             "origin_summary",
             "publication_summary",
@@ -394,23 +358,13 @@ class TestResponseEmbedsAfterSliceA:
         resp = await client.get(f"/api/skills/{row.id}")
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        # Text skill, no marketplace lineage → origin_kind=created_by_me.
         origin = body.get("origin_summary")
         assert origin is not None, "origin_summary expected for detail response"
         assert origin["kind"] == "created_by_me"
-        # Publication state must be not_published until owner publishes.
         publication = body.get("publication_summary")
         assert publication is not None
         assert publication["state"] == "not_published"
-        # Installation embed: key present but value may be None when the
-        # skill has no source_marketplace_item_id (router behaviour —
-        # only populated for marketplace-installed skills).
         assert "installation" in body
-
-
-# ===========================================================================
-# build_skills_prompt — LLM prompt block회귀
-# ===========================================================================
 
 
 class TestSkillsPromptBlock:
@@ -438,7 +392,7 @@ class TestSkillsPromptBlock:
                 "slug": "srt-booking",
                 "kind": "package",
                 "storage_path": "/skills/srt-booking",
-                "description": "",  # empty → "(no description)"
+                "description": "",
             },
         ]
         block = build_skills_prompt(skills)
@@ -446,7 +400,6 @@ class TestSkillsPromptBlock:
         assert "The agent has access to the following skills mounted under /skills/:" in block
         assert "- **Spell Check**: Korean spell checker" in block
         assert "Read `/skills/spell-check/SKILL.md`" in block
-        # Empty description fallback contract — Slice E must not break this.
         assert "- **SRT Booking**: (no description)" in block
         assert "Read `/skills/srt-booking/SKILL.md`" in block
 
@@ -454,12 +407,7 @@ class TestSkillsPromptBlock:
         from app.skills.prompt import build_skills_prompt
 
         assert build_skills_prompt([]) == ""
-        assert build_skills_prompt([None, None]) == ""  # type: ignore[list-item]
-
-
-# ===========================================================================
-# Upload origin_kind — service-layer default per kind (deletion-analysis OI-5)
-# ===========================================================================
+        assert build_skills_prompt([None, None]) == ""
 
 
 class TestUploadOriginKindForNewUploads:
@@ -490,9 +438,6 @@ class TestUploadOriginKindForNewUploads:
         assert skill.origin_kind == "created_by_me"
         assert skill.is_dirty is False
         assert skill.is_system is False
-        # source_kind is allowed to be NULL on fresh text-skill creation
-        # (the m41 backfill only sets it for *existing* rows at migration
-        # time — Spec §15.2 is silent on the post-migration semantics).
 
     @pytest.mark.asyncio
     async def test_legacy_upload_package_sets_origin_kind_imported_by_me(
@@ -529,11 +474,6 @@ class TestUploadOriginKindForNewUploads:
         )
 
 
-# ===========================================================================
-# m42 — AgentSkillLink.config nullable JSON
-# ===========================================================================
-
-
 class TestAgentSkillLinkAfterM42:
     @pytest.mark.asyncio
     async def test_link_creation_without_config_unchanged(self, db: AsyncSession) -> None:
@@ -541,8 +481,6 @@ class TestAgentSkillLinkAfterM42:
         with no ``config`` kwarg. The link row must persist with config=None.
         """
 
-        # Seed minimum agent + skill rows. We bypass model_id FK since
-        # aiosqlite doesn't enforce FK in this test harness by default.
         agent = Agent(
             id=uuid.uuid4(),
             user_id=TEST_USER_ID,

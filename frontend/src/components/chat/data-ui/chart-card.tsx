@@ -16,11 +16,6 @@ export interface ChartCardProps {
   yLabel?: string
 }
 
-/**
- * Phase 2 generative-UI component: renders a typed ``chart`` payload as a plain
- * SVG line or bar chart (the codebase pattern — no chart.js for simple series).
- * Generic ``{label, value}`` series, reusing the usage chart frame shell.
- */
 export function ChartCard({ chartType, series, title, xLabel, yLabel }: ChartCardProps) {
   const resolvedTitle = title ?? ''
 

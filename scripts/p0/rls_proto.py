@@ -1,14 +1,9 @@
-#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
 # dependencies = ["anyio>=4,<5", "asyncpg>=0.29,<1", "sqlalchemy[asyncio]>=2,<3"]
 # ///
 
-# ─── How to run ───
-# 1. Install uv: curl -LsSf https://astral.sh/uv/install.sh | sh
 # 2. Set RLS_DATABASE_URL to a freshly seeded disposable PostgreSQL database.
-# 3. Run: uv run scripts/p0/rls_proto.py
-# ──────────────────
 
 from __future__ import annotations
 
@@ -33,7 +28,7 @@ TA: Final = "aaaaaaaa-0000-0000-0000-000000000001"
 TB: Final = "bbbbbbbb-0000-0000-0000-000000000002"
 
 
-class ShieldedAsyncSession(AsyncSession):  # app/database.py:10 와 같은 형태
+class ShieldedAsyncSession(AsyncSession):
     async def __aexit__(
         self,
         _exc_type: type[BaseException] | None,
@@ -91,7 +86,6 @@ async def run_scenarios(
         results.append((name, ok, detail))
         print(("PASS" if ok else "FAIL"), name, detail)
 
-    # 1 컨텍스트 없는 세션
     async with factory() as db:
         n = await names(db)
         rec("1 컨텍스트 없음 조회 0행", n == [], str(n))
@@ -102,11 +96,9 @@ async def run_scenarios(
         except DBAPIError as e:
             await db.rollback()
             rec("1b 컨텍스트 없음 쓰기 거부", "row-level security" in str(e), type(e.orig).__name__)
-    # 2 회사 A
     async with tenant_session(factory, TA) as db:
         n = await names(db)
         rec("2 회사 A는 A 행만", n == ["a1", "a2"], str(n))
-        # 3 커밋 후 두 번째 트랜잭션
         await db.commit()
         n = await names(db)
         rec("3 커밋 후 두 번째 트랜잭션도 적용", n == ["a1", "a2"], str(n))
@@ -127,10 +119,8 @@ async def run_scenarios(
                 "row-level security" in str(e),
                 type(e.orig).__name__,
             )
-        # 5 롤백 후
         n = await names(db)
         rec("5 롤백 후 새 트랜잭션도 적용", n == ["a1", "a2", "a3"], str(n))
-        # 6 savepoint
         async with db.begin_nested():
             n = await names(db)
         rec("6 begin_nested 안에서도 적용", n == ["a1", "a2", "a3"], str(n))
@@ -145,7 +135,6 @@ async def run_scenarios(
         await db.commit()
         updated_rows = len(upd.all())
         rec("7 다른 회사 행 수정 0건", updated_rows == 0, f"rowcount={updated_rows}")
-    # 8 같은 연결 재사용(풀 1개): 이전 회사 값이 남지 않음
     async with factory() as db:
         v = (await db.execute(text("select current_setting('app.tenant_id', true)"))).scalar()
         n = await names(db)
@@ -157,17 +146,14 @@ async def run_scenarios(
     async with tenant_session(factory, TB) as db:
         n = await names(db)
         rec("8b 같은 연결, 회사 B", n == ["b1"], str(n))
-    # 9 플랫폼 범위
     async with platform_session(factory, "catalog_refresh") as db:
         n = await names(db)
         rec("9 플랫폼 범위 전체 조회", n == ["a1", "a2", "a3", "b1"], str(n))
-    # 10 engine.connect() 직접 사용(advisory lock 경로): 닫힌 쪽으로 실패
     async with engine.connect() as conn:
         n = sorted(
             (await conn.scalars(select(column("name", String)).select_from(table("agents")))).all()
         )
         rec("10 engine.connect() 직접 조회 0행", n == [], str(n))
-    # 11 동시 요청: 서로 다른 회사 세션이 섞이지 않음
     bads = [0] * 8
 
     async def worker(tid: str, expect: list[str], k: int, index: int) -> None:
@@ -194,7 +180,6 @@ async def run_scenarios(
             )
     rec("11 동시 8개 작업 x 100회 교차 오염 0건", sum(bads) == 0, f"bad={sum(bads)}")
 
-    # 12 오버헤드: 트랜잭션당 set_config 1회 추가
     async def bench(scoped: bool, k: int = 1000) -> float:
         t0 = time.perf_counter()
         for _ in range(k):

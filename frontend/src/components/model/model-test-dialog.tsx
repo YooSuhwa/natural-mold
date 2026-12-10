@@ -1,11 +1,5 @@
 'use client'
 
-/**
- * Wrap `<ModelConnectionTest mode="registered">` in a Dialog with an embedded
- * credential picker. Used by the /models row action ("Test"). The bulk
- * "Test Selected" flow uses its own modal — this is only for single-row tests.
- */
-
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
 
@@ -40,9 +34,6 @@ export function ModelTestDialog({ model, open, onOpenChange }: ModelTestDialogPr
     return credentials.filter((c) => llmKeys.has(c.definition_key))
   }, [credentials, definitions])
 
-  // Pre-select the credential the user picked at Add-model time
-  // (default_credential_id), with provider-match / first-LLM as fallbacks.
-  // Mirrors the picks made by /models row [Check] and the Health panel.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!open || !model) return
@@ -52,7 +43,6 @@ export function ModelTestDialog({ model, open, onOpenChange }: ModelTestDialogPr
   }, [open, model, credentialId, llmCredentials])
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Reset when the dialog closes so the next open doesn't re-show a stale test.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!open) setCredentialId('')
@@ -80,10 +70,6 @@ export function ModelTestDialog({ model, open, onOpenChange }: ModelTestDialogPr
             disabled={llmCredentials.length === 0}
           >
             <SelectTrigger id="test-cred" className="w-full">
-              {/* base-ui Select can't auto-extract a label from JSX-wrapped
-                  SelectItem children, so it falls back to the raw value
-                  (UUID). Function children let us render the credential's
-                  name directly. */}
               <SelectValue
                 placeholder={
                   llmCredentials.length === 0 ? t('noCredential') : t('selectCredential')

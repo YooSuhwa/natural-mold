@@ -1,6 +1,8 @@
 'use client'
 
 import { use, useState, useEffect, useMemo } from 'react'
+import { AgentWorkflowTools } from '@/features/workflows/components/agent-workflow-tools'
+import { AgentWorkflowUsage } from '@/features/workflows/components/agent-workflow-usage'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { ClipboardListIcon, WorkflowIcon } from 'lucide-react'
@@ -12,7 +14,7 @@ import { useAgent, useUpdateAgent, useDeleteAgent } from '@/lib/hooks/use-agents
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useModels } from '@/lib/hooks/use-models'
-import { useTools } from '@/lib/hooks/use-tools'
+import { useAttachableTools } from '@/lib/hooks/use-attachable-tools'
 import { useSkills } from '@/lib/hooks/use-skills'
 import { useMiddlewares } from '@/lib/hooks/use-middlewares'
 import { useTriggers, useDeleteTrigger } from '@/lib/hooks/use-triggers'
@@ -64,7 +66,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
     refetch: refetchAgent,
   } = useAgent(agentId)
   const { data: models } = useModels()
-  const { data: tools } = useTools()
+  const { data: tools } = useAttachableTools(agent?.tools)
   const { data: skills } = useSkills()
   const { data: middlewares } = useMiddlewares()
   const { data: triggers } = useTriggers(agentId)
@@ -162,6 +164,8 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
         saveDisabled={updateAgent.isPending || !isDirty || !runtimePolicyCompatible}
       />
 
+      <AgentWorkflowUsage agentId={agentId} />
+      <AgentWorkflowTools agentId={agentId} />
       <div className="grid flex-1 grid-cols-1 content-start gap-3 overflow-x-hidden overflow-y-auto p-3 lg:grid-cols-2 lg:content-stretch lg:overflow-hidden">
         <section className="moldy-panel flex min-h-176 min-w-0 flex-col overflow-hidden lg:min-h-0">
           <Tabs
@@ -201,7 +205,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
                   models={models ?? EMPTY_RESOURCE_LIST}
                   tools={tools ?? EMPTY_RESOURCE_LIST}
                   skills={skills ?? EMPTY_RESOURCE_LIST}
-                  middlewares={middlewares ?? EMPTY_RESOURCE_LIST}
+                  middlewares={middlewares}
                   triggers={triggers ?? EMPTY_RESOURCE_LIST}
                   embedded
                   controlledState={visualControlledState}
@@ -219,11 +223,13 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
             agentId={agentId}
             agentName={agent?.name ?? ''}
             agentImageUrl={agent?.image_url ?? null}
+            savedAgentVersion={agent?.updated_at}
             identityMode={draft.identityMode}
             onIdentityModeChange={draftActions.setIdentityMode}
             runtimePolicy={draft.runtimePolicy}
             onRuntimePolicyChange={draftActions.setRuntimePolicy}
             modelContextWindow={selectedModelContextWindow}
+            subAgentIds={draft.selectedSubAgentIds}
             openerQuestions={draft.openerQuestions}
             onOpenerQuestionsChange={draftActions.setOpenerQuestions}
             onRequestDeleteTrigger={setDeletingTriggerTarget}

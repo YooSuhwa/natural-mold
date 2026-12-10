@@ -1,12 +1,13 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { HiTLContext } from '@/lib/chat/hitl-context'
+import { HiTLContext, type HiTLContextValue } from '@/lib/chat/hitl-context'
 import { createHiTLDecisionCoordinator } from '@/lib/chat/standard-interrupt'
 import type { Decision } from '@/lib/types'
 import { ApprovalCard } from '../approval-card'
 import { GroupedApprovalCard } from '../grouped-approval-card'
+import { useApprovalForm } from '../use-approval-form'
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
@@ -24,6 +25,8 @@ type ToolUiRender = {
       hitl_total_actions?: number
       hitl_interrupt_id?: string | null
       allowed_decisions?: string[]
+      session_consent_eligible?: boolean
+      timeout_seconds?: number
     }
     result?: unknown
     status: { type: string }
@@ -33,7 +36,253 @@ type ToolUiRender = {
 
 const renderApproval = ApprovalCard as unknown as ToolUiRender['render']
 
+function PendingApproval({ index = 0, count = 1 }: { index?: number; count?: number }) {
+  return renderApproval({
+    args: {
+      approval_id: `interrupt:${index}`,
+      tool_name: 'write_file',
+      tool_args: { path: `report-${index}.md` },
+      hitl_interrupt_id: 'interrupt',
+      hitl_action_index: index,
+      hitl_total_actions: count,
+      allowed_decisions: ['approve', 'edit', 'reject'],
+      session_consent_eligible: true,
+    },
+    status: { type: 'requires-action' },
+  })
+}
+
 describe('ApprovalCard', () => {
+  it.each(['signed', 'signed group', 'legacy'] as const)(
+    'handles an elapsed approval deadline in a %s chat',
+    async (mode) => {
+      const onResumeDecisions = vi
+        .fn<HiTLContextValue['onResumeDecisions']>()
+        .mockResolvedValue(undefined)
+      const registerDecision = vi
+        .fn<NonNullable<HiTLContextValue['registerDecision']>>()
+        .mockResolvedValue(undefined)
+      const addResult = vi.fn()
+      function TimedApproval({ index = 0 }: { index?: number }) {
+        return renderApproval({
+          args: {
+            approval_id: `timed:${index}`,
+            hitl_interrupt_id: 'timed',
+            hitl_action_index: index,
+            hitl_total_actions: mode === 'signed group' ? 2 : 1,
+            timeout_seconds: 1,
+            allowed_decisions: ['approve', 'reject'],
+          },
+          status: { type: 'requires-action' },
+          addResult,
+        })
+      }
+      const context: HiTLContextValue =
+        mode !== 'legacy'
+          ? {
+              canRespond: true,
+              approvalGeneration: 'timed-checkpoint',
+              canRespondTo: (id, index) =>
+                id === 'timed' && (index === 0 || (mode === 'signed group' && index === 1)),
+              registerDecision,
+              onResumeDecisions,
+            }
+          : { onResumeDecisions }
+      vi.useFakeTimers()
+      try {
+        render(
+          <HiTLContext.Provider value={context}>
+            {mode === 'signed group' ? (
+              <GroupedApprovalCard count={2}>
+                <TimedApproval index={0} />
+                <TimedApproval index={1} />
+              </GroupedApprovalCard>
+            ) : (
+              <TimedApproval />
+            )}
+          </HiTLContext.Provider>,
+        )
+        if (mode === 'signed group') {
+          expect(screen.queryByText('0:01')).toBeNull()
+          expect(screen.getByRole('button', { name: 'approveAll' })).toBeEnabled()
+        } else {
+          expect(screen.getByText('0:01')).toBeVisible()
+        }
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3000)
+        })
+        if (mode !== 'legacy') {
+          if (mode === 'signed group') {
+            expect(screen.queryByText('expired')).toBeNull()
+            expect(screen.getByTestId('approval-group')).toHaveAttribute(
+              'data-hitl-pending-actions',
+              '2',
+            )
+          } else {
+            expect(screen.getByText('expired')).toBeVisible()
+          }
+          expect(onResumeDecisions).not.toHaveBeenCalled()
+          expect(registerDecision).not.toHaveBeenCalled()
+          expect(addResult).not.toHaveBeenCalled()
+        } else {
+          expect(screen.getByText('rejected')).toBeVisible()
+          expect(onResumeDecisions).toHaveBeenCalledExactlyOnceWith(
+            [{ type: 'reject', message: 'autoRejected' }],
+            'rejected',
+          )
+          expect(addResult).toHaveBeenCalledExactlyOnceWith({
+            decision: 'rejected',
+            reason: 'autoRejected',
+          })
+        }
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it('requires a bound action for direct approval-form callbacks in a signed chat', async () => {
+    const onResumeDecisions = vi
+      .fn<HiTLContextValue['onResumeDecisions']>()
+      .mockResolvedValue(undefined)
+    const registerDecision = vi.fn<NonNullable<HiTLContextValue['registerDecision']>>()
+    function mountForm(value: HiTLContextValue) {
+      return renderHook(() => useApprovalForm({ isComplete: false }), {
+        wrapper: ({ children }) => (
+          <HiTLContext.Provider value={value}>{children}</HiTLContext.Provider>
+        ),
+      })
+    }
+    const signed = mountForm({
+      approvalGeneration: 'checkpoint',
+      canRespond: true,
+      canRespondTo: (id, index) => id === 'interrupt' && index === 0,
+      registerDecision,
+      onResumeDecisions,
+    })
+    expect(signed.result.current.isLocked).toBe(true)
+    await act(async () => {
+      await signed.result.current.handleApprove()
+      await signed.result.current.handleRevision()
+    })
+    expect(signed.result.current.submitted).toBeNull()
+    expect(registerDecision).not.toHaveBeenCalled()
+    expect(onResumeDecisions).not.toHaveBeenCalled()
+    signed.unmount()
+
+    const builder = mountForm({ onResumeDecisions })
+    expect(builder.result.current.isLocked).toBe(false)
+    await act(async () => builder.result.current.handleApprove())
+    expect(builder.result.current.submitted).toBe('approved')
+    expect(onResumeDecisions).toHaveBeenCalledExactlyOnceWith([{ type: 'approve' }], 'approve')
+  })
+
+  it('only enables a signed action and its session grant after its own slot is confirmed', async () => {
+    const registerDecision = vi
+      .fn<NonNullable<HiTLContextValue['registerDecision']>>()
+      .mockResolvedValue(undefined)
+    const onResumeDecisions = vi.fn<HiTLContextValue['onResumeDecisions']>()
+    const view = (canRespond: boolean, expectedId: string, expectedIndex: number) => (
+      <HiTLContext.Provider
+        value={{
+          canRespond,
+          approvalGeneration: canRespond ? 'checkpoint' : null,
+          canRespondTo: (id, index) => id === expectedId && index === expectedIndex,
+          registerDecision,
+          onResumeDecisions,
+        }}
+      >
+        <PendingApproval />
+      </HiTLContext.Provider>
+    )
+    const { rerender } = render(view(false, 'interrupt', 0))
+    function expectLocked() {
+      for (const name of ['approve', 'edit', 'reject']) {
+        const action = screen.getByRole('button', { name })
+        expect(action).toBeDisabled()
+        action.click()
+      }
+      const consent = screen.getByRole('checkbox', { name: 'allowForSession' })
+      expect(consent).toBeDisabled()
+      consent.click()
+      expect(consent).not.toBeChecked()
+      expect(registerDecision).not.toHaveBeenCalled()
+      expect(onResumeDecisions).not.toHaveBeenCalled()
+    }
+    expectLocked()
+    rerender(view(true, 'different-interrupt', 0))
+    expectLocked()
+    rerender(view(true, 'interrupt', 1))
+    expectLocked()
+    rerender(view(true, 'interrupt', 0))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'allowForSession' }))
+    fireEvent.click(screen.getByRole('button', { name: 'approve' }))
+    expect(await screen.findByText('approved')).toBeVisible()
+    expect(registerDecision).toHaveBeenCalledExactlyOnceWith(
+      0,
+      { type: 'approve', scope: 'session' },
+      'approved',
+      'interrupt',
+    )
+    rerender(view(false, 'interrupt', 0))
+    expect(screen.getByText('approved')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'approve' })).toBeNull()
+    expect(onResumeDecisions).not.toHaveBeenCalled()
+  })
+
+  it.each(['direct', 'recheck'])('resets staged group votes on %s rollover', async (mode) => {
+    const registerDecision = vi
+      .fn<NonNullable<HiTLContextValue['registerDecision']>>()
+      .mockResolvedValue(undefined)
+    const onResumeDecisions = vi.fn<HiTLContextValue['onResumeDecisions']>()
+    const view = (approvalGeneration: string | null, interruptId = 'interrupt') => (
+      <HiTLContext.Provider
+        value={{
+          canRespond: approvalGeneration !== null,
+          approvalGeneration,
+          canRespondTo: (id, index) => id === interruptId && (index === 0 || index === 1),
+          registerDecision,
+          onResumeDecisions,
+        }}
+      >
+        <GroupedApprovalCard count={2}>
+          <PendingApproval index={0} count={2} />
+          <PendingApproval index={1} count={2} />
+        </GroupedApprovalCard>
+      </HiTLContext.Provider>
+    )
+    const { rerender } = render(view('checkpoint-a', 'historical-interrupt'))
+    expect(screen.getByRole('button', { name: 'approveAll' })).toBeDisabled()
+    rerender(view('checkpoint-a'))
+    fireEvent.click(screen.getByRole('button', { name: 'approve' }))
+    await waitFor(() => expect(screen.getByTestId('approval-action-1')).toBeVisible())
+    expect(registerDecision).not.toHaveBeenCalled()
+
+    if (mode === 'recheck') {
+      rerender(view(null))
+      expect(screen.getByRole('button', { name: 'approveAll' })).toBeDisabled()
+    }
+    rerender(view('checkpoint-b'))
+    expect(screen.getByTestId('approval-group')).toHaveAttribute('data-hitl-pending-actions', '2')
+    expect(screen.getByTestId('approval-action-0')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'reject' }))
+    fireEvent.click(screen.getByRole('button', { name: 'rejectConfirm' }))
+    await waitFor(() => expect(screen.getByTestId('approval-action-1')).toBeVisible())
+    expect(registerDecision).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'approve' }))
+    expect(await screen.findByText('allActionsCompleted')).toBeVisible()
+    expect(registerDecision.mock.calls).toEqual([
+      [0, { type: 'reject' }, 'rejected', 'interrupt'],
+      [1, { type: 'approve' }, 'approved', 'interrupt'],
+    ])
+    rerender(view(null))
+    expect(screen.getByText('allActionsCompleted')).toBeVisible()
+    rerender(view('checkpoint-c', 'another-interrupt'))
+    expect(screen.getByText('allActionsCompleted')).toBeVisible()
+    expect(registerDecision).toHaveBeenCalledTimes(2)
+    expect(onResumeDecisions).not.toHaveBeenCalled()
+  })
+
   it('uses neutral card surfaces for single and grouped pending approvals', () => {
     function ApprovalUnderTest() {
       return renderApproval({
@@ -283,12 +532,10 @@ describe('ApprovalCard', () => {
 
     fireEvent.click(screen.getByText('args'))
 
-    // Each arg name is a label; scalar values render plainly (no JSON quotes).
     expect(screen.getByText('file_path')).toBeInTheDocument()
     expect(screen.getByText('report.md')).toBeInTheDocument()
     expect(screen.getByText('overwrite')).toBeInTheDocument()
     expect(screen.getByText('true')).toBeInTheDocument()
-    // Not the old raw `JSON.stringify(args, null, 2)` dump.
     expect(document.body.textContent).not.toContain('"file_path"')
     expect(document.body.textContent).not.toContain('{\n')
   })
@@ -313,8 +560,6 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // The auto-generated boilerplate (which just repeats the header/tool/args)
-    // is suppressed, but the tool name itself is still shown.
     expect(document.body.textContent).not.toContain('Tool execution requires approval')
     expect(document.body.textContent).not.toContain('Args: {')
     expect(screen.getByText('execute_in_skill')).toBeInTheDocument()
@@ -341,17 +586,10 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // Headline names the actual skill; the generic mechanism name is gone.
     expect(screen.getByText('docx-document')).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('execute_in_skill')
   })
 
-  // Replaces the old "restores redacted placeholders" test, which injected an
-  // UN-redacted tool_args and asserted client-side restoration — a path that is
-  // a no-op in production (tool_args arrive already redacted) and gave false
-  // confidence. The real contract: the secret field is locked read-only and the
-  // card submits <redacted>; the BACKEND restores it from the checkpoint by
-  // index (covered by test_hitl_wire.py).
   it('locks secret fields read-only and submits <redacted> for the backend to restore', async () => {
     const registerDecision = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
     function ApprovalUnderTest() {
@@ -359,10 +597,10 @@ describe('ApprovalCard', () => {
         args: {
           approval_id: 'interrupt-approval:0',
           tool_name: 'write_file',
-          // Production shape: tool_args arrive already redacted (key-based).
           tool_args: {
             file_path: '/runtime/report.md',
             api_key: '<redacted>',
+            destination: '<redacted>',
           },
           hitl_action_index: 0,
           hitl_total_actions: 1,
@@ -381,12 +619,11 @@ describe('ApprovalCard', () => {
 
     fireEvent.click(screen.getByText('edit'))
 
-    // Secret field is locked: disabled and masked as <redacted> — not editable.
     const secretField = screen.getByLabelText('api_key') as HTMLInputElement
     expect(secretField).toBeDisabled()
     expect(secretField).toHaveValue('<redacted>')
+    expect(screen.getByLabelText('destination')).toBeDisabled()
 
-    // Only the non-secret field is editable; no raw JSON textarea.
     fireEvent.change(screen.getByLabelText('file_path'), {
       target: { value: '/runtime/updated.md' },
     })
@@ -399,7 +636,11 @@ describe('ApprovalCard', () => {
           type: 'edit',
           edited_action: {
             name: 'write_file',
-            args: { file_path: '/runtime/updated.md', api_key: '<redacted>' },
+            args: {
+              file_path: '/runtime/updated.md',
+              api_key: '<redacted>',
+              destination: '<redacted>',
+            },
           },
         },
         'editApproved',
@@ -413,9 +654,6 @@ describe('ApprovalCard', () => {
     function ApprovalUnderTest() {
       return renderApproval({
         args: {
-          // No tool_name — a merged raw-model-call slot can arrive without it.
-          // Edit must still submit (no invalidJson abort); the backend fills
-          // edited_action.name by positional index.
           approval_id: 'interrupt-approval:0',
           tool_args: { command: 'node old.cjs' },
           hitl_action_index: 0,
@@ -450,7 +688,6 @@ describe('ApprovalCard', () => {
     expect(screen.queryByText('invalidJson')).toBeNull()
   })
 
-  // ── allowed_decisions 버튼 게이팅 ──────────────────────────────────
   function renderCard(args: Record<string, unknown>, hitl?: Record<string, unknown>) {
     function ApprovalUnderTest() {
       return renderApproval({
@@ -549,7 +786,6 @@ describe('ApprovalCard', () => {
     })
   })
 
-  // ── 세션 동의 옵션 (스킬 빌더 AD-4) ─────────────────────────────────
   it('세션 동의 옵션은 review_configs 플래그가 있을 때만 렌더된다', () => {
     renderCard({
       approval_id: 'consent-0',
@@ -617,7 +853,6 @@ describe('ApprovalCard', () => {
     })
   })
 
-  // ── 멀티액션 그룹 카드 (모두 승인) ──────────────────────────────────
   it('shows one approval at a time and flushes the existing decision batch on the last step', async () => {
     const registerDecision = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
     function Card({ index }: { index: number }) {
@@ -693,8 +928,6 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // Compact cards drop their own "승인이 필요합니다" header; the group owns the
-    // count header + the single approve-all button.
     expect(screen.queryByText('approvalRequired')).toBeNull()
     expect(screen.getByText('approveAll')).toBeInTheDocument()
 
@@ -871,9 +1104,7 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // Card 0: enter reject mode (reason input open, not yet confirmed).
     fireEvent.click(screen.getAllByText('reject')[0])
-    // Approve all.
     fireEvent.click(screen.getByTestId('approval-approve-all-button'))
 
     await waitFor(() =>
@@ -883,7 +1114,6 @@ describe('ApprovalCard', () => {
       ),
     )
     expect(registerDecision).not.toHaveBeenCalled()
-    // Card 0 (mid-reject) must NOT have been silently approved.
     expect(registerDecision).not.toHaveBeenCalledWith(
       0,
       { type: 'approve' },

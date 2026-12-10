@@ -93,11 +93,6 @@ def _build_tools(db: AsyncSession, agent_id: uuid.UUID):
     return build_read_tools(db, agent_id, unit_context(TEST_USER_ID))
 
 
-# ---------------------------------------------------------------------------
-# get_agent_config
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_agent_config(db: AsyncSession, patch_read_session):
     agent_id, _ = await _seed_full(db)
@@ -115,11 +110,6 @@ async def test_get_agent_config(db: AsyncSession, patch_read_session):
     assert "gpt-4o" in data["model_name"]
 
 
-# ---------------------------------------------------------------------------
-# get_model_config
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_model_config(db: AsyncSession, patch_read_session):
     agent_id, _ = await _seed_full(db)
@@ -130,11 +120,6 @@ async def test_get_model_config(db: AsyncSession, patch_read_session):
     data = json.loads(result)
     assert "gpt-4o" in data["model_name"]
     assert data["model_params"]["temperature"] == 0.7
-
-
-# ---------------------------------------------------------------------------
-# list_available_tools
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -151,11 +136,6 @@ async def test_list_available_tools(db: AsyncSession, patch_read_session):
     assert "Web Search" in names
 
 
-# ---------------------------------------------------------------------------
-# list_available_middlewares
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_list_available_middlewares(db: AsyncSession):
     """list_available_middlewares doesn't need DB patch (reads from registry)."""
@@ -168,12 +148,9 @@ async def test_list_available_middlewares(db: AsyncSession):
     assert isinstance(data, list)
     assert len(data) > 0
     types = [item["type"] for item in data]
-    assert "summarization" in types
-
-
-# ---------------------------------------------------------------------------
-# list_available_models
-# ---------------------------------------------------------------------------
+    assert "tool_retry" in types
+    assert not {"shell_tool", "anthropic_bash_tool", "llm_tool_emulator"} & set(types)
+    assert "summarization" not in types
 
 
 @pytest.mark.asyncio
@@ -187,11 +164,6 @@ async def test_list_available_models(db: AsyncSession, patch_read_session):
     assert isinstance(data, list)
     assert len(data) >= 1
     assert data[0]["display_name"] == "GPT-4o"
-
-
-# ---------------------------------------------------------------------------
-# search_system_prompt
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -219,11 +191,6 @@ async def test_search_system_prompt_not_found(db: AsyncSession, patch_read_sessi
     assert len(data["matches"]) == 0
 
 
-# ---------------------------------------------------------------------------
-# get_recursion_limit
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_recursion_limit(db: AsyncSession, patch_read_session):
     agent_id, _ = await _seed_full(db)
@@ -233,11 +200,6 @@ async def test_get_recursion_limit(db: AsyncSession, patch_read_session):
     result = await tool.ainvoke({})
     data = json.loads(result)
     assert data["recursion_limit"] == 30
-
-
-# ---------------------------------------------------------------------------
-# list_available_skills
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -284,11 +246,6 @@ async def test_list_available_skills_returns_user_skills(db: AsyncSession, patch
     assert item["description"] == "A helper skill"
 
 
-# ---------------------------------------------------------------------------
-# list_available_subagents
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_list_available_subagents(db: AsyncSession, patch_read_session):
     agent_id, _ = await _seed_full(db)
@@ -297,7 +254,6 @@ async def test_list_available_subagents(db: AsyncSession, patch_read_session):
 
     result = await tool.ainvoke({})
     data = json.loads(result)
-    # Our agent is the only one, and it should be excluded from subagent list
     assert isinstance(data, list)
     assert len(data) == 0
 
@@ -307,7 +263,6 @@ async def test_list_available_subagents_with_other_agent(db: AsyncSession, patch
     """When another agent exists, it should appear in the subagent list."""
     agent_id, model_id = await _seed_full(db)
 
-    # Create another agent
     other_agent = Agent(
         user_id=TEST_USER_ID,
         name="Other Agent",
@@ -329,11 +284,6 @@ async def test_list_available_subagents_with_other_agent(db: AsyncSession, patch
     assert data[0]["name"] == "Other Agent"
 
 
-# ---------------------------------------------------------------------------
-# get_agent_required_secrets
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_agent_required_secrets(db: AsyncSession, patch_read_session):
     agent_id, _ = await _seed_full(db)
@@ -344,7 +294,6 @@ async def test_get_agent_required_secrets(db: AsyncSession, patch_read_session):
     data = json.loads(result)
     assert "required" in data
     assert "missing" in data
-    # Web Search doesn't need special keys
     assert data["required"] == []
 
 
@@ -353,7 +302,6 @@ async def test_get_agent_required_secrets_with_naver_tool(db: AsyncSession, patc
     """Naver tool should require NAVER_CLIENT_ID and NAVER_CLIENT_SECRET."""
     agent_id, _ = await _seed_full(db)
 
-    # Add naver tool
     naver_tool = Tool(
         name="Naver Search",
         definition_key="naver_search_blog",
@@ -377,11 +325,6 @@ async def test_get_agent_required_secrets_with_naver_tool(db: AsyncSession, patc
     assert "NAVER_CLIENT_SECRET" in data["required"]
 
 
-# ---------------------------------------------------------------------------
-# get_user_secrets
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_user_secrets(db: AsyncSession, patch_read_session):
     agent_id, _ = await _seed_full(db)
@@ -391,11 +334,6 @@ async def test_get_user_secrets(db: AsyncSession, patch_read_session):
     result = await tool.ainvoke({})
     data = json.loads(result)
     assert data["secrets"] == []
-
-
-# ---------------------------------------------------------------------------
-# get_chat_openers
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -409,11 +347,6 @@ async def test_get_chat_openers(db: AsyncSession, patch_read_session):
     assert data["chat_openers"] == ["안녕하세요"]
 
 
-# ---------------------------------------------------------------------------
-# list_permanent_files
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_list_permanent_files(db: AsyncSession, patch_read_session):
     agent_id, _ = await _seed_full(db)
@@ -425,11 +358,6 @@ async def test_list_permanent_files(db: AsyncSession, patch_read_session):
     assert data["files"] == []
 
 
-# ---------------------------------------------------------------------------
-# get_file_content
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_file_content(db: AsyncSession, patch_read_session):
     agent_id, _ = await _seed_full(db)
@@ -438,11 +366,6 @@ async def test_get_file_content(db: AsyncSession, patch_read_session):
 
     result = await tool.ainvoke({"file_id": "some-file-id"})
     assert "찾을 수 없습니다" in result
-
-
-# ---------------------------------------------------------------------------
-# list_cron_schedules
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -461,7 +384,6 @@ async def test_list_cron_schedules_empty(db: AsyncSession, patch_read_session):
 async def test_list_cron_schedules_with_trigger(db: AsyncSession, patch_read_session):
     agent_id, _ = await _seed_full(db)
 
-    # Create a trigger
     from app.models.agent_trigger import AgentTrigger
 
     trigger = AgentTrigger(
@@ -490,11 +412,6 @@ async def test_list_cron_schedules_with_trigger(db: AsyncSession, patch_read_ses
     assert data[0]["max_runs"] is None
     assert data[0]["failure_count"] == 0
     assert "recent_status" in data[0]
-
-
-# ---------------------------------------------------------------------------
-# get_cron_schedule
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

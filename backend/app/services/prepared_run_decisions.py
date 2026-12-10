@@ -83,7 +83,7 @@ async def _predecide(
         try:
             child_identity = derive_child_agent_run_identity(parent, child)
         except AgentIdentityError:
-            continue  # the locked pass raises the same identity error
+            continue
         await _decide_agent(child, context, child_identity, child_identity, root=False)
 
 
@@ -96,7 +96,7 @@ async def predecided_run(
     caller_user_id: uuid.UUID | None = None,
 ) -> AsyncIterator[RunDecisionMemo]:
     """``source`` ``None``: a trigger (fixed, as the owner); chat passes the caller."""
-    from app.services import agent_execution_runtime  # call time: the lease's session maker
+    from app.services import agent_execution_runtime
 
     with fresh_run_decision_scope() as memo:
         if runtime_access_enforced():
@@ -104,7 +104,7 @@ async def predecided_run(
                 try:
                     await _predecide(db, context, root_agent_id, source, caller_user_id)
                 except AppError:
-                    pass  # recorded in the memo (or ``unavailable``); the locked pass answers
+                    pass
                 finally:
                     await db.rollback()
         memo.seal()

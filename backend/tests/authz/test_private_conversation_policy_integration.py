@@ -17,7 +17,6 @@ pytestmark = pytest.mark.integration
 async def test_native_side_chat_policy_and_promotion_keep_parent_scope(
     monkeypatch: pytest.MonkeyPatch, other_company: bool
 ) -> None:
-    # Given a real JWT actor in the default or explicitly selected second company.
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     async with signup_app(monkeypatch) as stack:
         registered = await stack.client.post(
@@ -50,7 +49,6 @@ async def test_native_side_chat_policy_and_promotion_keep_parent_scope(
         )
         assert parent_response.status_code == 201, parent_response.text
         parent_id = UUID(parent_response.json()["id"])
-        # When actual HTTP creation, reuse and promotion exercise the scoped policy service.
         side_response = await stack.client.post(
             f"/api/conversations/{parent_id}/side-chats",
             headers=headers,
@@ -67,7 +65,6 @@ async def test_native_side_chat_policy_and_promotion_keep_parent_scope(
             headers=headers,
         )
         assert promoted.status_code == 200, promoted.text
-        # Then the physical side row and immutable policy tuple match the persisted parent.
         async with stack.sessions() as db:
             parent = await db.get(Conversation, parent_id)
             side = await db.get(Conversation, side_id)

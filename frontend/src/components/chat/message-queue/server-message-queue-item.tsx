@@ -12,6 +12,7 @@ import {
   XIcon,
 } from 'lucide-react'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-context'
 import type { MessageQueueLabels } from './server-message-queue-panel'
@@ -35,19 +36,28 @@ export function ServerMessageQueueItem({
   labels,
   previousId,
   nextId,
-  officialActions,
+  actions,
+  apply,
+  sameRunLabel,
+  allowRestart = true,
+  sourceLabel,
 }: {
   readonly id: string
   readonly text: string
   readonly labels: MessageQueueLabels
   readonly previousId?: string
   readonly nextId?: string
-  readonly officialActions: boolean
+  readonly apply?: () => Promise<void>
+  readonly sameRunLabel?: string
+  readonly allowRestart?: boolean
+  readonly sourceLabel?: string
+  readonly actions: 'runtime' | 'server' | 'promoted'
 }) {
   const controller = useServerMessageQueueController()
   const [editing, setEditing] = useState(false)
   const [steerArmed, setSteerArmed] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [applying, setApplying] = useState(false)
   const [draft, setDraft] = useState(text)
   const save = async () => {
     const trimmed = draft.trim()
@@ -55,6 +65,25 @@ export function ServerMessageQueueItem({
     await controller.edit(id, editedMessage(trimmed))
     setEditing(false)
   }
+  const confirmSteer = (
+    <Button
+      type="button"
+      size="sm"
+      aria-label={labels.sendNow}
+      data-moldy-queue-send-now={id}
+      onClick={
+        actions === 'server'
+          ? () => {
+              setSteerArmed(false)
+              void controller.move(id, { lane: 'steer', insertAfter: null })
+            }
+          : undefined
+      }
+    >
+      <FastForwardIcon className="size-3.5" />
+      {labels.sendNow}
+    </Button>
+  )
 
   return (
     <li
@@ -69,7 +98,14 @@ export function ServerMessageQueueItem({
             className="min-h-10 w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-hidden"
             onChange={(event) => setDraft(event.currentTarget.value)}
           />
-        ) : officialActions ? (
+        ) : sourceLabel ? (
+          <div className="flex flex-col items-start gap-1">
+            <Badge variant="outline" data-moldy-queue-source={id}>
+              {sourceLabel}
+            </Badge>
+            <span className="line-clamp-2 text-sm text-foreground">{text}</span>
+          </div>
+        ) : actions === 'runtime' ? (
           <QueueItemPrimitive.Text className="line-clamp-2 text-sm text-foreground" />
         ) : (
           <span className="line-clamp-2 text-sm text-foreground">{text}</span>
@@ -96,7 +132,7 @@ export function ServerMessageQueueItem({
           </>
         ) : (
           <>
-            {officialActions && !steerArmed ? (
+            {sourceLabel ? null : actions !== 'promoted' && !steerArmed ? (
               <Button
                 type="button"
                 size="sm"
@@ -108,19 +144,34 @@ export function ServerMessageQueueItem({
                 <FastForwardIcon className="size-3.5" />
                 {labels.steerAction}
               </Button>
-            ) : officialActions ? (
+            ) : actions !== 'promoted' ? (
               <>
-                <QueueItemPrimitive.Steer asChild>
+                {apply && (
                   <Button
                     type="button"
                     size="sm"
-                    aria-label={labels.sendNow}
-                    data-moldy-queue-send-now={id}
+                    data-moldy-queue-apply-same-run={id}
+                    disabled={applying}
+                    onClick={async () => {
+                      setApplying(true)
+                      try {
+                        await apply()
+                      } finally {
+                        setApplying(false)
+                        setSteerArmed(false)
+                      }
+                    }}
                   >
-                    <FastForwardIcon className="size-3.5" />
-                    {labels.sendNow}
+                    {sameRunLabel}
                   </Button>
-                </QueueItemPrimitive.Steer>
+                )}
+                {allowRestart &&
+                  !applying &&
+                  (actions === 'runtime' ? (
+                    <QueueItemPrimitive.Steer asChild>{confirmSteer}</QueueItemPrimitive.Steer>
+                  ) : (
+                    confirmSteer
+                  ))}
                 <Button
                   type="button"
                   size="icon-sm"
@@ -151,19 +202,21 @@ export function ServerMessageQueueItem({
           aria-label={labels.moreActions}
           className="flex basis-full flex-wrap justify-end gap-1 border-t border-border/50 pt-1.5"
         >
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            data-moldy-queue-edit={id}
-            onClick={() => {
-              setMoreOpen(false)
-              setEditing(true)
-            }}
-          >
-            <PencilIcon />
-            {labels.edit}
-          </Button>
+          {sourceLabel ? null : (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              data-moldy-queue-edit={id}
+              onClick={() => {
+                setMoreOpen(false)
+                setEditing(true)
+              }}
+            >
+              <PencilIcon />
+              {labels.edit}
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"

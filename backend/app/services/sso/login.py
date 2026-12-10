@@ -115,7 +115,7 @@ async def finish_login(
     await audit_login(db, request, connection_ref(row), (user, None))
     active_org = user.last_active_org_id
     await db.commit()
-    await apply_for_request(request, db)  # JIT/SSO membership tuples (7.2.1)
+    await apply_for_request(request, db)
     set_auth_cookies(response, access_token=access, refresh_token=refresh, csrf_token=csrf)
     if active_org is not None:
         set_active_org_cookie(response, active_org)

@@ -1,12 +1,5 @@
 import { test, expect } from './fixtures'
 
-// E2E: Health check (M9) — model status column + Check now + Health tab chart.
-//
-// Backend is mocked via Playwright `page.route` so this spec runs whether or
-// not FastAPI is up. Coverage:
-//   1. /models renders Status column with mock healthy entry, "Check now"
-//      triggers a probe, table refreshes with the new entry.
-//   2. Row click → Health tab → HealthHistoryChart renders 30 mock entries.
 
 const NOW = new Date().toISOString()
 const ISO = (offsetSec: number) => new Date(Date.now() - offsetSec * 1000).toISOString()
@@ -75,7 +68,6 @@ const HEALTH_HEALTHY = {
   checked_at: ISO(45),
 }
 
-// 30-entry chronological history with mixed statuses to exercise the chart.
 const HEALTH_HISTORY = Array.from({ length: 30 }, (_, i) => {
   const status = i % 9 === 0 ? 'unhealthy' : i % 5 === 0 ? 'degraded' : 'healthy'
   return {
@@ -112,7 +104,6 @@ test.describe('Health check', () => {
     let healthCallCount = 0
     await page.route('**/api/health/models', (route) => {
       healthCallCount += 1
-      // After the manual check, return the new degraded snapshot.
       route.fulfill({
         json: healthCallCount === 1 ? [HEALTH_HEALTHY] : [HEALTH_AFTER_CHECK],
       })
@@ -120,8 +111,6 @@ test.describe('Health check', () => {
     await page.route('**/api/health/check**', (route) =>
       route.fulfill({ json: HEALTH_AFTER_CHECK }),
     )
-    // History feed is loaded lazily by detail panels — provide an empty array
-    // so any incidental request resolves cleanly.
     await page.route('**/api/health/history**', (route) => route.fulfill({ json: [] }))
 
     await page.goto('/models')
@@ -129,10 +118,8 @@ test.describe('Health check', () => {
     await expect(page.getByRole('heading', { name: '모델' })).toBeVisible()
     await expect(page.getByText('GPT-4o mini')).toBeVisible()
 
-    // Initial healthy chip
     await expect(page.getByText('정상', { exact: true }).first()).toBeVisible()
 
-    // Click "상태 확인" action — request fires, list refetches, chip swaps to 주의.
     await page.getByTestId('check-now-model-1').click()
     await expect(page.getByText('주의', { exact: true }).first()).toBeVisible()
   })
@@ -143,20 +130,15 @@ test.describe('Health check', () => {
 
     await page.goto('/models')
 
-    // Open the edit dialog by clicking the row
     await page.getByText('GPT-4o mini').click()
 
-    // Switch to the Health tab
     await page.getByTestId('health-tab').click()
 
-    // The chart container should be visible
     await expect(page.getByTestId('health-history-chart')).toBeVisible()
-    // 30 timeline cells (status strip)
     const timeline = page.getByTestId('status-timeline')
     await expect(timeline).toBeVisible()
     await expect(timeline.locator('[data-status]')).toHaveCount(30)
 
-    // Latest probe metadata is surfaced in the panel header
     await expect(page.getByText(/최근 프로브/)).toBeVisible()
   })
 })

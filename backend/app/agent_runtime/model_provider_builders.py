@@ -26,6 +26,8 @@ from app.agent_runtime.model_provider_registry import (
     TEST_COMPLETION_TOKEN_CAP,
     is_gpt5_family,
 )
+from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI, prompt_cache_options
+from app.chat_gateway_origin import gateway_origin
 from app.outbound.client import outbound_http_client, outbound_sync_http_client
 
 logger = logging.getLogger("app.agent_runtime.model_factory")
@@ -57,9 +59,8 @@ def _apply_context_window_profile(model: BaseChatModel, context_window: int | No
         return
     try:
         existing = getattr(model, "profile", None) or {}
-        # Provider chat models expose this optional runtime attribute dynamically.
         setattr(model, "profile", {**existing, "max_input_tokens": cw})  # noqa: B010
-    except Exception:  # noqa: BLE001 — profile write is best-effort
+    except Exception:
         logger.debug("context_window profile injection failed", exc_info=True)
 
 
@@ -86,8 +87,6 @@ def create_chat_model(
     default_cls: type[BaseChatModel] = model_attr("ChatOpenAI")
     cls = PROVIDER_MAP.get(provider, default_cls)
 
-    # ``context_window`` is consumed here (injected into ``model.profile`` for
-    # the auto-summarization threshold), not forwarded to the model constructor.
     context_window = extra.pop("context_window", None)
 
     fallback_key = _ENV_FALLBACK.get(provider) if allow_env_fallback else None
@@ -110,6 +109,15 @@ def create_chat_model(
     )
     _apply_openai_compatible_base_url(provider, kwargs)
 
+    if cls is ConversationCacheChatOpenAI:
+        kwargs.update(
+            prompt_cache_options(provider, kwargs.get("base_url"), extra.get("prompt_cache_key"))
+        )
+
+    single_send = extra.get("_moldy_single_send") is True
+    if single_send:
+        kwargs["max_retries"] = 1 if provider == "google" else 0
+        kwargs["metadata"] = {"moldy_provider": provider}
     kwargs["stream_usage"] = True
     cw = int(context_window) if isinstance(context_window, int) and context_window > 0 else None
     cache_key = _model_cache_key(
@@ -128,6 +136,11 @@ def create_chat_model(
     _apply_openai_ssl_clients(cls, kwargs)
 
     model = cls(**kwargs)
+    if single_send:
+        client = getattr(model, "root_async_client", None)
+        object.__setattr__(
+            model, "_moldy_stream_retry_origin", gateway_origin(getattr(client, "base_url", None))
+        )
     _apply_context_window_profile(model, cw)
     _MODEL_CACHE[cache_key] = model
     _MODEL_CACHE.move_to_end(cache_key)
@@ -178,11 +191,6 @@ def create_chat_model_for_test(
     return cls(**kwargs)
 
 
-# ---------------------------------------------------------------------------
-# Provider quirk helpers (ADR-014)
-# ---------------------------------------------------------------------------
-
-
 def _apply_anthropic_quirks(provider: str, kwargs: dict[str, Any]) -> None:
     """Anthropic API 가 ``temperature`` 와 ``top_p`` 동시 지정을 거부 — top_p drop."""
 
@@ -227,6 +235,8 @@ def _apply_openai_compatible_base_url(provider: str, kwargs: dict[str, Any]) -> 
 
     if "base_url" in kwargs:
         return
+    if provider == "openai_compatible":
+        raise ValueError("OpenAI-compatible models require an explicit base_url")
     default = _OPENAI_FAMILY_BASE_URLS.get(provider)
     if default:
         kwargs["base_url"] = default
@@ -235,7 +245,6 @@ def _apply_openai_compatible_base_url(provider: str, kwargs: dict[str, Any]) -> 
 def _apply_openai_ssl_clients(cls: type[BaseChatModel], kwargs: dict[str, Any]) -> None:
     """ChatOpenAI 계열만 truststore 기반 SSL client 주입 (사내 VPN / corp proxy 호환)."""
 
-    if cls is model_attr("ChatOpenAI"):
-        # 11.9: the shared outbound constructors (httpx default 5s; the SDK sets its own).
+    if cls is model_attr("ChatOpenAI") or cls is ConversationCacheChatOpenAI:
         kwargs["http_async_client"] = outbound_http_client(timeout=5.0)
         kwargs["http_client"] = outbound_sync_http_client(timeout=5.0)

@@ -35,8 +35,12 @@ export const TOOL_RISK_LEVELS: readonly ToolRiskLevel[] = [
   'code_execution',
   'unknown',
 ]
-export const TOOL_RISK_ACTIONS: readonly ToolRiskAction[] = ['allow', 'approval', 'block']
-/** The server's defaults (`app/guardrails/tool_risk.py`): read-only runs, the rest asks. */
+export const TOOL_RISK_ACTIONS: readonly ToolRiskAction[] = [
+  'allow',
+  'approval_relaxable',
+  'approval',
+  'block',
+]
 export const DEFAULT_TOOL_RISK: Readonly<Record<ToolRiskLevel, ToolRiskAction>> = {
   read_only: 'allow',
   write_internal: 'approval',
@@ -45,13 +49,10 @@ export const DEFAULT_TOOL_RISK: Readonly<Record<ToolRiskLevel, ToolRiskAction>> 
   unknown: 'approval',
 }
 
-/** The user's message stays as written: an input-stage rule only blocks or records. */
 export const INPUT_ACTIONS: readonly GuardrailAction[] = ['block', 'warn']
 
-/** Approval rides the approval card on resume, so it needs deterministic rule packs. */
 const APPROVAL_PACKS: ReadonlySet<string> = new Set(['common', 'kr'])
 
-/** The actions a rule may take where it checks (server: `templates.rule_from_json`). */
 export function actionsFor(rule: {
   stages: readonly GuardrailStage[]
   packs: readonly string[]
@@ -64,13 +65,11 @@ export function actionsFor(rule: {
   return approval ? GUARDRAIL_ACTIONS : GUARDRAIL_ACTIONS.filter((a) => a !== 'approval')
 }
 
-/** Built-in rule ids get a readable name; a company's own rule shows its id. */
 export function useRuleLabel(): (ruleId: string) => string {
   const t = useTranslations('guardrails.rule')
   return (ruleId) => (t.has(ruleId) ? t(ruleId) : ruleId)
 }
 
-/** Guardrail error codes first, then the shared company-admin copy. */
 export function useGuardrailErrorMessage(): (error: unknown) => string {
   const t = useTranslations('guardrails.errors')
   const fallback = useOrgErrorMessage()

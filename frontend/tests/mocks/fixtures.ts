@@ -19,7 +19,6 @@ import type {
 } from '@/lib/types'
 import type { MarketplaceItem, MarketplaceItemsPage } from '@/lib/types/marketplace'
 
-// ── Agent ──────────────────────────────────────────────────────────
 
 export const mockAgent: Agent = {
   id: 'agent-1',
@@ -96,7 +95,6 @@ export const mockAgentSummaryList: AgentSummary[] = [
   },
 ]
 
-// ── Model ──────────────────────────────────────────────────────────
 
 export const mockModel: Model = {
   id: 'model-1',
@@ -136,7 +134,6 @@ export const mockModelList: Model[] = [
   },
 ]
 
-// ── Tool ───────────────────────────────────────────────────────────
 
 export const mockTool: Tool = {
   id: 'tool-1',
@@ -165,7 +162,6 @@ export const mockToolList: Tool[] = [
   },
 ]
 
-// ── Credential ─────────────────────────────────────────────────────
 
 export const mockCredential: Credential = {
   id: 'cred-1',
@@ -193,7 +189,6 @@ export const mockCredentialList: Credential[] = [
   },
 ]
 
-// ── Template ───────────────────────────────────────────────────────
 
 export const mockTemplate: Template = {
   id: 'template-1',
@@ -219,7 +214,6 @@ export const mockTemplateList: Template[] = [
   },
 ]
 
-// ── Conversation & Message ─────────────────────────────────────────
 
 export const mockConversation: Conversation = {
   id: 'conv-1',
@@ -301,7 +295,6 @@ export const mockMessageList: Message[] = [
   },
 ]
 
-// ── Trigger ────────────────────────────────────────────────────────
 
 export const mockTrigger: AgentTrigger = {
   id: 'trigger-1',
@@ -367,7 +360,6 @@ export const mockTriggerSummary: TriggerSummary = {
   active_count: 1,
 }
 
-// ── Usage ──────────────────────────────────────────────────────────
 
 export const mockUsageSummary: UsageSummary = {
   period: '7d',
@@ -391,7 +383,6 @@ export const mockUsageSummary: UsageSummary = {
   ],
 }
 
-// ── Builder v2 ────────────────────────────────────────────────────
 
 export const mockBuilderDraftConfig: BuilderDraftConfig = {
   name: 'News Agent',
@@ -429,12 +420,12 @@ export const mockBuilderSession: BuilderSession = {
   system_prompt: 'You are a news summarizer.',
   draft_config: mockBuilderDraftConfig,
   agent_id: null,
+  conversation_id: null,
   error_message: null,
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
 }
 
-// ── Marketplace ───────────────────────────────────────────────────
 
 export const mockMarketplaceItem: MarketplaceItem = {
   id: 'item-1',

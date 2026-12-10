@@ -29,13 +29,14 @@ LEASE_TOOL_GUARD = "app.agent_runtime.lease_bound_tool.LeaseBoundToolMiddleware"
 PREPARED_TASK_DISPATCH = "app.agent_runtime.prepared_task_middleware.PreparedTaskDispatchMiddleware"
 FILESYSTEM_MIDDLEWARE = "deepagents.middleware.filesystem.FilesystemMiddleware"
 EMPTY_CONTENT_RETRY = "app.agent_runtime.runtime.reliability.EmptyContentRetryMiddleware"
-# Adds the run's one-off recall message to the model request; the root only (plan 15).
 MEMORY_RECALL = "app.agent_runtime.runtime.memory_recall_middleware.MemoryRecallMiddleware"
+RUN_STEER = "app.agent_runtime.chat_steer_middleware.RunSteerMiddleware"
 
 LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
     {
         LEASE_TOOL_GUARD,
         PREPARED_TASK_DISPATCH,
+        "app.agent_runtime.delegated_child_control.ChildInstructionMiddleware",
         FILESYSTEM_MIDDLEWARE,
         "deepagents.middleware.skills.SkillsMiddleware",
         "deepagents.middleware.subagents.SubAgentMiddleware",
@@ -46,10 +47,14 @@ LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
         "langchain_anthropic.middleware.prompt_caching.AnthropicPromptCachingMiddleware",
         "langchain.agents.middleware.human_in_the_loop.HumanInTheLoopMiddleware",
         "langchain.agents.middleware.todo.TodoListMiddleware",
-        # Re-calls the model handler, so every retry is a normal lease send that
-        # opens its own fresh provider permit (``LeaseSendGuard``).
         EMPTY_CONTENT_RETRY,
         MEMORY_RECALL,
+        "app.agent_runtime.runtime.root_context.RoomInstructionMiddleware",
+        RUN_STEER,
+        "app.agent_runtime.omitted_media.OmittedMediaMiddleware",
+        "app.agent_runtime.runtime.goal_run.GoalRunMiddleware",
+        "app.agent_runtime.runtime.model_refusal.RefusalNoticeMiddleware",
+        "app.agent_runtime.runtime.model_refusal.ProviderRefusalMiddleware",
     }
 )
 INNER_TOOL_WRAPPERS: frozenset[str] = frozenset({FILESYSTEM_MIDDLEWARE})

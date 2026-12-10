@@ -3,20 +3,42 @@ import { tenantPath, tenantVersionHeader } from './tenant-admin'
 import type {
   AgentGuardrails,
   AgentGuardrailsUpdate,
+  ConversationGatePreferences,
+  ConversationGatePreview,
+  ConversationGateSettings,
   GuardrailPolicy,
   GuardrailPolicyUpdate,
   GuardrailTemplate,
   GuardrailTemplateCreate,
   GuardrailTemplateUpdate,
   GuardrailTemplateVersion,
+  RegistrationSettings,
+  RegistrationSettingsUpdate,
+  ToolPolicy,
+  ToolPolicyImpact,
+  ToolPolicySaved,
+  ToolPolicyTarget,
+  ToolPolicyUpdate,
 } from '@/lib/types/guardrails'
 
 const base = (tenantId: string, rest = '') => tenantPath(tenantId, `/guardrails${rest}`)
 const templatePath = (tenantId: string, id: string, rest = '') =>
   base(tenantId, `/templates/${encodeURIComponent(id)}${rest}`)
 
-/** Company guardrail policy and templates (guardrail-minimum-plan.md §3.4). */
 export const guardrailsApi = {
+  getConversationGate: (tenantId: string) =>
+    apiFetch<ConversationGateSettings>(base(tenantId, '/conversation-gate')),
+  previewConversationGate: (tenantId: string, draft: ConversationGatePreferences) =>
+    apiFetch<ConversationGatePreview>(base(tenantId, '/conversation-gate/preview'), {
+      method: 'POST',
+      body: JSON.stringify(draft),
+    }),
+  putConversationGate: (tenantId: string, data: ConversationGatePreferences, version: string) =>
+    apiFetch<ConversationGateSettings>(base(tenantId, '/conversation-gate'), {
+      method: 'PUT',
+      headers: tenantVersionHeader(version),
+      body: JSON.stringify(data),
+    }),
   getPolicy: (tenantId: string) => apiFetch<GuardrailPolicy>(base(tenantId)),
   putPolicy: (tenantId: string, data: GuardrailPolicyUpdate, version: string) =>
     apiFetch<GuardrailPolicy>(base(tenantId), {
@@ -30,7 +52,6 @@ export const guardrailsApi = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  /** Template writes carry the template's own version (`updated_at`). */
   updateTemplate: (tenantId: string, id: string, data: GuardrailTemplateUpdate, version: string) =>
     apiFetch<GuardrailTemplate>(templatePath(tenantId, id), {
       method: 'PATCH',
@@ -44,7 +65,6 @@ export const guardrailsApi = {
     }),
   listVersions: (tenantId: string, id: string) =>
     apiFetch<GuardrailTemplateVersion[]>(templatePath(tenantId, id, '/versions')),
-  /** Publishes an earlier version's rules again as the next version. */
   revertTemplate: (tenantId: string, id: string, target: number, version: string) =>
     apiFetch<GuardrailTemplate>(templatePath(tenantId, id, '/revert'), {
       method: 'POST',
@@ -58,9 +78,38 @@ export const guardrailsApi = {
     }),
 }
 
+const toolPolicyPath = (tenantId: string, key: string, rest = '') =>
+  base(tenantId, `/tool-policies/${encodeURIComponent(key)}${rest}`)
+
+export const toolPoliciesApi = {
+  list: (tenantId: string) =>
+    apiFetch<{ policies: ToolPolicy[] }>(base(tenantId, '/tool-policies')),
+  targets: (tenantId: string) =>
+    apiFetch<ToolPolicyTarget[]>(base(tenantId, '/tool-policies/targets')),
+  save: (tenantId: string, key: string, data: ToolPolicyUpdate) =>
+    apiFetch<ToolPolicySaved>(toolPolicyPath(tenantId, key), {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  impact: (tenantId: string, key: string, data: ToolPolicyUpdate) =>
+    apiFetch<ToolPolicyImpact>(toolPolicyPath(tenantId, key, '/impact'), {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+}
+
+export const registrationApi = {
+  get: (tenantId: string) => apiFetch<RegistrationSettings>(base(tenantId, '/registration')),
+  put: (tenantId: string, data: RegistrationSettingsUpdate, version: string) =>
+    apiFetch<RegistrationSettings>(base(tenantId, '/registration'), {
+      method: 'PUT',
+      headers: tenantVersionHeader(version),
+      body: JSON.stringify(data),
+    }),
+}
+
 const agentPath = (agentId: string) => `/api/agents/${encodeURIComponent(agentId)}/guardrails`
 
-/** An agent's guardrail choice (`agent#can_edit`). */
 export const agentGuardrailsApi = {
   get: (agentId: string) => apiFetch<AgentGuardrails>(agentPath(agentId)),
   put: (agentId: string, data: AgentGuardrailsUpdate) =>

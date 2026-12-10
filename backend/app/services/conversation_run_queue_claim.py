@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,16 +13,33 @@ from app.authz.conversation_run_scope import owned_run_predicate
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
+from app.authz.room_execution_context import RoomExecutionContext
+from app.config import settings
+from app.conversation_gate.decisions import GateRejected
+from app.conversation_runs import automatic as inbox_runs
+from app.conversation_runs.sources import AGENT_SOURCES
+from app.exceptions import AppError
+from app.guardrails.pinning import ADMISSION_METADATA_KEY, queue_admission_policy
+from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.independent_chat_job import IndependentChatJob
 from app.services import conversation_run_service
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.ag_ui_queue_branch import (
+    DEFAULT_BRANCH_AT_CLAIM,
+    input_projection_version,
+    pin_selected_queue_head,
+)
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
+from app.services.chat.image_description_admission import ADMISSION_KEY
 from app.services.conversation_run_queue_blocked import pause_blocked_queue
 from app.services.conversation_run_queue_mutations import (
     lock_owned_conversation,
     queue_input_not_found,
     require_queue_executable,
 )
+from app.services.conversation_run_steer_branch import pin_steer_continuation
+from app.services.room_queue_binding import bind_room_queue_run, room_conversation_busy
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,10 +55,24 @@ async def claim_next_input(
     context: OrgContext,
 ) -> ClaimedConversationInput | None:
     """Bind the next eligible input to a run under the conversation row lock."""
-    agent_id = await require_queue_executable(db, conversation_id, context)
+    from app.services.conversation_goal_worker import stop_reservations_on_denial
+
+    try:
+        agent_id = await require_queue_executable(db, conversation_id, context)
+    except (HTTPException, AppError) as exc:
+        if isinstance(context, RoomExecutionContext):
+            raise
+        if await stop_reservations_on_denial(db, conversation_id, context, exc):
+            await db.commit()
+        raise
     denial = await queue_dispatch_denial(context, agent_id)
-    if denial is not None:  # the input stays pending; a definite denial pauses (F-08)
-        await pause_blocked_queue(db, conversation_id, agent_id, context, denial)
+    if denial is not None:
+        if isinstance(context, RoomExecutionContext):
+            raise denial
+        stopped = await stop_reservations_on_denial(db, conversation_id, context, denial)
+        paused = await pause_blocked_queue(db, conversation_id, agent_id, context, denial)
+        if stopped or paused:
+            await db.commit()
         return None
     conversation = await lock_owned_conversation(
         db,
@@ -48,6 +80,8 @@ async def claim_next_input(
         context=context,
     )
     if conversation.queue_paused:
+        return None
+    if isinstance(context, RoomExecutionContext) and await room_conversation_busy(db, context):
         return None
     active = await conversation_run_service.get_active_run(
         db,
@@ -70,6 +104,23 @@ async def claim_next_input(
         await db.flush()
         return None
 
+    job = None
+    if conversation.source == INDEPENDENT_JOB_SOURCE:
+        job = await db.scalar(
+            select(IndependentChatJob)
+            .where(IndependentChatJob.child_conversation_id == conversation_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if job is None or job.cancel_requested_at is not None or job.timed_out_at is not None:
+            return None
+
+    capped = (
+        settings.inbox_agent_sources_enabled
+        and not isinstance(context, RoomExecutionContext)
+        and conversation.source != INDEPENDENT_JOB_SOURCE
+        and await inbox_runs.limit_reached(db, conversation_id, context)
+    )
     queued = await lock_query(
         db,
         LockClass.INPUT,
@@ -78,8 +129,15 @@ async def claim_next_input(
             ConversationRunInput.conversation_id == conversation_id,
             owned_input_predicate(context),
             ConversationRunInput.status == "pending",
+            *(
+                (ConversationRunInput.id == context.input_id,)
+                if isinstance(context, RoomExecutionContext)
+                else ()
+            ),
+            *((~inbox_runs.automatic_input(),) if capped else ()),
         )
         .order_by(
+            (ConversationRunInput.source == "goal_followup").asc(),
             ConversationRunInput.priority.desc(),
             ConversationRunInput.position,
             ConversationRunInput.created_at,
@@ -91,6 +149,17 @@ async def claim_next_input(
         return None
     if queued.agent_id is None or queued.agent_id != agent_id:
         raise queue_input_not_found()
+    try:
+        gate = await queue_admission_policy(
+            db, queued, context, conversation_source=conversation.source
+        )
+    except GateRejected:
+        if isinstance(context, RoomExecutionContext):
+            raise
+        conversation.queue_paused = True
+        conversation.queue_paused_at = utc_now_naive()
+        await db.flush()
+        return None
     interrupted = await conversation_run_service.get_latest_interrupted_run(
         db,
         conversation_id=conversation_id,
@@ -99,27 +168,89 @@ async def claim_next_input(
     if interrupted is not None:
         return None
 
-    accepted = await accept_owned_execution(
-        db,
-        OwnedExecutionRequest(
-            conversation_id=conversation.id,
-            root_agent_id=agent_id,
-            context=context,
-            source="chat",
-            input_preview=None,
-            run_metadata={
-                "queue_input_id": str(queued.id),
-                "client_request_id": queued.client_request_id,
-                "checkpoint_id": queued.checkpoint_id,
-            },
-        ),
+    if not await pin_steer_continuation(db, conversation, queued, context):
+        return None
+    version = await db.scalar(input_projection_version(context, conversation_id, queued.id))
+    sent_as = queued.source if queued.source in AGENT_SOURCES else None
+    pinned = version is not None or queued.source in AGENT_SOURCES
+    if pinned and not await pin_selected_queue_head(db, conversation, queued, context):
+        return None
+
+    automatic = queued.source == "goal_followup"
+    if automatic:
+        from app.services.conversation_goal_worker import allow_automatic_start
+
+        if not await allow_automatic_start(
+            db, conversation=conversation, input_id=queued.id, context=context
+        ):
+            queued.status = "canceled"
+            queued.revision += 1
+            await db.commit()
+            return None
+
+    request = OwnedExecutionRequest(
+        conversation_id=conversation.id,
+        root_agent_id=agent_id,
+        context=context,
+        source="chat",
+        input_preview=None,
+        run_metadata={
+            **(
+                {DEFAULT_BRANCH_AT_CLAIM: True}
+                if version is not None
+                and queued.source == "chat"
+                and conversation.active_branch_checkpoint_id is None
+                and queued.checkpoint_id is None
+                else {}
+            ),
+            **(
+                {ADMISSION_KEY: queued.image_description_admission}
+                if queued.image_description_admission
+                else {}
+            ),
+            **({"ag_ui_projection_version": version} if version is not None else {}),
+            **({inbox_runs.INBOX_SOURCE_KEY: sent_as} if sent_as else {}),
+            "queue_input_id": str(queued.id),
+            "client_request_id": queued.client_request_id,
+            "checkpoint_id": queued.checkpoint_id,
+        },
     )
+    try:
+        if isinstance(context, RoomExecutionContext):
+            from app.services.agent_execution_acceptance import admit_room_input_execution
+
+            accepted = await admit_room_input_execution(db, context)
+        else:
+            accepted = await admit_chat_execution(db, request)
+    except AppError as exc:
+        if not automatic or exc.status != 429:
+            raise
+        from app.services.conversation_goal_service import block_goal_followup
+
+        await block_goal_followup(
+            db, conversation=conversation, input_id=queued.id, reason="usage_limit"
+        )
+        queued.status = "canceled"
+        queued.revision += 1
+        await db.commit()
+        return None
     run = await db.get(ConversationRun, accepted.run_id)
     if run is None:
         raise RuntimeError("accepted conversation run was not persisted")
+    if gate is not None:
+        run.metadata_json = {
+            **(run.metadata_json or {}),
+            ADMISSION_METADATA_KEY: gate.to_snapshot(),
+        }
+    if automatic:
+        from app.services.conversation_goal_worker import INPUT_KEY
+
+        run.metadata_json = {**(run.metadata_json or {}), INPUT_KEY: str(queued.id)}
     queued.run_id = run.id
     queued.status = "claimed"
     queued.claimed_at = utc_now_naive()
     queued.revision += 1
     await db.flush()
+    if isinstance(context, RoomExecutionContext):
+        await bind_room_queue_run(db, context, run, input_id=queued.id)
     return ClaimedConversationInput(input=queued, run=run)

@@ -9,6 +9,8 @@ a target they can no longer see keeps only its type — no id, no name, no link.
 OpenFGA outage hides every target rather than failing the bell. A ``grant.received``
 target also keeps its name (not its link) while the share is still active: the sharer
 disclosed it, even where the type's legacy rule (owner only) does not yet open it.
+Personal chat-work notices require a surviving receipt and personal origin before
+pagination, unread counts or mutations. Room approvals use their own assignment check.
 """
 
 import base64
@@ -22,9 +24,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz import denials
 from app.authz.candidates import granted_resource_ids
 from app.authz.error_codes import authorization_error
-from app.authz.notifications import RETENTION, now
+from app.authz.goal_approval_notifications import accessible_goal_approvals, is_goal_approval
+from app.authz.notifications import APPROVAL_KINDS, INDEPENDENT_APPROVAL_MARKER, RETENTION, now
 from app.authz.org_context import OrgContext
 from app.authz.principal import Principal
+from app.authz.room_approval_notifications import (
+    ROOM_APPROVAL_TARGET,
+    readable_room_approval_notices,
+    room_approval_notice_links,
+)
 from app.authz.service import AuthzService
 from app.authz.share_targets import SHARE_TYPES
 from app.authz.tenant_scoping import tenant_role_query
@@ -40,17 +48,36 @@ from app.schemas.notification import (
     NotificationView,
     UnreadCount,
 )
+from app.services.chat_notification_access import (
+    WORK_TARGET,
+    accessible_work_targets,
+    personal_work_notice_scope,
+)
+
+
+async def _readable_scope(
+    db: AsyncSession, ctx: OrgContext, scope: ColumnElement[bool]
+) -> ColumnElement[bool]:
+    from app.services.room_notifications import readable_room_events
+
+    return and_(
+        await readable_room_events(db, ctx, scope),
+        scope,
+        personal_work_notice_scope(),
+        await readable_room_approval_notices(db, ctx, scope),
+    )
 
 
 async def _scope(db: AsyncSession, ctx: OrgContext) -> ColumnElement[bool]:
     roles = set(await db.scalars(tenant_role_query(ctx.tenant_id, ctx.user_id)))
     org = Notification.org_id == ctx.org_id
-    return and_(
+    scope = and_(
         Notification.user_id == ctx.user_id,
         Notification.tenant_id == ctx.tenant_id,
         Notification.created_at >= now() - RETENTION,
         or_(org, Notification.org_id.is_(None)) if "admin" in roles else org,
     )
+    return await _readable_scope(db, ctx, scope)
 
 
 def _encode(row: Notification) -> str:
@@ -66,10 +93,22 @@ def _decode(cursor: str) -> tuple[datetime, UUID]:
         raise authorization_error("invalid_cursor") from error
 
 
+def _is_independent_approval(row: Notification) -> bool:
+    return (
+        row.target_type == "approval_request"
+        and row.kind in APPROVAL_KINDS
+        and (row.payload or {}).get(INDEPENDENT_APPROVAL_MARKER) is True
+    )
+
+
 async def _accessible(
     db: AsyncSession, authz: AuthzService, ctx: OrgContext, rows: Sequence[Notification]
 ) -> set[str]:
-    kept: set[str] = set()
+    work_ids = {row.target_id for row in rows if row.target_type == WORK_TARGET and row.target_id}
+    kept = await accessible_work_targets(db, ctx, work_ids)
+    kept.update(
+        await accessible_goal_approvals(db, ctx, [row.id for row in rows if is_goal_approval(row)])
+    )
     principal = Principal.for_user(ctx)
     for name, kind in SHARE_TYPES.items():
         ids = {row.target_id for row in rows if row.target_type == name and row.target_id}
@@ -112,7 +151,26 @@ async def _still_shared(
 async def _views(
     db: AsyncSession, authz: AuthzService, ctx: OrgContext, rows: Sequence[Notification]
 ) -> list[NotificationView]:
+    from app.services.room_notifications import ROOM_EVENT_TARGET, notice_links
+
+    event_links = await notice_links(db, ctx, list(rows))
+    room_links = await room_approval_notice_links(
+        db,
+        {
+            row.target_id
+            for row in rows
+            if row.target_type == ROOM_APPROVAL_TARGET and row.target_id
+        },
+    )
     kept = await _accessible(db, authz, ctx, rows)
+    independent_ids = {
+        row.target_id for row in rows if row.target_id and _is_independent_approval(row)
+    }
+    allowed_independent: set[UUID] = set()
+    if independent_ids:
+        from app.approvals.independent_visibility import authorized_independent_approval_ids
+
+        allowed_independent = await authorized_independent_approval_ids(db, ctx, independent_ids)
     shared = await _still_shared(db, ctx, rows)
     actors = {row.actor_id for row in rows if row.actor_id}
     people = {
@@ -121,20 +179,67 @@ async def _views(
     }
     views: list[NotificationView] = []
     for row in rows:
-        payload = {k: v for k, v in (row.payload or {}).items() if k != "target_name"}
+        if row.target_type == ROOM_EVENT_TARGET:
+            if link := event_links.get(row.id):
+                views.append(
+                    NotificationView(
+                        id=row.id,
+                        kind=row.kind,
+                        org_id=row.org_id,
+                        target=NotificationTarget(type=ROOM_EVENT_TARGET, accessible=True),
+                        actor=None,
+                        payload={},
+                        link=link,
+                        read_at=row.read_at,
+                        created_at=row.created_at,
+                    )
+                )
+            continue
+        if row.target_type == ROOM_APPROVAL_TARGET:
+            link = room_links.get(row.target_id) if row.target_id is not None else None
+            if link is not None:
+                views.append(
+                    NotificationView(
+                        id=row.id,
+                        kind=row.kind,
+                        org_id=row.org_id,
+                        target=NotificationTarget(
+                            type="approval_request", id=row.target_id, accessible=True
+                        ),
+                        actor=None,
+                        payload={"source": "room"},
+                        link=link,
+                        read_at=row.read_at,
+                        created_at=row.created_at,
+                    )
+                )
+            continue
+        goal_approval = is_goal_approval(row)
+        payload = {
+            k: v
+            for k, v in (row.payload or {}).items()
+            if k not in {"target_name", "chat_goal", INDEPENDENT_APPROVAL_MARKER}
+        }
         target, link = None, row.link
         if row.target_type is not None:
-            # H-06 usage warnings name the recipient's own limit, not a shared resource;
-            # approval notices go only to the request's own decider (17.2).
-            own = row.target_type in {"usage_limit", "approval_request"}
+            own = (
+                row.target_type in {"usage_limit", "approval_request", "workflow_run"}
+                and not goal_approval
+            )
             key = f"{row.target_type}:{row.target_id}"
             disclosed = row.kind == "grant.received" and key in shared
             visible = own or key in kept or disclosed
+            if _is_independent_approval(row) and row.target_id not in allowed_independent:
+                visible = False
+                link = None
+                payload = {}
             target = NotificationTarget(type=row.target_type, accessible=visible)
             if visible:
                 target.id, target.name = row.target_id, (row.payload or {}).get("target_name")
             if not (own or key in kept):
                 link = None
+                if goal_approval:
+                    payload = {}
         actor = None
         if row.actor_id is not None and (target is None or target.accessible):
             actor = NotificationActor(id=row.actor_id, display_name=people.get(row.actor_id))
@@ -193,15 +298,16 @@ async def unread_count(db: AsyncSession, ctx: OrgContext) -> UnreadCount:
         OrganizationMember.tenant_id == ctx.tenant_id,
         OrganizationMember.status == "active",
     )
+    org_scope = and_(
+        Notification.user_id == ctx.user_id,
+        Notification.tenant_id == ctx.tenant_id,
+        Notification.org_id.in_(member_orgs),
+        Notification.created_at >= now() - RETENTION,
+        unread,
+    )
     per_org = await db.execute(
         select(Notification.org_id, func.count())
-        .where(
-            Notification.user_id == ctx.user_id,
-            Notification.tenant_id == ctx.tenant_id,
-            Notification.org_id.in_(member_orgs),
-            Notification.created_at >= now() - RETENTION,
-            unread,
-        )
+        .where(await _readable_scope(db, ctx, org_scope))
         .group_by(Notification.org_id)
     )
     return UnreadCount(
@@ -218,8 +324,37 @@ async def _own(db: AsyncSession, ctx: OrgContext, notification_id: UUID) -> Noti
     return row
 
 
-async def mark_read(db: AsyncSession, ctx: OrgContext, notification_id: UUID) -> None:
+async def mark_read(
+    db: AsyncSession,
+    ctx: OrgContext,
+    notification_id: UUID,
+    *,
+    room_id: UUID | None = None,
+    message_id: UUID | None = None,
+    item_id: UUID | None = None,
+) -> None:
+    from app.services.room_notifications import ROOM_EVENT_TARGET, notice_links
+
     row = await _own(db, ctx, notification_id)
+    if (
+        row.target_type == ROOM_EVENT_TARGET
+        or room_id is not None
+        or message_id is not None
+        or item_id is not None
+    ):
+        from urllib.parse import parse_qs, urlsplit
+
+        destination = (await notice_links(db, ctx, [row])).get(row.id)
+        if destination is None:
+            raise denials.not_found()
+        parsed = urlsplit(destination)
+        targets = parse_qs(parsed.query)
+        if (
+            parsed.path != f"/projects/{room_id}"
+            or targets.get("msg") != [str(message_id)]
+            or targets.get("item") != ([str(item_id)] if item_id else None)
+        ):
+            raise denials.not_found()
     if row.read_at is None:
         row.read_at = now()
 

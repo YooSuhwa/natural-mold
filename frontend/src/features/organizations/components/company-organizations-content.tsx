@@ -309,10 +309,6 @@ async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-/**
- * The invitation token is a one-time secret: it is only ever handed to the
- * clipboard on explicit user action — never rendered, logged or persisted.
- */
 export function AdministratorResult({
   administrator,
 }: {

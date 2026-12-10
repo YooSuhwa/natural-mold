@@ -87,7 +87,7 @@ async def revalidate_finalized(
                 authz, scope, tenant_id, trigger=TRIGGER, maker=maker
             )
             settled[org_id] = not (report.deferred or report.failed)
-        except Exception:  # noqa: BLE001 - AuthzUnavailable etc.: next tick retries
+        except Exception:
             logger.exception("delegation_retry_failed", extra={"org_id": str(org_id)})
             settled[org_id] = False
         if not settled[org_id] and stamp - first < HOLD:

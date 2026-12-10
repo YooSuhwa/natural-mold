@@ -34,7 +34,6 @@ describe('ResourceShareDialog layout (S16 capture 31)', () => {
     const actions = await within(dialog).findByTestId('share-form-actions')
     expect(actions).toHaveClass('sticky', 'bottom-0')
     expect(within(actions).getByRole('button', { name: '공유' })).toBeInTheDocument()
-    // The body, not the dialog, scrolls: the header stays put.
     expect(actions.closest('.moldy-dialog-body')).toHaveClass('overflow-y-auto')
   })
 })

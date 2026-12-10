@@ -49,7 +49,7 @@ async def decide(
     for link in links:
         if not link.grantable:
             found[link] = ("lost", "resource_unavailable")
-        elif link.delegator is None:  # the delegator's account was deleted (SET NULL)
+        elif link.delegator is None:
             found[link] = ("lost", "delegator_lost_access")
         elif blocked_objects(pending, principal(link.delegator, org_id), objects(link)):
             found[link] = ("deferred", "delegator_lost_access")

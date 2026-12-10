@@ -154,20 +154,17 @@ async def connect_and_list(
     merged_headers = build_headers(headers, credentials)
     try:
         server, tools = await sdk.discover(
-            # Both network transports are probed over Streamable HTTP, as before the SDK
-            # move; the runtime loaders connect the same way.
             sdk.http_transport(
                 "streamable_http",
                 url,
                 merged_headers or None,
                 credentialed=credentials is not None,
-                # A probe lists tools; it calls none.
                 scope=sdk.GatewayScope(actor_id=user_id, tenant_id=tenant_id),
             ),
             request_timeout=_timeout_seconds(),
         )
         result = _probe_result(server, tools)
-    except Exception as exc:  # noqa: BLE001 — surface as soft error to the UI
+    except Exception as exc:
         if hook_ctx is not None:
             await hooks.run_failure(hook_ctx, exc)
         return {
@@ -247,7 +244,7 @@ async def _connect_stdio(
             "tools": [],
             "error": f"stdio probe timed out after {int(timeout_s)}s",
         }
-    except Exception as exc:  # noqa: BLE001 — soft error to UI
+    except Exception as exc:
         return {
             "success": False,
             "server_info": {},

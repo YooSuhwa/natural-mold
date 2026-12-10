@@ -32,11 +32,11 @@ from app.agent_runtime.prepared_terminal_writer import (
     terminalize_authority_denial,
 )
 from app.authz.execution_lock_cursor import LockClass
+from app.jobs import wake
 from app.models.organization import Organization
 from app.services.tenants import organization_archive_enumeration as enumeration
 
 ARCHIVE_REASON = "organization_archived"
-# Same user-facing text the I14 writer stores for linked envelopes.
 ARCHIVE_MESSAGE = "조직이 보관되어 실행이 종료되었습니다"
 
 
@@ -68,6 +68,8 @@ async def cascade_organization_archive(
         api_runs=scope.api_runs,
         trigger_runs=scope.trigger_runs,
     )
+    for run_id in denial.failed_run_ids:
+        await wake.announce(db, run_id)
     for api_run in scope.unlinked_api_runs:
         api_run.status, api_run.finished_at = "failed", stamp
         api_run.error_code, api_run.error_message = ARCHIVE_REASON, ARCHIVE_MESSAGE

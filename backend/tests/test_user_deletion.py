@@ -123,7 +123,7 @@ async def test_delete_user_removes_the_accounts_files_after_commit(
     monkeypatch.setattr(settings, "artifact_storage_backend", "local")
     user = await _make_user(db, email="files@test.com")
     other = await _make_user(db, email="keeper@test.com")
-    agent = await _make_agent(db, other.id)  # the account owns no resources
+    agent = await _make_agent(db, other.id)
     conversation = await _make_conversation(db, agent.id)
     conversation.user_id = user.id
     kept_conversation = await _make_conversation(db, agent.id)
@@ -146,7 +146,7 @@ async def test_delete_user_removes_the_accounts_files_after_commit(
 
     with patch("app.agent_runtime.checkpointer.delete_thread", AsyncMock()):
         deleted = await delete_user(db, user.id)
-    assert all(path.exists() for path in owned)  # nothing is removed before the commit
+    assert all(path.exists() for path in owned)
     await db.commit()
     await remove_user_files(deleted)
 

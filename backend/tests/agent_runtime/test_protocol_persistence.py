@@ -177,11 +177,6 @@ def test_persistable_protocol_event_redacts_memory_custom_payload() -> None:
     }
 
 
-# --------------------------------------------------------------------------
-# BE-P5(b) — persistable_wire_protocol_event (wire redaction 재사용 hot path)
-# --------------------------------------------------------------------------
-
-
 def test_persistable_wire_protocol_event_masks_memory_from_wire_view() -> None:
     """wire 뷰는 기억 내용을 유지하지만 persist 는 마스킹한다 (W2-3 계약)."""
     event = stored_custom_protocol_event(

@@ -37,7 +37,8 @@ async def test_strict_stops_an_identifier_before_the_model_sees_it() -> None:
 
     assert model.seen == []
     reply = (await _stored(agent, config))[-1]
-    assert "가드레일 정책(kr-identifiers)" in str(reply.content)
+    assert "kr-strict" in str(reply.content) and "주민등록번호가" in str(reply.content)
+    assert RRN not in str(reply.content) and "kr-identifiers" not in str(reply.content)
 
 
 async def test_strict_replaces_contacts_instead_of_masking_them() -> None:
@@ -61,7 +62,7 @@ async def test_common_basic_needs_no_korean_pack_and_still_guards_secrets_and_ca
     await _run(model, f"카드 {CARD}, 주민번호 {RRN}", rules=rules)
     sent = _text(model.seen[0])
     assert CARD not in sent
-    assert RRN in sent  # no Korean identifiers in this template
+    assert RRN in sent
 
 
 @pytest.mark.parametrize("name", ["kr-strict", "common-basic"])

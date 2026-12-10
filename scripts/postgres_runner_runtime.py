@@ -25,8 +25,32 @@ REPO_ROOT: Final = Path(__file__).resolve().parents[1]
 BACKEND_ROOT: Final = REPO_ROOT / "backend"
 OWNER_LABEL: Final = "dev.moldy.postgres-test-owner"
 IMAGE: Final = "postgres:16-alpine"
+QUEUE_CONCURRENCY_TARGETS: Final = (
+    "tests/integration/test_builder_finalization_concurrency.py",
+    "tests/integration/test_conversation_queue_concurrency.py",
+    "tests/integration/test_conversation_job_transaction.py",
+    "tests/integration/test_conversation_worker_ownership.py",
+    "tests/integration/test_run_wake_postgres.py",
+    "tests/integration/test_worker_checkpoint_startup.py",
+    "tests/integration/test_committed_stream_postgres.py",
+    "tests/integration/test_stored_run_command_rls_postgres.py",
+    "tests/integration/test_scheduler_leadership.py",
+    "tests/integration/test_agent_stream_delivery_postgres.py",
+    "tests/integration/test_run_capacity_concurrency.py",
+    "tests/integration/test_chat_steer_concurrency.py",
+    "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
+    "tests/integration/test_steer_recovery.py",
+    (
+        "tests/test_chat_steer_checkpoint.py"
+        "::test_new_process_recovers_consumed_receipt_and_leaves_prepared_row_unconfirmed"
+    ),
+)
 ExternalScenarioKind = Literal[
     "all",
+    "shard-1",
+    "shard-2",
+    "shard-3",
+    "shard-4",
     "migration-roundtrip",
     "stream-resume",
     "run-lifecycle+stream-resume",
@@ -36,6 +60,10 @@ ExternalScenarioKind = Literal[
 ]
 ScenarioKind = Literal[
     "all",
+    "shard-1",
+    "shard-2",
+    "shard-3",
+    "shard-4",
     "migration-roundtrip",
     "stream-resume",
     "run-lifecycle+stream-resume",
@@ -297,7 +325,8 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
             "-q",
             "-p",
             "tests.postgres_execution_plugin",
-            "tests/integration/test_stream_resume.py",
+            "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
+            "tests/authz/test_ag_ui_read_access_integration.py",
             "-m",
             "integration",
         ],
@@ -307,7 +336,8 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
             "-p",
             "tests.postgres_execution_plugin",
             "tests/integration/test_conversation_run_lifecycle.py",
-            "tests/integration/test_stream_resume.py",
+            "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
+            "tests/authz/test_ag_ui_read_access_integration.py",
             "-m",
             "integration",
         ],
@@ -316,7 +346,7 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
             "-q",
             "-p",
             "tests.postgres_execution_plugin",
-            "tests/integration/test_conversation_queue_concurrency.py",
+            *QUEUE_CONCURRENCY_TARGETS,
             "-m",
             "integration",
         ],
@@ -357,10 +387,14 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
             "import os,signal;os.kill(os.getpid(),signal.SIGINT)",
         ],
     }
-    # company-administration keeps the 600s named-lane budget; it is unmeasured and should be
-    # revisited after the first native run of that lane.
-    # The full lane (372 nodes) takes about 15 minutes on a CI runner.
-    result = run_command(commands[kind], env=env, timeout=1800 if kind == "all" else 600)
+    timeout = {"all": 1800, "company-administration": 1200}.get(kind, 600)
+    if kind in {"shard-1", "shard-2", "shard-3", "shard-4"}:
+        command = commands["all"]
+        env = {**env, "MOLDY_PG_SHARD": kind}
+        timeout = 1800
+    else:
+        command = commands[kind]
+    result = run_command(command, env=env, timeout=timeout)
     target = parse_lane_dsns(
         LaneDsns(
             env["DATABASE_URL"],

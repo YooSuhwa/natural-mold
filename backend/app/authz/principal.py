@@ -7,7 +7,7 @@ from uuid import UUID
 
 from app.authz.org_context import OrgContext
 
-RunSource = Literal["CHAT", "TRIGGER", "CHANNEL", "SUBAGENT", "API"]
+RunSource = Literal["CHAT", "TRIGGER", "CHANNEL", "SUBAGENT", "API", "WORKFLOW"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,8 +17,6 @@ class Principal:
     org_id: UUID
     run_source: RunSource = "CHAT"
     user_ip: str | None = None
-    # An agent principal acting for a user (delegated run): revocations of that user
-    # also refuse the agent's decisions (D12 deny overlay).
     acting_user_id: UUID | None = None
 
     def __post_init__(self) -> None:

@@ -7,6 +7,8 @@ from typing import Any
 from uuid import UUID
 
 from langchain_core.callbacks import BaseCallbackHandler, BaseCallbackManager
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, LLMResult
 
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 
@@ -37,8 +39,29 @@ class RunMetricsCallback(BaseCallbackHandler):
     ) -> None:
         self._accumulator.start_model_generation(str(run_id))
 
-    def on_llm_end(self, _response: Any, *, run_id: UUID, **_kwargs: Any) -> None:
+    def on_llm_end(
+        self,
+        response: LLMResult,
+        *,
+        run_id: UUID,
+        tags: list[str] | None = None,
+        **_kwargs: Any,
+    ) -> None:
         self._accumulator.finish_model_generation(str(run_id))
+        if tags and "builder:internal" in tags:
+            for index, sample in enumerate(response.generations):
+                generation = sample[0] if sample else None
+                if isinstance(generation, ChatGeneration) and isinstance(
+                    generation.message, AIMessage
+                ):
+                    message = generation.message
+                    self._accumulator.record_private_model_usage(
+                        f"{run_id}:{index}",
+                        {
+                            "usage_metadata": message.usage_metadata,
+                            "response_metadata": message.response_metadata,
+                        },
+                    )
 
     def on_llm_error(self, _error: BaseException, *, run_id: UUID, **_kwargs: Any) -> None:
         self._accumulator.finish_model_generation(str(run_id))

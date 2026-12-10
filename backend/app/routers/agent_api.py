@@ -22,7 +22,6 @@ from app.schemas.agent_api import (
 )
 from app.services import audit_service
 
-# Deployment/key create and update re-check agent#can_deploy in the service (D-06).
 router = APIRouter(
     prefix="/api/agent-api", tags=["agent-api"], dependencies=[Depends(bind_agent_api_authz)]
 )

@@ -6,10 +6,12 @@ import {
   appendResolvedInterruptToolCallMessages,
   interruptPayloadResolvedByMessages,
   resolvedInterruptToolCallsFromDecisions,
-  standardPayloadFromInterrupt,
-  standardPayloadsFromInterrupts,
   stripInterruptedRawToolCalls,
 } from '../hitl-interrupts'
+import {
+  standardPayloadFromInterrupt,
+  standardPayloadsFromInterrupts,
+} from '@/lib/chat/interrupt-payload'
 import type { StandardInterruptPayload } from '@/lib/types'
 
 describe('standardPayloadFromInterrupt', () => {
@@ -30,8 +32,6 @@ describe('standardPayloadFromInterrupt', () => {
   })
 
   it('세션 동의 플래그(session_consent_eligible)를 review_config에 보존한다', () => {
-    // 스킬 빌더 AD-4 — 백엔드 wire가 주입한 플래그가 파서에서 유실되면
-    // 승인 카드의 "이 세션에서 계속 허용" 옵션이 렌더되지 않는다.
     const payload = standardPayloadFromInterrupt({
       id: 'intr-consent',
       value: {
@@ -386,7 +386,6 @@ describe('appendInterruptToolCallMessages', () => {
       ],
     )
 
-    // No duplicate card appended; both persisted slots hydrate distinctly.
     expect(projected).toHaveLength(3)
     expect(AIMessage.isInstance(projected[1]) ? projected[1].tool_calls : []).toEqual([
       expect.objectContaining({
@@ -427,7 +426,6 @@ describe('appendInterruptToolCallMessages', () => {
       },
     ])
 
-    // 원본 배열과 그 요소 참조는 그대로, 반환 배열만 새 메시지로 교체된다.
     expect(input).toEqual(inputSnapshot)
     expect(input[1]).toBe(existing)
     expect(projected[1]).not.toBe(existing)
@@ -583,7 +581,6 @@ describe('stripInterruptedRawToolCalls', () => {
       new ToolMessage({ id: 't1', content: 'OUTPUT', tool_call_id: 'call_x' }),
     ]
 
-    // The empty AIMessage (only the interrupted call) and its result are removed.
     expect(stripInterruptedRawToolCalls(messages, [payload], [])).toHaveLength(0)
   })
 
@@ -651,14 +648,11 @@ describe('stripInterruptedRawToolCalls', () => {
   })
 
   it('matches the raw tool call regardless of arg key ORDER', () => {
-    // Interrupt action args and the raw model tool_call args come from different
-    // serialization paths; a plain JSON.stringify could differ by key order.
     const messages = [
       new AIMessage({
         id: 'm1',
         content: '',
         tool_calls: [
-          // same args as `payload`, keys in the opposite order
           {
             id: 'call_x',
             name: 'execute_in_skill',
@@ -694,7 +688,6 @@ describe('stripInterruptedRawToolCalls', () => {
     ]
 
     const out = stripInterruptedRawToolCalls(messages, [payload], [])
-    // m1 (only tool_use) dropped; m2 kept (has a text block) with its tool call stripped.
     expect(out).toHaveLength(1)
     const ai = out[0] as AIMessage
     expect(ai.id).toBe('m2')
@@ -704,8 +697,6 @@ describe('stripInterruptedRawToolCalls', () => {
 
 describe('order-insensitive arg matching', () => {
   it('resolves a payload when the completed tool result args are in a different key order', () => {
-    // sameArgs must be order-insensitive: the interrupt action args and the
-    // completed model tool_call args come from different serialization paths.
     const payload: StandardInterruptPayload = {
       interrupt_id: 'i',
       action_requests: [{ name: 'send_email', args: { to: 'x@y', subject: 'hi' } }],
@@ -715,7 +706,6 @@ describe('order-insensitive arg matching', () => {
       new AIMessage({
         id: 'm',
         content: '',
-        // same args, keys reversed
         tool_calls: [{ id: 'call', name: 'send_email', args: { subject: 'hi', to: 'x@y' } }],
       }),
       new ToolMessage({ id: 't', content: 'sent', tool_call_id: 'call' }),

@@ -16,6 +16,7 @@ describe('orgGovernanceApi', () => {
   it('puts retention with the organization version', async () => {
     const body = {
       conversation_days: null,
+      archive_days: 0,
       agent_trash_days: 30,
       removed_member_days: 30,
       experience_memory_days: 'default' as const,
@@ -29,7 +30,7 @@ describe('orgGovernanceApi', () => {
   })
 
   it('addresses a member limit by scope, id and organization', async () => {
-    await orgGovernanceApi.putUserLimit('org-1', 'u1', '30', V)
+    await orgGovernanceApi.putUserLimit('org-1', 'u1', { month: '30' }, V)
     expect(apiFetch).toHaveBeenCalledWith('/api/usage-limits?scope=user&id=u1&org_id=org-1', {
       method: 'PUT',
       headers: IF_MATCH,

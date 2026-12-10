@@ -53,9 +53,6 @@ def _now_default() -> sa.TextClause:
 def upgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
-        # PG: native ALTER TABLE — fast default(메타데이터만) + CHECK 제약 +
-        # CONCURRENTLY index. autocommit_block으로 트랜잭션을 일시 종료해야
-        # CREATE INDEX CONCURRENTLY 가 허용된다.
         op.add_column(
             "message_events",
             sa.Column(
@@ -87,9 +84,6 @@ def upgrade() -> None:
                 )
             )
     else:
-        # SQLite: ALTER TABLE 은 ADD COLUMN 만 native 지원. CHECK 제약과
-        # nullable 컬럼 추가 일부는 ``batch_alter_table`` 의 copy-and-move
-        # 로 우회. 인덱스는 일반 create_index (CONCURRENTLY 미지원).
         with op.batch_alter_table("message_events") as batch_op:
             batch_op.add_column(
                 sa.Column(
@@ -138,9 +132,6 @@ def downgrade() -> None:
         op.drop_column("message_events", "updated_at")
         op.drop_column("message_events", "status")
     else:
-        # SQLite는 ALTER TABLE DROP CONSTRAINT / DROP COLUMN을 지원하지
-        # 않으므로 batch_alter_table로 테이블 재생성. 인덱스는 CONCURRENTLY
-        # 미지원이라 일반 drop.
         op.drop_index(_INDEX_NAME, table_name="message_events")
         with op.batch_alter_table("message_events") as batch_op:
             batch_op.drop_constraint(_CHECK_NAME, type_="check")

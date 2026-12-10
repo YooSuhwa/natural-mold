@@ -28,6 +28,7 @@ import {
   DraftApprovalToolUI,
 } from '@/components/chat/tool-ui/draft-config-ui'
 import { SubAgentToolUI } from '@/components/chat/tool-ui/sub-agent-ui'
+import { WorkflowEditorProposal } from '@/components/chat/tool-ui/workflow-editor-proposal'
 import { SkillExecutionToolUI } from '@/components/chat/tool-ui/skill-execution-ui'
 import {
   ProposeMemoryToolUI,
@@ -40,6 +41,7 @@ function backendRenderer<TArgs, TResult>(render: ToolCallMessagePartComponent<TA
 }
 
 const SEARCH_TOOLKIT = {
+  research_search: backendRenderer(SearchToolUI),
   tavily_search: backendRenderer(SearchToolUI),
   web_search: backendRenderer(SearchToolUI),
   naver_search_blog: backendRenderer(SearchToolUI),
@@ -70,7 +72,6 @@ const COMMON_TOOLKIT = {
   edit_file: backendRenderer(EditFileToolUI),
 }
 
-/** Main chat and AssistantPanel policy: all domain renderers, including HITL approvals. */
 export const ALL_TOOLKIT = defineToolkit({
   ask_user: backendRenderer(UserInputUI),
   request_approval: backendRenderer(ApprovalCard),
@@ -78,13 +79,8 @@ export const ALL_TOOLKIT = defineToolkit({
   ...COMMON_TOOLKIT,
 })
 
-/** Settings test chat policy: ordinary domain renderers without paused-run HITL controls. */
-export const SETTINGS_TEST_TOOLKIT = defineToolkit(COMMON_TOOLKIT)
-
-/** Builder v3 policy: builder controls and approvals plus the shared ask_user flow. */
 export const BUILDER_TOOLKIT = defineToolkit({
   ask_user: backendRenderer(UserInputUI),
-  // G-05: the shared legacy runtime normalizes auth interrupts here too; never a silent stall.
   moldy_auth_required: backendRenderer(AuthRequiredCard),
   phase_timeline: backendRenderer(PhaseTimelineToolUI),
   recommendation_approval: backendRenderer(RecommendationApprovalToolUI),
@@ -95,7 +91,10 @@ export const BUILDER_TOOLKIT = defineToolkit({
   draft_approval: backendRenderer(DraftApprovalToolUI),
 })
 
-/** Main-thread Tools resource with MCP Apps bound to the mounted conversation. */
+export const WORKFLOW_EDITOR_TOOLKIT = defineToolkit({
+  moldy_workflow_edit_proposal: backendRenderer(WorkflowEditorProposal),
+})
+
 export function createMoldyChatTools(toolkit: Toolkit, conversationId?: string) {
   return Tools({
     toolkit,

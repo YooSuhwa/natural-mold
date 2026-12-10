@@ -31,6 +31,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 from app.models.organization_base import Identity, Timestamps, org_fk
 
+ROOM_NOTICE_KINDS: Final = (
+    "room.mentioned",
+    "room.completed",
+    "room.failed",
+    "room.question",
+    "room.connection",
+    "room.proposal",
+)
 NOTIFICATION_KINDS: Final = (
     "access_request.created",
     "access_request.decided",
@@ -53,6 +61,12 @@ NOTIFICATION_KINDS: Final = (
     "emergency_stop.applied",
     "emergency_stop.released",
     "memory.consolidation_stopped",
+    "workflow.notify",
+    "workflow.schedule_paused",
+    "chat_goal.completed",
+    "chat_goal.blocked",
+    "chat_task.completed",
+    *ROOM_NOTICE_KINDS,
 )
 KIND_CHECK: Final = "kind IN (" + ",".join(f"'{kind}'" for kind in NOTIFICATION_KINDS) + ")"
 _TABLE = "notifications"

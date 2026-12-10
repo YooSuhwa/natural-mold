@@ -9,7 +9,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.agent_runtime.runtime_policy import RuntimePolicyV1
 
 AgentApiScope = Literal["invoke", "stream", "background", "read"]
-# 17.3: a call needing approval is BLOCKED, or waits for the deployment owner's inbox.
 ApprovalPolicy = Literal["inbox", "blocked"]
 AgentDeploymentIneligibleReasonCode = Literal["fixed_identity_required"]
 
@@ -156,7 +155,6 @@ class AgentRunResponse(BaseModel):
     id: str
     thread_id: str | None
     agent_id: str
-    # pending | running | waiting (approval) | succeeded | failed | canceling | canceled
     status: str
     output: dict[str, Any] | None = None
     created_at: datetime

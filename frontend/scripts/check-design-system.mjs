@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -205,6 +204,11 @@ const ARBITRARY_LAYOUT_ALLOWLIST = [
     reason: 'artifact previews use bounded inspection panes and zoom widths',
   },
   {
+    filePath: 'src/components/chat/independent-job-panel.tsx',
+    tokenPattern: /^max-h-\[50vh\]$/,
+    reason: 'task approval cards are viewport-clamped so the composer stays on screen',
+  },
+  {
     filePath: 'src/components/chat/right-rail/tool-result-panel-content.tsx',
     tokenPattern: /^max-h-\[60vh\]$/,
     reason: 'tool output preview is viewport-clamped',
@@ -330,6 +334,10 @@ const TYPOGRAPHY_UTILITY_ALLOWLIST = [
 
 const INLINE_SVG_ALLOWLIST = [
   {
+    filePath: 'src/components/auth/OfficeSproutPortrait.tsx',
+    reason: 'first-party layered login mascot with independently posed hands and eyes',
+  },
+  {
     filePath: 'src/components/shared/health-history-chart.tsx',
     reason: 'data-driven health history chart',
   },
@@ -348,6 +356,24 @@ const INLINE_SVG_ALLOWLIST = [
 ]
 
 const STYLE_ATTRIBUTE_ALLOWLIST = [
+  {
+    filePath: 'src/features/workflows/components/workflow-node.tsx',
+    reason: 'React Flow exit handles spread by exit count (a switch has up to eleven exits)',
+    context:
+      /style=\{exits\.length >= 2 \? \{ left: `\$\{handleLeft\(index, exits\.length\)\}%` \} : undefined\}/,
+  },
+  {
+    filePath: 'src/features/workflows/components/workflow-loop-edge.tsx',
+    reason: 'React Flow edge label position (EdgeLabelRenderer requires a transform)',
+    context:
+      /style=\{\{\s*transform:\s*`translate\(-50%, -50%\) translate\(\$\{lane\}px, \$\{labelY\}px\)`\s*\}\}/,
+  },
+  {
+    filePath: 'src/features/workflows/components/workflow-edge.tsx',
+    reason: 'React Flow edge label position (EdgeLabelRenderer requires a transform)',
+    context:
+      /style=\{\{\s*transform:\s*`translate\(-50%, -50%\) translate\(\$\{labelX\}px, \$\{labelY\}px\)`\s*\}\}/,
+  },
   {
     filePath: 'src/components/skill/skill-package-tree.tsx',
     reason: 'tree depth indentation',

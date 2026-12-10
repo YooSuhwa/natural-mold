@@ -76,7 +76,6 @@ def check_destination(url: str | httpx.URL, destination: CredentialDestination) 
         )
         if settings.credential_empty_hosts_policy == "enforce":
             raise OutboundBlockedError(message)
-        # ``warn`` (rollout default): allowed, logged for the owner to add hosts (Q14).
         logger.warning("credential_empty_hosts host=%s: %s", host, message)
     return host
 

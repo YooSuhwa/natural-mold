@@ -2,13 +2,6 @@ import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// Message attachments (P1-7): attach a file in the chat composer, send a turn
-// against the keyless scripted model, and verify the file is uploaded and
-// persisted. The composer's paperclip opens a native file chooser; the upload
-// goes through POST /api/uploads during send. (The row is linked to the
-// conversation, not the message — `message_id` is intentionally left null per
-// chat_service.link_attachments_to_conversation — so verification asserts the
-// real upload write + that the stored file is retrievable.)
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -66,7 +59,6 @@ test.describe('Message attachments', () => {
     const composer = page.getByPlaceholder('메시지 입력...')
     await expect(composer).toBeVisible()
 
-    // 1. Attach a text file via the paperclip → native file chooser.
     const [chooser] = await Promise.all([
       page.waitForEvent('filechooser'),
       page.getByRole('button', { name: '파일 첨부' }).click(),
@@ -76,18 +68,14 @@ test.describe('Message attachments', () => {
       mimeType: 'text/plain',
       buffer: Buffer.from('hello from an E2E attachment'),
     })
-    // The staged-attachment chip surfaces the filename before sending.
     await expect(page.getByText(filename).first()).toBeVisible()
 
-    // 2. Send the turn; the upload fires during send, then the keyless scripted
-    //    model replies deterministically.
     const uploadResponse = page.waitForResponse(
       (r) => r.url().includes('/api/uploads') && r.request().method() === 'POST',
     )
     await composer.fill('Here is a file.')
     await page.getByRole('button', { name: /전송/ }).click()
 
-    // 3. The upload is a real backend write (201) carrying the filename.
     const upload = await uploadResponse
     expect(upload.status()).toBe(201)
     const uploaded = (await upload.json()) as { id: string; filename: string; url: string }
@@ -97,7 +85,6 @@ test.describe('Message attachments', () => {
       timeout: 60_000,
     })
 
-    // 4. The stored file is persisted and retrievable.
     const fetched = await request.get(`${API}/api/uploads/${uploaded.id}`)
     expect(fetched.ok()).toBeTruthy()
   })

@@ -26,11 +26,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals.waiters import abandon_best_effort
-from app.authz.approval_scope import agents_of_person
+from app.authz.approval_scope import active_agent_stop, agents_of_person
 from app.authz.audit_actions import EMERGENCY_STOP_APPLY, EMERGENCY_STOP_RELEASE
 from app.authz.notifications import Target, notify
 from app.authz.org_context import OrgContext
@@ -289,7 +289,7 @@ async def stop(
         effects={},
     )
     db.add(row)
-    await db.flush()  # the block itself, before anything else is touched
+    await db.flush()
     agents = target.agent_ids
     trigger_ids = await _pause_schedules(db, agents)
     run_ids = await _cancel_runs(db, agents)
@@ -310,7 +310,6 @@ async def stop(
     await db.commit()
     _cancel_local_tasks(row.effects["run_ids"])
     await _sync_schedules(db, trigger_ids)
-    # Nothing resumes a canceled request: the runs waiting on them end now.
     await abandon_best_effort(SessionTenant(context.tenant_id), canceled)
     await db.refresh(row)
     return row
@@ -404,24 +403,12 @@ async def visible_stops(
     ]
 
 
-# --- enforcement ----------------------------------------------------------------------
-
-
 async def stop_for_agent(
     db: AsyncSession, *, tenant_id: uuid.UUID, agent_id: uuid.UUID
 ) -> EmergencyStop | None:
     owner = await db.scalar(select(Agent.user_id).where(Agent.id == agent_id))
-    scopes = [(EmergencyStop.scope_type == "agent") & (EmergencyStop.scope_id == agent_id)]
-    if owner is not None:
-        scopes.append((EmergencyStop.scope_type == "user") & (EmergencyStop.scope_id == owner))
     return await db.scalar(
-        select(EmergencyStop)
-        .where(
-            EmergencyStop.tenant_id == tenant_id,
-            EmergencyStop.status == "active",
-            or_(*scopes),
-        )
-        .limit(1)
+        select(EmergencyStop).where(active_agent_stop(tenant_id, agent_id, owner)).limit(1)
     )
 
 

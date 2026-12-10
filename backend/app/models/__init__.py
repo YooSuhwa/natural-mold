@@ -1,7 +1,5 @@
-# Greenfield credentials/tools/skills/mcp models — registered first so other
-# modules picking them up via ``Base.metadata`` see the new schema.
-# Existing domain models.
 from app.models.access_request import AccessRequest
+from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.agent import Agent
 from app.models.agent_api import (
     AgentApiKey,
@@ -17,22 +15,29 @@ from app.models.agent_subagent import AgentSubAgentLink
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.agent_user_preference import AgentUserPreference
+from app.models.agent_workflow import AgentWorkflowLink
 from app.models.approval_request import ApprovalRequest
 from app.models.audit_event import AuditEvent
 from app.models.authz import AuthzOutbox, AuthzRevocation, AuthzShadowDiff, ResourceGrant
 from app.models.authz_reconcile_run import AuthzReconcileRun
 from app.models.builder_session import BuilderSession
+from app.models.chat_image_description import ChatImageDescription
+from app.models.chat_notification_outbox import ChatNotificationOutbox
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+from app.models.conversation_child_task import ConversationChildInstruction, ConversationChildTask
+from app.models.conversation_goal import ConversationGoal, GoalAttempt, GoalTransitionIntent
 from app.models.conversation_history import (
     ConversationHistoryCheckpoint,
     ConversationHistoryEvent,
     ConversationHistoryManifest,
 )
 from app.models.conversation_pinned_summary import ConversationPinnedSummary
-from app.models.conversation_run import ConversationRun
+from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_metrics import ConversationRunMetrics
+from app.models.conversation_run_steer import ConversationRunSteer
+from app.models.conversation_tool_grant import ConversationToolGrant
 from app.models.credential import Credential
 from app.models.credential_audit_log import CredentialAuditLog
 from app.models.credential_default import CredentialDefault
@@ -41,6 +46,7 @@ from app.models.daily_spend_agent import DailySpendAgent
 from app.models.daily_spend_model import DailySpendModel
 from app.models.daily_spend_user import DailySpendUser
 from app.models.emergency_stop import EmergencyStop
+from app.models.goal_sandbox import GoalSandbox, GoalSandboxRead
 from app.models.guardrail_event import GuardrailEvent
 from app.models.guardrail_model_setting import GuardrailModelSetting
 from app.models.guardrail_pseudonym import GuardrailPseudonym
@@ -50,6 +56,8 @@ from app.models.guardrail_template import (
     GuardrailTemplateVersion,
 )
 from app.models.health_check_history import HealthCheckHistory
+from app.models.image_description_charge import ImageDescriptionCharge
+from app.models.independent_chat_job import IndependentChatJob
 from app.models.job import Job, JobWorker
 from app.models.marketplace import (
     MarketplaceInstallation,
@@ -84,7 +92,37 @@ from app.models.organization import (
 from app.models.organization_group import Group, GroupMember, OrgCapabilityGrant, OrgInvitation
 from app.models.organization_identity import SsoConnection, TenantDomain, UserIdentity
 from app.models.refresh_token import RefreshToken
+from app.models.research_search_usage import ResearchSearchUsage
 from app.models.resource_credential_binding import ResourceCredentialBinding
+from app.models.resource_policy import ResourcePolicy
+from app.models.room import (
+    Room,
+    RoomAgent,
+    RoomFileVersion,
+    RoomInstructionVersion,
+    RoomMemberPeriod,
+)
+from app.models.room_assignment_status import RoomAssignmentStatusOutbox
+from app.models.room_automation import RoomAutomation, RoomAutomationEvent
+from app.models.room_file import (
+    RoomFileCandidate,
+    RoomFileObject,
+    RoomFilePublication,
+    RoomMessageFile,
+    RoomMessageFileOutput,
+)
+from app.models.room_instruction_file import RoomInstructionFile
+from app.models.room_journal import RoomCommandReceipt, RoomEvent, RoomMessageVersion
+from app.models.room_peer_delegation import RoomPeerDelegation
+from app.models.room_progress import RoomProgressSource
+from app.models.room_read import RoomReadPosition
+from app.models.room_result import RoomAssignmentResult
+from app.models.room_router_call import RoomRouterCall
+from app.models.room_supplement import RoomSupplement
+from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
+from app.models.room_work_command import RoomWorkCommand
+from app.models.room_work_execution import RoomAssignmentRun, RoomDelivery, RoomExecutionBinding
+from app.models.room_work_wait import RoomQuestionWait
 from app.models.share_link import ShareLink
 from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_builder_session import SkillBuilderSession
@@ -104,8 +142,12 @@ from app.models.tenant_purge import TenantPurge
 from app.models.token_usage import TokenUsage
 from app.models.tool import AgentToolLink, Tool
 from app.models.user import User
+from app.models.workflow import Workflow, WorkflowRun, WorkflowStepRun, WorkflowVersion
+from app.models.workflow_start import WorkflowSchedule, WorkflowWebhook
 
 __all__ = [
+    "GoalSandbox",
+    "GoalSandboxRead",
     "AgentGuardrailBinding",
     "Organization",
     "OrganizationMember",
@@ -132,6 +174,8 @@ __all__ = [
     "AgentMcpToolLink",
     "AgentSkillLink",
     "AgentSubAgentLink",
+    "AgentWorkflowLink",
+    "ConversationToolGrant",
     "AgentToolLink",
     "AgentTrigger",
     "AgentTriggerRun",
@@ -139,13 +183,19 @@ __all__ = [
     "EmergencyStop",
     "AgentUserPreference",
     "AccessRequest",
+    "AgUiCommandReceipt",
     "AuditEvent",
     "AuthzOutbox",
     "AuthzRevocation",
     "AuthzShadowDiff",
     "BuilderSession",
+    "ChatImageDescription",
+    "ImageDescriptionCharge",
     "Conversation",
     "ConversationArtifact",
+    "ConversationChildInstruction",
+    "ConversationChildTask",
+    "ConversationGoal",
     "ConversationHistoryCheckpoint",
     "ConversationHistoryEvent",
     "ConversationHistoryManifest",
@@ -154,6 +204,8 @@ __all__ = [
     "ConversationRunAgent",
     "ConversationRunInput",
     "ConversationRunMetrics",
+    "ConversationRunSteer",
+    "ConversationRunToolReceipt",
     "Credential",
     "CredentialAuditLog",
     "CredentialDefault",
@@ -161,12 +213,15 @@ __all__ = [
     "DailySpendAgent",
     "DailySpendModel",
     "DailySpendUser",
+    "GoalAttempt",
+    "GoalTransitionIntent",
     "GuardrailEvent",
     "GuardrailModelSetting",
     "GuardrailPseudonym",
     "GuardrailTemplate",
     "GuardrailTemplateVersion",
     "HealthCheckHistory",
+    "IndependentChatJob",
     "Job",
     "JobWorker",
     "MarketplaceInstallation",
@@ -186,11 +241,46 @@ __all__ = [
     "MessageEventChunk",
     "MessageFeedback",
     "Model",
+    "ChatNotificationOutbox",
     "Notification",
     "AuthzReconcileRun",
     "RefreshToken",
     "ResourceCredentialBinding",
     "ResourceGrant",
+    "ResearchSearchUsage",
+    "ResourcePolicy",
+    "Room",
+    "RoomAgent",
+    "RoomFileVersion",
+    "RoomFileCandidate",
+    "RoomFileObject",
+    "RoomFilePublication",
+    "RoomMessageFile",
+    "RoomMessageFileOutput",
+    "RoomInstructionVersion",
+    "RoomInstructionFile",
+    "RoomMemberPeriod",
+    "RoomAssignment",
+    "RoomAssignmentRun",
+    "RoomAssignmentStatusOutbox",
+    "RoomAssignmentResult",
+    "RoomProgressSource",
+    "RoomReadPosition",
+    "RoomDelivery",
+    "RoomExecutionBinding",
+    "RoomMessage",
+    "RoomQuestionWait",
+    "RoomRequest",
+    "RoomCommandReceipt",
+    "RoomEvent",
+    "RoomMessageVersion",
+    "RoomAutomation",
+    "RoomAutomationEvent",
+    "RoomPeerDelegation",
+    "RoomRouterCall",
+    "RoomSupplement",
+    "RoomTask",
+    "RoomWorkCommand",
     "ShareLink",
     "Skill",
     "SkillBuilderSession",
@@ -210,4 +300,10 @@ __all__ = [
     "Tool",
     "UserMemorySettings",
     "User",
+    "Workflow",
+    "WorkflowRun",
+    "WorkflowSchedule",
+    "WorkflowStepRun",
+    "WorkflowVersion",
+    "WorkflowWebhook",
 ]

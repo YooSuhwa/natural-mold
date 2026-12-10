@@ -41,17 +41,13 @@ class TestBootstrap:
         assert len(created) == 1
         assert created[0].definition_key == "openai"
         assert created[0].name.startswith(SEED_NAME_PREFIX)
-        # System credentials are operator-owned, not user-bound.
         assert created[0].is_system is True
         assert created[0].user_id is None
-        # Decryption round-trips to the env value.
         decrypted = credential_service.decrypt_data(created[0].data_encrypted)
         assert decrypted == {"api_key": "sk-test-openai"}
 
     @pytest.mark.asyncio
-    async def test_idempotent(
-        self, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_idempotent(self, db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("ANTHROPIC_API_KEY", "ant-test")
         for var in (
             "OPENAI_API_KEY",
@@ -73,9 +69,7 @@ class TestBootstrap:
 
         assert len(first) == 1
         assert len(second) == 0
-        rows = await db.execute(
-            select(Credential).where(Credential.is_system.is_(True))
-        )
+        rows = await db.execute(select(Credential).where(Credential.is_system.is_(True)))
         assert len(rows.scalars().all()) == 1
 
     @pytest.mark.asyncio

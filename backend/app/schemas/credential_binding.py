@@ -28,8 +28,6 @@ class CredentialBindingOut(BaseModel):
 
 class CredentialModeIn(BaseModel):
     credential_mode: CredentialMode
-    # The type each caller must connect in ``per_user`` mode; default: the current
-    # credential's type (tools also accept their definition's types when unset).
     credential_definition_key: str | None = Field(default=None, max_length=80)
 
 
@@ -38,7 +36,6 @@ class CredentialModeOut(BaseModel):
     resource_id: uuid.UUID
     credential_mode: CredentialMode
     credential_definition_key: str | None = None
-    # Callers already connected (kept across mode switches; used again on per_user).
     binding_count: int = 0
 
 

@@ -28,13 +28,11 @@ _SETTINGS = (
 
 @pytest.fixture(autouse=True)
 def rls_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Settings are only issued when the RLS flag is on (default install: off).
     monkeypatch.setattr(settings, "db_rls_enabled", True)
 
 
 @pytest.fixture
 async def one_connection() -> AsyncIterator[async_sessionmaker[database.ShieldedAsyncSession]]:
-    # A single pooled connection proves values do not survive into the next user.
     engine = create_async_engine(settings.database_url, pool_size=1, max_overflow=0)
     try:
         yield async_sessionmaker(engine, class_=database.ShieldedAsyncSession)

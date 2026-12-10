@@ -69,7 +69,7 @@ def email_domain(email: str) -> str | None:
         return None
     try:
         return normalize_domain(domain)
-    except AppError:  # a malformed domain simply has no company
+    except AppError:
         return None
 
 

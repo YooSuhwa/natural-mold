@@ -26,10 +26,8 @@ def _isolated_script(tmp_path: Path) -> Path:
 
 
 def test_shell_translates_only_ordered_composite_selector(tmp_path: Path) -> None:
-    # Given the public shell runner with an isolated fake Python boundary.
     script = _isolated_script(tmp_path)
 
-    # When the exact ordered selector is invoked.
     result = subprocess.run(
         [
             "/bin/bash",
@@ -44,7 +42,6 @@ def test_shell_translates_only_ordered_composite_selector(tmp_path: Path) -> Non
         check=False,
     )
 
-    # Then it translates to one bounded internal scenario.
     assert result.returncode == 0
     assert result.stdout.splitlines()[-3:] == [
         "run-lifecycle+stream-resume",
@@ -54,10 +51,8 @@ def test_shell_translates_only_ordered_composite_selector(tmp_path: Path) -> Non
 
 
 def test_shell_rejects_reverse_duplicate_and_extra_composite_selectors(tmp_path: Path) -> None:
-    # Given the public shell runner.
     script = _isolated_script(tmp_path)
 
-    # When unsupported selector variants cross its boundary.
     invocations = [
         ["stream-resume", "run-lifecycle", "--manifest", "x.json"],
         ["run-lifecycle", "run-lifecycle", "--manifest", "x.json"],
@@ -73,14 +68,12 @@ def test_shell_rejects_reverse_duplicate_and_extra_composite_selectors(tmp_path:
         for arguments in invocations
     ]
 
-    # Then every variant fails with EX_USAGE before starting Python.
     assert [result.returncode for result in results] == [64, 64, 64]
 
 
 def test_composite_child_selects_exactly_two_integration_files(
     monkeypatch,
 ) -> None:
-    # Given a disposable-lane environment and a command capture seam.
     commands: list[list[str]] = []
 
     def record_command(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -100,13 +93,12 @@ def test_composite_child_selects_exactly_two_integration_files(
         ),
     }
 
-    # When the internal composite scenario starts its only child process.
     exit_code, _ = run_test_child(environment, "run-lifecycle+stream-resume")
 
-    # Then one pytest invocation contains exactly the two approved files.
     assert exit_code == 0
-    assert commands[0][4:6] == [
+    assert commands[0][4:7] == [
         "tests/integration/test_conversation_run_lifecycle.py",
-        "tests/integration/test_stream_resume.py",
+        "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
+        "tests/authz/test_ag_ui_read_access_integration.py",
     ]
     assert len(commands) == 1

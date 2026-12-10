@@ -7,35 +7,44 @@ decision so ``AUTHZ_MODE=legacy`` stays byte-identical (no extra query, no
 sample), ``shadow`` records the legacy answer and ``enforce`` asks OpenFGA.
 """
 
+from collections.abc import AsyncIterator
 from contextvars import ContextVar
 from uuid import UUID
 
 from fastapi import Depends
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.principal import Principal
-from app.authz.run_decisions import open_request_memo, require_decided
+from app.authz.run_decisions import fresh_run_decision_scope, open_request_memo, require_decided
 from app.authz.runtime import get_authz, runtime_authz
 from app.authz.scoping import private_scope_predicate
 from app.authz.service import AuthzService, Verdict
 from app.error_codes import agent_not_found
 from app.exceptions import AppError
-from app.models.agent import Agent
+from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 
 AGENT_MIN_VISIBLE = "can_run"
 _request_authz: ContextVar[AuthzService | None] = ContextVar("conversation_authz", default=None)
 
 
-async def bind_request_authz(authz: AuthzService = Depends(get_authz)) -> AuthzService:
-    """Route dependency: service-level checks in this request use the route's service.
+async def request_authz_service(
+    authz: AuthzService = Depends(get_authz),
+) -> AsyncIterator[AuthzService]:
+    """Bind the route's authorization service and decision memo for this request only."""
+    token = _request_authz.set(authz)
+    try:
+        with fresh_run_decision_scope():
+            yield authz
+    finally:
+        _request_authz.reset(token)
 
-    Keeps ``get_authz`` overrides and its shadow request stamp for decisions made
-    deep in the run-preparation services; background work falls back to the process one.
-    """
+
+async def bind_request_authz(authz: AuthzService) -> AuthzService:
+    """Initialize an explicit execution context outside a FastAPI request."""
     _request_authz.set(authz)
-    open_request_memo()  # F-06: one decision per (principal, object) in this request
+    open_request_memo()
     return authz
 
 
@@ -88,7 +97,7 @@ async def queue_dispatch_denial(context: OrgContext, agent_id: UUID) -> AppError
     """Queue dispatch re-check (11.6): the denial, or ``None`` when the caller may run."""
     try:
         await require_agent_run(context, agent_id)
-    except AppError as exc:  # only the decision above raises here: 404/403/503 fail closed
+    except AppError as exc:
         return exc
     return None
 
@@ -108,10 +117,14 @@ async def require_scoped_agent_permission(
     authz = _resolve(authz)
     if authz.mode == "legacy":
         return
+    owned = private_scope_predicate(Agent, context)
     row = (
         await db.execute(
-            select(Agent.org_id, private_scope_predicate(Agent, context).label("owned"))
-            .where(Agent.id == agent_id)
+            select(Agent.org_id, owned.label("owned"))
+            .where(
+                Agent.id == agent_id,
+                or_(owned, Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD),
+            )
             .execution_options(autoflush=False)
         )
     ).one_or_none()

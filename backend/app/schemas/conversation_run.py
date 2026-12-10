@@ -1,19 +1,10 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
-from typing import Annotated
 
-from pydantic import BaseModel, PlainSerializer
+from pydantic import BaseModel
 
-
-def _utc_iso(dt: datetime) -> str:
-    if dt.tzinfo is None:
-        return dt.isoformat() + "Z"
-    return dt.isoformat()
-
-
-UtcDatetime = Annotated[datetime, PlainSerializer(_utc_iso, return_type=str, when_used="json")]
+from app.schemas.timestamp import UtcDatetime
 
 
 class ConversationRunActivityResponse(BaseModel):
@@ -57,6 +48,8 @@ class ConversationRunResponse(BaseModel):
     interrupt_id: str | None = None
     last_event_id: str | None = None
     input_preview: str | None = None
+    steer_enabled: bool | None = None
+    refusal_retried: bool = False
     error_code: str | None = None
     error_message: str | None = None
     runtime_policy_version: int | None = None

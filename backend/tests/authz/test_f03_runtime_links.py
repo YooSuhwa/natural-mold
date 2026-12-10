@@ -8,9 +8,10 @@ must name a kept broken link in ``reattach_ids`` to re-attach it (never implicit
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.broken_links import require_runnable_links, use_runtime_link_view
+from app.authz.broken_links import broken_required, require_runnable_links, use_runtime_link_view
 from app.exceptions import AppError
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.skill import AgentSkillLink
@@ -55,13 +56,13 @@ async def test_runtime_view_drops_optional_broken_links_editors_still_see_them(
     agent, good, _bad = await _agent_with(db, required=False)
     async with TestSession() as edit:
         loaded = await chat_service.get_agent_with_tools(edit, agent.id, CTX)
-        assert loaded is not None and len(loaded.tool_links) == 2  # edit/read paths
+        assert loaded is not None and len(loaded.tool_links) == 2
     async with TestSession() as run:
         loaded = await chat_service.get_agent_with_tools(run, agent.id, CTX)
         assert loaded is not None
-        ready = await runnable_agent(run, loaded, CTX)  # loaded before the view: reloaded
+        ready = await runnable_agent(run, loaded, CTX)
         assert [link.tool_id for link in ready.tool_links] == [good.id]
-        await require_runnable_links(run, agent.id)  # optional: the run goes on
+        await require_runnable_links(run, agent.id)
     async with TestSession() as run:
         use_runtime_link_view(run)
         loaded = await chat_service.get_agent_with_tools(run, agent.id, CTX)
@@ -73,9 +74,32 @@ async def test_required_broken_link_refuses_the_run(db: AsyncSession) -> None:
     with pytest.raises(AppError) as refused:
         await require_runnable_links(db, agent.id)
     assert (refused.value.code, refused.value.status) == ("agent_not_ready", 409)
-    # F-06 L2: runner-visible details carry no resource id; the item names the agent.
     assert "id" not in refused.value.details["items"][0]  # type: ignore[index]
     assert refused.value.details["items"][0]["agent_id"] == str(agent.id)  # type: ignore[index]
+
+
+async def test_required_links_on_parent_and_child_are_reported_in_one_read(
+    db: AsyncSession,
+) -> None:
+    parent, _good, tool = await _agent_with(db, required=True)
+    child = await add_agent(db)
+    skill = await add_skill(db, owner=TEST_USER_ID, slug="broken")
+    db.add(AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=child.id))
+    db.add(AgentSkillLink(agent_id=child.id, skill_id=skill.id, required=True, **BROKEN))
+    await db.commit()
+    use_runtime_link_view(db)
+    statements = []
+    listener = statements.append
+    event.listen(db.sync_session, "do_orm_execute", listener)
+    try:
+        items = await broken_required(db, parent.id)
+    finally:
+        event.remove(db.sync_session, "do_orm_execute", listener)
+    assert len(statements) == 1
+    assert [(item["kind"], item["agent_id"], item["id"]) for item in items] == [
+        ("tool", str(parent.id), str(tool.id)),
+        ("skill", str(child.id), str(skill.id)),
+    ]
 
 
 async def test_children_count_only_through_active_subagent_links(db: AsyncSession) -> None:
@@ -86,8 +110,8 @@ async def test_children_count_only_through_active_subagent_links(db: AsyncSessio
     db.add(link)
     await db.commit()
     with pytest.raises(AppError):
-        await require_runnable_links(db, parent.id)  # the child cannot run its skill
-    link.link_status = "broken"  # the optional child itself is dropped instead
+        await require_runnable_links(db, parent.id)
+    link.link_status = "broken"
     await db.commit()
     await require_runnable_links(db, parent.id)
 
@@ -98,7 +122,7 @@ async def test_kept_broken_link_stays_broken_and_does_not_block_the_save(
     """No implicit heal: a save that keeps a broken link leaves it broken, without
     re-validating it (the editor may have lost the object too)."""
     agent = await add_agent(db)
-    lost = await add_tool(db, owner=OTHER_USER_ID, name="lost")  # not usable by me
+    lost = await add_tool(db, owner=OTHER_USER_ID, name="lost")
     db.add(AgentToolLink(agent_id=agent.id, tool_id=lost.id, delegated_by=OTHER_USER_ID, **BROKEN))
     await db.commit()
     body = {"name": "renamed", "tool_ids": [str(lost.id)]}
@@ -106,7 +130,7 @@ async def test_kept_broken_link_stays_broken_and_does_not_block_the_save(
     assert response.status_code == 200, response.text
     assert await link_state(agent.id, lost.id) == ("broken", "delegator_lost_access")
     assert await delegation_state(agent.id, "tool", lost.id) == []
-    body["reattach_ids"] = [str(lost.id)]  # explicit re-attach runs the attach checks
+    body["reattach_ids"] = [str(lost.id)]
     assert (await client.put(f"/api/agents/{agent.id}", json=body)).status_code == 400
 
 

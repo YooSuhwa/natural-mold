@@ -57,14 +57,12 @@ class SkillRevisionFileEntry(BaseModel):
 
     path: str
     size: int
-    # 앞 8KB sniff에 널바이트가 있는 파일 — 내용 조회는 404(fail-closed).
     is_binary: bool
 
 
 class SkillRevisionFilesResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    # 리텐션이 스냅샷을 정리한 리비전 — 파일 목록/내용을 제공할 수 없다.
     snapshot_pruned: bool
     files: list[SkillRevisionFileEntry]
 

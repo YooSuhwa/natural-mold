@@ -1,17 +1,8 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = []
 # ///
 
-# ─── How to run ───
-# 1. Install uv (if not installed):
-#      curl -LsSf https://astral.sh/uv/install.sh | sh
-# 2. Run directly (no venv, no pip install needed):
-#      uv run append-operation.py --help
-# 3. Or make executable and run:
-#      chmod +x append-operation.py && ./append-operation.py --help
-# ──────────────────
 
 """Create and append a bounded, hash-chained operations ledger."""
 
@@ -76,14 +67,14 @@ def _bootstrap_facts(args: argparse.Namespace) -> dict[str, JSONValue]:
     if source_hash != args.expected_plan_sha:
         raise LedgerError("source plan does not match the approved digest")
     head = subprocess.run(
-        ["git", "rev-parse", "HEAD"],  # noqa: S607 - repository-local bootstrap
+        ["git", "rev-parse", "HEAD"],
         cwd=repo_root,
         capture_output=True,
         text=True,
         check=False,
     )
     status = subprocess.run(
-        ["git", "status", "--porcelain=v1", "--untracked-files=no"],  # noqa: S607 - repository-local bootstrap
+        ["git", "status", "--porcelain=v1", "--untracked-files=no"],
         cwd=repo_root,
         capture_output=True,
         text=True,

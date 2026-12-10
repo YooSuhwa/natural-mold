@@ -3,8 +3,6 @@ import { SkillsPageClient } from '@/app/skills/_components/skills-page-client'
 import { SkillBuilderIndexClient } from '@/app/skills/builder/_components/skill-builder-index-client'
 import type { Skill } from '@/lib/types/skill'
 
-/** Plan 13.9 row 5 — skill list and builder: row actions by can_view/can_edit/can_delete,
- * creation (builder, upload) by cap_create_skill. */
 const state = vi.hoisted(() => ({
   permissions: null as string[] | null,
   org: { enforced: false, capabilities: [] as string[] },
@@ -63,7 +61,6 @@ vi.mock('@/lib/api/resource-permissions', () => ({
   RESOURCE_PERMISSION_BATCH: 100,
   resourcePermissionsApi: {
     list: vi.fn(async (_type: string, ids: string[]) => ({
-      // `null` = the legacy owner answer the server sends for the caller's own rows.
       items: ids.map((id) => ({ id, my_permissions: state.permissions ?? OWNER_ANSWER })),
     })),
   },

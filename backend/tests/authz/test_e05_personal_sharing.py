@@ -39,7 +39,7 @@ def _share(level: str = "consumer") -> dict:
     return {"principal": {"type": "user", "id": str(OTHER_USER_ID)}, "level": level}
 
 
-def _blocked(response, credential_id: object, definition: str) -> list[dict]:  # noqa: ANN001
+def _blocked(response, credential_id: object, definition: str) -> list[dict]:
     assert response.status_code == 409, response.text
     error = response.json()["error"]
     assert error["code"] == "personal_account_shared"

@@ -22,14 +22,13 @@ from tests.authz.authz_service_testkit import (
 )
 
 
-# 8.4 row 9 / 8.5: shadow mode answers with the legacy verdict and only exposes a hook.
 @pytest.mark.parametrize(
     ("legacy", "expected"),
     [(Verdict.ALLOW, None), (Verdict.NOT_FOUND, 404), (Verdict.FORBIDDEN, 403)],
 )
 async def test_shadow_responds_with_legacy_and_submits_sample(legacy, expected):
     samples: list[ShadowSample] = []
-    client = RecordingClient(grants("can_run"))  # OpenFGA would say 403
+    client = RecordingClient(grants("can_run"))
     svc = service(client, "shadow", hook=samples.append)
     if expected is None:
         await require(svc, legacy=legacy)
@@ -37,7 +36,7 @@ async def test_shadow_responds_with_legacy_and_submits_sample(legacy, expected):
         with pytest.raises(AppError) as caught:
             await require(svc, legacy=legacy)
         assert caught.value.status == expected
-    assert client.queries == []  # never on the request path
+    assert client.queries == []
     assert samples == [
         ShadowSample(user(), "can_edit", AGENT, "can_run", ORG, legacy),
     ]
@@ -58,7 +57,6 @@ async def test_shadow_evaluation_reports_openfga_verdict():
     assert verdict is Verdict.FORBIDDEN
 
 
-# 8.5: legacy mode never consults OpenFGA.
 async def test_legacy_mode_applies_legacy_verdict_without_hook_or_client():
     samples: list[ShadowSample] = []
     client = RecordingClient(grants("can_run", "can_edit"))
@@ -75,7 +73,7 @@ async def test_enforce_types_limit_enforcement_to_listed_types():
     samples: list[ShadowSample] = []
     client = RecordingClient()
     svc = service(client, types=frozenset({"skill"}), hook=samples.append)
-    await require(svc, legacy=Verdict.ALLOW)  # agent is not yet enforced
+    await require(svc, legacy=Verdict.ALLOW)
     assert client.queries == [] and len(samples) == 1
     skill = f"skill:{uuid4()}"
     with pytest.raises(AppError):
@@ -99,7 +97,6 @@ def test_from_settings_parses_mode_and_types():
     assert (svc.mode, svc.enforce_types) == ("enforce", frozenset({"agent", "skill"}))
 
 
-# 7.3: every query carries the condition context.
 @pytest.mark.parametrize(
     ("principal", "subject", "context"),
     [
@@ -130,10 +127,10 @@ async def test_condition_context_is_injected_into_every_query(principal, subject
     assert all(q.user == subject and q.context == context for q in client.queries)
 
 
-def test_condition_time_is_normalized_to_utc():
-    offset = datetime(2026, 10, 17, 12, 4, 5, tzinfo=timezone(timedelta(hours=9)))
+def test_condition_time_preserves_subsecond_expiry_when_normalized_to_utc():
+    offset = datetime(2026, 10, 17, 12, 4, 5, 123456, tzinfo=timezone(timedelta(hours=9)))
     svc = AuthzService(RecordingClient(), mode="enforce", clock=lambda: offset)
-    assert svc.condition_context(user())["current_time"] == "2026-10-17T03:04:05Z"
+    assert svc.condition_context(user())["current_time"] == "2026-10-17T03:04:05.123456Z"
 
 
 @pytest.mark.parametrize("legacy", [Verdict.FORBIDDEN, Verdict.NOT_FOUND])

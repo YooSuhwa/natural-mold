@@ -31,7 +31,7 @@ async def _scope(db: AsyncSession) -> None:
 
 def _service(*allowed: tuple[str, str, str], down: bool = False) -> tuple[AuthzService, Any]:
     client = RecordingClient(allowed=frozenset(allowed), unavailable=down)
-    return AuthzService(client, mode="enforce"), client  # type: ignore[arg-type]
+    return AuthzService(client, mode="enforce"), client
 
 
 async def _link_tool(db: AsyncSession, agent: Any, tool: Tool, **link: Any) -> Tool:
@@ -52,7 +52,6 @@ async def _prepare(db: AsyncSession, agent: Any, authz: AuthzService) -> Any:
 
 
 def _item(agent: Any, kind: str, *, result: str = "permission_denied", reason: str = "denied"):
-    # F-03's agent_not_ready item shape, without the resource id (L2).
     return {
         "kind": kind,
         "agent_id": str(agent.id),
@@ -88,16 +87,14 @@ async def test_a_fixed_shared_agent_decides_links_as_the_agent(db: AsyncSession)
     runtime = await _prepare(db, agent, authz)
     assert _ids(runtime.plan.tool_links) == {own.id, lent.id}
     assert _excluded(runtime) == {("tool", denied.id, "denied"), ("tool", broken.id, "broken")}
-    # The connection guard names excluded tools from the plan, not the ORM relationships.
     assert {item.name for item in runtime.plan.excluded} == {"no", "broken"}
-    # Serialized views never carry the resource ids (a runner may not see those rows).
     assert sorted(runtime.excluded_capabilities, key=str) == [
         {"type": "tool", "reason": "broken"},
         {"type": "tool", "reason": "denied"},
     ]
     assert runtime.plan.excluded_counts == {"tool": 2}
     asked = {(q.user, q.object) for q in client.queries if q.relation == "can_use"}
-    assert (f"agent:{agent.id}", f"tool:{own.id}") not in asked  # owner fast path
+    assert (f"agent:{agent.id}", f"tool:{own.id}") not in asked
     assert (f"agent:{agent.id}", f"tool:{denied.id}") in asked
     assert {entry["tool_id"] for entry in runtime.tools_config} == {str(own.id), str(lent.id)}
 
@@ -172,7 +169,7 @@ async def test_a_type_not_yet_enforced_is_not_ready_instead_of_hidden(db: AsyncS
     agent = await shared_agent(db, mode="fixed")
     await _link_tool(db, agent, await add_tool(db, owner=THIRD_USER_ID))
     client = RecordingClient(allowed=frozenset(_base(agent)))
-    authz = AuthzService(client, mode="enforce", enforce_types=frozenset({"agent"}))  # type: ignore[arg-type]
+    authz = AuthzService(client, mode="enforce", enforce_types=frozenset({"agent"}))
     with pytest.raises(AppError) as caught:
         await _prepare(db, agent, authz)
     assert (caught.value.status, caught.value.code) == (409, "agent_not_ready")

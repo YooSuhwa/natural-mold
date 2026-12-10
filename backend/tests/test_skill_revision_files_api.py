@@ -211,13 +211,13 @@ async def test_binary_sniff_boundary_contract(
     assert files.status_code == 200, files.text
     entry = files.json()["files"][0]
     assert entry["path"] == "late-null.md"
-    assert entry["is_binary"] is False  # head 8KB에는 널바이트 없음
+    assert entry["is_binary"] is False
 
     content = await client.get(
         f"/api/skills/{skill.id}/revisions/{revision.id}/files/content",
         params={"path": "late-null.md"},
     )
-    assert content.status_code == 404  # 전량 검사는 fail-closed
+    assert content.status_code == 404
 
 
 async def test_exact_display_cap_is_served(
@@ -390,7 +390,7 @@ async def test_overlong_entry_path_excluded_from_files_list(
     못 여는 파일 비대칭을 상수 공유로 닫는다 (R6)."""
 
     skill, revision = await _make_skill_with_revision(db)
-    overlong = "/".join(["deep"] * 900) + "/leaf.md"  # 4500자+
+    overlong = "/".join(["deep"] * 900) + "/leaf.md"
     assert len(overlong) > 4096
     _rewrite_snapshot(revision, {"SKILL.md": b"ok", overlong: b"unreachable"})
 
@@ -421,7 +421,7 @@ async def test_long_entry_path_content_served(
     content는 422로 못 여는 비대칭 방지 (R5)."""
 
     skill, revision = await _make_skill_with_revision(db)
-    long_path = "/".join(["deep"] * 130) + "/leaf.md"  # 650자+
+    long_path = "/".join(["deep"] * 130) + "/leaf.md"
     assert len(long_path) > 500
     _rewrite_snapshot(revision, {long_path: b"deep content"})
 

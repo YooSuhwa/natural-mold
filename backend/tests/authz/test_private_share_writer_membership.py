@@ -40,7 +40,6 @@ async def test_share_creation_revalidates_captured_membership(
 ) -> None:
     own = private_scopes.first
     conversation = collector_case.conversation
-    # Owned creation/revocation is a real control before the membership change.
     link = await share_service.create_or_get_active_share(db, conversation, own)
     assert link.org_id == own.org_id
     assert await share_service.revoke_share(db, conversation.id, private_scopes.second) == []

@@ -50,7 +50,7 @@ class TestBackfill:
                 provider=sample["provider"],
                 model_name=sample["model_name"],
                 display_name=sample["display_name"],
-                context_window=4096,  # operator override — must not be clobbered
+                context_window=4096,
             )
         )
         await db.commit()

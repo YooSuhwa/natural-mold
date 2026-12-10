@@ -16,7 +16,7 @@ from app.agent_runtime.protocol_events import (
 from app.authz.conversation_scope import load_private_conversation, require_conversation_agent_id
 from app.authz.org_context import OrgContext
 from app.error_codes import conversation_not_found
-from app.models.conversation import Conversation
+from app.models.conversation import DEDICATED_CHAT_SOURCES, Conversation
 from app.models.message_event import MessageEvent
 from app.routers.conversation_agent_protocol_contracts import AgentCommandRequest
 from app.routers.conversation_agent_protocol_event_normalization import (
@@ -25,6 +25,8 @@ from app.routers.conversation_agent_protocol_event_normalization import (
 from app.routers.conversation_agent_protocol_legacy import (
     protocol_events_from_legacy_sse,
 )
+from app.services.conversation_run_queue_payload import input_preview as input_preview
+from app.services.conversation_run_queue_payload import string_content as string_content
 
 SUPPORTED_MULTITASK_STRATEGIES = {"reject", "enqueue", "interrupt"}
 
@@ -40,7 +42,7 @@ async def get_owned_thread(
         raise conversation_not_found()
 
     conversation = await load_private_conversation(db, conversation_id, context)
-    if conversation is None:
+    if conversation is None or conversation.source in DEDICATED_CHAT_SOURCES:
         raise conversation_not_found()
     return conversation
 
@@ -51,38 +53,6 @@ def cfg_agent_uuid(conversation: Conversation) -> uuid.UUID:
 
 def command_multitask_strategy(command: AgentCommandRequest) -> str:
     return command.params.multitask_strategy or "reject"
-
-
-def string_content(value: Any) -> str | None:
-    if isinstance(value, str):
-        return value
-    if not isinstance(value, list):
-        return None
-    parts: list[str] = []
-    for item in value:
-        if isinstance(item, str):
-            parts.append(item)
-        elif isinstance(item, Mapping):
-            text = item.get("text")
-            if isinstance(text, str):
-                parts.append(text)
-    return "\n".join(parts) if parts else None
-
-
-def input_preview(input_payload: dict[str, Any] | None) -> str | None:
-    if not isinstance(input_payload, Mapping):
-        return None
-    messages = input_payload.get("messages")
-    if not isinstance(messages, list):
-        return None
-    for message in reversed(messages):
-        if not isinstance(message, Mapping):
-            continue
-        role = message.get("role") or message.get("type")
-        if role not in {"user", "human"}:
-            continue
-        return string_content(message.get("content"))
-    return None
 
 
 def checkpoint_id(command: AgentCommandRequest) -> str | None:
@@ -163,9 +133,9 @@ async def protocol_broker_generator(
     *,
     thread_id: str,
     params: SubscribeParams,
-    after_id: str | None,
+    events: AsyncGenerator[BrokeredEvent, None],
 ) -> AsyncGenerator[str, None]:
-    async for event in broker.subscribe(after_id=after_id):
+    async for event in events:
         broker_event_id = event.get("id")
         cursor = broker_event_id if isinstance(broker_event_id, str) and broker_event_id else None
         for protocol_event in protocol_events_from_broker(

@@ -53,10 +53,15 @@ class Subject:
 
 @dataclass(frozen=True, slots=True)
 class Period:
-    start: date  # first counted UTC day
-    end: date  # first UTC day of the next period (exclusive)
+    start: date
+    end: date
     resets_at: datetime
-    key: str  # the local month, ``YYYY-MM``
+    key: str
+    kind: Literal["month", "week"] = "month"
+
+    @property
+    def starts_at(self) -> datetime:
+        return datetime.combine(self.start, time.min, UTC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +71,17 @@ class LimitState:
     limit: Decimal | None
     used: Decimal
     period: Period
+    source: Literal["member", "org_default"] | None = None
+
+    @property
+    def spend_kind(self) -> Literal["weekly_spend", "monthly_spend"]:
+        return "weekly_spend" if self.period.kind == "week" else "monthly_spend"
+
+    @property
+    def reason(self) -> Literal["week", "month", "shared", "agent"]:
+        if self.scope == "user":
+            return self.period.kind
+        return "agent" if self.scope == "agent" else "shared"
 
     @property
     def exceeded(self) -> bool:
@@ -76,7 +92,7 @@ class LimitState:
         return None if self.limit is None else max(self.limit - self.used, Decimal(0))
 
 
-def _zone(tenant_settings: Mapping[str, object] | None) -> ZoneInfo:
+def company_timezone(tenant_settings: Mapping[str, object] | None) -> ZoneInfo:
     name = (tenant_settings or {}).get("timezone")
     try:
         return ZoneInfo(name if isinstance(name, str) and name else DEFAULT_TIMEZONE)
@@ -90,19 +106,34 @@ def _first_of_next(first: date) -> date:
 
 def _boundary(first: date, zone: ZoneInfo) -> date:
     """The first UTC day counted for the local month starting on ``first``."""
-    moment = datetime(first.year, first.month, 1, tzinfo=zone).astimezone(UTC)
+    moment = datetime.combine(first, time.min, zone).astimezone(UTC)
     return moment.date() if moment.time() == time(0) else moment.date() + timedelta(days=1)
 
 
-def period_of(tenant_settings: Mapping[str, object] | None, now: datetime | None = None) -> Period:
-    zone = _zone(tenant_settings)
+def period_of(
+    tenant_settings: Mapping[str, object] | None,
+    now: datetime | None = None,
+    *,
+    kind: Literal["month", "week"] = "month",
+) -> Period:
+    zone = company_timezone(tenant_settings)
     moment = now or datetime.now(UTC)
-    first = moment.astimezone(zone).date().replace(day=1)
-    if moment.astimezone(UTC).date() < _boundary(first, zone):
-        first = (first - timedelta(days=1)).replace(day=1)  # this month's count not started
-    start, end = _boundary(first, zone), _boundary(_first_of_next(first), zone)
-    resets = datetime(end.year, end.month, end.day, tzinfo=UTC)
-    return Period(start, end, resets, f"{first:%Y-%m}")
+    local = moment.astimezone(zone).date()
+    utc_day = moment.astimezone(UTC).date()
+    if kind == "week":
+        first = local - timedelta(days=local.weekday())
+        if utc_day < _boundary(first, zone):
+            first -= timedelta(weeks=1)
+        following = first + timedelta(weeks=1)
+        key = first.isoformat()
+    else:
+        first = local.replace(day=1)
+        if utc_day < _boundary(first, zone):
+            first = (first - timedelta(days=1)).replace(day=1)
+        following = _first_of_next(first)
+        key = f"{first:%Y-%m}"
+    start, end = _boundary(first, zone), _boundary(following, zone)
+    return Period(start, end, datetime.combine(end, time.min, UTC), key, kind)
 
 
 def decimal_limit(value: object) -> Decimal | None:
@@ -172,41 +203,64 @@ async def member_limit(db: AsyncSession, org: Organization, user_id: UUID) -> De
     return own if own is not None else decimal_limit(org.settings.get("default_member_limit"))
 
 
-async def configured_limits(
-    db: AsyncSession, subject: Subject
-) -> tuple[Period, list[tuple[Scope, UUID, Decimal]]]:
-    """The period and every limit that applies to ``subject`` (unset scopes left out)."""
-    tenant = await load_tenant(db, subject.tenant_id)
+async def subject_states(
+    db: AsyncSession,
+    subject: Subject,
+    tenant: Tenant | None,
+    month: Period,
+    week: Period | None,
+    *,
+    member_month_cost: Decimal | None = None,
+) -> tuple[LimitState, ...]:
     org = await load_org(db, subject.org_id)
-    period = period_of(tenant.settings if tenant else None)
-    found: list[tuple[Scope, UUID, Decimal | None]] = [
-        ("tenant", subject.tenant_id, decimal_limit(tenant.limits.get("monthly_spend_limit")))
-        if tenant
-        else ("tenant", subject.tenant_id, None)
-    ]
+    states: list[LimitState] = []
+
+    async def add(
+        scope: Scope,
+        sid: UUID,
+        value: Decimal | None,
+        period: Period,
+        source: Literal["member", "org_default"] | None = None,
+    ) -> None:
+        if value is not None:
+            if scope == "user" and period.kind == "month" and member_month_cost is not None:
+                used = member_month_cost
+            else:
+                used = await spend_used(db, scope, sid, period, org_id=subject.org_id)
+            states.append(LimitState(scope, sid, value, used, period, source))
+
+    if tenant is not None:
+        await add(
+            "tenant", tenant.id, decimal_limit(tenant.limits.get("monthly_spend_limit")), month
+        )
     if org is not None:
-        found.append(("org", org.id, org.monthly_spend_limit))
-        found.append(("user", subject.user_id, await member_limit(db, org, subject.user_id)))
+        await add("org", org.id, org.monthly_spend_limit, month)
+        member = await org_member(db, org.id, subject.user_id)
+        for period, own, default_key in (
+            (week, member.weekly_spend_limit if member else None, "default_member_weekly_limit"),
+            (month, member.monthly_spend_limit if member else None, "default_member_limit"),
+        ):
+            if period is not None:
+                value = own if own is not None else decimal_limit(org.settings.get(default_key))
+                await add(
+                    "user",
+                    subject.user_id,
+                    value,
+                    period,
+                    "member" if own is not None else "org_default",
+                )
     if subject.agent_id is not None:
-        agent_limit = await db.scalar(
+        limit = await db.scalar(
             select(Agent.monthly_spend_limit).where(Agent.id == subject.agent_id)
         )
-        found.append(("agent", subject.agent_id, agent_limit))
-    return period, [(scope, sid, limit) for scope, sid, limit in found if limit is not None]
+        await add("agent", subject.agent_id, limit, month)
+    return tuple(states)
 
 
 async def limit_states(db: AsyncSession, subject: Subject) -> tuple[LimitState, ...]:
-    """Used vs limit of every configured scope, company first (no limit → no spend query)."""
-    period, limits = await configured_limits(db, subject)
-    return tuple(
-        [
-            LimitState(
-                scope,
-                sid,
-                limit,
-                await spend_used(db, scope, sid, period, org_id=subject.org_id),
-                period,
-            )
-            for scope, sid, limit in limits
-        ]
-    )
+    tenant = await load_tenant(db, subject.tenant_id)
+    moment = datetime.now(UTC)
+    settings = tenant.settings if tenant else None
+    month = period_of(settings, moment)
+    week = period_of(settings, moment, kind="week")
+    return await subject_states(db, subject, tenant, month, week)

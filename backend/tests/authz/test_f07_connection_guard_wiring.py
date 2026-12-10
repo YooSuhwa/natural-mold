@@ -24,6 +24,7 @@ from app.agent_runtime.runtime.connection_guard_order import (
     HITL_SLOT,
     GuardedApprovalMiddleware,
     order_connection_guard,
+    settle_connection_guard_approval,
 )
 from app.agent_runtime.runtime.connection_guard_policy import (
     ConnectionGuardPolicy,
@@ -73,6 +74,7 @@ def _cfg(plan: Any) -> SimpleNamespace:
         caller_user_id=str(TEST_USER_ID),
         agent_owner_user_id=None,
         user_id=None,
+        room_execution=None,
     )
 
 
@@ -112,6 +114,11 @@ def test_legacy_runs_keep_their_middleware_list(monkeypatch: pytest.MonkeyPatch)
     assert with_connection_guard(middleware, _cfg(None), [], mode="interrupt") is middleware
     (_, guard) = with_connection_guard(middleware, _cfg(_plan()), [], mode="refuse")
     assert isinstance(guard, ConnectionGuardMiddleware) and guard.policy.mode == "refuse"
+    assert guard.policy.notify_connection_owners
+    room_cfg = _cfg(_plan())
+    room_cfg.room_execution = object()
+    [room_guard] = with_connection_guard([], room_cfg, [], mode="interrupt")
+    assert not room_guard.policy.notify_connection_owners
 
 
 async def test_the_policy_maps_bound_tools_exclusions_and_fresh_checks(
@@ -136,8 +143,8 @@ async def test_the_policy_maps_bound_tools_exclusions_and_fresh_checks(
         "Excluded Tool": "permission_required",
         "Excluded_Tool": "permission_required",
     }
-    assert set(policy.checks) == {"post_message"}  # only rows the plan decided via FGA
-    assert await policy.checks["post_message"]() is False  # fresh decision: no tuple
+    assert set(policy.checks) == {"post_message"}
+    assert await policy.checks["post_message"]() is False
     granted = enforce((principal, "can_invoke", f"mcp_tool:{MCP_TOOL_ID}"))
     monkeypatch.setattr(policy_module, "current_authz", lambda: granted)
     rebuilt = build_connection_guard_policy(_cfg(_plan()), tools, mode="interrupt")
@@ -219,3 +226,81 @@ def test_without_an_approval_step_or_interaction_the_order_is_unchanged() -> Non
     assert guard.name == "ConnectionGuardMiddleware"
     child = _guard(False)
     assert order_connection_guard([child], interrupt_on={"x": True}, permissions=None) == [child]
+
+
+def test_settling_rebuilds_the_approval_step_in_place_from_the_final_policy() -> None:
+    other, guard, late = object(), _guard(True), object()
+    ordered = order_connection_guard([guard, other], interrupt_on={"x": True}, permissions=None)
+    stack = [*ordered, late]
+    settled = settle_connection_guard_approval(
+        stack, interrupt_on={"x": True, "y": True}, permissions=None
+    )
+    assert settled[0] is other and settled[2] is guard and settled[3] is late
+    assert isinstance(settled[1], GuardedApprovalMiddleware)
+    assert settled[1].interrupt_on.keys() == {"x", "y"}
+
+
+def test_settling_drops_the_approval_step_when_nothing_is_asked_any_more() -> None:
+    guard = _guard(True)
+    ordered = order_connection_guard([guard], interrupt_on={"x": True}, permissions=None)
+    settled = settle_connection_guard_approval(list(ordered), interrupt_on=None, permissions=None)
+    assert settled == [guard] and guard.name == "ConnectionGuardMiddleware"
+
+
+def test_settling_adds_the_approval_step_when_the_policy_gained_one() -> None:
+    other, guard = object(), _guard(True)
+    ordered = order_connection_guard([guard, other], interrupt_on=None, permissions=None)
+    settled = settle_connection_guard_approval(
+        list(ordered), interrupt_on={"y": True}, permissions=None
+    )
+    assert isinstance(settled[0], GuardedApprovalMiddleware) and settled[1] is guard
+    assert settled[0].interrupt_on.keys() == {"y"} and guard.name == HITL_SLOT
+    child = _guard(False)
+    assert settle_connection_guard_approval(
+        [child], interrupt_on={"y": True}, permissions=None
+    ) == [child]
+
+
+@pytest.mark.asyncio
+async def test_a_company_approval_reaches_a_run_with_an_interactive_guard() -> None:
+    """D1: the guard holds the approval slot, so its approval step must carry what the
+    company's tool risk policy added after the guard was ordered."""
+    from langchain_core.messages import AIMessage
+    from langchain_core.runnables import RunnableConfig
+    from langchain_core.tools import tool
+    from langgraph.checkpoint.memory import MemorySaver
+
+    from app.agent_runtime.runtime_agent_builder import build_agent
+    from app.guardrails.tool_risk import policy_from_actions
+    from app.tools.risk import ToolRiskLevel, attach_tool_risk, risk_metadata_dict
+    from tests.test_guardrail_tool_risk import ToolRecordingModel
+
+    calls: list[str] = []
+
+    @tool
+    def lookup(query: str) -> str:
+        """Look something up."""
+        calls.append("lookup")
+        return "found"
+
+    tools = [attach_tool_risk(lookup, risk_metadata_dict(ToolRiskLevel.READ_ONLY))]
+    response = AIMessage(
+        content="",
+        tool_calls=[{"name": "lookup", "args": {"query": "x"}, "id": "c0", "type": "tool_call"}],
+    )
+    model = ToolRecordingModel(responses=[response, AIMessage(content="끝")], offered=[])
+    agent = build_agent(
+        model,
+        tools,
+        "You are a test agent.",
+        checkpointer=MemorySaver(),
+        middleware=[_guard(True)],
+        interrupt_on={"send_mail": True},
+        tool_risk=policy_from_actions({"read_only": "approval"}),
+    )
+    config: RunnableConfig = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    await agent.ainvoke({"messages": [{"type": "human", "content": "해줘"}]}, config)
+    state = await agent.aget_state(config)
+    assert calls == []
+    [interrupt] = [i for task in state.tasks for i in task.interrupts]
+    assert [a["name"] for a in interrupt.value["action_requests"]] == ["lookup"]

@@ -1,0 +1,265 @@
+.real-office {
+  --office-edge: clamp(0.7rem, 1.5vw, 1.25rem);
+  display: block;
+  position: relative;
+  min-height: 100dvh;
+  height: auto;
+  background: var(--moldy-surface);
+  color: var(--foreground);
+}
+.real-office[data-office-scene] {
+  height: 100dvh;
+  overflow: hidden;
+}
+.real-office > .real-office-header {
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  padding: var(--office-edge);
+  background: transparent;
+  border: 0;
+}
+[data-office-scene] .real-office-header {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 24;
+  pointer-events: none;
+}
+.real-office-heading,
+.real-office-tools {
+  pointer-events: auto;
+}
+.real-office-heading {
+  min-width: 0;
+  max-width: min(24rem, 46vw);
+  padding: 0.41rem 0.72rem;
+  background: var(--moldy-surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.real-office-heading h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: inherit;
+  font-size: clamp(0.88rem, 1.2vw, 1.1rem);
+  line-height: 1.45;
+}
+.real-office-heading > span {
+  display: block;
+  font-size: 0.71rem;
+  color: var(--muted-foreground);
+}
+.real-office-tools,
+.real-office-links,
+.real-office-view-controls {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+.real-office-tools {
+  flex: none;
+  gap: 0.12rem;
+  padding: 0.18rem;
+  color: #f7f5e9;
+  background: rgb(30 36 31 / 91%);
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 0.85rem;
+  box-shadow: 0 4px 18px rgb(21 24 20 / 22%);
+}
+.real-office-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  min-height: 2.15rem;
+  padding: 0.25rem 0.62rem;
+  color: inherit;
+  font-size: 0.77rem;
+  font-weight: 640;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.57rem;
+  white-space: nowrap;
+}
+.real-office-tools button:hover {
+  background: rgb(241 251 239 / 13%);
+}
+.real-office-tools button[aria-expanded="true"] {
+  color: #eaf8e7;
+  background: #435e4b;
+}
+.real-office-tools svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: #bde3c6;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.real-office-menu,
+[data-office-scene] .real-office-roster[data-directory-open] {
+  position: absolute;
+  inset: calc(2.75rem + var(--office-edge)) var(--office-edge) auto auto;
+  width: min(24rem, calc(100% - 2 * var(--office-edge)));
+  max-height: calc(100dvh - (3.25rem + 2 * var(--office-edge)));
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--moldy-surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--moldy-shadow-panel, 0 4px 20px rgb(24 22 20 / 18%));
+}
+.real-office-menu {
+  z-index: 24;
+}
+.real-office-links,
+.real-office-view-controls {
+  flex-wrap: wrap;
+  padding: 0.75rem;
+}
+.real-office-links a {
+  color: var(--primary-strong-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.25rem;
+}
+.real-office-body,
+.real-office-room {
+  min-width: 0;
+}
+.real-office-body.list-only {
+  max-width: 55rem;
+  margin: 0 auto;
+}
+.real-room-canvas {
+  position: relative;
+  height: 100dvh;
+  background: var(--moldy-surface);
+  overflow: hidden;
+}
+.real-room-canvas canvas {
+  width: 100%;
+  height: 100%;
+}
+.real-office-view-controls {
+  border-block: 1px solid var(--border);
+}
+.real-office-roster[data-directory-open] {
+  padding: 1rem;
+  min-width: 0;
+}
+[data-office-scene] .real-office-roster[data-directory-open] {
+  z-index: 22;
+}
+.real-office-roster:not([data-directory-open]) > .real-office-notice {
+  position: absolute;
+  z-index: 20;
+  inset: auto var(--office-edge) var(--office-edge);
+  width: fit-content;
+  background: var(--moldy-surface-raised);
+  padding-inline: 0.85rem;
+  border-radius: var(--radius);
+}
+.real-office-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  padding-block: 0.65rem;
+}
+.real-office a:focus-visible,
+.real-office summary:focus-visible {
+  outline: 3px solid var(--primary-strong-text);
+  outline-offset: 2px;
+}
+.real-office-environment {
+  padding: 0.7rem 0.75rem;
+  font-size: 0.83rem;
+}
+.real-office-environment summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.real-office-environment [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+.real-office-environment [role="group"] > span {
+  margin-inline-end: 0.25rem;
+}
+.real-office-skin {
+  padding-block: 0.35rem;
+}
+.real-office-skin [role="group"] {
+  margin-top: 0;
+}
+@media (max-width: 760px) {
+  .real-office-heading {
+    max-width: none;
+  }
+  .real-office-tools button {
+    min-height: 2.75rem;
+  }
+  [data-office-scene] :is(.real-office-menu, .real-office-roster[data-directory-open]) {
+    inset: auto var(--office-edge) max(var(--office-edge), env(safe-area-inset-bottom));
+    width: auto;
+    max-height: 68dvh;
+  }
+}
+
+.real-office :is(.real-office-menu, .real-people-directory, .real-people-other, .office-collaboration-group)[hidden] {
+  display: none;
+}
+
+.real-office-reception-sound {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: fit-content;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.office-greenhouse-form {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+.office-greenhouse-form fieldset {
+  display: grid;
+  gap: 0.85rem;
+  padding: 0;
+  border: 0;
+}
+.office-greenhouse-form label {
+  display: grid;
+  gap: 0.32rem;
+  font-weight: 650;
+}
+.office-greenhouse-form :is(input, textarea, select) {
+  width: 100%;
+  padding: 0.48rem 0.6rem;
+  color: inherit;
+  background: #fffdf5;
+  border: 1px solid #bdab8d;
+  border-radius: 0.48rem;
+}
+.office-greenhouse-form textarea { resize: vertical; }
+.office-greenhouse-status {
+  position: absolute;
+  z-index: 24;
+  inset: auto auto calc(6rem + var(--office-edge)) 50%;
+  transform: translateX(-50%);
+  border-radius: var(--radius);
+  background: var(--moldy-surface-raised);
+  padding: 0.55rem 0.8rem;
+}
+@media (max-width: 440px) {
+  .real-office-tools button { flex-direction: column; gap: 0.15rem; padding-inline: 0.46rem; }
+}

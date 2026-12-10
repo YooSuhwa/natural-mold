@@ -1,6 +1,7 @@
 import { render, screen, userEvent, waitFor, within } from '../../test-utils'
 import { OrganizationSettingsContent } from '@/features/organizations/components/organization-settings-content'
 import { ApiError } from '@/lib/api/errors'
+import type { FeatureSettingsView } from '@/lib/types/feature-settings'
 import { makeOrganization } from '../../unit/hooks/organization-fixtures'
 import {
   governanceApiMock,
@@ -10,16 +11,40 @@ import {
   resetGovernanceMocks,
 } from './org-admin-mocks'
 
+vi.mock('@/lib/auth/session', () => ({ useSession: () => ({ data: { id: 'admin' } }) }))
 vi.mock('@/lib/api/organizations', async () => (await import('./org-admin-mocks')).orgApiMock)
 vi.mock(
   '@/lib/api/org-governance',
   async () => (await import('./org-admin-mocks')).governanceApiMock,
 )
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+const featureApi = vi.hoisted(() => ({ organization: vi.fn(), putOrganization: vi.fn() }))
+vi.mock('@/lib/api/feature-settings', () => ({ featureSettingsApi: featureApi }))
 
 const { meOrganizationsApi, orgAdminApi } = orgApiMock
 const api = governanceApiMock.orgGovernanceApi
 const VERSION = '2026-10-16T00:00:00Z'
+const WORKSPACE = 'chat.workspace'
+const WORKSPACE_LABEL = '대화 작업공간 재사용'
+
+function workspaceFeatures(stored: boolean | null): FeatureSettingsView {
+  return {
+    updated_at: VERSION,
+    history: [],
+    features: [
+      {
+        key: WORKSPACE,
+        value: stored ?? false,
+        source: stored === null ? 'default' : 'organization',
+        blocked_by: stored ? null : 'organization',
+        reason: stored ? null : 'organization_off',
+        stored,
+        own: stored ?? false,
+        allowed_above: true,
+      },
+    ],
+  }
+}
 
 describe('OrganizationSettingsContent governance sections (S08)', () => {
   beforeEach(() => {
@@ -27,6 +52,29 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
     resetGovernanceMocks()
     meOrganizationsApi.list.mockResolvedValue([makeOrganization({ roles: ['admin'] })])
     orgAdminApi.get.mockResolvedValue(makeOrgView())
+    featureApi.organization.mockResolvedValue(workspaceFeatures(null))
+  })
+
+  it('saves the configured search order, endpoint and monthly budget against its version', async () => {
+    const policy = {
+      providers: ['searxng', 'tavily'],
+      searxng_endpoint: 'https://search.example.com/search',
+      monthly_attempt_limit: 250,
+    }
+    api.getResearchSearch.mockResolvedValue({ policy, updated_at: VERSION })
+    render(<OrganizationSettingsContent />)
+    expect(await screen.findByLabelText('제공자와 호출 순서')).toHaveTextContent('SearXNG 먼저')
+    const endpoint = screen.getByLabelText('SearXNG 검색 주소(HTTPS)')
+    expect(endpoint).toHaveValue(policy.searxng_endpoint)
+    const limit = screen.getByLabelText('월 호출 한도')
+    await userEvent.clear(limit)
+    await userEvent.type(limit, '40')
+    await userEvent.click(screen.getByRole('button', { name: '검색 정책 저장' }))
+    expect(api.putResearchSearch).toHaveBeenCalledWith(
+      'org-1',
+      { ...policy, monthly_attempt_limit: 40 },
+      VERSION,
+    )
   })
 
   it('saves the public-link policy with the organization version', async () => {
@@ -49,6 +97,26 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
     )
   })
 
+  it.each([
+    { savedConsent: null, expected: true },
+    { savedConsent: true, expected: false },
+  ])(
+    'updates workspace consent from $savedConsent to $expected with the version',
+    async ({ savedConsent, expected }) => {
+      featureApi.organization.mockResolvedValue(workspaceFeatures(savedConsent))
+      featureApi.putOrganization.mockResolvedValue(workspaceFeatures(expected))
+      render(<OrganizationSettingsContent />)
+
+      const workspace = await screen.findByRole('switch', { name: WORKSPACE_LABEL })
+      expect(workspace).toHaveAttribute('aria-checked', String(savedConsent ?? false))
+      const save = screen.getByRole('button', { name: '정책 저장' })
+      expect(save).toBeDisabled()
+      await userEvent.click(workspace)
+      expect(featureApi.putOrganization).toHaveBeenCalledWith('org-1', WORKSPACE, expected, VERSION)
+      expect(orgAdminApi.update).not.toHaveBeenCalled()
+    },
+  )
+
   it('previews deletions before a shorter retention is saved, then confirms', async () => {
     api.putRetention
       .mockResolvedValueOnce({
@@ -63,6 +131,7 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
         },
         policy: {
           conversation_days: null,
+          archive_days: 0,
           agent_trash_days: 30,
           removed_member_days: 30,
           experience_memory_days: 'default',
@@ -74,6 +143,7 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
         preview: null,
         policy: {
           conversation_days: 90,
+          archive_days: 0,
           agent_trash_days: 30,
           removed_member_days: 30,
           experience_memory_days: 'default',
@@ -95,6 +165,7 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
       'org-1',
       {
         conversation_days: 90,
+        archive_days: 0,
         agent_trash_days: 30,
         removed_member_days: 30,
         experience_memory_days: 'default',
@@ -108,6 +179,7 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
         'org-1',
         {
           conversation_days: 90,
+          archive_days: 0,
           agent_trash_days: 30,
           removed_member_days: 30,
           experience_memory_days: 'default',
@@ -121,6 +193,7 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
   it('sends the experience-memory period back with every retention save', async () => {
     api.getRetention.mockResolvedValue({
       conversation_days: null,
+      archive_days: 0,
       agent_trash_days: 30,
       removed_member_days: 30,
       experience_memory_days: 120,
@@ -131,6 +204,7 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
       preview: null,
       policy: {
         conversation_days: null,
+        archive_days: 0,
         agent_trash_days: 30,
         removed_member_days: 30,
         experience_memory_days: 400,
@@ -151,6 +225,7 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
       'org-1',
       {
         conversation_days: null,
+        archive_days: 0,
         agent_trash_days: 30,
         removed_member_days: 30,
         experience_memory_days: 400,
@@ -158,6 +233,44 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
       },
       VERSION,
     )
+  })
+
+  it('validates retention for new archives and lets an admin turn it off during an operator pause', async () => {
+    const policy = {
+      conversation_days: null,
+      agent_trash_days: 30,
+      removed_member_days: 30,
+      experience_memory_days: 'default',
+      archive_days: 3650,
+    }
+    const view = { ...policy, archive_writes_available: false, updated_at: VERSION }
+    api.getRetention.mockResolvedValue(view)
+    const after = { ...view, archive_days: 0, updated_at: 'v2' }
+    api.putRetention.mockImplementation(async () => {
+      api.getRetention.mockResolvedValue(after)
+      return { saved: true, preview: null, policy: after }
+    })
+    render(<OrganizationSettingsContent />)
+    const days = await screen.findByLabelText('요약 전 원문 보관(일)')
+    expect(days).toHaveValue('3650')
+    expect(screen.getByText(/운영자가 원문 보관을 중지했습니다/)).toBeVisible()
+    const save = screen.getByRole('button', { name: '보존 정책 저장' })
+    await userEvent.clear(days)
+    await userEvent.type(days, '3651')
+    expect(save).toBeDisabled()
+    await userEvent.clear(days)
+    await userEvent.type(days, '0')
+    await userEvent.click(save)
+    expect(api.putRetention).toHaveBeenCalledWith(
+      'org-1',
+      { ...policy, archive_days: 0, confirm: false },
+      VERSION,
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '보존 정책 저장' })).toBeDisabled(),
+    )
+    expect(screen.getByLabelText('요약 전 원문 보관(일)')).toHaveValue('0')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
   it('blocks out-of-range retention days', async () => {
@@ -174,14 +287,15 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
     render(<OrganizationSettingsContent />)
 
     expect(await screen.findByText('이번 달 사용 $12.50 / 한도 $100.00')).toBeInTheDocument()
-    const input = screen.getByLabelText('구성원 기본 월 한도(USD)')
+    await userEvent.click(screen.getByRole('checkbox', { name: '구성원 기본 월간 한도' }))
+    const input = screen.getByLabelText('구성원 기본 월간 한도 금액(USD)')
     await userEvent.type(input, '200')
-    expect(screen.getByText('조직 한도보다 클 수 없어요.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '기본 한도 저장' })).toBeDisabled()
+    expect(screen.getByText('상위 월간 한도를 초과했어요.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '저장' })).toBeDisabled()
     await userEvent.clear(input)
     await userEvent.type(input, '20')
-    await userEvent.click(screen.getByRole('button', { name: '기본 한도 저장' }))
-    expect(api.putMemberDefault).toHaveBeenCalledWith('org-1', '20', VERSION)
+    await userEvent.click(screen.getByRole('button', { name: '저장' }))
+    expect(api.putMemberDefault).toHaveBeenCalledWith('org-1', { month: '20' }, 'policy-version')
   })
 
   it('is read-only for members and hides usage limits (fail closed)', async () => {
@@ -190,6 +304,10 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
     render(<OrganizationSettingsContent />)
 
     expect(await screen.findByRole('switch', { name: '대화 공개 링크 허용' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(await screen.findByRole('switch', { name: WORKSPACE_LABEL })).toHaveAttribute(
       'aria-disabled',
       'true',
     )

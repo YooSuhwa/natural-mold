@@ -57,7 +57,7 @@
 ```
 
 - 0 failed
-- HANDOFF.md 기록 (648 passed) 일치 → 회귀 없음
+- 2988b472c:HANDOFF.md 기록 (648 passed) 일치 → 회귀 없음
 - Warnings는 외부 라이브러리 deprecation (`google.genai`, `langchain_core` asyncio.iscoroutinefunction). 추적용으로만 기록.
 
 ### 2.2 백엔드 integration
@@ -158,9 +158,9 @@ DB: tools.connection_id = f51cf369-... ✅
 ### 시나리오 2 — MCP credential rotate ✅
 
 ```bash
-# hancom-gw connection의 credential을 다른 것으로 rotate → 원복
-PATCH /api/connections/54aaea37-... {"credential_id": "203d3bc5-..."} → 200
-PATCH /api/connections/54aaea37-... {"credential_id": "6556a684-..."} → 200 (원복)
+# 테스트 MCP connection의 credential을 다른 것으로 rotate → 원복
+PATCH /api/connections/{mcp_connection_id} {"credential_id": "{replacement_credential_id}"} → 200
+PATCH /api/connections/{mcp_connection_id} {"credential_id": "{original_credential_id}"} → 200 (원복)
 
 # legacy MCP route는 제거됨
 PATCH /api/tools/mcp-servers/{id} → 404 ✅
@@ -192,10 +192,10 @@ mock user 1명 환경이라 다른 user 의 connection으로 PATCH 시도 자체
 ### 시나리오 6 — MCP discover-tools ✅
 
 ```bash
-# 기존 hancom-gw connection으로 재실행 → idempotent 확인
-POST /api/connections/54aaea37-.../discover-tools → 200
+# 기존 테스트 MCP connection으로 재실행 → idempotent 확인
+POST /api/connections/{mcp_connection_id}/discover-tools → 200
 {
-  "server_info": {"name": "한컴 그룹웨어", "version": "3.2.4"},
+  "server_info": {"name": "Example MCP", "version": "1.0.0"},
   "items": 7건 (status: existing × 7)
 }
 DB: tools COUNT before=7, after=7 ✅ idempotent

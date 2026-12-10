@@ -29,8 +29,6 @@ from app.models.credential import Credential
 
 logger = logging.getLogger(__name__)
 
-# Credentials inserted by this seed are tagged with this prefix so re-runs
-# can skip them and operators can identify env-derived rows in the UI.
 SEED_NAME_PREFIX = "[system]"
 
 

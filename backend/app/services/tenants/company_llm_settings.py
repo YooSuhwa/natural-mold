@@ -28,7 +28,6 @@ from app.services.system_credential_resolver import get_setting, setting_credent
 from app.services.tenants.catalog_common import TenantCatalogMutation, lock_for_write, record
 from app.tenancy.admin_context import TenantAdminContext
 
-# Mirrors the platform screen (routers/system_llm_settings.py, ADR-019).
 LLM_DEFINITION_KEYS = frozenset({"openai", "anthropic", "openrouter", "openai_compatible"})
 
 

@@ -22,7 +22,6 @@ pytestmark = pytest.mark.integration
 
 
 async def test_postgres_org_switch_and_removed_membership_block_next_request() -> None:
-    # Given: the actual B11 schema in an owned disposable database and real auth routes.
     async with async_organization_lab(at_head=True) as lab:
         engine = create_async_engine(lab.engine.url.set(drivername="postgresql+asyncpg"))
         try:
@@ -60,7 +59,6 @@ async def test_postgres_org_switch_and_removed_membership_block_next_request() -
                     await db.flush()
                     db.add(TenantMember(tenant_id=tenant.id, user_id=user_id))
                     db.add(OrganizationMember(org_id=org.id, tenant_id=tenant.id, user_id=user_id))
-                # When: a real browser cookie flow selects a company and later loses membership.
                 denied = await client.post(
                     "/api/me/active-org",
                     json={"org_id": str(outside.id)},
@@ -80,7 +78,6 @@ async def test_postgres_org_switch_and_removed_membership_block_next_request() -
                     assert member is not None
                     member.status = "removed"
                 removed = await client.get("/test/org-context")
-                # Then: an unchanged valid JWT/current-org cookie cannot retain the removed context.
                 assert removed.status_code == 403
                 assert removed.json()["error"]["code"] == "forbidden"
         finally:

@@ -83,7 +83,12 @@ def _rules_out(rules: RuleSet) -> list[GuardrailRuleOut]:
 def _choice(rules: RuleSet, name: str) -> GuardrailTemplateChoice:
     kind = "builtin" if rules.template.startswith(BUILTIN_PREFIX) else "company"
     return GuardrailTemplateChoice(
-        ref=rules.template, name=name, kind=kind, version=rules.version, rules=_rules_out(rules)
+        ref=rules.template,
+        name=name,
+        kind=kind,
+        version=rules.version,
+        rules=_rules_out(rules),
+        replace_warning_history=rules.replace_warning_history,
     )
 
 
@@ -136,9 +141,6 @@ async def _audit(
     )
 
 
-# --- company policy ---------------------------------------------------------------------
-
-
 def _policy_snapshot(tenant: Tenant) -> dict[str, Any] | None:
     saved = guardrail_policy.policy_from_settings(tenant.settings)
     return guardrail_policy.policy_to_settings(saved) if saved else None
@@ -152,6 +154,7 @@ async def policy_view(db: AsyncSession, tenant: Tenant) -> GuardrailPolicyOut:
         default_template=effective.default_template,
         locked_rules=sorted(effective.locked_rules),
         tool_risk=dict(effective.tool_risk),  # type: ignore[arg-type]
+        always_ask_tools=sorted(effective.always_ask_tools),
         saved=saved is not None,
         templates=await template_choices(db, tenant.id),
         updated_at=tenant.updated_at,
@@ -184,8 +187,17 @@ async def update_policy(
         if payload.tool_risk is not None
         else dict(previous.tool_risk if previous else DEFAULT_ACTIONS)
     )
+    always_ask = (
+        frozenset(payload.always_ask_tools)
+        if payload.always_ask_tools is not None
+        else (previous.always_ask_tools if previous else frozenset())
+    )
     policy = guardrail_policy.CompanyPolicy(
-        payload.mode, payload.default_template, frozenset(payload.locked_rules), tool_risk
+        payload.mode,
+        payload.default_template,
+        frozenset(payload.locked_rules),
+        tool_risk,
+        always_ask,
     )
     tenant.settings = {
         **(tenant.settings or {}),
@@ -207,9 +219,6 @@ async def update_policy(
     return result
 
 
-# --- company templates ------------------------------------------------------------------
-
-
 def _template_out(template: GuardrailTemplate) -> GuardrailTemplateOut:
     return GuardrailTemplateOut(
         id=template.id,
@@ -218,6 +227,7 @@ def _template_out(template: GuardrailTemplate) -> GuardrailTemplateOut:
         description=template.description,
         status=template.status,  # type: ignore[arg-type]
         draft_rules=template.draft_rules,
+        replace_warning_history=template.replace_warning_history,
         published_version=template.published_version,
         updated_at=template.updated_at,
     )
@@ -268,11 +278,13 @@ async def create_template(
 ) -> GuardrailTemplateOut:
     db = mutation.db
     tenant = await _company_admin(mutation, context)
+    replace_warnings = False
     if payload.copy_from is not None:
         source = await guardrail_policy.template_rules(db, tenant.id, payload.copy_from)
         if source is None:
             raise ValidationError("GUARDRAIL_TEMPLATE_UNUSABLE", payload.copy_from)
         rules = [rule_to_json(rule) for rule in source.rules]
+        replace_warnings = source.replace_warning_history
     else:
         rules = _validated(payload.rules)
     template = GuardrailTemplate(
@@ -281,6 +293,9 @@ async def create_template(
         description=payload.description,
         status="draft",
         draft_rules=rules,
+        replace_warning_history=replace_warnings
+        if payload.replace_warning_history is None
+        else payload.replace_warning_history,
         created_by=mutation.actor.id,
     )
     db.add(template)
@@ -297,7 +312,12 @@ async def create_template(
         TEMPLATE_CREATE,
         ("guardrail_template", template.id, template.name),
         None,
-        {"name": template.name, "copy_from": payload.copy_from, "rules": len(rules)},
+        {
+            "name": template.name,
+            "copy_from": payload.copy_from,
+            "rules": len(rules),
+            "replace_warning_history": template.replace_warning_history,
+        },
     )
     await db.commit()
     await db.refresh(template)
@@ -320,17 +340,21 @@ async def update_template(
         "name": template.name,
         "description": template.description,
         "rules": template.draft_rules,
+        "replace_warning_history": template.replace_warning_history,
     }
     if payload.name is not None:
         template.name = payload.name
     if payload.description is not None:
         template.description = payload.description
+    if payload.replace_warning_history is not None:
+        template.replace_warning_history = payload.replace_warning_history
     if payload.rules is not None:
         template.draft_rules = _validated(payload.rules)
     after = {
         "name": template.name,
         "description": template.description,
         "rules": template.draft_rules,
+        "replace_warning_history": template.replace_warning_history,
     }
     try:
         await db.flush()
@@ -366,6 +390,7 @@ def _publish(
             template_id=template.id,
             version=version,
             rules=rules,
+            replace_warning_history=template.replace_warning_history,
             published_by=mutation.actor.id,
         )
     )
@@ -395,7 +420,11 @@ async def publish_template(
         TEMPLATE_PUBLISH,
         ("guardrail_template", template.id, template.name),
         {"version": before},
-        {"version": version, "rules": rules},
+        {
+            "version": version,
+            "rules": rules,
+            "replace_warning_history": template.replace_warning_history,
+        },
     )
     await db.commit()
     await db.refresh(template)
@@ -443,6 +472,7 @@ async def list_versions(
         GuardrailTemplateVersionOut(
             version=row.version,
             rules=[GuardrailRuleOut(**rule) for rule in row.rules],
+            replace_warning_history=row.replace_warning_history,
             published_at=row.created_at,
             published_by=row.published_by,
         )
@@ -479,6 +509,7 @@ async def revert_template(
         raise ConflictError("GUARDRAIL_TEMPLATE_VERSION_CURRENT", str(payload.version))
     before = template.published_version
     template.draft_rules = list(source.rules)
+    template.replace_warning_history = source.replace_warning_history
     version = _publish(mutation, tenant.id, template, list(source.rules))
     await _audit(
         db,
@@ -493,9 +524,6 @@ async def revert_template(
     await db.commit()
     await db.refresh(template)
     return _template_out(template)
-
-
-# --- agent bindings ---------------------------------------------------------------------
 
 
 async def _agent(db: AsyncSession, agent_id: uuid.UUID, scope: OrgContext) -> Agent:
@@ -533,7 +561,6 @@ async def _binding_out(db: AsyncSession, agent: Agent) -> AgentGuardrailOut:
     binding = _binding_snapshot(await db.get(AgentGuardrailBinding, agent.id))
     effective = await guardrail_policy.resolve(db, agent.tenant_id, agent.id, agent.runtime_profile)
     choices = await template_choices(db, agent.tenant_id)
-    # Named like the choice it came from, not by its reference.
     effective_name = next(
         (item.name for item in choices if effective and item.ref == effective.template),
         effective.template if effective else "",

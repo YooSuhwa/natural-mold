@@ -16,10 +16,6 @@ from app.schemas.builder import (
     ToolRecommendation,
 )
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
 
 def _make_intent(**overrides) -> AgentCreationIntent:
     defaults = {
@@ -53,11 +49,6 @@ MW_CATALOG = [
         "category": "reliability",
     },
 ]
-
-
-# ---------------------------------------------------------------------------
-# intent_analyzer.analyze_intent
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -99,11 +90,6 @@ async def test_analyze_intent_fallback():
         assert result.agent_name == "Custom Agent"
         assert result.agent_name_ko == "맞춤 에이전트"
         assert "테스트 봇" in result.agent_description
-
-
-# ---------------------------------------------------------------------------
-# tool_recommender.recommend_tools
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -177,11 +163,6 @@ async def test_recommend_tools_non_list_response():
         assert result == []
 
 
-# ---------------------------------------------------------------------------
-# middleware_recommender.recommend_middlewares
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_recommend_middlewares_success():
     """Mock LLM returns valid middleware recommendations."""
@@ -229,6 +210,83 @@ async def test_recommend_middlewares_filters_invalid():
 
 
 @pytest.mark.asyncio
+async def test_recommend_middlewares_names_each_type_once_by_its_catalog_key():
+    """Finalization keeps only exact catalog keys: an approved 'Tool_Retry' was dropped."""
+    from app.services.builder_session_service import _get_middlewares_catalog
+
+    mock_data = [
+        {"middleware_name": "Tool_Retry", "description": "재시도", "reason": "외부 API"},
+        {"middleware_name": "MODEL_CALL_LIMIT", "description": "제한", "reason": "비용"},
+        {"middleware_name": "tool_retry", "description": "재시도", "reason": "같은 타입"},
+    ]
+
+    with patch(
+        "app.agent_runtime.builder.sub_agents.middleware_recommender.invoke_with_json_retry",
+        new_callable=AsyncMock,
+        return_value=mock_data,
+    ):
+        from app.agent_runtime.builder.sub_agents.middleware_recommender import (
+            recommend_middlewares,
+        )
+
+        result = await recommend_middlewares(_make_intent(), [], _get_middlewares_catalog())
+
+    assert [(m.middleware_name, m.reason) for m in result] == [
+        ("tool_retry", "외부 API"),
+        ("model_call_limit", "비용"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_recommend_middlewares_maps_a_class_name_to_its_catalog_key():
+    """The catalog shows each class name beside its key: an answer naming the class was dropped."""
+    from app.services.builder_session_service import _get_middlewares_catalog
+
+    mock_data = [
+        {"middleware_name": "ToolRetryMiddleware", "description": "재시도", "reason": "외부 API"},
+        {"middleware_name": "tool_retry", "description": "재시도", "reason": "같은 타입"},
+        {"middleware_name": "modelcalllimitmiddleware", "description": "제한", "reason": "비용"},
+        {"middleware_name": "TodoListMiddleware", "description": "계획", "reason": "카탈로그 밖"},
+    ]
+
+    with patch(
+        "app.agent_runtime.builder.sub_agents.middleware_recommender.invoke_with_json_retry",
+        new_callable=AsyncMock,
+        return_value=mock_data,
+    ):
+        from app.agent_runtime.builder.sub_agents.middleware_recommender import (
+            recommend_middlewares,
+        )
+
+        result = await recommend_middlewares(_make_intent(), [], _get_middlewares_catalog())
+
+    assert [(m.middleware_name, m.reason) for m in result] == [
+        ("tool_retry", "외부 API"),
+        ("model_call_limit", "비용"),
+    ]
+
+
+def test_middleware_recommender_prompt_names_only_types_the_builder_offers():
+    """Answers that followed the prompt (todo_list, summarization) were dropped from phase 4."""
+    import re
+
+    from app.agent_runtime.builder.sub_agents.middleware_recommender import SYSTEM_PROMPT
+    from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY
+    from app.services.builder_session_service import _get_middlewares_catalog
+
+    named = {
+        key
+        for key, entry in MIDDLEWARE_REGISTRY.items()
+        for spelling in (key, entry["name"])
+        if re.search(rf"(?<![A-Za-z0-9_]){re.escape(spelling)}(?![A-Za-z0-9_])", SYSTEM_PROMPT)
+    }
+    offered = {entry["type"] for entry in _get_middlewares_catalog()}
+
+    assert named, "the selection criteria name catalog types"
+    assert sorted(named - offered) == []
+
+
+@pytest.mark.asyncio
 async def test_recommend_middlewares_failure():
     """When LLM fails, empty list is returned."""
     with patch(
@@ -260,11 +318,6 @@ async def test_recommend_middlewares_non_list_response():
         intent = _make_intent()
         result = await recommend_middlewares(intent, [], MW_CATALOG)
         assert result == []
-
-
-# ---------------------------------------------------------------------------
-# prompt_generator.generate_system_prompt
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -329,11 +382,6 @@ async def test_generate_system_prompt_no_tools_fallback():
         assert "사용 가능한 도구가 없습니다" in result
 
 
-# ---------------------------------------------------------------------------
-# helpers: invoke_for_text
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_invoke_for_text_retry_on_short():
     """invoke_for_text retries when response is too short."""
@@ -385,7 +433,6 @@ async def test_invoke_for_text_all_short():
         from app.agent_runtime.builder.sub_agents.helpers import invoke_for_text
 
         result = await invoke_for_text("system", "task", min_length=500, max_retries=2)
-        # Last attempt returns the short text
         assert result == "short"
 
 
@@ -419,11 +466,6 @@ async def test_invoke_with_json_retry_ignores_trailing_text():
         result = await invoke_with_json_retry("system", "task", max_retries=1)
         assert result == {"options": ["a", "b"]}
         assert mock_model.ainvoke.call_count == 1
-
-
-# ---------------------------------------------------------------------------
-# tool_recommender helper: _format_catalog, _build_task_description
-# ---------------------------------------------------------------------------
 
 
 def test_format_catalog_empty():
@@ -463,7 +505,6 @@ async def test_recommend_tools_skill_kind_canonicalized():
     catalog = [
         {"name": "seat_layout_guide", "kind": "skill", "description": "좌석 가이드"},
     ]
-    # LLM 이 kind 를 일부러 잘못 답함 — 시스템이 skill 로 정정해야 함
     mock_data = [
         {
             "tool_name": "seat_layout_guide",
@@ -483,7 +524,7 @@ async def test_recommend_tools_skill_kind_canonicalized():
         result = await recommend_tools(intent, catalog)
         assert len(result) == 1
         assert result[0].tool_name == "seat_layout_guide"
-        assert result[0].kind == "skill"  # 카탈로그 정답으로 정정
+        assert result[0].kind == "skill"
 
 
 def test_build_task_description_includes_revision_section():
@@ -509,7 +550,6 @@ def test_build_task_description_includes_revision_section():
     assert "search_employees" in description
     assert "사용자 수정 요청 (절대 우선)" in description
     assert "seating-guide 이것만 있으면 될 것 같아" in description
-    # 한정 표현 가이드가 LLM 입력에 포함되는지
     assert "이것만" in description
 
 
@@ -523,11 +563,6 @@ def test_build_task_description_skips_revision_when_absent():
     description = _build_task_description(intent, [{"name": "x", "kind": "tool"}])
     assert "직전 추천" not in description
     assert "사용자 수정 요청" not in description
-
-
-# ---------------------------------------------------------------------------
-# middleware_recommender helper: _format_catalog
-# ---------------------------------------------------------------------------
 
 
 def test_mw_format_catalog_empty():
@@ -550,11 +585,6 @@ def test_mw_format_catalog_with_provider():
     ]
     result = _format_catalog(catalog)
     assert "anthropic" in result
-
-
-# ---------------------------------------------------------------------------
-# prompt_generator helpers: _format_tools, _format_middlewares
-# ---------------------------------------------------------------------------
 
 
 def test_format_tools_empty():

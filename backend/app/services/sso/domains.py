@@ -33,7 +33,7 @@ def domain_view(row: TenantDomain) -> TenantDomainRead:
     return TenantDomainRead(
         id=row.id,
         domain=row.domain,
-        status=cast(DomainStatus, row.status),  # the DB CHECK pins the literal set
+        status=cast(DomainStatus, row.status),
         txt_record=TXT_PREFIX + row.txt_token,
         verified_at=row.verified_at,
         created_at=row.created_at,
@@ -73,7 +73,6 @@ async def add_domain(
     db = mutation.db
     domain = normalize_domain(payload.domain)
     tenant = await locked_admin(mutation, context)
-    # Only this company's own claim conflicts; other companies' claims are never revealed.
     own = select(TenantDomain.id).where(
         TenantDomain.domain == domain, TenantDomain.tenant_id == tenant.id
     )
@@ -102,7 +101,6 @@ async def verify_domain(
     tenant = await locked_admin(mutation, context)
     row = await _owned(db, tenant.id, domain_id)
     if row.status != "verified":
-        # Another company's verified claim answers exactly like a missing TXT record.
         if await _verified_elsewhere(db, row) or not await txt_matches(row.domain, row.txt_token):
             await db.rollback()
             raise sso_error("domain_not_verified")
@@ -122,7 +120,7 @@ async def verify_domain(
         )
     try:
         await db.flush()
-    except IntegrityError as error:  # lost a race to another company's verification
+    except IntegrityError as error:
         await db.rollback()
         raise sso_error("domain_not_verified") from error
     result = domain_view(row)

@@ -34,7 +34,7 @@ async def record_credential_audits(
             executable=executable,
             timeout_seconds=timeout_seconds,
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning(
             "skill credential audit write failed skill=%s thread=%s",
             descriptor.slug,
@@ -57,7 +57,7 @@ async def record_sandbox_denial(
             reason_code=reason_code,
             executable=executable,
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning(
             "skill sandbox audit write failed skill=%s thread=%s",
             descriptor.slug,
@@ -79,7 +79,7 @@ async def record_sandbox_run(
         await _write_sandbox_run(
             ctx, descriptor, outcome=outcome, reason_code=reason_code, details=details
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning(
             "skill sandbox run audit write failed skill=%s thread=%s",
             descriptor.slug,
@@ -118,6 +118,7 @@ async def _write_sandbox_run(
             outcome=outcome,
             reason_code=reason_code,
             run_id=ctx.run_id,
+            execution_conversation_id=ctx.thread_id,
             metadata=metadata,
         )
         await db.commit()
@@ -160,6 +161,7 @@ async def _write_credential_audits(
                 action="invoke",
                 source="runtime",
                 metadata=metadata,
+                execution_conversation_id=ctx.thread_id,
             )
         await db.commit()
 
@@ -193,6 +195,7 @@ async def _write_sandbox_denial(
             outcome="denied",
             reason_code=reason_code,
             run_id=ctx.run_id,
+            execution_conversation_id=ctx.thread_id,
             metadata=metadata,
         )
         await db.commit()

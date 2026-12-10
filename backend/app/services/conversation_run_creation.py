@@ -19,27 +19,40 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
 from app.approvals.emergency import refuse_run
 from app.authz.conversation_run_scope import private_run_predicate
-from app.authz.execution_lock_cursor import ExecutionProofError, LockClass
+from app.authz.execution_lock_cursor import ExecutionProofError
+from app.authz.execution_transaction_tracker import inserted_in_transaction
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import (
     acquire_execution_proof,
     extend_proof_conversation,
+    held_conversation,
 )
+from app.authz.organization_execution_locks import execution_conversation_predicate
 from app.authz.organization_execution_proof import (
     ExecutionTransactionProof,
     execution_scope,
     live_proof,
 )
-from app.authz.scoping import private_scope_predicate
+from app.authz.room_access import room_not_found
+from app.authz.room_execution_context import RoomExecutionContext
+from app.conversation_runs.automatic import INBOX_SOURCE_KEY
+from app.conversation_runs.sources import PARENT_INSTRUCTION
 from app.exceptions import AppError, ConflictError
-from app.models.conversation import Conversation
-from app.models.conversation_run import ConversationRun
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
+from app.models.conversation_run import (
+    FEATURE_SNAPSHOT,
+    RUN_OPERATIONS,
+    ConversationRun,
+    RunOperation,
+)
 from app.schemas.conversation_scope import ConversationPolicyTarget
 from app.services.conversation_runtime_policy import (
     copy_snapshot_to_run,
     ensure_conversation_runtime_policy_from_locked_proof,
     require_parent_snapshot_match,
 )
+from app.services.room_run_admission import RoomRunAdmission, require_room_run_admission
+from app.services.run_feature_settings import capture_run_features
 from app.tenancy.attribution import RunAttribution
 from app.tenancy.limits import admit_run
 
@@ -52,7 +65,7 @@ def run_service_attr(name: str) -> Any:
     return getattr(conversation_run_service, name)
 
 
-RunSource = Literal["chat", "start", "edit", "regenerate", "resume"]
+RunSource = RunOperation
 RunStatus = Literal[
     "queued",
     "running",
@@ -111,9 +124,10 @@ async def create_run(
     Agent before any Run access; later calls in the transaction reuse exactly
     those resources. A conversation outside the batch is denied, never added.
     """
+    if isinstance(context, RoomExecutionContext):
+        raise room_not_found()
     proof = live_proof(db)
     if proof is not None and not proof.covers_conversation(conversation_id):
-        # create_run_from_locked_proof maps a missing row to 404, else denies.
         with contextlib.suppress(ExecutionProofError):
             await extend_proof_conversation(db, proof, context, conversation_id)
     if proof is None:
@@ -121,7 +135,7 @@ async def create_run(
             await db.scalars(
                 select(Conversation.id).where(
                     Conversation.agent_id == agent_id,
-                    private_scope_predicate(Conversation, context),
+                    execution_conversation_predicate(context),
                 )
             )
         )
@@ -146,6 +160,22 @@ async def create_run(
     )
 
 
+async def _job_stopped(db: AsyncSession, conversation_id: uuid.UUID) -> bool:
+    """The task this conversation belongs to was cancelled or ran out of time."""
+    from app.models.independent_chat_job import IndependentChatJob
+
+    stopped = await db.scalar(
+        select(IndependentChatJob.id)
+        .where(
+            IndependentChatJob.child_conversation_id == conversation_id,
+            IndependentChatJob.cancel_requested_at.is_not(None)
+            | IndependentChatJob.timed_out_at.is_not(None),
+        )
+        .execution_options(autoflush=False)
+    )
+    return stopped is not None
+
+
 async def create_run_from_locked_proof(
     db: AsyncSession,
     proof: ExecutionTransactionProof,
@@ -160,6 +190,7 @@ async def create_run_from_locked_proof(
     metadata: dict[str, Any] | None = None,
     allow_legacy_resume: bool = False,
     attribution: RunAttribution | None = None,
+    room_admission: RoomRunAdmission | None = None,
 ) -> ConversationRun:
     proof.require_live(db)
     proof.require_scope(execution_scope(context))
@@ -169,17 +200,52 @@ async def create_run_from_locked_proof(
             .where(
                 Conversation.id == conversation_id,
                 Conversation.agent_id == agent_id,
-                private_scope_predicate(Conversation, context),
+                execution_conversation_predicate(context),
             )
             .execution_options(autoflush=False)
         )
         if visible is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
         raise ExecutionProofError("execution_scope_expansion_denied")
-    conversation = proof.cursor.held_row(LockClass.CONVERSATION, conversation_id)
-    if not isinstance(conversation, Conversation) or conversation.agent_id != agent_id:
+    conversation = held_conversation(db, conversation_id, context=context)
+    if conversation is None or conversation.agent_id != agent_id:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    # 17.4: nothing new runs for an emergency-stopped agent (resumes included).
+    if conversation.source == ROOM_SOURCE:
+        require_room_run_admission(
+            room_admission,
+            proof,
+            context,
+            conversation_id=conversation.id,
+            agent_id=agent_id,
+            source=source,
+            input_preview=input_preview,
+            parent_run_id=parent_run_id,
+            interrupt_id=interrupt_id,
+            metadata=metadata,
+            allow_legacy_resume=allow_legacy_resume,
+            attribution=attribution,
+        )
+    elif isinstance(context, RoomExecutionContext) or room_admission is not None:
+        raise room_not_found()
+    if source not in RUN_OPERATIONS:
+        raise ConflictError("UNSUPPORTED_RUN_SOURCE", "Unrecognized conversation run operation.")
+    if conversation.source == INDEPENDENT_JOB_SOURCE:
+        new_child = source in {"chat", "start"} and inserted_in_transaction(
+            db, Conversation.__tablename__, conversation.id
+        )
+        follow_up = (
+            source == "chat"
+            and (metadata or {}).get(INBOX_SOURCE_KEY) == PARENT_INSTRUCTION
+            and "queue_input_id" in (metadata or {})
+        )
+        if not new_child and not follow_up and (source != "resume" or parent_run_id is None):
+            raise _conflict("Independent work can only resume its own interrupted run")
+        if follow_up and await _job_stopped(db, conversation.id):
+            raise _conflict("Stopped independent work does not start again")
+        if parent_run_id is not None and source == "resume":
+            from app.authz.independent_job_execution import require_independent_resume_ready
+
+            await require_independent_resume_ready(db, conversation_id, parent_run_id, context)
     await refuse_run(db, tenant_id=conversation.tenant_id, agent_id=agent_id)
 
     try:
@@ -195,6 +261,7 @@ async def create_run_from_locked_proof(
     if active is not None:
         raise _conflict("Conversation already has an active run")
 
+    interrupted_parent = None
     if source == "resume":
         if parent_run_id is None:
             if not allow_legacy_resume or not interrupt_id:
@@ -220,15 +287,21 @@ async def create_run_from_locked_proof(
             )
             if latest is None or latest.id != parent_run_id:
                 raise _conflict("Resume run must target the latest interrupted run")
-            if latest.interrupt_id and latest.interrupt_id != interrupt_id:
+            if (
+                room_admission is None
+                and latest.interrupt_id
+                and latest.interrupt_id != interrupt_id
+            ):
                 raise _conflict("Resume interrupt id does not match the interrupted run")
+            interrupted_parent = latest
             try:
                 require_parent_snapshot_match(latest, runtime_policy)
             except RuntimePolicySnapshotError as exc:
                 raise ConflictError(exc.code, exc.code) from None
 
-    # H-06 (8.7): company runs/rate and spend limits refuse a new run (a resume continues).
     await admit_run(db, attribution, enforce=source != "resume")
+    if attribution is None or attribution.run_source == "CHAT":
+        metadata = {**(metadata or {}), FEATURE_SNAPSHOT: capture_run_features(proof, context)}
     run = ConversationRun(
         conversation_id=conversation.id,
         agent_id=agent_id,
@@ -240,7 +313,6 @@ async def create_run_from_locked_proof(
         interrupt_id=interrupt_id if source == "resume" else None,
         input_preview=(input_preview[:500] if input_preview else None),
         metadata_json=metadata,
-        # F-14 (11.10): scope always; the rest when the acceptance attributed the run.
         **(
             attribution.run_columns()
             if attribution is not None
@@ -256,13 +328,16 @@ async def create_run_from_locked_proof(
             await db.rollback()
             raise _conflict("Conversation already has an active run") from exc
         raise
+    if room_admission is not None:
+        return run
+    from app.services.conversation_goal_worker import capture_new_run
+
+    await capture_new_run(
+        db, conversation=conversation, run=run, interrupted_parent=interrupted_parent
+    )
+    from app.services.conversation_run_steers import release_held_steers
+
+    await release_held_steers(
+        db, conversation=conversation, run=run, interrupted_parent=interrupted_parent
+    )
     return run
-
-
-from app.services.conversation_run_state import (  # noqa: E402 - re-export after definitions
-    heartbeat_run,
-    request_cancel_run,
-    transition_run,
-)
-
-__all__ = ["heartbeat_run", "request_cancel_run", "transition_run"]

@@ -12,16 +12,16 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from uuid import UUID
 
-from app.authz.client import open_client
+from app.authz.client import FgaClient, open_client
 from app.authz.config import AuthzSettings
 from app.authz.jobs import jobs_enabled
-from app.authz.reconcile import Sessions, TupleStore, reconcile_sessions
+from app.authz.reconcile import Sessions, reconcile_authz, reconcile_sessions
 from app.authz.reconcile_runs import close_stale, execute_run, fail_run
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 Launcher = Callable[[UUID], None]
-StoreOpener = Callable[[AuthzSettings], AbstractAsyncContextManager[TupleStore]]
+StoreOpener = Callable[[AuthzSettings], AbstractAsyncContextManager[FgaClient]]
 _tasks: set[asyncio.Task[None]] = set()
 
 
@@ -33,10 +33,13 @@ async def run_manual(
     sessions: Sessions | None = None,
 ) -> None:
     sessions = sessions or reconcile_sessions()
+    config = config or settings
     try:
-        async with opener(config or settings) as store:
-            await execute_run(sessions, store, run_id, drain=True)
-    except Exception as exc:  # noqa: BLE001 - the client could not be opened or closed
+        async with opener(config) as store:
+            await execute_run(
+                sessions, store, run_id, drain=True, authz=reconcile_authz(store, config, sessions)
+            )
+    except Exception as exc:
         logger.exception("authz_reconcile_failed", extra={"run_id": str(run_id)})
         await fail_run(sessions, run_id, type(exc).__name__)
 
@@ -47,7 +50,7 @@ async def close_stale_at_startup(config: AuthzSettings | None = None) -> None:
         return
     try:
         await close_stale(reconcile_sessions())
-    except Exception:  # noqa: BLE001 - start-up must not fail on this; the tick retries
+    except Exception:
         logger.exception("authz_reconcile_stale_cleanup_failed")
 
 

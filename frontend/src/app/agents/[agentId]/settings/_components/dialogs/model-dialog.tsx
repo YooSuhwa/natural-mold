@@ -32,10 +32,6 @@ interface ModelDialogProps {
   maxTokens: number
   onMaxTokensChange: (v: number) => void
   onReset: () => void
-  /**
-   * M10 — fallback model UUIDs tried in order when the primary model fails.
-   * `undefined` means callers haven't migrated yet; treat as empty list.
-   */
   fallbackIds?: string[]
   onFallbackIdsChange?: (ids: string[]) => void
 }
@@ -61,10 +57,6 @@ export function ModelDialog({
 
   const { data: models } = useModels()
 
-  // Models eligible to be picked as a fallback. Exclude the primary; allowing
-  // it would be a no-op chain element. We do NOT exclude already-selected
-  // fallbacks here so the per-row Select can still display the current value;
-  // the duplicate guard below warns the user instead.
   const candidateModels = useMemo(() => {
     if (!models) return []
     return models.filter((m) => m.id !== modelId)
@@ -77,7 +69,6 @@ export function ModelDialog({
   const handleAdd = () => {
     if (!onFallbackIdsChange) return
     if (fallbackIds.length >= MAX_FALLBACKS) return
-    // Pick the first model that is not already used in the chain.
     const next = candidateModels.find((m) => !usedSet.has(m.id))
     if (!next) return
     onFallbackIdsChange([...fallbackIds, next.id])
@@ -105,9 +96,6 @@ export function ModelDialog({
     onFallbackIdsChange(next)
   }
 
-  // Duplicate detection — flag any fallback that equals the primary or another
-  // fallback. The user can still save (warning is informational), but they get
-  // an explicit signal that the chain has dead links.
   const duplicateIndexes = useMemo(() => {
     const seen = new Set<string>([modelId])
     const dups = new Set<number>()
@@ -122,7 +110,6 @@ export function ModelDialog({
     <DialogShell open={open} onOpenChange={onOpenChange} size="md" height="fixed">
       <DialogShell.Header title={t('modelDialogTitle')} />
       <DialogShell.Body>
-        {/* Model Select */}
         <div className="space-y-2">
           <label className="text-sm font-medium">{t('model')}</label>
           <ModelSelect
@@ -133,11 +120,9 @@ export function ModelDialog({
           />
         </div>
 
-        {/* Model Parameters */}
         <div className="space-y-5 rounded-lg border p-4">
           <label className="text-sm font-medium">{t('modelParams')}</label>
 
-          {/* Temperature */}
           <div className="space-y-3">
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{t('temperatureLabel')}</span>
@@ -158,7 +143,6 @@ export function ModelDialog({
             </div>
           </div>
 
-          {/* Top P */}
           <div className="space-y-3">
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{t('topPLabel')}</span>
@@ -173,7 +157,6 @@ export function ModelDialog({
             />
           </div>
 
-          {/* Max Tokens */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{t('maxTokensLabel')}</span>

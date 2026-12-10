@@ -62,17 +62,14 @@ async def _other_company(db: AsyncSession, user_id: UUID, status: str = "active"
 
 
 async def test_removal_from_last_company_revokes_refresh_tokens(db: AsyncSession) -> None:
-    # Given: a member of exactly one company holding a live refresh token.
     fixture = await company_exit_fixture(db)
     token = await _issue_refresh(db, fixture.target.id)
 
-    # When: the company removes the member and the caller commits.
     await exit_tenant_member(
         TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)
     )
     await db.commit()
 
-    # Then: every refresh row is revoked and rotation fails as an expired session.
     assert await _active_rows(db, fixture.target.id) == 0
     with pytest.raises(AppError) as captured:
         await auth_service.rotate_refresh(db, token, _request())
@@ -83,40 +80,33 @@ async def test_removal_from_last_company_revokes_refresh_tokens(db: AsyncSession
 async def test_removal_keeps_refresh_tokens_while_another_company_remains(
     db: AsyncSession, other_status: str
 ) -> None:
-    # Given: the member still belongs (possibly suspended) to a second company.
     fixture = await company_exit_fixture(db)
     await _other_company(db, fixture.target.id, other_status)
     await _issue_refresh(db, fixture.target.id)
 
-    # When: only the first company removes the member.
     await exit_tenant_member(
         TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)
     )
     await db.commit()
 
-    # Then: the login session survives; other-company authority stays fresh per request.
     assert await _active_rows(db, fixture.target.id) == 1
 
 
 async def test_failed_company_exit_leaves_refresh_tokens(db: AsyncSession) -> None:
-    # Given: the actor is the last company administrator (exit refused).
     fixture = await company_exit_fixture(db)
     await _issue_refresh(db, fixture.actor.id)
 
-    # When: the actor tries to remove themself.
     with pytest.raises(AppError):
         await exit_tenant_member(
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.actor.id, fixture.actor)
         )
 
-    # Then: no session was revoked.
     assert await _active_rows(db, fixture.actor.id) == 1
 
 
 async def test_deleted_company_hook_revokes_members_without_another_company(
     db: AsyncSession,
 ) -> None:
-    # Given: two sole-company members, a multi-company member, a removed member, an outsider.
     fixture = await company_exit_fixture(db)
     multi = User(email="multi-company@example.com", name="Multi")
     db.add(multi)
@@ -134,11 +124,9 @@ async def test_deleted_company_hook_revokes_members_without_another_company(
     for user_id in (fixture.actor.id, fixture.target.id, removed.id, outsider.id):
         await _issue_refresh(db, user_id)
 
-    # When: the purge flow calls the hook before deleting membership rows.
     revoked = await revoke_sessions_for_deleted_tenant(db, fixture.tenant.id)
     await db.commit()
 
-    # Then: only members losing their last company are force-logged-out.
     assert set(revoked) == {fixture.actor.id, fixture.target.id}
     assert await _active_rows(db, fixture.actor.id) == 0
     assert await _active_rows(db, fixture.target.id) == 0
@@ -148,7 +136,6 @@ async def test_deleted_company_hook_revokes_members_without_another_company(
 
 
 async def test_rotation_locks_user_row_before_refresh_token_row(db: AsyncSession) -> None:
-    # Given: a live refresh token and a recorder of executed SQL.
     fixture = await company_exit_fixture(db)
     token = await _issue_refresh(db, fixture.target.id)
     statements: list[str] = []
@@ -159,13 +146,10 @@ async def test_rotation_locks_user_row_before_refresh_token_row(db: AsyncSession
     engine = db.get_bind()
     event.listen(engine, "before_cursor_execute", record)
     try:
-        # When: the token rotates.
         await auth_service.rotate_refresh(db, token, _request())
     finally:
         event.remove(engine, "before_cursor_execute", record)
 
-    # Then: the user row is read (share-locked on PostgreSQL) before the token row,
-    # matching company exit's user -> token order.
     first_user = next(i for i, sql in enumerate(statements) if "from users" in sql)
     first_token = next(i for i, sql in enumerate(statements) if "from refresh_tokens" in sql)
     assert first_user < first_token
@@ -173,5 +157,5 @@ async def test_rotation_locks_user_row_before_refresh_token_row(db: AsyncSession
 
 def test_rotation_user_lock_is_for_share_on_postgresql(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(auth_service, "is_postgres", lambda _db: True)
-    stmt = auth_service._lock_select(select(User.id), cast(AsyncSession, None), read=True)  # noqa: SLF001
+    stmt = auth_service._lock_select(select(User.id), cast(AsyncSession, None), read=True)
     assert "FOR SHARE" in str(stmt.compile(dialect=postgresql.dialect()))

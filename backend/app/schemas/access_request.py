@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 RequestableType = Literal["agent", "skill", "tool", "mcp_server"]
-RequestLevel = Literal["consumer", "viewer", "editor"]  # "manager" only by the owner (S18)
+RequestLevel = Literal["consumer", "viewer", "editor"]
 RequestStatus = Literal["pending", "approved", "denied", "cancelled", "expired"]
 RequestBox = Literal["inbox", "outbox", "handled"]
 
@@ -24,9 +24,9 @@ class AccessRequestCreate(BaseModel):
 class AccessRequestApprove(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    level: RequestLevel | None = None  # lower than requested only; default: as requested
-    expires_at: datetime | None = None  # agent ``consumer`` only (10.2)
-    confirm_delegation: bool = False  # D17, as on a share
+    level: RequestLevel | None = None
+    expires_at: datetime | None = None
+    confirm_delegation: bool = False
     note: str | None = Field(default=None, max_length=500)
 
 

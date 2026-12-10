@@ -50,7 +50,6 @@ function isApiUrl(value: string): boolean {
   }
 }
 
-/** Ignore only canceled, same-origin Next.js RSC prefetches; response failures remain observable. */
 export function isExpectedNextRscPrefetchAbort(input: NextRscPrefetchAbortInput): boolean {
   if (
     input.errorText !== 'net::ERR_ABORTED' ||
@@ -76,7 +75,6 @@ function nextChunkAbortCode(input: RequestFailureDiagnosticInput): NetworkFailur
     : 'next_chunk_abort_current_document'
 }
 
-/** A full document navigation can cancel the previous page's metadata reads. */
 export function isExpectedApiReadNavigationAbort(
   input: RequestFailureDiagnosticInput,
   apiBaseUrl: string,
@@ -98,8 +96,6 @@ export function isExpectedApiReadNavigationAbort(
   }
 }
 
-/** Recognize a strict prior-document API-read abort candidate independent of the
- * event-order provenance captured by Playwright. */
 export function isApiReadNavigationAbortCandidate(
   input: RequestFailureDiagnosticInput,
   apiBaseUrl: string,
@@ -118,65 +114,76 @@ export function shouldDeferApiReadAbort(
   return !alreadyExpected && isApiReadNavigationAbortCandidate(input, apiBaseUrl)
 }
 
+export type DocumentReplacement = { readonly committed: boolean }
+
 export type DocumentCommitTracker = {
   readonly generation: number
-  readonly navigationRequested: () => void
+  readonly latestNavigation: DocumentReplacement | undefined
+  readonly navigationRequested: () => DocumentReplacement
+  readonly navigationFailed: (navigation: DocumentReplacement) => void
   readonly frameNavigated: () => void
 }
 
-/** Count main-frame documents that actually replaced their predecessor. A navigation
- * request alone does not unload the page: until the new document commits, the outgoing
- * one can still start requests and then lose them. Prior-document provenance for API
- * reads is therefore decided by commits, not by navigation starts. A same-document
- * `framenavigated` (history API) has no navigation request and is not a commit. */
 export function createDocumentCommitTracker(): DocumentCommitTracker {
   let generation = 0
-  let navigationPending = false
+  let latest: { committed: boolean } | undefined
   return {
     get generation() {
       return generation
     },
+    get latestNavigation() {
+      return latest
+    },
     navigationRequested() {
-      navigationPending = true
+      latest = { committed: false }
+      return latest
+    },
+    navigationFailed(navigation) {
+      if (latest === navigation && !latest.committed) latest = undefined
     },
     frameNavigated() {
-      if (!navigationPending) return
-      navigationPending = false
+      if (!latest || latest.committed) return
+      latest.committed = true
       generation += 1
     },
   }
 }
 
-export type DeferredApiReadAbort = {
+export type DeferredDocumentAbort = {
   readonly input: RequestFailureDiagnosticInput
   readonly startNavigationGeneration: number
+  readonly replacement?: DocumentReplacement
+  readonly completedInCurrentDocument?: () => boolean
 }
 
-/** Return the candidate's effective code until a later main-frame navigation
- * proves that it belonged to the prior document. */
-export function deferredApiReadAbortCode(
-  candidate: DeferredApiReadAbort,
+export function deferredDocumentAbortCode(
+  candidate: DeferredDocumentAbort,
   currentNavigationGeneration: number,
 ): NetworkFailureCode | undefined {
-  return currentNavigationGeneration > candidate.startNavigationGeneration
+  if (candidate.completedInCurrentDocument) {
+    return candidate.completedInCurrentDocument()
+      ? undefined
+      : classifyRequestFailure(candidate.input)
+  }
+  return currentNavigationGeneration > candidate.startNavigationGeneration &&
+    candidate.replacement?.committed !== false
     ? undefined
     : classifyRequestFailure(candidate.input)
 }
 
 export function collectNetworkFailureCodes(
   persistentCodes: readonly NetworkFailureCode[],
-  deferredCandidates: readonly DeferredApiReadAbort[],
+  deferredCandidates: readonly DeferredDocumentAbort[],
   currentNavigationGeneration: number,
 ): NetworkFailureCode[] {
   const codes = [...persistentCodes]
   for (const candidate of deferredCandidates) {
-    const code = deferredApiReadAbortCode(candidate, currentNavigationGeneration)
+    const code = deferredDocumentAbortCode(candidate, currentNavigationGeneration)
     if (code !== undefined && !codes.includes(code)) codes.push(code)
   }
   return codes.sort()
 }
 
-/** Reduce one failed browser request to a finite code without retaining raw inputs. */
 export function classifyRequestFailure(input: RequestFailureDiagnosticInput): NetworkFailureCode {
   const nextChunkCode = nextChunkAbortCode(input)
   if (nextChunkCode !== undefined) return nextChunkCode
@@ -185,12 +192,10 @@ export function classifyRequestFailure(input: RequestFailureDiagnosticInput): Ne
   return aborted ? 'other_request_abort' : 'other_request_failure'
 }
 
-/** Reduce one non-success browser response to a finite code without retaining raw inputs. */
 export function classifyResponseFailure(input: ResponseFailureDiagnosticInput): NetworkFailureCode {
   return isApiUrl(input.requestUrl) ? 'api_response_failure' : 'other_response_failure'
 }
 
-/** Record each finite code once in deterministic order and annotate the Playwright result. */
 export function recordNetworkFailure(
   codes: NetworkFailureCode[],
   annotations: NetworkFailureAnnotation[],

@@ -27,11 +27,41 @@ describe('collectUserHistory', () => {
     const messages = [
       { role: 'user', content: '첫 질문' },
       { role: 'assistant', content: '답' },
-      { role: 'user', content: '첫 질문' }, // 직전과 중복 아님? assistant 사이 → 히스토리상 연속
+      { role: 'user', content: '첫 질문' },
       { role: 'user', content: '   ' },
       { role: 'user', content: '둘째 질문' },
     ]
     expect(collectUserHistory(messages)).toEqual(['첫 질문', '둘째 질문'])
+  })
+
+  it('에이전트가 보낸 입력은 사용자가 친 것이 아니므로 히스토리에서 뺀다', () => {
+    const messages = [
+      { role: 'user', content: '첫 질문' },
+      {
+        role: 'user',
+        content:
+          'The agent that started this task sent a follow-up instruction. This is not a message ' +
+          'from the user.\n<parent-instruction>\nOnly domestic vendors.\n</parent-instruction>',
+      },
+    ]
+    const pasted = messages[1]
+    expect(
+      collectUserHistory([
+        ...messages,
+        {
+          ...pasted,
+          metadata: { custom: { isInboxInput: true } },
+        },
+      ]),
+    ).toEqual(['첫 질문', pasted.content])
+    expect(
+      collectUserHistory([
+        {
+          ...pasted,
+          metadata: { custom: { isInboxInput: true } },
+        },
+      ]),
+    ).toEqual([])
   })
 })
 
@@ -42,7 +72,6 @@ describe('caret line 판정', () => {
     expect(caretOnFirstLine(value, value.length)).toBe(false)
     expect(caretOnLastLine(value, value.length)).toBe(true)
     expect(caretOnLastLine(value, 1)).toBe(false)
-    // 빈 입력은 첫/마지막 줄 동시 성립.
     expect(caretOnFirstLine('', 0)).toBe(true)
     expect(caretOnLastLine('', 0)).toBe(true)
   })

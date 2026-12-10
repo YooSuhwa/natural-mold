@@ -26,19 +26,19 @@ export function toShareSubject(view: PrincipalSearchView): ShareSubject {
 
 interface PrincipalPickerProps {
   types: readonly PrincipalSearchType[]
-  /** `principalKey()` values already holding access; hidden from the results. */
   excludeKeys?: ReadonlySet<string>
   label: string
   disabled?: boolean
+  freshSearch?: boolean
   onPick: (subject: ShareSubject) => void
 }
 
-/** Org-scoped user / group / organization search as an ARIA 1.2 combobox (plan 13.3). */
 export function PrincipalPicker({
   types,
   excludeKeys,
   label,
   disabled,
+  freshSearch = false,
   onPick,
 }: PrincipalPickerProps) {
   const t = useTranslations('sharing.picker')
@@ -53,9 +53,16 @@ export function PrincipalPicker({
     return () => clearTimeout(timer)
   }, [query])
 
-  const search = usePrincipalSearch(activeOrganization?.id, debounced, types)
-  const results = (search.data ?? []).filter(
-    (view) => !excludeKeys?.has(principalKey(view.type, view.id)),
+  const search = usePrincipalSearch(
+    activeOrganization?.id,
+    debounced,
+    types,
+    freshSearch ? listId : undefined,
+  )
+  const data =
+    freshSearch && (!search.isFetchedAfterMount || search.isError) ? undefined : search.data
+  const results = (data ?? []).filter(
+    (view) => types.includes(view.type) && !excludeKeys?.has(principalKey(view.type, view.id)),
   )
   const tooShort = query.trim().length < 2
   const open = !tooShort && debounced === query && results.length > 0
@@ -78,7 +85,6 @@ export function PrincipalPicker({
       event.preventDefault()
       pick(results[activeIndex])
     } else if (event.key === 'Escape') {
-      // Close the list only; the dialog stays open.
       event.preventDefault()
       event.stopPropagation()
       setQuery('')

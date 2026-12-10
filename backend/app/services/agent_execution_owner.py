@@ -31,6 +31,7 @@ from app.services.agent_execution_acceptance import (
     _participant_paths,
     _validated_envelope,
     accept_owned_execution,
+    admit_chat_execution,
 )
 from app.services.agent_execution_legacy_queries import (
     UnlinkedEnvelopeConflicts,
@@ -65,6 +66,7 @@ __all__ = [
     "PreparedCancelIntent",
     "UnlinkedEnvelopeConflicts",
     "accept_owned_execution",
+    "admit_chat_execution",
     "active_unlinked_envelopes",
     "api_status_for_run",
     "notify_local_owner",
@@ -75,7 +77,6 @@ __all__ = [
     "stage_participant_cancel_intents",
     "trigger_status_for_run",
 ]
-# Compatibility re-exports: names this module exposed before the I4 split.
 __all__ += ["JsonValue", "select", "AsyncSession", "load_only", "noload", "AgentExecutionTarget"]
 __all__ += ["OrgContext"]
 __all__ += ["load_agent_tree_for_execution", "AgentApiRun", "ConversationRunAgent"]

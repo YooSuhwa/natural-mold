@@ -8,12 +8,14 @@ import {
   buildE2ELauncherEnvironment,
   buildExactLiveTitleFilter,
   buildFrontendWebServerCommand,
+  buildJobWorkerCommand,
   buildPlaywrightProjectUse,
   copySafeEnvironment,
   E2E_PROJECTS,
   getLaneDefaultPorts,
   getPlaywrightExecutionPolicy,
   getPlaywrightWebServerTimeout,
+  JOB_WORKER_READY,
   LIVE_E2E_CASES,
   LIVE_E2E_SPEC_GLOBS,
   LIVE_E2E_SPECS,
@@ -32,11 +34,13 @@ export {
   buildE2ELauncherEnvironment,
   buildExactLiveTitleFilter,
   buildFrontendWebServerCommand,
+  buildJobWorkerCommand,
   buildPlaywrightProjectUse,
   E2E_PROJECTS,
   getLaneDefaultPorts,
   getPlaywrightExecutionPolicy,
   getPlaywrightWebServerTimeout,
+  JOB_WORKER_READY,
   LIVE_E2E_CASES,
   LIVE_E2E_SPEC_GLOBS,
   LIVE_E2E_SPECS,
@@ -70,6 +74,17 @@ export function buildLaneEnvironment(lane, inheritedEnvironment, project) {
   validateCaptureTour(lane, e2eProject, inheritedEnvironment)
   validateOrgAuthzOptIn(lane, e2eProject, inheritedEnvironment)
   const environment = copySafeEnvironment(inheritedEnvironment, lane)
+  if (environment.E2E_CHAT_GOAL_NOTIFICATIONS !== undefined) {
+    if (
+      environment.E2E_CHAT_GOAL_NOTIFICATIONS !== '1' ||
+      lane !== 'scripted' ||
+      e2eProject !== 'scripted-full'
+    ) {
+      throw new Error('Chat goal notification E2E requires the scripted-full project.')
+    }
+    environment.CONVERSATION_GOAL_ORG_IDS = '["a79a6b5b-9a26-5e0a-8d6c-c9977f83f592"]'
+    environment.CHAT_WORK_NOTIFICATIONS_ENABLED = 'true'
+  }
   environment.E2E_LANE = lane
   environment.E2E_PROJECT = e2eProject
   const defaultPorts = getLaneDefaultPorts(lane)
@@ -83,6 +98,9 @@ export function buildLaneEnvironment(lane, inheritedEnvironment, project) {
   const runPaths = getE2ERunPaths(lane, environment, e2eProject)
   environment.E2E_NEXT_BUILD_DIR = runPaths.buildDir
   environment.E2E_RESULTS_DIR = runPaths.resultsDir
+
+  environment.CHAT_STEER_ENABLED =
+    lane === 'scripted' && e2eProject === 'scripted-full' ? 'true' : 'false'
 
   if (lane === 'scripted') {
     environment.E2E_SCRIPTED_MODEL_ENABLED = 'true'

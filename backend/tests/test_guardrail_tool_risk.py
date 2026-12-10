@@ -108,7 +108,6 @@ async def _run(
     subagents: list[dict[str, Any]] | None = None,
 ) -> tuple[ToolRecordingModel, Any, RunnableConfig]:
     model = ToolRecordingModel(responses=[response, AIMessage(content="끝")], offered=[])
-    # What the runtime starts from: default approvals from the tools' risk metadata.
     defaults = _default_interrupt_on_from_tools(tools)
     agent = build_agent(
         model,
@@ -132,9 +131,6 @@ def _policy(**actions_by_level: str) -> ToolRiskPolicy:
     policy = policy_from_actions(actions_by_level)
     assert policy is not None
     return policy
-
-
-# --- the policy -----------------------------------------------------------------------
 
 
 def test_defaults_keep_todays_behaviour_and_unknown_names_are_refused() -> None:
@@ -161,14 +157,10 @@ def test_allow_drops_only_the_default_approval() -> None:
         policy,
     )
 
-    # The agent's own approval stays; code execution keeps its default approval.
     assert relaxed == {
         "write_file": custom,
         "execute": {"allowed_decisions": ["approve", "reject"]},
     }
-
-
-# --- a real agent ---------------------------------------------------------------------
 
 
 async def test_a_blocked_level_is_never_offered_and_a_call_is_refused() -> None:
@@ -268,9 +260,6 @@ def test_a_company_blocked_tool_no_longer_stops_a_scheduled_run() -> None:
     assert _unsafe(policy, configs, has_agent_skills=True) == []
 
 
-# --- company API and resolution -------------------------------------------------------
-
-
 @pytest.fixture
 async def _member(db: AsyncSession, test_app: FastAPI):
     await seed_scope(db)
@@ -294,7 +283,7 @@ async def test_the_company_saves_actions_per_level_and_keeps_them_when_omitted(
         client,
         {"mode": "open", "tool_risk": {"external_mutation": "block", "read_only": "approval"}},
     )
-    later = await _put(client, {"mode": "off"})  # the 4-2 screen sends no tool_risk
+    later = await _put(client, {"mode": "off"})
 
     assert saved.status_code == 200, saved.text
     expected = {**DEFAULT_ACTIONS, "external_mutation": "block", "read_only": "approval"}

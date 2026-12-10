@@ -22,15 +22,32 @@ describe('CompanyProfileContent (S05 회사 개요)', () => {
 
   it('shows counts and lets a company admin rename the company', async () => {
     orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
-    api.rename.mockResolvedValue(makeOverview('admin', { name: '한컴' }))
+    api.rename.mockResolvedValue(makeOverview('admin', { name: '예시테크' }))
     render(<CompanyProfileContent />)
     expect((await screen.findAllByText('회사 관리자')).length).toBe(2)
     expect(screen.getByText('12')).toBeInTheDocument()
     const name = screen.getByLabelText('회사 이름')
     await userEvent.clear(name)
-    await userEvent.type(name, '한컴')
+    await userEvent.type(name, '예시테크')
     await userEvent.click(screen.getByRole('button', { name: '이름 저장' }))
-    expect(api.rename).toHaveBeenCalledWith('tenant-1', '한컴', VERSION)
+    expect(api.rename).toHaveBeenCalledWith('tenant-1', '예시테크', VERSION)
+  })
+
+  it('shows the company admin the runs in progress against the concurrent run limit', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+    api.getLimits.mockResolvedValue({ active_runs: 4, concurrent_run_limit: 10 })
+    render(<CompanyProfileContent />)
+    const runs = await screen.findByTestId('company-active-runs')
+    expect(runs).toHaveTextContent('진행 중인 실행')
+    expect(runs).toHaveTextContent('4 / 10')
+    expect(api.getLimits).toHaveBeenCalledWith('tenant-1')
+  })
+
+  it('says there is no run limit when the company has none', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('auditor'))
+    api.getLimits.mockResolvedValue({ active_runs: 0, concurrent_run_limit: null })
+    render(<CompanyProfileContent />)
+    expect(await screen.findByTestId('company-active-runs')).toHaveTextContent('0 / 제한 없음')
   })
 
   it('shows auditors counts without the rename form', async () => {
@@ -47,6 +64,7 @@ describe('CompanyProfileContent (S05 회사 개요)', () => {
     expect(await screen.findByText('회사 구성원')).toBeInTheDocument()
     expect(screen.queryByText('12')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '이름 저장' })).not.toBeInTheDocument()
+    expect(api.getLimits).not.toHaveBeenCalled()
   })
 
   it('renders nothing editable while loading', async () => {

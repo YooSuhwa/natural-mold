@@ -117,7 +117,7 @@ async def test_shadow_answers_legacy_and_samples_each_decision(client: AsyncClie
     listed = await client.get("/api/skills")
 
     assert [row["id"] for row in listed.json()] == [str(mine)]
-    assert client_.queries == []  # decided off the request path by the recorder
+    assert client_.queries == []
     detail = [(s.obj, s.permission, s.legacy, s.resource_org_id) for s in samples[:2]]
     assert detail == [
         (f"skill:{mine}", "can_view", Verdict.ALLOW, TEST_ORG_ID),
@@ -130,14 +130,14 @@ async def test_shadow_answers_legacy_and_samples_each_decision(client: AsyncClie
 
 
 async def test_builder_target_needs_create_cap_or_source_edit():
-    await _skill(name="mine")  # seeds the caller's membership
+    await _skill(name="mine")
     source = await _skill(OTHER_USER_ID, name="source")
     await _share(source)
     context = unit_context(TEST_USER_ID)
     legacy = AuthzService(RecordingClient(unavailable=True), mode="legacy")
     async with TestSession() as db:
         await authorize_builder_target(db, legacy, context, None)
-        await authorize_builder_target(db, legacy, context, source)  # service keeps deciding
+        await authorize_builder_target(db, legacy, context, source)
         with pytest.raises(AppError) as cap:
             await authorize_builder_target(db, _enforce(), context, None)
         assert cap.value.code == "capability_required"
@@ -149,7 +149,7 @@ async def test_builder_target_needs_create_cap_or_source_edit():
         await authorize_builder_target(db, editor, context, source)
 
 
-def test_all_47_skill_family_routes_declare_a_reviewed_policy(test_app: FastAPI):
+def test_all_48_skill_family_routes_declare_a_reviewed_policy(test_app: FastAPI):
     routes = [
         route
         for route in test_app.routes
@@ -157,11 +157,11 @@ def test_all_47_skill_family_routes_declare_a_reviewed_policy(test_app: FastAPI)
         and route.path.startswith(("/api/skills", "/api/skill-builder"))
     ]
     policies = [policy_of(route.endpoint) for route in routes]
-    assert len(routes) == 47
+    assert len(routes) == 48
     kinds = sorted(policy.kind for policy in policies if policy is not None)
-    assert len(kinds) == 47 and "LEGACY" not in kinds
+    assert len(kinds) == 48 and "LEGACY" not in kinds
     assert {k: kinds.count(k) for k in set(kinds)} == {
-        "RES": 36,
+        "RES": 37,
         "CANDIDATES": 1,
         "CAP": 2,
         "PRIVATE": 8,

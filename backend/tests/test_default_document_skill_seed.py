@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from sqlalchemy import select
@@ -8,6 +9,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.marketplace import MarketplaceItem, MarketplaceVersion
 from app.storage.paths import resolve_data_path
+
+
+def test_patent_template_has_no_static_previews() -> None:
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "app/seed/system_skill_packages/patent-hwpx-generator/assets/template.hwpx"
+    )
+    with ZipFile(path) as archive:
+        assert archive.testzip() is None
+        assert archive.read("mimetype") == b"application/hwp+zip"
+        assert not any(name.startswith("Preview/") for name in archive.namelist())
 
 
 @pytest.mark.asyncio

@@ -23,6 +23,7 @@ from app.authz.private_actor import (
     resolve_private_actor,
 )
 from app.authz.scoping import private_scope_predicate, private_scoped
+from app.authz.trigger_scope import personal_trigger_predicate
 from app.error_codes import conversation_not_found, trigger_not_found
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.agent_trigger import AgentTrigger
@@ -58,7 +59,7 @@ from app.services.trigger_conversation_runtime import (
     ensure_schedule_conversation_runtime_policy,
     resolve_schedule_conversation,
 )
-from app.services.trigger_dispatch_block import (  # F-08: BLOCKED runs (11.6)
+from app.services.trigger_dispatch_block import (
     dispatch_failure_reason,
     dispatch_reason,
     finish_blocked_trigger_run,
@@ -153,7 +154,7 @@ async def list_triggers(
                 private_scope_predicate(Conversation, context),
             ),
         )
-        .where(AgentTrigger.agent_id == agent_id, private_scope_predicate(AgentTrigger, context))
+        .where(AgentTrigger.agent_id == agent_id, personal_trigger_predicate(context))
         .order_by(AgentTrigger.created_at.desc())
     )
     return [
@@ -182,7 +183,7 @@ async def list_user_triggers(db: AsyncSession, context: OrgContext) -> list[dict
                 private_scope_predicate(Conversation, context),
             ),
         )
-        .where(private_scope_predicate(AgentTrigger, context))
+        .where(personal_trigger_predicate(context))
         .order_by(AgentTrigger.created_at.desc())
     )
     return [

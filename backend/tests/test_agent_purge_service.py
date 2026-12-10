@@ -34,7 +34,6 @@ from tests.conftest import TEST_USER_ID, TestSession, seed_agent
 
 
 async def test_owner_without_org_admin_cannot_start_purge(client: AsyncClient) -> None:
-    # Given: an owner has archived an otherwise stopped Agent.
     async with TestSession() as db:
         _, _, agent = await seed_agent(db, name="Typed purge target")
         await db.commit()
@@ -42,19 +41,16 @@ async def test_owner_without_org_admin_cannot_start_purge(client: AsyncClient) -
     archived = await client.delete(f"/api/agents/{agent_id}")
     assert archived.status_code == 204
 
-    # When: the owner submits the exact typed name to the purge surface.
     response = await client.post(
         f"/api/agents/{agent_id}/purge",
         json={"confirmation_name": "Typed purge target"},
     )
 
-    # Then: effective org-admin authority is required before preparation begins.
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "AGENT_LIFECYCLE_PERMISSION_REQUIRED"
 
 
 async def test_exact_unicode_name_purge_is_idempotent(client: AsyncClient) -> None:
-    # Given: an org-admin archives a stopped Agent with a composed Unicode name.
     await grant_test_org_admin()
     name = "Caf\u00e9 purge"
     async with TestSession() as db:
@@ -64,20 +60,17 @@ async def test_exact_unicode_name_purge_is_idempotent(client: AsyncClient) -> No
     archived = await client.delete(f"/api/agents/{agent_id}")
     assert archived.status_code == 204
 
-    # When: canonically equivalent but codepoint-distinct text is submitted.
     mismatch = await client.post(
         f"/api/agents/{agent_id}/purge",
         json={"confirmation_name": normalize("NFD", name)},
     )
 
-    # Then: no receipt or deletion is created for the wrong codepoint sequence.
     assert mismatch.status_code == 409
     assert mismatch.json()["error"]["code"] == "AGENT_PURGE_NAME_MISMATCH"
     async with TestSession() as db:
         assert await db.get(Agent, agent_id) is not None
         assert await db.scalar(select(func.count()).select_from(AgentPurgeReceipt)) == 0
 
-    # When: the exact name is submitted twice.
     first = await client.post(
         f"/api/agents/{agent_id}/purge",
         json={"confirmation_name": name},
@@ -91,7 +84,6 @@ async def test_exact_unicode_name_purge_is_idempotent(client: AsyncClient) -> No
         json={"confirmation_name": name},
     )
 
-    # Then: one completed receipt and one accurate purge audit are reused.
     assert first.status_code == 200
     assert deleted_name_mismatch.status_code == 409
     assert deleted_name_mismatch.json()["error"]["code"] == "AGENT_PURGE_NAME_MISMATCH"
@@ -111,7 +103,6 @@ async def test_exact_unicode_name_purge_is_idempotent(client: AsyncClient) -> No
 
 
 async def test_restore_conflicts_with_preparing_purge_receipt(client: AsyncClient) -> None:
-    # Given: an archived Agent has committed transaction A of purge preparation.
     await grant_test_org_admin()
     async with TestSession() as db:
         _, _, agent = await seed_agent(db, name="Restore race")
@@ -137,10 +128,8 @@ async def test_restore_conflicts_with_preparing_purge_receipt(client: AsyncClien
         )
         await db.commit()
 
-    # When: restore races after the durable preparation commit.
     restored = await client.post(f"/api/agents/{agent_id}/restore")
 
-    # Then: the same lifecycle lock protects the archived state for transaction B.
     assert restored.status_code == 409
     assert restored.json()["error"]["code"] == "AGENT_LIFECYCLE_EXECUTION_PENDING"
     async with TestSession() as db:
@@ -152,7 +141,6 @@ async def test_purge_materializes_history_before_detaching_agent(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: an archived stopped Agent has retained Conversation and Run history.
     await grant_test_org_admin()
     history = await seed_focused_purge_history()
     archived = await client.delete(f"/api/agents/{history.agent_id}")
@@ -164,7 +152,6 @@ async def test_purge_materializes_history_before_detaching_agent(
         lambda: saver,
     )
 
-    # When: the org-admin purges with the exact typed name.
     async with TestSession() as db:
         actor_row = await db.get(User, TEST_USER_ID)
         assert actor_row is not None
@@ -182,7 +169,6 @@ async def test_purge_materializes_history_before_detaching_agent(
             )
         )
 
-    # Then: a fresh session sees the retained graph detached after a complete manifest.
     assert receipt.state == "completed"
     assert saver.deleted_threads == [str(history.conversation_id)]
     async with TestSession() as db:
@@ -208,7 +194,6 @@ async def test_purge_materializes_history_before_detaching_agent(
 async def test_purge_aborts_when_any_conversation_manifest_is_incomplete(
     client: AsyncClient,
 ) -> None:
-    # Given: transaction A covers two conversations but only one snapshot is complete.
     await grant_test_org_admin()
     history = await seed_focused_purge_history()
     async with TestSession() as db:
@@ -251,7 +236,6 @@ async def test_purge_aborts_when_any_conversation_manifest_is_incomplete(
         )
         await db.commit()
 
-        # When: transaction B uses metadata-only governance SQL and revalidates membership.
         statements: list[str] = []
 
         def capture_statement(*, statement: str, **_: Never) -> None:
@@ -275,7 +259,6 @@ async def test_purge_aborts_when_any_conversation_manifest_is_incomplete(
         assert "system_prompt" not in agent_selects
         assert "model_params" not in agent_selects
 
-    # Then: no relational deletion or external-cleanup staging occurred.
     async with TestSession() as db:
         assert await db.get(Agent, history.agent_id) is not None
         receipt = await db.scalar(select(AgentPurgeReceipt))

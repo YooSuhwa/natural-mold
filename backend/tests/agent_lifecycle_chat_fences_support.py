@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.conversation import Conversation
-from app.models.conversation_run import ConversationRun
+from app.models.conversation_run import FEATURE_SNAPSHOT, ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.services import (
     agent_execution_owner,
@@ -32,7 +32,7 @@ async def assert_owned_chat_acceptance_preserves_resume_contract_and_participant
     db: AsyncSession,
 ) -> None:
     root, child, conversation = await _seed_execution_tree(db)
-    parent = await agent_execution_owner.accept_owned_execution(
+    parent = await agent_execution_owner.admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,
@@ -49,7 +49,7 @@ async def assert_owned_chat_acceptance_preserves_resume_contract_and_participant
     parent_run.interrupt_id = "interrupt-1"
     await db.flush()
 
-    accepted = await agent_execution_owner.accept_owned_execution(
+    accepted = await agent_execution_owner.admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,
@@ -72,11 +72,12 @@ async def assert_owned_chat_acceptance_preserves_resume_contract_and_participant
         )
     )
     assert run is not None
+    assert parent_run.metadata_json is not None
     assert (run.source, run.parent_run_id, run.interrupt_id, run.metadata_json) == (
         "resume",
         parent.run_id,
         "interrupt-1",
-        {"protocol": "langgraph_v3"},
+        {"protocol": "langgraph_v3", FEATURE_SNAPSHOT: parent_run.metadata_json[FEATURE_SNAPSHOT]},
     )
     assert {item.agent_id_snapshot for item in participants} == {root.id, child.id}
 
@@ -88,7 +89,7 @@ async def assert_workerless_recovery_finalizer_remains_available_after_archive(
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None and conversation.agent_id is not None
-    accepted = await agent_execution_owner.accept_owned_execution(
+    accepted = await agent_execution_owner.admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation_id,

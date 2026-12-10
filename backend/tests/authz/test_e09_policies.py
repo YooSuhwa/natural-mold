@@ -88,3 +88,84 @@ async def test_admin_echoes_the_json_version_as_if_match(
         POLICIES, json={"marketplace_tenant_publish": "disabled"}, headers={"If-Match": header}
     )
     assert response.status_code == 200, response.text
+
+
+async def _put_policies(client: AsyncClient, body: dict[str, object]):
+    etag = (await client.get(POLICIES)).headers["ETag"]
+    return await client.put(
+        POLICIES,
+        json={"marketplace_tenant_publish": "approval", **body},
+        headers={"If-Match": etag},
+    )
+
+
+async def test_a_refused_request_is_not_resent_by_default(client: AsyncClient) -> None:
+    body = (await client.get(POLICIES)).json()
+
+    assert body["model_refusal_retry"] == {"mode": "off", "providers": []}
+
+
+async def test_an_admin_allows_a_resend_within_the_same_provider(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await make_admin(db)
+
+    response = await _put_policies(client, {"model_refusal_retry": {"mode": "same_provider"}})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["model_refusal_retry"] == {"mode": "same_provider", "providers": []}
+    events = [e for e in await actions(TEST_TENANT_ID) if e.action.startswith("policy.")]
+    assert [e.action for e in events] == ["policy.model_refusal_retry_update"]
+    assert events[0].event_metadata is not None
+    assert events[0].event_metadata["before"] == {"mode": "off", "providers": []}
+    assert events[0].event_metadata["after"] == {"mode": "same_provider", "providers": []}
+
+
+async def test_an_allowed_provider_must_be_one_the_company_uses(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    from app.models.model import Model
+
+    await make_admin(db)
+    db.add(Model(provider="openai", model_name="gpt-4o", display_name="GPT-4o"))
+    await db.commit()
+
+    unknown = await _put_policies(
+        client, {"model_refusal_retry": {"mode": "allowed_providers", "providers": ["acme"]}}
+    )
+    empty = await _put_policies(client, {"model_refusal_retry": {"mode": "allowed_providers"}})
+    allowed = await _put_policies(
+        client, {"model_refusal_retry": {"mode": "allowed_providers", "providers": ["openai"]}}
+    )
+
+    assert unknown.status_code == 422
+    assert unknown.json()["error"]["code"] == "MODEL_REFUSAL_RETRY_PROVIDER_UNKNOWN"
+    assert empty.status_code == 422
+    assert empty.json()["error"]["code"] == "MODEL_REFUSAL_RETRY_PROVIDERS_REQUIRED"
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["model_refusal_retry"] == {
+        "mode": "allowed_providers",
+        "providers": ["openai"],
+    }
+
+
+async def test_an_update_that_omits_the_resend_policy_keeps_it(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await make_admin(db)
+    await _put_policies(client, {"model_refusal_retry": {"mode": "same_provider"}})
+
+    response = await _put_policies(client, {"marketplace_tenant_publish": "disabled"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["model_refusal_retry"]["mode"] == "same_provider"
+
+
+def test_the_stored_resend_policy_is_read_for_a_run() -> None:
+    from app.agent_runtime.runtime.model_refusal import RefusalRetry, retry_from_settings
+
+    assert retry_from_settings(None) == RefusalRetry()
+    assert retry_from_settings({"model_refusal_retry": {"mode": "bogus"}}) == RefusalRetry()
+    assert retry_from_settings(
+        {"model_refusal_retry": {"mode": "allowed_providers", "providers": ["openai", 3]}}
+    ) == RefusalRetry("allowed_providers", frozenset({"openai"}))

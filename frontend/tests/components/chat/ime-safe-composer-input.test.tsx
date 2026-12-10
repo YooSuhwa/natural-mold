@@ -136,17 +136,50 @@ describe('ImeSafeComposerInput', () => {
     expect(mocks.send).toHaveBeenCalledExactlyOnceWith({ steer: false })
   })
 
-  it('uses explicit steer only for Shift plus Ctrl Enter', () => {
+  it('applies now on Ctrl or Cmd Enter while the agent works, and queues on Enter', () => {
     mocks.hasQueue = true
     mocks.isRunning = true
     render(<ImeSafeComposerInput submitMode="enter" placeholder="메시지 입력..." />)
+    const input = screen.getByPlaceholderText('메시지 입력...')
+
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true })
+    fireEvent.keyDown(input, { key: 'Enter', metaKey: true })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true, ctrlKey: true })
+
+    expect(mocks.send.mock.calls).toEqual([
+      [{ steer: true }],
+      [{ steer: true }],
+      [{ steer: false }],
+    ])
+  })
+
+  it('swaps the two keys when the user prefers Enter to apply now', () => {
+    mocks.hasQueue = true
+    mocks.isRunning = true
+    render(
+      <ImeSafeComposerInput submitMode="enter" runningEnter="steer" placeholder="메시지 입력..." />,
+    )
+    const input = screen.getByPlaceholderText('메시지 입력...')
+
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.keyDown(input, { key: 'Enter', metaKey: true })
+
+    expect(mocks.send.mock.calls).toEqual([[{ steer: true }], [{ steer: false }]])
+  })
+
+  it('only sends when nothing is running, whatever the modifier', () => {
+    mocks.hasQueue = true
+    mocks.isRunning = false
+    render(
+      <ImeSafeComposerInput submitMode="enter" runningEnter="steer" placeholder="메시지 입력..." />,
+    )
 
     fireEvent.keyDown(screen.getByPlaceholderText('메시지 입력...'), {
       key: 'Enter',
-      shiftKey: true,
       ctrlKey: true,
     })
 
-    expect(mocks.send).toHaveBeenCalledExactlyOnceWith({ steer: true })
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith({ steer: false })
   })
 })

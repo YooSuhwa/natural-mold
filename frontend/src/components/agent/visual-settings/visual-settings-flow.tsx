@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ReactFlow, useNodesState, useEdgesState, Panel } from '@xyflow/react'
 import type { Node, Edge } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
+import { useFlowColorMode } from '@/components/shared/use-flow-color-mode'
 import { toast } from 'sonner'
 import { useTranslations } from 'next-intl'
 import { useUpdateAgent, useCreateAgent } from '@/lib/hooks/use-agents'
@@ -77,11 +78,6 @@ export interface VisualSettingsFlowProps {
   middlewares?: MiddlewareRegistryItem[]
   triggers?: AgentTrigger[]
   mode?: 'create' | 'edit'
-  /**
-   * 워크벤치(`/agents/[id]/settings`) 안에서 inline 렌더할 때 true.
-   * - 내부 Toolbar(별도 Save 버튼) 숨김 → workbench 헤더 단일 Save 사용
-   * - controlledState/controlledHandlers가 함께 제공되면 모든 편집 state는 페이지 owns
-   */
   embedded?: boolean
   controlledState?: ControlledVisualState
   controlledHandlers?: ControlledVisualHandlers
@@ -95,7 +91,6 @@ const FLOW_EDGE = {
   middlewares: 'var(--flow-edge-middlewares)',
 } as const
 
-const EMPTY_MIDDLEWARES: MiddlewareRegistryItem[] = []
 const EMPTY_TRIGGERS: AgentTrigger[] = []
 
 function edgeStyle(stroke: string, active: boolean, opacity = 0.3): Edge['style'] {
@@ -110,7 +105,7 @@ export function VisualSettingsFlow({
   models,
   tools,
   skills,
-  middlewares = EMPTY_MIDDLEWARES,
+  middlewares,
   triggers = EMPTY_TRIGGERS,
   mode = 'edit',
   embedded = false,
@@ -119,6 +114,7 @@ export function VisualSettingsFlow({
 }: VisualSettingsFlowProps) {
   const router = useRouter()
   const t = useTranslations('agent.visualSettings')
+  const colorMode = useFlowColorMode()
   const updateAgent = useUpdateAgent(agentId ?? '')
   const createAgent = useCreateAgent()
   const { mutate: createTriggerMutate, isPending: isCreatingTrigger } = useCreateTrigger(
@@ -153,7 +149,6 @@ export function VisualSettingsFlow({
   )
   const isTriggerPending = isCreatingTrigger || isUpdatingTrigger || isDeletingTrigger
 
-  // Internal state (uncontrolled fallback). 사용되지 않을 때도 hooks 규칙상 항상 호출.
   const [internalName, setInternalName] = useState(agent?.name ?? '')
   const [internalDescription, setInternalDescription] = useState(agent?.description ?? '')
   const [internalSystemPrompt, setInternalSystemPrompt] = useState(agent?.system_prompt ?? '')
@@ -184,7 +179,6 @@ export function VisualSettingsFlow({
     Set<string>
   >(() => new Set(agent?.middleware_configs?.map((mc) => mc.type) ?? []))
 
-  // controlledState 제공 시 모든 편집 state는 페이지(workbench) owns. 그렇지 않으면 internal state.
   const controlledEditor = useMemo<ControlledVisualEditor | null>(() => {
     if (!embedded || !controlledState || !controlledHandlers) return null
     return { state: controlledState, handlers: controlledHandlers }
@@ -232,7 +226,6 @@ export function VisualSettingsFlow({
     ? controlledEditor.handlers.onMaxTokensChange
     : setInternalMaxTokens
 
-  // Sync state from agent prop (edit mode only, uncontrolled only)
   useEffect(() => {
     if (isControlled) return
     if (mode !== 'edit' || !agent) return
@@ -254,7 +247,6 @@ export function VisualSettingsFlow({
     )
   }, [agent, mode, isControlled])
 
-  // Set default model when models load in create mode (uncontrolled only)
   useEffect(() => {
     if (isControlled) return
     if (mode === 'create' && !internalModelId && models.length > 0) {
@@ -342,7 +334,6 @@ export function VisualSettingsFlow({
       setTopP(data.topP)
       setMaxTokens(data.maxTokens)
     },
-    // setX are dynamic (controlled vs internal) — recompute when they swap
     [setName, setDescription, setModelId, setSystemPrompt, setTemperature, setTopP, setMaxTokens],
   )
 
@@ -361,6 +352,7 @@ export function VisualSettingsFlow({
       temperature,
       topP,
       maxTokens,
+      saved: mode === 'edit' ? agent : undefined,
     })
 
     try {
@@ -654,6 +646,7 @@ export function VisualSettingsFlow({
       <div className="flex-1">
         <ReactFlow
           className="moldy-visual-flow"
+          colorMode={colorMode}
           nodes={nodes}
           edges={edges}
           onNodesChange={onNodesChange}

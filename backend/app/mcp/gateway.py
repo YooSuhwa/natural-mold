@@ -23,7 +23,6 @@ from app.outbound.destination import require_https
 from app.outbound.hosts import plaintext_allowed
 
 _NIL: Final = uuid.UUID(int=0)
-# Minted per request; a minute covers one request's start.
 TOKEN_SECONDS: Final = 60
 _TIMEOUT: Final = 15.0
 

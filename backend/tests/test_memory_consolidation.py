@@ -95,11 +95,11 @@ async def test_checks_keep_only_what_needs_no_new_sentence(db: AsyncSession) -> 
         {
             "merge": [
                 {"ids": [s[a.id], s[b.id]]},
-                {"ids": [s[c.id], s[d.id]]},  # 3시 vs 4시: never merged
-                {"ids": [s[a.id], s[e.id]]},  # a is reused and e is person-confirmed
+                {"ids": [s[c.id], s[d.id]]},
+                {"ids": [s[a.id], s[e.id]]},
             ],
             "supersede": [{"old": s[c.id], "new": s[d.id]}],
-            "revoke": [{"id": s[e.id]}],  # no source message to compare with
+            "revoke": [{"id": s[e.id]}],
             "profile": [
                 {"op": "add", "text": "발표 자료는 Keynote로 만든다", "sources": [s[e.id]]},
                 {"op": "add", "text": "발표는 5분 안에 끝낸다", "sources": [s[e.id]]},
@@ -108,14 +108,11 @@ async def test_checks_keep_only_what_needs_no_new_sentence(db: AsyncSession) -> 
         },
     )
     merge = next(ch for ch in changes if ch.action == "merge")
-    # HaluMem-style: the merged text is the originals joined, word for word.
     assert merge.content == f"{a.content} {b.content}" and not merge.replaces_confirmed
     supersede = next(ch for ch in changes if ch.action == "supersede")
     assert supersede.review and supersede.target is c
     profile = [ch for ch in changes if ch.action == "profile"]
     assert [ch.content for ch in profile] == ["발표 자료는 Keynote로 만든다"]
-    # Rejected: the 3시/4시 merge, the reused merge, the ungrounded revoke, two lines
-    # whose number or name is not in the source.
     assert dropped == 5
 
 
@@ -158,7 +155,7 @@ async def test_partial_auto_applies_an_unmarked_merge_and_proposes_the_rest(
     assert pending is not None and pending.action == "supersede"
     assert mc.bulk_eligible(pending) == "contradiction"
     await db.refresh(c)
-    assert c.status == "active"  # a person-confirmed memory is never replaced alone
+    assert c.status == "active"
     run = await db.scalar(select(MemoryConsolidationRun))
     assert run is not None and (run.applied, run.proposed, run.tokens_in) == (1, 1, 120)
     audit = await db.scalar(
@@ -182,7 +179,7 @@ async def test_a_rejected_bundle_is_not_proposed_again(db: AsyncSession) -> None
     inputs = await mc.gather(db, context, None)
     reply = _reply(merge=[{"ids": [_sid(inputs, a), _sid(inputs, b)]}])
     first = await mc.run_consolidation(db, context, agent_id=None, model_call=reply)
-    assert (first.applied, first.proposed) == (0, 1)  # approve_all: a person decides
+    assert (first.applied, first.proposed) == (0, 1)
     proposal = await db.scalar(select(MemoryProposal))
     assert proposal is not None
     await memory_service.reject_memory_proposal(db, proposal_id=proposal.id, context=context)
@@ -232,7 +229,7 @@ async def test_a_profile_line_is_proposed_with_its_source_and_applied_on_approva
     db: AsyncSession,
 ) -> None:
     await _seed_agent(db)
-    await _enable(db)  # partial_auto: profile updates still need a person
+    await _enable(db)
     (a,) = await _add(db, _record("항상 존댓말로 답해 달라고 했다"))
     context = unit_context(TEST_USER_ID)
     inputs = await mc.gather(db, context, None)
@@ -256,7 +253,7 @@ async def test_a_profile_line_is_proposed_with_its_source_and_applied_on_approva
 
 @pytest.mark.asyncio
 async def test_off_for_the_company_or_the_person_runs_nothing(db: AsyncSession) -> None:
-    await _seed_agent(db)  # a company tenant: consolidation off by default (Q3)
+    await _seed_agent(db)
     await _add(db, _record("하나"), _record("둘"))
     context = unit_context(TEST_USER_ID)
     skipped = await mc.run_consolidation(db, context, agent_id=None, model_call=_reply())
@@ -295,7 +292,6 @@ async def test_three_failures_stop_the_scope_and_notify_once(db: AsyncSession) -
         )
     )
     assert len(notes) == 1 and notes[0].user_id == TEST_USER_ID
-    # Saving more memories does not queue a stopped scope again.
     for i in range(6):
         await memory_service.create_memory_record(
             db,
@@ -333,7 +329,7 @@ async def test_the_job_books_job_usage_without_a_conversation(
     await _enable(db)
     await _add(db, _record("하나"), _record("둘"))
     call = _reply()
-    call.model_name = "gpt-test"  # type: ignore[attr-defined]
+    call.model_name = "gpt-test"
 
     async def fake_model(context):
         return call
@@ -351,7 +347,7 @@ async def test_the_job_books_job_usage_without_a_conversation(
     async def progress(percent: int, note: str | None) -> None:
         return None
 
-    result = await mc._run_job(  # noqa: SLF001
+    result = await mc._run_job(
         JobContext(
             job_id=uuid.uuid4(),
             tenant_id=TEST_TENANT_ID,
@@ -418,7 +414,7 @@ async def test_the_company_memory_policy_needs_an_admin(
     assert shown.status_code == 200, shown.text
     body = shown.json()
     assert body["tenant_kind"] == "company" and body["can_manage"] is False
-    assert body["values"]["consolidation_enabled"] is False  # company default (Q3)
+    assert body["values"]["consolidation_enabled"] is False
     assert body["defaults"]["default_mode"] == "approve_all"
     change = {**body["values"], "consolidation_enabled": True}
     assert (await client.put("/api/me/memory-tenant-policy", json=change)).status_code == 403
@@ -441,7 +437,7 @@ async def test_person_confirmed_memories_are_never_merged_alone_or_with_agent_on
     db: AsyncSession,
 ) -> None:
     await _seed_agent(db)
-    await _enable(db)  # partial_auto
+    await _enable(db)
     human = {"origin": "user_stated", "approval_channel": "direct"}
     a, b, c = await _add(
         db,
@@ -452,7 +448,7 @@ async def test_person_confirmed_memories_are_never_merged_alone_or_with_agent_on
     context = unit_context(TEST_USER_ID)
     inputs = await mc.gather(db, context, None)
     _changes, dropped = mc.check(inputs, {"merge": [{"ids": [_sid(inputs, a), _sid(inputs, c)]}]})
-    assert dropped == 1  # a person's memory and an agent's are not one bundle
+    assert dropped == 1
     outcome = await mc.run_consolidation(
         db,
         context,
@@ -465,3 +461,33 @@ async def test_person_confirmed_memories_are_never_merged_alone_or_with_agent_on
     for row in (a, b):
         await db.refresh(row)
         assert row.status == "active"
+
+
+@pytest.mark.asyncio
+async def test_scheduling_never_commits_or_loses_the_memory_being_saved(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It runs inside the save: no settings insert, and a failure only skips scheduling."""
+    await _seed_agent(db)
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    assert tenant is not None
+    tenant.settings = {"memory": {"consolidation_enabled": True}}
+    await db.commit()
+    context = unit_context(TEST_USER_ID)
+    assert await db.get(UserMemorySettings, TEST_USER_ID) is None
+    record = _record("저장 중인 기억")
+    db.add(record)
+    await db.flush()
+    await mc.maybe_schedule(db, context, record)
+    assert await db.get(UserMemorySettings, TEST_USER_ID) is None
+
+    async def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("scheduling down")
+
+    monkeypatch.setattr(mc, "_schedule", broken)
+    saved = await memory_service.create_memory_record(
+        db,
+        context=context,
+        payload=memory_service.MemoryRecordCreate(scope="user", content="그래도 저장된다"),
+    )
+    assert saved is not None and saved.content == "그래도 저장된다"

@@ -12,6 +12,7 @@ import logging
 
 from app.database import SessionTenant, async_session, tenant_session
 from app.hooks.base import CustomHook, HookContext, HookResult
+from app.observability.conversation_privacy import private_chat_diagnostics
 
 logger = logging.getLogger(__name__)
 
@@ -20,9 +21,6 @@ class AuditHook(CustomHook):
     name = "audit_hook"
     enabled = True
 
-    # ``invoke`` is the canonical action recorded against the credential when a
-    # runtime call uses its data. The pre/post split is captured in
-    # ``log_metadata.phase``.
     _ACTION = "invoke"
 
     async def _write(
@@ -35,7 +33,6 @@ class AuditHook(CustomHook):
     ) -> None:
         if ctx.credential_id is None:
             return
-        # Lazy import to avoid pulling SA deps into hooks/__init__.
         from app.credentials import service as credential_service
 
         metadata: dict[str, object] = {
@@ -60,7 +57,6 @@ class AuditHook(CustomHook):
             if result.cost_usd is not None:
                 metadata["cost_usd"] = result.cost_usd
         if ctx.metadata:
-            # Merge but don't let user metadata clobber control fields.
             for key, value in ctx.metadata.items():
                 metadata.setdefault(f"meta_{key}", value)
 
@@ -77,14 +73,15 @@ class AuditHook(CustomHook):
                     metadata=metadata,
                 )
                 await db.commit()
-        except Exception:  # noqa: BLE001 — failure isolation
+        except Exception:
             logger.warning(
-                "audit hook write failed (kind=%s phase=%s)", ctx.kind, phase, exc_info=True
+                "audit hook write failed (kind=%s phase=%s)",
+                ctx.kind,
+                phase,
+                exc_info=not private_chat_diagnostics(),
             )
 
     async def async_pre_call_hook(self, ctx: HookContext) -> None:
-        # Skip the pre row to keep the audit table small — post/failure carry
-        # the lifecycle. Tests rely on this behaviour to count rows.
         return None
 
     async def async_post_call_hook(self, ctx: HookContext, result: HookResult) -> None:

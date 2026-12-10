@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -28,10 +29,6 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID, TestSession
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 async def _seed_user_and_model() -> Model:
     async with TestSession() as db:
@@ -48,14 +45,11 @@ async def _seed_user_and_model() -> Model:
             provider="openai",
             model_name="gpt-4o",
             display_name="GPT-4o",
-            # Bind the credential at the model level so the row [Check] flow
-            # (and ``check_now`` without explicit credential_id) resolves it.
             default_credential_id=cred.id,
         )
         db.add(model)
         await db.commit()
         await db.refresh(model)
-        # Also bind through an Agent so the sweep picks it up.
         from app.models.agent import Agent
 
         agent = Agent(
@@ -115,11 +109,6 @@ def _stub_model_test(success: bool, *, kind: ErrorKind = "auth") -> ModelTestRes
         latency_ms=88,
         error=ModelTestError(kind=kind, message="invalid api key", raw=None),
     )
-
-
-# ---------------------------------------------------------------------------
-# Service-layer scenarios
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -337,9 +326,28 @@ async def test_check_all_active_returns_counters() -> None:
     assert counters["healthy"] >= 2
 
 
-# ---------------------------------------------------------------------------
-# Router scenarios
-# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_prune_history_deletes_only_rows_past_retention() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC).replace(tzinfo=None)
+    target = uuid.uuid4()
+    async with TestSession() as db:
+        for days in (100, 91, 89, 1):
+            db.add(
+                HealthCheckHistory(
+                    target_kind="model",
+                    target_id=target,
+                    status="healthy",
+                    checked_at=now - timedelta(days=days),
+                )
+            )
+        await db.commit()
+        deleted = await health_check_service.prune_history(db, retention_days=90)
+        left = (await db.execute(select(HealthCheckHistory.checked_at))).scalars().all()
+
+    assert deleted == 2
+    assert sorted((now - at).days for at in left) == [1, 89]
 
 
 @pytest.mark.asyncio
@@ -347,7 +355,7 @@ async def test_history_endpoint_returns_recent_rows(client: AsyncClient) -> None
     model = await _seed_user_and_model()
     async with TestSession() as db:
         for _ in range(3):
-            await health_check_service._record(  # type: ignore[attr-defined]
+            await health_check_service._record(
                 db,
                 target_kind="model",
                 target_id=model.id,
@@ -368,13 +376,14 @@ async def test_history_endpoint_returns_recent_rows(client: AsyncClient) -> None
     assert len(body) == 3
     assert body[0]["target_id"] == str(model.id)
     assert body[0]["status"] == "healthy"
+    assert datetime.fromisoformat(body[0]["checked_at"]).utcoffset() == timedelta(0)
 
 
 @pytest.mark.asyncio
 async def test_models_summary_returns_latest_per_model(client: AsyncClient) -> None:
     model = await _seed_user_and_model()
     async with TestSession() as db:
-        await health_check_service._record(  # type: ignore[attr-defined]
+        await health_check_service._record(
             db,
             target_kind="model",
             target_id=model.id,
@@ -392,6 +401,7 @@ async def test_models_summary_returns_latest_per_model(client: AsyncClient) -> N
     assert len(body) == 1
     assert body[0]["target_id"] == str(model.id)
     assert body[0]["status"] == "healthy"
+    assert datetime.fromisoformat(body[0]["checked_at"]).utcoffset() == timedelta(0)
 
 
 @pytest.mark.asyncio

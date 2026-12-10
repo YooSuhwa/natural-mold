@@ -25,7 +25,7 @@ from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontext
 
 from fastapi import FastAPI, Request
 
-from app.authz.client import CheckQuery, Consistency, ListQuery, open_client
+from app.authz.client import CheckQuery, Consistency, FgaClient, ListQuery, open_client
 from app.authz.config import AuthzSettings
 from app.authz.revocation_overlay import DbRevocationOverlay
 from app.authz.service import AuthzService
@@ -95,12 +95,14 @@ async def authz_runtime(
         recorder = start_shadow_recorder(config, decisions.shadow_decide)
         hook = recorder.submit if recorder is not None else None
         service = AuthzService.from_settings(client, config, shadow_hook=hook, overlay=overlay)
+        if service.enforces("room") and isinstance(client, FgaClient):
+            await client.prepare_room_batch()
         app.state.authz = _current = service
         try:
             yield service
         finally:
             _current = None
-            await stop_shadow_recorder()  # drain before the client below closes
+            await stop_shadow_recorder()
 
 
 async def open_authz_runtime(
@@ -127,7 +129,7 @@ def runtime_authz() -> AuthzService:
     """The process service for workers, triggers and queue jobs (same rules as ``get_authz``)."""
     if _current is not None:
         return _current
-    if settings.authz_mode == "legacy":  # not started (tests, scripts)
+    if settings.authz_mode == "legacy":
         return _LEGACY
     raise RuntimeError("AuthzService is not running: authz_runtime was not entered")
 

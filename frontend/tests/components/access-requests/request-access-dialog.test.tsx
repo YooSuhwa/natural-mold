@@ -13,7 +13,7 @@ describe('RequestAccessDialog', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('sends the chosen level and reason and treats the body-less 202 as sent', async () => {
-    api.create.mockResolvedValue(undefined) // 202: nothing revealed (plan 8.4)
+    api.create.mockResolvedValue(undefined)
     const onOpenChange = vi.fn()
     render(
       <RequestAccessDialog

@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { API_BASE, apiDeleteOk, apiGetJson, expect, isRecord, test } from './fixtures'
+import { API_BASE, apiDeleteOk, expect, test } from './fixtures'
 import { setFailurePhase } from './helpers/failure-phase-diagnostic'
 import {
   sendMessage,
@@ -7,7 +7,8 @@ import {
   setupLangGraphV3Agent,
   waitForRunStatus,
 } from './langgraph-v3-helpers'
-import { waitForAcceptedRunStartResponse } from './helpers/run-start'
+import { waitForAgUiStart } from './helpers/ag-ui-run-receipt'
+import { readAgUiSnapshot } from './helpers/chat-history-evidence'
 
 const FRONTEND =
   process.env.E2E_BASE_URL ?? `http://localhost:${process.env.E2E_FRONTEND_PORT ?? '3000'}`
@@ -167,10 +168,7 @@ async function expectRichOutputRendered(page: Page): Promise<void> {
 
 test.describe('Chat transcript stability QA bundle', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
+
 
   test('shows one ask_user card and keeps the user prompt visible through draft promotion', async ({
     page,
@@ -192,7 +190,7 @@ test.describe('Chat transcript stability QA bundle', () => {
       await installUserPromptStabilityObserver(page, prompt)
 
       setFailurePhase(testInfo.annotations, 'submit_prompt')
-      const acceptedRun = await waitForAcceptedRunStartResponse(page, () =>
+      const acceptedRun = await waitForAgUiStart(page, () =>
         sendMessage(page, prompt),
       )
       setFailurePhase(testInfo.annotations, 'wait_draft_promotion')
@@ -214,43 +212,26 @@ test.describe('Chat transcript stability QA bundle', () => {
       setFailurePhase(testInfo.annotations, 'wait_ask_user_card')
       await expect(askUserCards).toHaveCount(1, { timeout: 30_000 })
       await expect(askUserCards.first().getByText('어떤 과일이 좋아요?')).toBeVisible()
-      // Interrupted persistence can precede browser checkpoint hydration.
-      // Wait for the saved parent message before editing the card's local state.
-      const state = await apiGetJson(
-        request,
-        `${API_BASE}/api/conversations/${acceptedRun.conversationId}/langgraph/threads/${acceptedRun.conversationId}/state`,
+      const snapshot = await readAgUiSnapshot(request, acceptedRun.conversationId)
+      const savedTool = snapshot.messages.flatMap((message) =>
+        message.role === 'assistant'
+          ? (message.toolCalls ?? [])
+              .filter((call) => call.function.name === 'ask_user')
+              .map((call) => ({ messageId: message.id, callId: call.id }))
+          : [],
       )
-      const savedMessages =
-        isRecord(state) && isRecord(state.values) && Array.isArray(state.values.messages)
-          ? state.values.messages
-          : []
-      const savedAskUserMessage = savedMessages.find(
-        (message: unknown) =>
-          isRecord(message) &&
-          Array.isArray(message.tool_calls) &&
-          message.tool_calls.some((call: unknown) => isRecord(call) && call.name === 'ask_user'),
-      )
-      if (
-        !isRecord(savedAskUserMessage) ||
-        typeof savedAskUserMessage.id !== 'string' ||
-        !Array.isArray(savedAskUserMessage.tool_calls)
-      ) {
-        throw new Error('Interrupted checkpoint did not contain the saved ask_user message')
-      }
-      const savedAskUserCall = savedAskUserMessage.tool_calls.find(
-        (call: unknown) => isRecord(call) && call.name === 'ask_user',
-      )
-      if (!isRecord(savedAskUserCall) || typeof savedAskUserCall.id !== 'string') {
-        throw new Error('Interrupted checkpoint did not contain the saved ask_user tool call')
-      }
-      await expect(askUserCards.first()).toHaveAttribute('data-tool-ui-id', savedAskUserCall.id, {
+      expect(savedTool).toHaveLength(1)
+      const [askUser] = savedTool
+      const link = snapshot.links.find((link) => link.messageId === askUser.messageId)
+      const renderedId = typeof link?.uiMessageId === 'string' ? link.uiMessageId : askUser.messageId
+      await expect(askUserCards.first()).toHaveAttribute('data-tool-ui-id', askUser.callId, {
         timeout: 30_000,
       })
       await expect(
         page
           .locator('[data-moldy-message-role="assistant"]')
           .filter({ has: askUserCards.first() }),
-      ).toHaveAttribute('data-moldy-message-id', savedAskUserMessage.id, { timeout: 30_000 })
+      ).toHaveAttribute('data-moldy-message-id', renderedId, { timeout: 30_000 })
       setFailurePhase(testInfo.annotations, 'verify_prompt_stability')
       await expectNoUserPromptDisappearance(page)
 
@@ -306,7 +287,7 @@ test.describe('Chat transcript stability QA bundle', () => {
     try {
       await page.goto(`${FRONTEND}/agents/${setup.parentAgentId}/conversations/new`)
 
-      const firstRun = await waitForAcceptedRunStartResponse(page, () =>
+      const firstRun = await waitForAgUiStart(page, () =>
         sendMessage(page, firstPrompt),
       )
       await expect(page).toHaveURL(DRAFT_TO_CONVERSATION_URL, { timeout: 30_000 })

@@ -45,7 +45,6 @@ def _run(
 def test_runner_cleans_root_and_propagates_exit(
     tmp_path: Path, exit_code: int, status: str
 ) -> None:
-    # Given: a child that records its root and exits deterministically.
     receipt = tmp_path / "child-root.txt"
     code = (
         "import os,pathlib,sys; "
@@ -55,10 +54,8 @@ def test_runner_cleans_root_and_propagates_exit(
         f"sys.exit({exit_code})"
     )
 
-    # When: the command runs through the wrapper.
     result, manifest = _run(tmp_path, "backend", [sys.executable, "-c", code])
 
-    # Then: exit status is forwarded and only the owned root is removed.
     root = Path(receipt.read_text())
     assert result.returncode == exit_code
     assert root.parent.resolve() == Path(os.environ.get("TMPDIR", "/tmp")).resolve()
@@ -80,13 +77,10 @@ def test_runner_cleans_root_and_propagates_exit(
 def test_runner_writes_canonical_static_receipt_bytes(
     tmp_path: Path, exit_code: int, status: str
 ) -> None:
-    # Given: a child with a deterministic passing or failing exit code.
     code = f"import sys; raise SystemExit({exit_code})"
 
-    # When: the wrapper writes its manifest through the isolated writer.
     result, manifest = _run(tmp_path, "backend", [sys.executable, "-c", code])
 
-    # Then: the raw receipt is compact, key-sorted, and newline-terminated.
     receipt = tmp_path / "cleanup.json"
     expected = (
         "{"
@@ -103,13 +97,11 @@ def test_runner_writes_canonical_static_receipt_bytes(
 
 @pytest.mark.parametrize(("exit_code", "status"), [(0, "passed"), (17, "failed")])
 def test_runner_writes_canonical_static_receipt_to_stdout(exit_code: int, status: str) -> None:
-    # Given: a child run without a cleanup-manifest environment variable.
     environment = {
         key: value for key, value in os.environ.items() if key != "MOLDY_CLEANUP_MANIFEST"
     }
     code = f"import sys; raise SystemExit({exit_code})"
 
-    # When: the wrapper falls back to its stdout receipt channel.
     result = subprocess.run(
         [BASH, str(RUNNER), "--cwd", "backend", "--", sys.executable, "-c", code],
         cwd=REPO_ROOT,
@@ -119,7 +111,6 @@ def test_runner_writes_canonical_static_receipt_to_stdout(exit_code: int, status
         check=False,
     )
 
-    # Then: it writes one compact, key-sorted JSON line and no second newline.
     payload = json.loads(result.stdout)
     expected = (
         "{"
@@ -135,7 +126,20 @@ def test_runner_writes_canonical_static_receipt_to_stdout(exit_code: int, status
 
 
 def test_runner_cleans_root_on_sigint(tmp_path: Path) -> None:
-    # Given: a child that reports readiness through an inherited POSIX pipe.
+    repo = tmp_path / "source"
+    (repo / "backend").mkdir(parents=True)
+    (repo / "frontend/node_modules").mkdir(parents=True)
+    (repo / "frontend/package.json").write_text("{}")
+    scripts = repo / "scripts"
+    scripts.mkdir()
+    for name in (
+        RUNNER.name,
+        "cleanup-isolated-root.py",
+        "prepare-isolated-run.py",
+        "isolated-manifest.py",
+    ):
+        (scripts / name).symlink_to(RUNNER.with_name(name))
+
     manifest = tmp_path / "cleanup.json"
     receipt = tmp_path / "child-root.txt"
     read_fd, write_fd = os.pipe()
@@ -148,9 +152,22 @@ def test_runner_cleans_root_on_sigint(tmp_path: Path) -> None:
     process: subprocess.Popen[str] | None = None
     try:
         process = subprocess.Popen(
-            [BASH, str(RUNNER), "--cwd", "backend", "--", sys.executable, "-c", code],
-            cwd=REPO_ROOT,
-            env={**os.environ, "MOLDY_CLEANUP_MANIFEST": str(manifest)},
+            [
+                BASH,
+                str(scripts / RUNNER.name),
+                "--cwd",
+                "backend",
+                "--",
+                sys.executable,
+                "-c",
+                code,
+            ],
+            cwd=repo,
+            env={
+                **os.environ,
+                "MOLDY_GATE_PYTHON": sys.executable,
+                "MOLDY_CLEANUP_MANIFEST": str(manifest),
+            },
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -162,11 +179,9 @@ def test_runner_cleans_root_on_sigint(tmp_path: Path) -> None:
         assert readable, "child did not report readiness through the inherited pipe"
         assert os.read(read_fd, 5) == b"ready"
 
-        # When: the wrapper receives SIGINT after deterministic child readiness.
         process.send_signal(signal.SIGINT)
         stdout, stderr = process.communicate(timeout=10)
 
-        # Then: the signal status is forwarded and cleanup is durable.
         root = Path(receipt.read_text())
         assert process.returncode == 130
         assert not root.exists()
@@ -193,9 +208,7 @@ def test_runner_cleans_root_on_sigint(tmp_path: Path) -> None:
     ],
 )
 def test_runner_rejects_invalid_cwd_or_argv(arguments: list[str]) -> None:
-    # Given: malformed or path-escaping wrapper arguments.
 
-    # When: the wrapper parses the boundary.
     result = subprocess.run(
         [BASH, str(RUNNER), *arguments],
         cwd=REPO_ROOT,
@@ -204,29 +217,24 @@ def test_runner_rejects_invalid_cwd_or_argv(arguments: list[str]) -> None:
         check=False,
     )
 
-    # Then: it fails before running a child.
     assert result.returncode == 64
 
 
 def test_runner_does_not_eval_child_arguments(tmp_path: Path) -> None:
-    # Given: an argv item containing shell metacharacters.
     marker = tmp_path / "must-not-exist"
     malicious = f"value; touch {marker}"
 
-    # When: the argument is passed to a direct-exec child.
     result, _ = _run(
         tmp_path,
         "frontend",
         [sys.executable, "-c", "import sys; assert sys.argv[1].startswith('value;')", malicious],
     )
 
-    # Then: the child receives one literal argument and no injected command runs.
     assert result.returncode == 0
     assert not marker.exists()
 
 
 def test_runner_ignores_stale_inherited_root(tmp_path: Path) -> None:
-    # Given: an existing unrelated root inherited from another run.
     stale = tmp_path / "stale"
     stale.mkdir()
     marker = stale / "keep"
@@ -237,7 +245,6 @@ def test_runner_ignores_stale_inherited_root(tmp_path: Path) -> None:
         f"pathlib.Path({str(receipt)!r}).write_text(os.environ['MOLDY_TEST_RUN_ROOT'])"
     )
 
-    # When: a fresh wrapper run starts and completes.
     result, _ = _run(
         tmp_path,
         "backend",
@@ -245,7 +252,6 @@ def test_runner_ignores_stale_inherited_root(tmp_path: Path) -> None:
         environment={"MOLDY_TEST_RUN_ROOT": str(stale)},
     )
 
-    # Then: it creates a different root and never removes the inherited path.
     assert result.returncode == 0
     assert Path(receipt.read_text()) != stale
     assert marker.read_text() == "owned elsewhere"
@@ -264,7 +270,6 @@ def test_runner_ignores_stale_inherited_root(tmp_path: Path) -> None:
 def test_runner_never_deletes_a_replacement_after_owned_root_is_renamed(
     tmp_path: Path, case: tuple[str, int, int]
 ) -> None:
-    # Given: a child renames the owned root and optionally installs a replacement.
     replacement_kind, child_exit, expected_exit = case
     receipt = tmp_path / "swap.json"
     external = tmp_path / "external"
@@ -285,10 +290,8 @@ def test_runner_never_deletes_a_replacement_after_owned_root_is_renamed(
         f"raise SystemExit({child_exit})"
     )
 
-    # When: the wrapper cleans up after the successful adversarial child.
     result, manifest = _run(tmp_path, "backend", [sys.executable, "-c", code])
 
-    # Then: cleanup fails closed, preserving both the renamed owner and any replacement.
     paths = json.loads(receipt.read_text())
     root = Path(paths["root"])
     renamed = Path(paths["renamed"])

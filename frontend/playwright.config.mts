@@ -6,6 +6,7 @@ import {
   buildBackendWebServerCommand,
   buildExactLiveTitleFilter,
   buildFrontendWebServerCommand,
+  buildJobWorkerCommand,
   buildPlaywrightProjectUse,
   E2E_PROJECTS,
   getE2EAuthStatePath,
@@ -13,11 +14,16 @@ import {
   getLaneDefaultPorts,
   getPlaywrightExecutionPolicy,
   getPlaywrightWebServerTimeout,
+  JOB_WORKER_READY,
   getPlaywrightArtifactsDirectory,
   LIVE_E2E_SPEC_GLOBS,
   resolveConfiguredE2EProject,
   sanitizePlaywrightEnvironment,
 } from './scripts/e2e-lane-contract.mjs'
+import {
+  INDEPENDENT_JOB_SPEC,
+  independentJobBackendEnvironment,
+} from './scripts/e2e-lane-runtime.mjs'
 
 const selectionOnly = process.env.E2E_SELECTION_ONLY === '1'
 const configuredE2eLane = process.env.E2E_LANE
@@ -26,6 +32,7 @@ if (configuredE2eLane && e2eLane !== 'scripted' && e2eLane !== 'live') {
   throw new Error('E2E_LANE must be scripted or live.')
 }
 const e2eProject = resolveConfiguredE2EProject(e2eLane, process.env, process.argv.slice(2))
+const independentJobEnv = independentJobBackendEnvironment(e2eProject, process.argv.slice(2))
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
 Object.assign(process.env, workerEnvironment)
@@ -57,8 +64,6 @@ const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${frontendPort}`
 const apiBaseURL = process.env.E2E_API_BASE_URL ?? `http://localhost:${backendPort}`
 const corsOrigins = `http://localhost:${frontendPort},http://127.0.0.1:${frontendPort}`
 const testTimeout = Number(process.env.E2E_TEST_TIMEOUT_MS ?? '60000')
-const chatRuntime = process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy' ? 'legacy' : 'langgraph_v3'
-process.env.NEXT_PUBLIC_CHAT_RUNTIME = chatRuntime
 
 if (!selectionOnly && !skipBackend) assertIsolatedDatabaseEnvironment(e2eLane, process.env)
 
@@ -76,8 +81,6 @@ const runtimeWebServers = [
     ? []
     : [
         {
-          // SKILL_EVALUATION_ENABLED 기본 false(기존 계약 — eval worker 소음 차단).
-          // Phase 3 평가 런 투어만 E2E_SKILL_EVALUATION_ENABLED=true로 켠다.
           command: buildBackendWebServerCommand(
             e2eLane,
             process.env.E2E_SKILL_EVALUATION_ENABLED === 'true',
@@ -85,13 +88,23 @@ const runtimeWebServers = [
             backendPort,
           ),
           cwd: backendSourceRoot,
+          env: e2eLane === 'scripted' && e2eProject === 'scripted-full'
+            ? { ...independentJobEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
+            : independentJobEnv,
           port: backendPort,
           reuseExistingServer: false,
           timeout: webServerTimeout,
         },
+        ...[false, true].map((runWorker) => ({
+          command: buildJobWorkerCommand(e2eLane, runWorker),
+          cwd: backendSourceRoot,
+          env: independentJobEnv,
+          wait: { stderr: JOB_WORKER_READY },
+          timeout: webServerTimeout,
+        })),
       ]),
   {
-    command: buildFrontendWebServerCommand(chatRuntime, apiBaseURL, frontendPort),
+    command: buildFrontendWebServerCommand(apiBaseURL, frontendPort),
     port: frontendPort,
     reuseExistingServer: false,
     timeout: webServerTimeout,
@@ -115,6 +128,16 @@ const runtimePolicyCaptureSpecGlobs = [
   '**/chat-recovery-discovery.spec.ts',
 ]
 const scriptedFullIgnore = [
+  ...(process.env.E2E_CHAT_GOAL_NOTIFICATIONS === '1'
+    ? []
+    : [
+        '**/chat-goal-approval-notification.spec.ts',
+        '**/chat-goal-notifications.spec.ts',
+        '**/chat-goal-steer-notice.spec.ts',
+      ]),
+  ...(process.env.E2E_ORG_AUTHZ === '1' ? [] : ['**/a11y/org-authz-axe.spec.ts']),
+  ...(independentJobEnv ? [] : [`**/${path.posix.basename(INDEPENDENT_JOB_SPEC)}`]),
+  '**/deep-research-upgrade-fallback.spec.ts',
   ...LIVE_E2E_SPEC_GLOBS,
   ...legacyCaptureSpecGlobs,
   '**/*live*.spec.ts',
@@ -130,7 +153,10 @@ const resourceCaptureSpecGlobs = [
 const projects = [
   {
     name: E2E_PROJECTS[0],
-    testMatch: '**/smoke.spec.ts',
+    testMatch: [
+      '**/smoke.spec.ts',
+      '**/ag-ui-reconnect.spec.ts',
+    ],
     use: buildPlaywrightProjectUse(E2E_PROJECTS[0]),
   },
   {

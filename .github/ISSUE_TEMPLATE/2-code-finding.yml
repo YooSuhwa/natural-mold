@@ -1,0 +1,137 @@
+name: 🔎 코드 점검 결과
+description: 코드 리뷰나 점검에서 찾은 결함·빈틈을 근거 줄과 함께 올립니다. 이 이슈만 읽고 고칠 수 있게 씁니다.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        - 이슈 하나는 PR 하나로 끝낼 수 있는 크기로 나눕니다. 원인이 같은 항목은 한 이슈에 모읍니다.
+        - 고치는 데 필요한 내용은 이슈 안에 적습니다. 링크만 남기지 마세요.
+        - 권한 우회, 비밀값 유출, 내부망 요청처럼 공개하면 공격 방법이 되는 문제는 **보안 취약점 신고**로 올립니다.
+        - 제출 전에 Type을 고릅니다. 지금 동작이 틀리면 Bug, 있어야 할 기능이 없으면 Feature, 먼저 정책을 정해야 하면 Task입니다.
+  - type: input
+    id: finding_ids
+    attributes:
+      label: 점검 ID
+      description: 점검 목록에서 온 항목이면 적습니다. 여러 개면 쉼표로 나눕니다.
+      placeholder: 예) G2-41
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      description: 해당하는 것을 모두 고르세요.
+      multiple: true
+      options:
+        - 채팅 화면
+        - 에이전트 빌더·설정
+        - 실행 런타임
+        - 도구·MCP
+        - 스킬
+        - 워크플로
+        - 예약 실행
+        - 승인·승인함
+        - 기억(메모리)
+        - 지식 검색(RAG)
+        - 모델·LLM 연결
+        - 자격증명
+        - 파일·산출물
+        - 가드레일·개인정보 보호
+        - 인증·로그인
+        - 회사·권한 관리
+        - 마켓플레이스·공유
+        - 하위 에이전트·A2A
+        - Agent API
+        - 관측·감사·평가
+        - 배포·운영
+        - 문서
+        - 잘 모르겠음
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 우선순위
+      description: 고른 값에 맞춰 P1·P2·P3 라벨을 붙입니다.
+      options:
+        - 상 — 데이터 유출·권한 우회·데이터 손실
+        - 중 — 기능 오류·운영 위험
+        - 하 — 불편·정리
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 문제
+      description: 지금 코드가 어떻게 동작하는지, 그래서 사용자나 운영에서 무엇이 잘못되는지 적습니다.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 코드 근거
+      description: "한 줄에 하나씩 `경로:줄 — 그 줄이 하는 일`로 적습니다. 커밋이 들어간 GitHub 링크(permalink)를 한 줄에 따로 붙이면 코드 조각이 보입니다."
+      placeholder: |
+        - backend/app/services/example.py:120-121 — 과거 시각을 거부한다
+        - frontend/src/features/example.tsx:242 — 서버 값을 그대로 넣는다
+    validations:
+      required: true
+  - type: dropdown
+    id: confidence
+    attributes:
+      label: 어떻게 확인했나요?
+      options:
+        - 코드를 읽고 확인
+        - 실행해서 재현
+        - 일부 추정 — 고치기 전에 실행해서 확인 필요
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: 먼저 정할 것
+      description: 고치기 전에 사람이 정해야 할 정책이나 선택지. 있으면 needs-decision 라벨을 붙입니다.
+  - type: textarea
+    id: fix
+    attributes:
+      label: 고칠 내용
+      description: 고칠 방향과 손댈 파일. 같은 문제가 있을 수 있는 형제 경로도 적습니다.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 완료 기준
+      description: 확인할 수 있는 조건을 체크 목록으로 적습니다.
+      value: |
+        - [ ]
+        - [ ] 고치기 전 코드에서 실패하고 고친 뒤 통과하는 회귀 테스트가 있다
+    validations:
+      required: true
+  - type: textarea
+    id: verify
+    attributes:
+      label: 검증 방법
+      description: 돌릴 테스트 명령, 또는 앱에서 확인할 순서
+      placeholder: |
+        cd backend && uv run pytest tests/test_example.py -q
+        cd frontend && bun run vitest run src/features/example
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: 범위 밖
+      description: 이번 이슈에서 하지 않을 것
+  - type: textarea
+    id: related
+    attributes:
+      label: 관련 이슈
+      description: 원인이 같거나 먼저 끝나야 하는 이슈. 순서가 있으면 blocked by 관계로도 연결합니다.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 올리기 전에 확인
+      options:
+        - label: 공개해도 되는 내용입니다. 보안 취약점은 비공개로 신고했습니다.
+          required: true
+        - label: 사내 자료 원문, 고객 정보, 키·토큰을 옮겨 적지 않았습니다.
+          required: true

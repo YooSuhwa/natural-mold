@@ -27,19 +27,16 @@ async def test_marketplace_install_with_embedded_evals_creates_evaluation_set(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a published marketplace skill version with embedded evals.
     await _ensure_test_user(db)
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         item = await _published_skill_item(db, tmp_path)
         await db.commit()
 
-        # When: the user installs the marketplace skill.
         response = await client.post(
             f"/api/marketplace/items/{item.id}/install",
             json={"install_mode": "reuse_or_update"},
         )
 
-    # Then: an eval set is prepared and no eval run is created.
     assert response.status_code == 201, response.text
     installed_skill_id = uuid.UUID(response.json()["installed_skill_id"])
     evaluation_set = await _latest_evaluation_set(db, installed_skill_id)
@@ -63,19 +60,16 @@ async def test_marketplace_install_without_evals_succeeds_without_run(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a marketplace skill version without evals and without system LLM setup.
     await _ensure_test_user(db)
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         item = await _published_skill_item(db, tmp_path, include_evals=False)
         await db.commit()
 
-        # When: the user installs the marketplace skill.
         response = await client.post(
             f"/api/marketplace/items/{item.id}/install",
             json={"install_mode": "reuse_or_update"},
         )
 
-    # Then: install succeeds and no evaluation run is created.
     assert response.status_code == 201, response.text
     assert await _run_count(db) == 0
 
@@ -85,13 +79,11 @@ async def test_marketplace_install_succeeds_when_auto_prepare_fails(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a marketplace skill without evals and an LLM preparation failure.
     await _ensure_test_user(db)
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         item = await _published_skill_item(db, tmp_path, include_evals=False)
         await db.commit()
 
-        # When: the user installs the marketplace skill.
         with patch(
             "app.services.skill_evaluation_set_preparation.generate_skill_smoke_eval_payload",
             side_effect=RuntimeError("provider timeout"),
@@ -101,7 +93,6 @@ async def test_marketplace_install_succeeds_when_auto_prepare_fails(
                 json={"install_mode": "reuse_or_update"},
             )
 
-    # Then: install succeeds and the failed preparation is audited.
     assert response.status_code == 201, response.text
     installed_skill_id = uuid.UUID(response.json()["installed_skill_id"])
     assert await _latest_evaluation_set(db, installed_skill_id) is None

@@ -18,7 +18,7 @@ from tests.authz.d04_support import (
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID
 
-__all__ = ["authz"]  # fixture re-export
+__all__ = ["authz"]
 
 
 @pytest.fixture(autouse=True)

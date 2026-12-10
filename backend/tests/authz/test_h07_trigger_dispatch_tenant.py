@@ -49,8 +49,14 @@ async def test_each_trigger_fires_in_its_own_company_session(
         return session
 
     async def fake_claim(
-        session: AsyncSession, _trigger_id: str, trigger_uuid: uuid.UUID, *, force: bool
+        session: AsyncSession,
+        _trigger_id: str,
+        trigger_uuid: uuid.UUID,
+        *,
+        force: bool,
+        firing_id: uuid.UUID | None = None,
     ) -> None:
+        assert firing_id is None
         claims.append((trigger_uuid, dict(session.info[SCOPE_INFO_KEY])))
 
     monkeypatch.setattr(trigger_executor, "async_session", maker)

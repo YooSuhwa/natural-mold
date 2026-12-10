@@ -1,8 +1,3 @@
-/**
- * H-05 / plan 13.9 row 2: agent settings per permission level. The route gate turns a
- * missing `can_view_config` into the permission notice; viewers get a read-only screen;
- * share/API/fix follow `can_share`/`can_deploy`/`can_edit`.
- */
 import { render, screen, within } from '../../test-utils'
 import AgentSettingsPage from '@/app/agents/[agentId]/settings/page'
 import { AgentSettingsGate } from '@/components/agent/agent-settings-gate'
@@ -144,13 +139,10 @@ describe('agent settings per permission level (plan 13.9)', () => {
     expect(screen.queryByRole('button', { name: '에이전트 공유' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: /Fix 에이전트/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: /API/ })).not.toBeInTheDocument()
-    // The test chat streams through the can_edit assistant endpoint: no tab for viewers.
     expect(screen.queryByRole('tab', { name: /테스트/ })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /오프너/ })).toHaveAttribute('aria-selected', 'true')
-    // Mutation affordances are hidden, not just disabled (capture 47).
     const form = screen.getByTestId('agent-settings-form')
     expect(within(form).queryByRole('button', { name: /추가/ })).not.toBeInTheDocument()
-    // Opener tab: questions stay readable, add/edit/delete are gone; no model/sub-agent gears.
     expect(screen.getByText('첫 질문')).toBeInTheDocument()
     for (const name of ['추가', '편집', '삭제', '모델 설정', '서브에이전트 관리']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()

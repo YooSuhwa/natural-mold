@@ -16,21 +16,62 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import (
+    ColumnElement,
+    Insert,
+    Text,
+    and_,
+    bindparam,
+    cast,
+    func,
+    insert,
+    lambda_stmt,
+    select,
+    update,
+)
+from sqlalchemy.dialects.postgresql import Insert as PgInsert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import Insert as SqliteInsert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
+from app.agent_runtime.journal_continuity import JOURNAL_GAP_BEFORE
 from app.agent_runtime.message_utils import parse_msg_id
+from app.authz.org_context import OrgContext
+from app.database import is_postgres
+from app.guardrails.detectors import mask_secret_spans
+from app.jobs import wake
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.message_event import MessageEvent, MessageEventChunk
 
-# Status enum for message_events.status — DB CHECK 제약과 일치.
 TraceStatus = Literal["streaming", "completed", "failed"]
 
 logger = logging.getLogger(__name__)
+
+
+def _mask_event_body(value: Any) -> Any:
+    if isinstance(value, str):
+        return mask_secret_spans(value)
+    if isinstance(value, list):
+        return [_mask_event_body(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _mask_event_body(item) for key, item in value.items()}
+    return value
+
+
+def _stored_event(event: dict[str, Any]) -> dict[str, Any]:
+    stored = {key: value for key, value in event.items() if key != JOURNAL_GAP_BEFORE}
+    if "data" in stored:
+        stored["data"] = _mask_event_body(stored["data"])
+    params = stored.get("params")
+    if isinstance(params, dict) and "data" in params:
+        stored["params"] = {**params, "data": _mask_event_body(params["data"])}
+    return stored
 
 
 def _extract_msg_id(events: list[dict[str, Any]]) -> str | None:
@@ -56,6 +97,80 @@ def _resolve_linked_ids(
     return [str(parse_msg_id(raw, conversation_id, idx)) for idx, raw in enumerate(raw_msg_ids)]
 
 
+def _turn_chunks(record: MessageEvent | type[MessageEvent]) -> ColumnElement[bool]:
+    return and_(
+        MessageEventChunk.message_event_id == record.id,
+        MessageEventChunk.conversation_id == record.conversation_id,
+        MessageEventChunk.assistant_msg_id == record.assistant_msg_id,
+    )
+
+
+def _upsert_trace_parent(parent: PgInsert | SqliteInsert) -> Insert:
+    insert_row = parent.values(
+        conversation_id=bindparam("conversation"),
+        assistant_msg_id=bindparam("message"),
+        status=bindparam("trace_status"),
+        last_event_id=bindparam("cursor"),
+        events=[],
+    )
+    return insert_row.on_conflict_do_update(
+        index_elements=[MessageEvent.assistant_msg_id],
+        where=MessageEvent.conversation_id == insert_row.excluded.conversation_id,
+        set_={
+            "status": insert_row.excluded.status,
+            "last_event_id": func.coalesce(
+                insert_row.excluded.last_event_id, MessageEvent.last_event_id
+            ),
+            "updated_at": insert_row.excluded.updated_at,
+        },
+    ).returning(MessageEvent)
+
+
+_PG_TRACE_PARENT = lambda_stmt(
+    lambda: select(MessageEvent).from_statement(_upsert_trace_parent(pg_insert(MessageEvent)))
+)
+_SQLITE_TRACE_PARENT = lambda_stmt(
+    lambda: select(MessageEvent).from_statement(_upsert_trace_parent(sqlite_insert(MessageEvent)))
+)
+
+
+def _chunk_insert() -> Insert:
+    turn_id = bindparam("turn_id")
+    room = bindparam("room")
+    message = bindparam("message")
+    prefix = bindparam("prefix")
+    last = (
+        select(MessageEventChunk.seq_end)
+        .where(
+            MessageEventChunk.message_event_id == turn_id,
+            MessageEventChunk.conversation_id == room,
+            MessageEventChunk.assistant_msg_id == message,
+            MessageEventChunk.seq_end > prefix,
+        )
+        .order_by(MessageEventChunk.seq_start.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    start = func.coalesce(last, prefix) + bindparam("offset")
+    return insert(MessageEventChunk).values(
+        message_event_id=turn_id,
+        conversation_id=room,
+        assistant_msg_id=message,
+        seq_start=start,
+        seq_end=start + bindparam("span"),
+        first_event_id=bindparam("first"),
+        last_event_id=bindparam("last"),
+        event_ids=bindparam("ids"),
+        events=bindparam("payload"),
+    )
+
+
+_INSERT_CHUNK = _chunk_insert()
+_PG_INSERT_CHUNK = _INSERT_CHUNK.returning(
+    func.pg_notify(wake.CHANNEL, cast(MessageEventChunk.conversation_id, Text))
+)
+
+
 async def append_events(
     db: AsyncSession,
     *,
@@ -74,7 +189,7 @@ async def append_events(
     Behavior:
     - row가 없으면 INSERT. Parent ``events`` 는 legacy 호환용으로 비워둔다.
     - row가 있으면 payload는 ``message_event_chunks`` 에 append-only insert.
-    - ``last_event_id`` = ``events_chunk[-1]["id"]`` (chunk 비면 no-op).
+    - ``last_event_id`` tracks the last newly stored ID. Replayed input cannot rewind it.
     - ``status`` 는 caller가 명시. 기본 'streaming'.
     - ``updated_at`` 은 model의 ``onupdate=now()`` 가 자동 갱신
       (INSERT 시도 server_default 적용).
@@ -92,66 +207,46 @@ async def append_events(
     if not events_chunk:
         return None
 
-    last_id = events_chunk[-1].get("id") if events_chunk else None
-    last_event_id = last_id if isinstance(last_id, str) and last_id else None
-
-    existing = await db.execute(
-        select(MessageEvent).where(MessageEvent.assistant_msg_id == assistant_msg_id)
+    new_events = _dedupe_events(events_chunk, known_event_ids)
+    event_ids = _event_ids(new_events)
+    postgres = is_postgres(db)
+    row = await db.scalars(
+        _PG_TRACE_PARENT if postgres else _SQLITE_TRACE_PARENT,
+        {
+            "conversation": conversation_id,
+            "message": assistant_msg_id,
+            "trace_status": status,
+            "cursor": event_ids[-1] if known_event_ids is not None and event_ids else None,
+        },
+        execution_options={"populate_existing": True},
     )
-    record = existing.scalar_one_or_none()
-
-    if record is None:
-        record = MessageEvent(
-            conversation_id=conversation_id,
-            assistant_msg_id=assistant_msg_id,
-            events=[],
-            last_event_id=last_event_id,
-            status=status,
-            # completed_at은 finalize_turn에서 set. streaming 동안은 None.
-        )
-        db.add(record)
-        await db.flush()
-
-    existing_ids = (
-        known_event_ids
-        if known_event_ids is not None
-        else await _load_existing_event_ids(db, record)
-    )
-    new_events = [
-        evt
-        for evt in events_chunk
-        if not (isinstance(evt.get("id"), str) and evt.get("id") in existing_ids)
-    ]
-
-    if not new_events and last_event_id == record.last_event_id and record.status == status:
-        # Nothing changed — skip UPDATE to avoid useless WAL write.
-        return record
+    record = row.one()
+    if known_event_ids is None:
+        new_events = _dedupe_events(new_events, await _load_existing_event_ids(db, record))
+        event_ids = _event_ids(new_events)
+        if event_ids:
+            record.last_event_id = event_ids[-1]
 
     if new_events:
-        seq_start = len(existing_ids) + 1
-        seq_end = seq_start + len(new_events) - 1
-        event_ids = [
-            str(evt.get("id"))
-            for evt in new_events
-            if isinstance(evt.get("id"), str) and evt.get("id")
-        ]
-        db.add(
-            MessageEventChunk(
-                message_event_id=record.id,
-                conversation_id=conversation_id,
-                assistant_msg_id=assistant_msg_id,
-                seq_start=seq_start,
-                seq_end=seq_end,
-                first_event_id=event_ids[0] if event_ids else None,
-                last_event_id=event_ids[-1] if event_ids else None,
-                event_ids=event_ids,
-                events=list(new_events),
-            )
+        await db.execute(
+            _PG_INSERT_CHUNK if postgres else _INSERT_CHUNK,
+            {
+                "turn_id": record.id,
+                "room": conversation_id,
+                "message": assistant_msg_id,
+                "prefix": len(record.events or []),
+                "offset": 2
+                if any(evt.get(JOURNAL_GAP_BEFORE) is True for evt in new_events)
+                else 1,
+                "span": len(new_events) - 1,
+                "first": event_ids[0] if event_ids else None,
+                "last": event_ids[-1] if event_ids else None,
+                "ids": event_ids,
+                "payload": [_stored_event(evt) for evt in new_events],
+            },
         )
-    if last_event_id:
-        record.last_event_id = last_event_id
-    record.status = status
-    # ``onupdate=`` 가 ORM flush 시 updated_at을 갱신.
+        if not postgres:
+            await wake.announce(db, conversation_id)
     return record
 
 
@@ -180,7 +275,7 @@ async def _load_existing_event_ids(db: AsyncSession, record: MessageEvent) -> se
     }
     result = await db.execute(
         select(MessageEventChunk.event_ids)
-        .where(MessageEventChunk.message_event_id == record.id)
+        .where(_turn_chunks(record))
         .order_by(MessageEventChunk.seq_start)
     )
     for chunk_ids in result.scalars().all():
@@ -188,13 +283,19 @@ async def _load_existing_event_ids(db: AsyncSession, record: MessageEvent) -> se
     return ids
 
 
-def _dedupe_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _event_ids(events: list[dict[str, Any]]) -> list[str]:
+    return [eid for event in events if isinstance(eid := event.get("id"), str) and eid]
+
+
+def _dedupe_events(
+    events: list[dict[str, Any]], persisted: set[str] | None = None
+) -> list[dict[str, Any]]:
     seen: set[str] = set()
     merged: list[dict[str, Any]] = []
     for event in events:
         event_id = event.get("id")
         if isinstance(event_id, str) and event_id:
-            if event_id in seen:
+            if event_id in seen or (persisted is not None and event_id in persisted):
                 continue
             seen.add(event_id)
         merged.append(event)
@@ -207,7 +308,7 @@ async def load_events(db: AsyncSession, record: MessageEvent) -> list[dict[str, 
     events: list[dict[str, Any]] = list(record.events or [])
     result = await db.execute(
         select(MessageEventChunk.events)
-        .where(MessageEventChunk.message_event_id == record.id)
+        .where(_turn_chunks(record))
         .order_by(MessageEventChunk.seq_start, MessageEventChunk.created_at)
     )
     for chunk_events in result.scalars().all():
@@ -234,6 +335,7 @@ async def load_events_many(
         return {}
     result = await db.execute(
         select(MessageEventChunk.message_event_id, MessageEventChunk.events)
+        .join(MessageEvent, _turn_chunks(MessageEvent))
         .where(MessageEventChunk.message_event_id.in_(by_record.keys()))
         .order_by(MessageEventChunk.seq_start, MessageEventChunk.created_at)
     )
@@ -271,22 +373,35 @@ async def finalize_turn(
 
     Caller commits the session.
     """
-    existing = await db.execute(
-        select(MessageEvent).where(MessageEvent.assistant_msg_id == assistant_msg_id)
-    )
-    record = existing.scalar_one_or_none()
-    if record is None:
-        return None
-
-    record.status = status
-    record.completed_at = datetime.now(UTC).replace(tzinfo=None)
+    changes: dict[str, Any] = {
+        "status": status,
+        "completed_at": datetime.now(UTC).replace(tzinfo=None),
+    }
     if raw_msg_ids:
-        conv_id = conversation_id or record.conversation_id
-        record.linked_message_ids = _resolve_linked_ids(conv_id, raw_msg_ids)
+        if conversation_id is None:
+            conversation_id = await db.scalar(
+                select(MessageEvent.conversation_id).where(
+                    MessageEvent.assistant_msg_id == assistant_msg_id
+                )
+            )
+            if conversation_id is None:
+                return None
+        changes["linked_message_ids"] = _resolve_linked_ids(conversation_id, raw_msg_ids)
     if external_trace_provider or external_trace_id or external_trace_url:
-        record.external_trace_provider = external_trace_provider
-        record.external_trace_id = external_trace_id
-        record.external_trace_url = external_trace_url
+        changes.update(
+            external_trace_provider=external_trace_provider,
+            external_trace_id=external_trace_id,
+            external_trace_url=external_trace_url,
+        )
+    record = await db.scalar(
+        update(MessageEvent)
+        .where(MessageEvent.assistant_msg_id == assistant_msg_id)
+        .values(**changes)
+        .returning(MessageEvent),
+        execution_options={"populate_existing": True, "synchronize_session": False},
+    )
+    if record is not None:
+        await wake.announce(db, record.conversation_id)
     return record
 
 
@@ -344,7 +459,7 @@ async def record_turn(
     record = MessageEvent(
         conversation_id=conversation_id,
         assistant_msg_id=msg_id,
-        events=events,
+        events=[_stored_event(evt) for evt in events],
         last_event_id=last_id,
         linked_message_ids=linked_ids,
         external_trace_provider=external_trace_provider,
@@ -352,24 +467,54 @@ async def record_turn(
         external_trace_url=external_trace_url,
         status=status,
         completed_at=now,
-        # ORM-level explicit set — server_default(now())와 별도로 SQLite/PG
-        # 일관성과 회귀 가드. (model의 default lambda + server_default가
-        # 채우지만 이중 안전망.)
         updated_at=now,
     )
     db.add(record)
     return record
 
 
-async def get_traces_for_conversation(
-    db: AsyncSession, conversation_id: uuid.UUID
-) -> list[MessageEvent]:
-    """Return all turn traces for a conversation, oldest-first."""
-    result = await db.execute(
-        select(MessageEvent)
-        .where(MessageEvent.conversation_id == conversation_id)
-        .order_by(MessageEvent.created_at)
+async def independent_trace_ids(
+    db: AsyncSession, conversation_id: uuid.UUID, trace_ids: Collection[str], context: OrgContext
+) -> set[str]:
+    """The managed worker persists each turn under the canonical UUID of its run."""
+    from app.services.independent_job_runs import readable_independent_child_run_ids
+
+    candidates: set[uuid.UUID] = set()
+    for trace_id in trace_ids:
+        try:
+            run_id = uuid.UUID(trace_id)
+        except ValueError:
+            continue
+        if str(run_id) == trace_id:
+            candidates.add(run_id)
+    visible = await readable_independent_child_run_ids(
+        db, conversation_id=conversation_id, run_ids=candidates, context=context
     )
+    return {str(run_id) for run_id in visible}
+
+
+async def get_readable_conversation_traces(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> list[MessageEvent]:
+    if conversation.source != INDEPENDENT_JOB_SOURCE:
+        return await get_traces_for_conversation(db, conversation.id)
+    trace_ids = await db.scalars(
+        select(MessageEvent.assistant_msg_id).where(MessageEvent.conversation_id == conversation.id)
+    )
+    visible = await independent_trace_ids(db, conversation.id, trace_ids.all(), context)
+    if not visible:
+        return []
+    return await get_traces_for_conversation(db, conversation.id, trace_ids=visible)
+
+
+async def get_traces_for_conversation(
+    db: AsyncSession, conversation_id: uuid.UUID, *, trace_ids: Collection[str] | None = None
+) -> list[MessageEvent]:
+    """Return turn traces for a conversation, oldest-first."""
+    query = select(MessageEvent).where(MessageEvent.conversation_id == conversation_id)
+    if trace_ids is not None:
+        query = query.where(MessageEvent.assistant_msg_id.in_(trace_ids))
+    result = await db.execute(query.order_by(MessageEvent.created_at))
     records = list(result.scalars().all())
     for record in records:
         set_committed_value(record, "events", await load_events(db, record))

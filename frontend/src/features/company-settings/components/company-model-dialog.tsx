@@ -25,13 +25,11 @@ const NO_CREDENTIAL = 'none'
 
 interface CompanyModelDialogProps {
   tenantId: string
-  /** `null` creates a company model. */
   model: TenantModel | null
   credentials: TenantCredential[]
   onClose: () => void
 }
 
-/** Platform models only narrow organizations; company models are fully editable (E-07). */
 export function CompanyModelDialog({
   tenantId,
   model,

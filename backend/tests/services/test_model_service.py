@@ -97,7 +97,6 @@ async def test_resolve_model_tolerates_duplicate_display_name(db: AsyncSession):
 
     resolved = await resolve_model(db, "Same Name", strict=True)
     assert resolved is not None
-    # is_default desc → openai_compatible row 가 먼저
     assert resolved.provider == "openai_compatible"
 
 
@@ -129,7 +128,6 @@ async def test_resolve_model_default_fallback_tolerates_duplicates(db: AsyncSess
 
     resolved = await resolve_model(db, "no-such-name", strict=False)
     assert resolved is not None
-    # 결정적 순서: is_default desc + created_at asc → older row 선택
     assert resolved.provider == "anthropic"
 
 

@@ -5,7 +5,17 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, Numeric, String, Text, event
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    event,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.agent_runtime.identity import AGENT_IDENTITY_FIXED, make_agent_runtime_name
@@ -17,16 +27,19 @@ from app.models.tool import AgentToolLink
 
 if TYPE_CHECKING:
     from app.models.agent_subagent import AgentSubAgentLink
+    from app.models.agent_workflow import AgentWorkflowLink
 
-# Runtime profile (skill-studio phase 1, AD-1). ``standard`` rows are normal
-# user agents; anything else is a hidden per-user runtime row that must be
-# excluded from every user-facing enumeration surface (list/summary/usage/
-# navigator/...) and rejected (404) by PUT/DELETE.
 AGENT_RUNTIME_PROFILE_STANDARD = "standard"
 AGENT_RUNTIME_PROFILE_SKILL_BUILDER = "skill_builder"
+AGENT_RUNTIME_PROFILE_BUILDER = "agent_builder"
+AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT = "assistant_edit"
+AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT = "workflow_editor"
 AGENT_RUNTIME_PROFILES = (
     AGENT_RUNTIME_PROFILE_STANDARD,
     AGENT_RUNTIME_PROFILE_SKILL_BUILDER,
+    AGENT_RUNTIME_PROFILE_BUILDER,
+    AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT,
+    AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT,
 )
 
 
@@ -34,6 +47,7 @@ class Agent(RequiredOrgScope, Base):
     __tablename__ = "agents"
     __table_args__ = (
         *resource_scope_constraints("agents", system=False),
+        UniqueConstraint("id", "org_id", "tenant_id", name="uq_agents_room_scope"),
         CheckConstraint(
             "monthly_spend_limit IS NULL OR monthly_spend_limit >= 0",
             name="ck_agents_monthly_spend_limit",
@@ -60,12 +74,9 @@ class Agent(RequiredOrgScope, Base):
         server_default=AGENT_IDENTITY_FIXED,
     )
     model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("models.id"), nullable=False)
-    # Optional FK to the Credential supplying the LLM API key. SET NULL on
-    # credential delete so the agent stays editable but inactive until rebound.
     llm_credential_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("credentials.id", ondelete="SET NULL"), nullable=True
     )
-    # F-01 (m86, 10.6): who attached ``llm_credential_id`` (the delegator re-checked).
     llm_credential_delegated_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", name="fk_agents_llm_credential_delegated_by", ondelete="SET NULL"),
         nullable=True,
@@ -82,16 +93,12 @@ class Agent(RequiredOrgScope, Base):
     middleware_configs: Mapped[list[dict[str, Any]] | None] = mapped_column(
         JSON, nullable=True, default=list
     )
-    # M71 additive policy storage. ``NULL`` means the exact pre-M71 runtime
-    # graph and is resolved internally as the legacy-compatible policy.
     runtime_policy: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     opener_questions: Mapped[list[str] | None] = mapped_column(JSON, nullable=True, default=list)
-    # Ordered fallback model ids (stringified UUIDs). Tried in sequence when
-    # the primary ``model_id`` raises a transient/auth error during
-    # ``create_chat_model_with_fallback``. ``None`` and ``[]`` both mean
-    # "no fallback" — the runtime then surfaces the original error.
     model_fallback_list: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     image_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    office_appearance: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True))
+    office_appearance_version: Mapped[int] = mapped_column(server_default="0")
     template_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("templates.id"))
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC).replace(tzinfo=None),
@@ -105,8 +112,6 @@ class Agent(RequiredOrgScope, Base):
 
     user: Mapped[User] = relationship(back_populates="agents", foreign_keys=[user_id])  # type: ignore[name-defined]
     model: Mapped[Model] = relationship()  # type: ignore[name-defined]
-    # The Credential providing the LLM API key. ``lazy='select'`` so callers
-    # explicitly opt into the join via ``selectinload``.
     llm_credential: Mapped[Credential | None] = relationship(  # type: ignore[name-defined]  # noqa: F821
         "Credential", lazy="select", foreign_keys="[Agent.llm_credential_id]"
     )
@@ -120,6 +125,12 @@ class Agent(RequiredOrgScope, Base):
     skill_links: Mapped[list[AgentSkillLink]] = relationship(
         cascade="all, delete-orphan",
     )
+    workflow_links: Mapped[list[AgentWorkflowLink]] = relationship(
+        "AgentWorkflowLink",
+        cascade="all, delete-orphan",
+        order_by="AgentWorkflowLink.position",
+        lazy="selectin",
+    )
     sub_agent_links: Mapped[list[AgentSubAgentLink]] = relationship(
         "AgentSubAgentLink",
         foreign_keys="[AgentSubAgentLink.parent_agent_id]",
@@ -128,7 +139,7 @@ class Agent(RequiredOrgScope, Base):
         lazy="selectin",
     )
     conversations: Mapped[list[Conversation]] = relationship(  # type: ignore[name-defined]
-        back_populates="agent", passive_deletes="all"
+        back_populates="agent", passive_deletes="all", foreign_keys="[Conversation.agent_id]"
     )
 
     @property

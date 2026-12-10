@@ -51,7 +51,7 @@ async def _shared_tool_link(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
 async def _validate(db: AsyncSession, authz, **kwargs):
     report = await validate_delegations(db, SCOPE, authz=authz, trigger="test", **kwargs)
     await db.commit()
-    await apply_lifecycle(report.change, authz)  # as the callers do (8.6 item 2)
+    await apply_lifecycle(report.change, authz)
     return report
 
 
@@ -59,10 +59,10 @@ async def test_lost_access_breaks_the_link_revokes_the_grant_and_audits(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake, authz, agent, tool, _ = await _shared_tool_link(db, monkeypatch)
-    assert (await _validate(db, authz)).broken == []  # still usable: nothing changes
+    assert (await _validate(db, authz)).broken == []
     assert await delegation_state(agent.id, "tool", tool.id) == ["active"]
 
-    fake.tuples.clear()  # the share is gone in OpenFGA
+    fake.tuples.clear()
     report = await _validate(db, authz)
     assert [(b.link.obj, b.reason) for b in report.broken] == [
         (("tool", tool.id), "delegator_lost_access")
@@ -77,8 +77,8 @@ async def test_lost_access_breaks_the_link_revokes_the_grant_and_audits(
     assert event.actor_type == "system" and event.tenant_id == TEST_TENANT_ID
     assert (event.event_metadata or {})["delegated_by"] == str(TEST_USER_ID)
 
-    fake.allowed.add((ME, "can_use", f"tool:{tool.id}"))  # access restored
-    assert (await _validate(db, authz)).repaired == []  # no auto-heal (10.6)
+    fake.allowed.add((ME, "can_use", f"tool:{tool.id}"))
+    assert (await _validate(db, authz)).repaired == []
     assert await link_state(agent.id, tool.id) == ("broken", "delegator_lost_access")
 
 
@@ -87,7 +87,7 @@ async def test_legacy_is_a_no_op_and_shadow_or_dry_run_only_report(
 ) -> None:
     fake, authz, agent, tool, _ = await _shared_tool_link(db, monkeypatch)
     fake.tuples.clear()
-    assert (await _validate(db, authz, dry_run=True)).broken  # reported, not written
+    assert (await _validate(db, authz, dry_run=True)).broken
     assert await link_state(agent.id, tool.id) == ("active", None)
     shadow = enforce(monkeypatch, fake, mode="shadow")
     report = await _validate(db, shadow)
@@ -124,7 +124,7 @@ async def test_kept_link_without_grant_is_repaired_or_broken(
     authz = enforce(monkeypatch, fake)
     agent = await add_agent(db)
     usable, lost = await add_tool(db, name="u"), await add_tool(db, name="l")
-    for tool in (usable, lost):  # links F-02 left without a grant (fixtures, discovery)
+    for tool in (usable, lost):
         db.add(AgentToolLink(agent_id=agent.id, tool_id=tool.id, delegated_by=TEST_USER_ID))
     await db.commit()
     fake.allowed.add((ME, "can_use", f"tool:{usable.id}"))
@@ -149,10 +149,10 @@ async def test_mcp_tool_breaks_alone_and_the_server_grant_follows_the_last_link(
         db.add(AgentMcpToolLink(agent_id=agent.id, mcp_tool_id=tool.id, delegated_by=TEST_USER_ID))
     await db.commit()
     fake.allowed |= {(ME, "can_invoke", f"mcp_tool:{t.id}") for t in (first, second)}
-    await _validate(db, authz)  # repaired: one server grant for both links
+    await _validate(db, authz)
     assert await delegation_state(agent.id, "mcp_server", server.id) == ["active"]
 
-    fake.allowed.discard((ME, "can_invoke", f"mcp_tool:{second.id}"))  # tool blocked
+    fake.allowed.discard((ME, "can_invoke", f"mcp_tool:{second.id}"))
     report = await _validate(db, authz)
     assert [b.link.link_id for b in report.broken] == [second.id]
     assert await delegation_state(agent.id, "mcp_server", server.id) == ["active"]
@@ -176,5 +176,5 @@ async def test_shared_account_tool_needs_can_share_unless_owned(
         assert row is not None
         row.credential_id = credential.id
         await edit.commit()
-    report = await _validate(db, authz)  # can_use (share tuple) but no can_share
+    report = await _validate(db, authz)
     assert [b.link.obj for b in report.broken] == [("tool", tool.id)]

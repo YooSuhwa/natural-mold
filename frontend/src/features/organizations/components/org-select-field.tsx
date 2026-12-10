@@ -14,7 +14,6 @@ interface OrgSelectFieldProps<Value extends string> {
   onChange: (value: Value) => void
 }
 
-/** A labelled single-choice field over a fixed option list (org settings forms). */
 export function OrgSelectField<Value extends string>({
   id,
   label,

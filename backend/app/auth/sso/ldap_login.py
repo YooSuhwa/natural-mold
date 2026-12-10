@@ -75,7 +75,7 @@ async def ldap_profile(
 ) -> SsoProfile:
     username = username.strip()
     if not username or len(username) > 256 or not password or len(password) > 1024:
-        raise sso_error("invalid_credentials")  # an empty password is an anonymous bind
+        raise sso_error("invalid_credentials")
     _throttle(connection.id, username)
     config = await ldap_settings(db, connection)
     search = user_search_filter(connection.ldap_user_filter or "", username)

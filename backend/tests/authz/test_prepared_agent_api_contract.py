@@ -48,6 +48,9 @@ async def test_unsupported_shape_or_flag_off_uses_the_legacy_path(
     assert materialized == ([1] if enabled else []) and kit.SENDS == []
     state = await apikit.rows(api)
     assert state.run.status == "completed" and state.run.runtime_materialized_at is None
+    [envelope] = state.envelopes
+    assert envelope.output == {"answer": "legacy"}
+    assert envelope.finished_at == state.run.completed_at
 
 
 async def _post_wait(client: AsyncClient, api: apikit.ApiRun, agent_id: str) -> dict[str, Any]:
@@ -64,11 +67,10 @@ async def _post_wait(client: AsyncClient, api: apikit.ApiRun, agent_id: str) -> 
 async def test_http_wait_response_contract_is_unchanged(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw_client: AsyncClient
 ) -> None:
-    # The router's legacy pre-acceptance config path cannot load a stored child here.
     api = await apikit.seed_api_run(db, tmp_path, monkeypatch, with_child=False)
     agent = await db.get(Agent, api.execution.root_agent_id)
     assert agent is not None
-    agent.runtime_policy = {"version": 1}  # fresh API conversations snapshot a stored policy
+    agent.runtime_policy = {"version": 1}
     await db.commit()
     agent_id = agent.runtime_name or f"agent_{agent.id.hex[:12]}"
 

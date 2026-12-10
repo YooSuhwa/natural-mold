@@ -27,8 +27,6 @@ async def _register(
     email: str = "login@test.com",
     password: str = "correct horse",
 ) -> None:
-    # clear_cookies: drop the cookies register set so login is the next
-    # clean request.
     await register_session(
         client,
         email=email,

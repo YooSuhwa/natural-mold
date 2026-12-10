@@ -15,7 +15,6 @@ interface CaptureResourcePageInput {
   readonly verify?: (width: number) => Promise<void>
 }
 
-/** Keep image output in the runner's screenshot-exporting project only. */
 export async function captureResourcePage({
   page,
   testInfo,

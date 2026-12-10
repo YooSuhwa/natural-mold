@@ -105,7 +105,6 @@ export default function DashboardPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 overflow-hidden p-6">
-      {/* Hero */}
       <section className="moldy-dashboard-hero relative shrink-0 overflow-hidden p-6 sm:p-8">
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0 flex-1 space-y-1.5">
@@ -130,9 +129,7 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Quick actions — 1.4fr + 1fr asymmetric grid */}
       <div className="grid shrink-0 grid-cols-1 gap-4 lg:grid-cols-[1.4fr_1fr]">
-        {/* Primary: 대화로 만들기 */}
         <Link href="/agents/new" className="moldy-card-link group">
           <Card className={cn('moldy-dashboard-action-primary h-full min-h-40 gap-3 p-1.5 ring-0')}>
             <CardContent className="flex h-full flex-col gap-3 p-5">
@@ -158,7 +155,6 @@ export default function DashboardPage() {
           </Card>
         </Link>
 
-        {/* Secondary stack: 직접 / 템플릿 */}
         <div className="grid grid-rows-2 gap-4">
           <SecondaryActionCard
             href="/agents/new/manual"
@@ -177,7 +173,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* hero/quickActions는 fixed, 카드 그리드만 자체 스크롤. px-1은 카드 ring/border 잘림 방지 여백. */}
       <div className="scrollbar-hide flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-1 pb-16">
         {agentsLoading ? (
           <div>

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -9,6 +10,7 @@ from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.trigger_scope import trigger_runs_of_owner
 from app.config import settings
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
@@ -20,7 +22,6 @@ VALID_TRIGGER_TYPES = {"interval", "cron", "one_time"}
 VALID_STATUSES = {"active", "paused", "completed", "error"}
 VALID_CONVERSATION_POLICIES = {"schedule_thread", "new_per_run", "selected_conversation"}
 REQUIRES_FIXED_IDENTITY_MESSAGE = "agent identity_mode must be fixed for trigger execution"
-# 17.3 schedule rules: shared by validation and the router's error mapping.
 TOO_FREQUENT_MESSAGE = "schedule repeats more often than the minimum interval"
 LIMIT_MESSAGE = "schedule limit per user reached"
 
@@ -134,14 +135,15 @@ async def sync_scheduler_for_trigger(db: AsyncSession, trigger: AgentTrigger) ->
     max_runs_reached = trigger.max_runs is not None and trigger.run_count >= trigger.max_runs
     end_at_reached = trigger.end_at is not None and trigger.end_at <= _now()
     if trigger.status != "active":
-        remove_trigger_job(trigger.id)
+        await asyncio.to_thread(remove_trigger_job, trigger.id)
         trigger.next_run_at = None
     elif max_runs_reached or end_at_reached:
-        remove_trigger_job(trigger.id)
+        await asyncio.to_thread(remove_trigger_job, trigger.id)
         trigger.status = "completed"
         trigger.next_run_at = None
     else:
-        trigger.next_run_at = add_trigger_job(
+        trigger.next_run_at = await asyncio.to_thread(
+            add_trigger_job,
             trigger.id,
             trigger.trigger_type,
             {**trigger.schedule_config, "timezone": trigger.timezone},
@@ -151,9 +153,11 @@ async def sync_scheduler_for_trigger(db: AsyncSession, trigger: AgentTrigger) ->
 
 
 async def refresh_next_run_at(db: AsyncSession, trigger: AgentTrigger) -> None:
-    from app.scheduler import get_trigger_job_next_run_at
+    from app.scheduler import get_trigger_job_next_run_at, scheduler_leader_is_healthy
 
-    trigger.next_run_at = get_trigger_job_next_run_at(trigger.id)
+    if not await scheduler_leader_is_healthy():
+        return
+    trigger.next_run_at = await asyncio.to_thread(get_trigger_job_next_run_at, trigger.id)
     await db.commit()
     await db.refresh(trigger)
 
@@ -172,7 +176,6 @@ async def find_in_flight_run(db: AsyncSession, trigger_id: uuid.UUID) -> AgentTr
         select(AgentTriggerRun)
         .where(
             AgentTriggerRun.trigger_id == trigger_id,
-            # A run waiting for the approval inbox holds the next firing back (17.3).
             AgentTriggerRun.status.in_(("queued", "running", "canceling", "waiting")),
         )
         .order_by(AgentTriggerRun.started_at.desc())
@@ -186,8 +189,10 @@ async def start_trigger_run(
     trigger: AgentTrigger,
     *,
     source: str = "scheduled",
+    firing_id: uuid.UUID | None = None,
 ) -> AgentTriggerRun:
     run = AgentTriggerRun(
+        id=firing_id,
         trigger_id=trigger.id,
         agent_id=trigger.agent_id,
         trigger_name_snapshot=trigger.name,
@@ -215,7 +220,10 @@ async def finish_trigger_run(
     checkpoint_id: str | None = None,
     trace_id: str | None = None,
     reason_code: str | None = None,
+    refused: bool = False,
 ) -> None:
+    """``refused``: a guardrail or the model provider refused the run's request, so no memo
+    proposal may read the instruction or the notice it answered with (A1, A2)."""
     finished_at = _now()
     run.status = status
     run.error_message = error_message
@@ -253,9 +261,24 @@ async def finish_trigger_run(
         ):
             trigger.status = "paused"
             trigger.next_run_at = None
+    if status == "success" and not refused:
+        from app.services import memory_trigger_memo
+
+        await memory_trigger_memo.maybe_schedule(db, trigger, run)
     await db.commit()
     if trigger.status == "active":
         await refresh_next_run_at(db, trigger)
+
+
+async def get_trigger_run(
+    db: AsyncSession, trigger_id: uuid.UUID, user_id: uuid.UUID, run_id: uuid.UUID
+) -> AgentTriggerRun | None:
+    return await db.scalar(
+        select(AgentTriggerRun).where(
+            trigger_runs_of_owner(trigger_id, user_id),
+            AgentTriggerRun.id == run_id,
+        )
+    )
 
 
 async def list_trigger_runs(
@@ -264,8 +287,7 @@ async def list_trigger_runs(
     result = await db.execute(
         select(AgentTriggerRun)
         .where(
-            AgentTriggerRun.trigger_id == trigger_id,
-            AgentTriggerRun.user_id == user_id,
+            trigger_runs_of_owner(trigger_id, user_id),
         )
         .order_by(AgentTriggerRun.started_at.desc())
         .limit(100)

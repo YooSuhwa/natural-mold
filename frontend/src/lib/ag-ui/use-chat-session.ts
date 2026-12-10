@@ -1,0 +1,92 @@
+'use client'
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ConversationGateNotice } from '@/lib/chat-runs/conversation-gate-error'
+import type { Message, MessagesEnvelope } from '@/lib/types'
+import { createAgUiChatSession } from './chat-history'
+import { MoldyAgUiAgent } from './moldy-agent'
+
+import type { BudgetRecovery } from '@/lib/types/usage'
+
+interface ChatSessionOptions {
+  readonly onQuotaDenied?: (stop: BudgetRecovery) => void
+  readonly gateNotice?: (notice: ConversationGateNotice) => string
+  readonly workflowDraftRevision?: number
+  readonly conversationId: string
+  readonly serverMessages: readonly Message[]
+  readonly onBeforeNewMessage?: () => void
+  readonly onNewMessageAccepted?: () => void
+  readonly onHistoryDisplay?: (
+    conversationId: string,
+    display: MessagesEnvelope | null | undefined,
+  ) => void
+}
+
+function createChatConnection(initial: ChatSessionOptions) {
+  let current = initial
+  const { conversationId } = initial
+  const agent = new MoldyAgUiAgent({
+    conversationId,
+    gateNotice: (notice) => current.gateNotice?.(notice) ?? notice,
+    workflowDraftRevision: () => current.workflowDraftRevision,
+    onQuotaDenied: (stop) => current.onQuotaDenied?.(stop),
+    onBeforeSubmit: () => {
+      session.invalidateHistoryRead()
+      current.onBeforeNewMessage?.()
+    },
+    onAccepted: ({ publicRunId, physicalRunId }) => {
+      session.onRunAccepted({ runId: publicRunId, physicalRunId })
+      current.onNewMessageAccepted?.()
+    },
+    onRunClaimed: ({ publicRunId, physicalRunId }) => {
+      session.onRunClaimed({ runId: publicRunId, physicalRunId })
+    },
+    onPublicEvent: (event, source) => session.onPublicEvent(event, source),
+  })
+  const session = createAgUiChatSession({
+    conversationId,
+    readSnapshot: (signal, isCurrent) =>
+      agent.readSnapshot({
+        signal,
+        isCurrent,
+        includeDisplay: current.onHistoryDisplay !== undefined,
+      }),
+    readTurnDelta: (runId, afterCheckpointId, signal) =>
+      agent.readTurnDelta(runId, afterCheckpointId, signal),
+    readHistoryPage: initial.onHistoryDisplay
+      ? (before, signal, isCurrent) => agent.readHistoryPage(before, signal, isCurrent)
+      : undefined,
+    onSnapshot: (snapshot) =>
+      current.onHistoryDisplay?.(conversationId, snapshot ? (snapshot.display ?? null) : undefined),
+    getServerMessages: () => current.serverMessages,
+  })
+  return {
+    agent,
+    session,
+    update(next: ChatSessionOptions) {
+      current = next
+    },
+  }
+}
+
+export function useChatSession(options: ChatSessionOptions) {
+  const [connection] = useState(() => createChatConnection(options))
+  useLayoutEffect(() => {
+    connection.update(options)
+  }, [connection, options])
+
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      queueMicrotask(() => {
+        if (mounted.current) return
+        connection.agent.dispose()
+        connection.session.dispose()
+      })
+    }
+  }, [connection])
+
+  return connection
+}

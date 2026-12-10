@@ -23,7 +23,6 @@ export interface CredentialModeControlProps {
   readonly mode: CredentialMode
   readonly credentialId: string | null
   readonly definitionKey: string | null
-  /** Types a per-user connection may require (tool definition keys, or every type for MCP). */
   readonly acceptedKeys: readonly string[]
   readonly disabled?: boolean
 }
@@ -36,10 +35,6 @@ function errorKey(error: unknown): 'reshareBlocked' | 'personalAccount' | 'inval
   return 'failed'
 }
 
-/**
- * F-04 (plan D15, 11.3): whether everyone who may use the resource runs on its own account
- * (`shared`, or `none` without one) or each caller connects their own (`per_user`).
- */
 export function CredentialModeControl({
   resourceType,
   resourceId,
@@ -52,7 +47,6 @@ export function CredentialModeControl({
   const t = useTranslations('readiness.mode')
   const setMode = useSetCredentialMode()
   const choice: Choice = mode === 'per_user' ? 'per_user' : 'resource'
-  // A per-user resource records the one type its callers connect; ask only when it is open.
   const needsType = !credentialId && !definitionKey && acceptedKeys.length > 1
   const [pendingType, setPendingType] = useState<string | null>(null)
 

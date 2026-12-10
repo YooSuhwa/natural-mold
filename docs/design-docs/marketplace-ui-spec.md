@@ -20,7 +20,7 @@
 
 4. **상태 표현은 색 단독으로 의존하지 않는다 (WCAG 2.1 AA)**: 모든 상태 chip은 텍스트 라벨 + 아이콘 + 색을 함께 사용. `is_listed=False`인 public item은 빨강이 아니라 `text-muted-foreground + 자물쇠 아이콘 + "Unlisted"` 라벨로 표현.
 
-5. **풀스택 일관성**: 백엔드 API surface(Spec §10.1~§10.7, progress.txt L60–101)와 1:1로 매핑되는 hook/api 함수를 만들고, 그 위에 페이지/컴포넌트를 짓는다. UI에서 만든 임시 상태(local cache, optimistic update 등)는 backend contract와 어긋나면 안 된다.
+5. **풀스택 일관성**: 백엔드 API surface(Spec §10.1~§10.7, docs/archive/agent-sessions/progress.txt L60–101)와 1:1로 매핑되는 hook/api 함수를 만들고, 그 위에 페이지/컴포넌트를 짓는다. UI에서 만든 임시 상태(local cache, optimistic update 등)는 backend contract와 어긋나면 안 된다.
 
 6. **에러는 코드별로 분기**: Spec §10.7의 12개 에러 코드는 각각 다른 UX 분기를 가진다. generic toast 한 줄로 묶지 않는다(§6 Error Matrix 참조).
 

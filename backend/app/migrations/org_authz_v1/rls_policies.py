@@ -51,7 +51,6 @@ def parent_exists(quote: Quote, child: str, parent: Parent, *, catalog: bool = F
         if catalog:
             allowed = f"({allowed} OR boundary_parent.tenant_id IS NULL)"
         predicate += f" AND ({allowed})"
-    # Identifiers come from the static manifest and are dialect-quoted.
     result = f"EXISTS (SELECT 1 FROM {quote(parent.table)} AS boundary_parent WHERE {predicate})"  # noqa: S608
     return f"({local} IS NULL OR {result})" if parent.optional else result
 
@@ -65,7 +64,7 @@ def _scoped(read: str, write: str) -> tuple[str, str]:
 
 def _identity(name: str) -> TablePolicy:
     own = f"{'id' if name == 'users' else 'user_id'} = {USER}"
-    if name == "users":  # company members see each other's profile rows
+    if name == "users":
         own += (
             " OR EXISTS (SELECT 1 FROM tenant_members AS member "  # noqa: S608 - fixed SQL
             f"WHERE member.user_id = users.id AND member.tenant_id = {TENANT} "
@@ -103,7 +102,7 @@ def _special(quote: Quote, name: str) -> TablePolicy:
     match SpecialTable(name):
         case SpecialTable.TENANTS:
             read, write = _scoped(f"id = {TENANT}", f"id = {TENANT}")
-        case SpecialTable.TEMPLATES:  # 8.9: platform-only agent templates, read by all
+        case SpecialTable.TEMPLATES:
             read, write = f"({PLATFORM}) OR ({TENANT} IS NOT NULL)", PLATFORM
         case SpecialTable.HEALTH_HISTORY:
             kinds = (("model", "models"), ("mcp_server", "mcp_servers"))
@@ -115,8 +114,6 @@ def _special(quote: Quote, name: str) -> TablePolicy:
                     for kind, table in kinds
                 )
 
-            # Companies read the health of platform catalog models/servers; only
-            # the platform health sweep writes it.
             read, write = _scoped(allowed(catalog=True), allowed(catalog=False))
         case SpecialTable.SKILL_USAGE:
             read = write = _skill_usage(quote, name)
@@ -133,15 +130,68 @@ def table_policy(quote: Quote, name: str) -> TablePolicy:
     return TablePolicy(name, gateway + f"({policy.read})", gateway + f"({policy.write})")
 
 
+def _goal_policy(quote: Quote, name: str) -> TablePolicy:
+    """Reject links to another private conversation even within the same tenant."""
+    row = quote(name)
+    if name == "conversation_goals":
+        belongs = (
+            "EXISTS (SELECT 1 FROM conversations AS c "  # noqa: S608
+            f"WHERE c.id = {row}.conversation_id AND c.tenant_id = {TENANT} "
+            f"AND c.tenant_id = {row}.tenant_id AND c.org_id = {row}.org_id "
+            f"AND c.user_id = {row}.user_id)"
+        )
+    else:
+        input_check = ""
+        if name == "goal_attempts":
+            input_check = (
+                f" AND ({row}.followup_input_id IS NULL OR EXISTS "  # noqa: S608
+                "(SELECT 1 FROM conversation_run_inputs AS i "
+                f"WHERE i.id = {row}.followup_input_id AND i.conversation_id = g.conversation_id "
+                "AND i.user_id = g.user_id))"
+            )
+        belongs = (
+            "EXISTS (SELECT 1 FROM conversation_goals AS g JOIN conversation_runs AS r "  # noqa: S608
+            f"ON r.id = {row}.run_id WHERE g.id = {row}.goal_id AND g.tenant_id = {TENANT} "
+            "AND r.tenant_id = g.tenant_id AND r.org_id = g.org_id "
+            "AND r.user_id = g.user_id AND r.conversation_id = g.conversation_id"
+            f"{input_check})"
+        )
+    return TablePolicy(name, *_scoped(belongs, belongs))
+
+
+def _independent_job_policy(quote: Quote, name: str) -> TablePolicy:
+    job = quote(name)
+    bindings = [f"{job}.tenant_id = {TENANT}"]
+    for side in ("parent", "child"):
+        bindings.append(
+            f"EXISTS (SELECT 1 FROM {quote('conversation_runs')} AS r "  # noqa: S608
+            f"WHERE r.id = {job}.{side}_run_id "
+            f"AND r.conversation_id = {job}.{side}_conversation_id "
+            f"AND r.tenant_id = {job}.tenant_id AND r.org_id = {job}.org_id "
+            f"AND r.user_id = {job}.user_id)"
+        )
+    bindings.append(
+        f"({job}.pending_approval_run_id IS NULL OR EXISTS ("  # noqa: S608
+        f"SELECT 1 FROM {quote('conversation_runs')} AS r "
+        f"WHERE r.id = {job}.pending_approval_run_id "
+        f"AND r.conversation_id = {job}.child_conversation_id "
+        f"AND r.tenant_id = {job}.tenant_id AND r.org_id = {job}.org_id "
+        f"AND r.user_id = {job}.user_id))"
+    )
+    bound = " AND ".join(bindings)
+    return TablePolicy(name, *_scoped(bound, bound))
+
+
 def _table_policy(quote: Quote, name: str) -> TablePolicy:
+    if name in {"conversation_goals", "goal_attempts", "goal_transition_intents"}:
+        return _goal_policy(quote, name)
+    if name == "independent_chat_jobs":
+        return _independent_job_policy(quote, name)
     if name in DIRECT_TENANT:
         write = f"tenant_id = {TENANT}"
         read = f"({write} OR tenant_id IS NULL)" if name in PLATFORM_CATALOG else write
         return TablePolicy(name, *_scoped(read, write))
     if name == AUTHZ_QUEUE:
-        # Request paths (signup on the identity scope, company sessions) enqueue the tuples of
-        # their own membership/share changes in the same transaction; only the platform drain
-        # reads, updates or deletes queue rows.
         return TablePolicy(
             name, PLATFORM, f"({PLATFORM}) OR ({IDENTITY}) OR ({TENANT} IS NOT NULL)"
         )
