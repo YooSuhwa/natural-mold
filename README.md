@@ -88,10 +88,8 @@ cd natural-mold
 docker compose up -d --build
 ```
 
-1. [Create an account](http://localhost:3000/register) and sign in. A fresh Docker
-   stack has no seeded account by default. With `ALLOW_FIRST_USER_AS_ADMIN=true`,
-   the first account becomes the operator (`super_user`). Disable that setting in
-   the backend environment after creating the operator account.
+1. [Create the first operator from the Docker terminal](docs/docker-quickstart.md#4-첫-로그인),
+   then [sign in](http://localhost:3000/login).
 2. Open [Settings → Credentials](http://localhost:3000/settings/credentials) and
    add a personal LLM credential. For an OpenAI-compatible endpoint, enter its
    full base URL, including the version segment, for example `https://your-host/v1`.
@@ -109,10 +107,14 @@ or company shared credentials.
 
 See the [Docker Compose installation guide](docs/docker-quickstart.md) for what the stack
 contains, how to change host ports (for example `MOLDY_POSTGRES_PORT`) and how
-to start over (`docker compose down -v` deletes the volumes). For production
-settings (secrets, secure cookies, TLS), read
-[docs/operator-setup.md](docs/operator-setup.md) and
-[docs/org-authz-operations.md](docs/org-authz-operations.md).
+to start over (`docker compose down -v` deletes the volumes).
+
+Signup verification and password reset use Resend. An operator sets the sending
+key and From address in **Settings → System Credentials → Account email**, then
+confirms a test email to activate the configuration. Moldy encrypts the saved key.
+See the [operator guide](docs/operator-setup.md)
+for the required environment variables, HTTPS setup, and staged rollout. See the
+[authorization guide](docs/org-authz-operations.md) for production access controls.
 
 ## Features
 
@@ -546,7 +548,11 @@ See the [environment file](backend/.env.example) for the full configuration.
 | `ENCRYPTION_KEYS` | none | Comma-separated 64-character hex keys; the first one is active. `python -c "import secrets; print(secrets.token_hex(32))"` |
 | `JWT_SECRET` | none | Signs access tokens. |
 | `APP_ENV` | `dev` | `production` enables startup safety checks and skips dev seeding. |
-| `ALLOW_FIRST_USER_AS_ADMIN` | `true` | First registered user becomes `super_user`. |
+| `ALLOW_FIRST_USER_AS_ADMIN` | `true` | Applies only to legacy signup in development with `ACCOUNT_MAIL_SIGNUP_ENABLED=false`. Set to `false` in production. |
+| `ACCOUNT_PUBLIC_ORIGIN` | empty | Public HTTPS origin used for password reset links, for example `https://moldyai.com`. |
+| `ACCOUNT_MAIL_TEST_RECIPIENT` | empty | Fixed inbox for confirming a candidate account mail configuration. |
+| `ACCOUNT_MAIL_ISSUANCE_PAUSED` | `false` | Stops issuing account emails when set to `true`. Previously issued valid codes and links can still be confirmed. |
+| `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `false` | Frontend build flag for the 3D sign-in background. The default background also serves as the fallback. |
 | `WEEKLY_LIMIT_WRITES_ENABLED` | `false` | Allow administrators to set weekly member limits after all API processes and execution workers are upgraded. |
 | `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `false` | Enable company text protection for web chat and for Rooms, respectively. Upgrade all API replicas and run workers before enabling the corresponding path and company policy. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | JSON list of MCP origins trusted to provide read-only annotations or hints. |
@@ -620,7 +626,7 @@ retention settings are listed in full in
 | Document | Contents |
 |---|---|
 | [docs/docker-quickstart.md](docs/docker-quickstart.md) | Running the full stack with Docker Compose |
-| [docs/operator-setup.md](docs/operator-setup.md) | Production setup, first operator, TLS, RLS |
+| [docs/operator-setup.md](docs/operator-setup.md) | Production setup, first operator, account mail, TLS, RLS |
 | [docs/org-authz-operations.md](docs/org-authz-operations.md) | Rolling out organizations and OpenFGA permissions |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System architecture |
 | [docs/PRD.md](docs/PRD.md), [docs/PRD-screens.md](docs/PRD-screens.md) | Product requirements and screens |

@@ -86,9 +86,8 @@ cd natural-mold
 docker compose up -d --build
 ```
 
-1. [계정을 만들고](http://localhost:3000/register) 로그인합니다. 새 Docker 설치에는 기본으로
-   생성되는 계정이 없습니다. `ALLOW_FIRST_USER_AS_ADMIN=true`이면 첫 계정이 운영자(`super_user`)가
-   됩니다. 운영자 계정을 만든 뒤에는 백엔드 환경에서 이 설정을 끕니다.
+1. [Docker 터미널에서 첫 운영자 계정을 만들고](docs/docker-quickstart.md#4-첫-로그인)
+   [로그인합니다](http://localhost:3000/login).
 2. [설정 → 자격증명](http://localhost:3000/settings/credentials)에서 개인 LLM 자격증명을
    등록합니다. OpenAI 호환 엔드포인트는 `https://your-host/v1`처럼 버전 경로를 포함한
    Base URL을 입력합니다. 회사가 현재 조직에 해당 제공자의 공용 키를 배정했다면 이 단계는 건너뛰어도 됩니다.
@@ -103,9 +102,13 @@ docker compose up -d --build
 
 구성 요소, 호스트 포트 변경(예: `MOLDY_POSTGRES_PORT`), 처음부터 다시 시작하는 방법
 (`docker compose down -v`는 볼륨을 지웁니다)은
-[Docker Compose 설치 가이드](docs/docker-quickstart.md)에 있습니다. 운영 설정(비밀 값,
-보안 쿠키, TLS)은 [docs/operator-setup.md](docs/operator-setup.md)와
-[docs/org-authz-operations.md](docs/org-authz-operations.md)를 봅니다.
+[Docker Compose 설치 가이드](docs/docker-quickstart.md)에 있습니다.
+
+가입 인증과 비밀번호 재설정 메일은 Resend로 보냅니다. 운영자가 **설정 → 시스템 자격증명 → 계정 메일**에서
+발송 키와 발신 주소를 저장하고, 테스트 메일을 확인해 활성화합니다. 저장한 키는 몰디가 암호화합니다.
+필요한 환경 변수와 HTTPS 설정,
+배포 순서는 [운영 가이드](docs/operator-setup.md)에 있습니다. 운영 환경의 접근 제어는
+[권한 운영 가이드](docs/org-authz-operations.md)를 참고하세요.
 
 ## 기능
 
@@ -484,7 +487,11 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `ENCRYPTION_KEYS` | 없음 | 콤마로 구분한 64자 hex 키, 첫 번째가 활성 키. `python -c "import secrets; print(secrets.token_hex(32))"` |
 | `JWT_SECRET` | 없음 | 액세스 토큰 서명 키. |
 | `APP_ENV` | `dev` | `production`이면 기동 안전 점검을 하고 개발용 시드를 건너뜁니다. |
-| `ALLOW_FIRST_USER_AS_ADMIN` | `true` | 처음 가입한 사용자가 `super_user`가 됩니다. |
+| `ALLOW_FIRST_USER_AS_ADMIN` | `true` | 개발 환경에서 `ACCOUNT_MAIL_SIGNUP_ENABLED=false`로 기존 가입 방식을 쓸 때만 적용됩니다. 운영에서는 `false`로 둡니다. |
+| `ACCOUNT_PUBLIC_ORIGIN` | 빈 값 | 비밀번호 재설정 링크에 쓰는 공개 HTTPS 주소입니다. 예를 들어 `https://moldyai.com`을 입력합니다. |
+| `ACCOUNT_MAIL_TEST_RECIPIENT` | 빈 값 | 계정 메일 설정을 활성화하기 전에 테스트 메일을 받는 고정 주소입니다. |
+| `ACCOUNT_MAIL_ISSUANCE_PAUSED` | `false` | `true`이면 새 계정 메일 발급을 멈춥니다. 이미 받은 유효한 코드와 링크는 계속 확인할 수 있습니다. |
+| `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `false` | 3D 로그인 배경을 켜는 프런트엔드 빌드 옵션입니다. 3D를 표시할 수 없으면 기본 배경을 씁니다. |
 | `WEEKLY_LIMIT_WRITES_ENABLED` | `false` | 모든 API 프로세스와 실행 워커를 갱신한 뒤 관리자가 구성원 주간 한도를 설정할 수 있게 합니다. |
 | `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `false` | 일반 웹 채팅과 프로젝트 룸의 텍스트 보호를 각각 활성화합니다. 모든 API 복제본과 런 워커를 갱신한 뒤 해당 경로와 회사 정책을 켭니다. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | 읽기 전용 속성이나 힌트를 신뢰할 MCP 출처의 JSON 목록입니다. |
@@ -550,7 +557,7 @@ LLM 키는 화면에서 등록하는 것을 권장합니다. 개발 환경에서
 | 문서 | 내용 |
 |---|---|
 | [docs/docker-quickstart.md](docs/docker-quickstart.md) | Docker Compose로 전체 스택 실행 |
-| [docs/operator-setup.md](docs/operator-setup.md) | 운영 설정, 첫 운영자, TLS, RLS |
+| [docs/operator-setup.md](docs/operator-setup.md) | 운영 설정, 첫 운영자, 계정 메일, TLS, RLS |
 | [docs/org-authz-operations.md](docs/org-authz-operations.md) | 조직·OpenFGA 권한 단계적 적용 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 시스템 아키텍처 |
 | [docs/PRD.md](docs/PRD.md), [docs/PRD-screens.md](docs/PRD-screens.md) | 제품 요구 사항과 화면 |
