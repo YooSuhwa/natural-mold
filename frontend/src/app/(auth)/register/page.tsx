@@ -28,9 +28,9 @@ function RegisterPageInner() {
           )
           register.reset()
           if ('challenge_id' in result) {
-            setEmail(data.email)
-            storeChallenge(result)
-            setChallenge(result)
+            const pending = { ...result, email: data.email }
+            storeChallenge(pending)
+            setChallenge(pending)
           }
         }}
         isLoading={register.isPending}
@@ -41,7 +41,7 @@ function RegisterPageInner() {
   return (
     <SignupCodeForm
       challenge={challenge}
-      email={email}
+      email={challenge.email ?? ''}
       error={confirm.error ?? resend.error}
       busy={confirm.isPending || resend.isPending}
       onVerify={async (code) => {
@@ -52,13 +52,15 @@ function RegisterPageInner() {
       onResend={async () => {
         confirm.reset()
         const result = await resend.mutateAsync(challenge.challenge_id)
-        storeChallenge(result)
-        setChallenge(result)
+        const pending = { ...result, email: challenge.email }
+        storeChallenge(pending)
+        setChallenge(pending)
       }}
       onBack={() => {
         confirm.reset()
         resend.reset()
         storeChallenge(null)
+        setEmail(challenge.email ?? '')
         setChallenge(null)
       }}
     />

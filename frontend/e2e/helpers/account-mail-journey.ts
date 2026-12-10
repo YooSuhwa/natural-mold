@@ -11,6 +11,8 @@ type Stage =
   | 'session_revocation'
   | 'new_login'
 
+const signupSubject = '[몰디] 가입 인증 코드'
+
 interface JourneyOptions {
   browser: Browser
   baseURL: string
@@ -19,6 +21,51 @@ interface JourneyOptions {
   receivedMail: (recipient: string, subject: string, requestedAt: Date) => Promise<string>
   onStage?: (stage: Stage) => void
   checkLocalSignupInput?: boolean
+}
+
+function signupCode(message: string): string {
+  const code = /^\d{6}$/m.exec(message)?.[0]
+  if (!code) throw new Error('Missing signup code')
+  return code
+}
+
+async function submitSignupCode(page: Page, code: string, status: number) {
+  await page.getByLabel('이메일 인증 코드').fill(code)
+  const result = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/auth/register/confirm' &&
+      response.request().method() === 'POST',
+  )
+  await page.getByRole('button', { name: '인증하고 가입하기' }).click()
+  expect((await result).status()).toBe(status)
+}
+
+async function renewSignupCode(
+  page: Page,
+  email: string,
+  initial: string,
+  receivedMail: JourneyOptions['receivedMail'],
+): Promise<string> {
+  const resend = page.getByRole('button', { name: '다시 보내기', exact: true })
+  const codeError = page.locator('form').getByRole('alert')
+  await expect(resend).toBeDisabled()
+  const wrongCode = (initial.startsWith('0') ? '1' : '0') + initial.slice(1)
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await submitSignupCode(page, wrongCode, 422)
+    await expect(codeError).toContainText('인증 코드가 맞지 않아요')
+  }
+  await submitSignupCode(page, initial, 409)
+  await expect(codeError).toContainText('새 코드를 받아 주세요')
+
+  await expect(resend).toBeEnabled({ timeout: 65000 })
+  const resentAt = new Date()
+  await resend.click()
+  const renewed = signupCode(await receivedMail(email, signupSubject, resentAt))
+  expect(renewed !== initial).toBe(true)
+  await expect(page.getByText(email, { exact: false })).toBeVisible()
+  await submitSignupCode(page, initial, 422)
+  await expect(codeError).toContainText('인증 코드가 맞지 않아요')
+  return renewed
 }
 
 async function tabTo(page: Page, target: Locator) {
@@ -75,6 +122,8 @@ export async function verifyAccountMail({
     if (checkLocalSignupInput) {
       const typo = `typo-${email}`
       await requestSignup(signup, typo, oldPassword)
+      await signup.reload()
+      await expect(signup.getByText(typo, { exact: false })).toBeVisible()
       await signup.getByRole('button', { name: '이메일 주소 수정' }).click()
       await expect(signup.locator('#reg-email')).toHaveValue(typo)
     }
@@ -92,11 +141,10 @@ export async function verifyAccountMail({
     ).toBe(401)
 
     onStage?.('signup_email')
-    const verification = await receivedMail(email, '[몰디] 가입 인증 코드', signupRequestedAt)
-    const code = /^\d{6}$/m.exec(verification)?.[0]
-    if (!code) throw new Error('Missing signup code')
+    const initialCode = signupCode(await receivedMail(email, signupSubject, signupRequestedAt))
     const codeField = signup.getByLabel('이메일 인증 코드')
     if (checkLocalSignupInput) {
+      const code = await renewSignupCode(signup, email, initialCode, receivedMail)
       await first.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
       try {
         for (const value of ['012345', code]) {
@@ -109,7 +157,7 @@ export async function verifyAccountMail({
         await signup.evaluate(() => navigator.clipboard.writeText(''))
       }
     } else {
-      await codeField.fill(code)
+      await codeField.fill(initialCode)
     }
     await signup.getByRole('button', { name: '인증하고 가입하기' }).click()
     await signup.waitForURL((url) => url.pathname === '/')

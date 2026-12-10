@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+import pytest
 from sqlalchemy import func, select
 
 from app.config import settings
@@ -121,7 +122,16 @@ async def test_production_signup_cannot_fall_back_when_mail_is_unavailable(raw_c
         assert await db.scalar(select(func.count()).select_from(SignupChallenge)) == 0
 
 
-async def test_pausing_issuance_preserves_only_unexpired_signup_codes(raw_client, monkeypatch):
+@pytest.mark.parametrize(
+    ("expired_field", "error_code"),
+    [
+        ("code_expires_at", "signup_code_expired"),
+        ("expires_at", "signup_challenge_expired"),
+    ],
+)
+async def test_pausing_issuance_preserves_only_unexpired_signup_codes(
+    raw_client, monkeypatch, expired_field, error_code
+):
     await _prepare_mail(monkeypatch)
     monkeypatch.setattr(account_signup, "randbelow", lambda _: 12345)
     expired = await raw_client.post(_REGISTER, json=_ACCOUNT)
@@ -133,7 +143,7 @@ async def test_pausing_issuance_preserves_only_unexpired_signup_codes(raw_client
     async with TestSession() as db, db.begin():
         row = await db.get(SignupChallenge, UUID(expired_id))
         assert row is not None
-        row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        setattr(row, expired_field, datetime.now(UTC) - timedelta(seconds=1))
 
     monkeypatch.setattr(settings, "account_mail_issuance_paused", True)
     blocked = await raw_client.post(_REGISTER, json=_ACCOUNT)
@@ -143,7 +153,7 @@ async def test_pausing_issuance_preserves_only_unexpired_signup_codes(raw_client
         f"{_REGISTER}/confirm", json={"challenge_id": expired_id, "code": "012345"}
     )
     assert stale.status_code == 409
-    assert stale.json()["error"]["code"] == "signup_challenge_expired"
+    assert stale.json()["error"]["code"] == error_code
     current = await raw_client.post(
         f"{_REGISTER}/confirm",
         json={"challenge_id": active.json()["challenge_id"], "code": "012345"},
