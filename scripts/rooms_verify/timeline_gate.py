@@ -28,7 +28,7 @@ from ag_ui_acceptance.openfga import acceptance_openfga
 from ag_ui_acceptance.processes import command, ports
 from ag_ui_acceptance.stack_sources import digest, revision, stage
 from e2e_runner_contract import E2eDsns
-from e2e_runner_environment import assert_node22, build_lane_environment
+from e2e_runner_environment import assert_pinned_node, build_lane_environment
 
 SCENARIOS = (
     "preflight",
@@ -265,7 +265,7 @@ def run(args: argparse.Namespace) -> None:
             raise ValueError("--fault-check requires --scenario faults")
         receipt["selected_fault_checks"] = checks
     try:
-        assert_node22()
+        assert_pinned_node()
         with ExitStack() as cleanup:
             source = tempfile.TemporaryDirectory(prefix=".moldy-test-run.rooms-timeline-")
             root = Path(source.name).resolve()

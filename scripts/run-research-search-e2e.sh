@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run with the project's backend Python, Node 22, pnpm, Chromium, and PostgreSQL 16 installed.
 # MOLDY_GATE_PYTHON and PG_BINDIR can select the prepared tools in a secondary worktree.
 set -euo pipefail
 if [[ ${1:-} != --isolated ]]; then
@@ -16,7 +15,7 @@ py=${MOLDY_GATE_PYTHON:-"$repo/backend/.venv/bin/python"}
 pgbin=${PG_BINDIR:-$(pg_config --bindir)}
 base=$E2E_RESEARCH_BASE_PORT
 [[ $base =~ ^[0-9]+$ && $base -ge 1024 && $base -le 65532 ]]
-[[ $(node -p 'process.versions.node.split(".")[0]') == 22 ]]
+[[ $(node --version) == "v$(cat "$repo/.node-version")" ]]
 [[ $("$pgbin/postgres" --version) == *" 16."* ]]
 [[ -z $PLAYWRIGHT_BROWSERS_PATH ]] && unset PLAYWRIGHT_BROWSERS_PATH
 
@@ -86,14 +85,15 @@ def copy_file(src, dst):
             raise
         shutil.copy2(src, dst)
 deps = (repo / "frontend/node_modules").resolve(strict=True)
-store = next(p.parent for p in (deps / "next").resolve().parents if p.name == ".pnpm")
+store = next(p.parent for p in (deps / "next").resolve().parents if p.name == ".bun")
 shutil.copytree(repo / "frontend", mirror / "frontend", ignore=shutil.ignore_patterns(
     ".next*", "node_modules", ".env*", ".auth", "test-results", "playwright-report", "coverage", "*.tsbuildinfo"
 ))
 for src, dst in [(store, mirror / "node_modules"), (deps, mirror / "frontend/node_modules")]:
     shutil.copytree(src, dst, symlinks=True, copy_function=copy_file)
-for name in ("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"):
+for name in ("package.json", ".node-version", "bun.lock", "bunfig.toml"):
     shutil.copy2(repo / name, mirror / name)
+shutil.copytree(repo / "packages", mirror / "packages", symlinks=True)
 skill_deps = deps.parents[1] / "backend/skill-node/node_modules"
 target = mirror / "backend/skill-node/node_modules"
 target.parent.mkdir(parents=True)
@@ -101,8 +101,8 @@ target.symlink_to(skill_deps.resolve(strict=True), target_is_directory=True)
 PY
 cd "$run/workspace/frontend"
 export NODE_PATH
-NODE_PATH=$(node -p 'require("node:path").dirname(require("node:fs").realpathSync("node_modules/next"))'):"$run/workspace/node_modules/.pnpm/node_modules"
-pnpm prepare:assets > "$run/frontend.log" 2>&1
+NODE_PATH=$(node -p 'require("node:path").dirname(require("node:fs").realpathSync("node_modules/next"))'):"$run/workspace/node_modules/.bun/node_modules"
+bun run prepare:assets > "$run/frontend.log" 2>&1
 node node_modules/next/dist/bin/next dev --turbopack --hostname 127.0.0.1 \
   --port "$E2E_FRONTEND_PORT" >> "$run/frontend.log" 2>&1 &
 frontend_pid=$!

@@ -53,6 +53,7 @@ def test_frontend_child_runs_from_disposable_source_mirror(tmp_path: Path) -> No
         "root=pathlib.Path(os.environ['MOLDY_TEST_RUN_ROOT']); "
         f"pathlib.Path({str(receipt)!r}).write_text(json.dumps("
         "{'cwd':str(cwd),'root':str(root),'package':(cwd/'package.json').is_file(),"
+        "'node_version':(root/'.node-version').read_text(),"
         "'source':(cwd/'src').is_dir(),'modules':(cwd/'node_modules').is_symlink()}))"
     )
 
@@ -68,6 +69,7 @@ def test_frontend_child_runs_from_disposable_source_mirror(tmp_path: Path) -> No
     payload = json.loads(receipt.read_text())
     assert result.returncode == 0, result.stderr
     assert Path(payload["cwd"]).resolve() == (Path(payload["root"]) / "frontend").resolve()
+    assert payload["node_version"] == (REPO_ROOT / ".node-version").read_text()
     assert payload["package"] is True
     assert payload["source"] is True
     assert payload["modules"] is True
@@ -77,6 +79,7 @@ def test_preparation_ignores_stale_playwright_artifacts_from_source_tree(tmp_pat
     source_root = tmp_path / "source"
     source_frontend = source_root / "frontend"
     source_frontend.mkdir(parents=True)
+    (source_root / ".node-version").write_text("26.15.0\n")
     (source_frontend / "package.json").write_text("{}")
     (source_frontend / "node_modules").mkdir()
     stale_output = source_frontend / "playwright-artifacts/scripted-smoke/stale.txt"
@@ -116,7 +119,7 @@ def test_real_next_type_setup_writes_only_inside_frontend_mirror(tmp_path: Path)
         "const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');"
         "const cwd=process.cwd(),root=fs.realpathSync(process.env.MOLDY_TEST_RUN_ROOT);"
         "if(cwd!==path.join(root,'frontend'))process.exit(42);"
-        "const run=cp.spawnSync('pnpm',['exec','next','typegen'],{cwd,stdio:'inherit'});"
+        "const run=cp.spawnSync('bun',['run','next','typegen'],{cwd,stdio:'inherit'});"
         f"fs.writeFileSync({str(receipt)!r},JSON.stringify({{cwd,code:run.status,tsconfig:fs.existsSync(path.join(cwd,'tsconfig.json'))}}));"
         "process.exit(run.status??70)"
     )

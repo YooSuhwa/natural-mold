@@ -215,7 +215,7 @@ export MIGRATION_DATABASE_URL="$DATABASE_URL"
 # 새 OpenFGA (메모리 저장, 이 세션 전용, 루프백에만 노출)
 export OPENFGA_API_TOKEN="$("$PY" -c 'import secrets; print(secrets.token_urlsafe(32))')"
 docker rm -f moldy-u05-fga 2>/dev/null
-docker run -d --name moldy-u05-fga -p 127.0.0.1:18080:8080 openfga/openfga:v1.22.0 run \
+docker run -d --name moldy-u05-fga -p 127.0.0.1:18080:8080 openfga/openfga:v1.23.0 run \
   --authn-method=preshared --authn-preshared-keys="$OPENFGA_API_TOKEN" --playground-enabled=false
 export OPENFGA_API_URL=http://127.0.0.1:18080
 

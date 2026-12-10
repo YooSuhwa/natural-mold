@@ -65,9 +65,9 @@ uv run --directory backend python ../scripts/p0/rls_counter.py  # 반례 2건 �
 docker network create fga-net
 docker network connect --alias fgapg fga-net rls-pg
 docker exec rls-pg psql -U owner -d moldy -c "create database openfga"
-docker run --rm --network fga-net openfga/openfga:v1.22.0 migrate \
+docker run --rm --network fga-net openfga/openfga:v1.23.0 migrate \
   --datastore-engine postgres --datastore-uri 'postgres://owner:pw@fgapg:5432/openfga?sslmode=disable'
-docker run -d --name fga --network fga-net -p 127.0.0.1:18091:8080 openfga/openfga:v1.22.0 run \
+docker run -d --name fga --network fga-net -p 127.0.0.1:18091:8080 openfga/openfga:v1.23.0 run \
   --datastore-engine postgres --datastore-uri 'postgres://owner:pw@fgapg:5432/openfga?sslmode=disable'
 
 export OPENFGA_URL=http://127.0.0.1:18091

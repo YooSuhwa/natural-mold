@@ -17,10 +17,11 @@ build/
 *.egg
 
 node_modules
-frontend/node_modules
+**/node_modules
 frontend/.next
 frontend/out
-.pnpm-store
+backend/skill-node/node_modules
+backend/.venv
 package-lock.json
 
 .idea/

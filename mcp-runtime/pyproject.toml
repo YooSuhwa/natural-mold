@@ -5,7 +5,7 @@ description = "Moldy's shared MCP runtime: serves Moldy-defined MCP servers behi
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastmcp==4.1.5",
-    "pyjwt==2.10.1",
+    "pyjwt==2.15.1",
     "uvicorn==0.38.0",
     "httpx2==2.16.0",
     "cryptography==50.0.2",

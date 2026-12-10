@@ -81,14 +81,9 @@ def capture_runtime_directory(
 def run_trusted_process(
     command: list[str],
     repo_root: Path,
-    *,
-    path: str = "/usr/bin:/bin:/usr/sbin:/sbin",
-    disable_package_manager_delegation: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Run an absolute executable with a fixed, secret-free environment."""
-    environment = {"PATH": path, "LC_ALL": "C"}
-    if disable_package_manager_delegation:
-        environment["npm_config_manage_package_manager_versions"] = "false"
+    environment = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
     try:
         return subprocess.run(
             command,
@@ -105,21 +100,9 @@ def run_trusted_process(
 def runtime_version(
     executable: Path,
     repo_root: Path,
-    *,
-    launcher: Path | None = None,
-    path: str = "/usr/bin:/bin:/usr/sbin:/sbin",
-    disable_package_manager_delegation: bool = False,
 ) -> str:
     """Probe a runtime without returning child errors at the trust boundary."""
-    command = [str(executable), "--version"]
-    if launcher is not None:
-        command = [str(launcher), str(executable), "--version"]
-    result = run_trusted_process(
-        command,
-        repo_root,
-        path=path,
-        disable_package_manager_delegation=disable_package_manager_delegation,
-    )
+    result = run_trusted_process([str(executable), "--version"], repo_root)
     if result.returncode != 0:
         raise ProjectGateError("runtime_preflight_failed")
     return (result.stdout or result.stderr).strip()
@@ -145,7 +128,7 @@ LAUNCHER_ENVIRONMENT_NAMES: Final[frozenset[str]] = frozenset(
         "TZ",
         "USER",
         "LOGNAME",
-        "PNPM_HOME",
+        "BUN_INSTALL",
         "CI",
         DOCKER_ENVIRONMENT_NAME,
         DOCKER_IDENTITY_ENVIRONMENT_NAME,
@@ -203,7 +186,7 @@ def run_profile_with_environment(
     repo_root: Path,
     inherited_environment: dict[str, str],
     *,
-    trusted_pnpm: Path,
+    trusted_bun: Path,
 ) -> int:
     """Run the lifecycle child and validate its manifest only after child success."""
     if profile.workers != 1 or profile.retries != 0:
@@ -232,18 +215,18 @@ def run_profile_with_environment(
         }
     )
     command = [
-        str(trusted_pnpm),
-        "--dir",
+        str(trusted_bun),
+        "run",
+        "--cwd",
         "frontend",
         f"test:e2e:{profile.lane}",
-        "--",
         f"--project={profile.project}",
         profile.spec,
     ]
     try:
         completed = subprocess.run(command, cwd=repo_root, env=environment, check=False)
     except OSError as error:
-        raise ProjectGateError("pnpm_start_failed") from error
+        raise ProjectGateError("bun_start_failed") from error
     if completed.returncode != 0:
         return completed.returncode
     return 0 if _run_cleanup_checker(manifest, repo_root, environment) else 1

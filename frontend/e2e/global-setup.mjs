@@ -85,7 +85,7 @@ async function assertSkillNodeDependencies() {
     throw new Error(
       [
         `Missing backend skill-node dependencies: ${missing.join(', ')}`,
-        'Run `pnpm install --frozen-lockfile` from the repository root before full E2E.',
+        'Run `bun install --frozen-lockfile` from the repository root before full E2E.',
         'These packages are required by execute_in_skill document artifact tests.',
       ].join('\n'),
     )

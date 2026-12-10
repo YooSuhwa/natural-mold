@@ -102,7 +102,7 @@ body:
     attributes:
       label: 실행 환경
       options:
-        - 로컬 개발 (uv·pnpm)
+        - 로컬 개발 (uv·Bun)
         - docker-compose
         - Kubernetes
         - 기타

@@ -123,7 +123,7 @@ def _validate_child(
                 payload = _read_json(path)
                 if set(payload) != E2E_KEYS or payload.get("skipped_ids") != []:
                     raise LifecycleError("F2 E2E child final schema is invalid")
-                validate_payload(payload, repository_root=repo_root, receipt_path=path)
+                validate_payload(dict(payload), repository_root=repo_root, receipt_path=path)
             case _:
                 raise LifecycleError("F2 catalog node kind is unsupported")
     except (ProjectGateError, ManifestValidationError, OSError, ValueError) as error:
@@ -155,7 +155,7 @@ def validate_f2(
         or aggregate.get("status") != "passed"
         or aggregate.get("failure_reason") is not None
         or not isinstance(runtime, dict)
-        or set(runtime) != {"python", "node", "pnpm"}
+        or set(runtime) not in ({"python", "node", "bun"}, {"python", "node", "pnpm"})
         or not all(isinstance(value, str) and value for value in runtime.values())
         or aggregate.get("expected_node_ids") != expected
         or aggregate.get("executed_node_ids") != expected
@@ -270,6 +270,7 @@ def _validate_final_e2e(
     payload = _read_json(path)
     screenshots = payload.get("screenshots")
     selected = payload.get("selected_ids")
+    executed = payload.get("executed_ids")
     if (
         set(payload) != E2E_KEYS
         or payload.get("lane") != lane
@@ -288,9 +289,9 @@ def _validate_final_e2e(
         or not isinstance(selected, list)
         or not selected
         or not all(isinstance(item, str) for item in selected)
-        or not isinstance(payload.get("executed_ids"), list)
-        or not all(isinstance(item, str) for item in payload["executed_ids"])
-        or selected != payload.get("executed_ids")
+        or not isinstance(executed, list)
+        or not all(isinstance(item, str) for item in executed)
+        or selected != executed
         or len(selected) != len({str(item) for item in selected})
         or payload.get("unexpected_failures") != []
         or not isinstance(screenshots, list)
@@ -299,7 +300,7 @@ def _validate_final_e2e(
     ):
         raise LifecycleError("F3 final receipt contract is invalid")
     try:
-        validate_payload(payload, repository_root=repo_root, receipt_path=path)
+        validate_payload(dict(payload), repository_root=repo_root, receipt_path=path)
     except (ManifestValidationError, OSError, ValueError) as error:
         raise LifecycleError("F3 final receipt failed canonical validation") from error
     return payload
@@ -309,12 +310,12 @@ def validate_f3(
     repo_root: Path, attempt_dir: Path, attempt_id: str, head: str
 ) -> tuple[dict[str, JSONValue], dict[str, JSONValue], dict[str, JSONValue]]:
     """Validate the three final-only E2E receipts and manual QA attestation."""
-    receipts = tuple(
+    scripted, capture, live = (
         _validate_final_e2e(repo_root, attempt_dir / name, attempt_id, head)
         for name in ("f3-scripted.json", "f3-capture.json", "f3-live.json")
     )
-    _validate_manual_qa(attempt_dir, attempt_id, head, receipts[1])
-    return receipts
+    _validate_manual_qa(attempt_dir, attempt_id, head, capture)
+    return scripted, capture, live
 
 
 def _validate_manual_qa(
@@ -383,7 +384,9 @@ def _validate_manual_qa(
         "Scripted-SHA256": _digest_bytes(_read_regular(attempt_dir / "f3-scripted.json")),
         "Capture-SHA256": _digest_bytes(_read_regular(attempt_dir / "f3-capture.json")),
         "Live-SHA256": _digest_bytes(_read_regular(attempt_dir / "f3-live.json")),
-        "Screenshot-Inventory-SHA256": _digest_json({"screenshots": screenshot_inventory}),
+        "Screenshot-Inventory-SHA256": _digest_json(
+            {"screenshots": list[JSONValue](screenshot_inventory)}
+        ),
         "File-Probe-Count": "24",
         "View-Count": "24",
         "Visual": "PASS",

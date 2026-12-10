@@ -1,22 +1,32 @@
-FROM node:22-slim AS skill-node
+FROM node:26.15.0-slim AS skill-node
 
 WORKDIR /app
 
-RUN corepack enable pnpm
+RUN npm install --global bun@1.4.5
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json bun.lock bunfig.toml ./
+COPY frontend/package.json ./frontend/package.json
+COPY office/package.json ./office/package.json
+COPY packages/room-client/package.json ./packages/room-client/package.json
+COPY packages/design-tokens/package.json ./packages/design-tokens/package.json
 COPY backend/skill-node/package.json ./backend/skill-node/package.json
 COPY vendor/ ./vendor/
-RUN pnpm install --frozen-lockfile --prod --filter @moldy/skill-node-runtime... --ignore-scripts
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    BUN_CONFIG_HTTP_IDLE_TIMEOUT=30 bun install --network-concurrency 8 --frozen-lockfile --prod --filter @moldy/skill-node-runtime --ignore-scripts
 
-FROM node:22-slim AS node-runtime
+FROM node:26.15.0-slim AS node-runtime
 
 FROM python:3.12-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+RUN node --version
 COPY --from=skill-node /app/node_modules ./node_modules
 COPY --from=skill-node /app/backend/skill-node ./backend/skill-node
 

@@ -2,13 +2,13 @@
 
 제품 홈은 `/office/`에서 연다. 열람 가능한 활성 룸이 하나면 바로 들어가고, 둘 이상이면 목록에서 고른다. `/office/rooms`에서는 방이 하나여도 목록이 열린다.
 
-시연 화면 `/office/studio`에는 여섯 직원과 접수대 전서구가 있다. 기존 룸의 직원을 연결하면 그 직원이 저장한 외형으로 여가를 시연할 수 있다. 저장소 루트에서 Node 22와 pnpm을 사용한다.
+시연 화면 `/office/studio`에는 여섯 직원과 접수대 전서구가 있다. 기존 룸의 직원을 연결하면 그 직원이 저장한 외형으로 여가를 시연할 수 있다. 저장소 루트에서 Node 26.15.0와 Bun 1.4.5를 사용한다.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm --dir office dev
-pnpm --dir office test
-pnpm --dir office build
+bun install --frozen-lockfile
+bun run --cwd office dev
+bun run --cwd office test
+bun run --cwd office build
 ```
 
 ## 장면 검수
@@ -25,7 +25,7 @@ pnpm --dir office build
 측정은 각 장면을 약 1초간 예열한 후 4.5초간 진행한다. 측정 중 페이지를 가리거나 창 크기를 바꾸면 다시 측정해야 한다. 기기 모델과 측정 결과를 함께 기록한다. 휴대전화에서는 데스크톱에서 빌드한 뒤 같은 네트워크에서 아래 미리보기 서버의 `/office/?measure`를 연다.
 
 ```sh
-pnpm --dir office preview --host <Mac의-LAN-IP> --port 4373 --strictPort
+bun run --cwd office preview --host <Mac의-LAN-IP> --port 4373 --strictPort
 ```
 
 ## 같은 출처에서 룸 열기
@@ -89,7 +89,7 @@ backend/.venv/bin/python scripts/rooms_verify/timeline_gate.py --revision HEAD -
 export OFFICE_APP_URL=http://localhost:8080
 office_fixture=$(mktemp -d)
 office_results=output/e2e-captures/office-leisure
-pnpm --dir frontend exec playwright codegen --save-storage="$office_fixture/manager.state.json" "$OFFICE_APP_URL/login"
+bun run --cwd frontend playwright codegen --save-storage="$office_fixture/manager.state.json" "$OFFICE_APP_URL/login"
 ```
 
 브라우저에서 테스트 계정으로 로그인하고 해당 룸의 조직을 선택한 후 창을 닫으면 세션이 저장된다. 같은 디렉터리에 `ready.json`을 작성한다. 다음 예시의 값을 실제 URL과 UUID로 바꾼다. `agent_ids`는 미니·책, 통통·연필 순서다. 세션 파일은 임시 디렉터리에 두고 검수 결과만 공유한다.
@@ -114,7 +114,7 @@ node scripts/rooms_verify/office_leisure_browser.mjs "$office_fixture/ready.json
 
 ```sh
 # 별도 터미널에서 실행
-pnpm --dir office dev --host 127.0.0.1 --port 4371 --strictPort
+bun run --cwd office dev --host 127.0.0.1 --port 4371 --strictPort
 
 # 저장소 루트에서 실행
 node scripts/rooms_verify/office_leisure_contacts.mjs http://127.0.0.1:4371/office/studio "$office_fixture" "$office_results/contacts"

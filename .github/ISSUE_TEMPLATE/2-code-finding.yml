@@ -113,7 +113,7 @@ body:
       description: 돌릴 테스트 명령, 또는 앱에서 확인할 순서
       placeholder: |
         cd backend && uv run pytest tests/test_example.py -q
-        cd frontend && pnpm vitest run src/features/example
+        cd frontend && bun run vitest run src/features/example
     validations:
       required: true
   - type: textarea

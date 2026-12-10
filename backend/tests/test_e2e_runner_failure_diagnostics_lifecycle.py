@@ -94,7 +94,7 @@ def _cleanup() -> dict[str, bool]:
 def test_failed_playwright_outcome_reaches_export_finalizer(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(runner, "assert_node22", lambda: None)
+    monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
     monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
     monkeypatch.setattr(
         runner,
@@ -164,7 +164,7 @@ def test_failed_playwright_outcome_reaches_export_finalizer(
 def test_source_rejection_fails_an_otherwise_successful_playwright_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(runner, "assert_node22", lambda: None)
+    monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
     monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
     monkeypatch.setattr(
         runner,

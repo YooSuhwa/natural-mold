@@ -19,7 +19,7 @@ def test_scripted_capture_project_reaches_resource_provisioning(
 ) -> None:
     """Given a capture project, when the runner starts, then provisioning receives it."""
     observed: list[tuple[Lane, Project]] = []
-    monkeypatch.setattr(runner, "assert_node22", lambda: None)
+    monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
     monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
 
     def observe_project(lane: Lane, project: Project) -> None:

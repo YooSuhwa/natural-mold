@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import shutil
 import subprocess
 from contextlib import suppress
@@ -92,9 +91,9 @@ def typescript_receipts(root: Path, output: Path, env: dict[str, str], logs: Pat
                 timeout=10,
                 text=True,
             ).strip()
-    if not re.fullmatch(r"v22\.\d+\.\d+", version or ""):
+    if version != "v26.15.0":
         version = None
-        errors.append("node_22_required")
+        errors.append("node_version_mismatch")
 
     def verify(executable: str, files: list[str]) -> list[dict] | None:
         try:
@@ -146,7 +145,7 @@ def typescript_receipts(root: Path, output: Path, env: dict[str, str], logs: Pat
                 captured[name] = {"status": "failed", "errors": ["invalid_sdk_result"]}
     elif not version:
         captured = {
-            name: {"status": "failed", "errors": ["node_22_required"]} for name in available
+            name: {"status": "failed", "errors": ["node_version_mismatch"]} for name in available
         }
     if missing:
         errors.append("missing_captures")

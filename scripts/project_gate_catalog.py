@@ -66,7 +66,7 @@ CATALOG: Final[dict[str, GateNode]] = {
         _isolated("frontend-i18n", "frontend", "lint:i18n"),
         _isolated("frontend-type-safety", "frontend", "lint:type-safety"),
         _isolated("frontend-e2e-hygiene", "frontend", "lint:e2e-hygiene"),
-        _isolated("frontend-vitest", "frontend", "exec", "vitest", "run"),
+        _isolated("frontend-vitest", "frontend", "vitest", "run"),
         _isolated("frontend-build", "frontend", "build"),
         GateNode("scripted-full", "e2e", "repo", ("scripted-full",)),
         _isolated(
@@ -162,7 +162,6 @@ CATALOG: Final[dict[str, GateNode]] = {
         _isolated(
             "todo12-frontend-contracts",
             "frontend",
-            "exec",
             "vitest",
             "run",
             "src/lib/chat/langgraph-runtime/__tests__",
@@ -172,7 +171,6 @@ CATALOG: Final[dict[str, GateNode]] = {
         _isolated(
             "todo13-runtime-split-contracts",
             "frontend",
-            "exec",
             "vitest",
             "run",
             "src/lib/chat/langgraph-runtime/__tests__",
@@ -180,7 +178,6 @@ CATALOG: Final[dict[str, GateNode]] = {
         _isolated(
             "todo14-assistant-contracts",
             "frontend",
-            "exec",
             "vitest",
             "run",
             "tests/components/chat/assistant-thread-actions.test.tsx",
@@ -251,7 +248,6 @@ CATALOG: Final[dict[str, GateNode]] = {
         _isolated(
             "todo17-frontend-policy-portability",
             "frontend",
-            "exec",
             "vitest",
             "run",
             "tests/pages/agent-settings-draft.test.ts",
@@ -279,7 +275,6 @@ CATALOG: Final[dict[str, GateNode]] = {
         _isolated(
             "todo19-frontend-todo-contracts",
             "frontend",
-            "exec",
             "vitest",
             "run",
             "src/lib/chat/langgraph-runtime/__tests__/deepagents-state.test.ts",
@@ -300,7 +295,6 @@ CATALOG: Final[dict[str, GateNode]] = {
         _isolated(
             "todo20-frontend-compaction-contracts",
             "frontend",
-            "exec",
             "vitest",
             "run",
             "src/lib/chat/langgraph-runtime/__tests__/compaction-events.test.ts",
@@ -308,7 +302,6 @@ CATALOG: Final[dict[str, GateNode]] = {
         _isolated(
             "todo21-runtime-settings-contracts",
             "frontend",
-            "exec",
             "vitest",
             "run",
             "tests/pages/agent-settings-draft.test.ts",
@@ -343,7 +336,6 @@ CATALOG: Final[dict[str, GateNode]] = {
         _isolated(
             "todo22-frontend-quality",
             "frontend",
-            "exec",
             "vitest",
             "run",
             "src/lib/hooks/__tests__/use-approval-deadline.test.tsx",

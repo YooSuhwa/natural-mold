@@ -53,7 +53,7 @@ def test_composite_success_aggregates_every_node(
     assert payload["status"] == "passed"
     assert payload["expected_node_ids"] == list(expected)
     assert payload["executed_node_ids"] == list(expected)
-    assert payload["runtime"] == {"python": "3.12.9", "node": "22.1.0", "pnpm": "10.0.0"}
+    assert payload["runtime"] == {"python": "3.12.9", "node": "26.15.0", "bun": "1.4.5"}
     assert [node["status"] for node in payload["nodes"]] == ["passed", "passed"]
 
 
@@ -200,8 +200,8 @@ def test_composite_environment_drops_secrets(tmp_path: Path, process: ModuleType
     docker_identity = synthetic_docker_identity()
     trusted = process.TrustedToolchain(
         Path("/trusted/python"),
-        Path("/trusted/node22/bin/node"),
-        Path("/trusted/pnpm/bin/pnpm"),
+        Path("/trusted/node26/bin/node"),
+        Path("/trusted/bun/bin/bun"),
         Path("/trusted/uv"),
         tmp_path,
         "tester",
@@ -236,5 +236,4 @@ def test_composite_environment_drops_secrets(tmp_path: Path, process: ModuleType
         "MOLDY_GATE_UV": "/trusted/uv",
         "MOLDY_GATE_DOCKER": "/usr/local/bin/docker",
         "MOLDY_GATE_DOCKER_IDENTITY": process.docker_identity_token(docker_identity),
-        "npm_config_manage_package_manager_versions": "false",
     }

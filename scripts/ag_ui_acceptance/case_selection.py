@@ -50,8 +50,8 @@ def resolve_case_specs(
         command(
             "playwright-list",
             [
-                "pnpm",
-                "exec",
+                "bun",
+                "run",
                 "playwright",
                 "test",
                 "--list",

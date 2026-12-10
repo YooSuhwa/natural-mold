@@ -76,18 +76,18 @@ def run_pending_browser(
             }
             with open(state_file, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
                 json.dump(payload, f)
-            command("assets", ["pnpm", "run", "prepare:assets"], web, web_env, private)
+            command("assets", ["bun", "run", "prepare:assets"], web, web_env, private)
             command(
                 "build",
-                ["pnpm", "exec", "next", "build", "--webpack"],
+                ["bun", "run", "next", "build", "--webpack"],
                 web,
                 web_env,
                 private,
                 timeout=900,
             )
             serve = [
-                "pnpm",
-                "exec",
+                "bun",
+                "run",
                 "next",
                 "start",
                 "--hostname",

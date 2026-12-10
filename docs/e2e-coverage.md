@@ -14,8 +14,8 @@ The scripted `ag-ui-history-pagination.spec.ts` opens 11-, 50- and 100-turn priv
 
 ## How to run (owned throwaway stack)
 
-Use Node 22, install locked dependencies (`uv sync --frozen` in backend,
-`pnpm install --frozen-lockfile` at the root), and start Docker. From the repo root:
+Use Node 26.15.0, install locked dependencies (`uv sync --frozen` in backend,
+`bun install --frozen-lockfile` at the root), and start Docker. From the repo root:
 
 ```bash
 # Focused work: run only the changed feature specs first.
@@ -42,8 +42,8 @@ token count, request count and average can be lower than the previous all-organi
 all-time totals. Filters apply to the history, chart and CSV. The legacy
 `GET /api/usage/daily` still includes all organizations for the caller.
 
-Run `pnpm test:e2e:scripted --project=scripted-full e2e/member-usage-limits.spec.ts`
-from `frontend/` with Node 22. Separate administrator and member sessions verify
+Run `bun run test:e2e:scripted --project=scripted-full e2e/member-usage-limits.spec.ts`
+from `frontend/` with Node 26.15.0. Separate administrator and member sessions verify
 weekly and monthly balances, mobile and keyboard interaction, a rejected submission,
 and a provider call stopped on resume. The second scenario compares the chart, table
 and downloaded CSV with the scoped API across both organizations and all three axes.

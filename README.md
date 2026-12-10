@@ -370,11 +370,11 @@ docker compose -f docker-compose.yml -f docker-compose.office.yml up -d --build
 
 To explore the scene first, open the [six-agent demo](http://localhost:8080/office/studio).
 
-To run just the demo locally, use Node.js 22 and pnpm from the repository root:
+To run just the demo locally, use Node.js 26.15.0 and Bun 1.4.5 from the repository root:
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm --dir office dev
+bun install --frozen-lockfile
+bun run --cwd office dev
 ```
 
 Open `/office/studio` on the local address printed by Vite. See the [Office guide](office/README.md) to connect the dev server to your Moldy web app and API.
@@ -483,7 +483,7 @@ effect. Requests expire after 24 hours by default (`APPROVAL_TTL_MINUTES`).
 ## Local development
 
 Requirements: [uv](https://docs.astral.sh/uv/) (installs Python 3.12),
-Node.js 22 (`.node-version`) with [pnpm](https://pnpm.io/), and Docker for
+Node.js 26.15.0 (`.node-version`) with [Bun 1.4.5](https://bun.com/), and Docker for
 PostgreSQL.
 
 ```bash
@@ -508,8 +508,8 @@ uv run python -m app.jobs.worker
 # Frontend (http://localhost:3000), in another terminal
 cd frontend
 cp .env.example .env.local      # NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
-pnpm install
-pnpm dev
+bun install
+bun run dev
 ```
 
 `backend/.env.example` turns on `E2E_SEED_USER_ENABLED`, which creates a local
@@ -522,7 +522,7 @@ links `backend/.env` to the main checkout so all worktrees share the same
 database, `ENCRYPTION_KEYS` and `JWT_SECRET`. When running several backends,
 keep the frontend port, backend port, `CORS_ALLOWED_ORIGINS` and
 `NEXT_PUBLIC_API_BASE_URL` matched, and fix the port with
-`pnpm dev -- --port <port>`. A PostgreSQL advisory lock elects one scheduler
+`bun run dev -- --port <port>`. A PostgreSQL advisory lock elects one scheduler
 leader per shared database. Another backend takes over if the leader loses its
 connection, and the leader reconciles changes made through other backends.
 
@@ -577,7 +577,7 @@ See the [environment file](backend/.env.example) for the full configuration.
 | `SKILL_SANDBOX_ENABLED` | `false` (`true` in the Docker stack) | Run each skill script in a throwaway OpenSandbox sandbox. No fallback to the host when the server is down. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, empty | Sandbox server address and key. The Docker stack sets both (`opensandbox:8090`, a generated key). |
 | `SKILL_SANDBOX_USE_SERVER_PROXY` | `false` (`true` in the Docker stack) | Reach the sandboxes through the server; needed when the backend runs in a container. |
-| `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (`moldy-skill-sandbox:local` in the Docker stack) | Sandbox image. `moldy-skill-sandbox` also has Node 22 and the skill-node packages. |
+| `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (`moldy-skill-sandbox:local` in the Docker stack) | Sandbox image. `moldy-skill-sandbox` also has Node 26.15.0 and the skill-node packages. |
 | `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY` | `1`, `512Mi` | Limits per sandbox. |
 | `GUARDRAIL_PII_MODEL_URL` | empty (`http://pii-detector:8095` in the Docker stack) | Guardrail Korean model service and default for Settings → Guardrail model. Rules-only policies can use ko-pii. Text protection that requires the model holds affected requests if it is unavailable. |
 | `GUARDRAIL_PII_MODEL_API_KEY`, `GUARDRAIL_PII_MODEL_TIMEOUT_SECONDS` | empty, `15` | Bearer key, only if the service sets `PII_DETECTOR_API_KEY`; request timeout. |
@@ -599,10 +599,10 @@ retention settings are listed in full in
 |---|---|---|
 | Backend unit (SQLite in memory) | `cd backend && uv run pytest -n 4` (up to `-n 8` on a fast machine) | about 5–7 min |
 | Backend lint | `cd backend && uv run ruff check .` (Ruff 0.16.5) | seconds |
-| Frontend unit (vitest) | `cd frontend && pnpm test -- --run` | about 2.5 min |
-| Frontend checks | `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm build` | a few minutes |
+| Frontend unit (vitest) | `cd frontend && bun run test -- --run` | about 2.5 min |
+| Frontend checks | `bun run lint`, `bun run tsc --noEmit`, `bun run build` | a few minutes |
 | Native PostgreSQL lane (needs Docker) | `bash scripts/run-isolated-postgres-tests.sh all --manifest <file>.json` | about 6 min with the cached template database (PR #315); longer without it |
-| E2E (Playwright) | `cd frontend && pnpm test:e2e` | depends on the project |
+| E2E (Playwright) | `cd frontend && bun run test:e2e` | depends on the project |
 
 - The PostgreSQL lane starts a throwaway PostgreSQL 16 container, migrates it,
   runs the integration tests, and records what it created so it can be cleaned

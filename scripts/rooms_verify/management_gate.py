@@ -21,7 +21,7 @@ from ag_ui_acceptance.openfga import acceptance_openfga
 from ag_ui_acceptance.processes import command, managed, ports, scrub_logs, wait_ready
 from ag_ui_acceptance.stack_sources import digest, revision, stage
 from e2e_runner_contract import E2eDsns
-from e2e_runner_environment import assert_node22, build_lane_environment
+from e2e_runner_environment import assert_pinned_node, build_lane_environment
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -80,15 +80,15 @@ def run_browser(
     web_env = {key: value for key, value in env.items() if key in public_keys}
     web_env["NEXT_TELEMETRY_DISABLED"] = "1"
     try:
-        command("assets", ["pnpm", "run", "prepare:assets"], web, web_env, logs)
+        command("assets", ["bun", "run", "prepare:assets"], web, web_env, logs)
         command(
-            "build", ["pnpm", "exec", "next", "build", "--webpack"], web, web_env, logs, timeout=900
+            "build", ["bun", "run", "next", "build", "--webpack"], web, web_env, logs, timeout=900
         )
         with managed(
             "next",
             [
-                "pnpm",
-                "exec",
+                "bun",
+                "run",
                 "next",
                 "start",
                 "--hostname",
@@ -262,12 +262,12 @@ def main() -> None:
     receipt = {
         "source_commit": sha,
         "started": datetime.now(UTC).isoformat(),
-        "openfga_image": "openfga/openfga:v1.22.0",
+        "openfga_image": "openfga/openfga:v1.23.0",
         "modes": {},
         "status": "failed",
     }
     try:
-        assert_node22()
+        assert_pinned_node()
         with tempfile.TemporaryDirectory(prefix=".moldy-test-run.rooms-") as temporary:
             root = Path(temporary).resolve()
             repo = stage(ROOT, sha, ROOT, root, ROOT, False, require_protocol=False)

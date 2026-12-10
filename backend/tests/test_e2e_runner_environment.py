@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import e2e_runner_environment as environment_module
 from e2e_runner_contract import E2eContractError, Project, build_e2e_dsns
-from e2e_runner_environment import assert_node22, build_lane_environment
+from e2e_runner_environment import assert_pinned_node, build_lane_environment
 
 
 def _environment(tmp_path: Path, project: Project = "scripted-smoke") -> dict[str, str]:
@@ -98,18 +98,20 @@ def test_isolated_next_build_directory_uses_dot_next_component(
     assert tmp_path / "frontend" / "next" / project != build_directory
 
 
-@pytest.mark.parametrize(("version", "accepted"), [("v22.22.3\n", True), ("v25.8.1\n", False)])
-def test_node_major_guard_is_exact_and_preprovision(
+@pytest.mark.parametrize(
+    ("version", "accepted"), [("v26.15.0\n", True), ("v26.14.0\n", False), ("v22.22.3\n", False)]
+)
+def test_node_version_guard_is_exact_and_preprovision(
     monkeypatch: pytest.MonkeyPatch, version: str, accepted: bool
 ) -> None:
     completed = environment_module.subprocess.CompletedProcess(["node"], 0, version, "")
     monkeypatch.setattr(environment_module.subprocess, "run", lambda *_args, **_kwargs: completed)
 
     if accepted:
-        assert_node22()
+        assert_pinned_node()
     else:
-        with pytest.raises(E2eContractError, match="node_major_mismatch"):
-            assert_node22()
+        with pytest.raises(E2eContractError, match="node_version_mismatch"):
+            assert_pinned_node()
 
 
 def test_chat_goal_notifications_only_forward_scripted_full_opt_in(

@@ -1,17 +1,18 @@
-FROM node:22-alpine AS builder
+FROM node:26.15.0-alpine AS builder
 
 WORKDIR /app
 
-RUN corepack enable pnpm
+RUN npm install --global bun@1.4.5
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json bun.lock bunfig.toml .node-version ./
 COPY packages/room-client/package.json ./packages/room-client/
 COPY packages/design-tokens/package.json ./packages/design-tokens/
 COPY office/package.json ./office/package.json
 COPY frontend/package.json ./frontend/package.json
 COPY backend/skill-node/package.json ./backend/skill-node/package.json
 COPY vendor/ ./vendor/
-RUN pnpm install --frozen-lockfile --filter frontend...
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    BUN_CONFIG_HTTP_IDLE_TIMEOUT=30 bun install --network-concurrency 8 --frozen-lockfile
 
 COPY packages/room-client/src ./packages/room-client/src
 COPY packages/design-tokens/tokens.css ./packages/design-tokens/
@@ -25,13 +26,11 @@ ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
 
 WORKDIR /app/frontend
-RUN pnpm build
+RUN bun run build
 
-FROM node:22-alpine AS runner
+FROM node:26.15.0-alpine AS runner
 
 WORKDIR /app
-
-RUN corepack enable pnpm
 
 COPY --from=builder /app/frontend/.next/standalone ./
 COPY --from=builder /app/frontend/.next/static ./frontend/.next/static

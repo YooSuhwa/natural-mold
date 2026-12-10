@@ -1,25 +1,18 @@
 {
   "private": true,
-  "packageManager": "pnpm@9.15.9",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "prepare": "husky",
-    "check": "pnpm run lint:comments && pnpm run check:be && pnpm run check:fe",
+    "check": "bun run lint:comments && bun run check:be && bun run check:fe",
     "lint:comments": "uv run --no-project --python 3.12 --with-requirements scripts/comment_audit/requirements.txt python scripts/comment_audit/lint.py",
     "check:be": "cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q",
-    "check:fe": "cd frontend && pnpm lint && pnpm format:check && pnpm test --run",
-    "check:e2e": "cd frontend && pnpm test:e2e"
+    "check:fe": "cd frontend && bun run lint && bun run format:check && bun run test --run",
+    "check:e2e": "cd frontend && bun run test:e2e"
   },
   "devDependencies": {
     "husky": "^9.1.7",
     "lint-staged": "^16.4.0",
     "prettier": "^3.8.1"
-  },
-  "pnpm": {
-    "ignoredOptionalDependencies": [
-      "@img/sharp-*",
-      "@img/sharp-libvips-*",
-      "sharp"
-    ]
   },
   "lint-staged": {
     "backend/**/*.py": [
@@ -32,9 +25,38 @@
       "frontend/node_modules/.bin/eslint --config frontend/eslint.config.mjs --fix"
     ],
     "frontend/**/*.{ts,tsx}": [
-      "pnpm --dir frontend lint:i18n",
-      "pnpm --dir frontend lint:type-safety",
-      "pnpm --dir frontend lint:e2e-hygiene"
+      "bun run --cwd frontend lint:i18n",
+      "bun run --cwd frontend lint:type-safety",
+      "bun run --cwd frontend lint:e2e-hygiene"
     ]
-  }
+  },
+  "overrides": {
+    "@eslint/eslintrc>js-yaml": "4.3.3",
+    "@tailwindcss/postcss>postcss": "8.5.34",
+    "@typescript-eslint/typescript-estree>minimatch": "11.0.12",
+    "browserslist@<=4.28.6": "4.29.6",
+    "cross-spawn": "7.1.2",
+    "docx>nanoid": "5.1.16",
+    "ip-address@<=10.3.0": "10.7.7",
+    "jsdom>undici": "7.30.5",
+    "katex@<0.18.2": "0.19.1",
+    "mermaid>dompurify": "3.5.1",
+    "minimatch@3>brace-expansion": "1.1.22",
+    "pptxgenjs>image-size": "2.3.0",
+    "proxy-addr": "2.0.8",
+    "source-map-js@<1.2.2": "1.2.4",
+    "streamdown>mermaid": "11.17.2",
+    "zod@>=4 <4.6.6": "4.6.7"
+  },
+  "trustedDependencies": [
+    "msw",
+    "sharp"
+  ],
+  "workspaces": [
+    "frontend",
+    "office",
+    "packages/room-client",
+    "packages/design-tokens",
+    "backend/skill-node"
+  ]
 }

@@ -105,12 +105,13 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
         working-directory: .
       - run: uv sync --frozen --all-extras
       - name: Measure the backend unit shard
@@ -301,14 +302,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter @moldy/office...
-      - run: pnpm --dir office build
-      - run: pnpm --dir office test
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd office build
+      - run: bun run --cwd office test
       - name: Build the Office gateway image
         run: docker build -f office/gateway/Dockerfile .
 
@@ -325,16 +327,18 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
         working-directory: .
       - run: uv sync --frozen --all-extras
         working-directory: backend
-      - run: pnpm lint
+      - run: bun run preflight
+      - run: bun run lint
       - name: Detect dependencies left behind by deleted features
         env:
           QUALITY_EVENT_NAME: ${{ github.event_name }}
@@ -344,14 +348,14 @@ jobs:
         run: |
           base="$(python3 ../backend/scripts/resolve_quality_base.py)"
           node scripts/check-removed-feature.mjs "$base"
-      - run: pnpm lint:i18n
-      - run: pnpm lint:design-system
-      - run: pnpm lint:type-safety
-      - run: pnpm lint:e2e-hygiene
-      - run: pnpm lint:chat-contract
+      - run: bun run lint:i18n
+      - run: bun run lint:design-system
+      - run: bun run lint:type-safety
+      - run: bun run lint:e2e-hygiene
+      - run: bun run lint:chat-contract
       - name: Enforce reviewed frontend coverage floor
         run: python3 ../scripts/run_coverage_gate.py frontend
-      - run: pnpm build
+      - run: bun run build
 
   pr-scripted-smoke:
     if: github.event_name == 'pull_request'
@@ -362,21 +366,22 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-          cache: pnpm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
       - run: uv sync --frozen --all-extras
         working-directory: backend
-      - run: pnpm install --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - name: Install Playwright Chromium
-        run: pnpm --dir frontend exec playwright install --with-deps chromium
+        run: bun run --cwd frontend playwright install --with-deps chromium
       - name: Govern skips and run deterministic PR smoke
         run: |
-          pnpm --dir frontend lint:e2e-skips
+          bun run --cwd frontend lint:e2e-skips
           E2E_RUN_MANIFEST="$PWD/.omo/evidence/project-restart-consolidated-roadmap/ci-pr-smoke.json" \
-            pnpm --dir frontend test:e2e:scripted -- --project=scripted-smoke --workers=1
+            bun run --cwd frontend test:e2e:scripted --project=scripted-smoke --workers=1
       - name: Validate cleanup and redacted artifact contract
         id: pr_smoke_artifact_contract
         if: ${{ always() }}

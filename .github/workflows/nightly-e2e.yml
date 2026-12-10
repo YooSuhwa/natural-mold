@@ -35,22 +35,23 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
-      - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-          cache: pnpm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
       - run: uv sync --frozen --all-extras
         working-directory: backend
-      - run: pnpm install --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - name: Install Playwright Chromium
-        run: pnpm --dir frontend exec playwright install --with-deps chromium
+        run: bun run --cwd frontend playwright install --with-deps chromium
       - name: Govern skips and run deterministic full suite
         env: ${{ matrix.controls }}
         run: |
-          pnpm --dir frontend lint:e2e-skips
+          bun run --cwd frontend lint:e2e-skips
           E2E_RUN_MANIFEST="$PWD/.omo/evidence/project-restart-consolidated-roadmap/ci-nightly-full.json" \
-            pnpm --dir frontend test:e2e:scripted -- --project=scripted-full --workers=1 ${{ join(matrix.specs, ' ') }}
+            bun run --cwd frontend test:e2e:scripted --project=scripted-full --workers=1 ${{ join(matrix.specs, ' ') }}
       - name: Validate cleanup and redacted artifact contract
         id: nightly_artifact_contract
         if: ${{ always() }}

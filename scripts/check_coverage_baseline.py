@@ -13,6 +13,10 @@ from typing import Final
 SCHEMA_VERSION: Final = 1
 MANUAL_POLICY: Final = "reviewed-manual-only"
 SHA40: Final = re.compile(r"[0-9a-f]{40}\Z")
+FRONTEND_MEASUREMENT_COMMANDS: Final = (
+    "pnpm exec vitest --coverage --run",
+    "bun run vitest --coverage --run",
+)
 BACKEND_KEYS: Final = {
     "schema_version",
     "source_commit",
@@ -93,7 +97,7 @@ def _baseline_metric(raw: object, name: str) -> Metric:
 
 
 def _assert_common(
-    baseline: dict[str, object], *, keys: set[str], measurement_command: str
+    baseline: dict[str, object], *, keys: set[str], measurement_commands: tuple[str, ...]
 ) -> None:
     if set(baseline) != keys:
         raise CoverageContractError("coverage baseline keys are invalid")
@@ -106,7 +110,7 @@ def _assert_common(
     source_commit = baseline.get("source_commit")
     if not isinstance(source_commit, str) or SHA40.fullmatch(source_commit) is None:
         raise CoverageContractError("coverage baseline source commit is invalid")
-    if baseline.get("measurement_command") != measurement_command:
+    if baseline.get("measurement_command") not in measurement_commands:
         raise CoverageContractError("coverage baseline command is invalid")
 
 
@@ -117,13 +121,13 @@ def baseline_source_commit(path: Path, kind: str) -> str:
         _assert_common(
             baseline,
             keys=BACKEND_KEYS,
-            measurement_command="uv run pytest --cov=app --cov-report=json",
+            measurement_commands=("uv run pytest --cov=app --cov-report=json",),
         )
     elif kind == "frontend":
         _assert_common(
             baseline,
             keys=FRONTEND_KEYS,
-            measurement_command="pnpm exec vitest --coverage --run",
+            measurement_commands=FRONTEND_MEASUREMENT_COMMANDS,
         )
     else:
         raise CoverageContractError("unsupported coverage baseline kind")
@@ -138,7 +142,7 @@ def check_backend(baseline_path: Path, report_path: Path) -> dict[str, Metric]:
     _assert_common(
         baseline,
         keys=BACKEND_KEYS,
-        measurement_command="uv run pytest --cov=app --cov-report=json",
+        measurement_commands=("uv run pytest --cov=app --cov-report=json",),
     )
     if baseline.get("metric") != "line":
         raise CoverageContractError("backend coverage metric must be line")
@@ -168,7 +172,7 @@ def check_frontend(baseline_path: Path, summary_path: Path) -> dict[str, Metric]
     _assert_common(
         baseline,
         keys=FRONTEND_KEYS,
-        measurement_command="pnpm exec vitest --coverage --run",
+        measurement_commands=FRONTEND_MEASUREMENT_COMMANDS,
     )
     expected_raw = baseline.get("metrics")
     summary = _load(summary_path).get("total")

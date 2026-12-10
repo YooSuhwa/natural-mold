@@ -35,7 +35,7 @@ def test_pre_push_checks_only_changed_branch_tests(tmp_path: Path) -> None:
     tip = git("rev-parse", "HEAD")
     zero = "0" * len(tip)
     log = tmp_path / "calls"
-    for tool in ("uv", "pnpm"):
+    for tool in ("uv", "bun"):
         stub = tmp_path / tool
         stub.write_text(
             '#!/bin/sh\n[ -z "${GIT_DIR+x}${GIT_WORK_TREE+x}" ] || exit 9\n'
@@ -66,6 +66,6 @@ def test_pre_push_checks_only_changed_branch_tests(tmp_path: Path) -> None:
     assert log.read_text().splitlines() == [
         "uv run --locked --extra dev ruff check -- tests/test_sample.py",
         "uv run --locked --extra dev pytest -q tests/test_sample.py",
-        "pnpm exec eslint -- src/example.ts",
-        "pnpm exec vitest related --run --passWithNoTests src/example.ts",
+        "bun run eslint -- src/example.ts",
+        "bun run vitest related --run --passWithNoTests src/example.ts",
     ]

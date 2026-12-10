@@ -75,7 +75,7 @@ services:
       retries: 10
 
   openfga-migrate:
-    image: openfga/openfga:v1.22.0
+    image: openfga/openfga:v1.23.0
     command: migrate
     environment:
       OPENFGA_DATASTORE_ENGINE: postgres
@@ -86,7 +86,7 @@ services:
     restart: on-failure
 
   openfga:
-    image: openfga/openfga:v1.22.0
+    image: openfga/openfga:v1.23.0
     command: run
     environment:
       OPENFGA_DATASTORE_ENGINE: postgres

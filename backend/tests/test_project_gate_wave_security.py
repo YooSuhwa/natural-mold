@@ -29,8 +29,8 @@ from tests.project_gate_wave_support import (
 def _trusted(toolchain: ModuleType, tmp_path: Path) -> TrustedToolchainLike:
     return toolchain.TrustedToolchain(
         Path("/trusted/python"),
-        Path("/trusted/node22/bin/node"),
-        Path("/trusted/pnpm/bin/pnpm"),
+        Path("/trusted/node26/bin/node"),
+        Path("/trusted/bun/bin/bun"),
         Path("/trusted/uv"),
         tmp_path,
         "tester",
@@ -39,7 +39,7 @@ def _trusted(toolchain: ModuleType, tmp_path: Path) -> TrustedToolchainLike:
 
 
 def test_catalog_commands_ignore_path_shadowing(tmp_path: Path) -> None:
-    """Given shadow node/uv/pnpm, when commands build, then only trusted absolute tools appear."""
+    """Given shadow node/uv/bun, when commands build, then only trusted absolute tools appear."""
     catalog = load_module("project_gate_catalog")
     process = load_module("project_gate_process")
     toolchain = load_module("project_gate_toolchain")
@@ -76,11 +76,11 @@ def test_catalog_commands_ignore_path_shadowing(tmp_path: Path) -> None:
     ]
     assert "uv" not in backend
     assert frontend[-3:] == [
-        "/trusted/node22/bin/node",
-        "/trusted/pnpm/bin/pnpm",
+        "/trusted/bun/bin/bun",
+        "run",
         "build",
     ]
-    assert capture[:2] == ["/trusted/node22/bin/node", "/trusted/pnpm/bin/pnpm"]
+    assert capture[:2] == ["/trusted/bun/bin/bun", "run"]
     assert capture[-2:] == [
         "--project=scripted-capture",
         "e2e/chat-langgraph-v3-visual-matrix.spec.ts",

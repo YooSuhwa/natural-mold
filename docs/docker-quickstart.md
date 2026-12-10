@@ -30,7 +30,7 @@ docker compose ps
 | `openfga-migrate` | 1회 | OpenFGA 스키마 마이그레이션 |
 | `openfga` | 상시 | 권한 판정 서버. 호스트 포트 없음 |
 | `init-secrets` | 1회 | `ENCRYPTION_KEYS`, `JWT_SECRET`, `SKILL_SANDBOX_API_KEY`, `STORAGE_S3_*` 키, `MCP_RUNTIME_TOKEN_SECRET`을 생성해 `moldy_runtime` 볼륨에 저장. 두 번째 실행부터는 기존 값을 재사용하고, 파일에 없는 키만 추가 |
-| `skill-sandbox-image` | 1회 | 스킬 샌드박스가 쓰는 이미지 `moldy-skill-sandbox:local`을 빌드(Python 3.12, Node 22, skill-node 패키지, curl, git) |
+| `skill-sandbox-image` | 1회 | 스킬 샌드박스가 쓰는 이미지 `moldy-skill-sandbox:local`을 빌드(Python 3.12, Node 26.15.0, skill-node 패키지, curl, git) |
 | `opensandbox` | 상시 | 스킬 실행 샌드박스 서버(OpenSandbox). 호스트 포트 없음. 아래 "스킬 실행 샌드박스" 참고 |
 | `pii-model-fetch` | 1회 | 가드레일 한국어 모델(schift-ko-pii-v7, 고정 리비전)을 `pii_model` 볼륨에 내려받음. 이미 있으면 재사용. 받지 못해도 `Exited (0)`으로 끝남 |
 | `pii-detector` | 상시 | 한국어 개인정보 탐지 모델 서비스. 모델을 읽으면 `healthy`이며 호스트 포트는 열지 않습니다. 채팅 보호를 적용하려면 아래 설치 설정과 회사 정책을 지정합니다 |
@@ -273,7 +273,7 @@ docker compose down -v     # 중지 + 모든 볼륨 삭제: DB, 업로드·스�
 
 ## 10. 다른 작업 방식과의 관계
 
-- **uv/pnpm 개발 환경** (CLAUDE.md "로컬 개발 환경 세팅"): 코드를 고치며 hot reload로 개발할 때 씁니다.
+- **uv/Bun 개발 환경** (CLAUDE.md "로컬 개발 환경 세팅"): 코드를 고치며 hot reload로 개발할 때 씁니다.
   `docker compose up -d postgres`로 DB만 띄우고 백엔드와 프론트엔드는 호스트에서 실행할 수 있습니다.
   이 경우 `backend/.env`의 `DATABASE_URL`이 `localhost:<MOLDY_POSTGRES_PORT>`를 가리켜야 합니다.
   Docker 전체 스택과 호스트 개발 서버를 동시에 띄우면 8001·3000 포트가 겹치므로 둘 중 하나의 포트를 바꿉니다.

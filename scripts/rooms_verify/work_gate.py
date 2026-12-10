@@ -24,7 +24,7 @@ from ag_ui_acceptance.openfga import acceptance_openfga
 from ag_ui_acceptance.processes import command, ports
 from ag_ui_acceptance.stack_sources import digest, revision, stage
 from e2e_runner_contract import E2eDsns
-from e2e_runner_environment import assert_node22, build_lane_environment
+from e2e_runner_environment import assert_pinned_node, build_lane_environment
 
 SCENARIOS = ("targets", "approval", "runtime", "limits", "omission", "visibility", "browser")
 
@@ -210,7 +210,7 @@ def main() -> None:
         "source_commit": sha,
         "requested_scenarios": cases,
         "started": datetime.now(UTC).isoformat(),
-        "openfga_image": "openfga/openfga:v1.22.0",
+        "openfga_image": "openfga/openfga:v1.23.0",
         "authz_mode": "enforce",
         "model_provider": "loopback_openai_compatible"
         if args.scenario == "file_s17"
@@ -232,7 +232,7 @@ def main() -> None:
     try:
         browser = "browser" in cases or "file_s17" in cases
         if browser:
-            assert_node22()
+            assert_pinned_node()
         with tempfile.TemporaryDirectory(prefix=".moldy-test-run.rooms-work-") as tmp:
             root = Path(tmp).resolve()
             repo = stage(

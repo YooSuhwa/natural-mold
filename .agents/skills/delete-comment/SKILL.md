@@ -19,4 +19,4 @@ uv run --no-project --python 3.12 --with-requirements scripts/comment_audit/requ
 | Excuse | 편법이 남은 위치와 영향, 수정 완료 조건으로 GitHub 이슈를 등록하거나 같은 문제의 기존 이슈를 찾은 뒤 주석을 삭제한다. |
 | Decision Record | `docs/design-docs/adr-*.md`에서 해당 결정을 찾아 빠진 제약·선택 이유·결과를 보완한다. 새 결정이면 ADR을 작성하고 주석을 삭제한다. |
 
-이번에 검토한 주석과 남은 주석을 구분해 보고한다. 이슈와 ADR을 연결하고, 예상 절감 줄 수는 주석만 있는 물리적 줄을 중복 없이 센다. 코드 끝에 붙은 주석은 지워도 그 줄이 남는다. 영향받는 테스트와 `pnpm lint:comments`를 실행한다. 커밋된 변경까지 포함하려면 `pnpm lint:comments --base <기준 커밋>`을 쓴다.
+이번에 검토한 주석과 남은 주석을 구분해 보고한다. 이슈와 ADR을 연결하고, 예상 절감 줄 수는 주석만 있는 물리적 줄을 중복 없이 센다. 코드 끝에 붙은 주석은 지워도 그 줄이 남는다. 영향받는 테스트와 `bun run lint:comments`를 실행한다. 커밋된 변경까지 포함하려면 `bun run lint:comments --base <기준 커밋>`을 쓴다.

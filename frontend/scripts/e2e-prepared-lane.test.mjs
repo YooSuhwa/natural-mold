@@ -57,9 +57,9 @@ function collectListedNodes(report) {
 
 function listProject(lane, project, arguments_ = [], additionalEnvironment = {}) {
   const result = spawnSync(
-    'pnpm',
+    'bun',
     [
-      'exec',
+      'run',
       'playwright',
       'test',
       '--list',
@@ -275,8 +275,8 @@ describe('prepared E2E lane boundary', () => {
 
   it('lists a named project without database or server lifecycle side effects', () => {
     const result = spawnSync(
-      'pnpm',
-      ['exec', 'playwright', 'test', '--list', '--project=scripted-smoke'],
+      'bun',
+      ['run', 'playwright', 'test', '--list', '--project=scripted-smoke'],
       {
         cwd: frontendRoot,
         env: {

@@ -78,11 +78,11 @@ def main(remote: str) -> None:
         and path.is_file()
     )
     if sources:
-        subprocess.run(["pnpm", "exec", "eslint", "--", *sources], cwd=frontend, check=True)
+        subprocess.run(["bun", "run", "eslint", "--", *sources], cwd=frontend, check=True)
         subprocess.run(
             [
-                "pnpm",
-                "exec",
+                "bun",
+                "run",
                 "vitest",
                 "related",
                 "--run",

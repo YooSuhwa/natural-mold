@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from case_selection import resolve_case_specs
 from e2e_runner_contract import E2eDsns
-from e2e_runner_environment import assert_node22, build_lane_environment
+from e2e_runner_environment import assert_pinned_node, build_lane_environment
 from evidence import collect_failure, playwright_report
 from identities import provision_identities
 from native_postgres import native_postgres
@@ -147,7 +147,7 @@ def browser_gate(
     start_delegation_pair: Callable[[], None],
 ) -> None:
     frontend = root / "frontend"
-    command("assets", ["pnpm", "run", "prepare:assets"], frontend, env, logs)
+    command("assets", ["bun", "run", "prepare:assets"], frontend, env, logs)
     port = str(httpx.URL(url).port)
     dist = frontend / ".next" / "ag_ui"
     dist.mkdir(parents=True, exist_ok=True)
@@ -165,7 +165,7 @@ def browser_gate(
     }
     command(
         "build-ag_ui",
-        ["pnpm", "exec", "next", "build", "--webpack"],
+        ["bun", "run", "next", "build", "--webpack"],
         frontend,
         build_env,
         logs,
@@ -175,8 +175,8 @@ def browser_gate(
         managed(
             "next-ag_ui",
             [
-                "pnpm",
-                "exec",
+                "bun",
+                "run",
                 "next",
                 "start",
                 "--hostname",
@@ -225,8 +225,8 @@ def browser_gate(
             command(
                 name,
                 [
-                    "pnpm",
-                    "exec",
+                    "bun",
+                    "run",
                     "playwright",
                     "test",
                     "-c",
@@ -259,7 +259,7 @@ def browser_gate(
 
 
 def execute(args: argparse.Namespace, record: dict) -> None:
-    assert_node22()
+    assert_pinned_node()
     source, deps, output = (
         args.source.resolve(),
         args.deps.resolve(),
@@ -325,7 +325,7 @@ def execute(args: argparse.Namespace, record: dict) -> None:
         env = build_lane_environment("scripted", "scripted-full", dsns, root)
         node = shutil.which("node", path=env.get("PATH"))
         if node is None:
-            raise RuntimeError("Node 22 is required for actual skill processes")
+            raise RuntimeError("Node 26.15.0 is required for actual skill processes")
         env.update(docx_attempt_environment(root, node))
         a, b, proxy, web = ports(4)
         frontend_url = f"http://localhost:{web}"
@@ -374,7 +374,11 @@ def execute(args: argparse.Namespace, record: dict) -> None:
                 }
             )
         record["locks"] = {
-            name: digest(repo / name) for name in ("pnpm-lock.yaml", "backend/uv.lock")
+            name: digest(repo / name)
+            for name in (
+                "bun.lock" if (repo / "bun.lock").exists() else "pnpm-lock.yaml",
+                "backend/uv.lock",
+            )
         }
         if previous_sha is not None:
             from revision_rollback import run_revision_rollback

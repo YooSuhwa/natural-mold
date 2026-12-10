@@ -4,14 +4,14 @@ AG-UI 프런트엔드와 서버를 빌드해 기존 대화, 재구독, 승인, �
 
 ### 준비
 
-저장소 루트에서 실행한다. Python 3.12와 uv, **PATH에서 실행되는 Node.js 22**, pnpm 9.15.9, PostgreSQL 16 실행 파일, Unix 소켓으로 접근할 수 있는 로컬 Docker가 필요하다. PostgreSQL이 자동 검출되지 않으면 `MOLDY_PG16_BINDIR`를 `initdb`가 있는 디렉터리로 지정한다. 다음은 의존성과 브라우저를 처음 준비하는 명령이다.
+저장소 루트에서 실행한다. Python 3.12와 uv, **PATH에서 실행되는 Node.js 26.15.0**, Bun 1.4.5, PostgreSQL 16 실행 파일, Unix 소켓으로 접근할 수 있는 로컬 Docker가 필요하다. PostgreSQL이 자동 검출되지 않으면 `MOLDY_PG16_BINDIR`를 `initdb`가 있는 디렉터리로 지정한다. 다음은 의존성과 브라우저를 처음 준비하는 명령이다.
 
 ```sh
 node --version  # v22.x, nvm 사용자라면 nvm use 22
 uv sync --project backend --locked
-pnpm install --frozen-lockfile
-pnpm --dir frontend exec playwright install chromium
-docker pull openfga/openfga:v1.22.0
+bun install --frozen-lockfile
+bun run --cwd frontend playwright install chromium
+docker pull openfga/openfga:v1.23.0
 ```
 
 제품 소스는 `--source`의 커밋을 `git archive`로 읽는다. 기본값은 실행기가 있는 저장소의 `HEAD`다. 다른 체크아웃을 사용할 때는 `--source`, `--revision`, `--deps`를 지정하고 해당 소스의 lockfile로 설치한 Python과 Node 의존성을 사용한다. 실제 서비스의 DB나 계정, LLM 키를 설정할 필요는 없다.

@@ -121,11 +121,11 @@ describe('E2E lane contract', () => {
       'Only --workers=1 and --retries=0',
     )
   })
-  it('fails before lane startup unless the launcher uses Node 22', () => {
+  it('fails before lane startup unless the launcher uses Node 26.15.0', () => {
 
-    expect(() => assertE2ELaneNodeVersion('v22.18.0')).not.toThrow()
-    expect(() => assertE2ELaneNodeVersion('v25.8.1')).toThrow('E2E lanes require Node.js 22.')
-    expect(() => assertE2ELaneNodeVersion('not-a-version')).toThrow('E2E lanes require Node.js 22.')
+    expect(() => assertE2ELaneNodeVersion('v26.15.0')).not.toThrow()
+    expect(() => assertE2ELaneNodeVersion('v26.14.0')).toThrow('E2E lanes require Node.js 26.15.0.')
+    expect(() => assertE2ELaneNodeVersion('not-a-version')).toThrow('E2E lanes require Node.js 26.15.0.')
   })
 
   it('enables chat goal delivery only in the opted-in scripted organization', () => {
@@ -144,11 +144,11 @@ describe('E2E lane contract', () => {
 
   it('builds and starts the frontend with its API URL and the default AG-UI client', () => {
     const command = buildFrontendWebServerCommand('http://localhost:8101', '3100')
-    expect(command).toContain('pnpm prepare:assets')
+    expect(command).toContain('bun run prepare:assets')
     expect(command).not.toContain('NEXT_PUBLIC_CHAT_RUNTIME')
     expect(command.split('NEXT_PUBLIC_API_BASE_URL=http://localhost:8101')).toHaveLength(3)
-    expect(command).toContain('pnpm exec next build --webpack')
-    expect(command).toContain('pnpm exec next start --port 3100')
+    expect(command).toContain('bun run next build --webpack')
+    expect(command).toContain('bun run next start --port 3100')
     expect(command).not.toContain('next dev')
   })
 
@@ -166,7 +166,7 @@ describe('E2E lane contract', () => {
   })
 
   it('gives production web servers enough time to build on a cold CI runner', () => {
-    const config = readFileSync(path.join(frontendRoot, 'playwright.config.ts'), 'utf8')
+    const config = readFileSync(path.join(frontendRoot, 'playwright.config.mts'), 'utf8')
 
     expect(getPlaywrightWebServerTimeout()).toBe(180_000)
     expect(config).toContain('const webServerTimeout = getPlaywrightWebServerTimeout()')

@@ -1,6 +1,6 @@
 # 웹 대화 PII 브라우저 검증
 
-저장소 루트에서 Node 22, `backend/.venv`, 설치된 프런트엔드 의존성, PostgreSQL 16의 `initdb`와 `pg_ctl`, verify-moldy 스킬이 필요하다. 스킬이 현재 체크아웃에 없으면 `VERIFY_MOLDY_SKILL_DIR`에 스킬 디렉터리의 절대 경로를 지정한다. PostgreSQL 도구 경로는 `VERIFY_PG_BIN`으로 지정할 수 있다.
+저장소 루트에서 Node 26.15.0, `backend/.venv`, 설치된 프런트엔드 의존성, PostgreSQL 16의 `initdb`와 `pg_ctl`, verify-moldy 스킬이 필요하다. 스킬이 현재 체크아웃에 없으면 `VERIFY_MOLDY_SKILL_DIR`에 스킬 디렉터리의 절대 경로를 지정한다. PostgreSQL 도구 경로는 `VERIFY_PG_BIN`으로 지정할 수 있다.
 
 각 실행은 자체 데이터베이스·API·프런트엔드·Chromium 세션을 사용한다. 기본 실행은 별도 프로세스로 대화 워커 두 개를 띄운다. 서버와 워커는 시작 시 복사한 동일한 백엔드 코드를 사용한다. 설정과 모델은 verify-moldy의 로컬 테스트 계정과 결정적 스트리밍 모델을 사용한다. `up`을 다시 실행할 때는 새 실행 ID를 지정한다.
 

@@ -14,7 +14,7 @@ from e2e_runner_contract import (
     SelfTest,
     parse_e2e_dsns,
 )
-from e2e_runner_environment import assert_node22, build_lane_environment
+from e2e_runner_environment import assert_pinned_node, build_lane_environment
 from e2e_runner_execution import read_execution_receipt
 from e2e_runner_export import ExportReceipt, export_artifacts
 from e2e_runner_finalization import publish_and_export_artifacts
@@ -82,7 +82,7 @@ def _run(
     inherited = dict(os.environ)
 
     try:
-        assert_node22()
+        assert_pinned_node()
         assert_ports_available((3100, 8101) if lane == "scripted" else (3200, 8201))
         if lane == "live" and any(
             not inherited.get(name, "").strip()

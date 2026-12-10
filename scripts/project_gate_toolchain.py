@@ -33,10 +33,12 @@ SYSTEM_PATH_CANDIDATES: Final = (
 MANDATORY_SYSTEM_PATHS: Final = frozenset({"/usr/bin", "/bin"})
 COMMIT_ID: Final = re.compile(r"^[0-9a-f]{40,64}$")
 PYTHON_VERSION: Final = re.compile(r"Python (?P<version>3\.12\.\d+)")
-NODE_VERSION: Final = re.compile(r"v(?P<version>22\.\d+\.\d+)")
-PNPM_VERSION: Final = re.compile(r"(?P<version>\d+\.\d+\.\d+)")
-NODE_RUNTIME_ENTRIES: Final = frozenset({"corepack", "node", "npm", "npx", "pnpm", "pnpx"})
-PNPM_RUNTIME_ENTRIES: Final = frozenset({"pnpm", "pnpx"})
+NODE_VERSION: Final = re.compile(r"v(?P<version>26\.15\.0)")
+BUN_VERSION: Final = re.compile(r"(?P<version>1\.4\.5)")
+NODE_RUNTIME_ENTRIES: Final = frozenset(
+    {"bun", "bunx", "corepack", "node", "npm", "npx", "pnpm", "pnpx"}
+)
+BUN_RUNTIME_ENTRIES: Final = frozenset({"bun", "bunx"})
 MAX_EXECUTABLE_BYTES: Final = 512 * 1024 * 1024
 READ_CHUNK_BYTES: Final = 1024 * 1024
 
@@ -62,7 +64,7 @@ class ExecutableIdentity:
 class TrustedToolchain:
     python: Path
     node: Path
-    pnpm: Path
+    bun: Path
     uv: Path
     home: Path
     user: str
@@ -270,30 +272,29 @@ def verify_toolchain(toolchain: TrustedToolchain) -> None:
 
 
 def resolve_toolchain(repo_root: Path) -> tuple[TrustedToolchain, dict[str, str]]:
-    """Resolve only account-owned or fixed-prefix executables and validate pinned majors."""
+    """Resolve only account-owned or fixed-prefix executables and validate pinned versions."""
     account = pwd.getpwuid(os.getuid())
     home = Path(account.pw_dir)
     python = repo_root / "backend" / ".venv" / "bin" / "python"
     system_paths = _trusted_system_paths()
     node_candidates = _filter_candidates_for_system_paths(
-        tuple(sorted((home / ".nvm/versions/node").glob("v22*/bin/node")))
-        + (
-            Path("/opt/homebrew/opt/node@22/bin/node"),
-            Path("/usr/local/opt/node@22/bin/node"),
+        (
+            home / ".nvm/versions/node/v26.15.0/bin/node",
+            Path("/opt/homebrew/opt/node@26/bin/node"),
+            Path("/usr/local/opt/node@26/bin/node"),
         ),
         system_paths,
     )
     node = _first_executable(node_candidates)
-    pnpm = _require_candidate_outside_omitted_system_paths(
+    bun = _require_candidate_outside_omitted_system_paths(
         _one_hop_executable(
             _first_executable(
                 _filter_candidates_for_system_paths(
                     (
-                        node.parent / "pnpm",
-                        home / "Library/pnpm/pnpm",
-                        home / ".local/share/pnpm/pnpm",
-                        Path("/opt/homebrew/bin/pnpm"),
-                        Path("/usr/local/bin/pnpm"),
+                        node.parent / "bun",
+                        home / ".bun/bin/bun",
+                        Path("/opt/homebrew/bin/bun"),
+                        Path("/usr/local/bin/bun"),
                     ),
                     system_paths,
                 )
@@ -324,18 +325,17 @@ def resolve_toolchain(repo_root: Path) -> tuple[TrustedToolchain, dict[str, str]
     if not python.is_file() or not os.access(python, os.X_OK):
         raise ProjectGateError("runtime_preflight_failed")
     runtime_specs = [(node.parent, "node", NODE_RUNTIME_ENTRIES)]
-    if pnpm.parent != node.parent:
-        runtime_specs.append((pnpm.parent, "pnpm", PNPM_RUNTIME_ENTRIES))
+    if bun.parent != node.parent:
+        runtime_specs.append((bun.parent, "bun", BUN_RUNTIME_ENTRIES))
     directory_identities = tuple(
         _capture_runtime_directory(path, required=required, allowed=allowed)
         for path, required, allowed in runtime_specs
     )
     runtime_paths = tuple(str(identity.path) for identity in directory_identities)
-    runtime_path = os.pathsep.join((*runtime_paths, *system_paths))
     identities = (
         _capture_executable(python),
         _capture_executable(node),
-        _capture_executable(pnpm),
+        _capture_executable(bun),
         _capture_executable(uv, require_regular=True),
         _capture_executable(docker),
         _capture_executable(GIT),
@@ -343,20 +343,11 @@ def resolve_toolchain(repo_root: Path) -> tuple[TrustedToolchain, dict[str, str]
     _require_identity_targets_outside_omitted_system_paths(identities, system_paths)
     python_version = _normalized_version(_version(python, repo_root), PYTHON_VERSION)
     node_version = _normalized_version(_version(node, repo_root), NODE_VERSION)
-    pnpm_version = _normalized_version(
-        _version(
-            pnpm,
-            repo_root,
-            launcher=node,
-            path=runtime_path,
-            disable_package_manager_delegation=True,
-        ),
-        PNPM_VERSION,
-    )
+    bun_version = _normalized_version(_version(bun, repo_root), BUN_VERSION)
     toolchain = TrustedToolchain(
         python,
         node,
-        pnpm,
+        bun,
         uv,
         home,
         account.pw_name,
@@ -368,7 +359,7 @@ def resolve_toolchain(repo_root: Path) -> tuple[TrustedToolchain, dict[str, str]
         git=GIT,
     )
     verify_toolchain(toolchain)
-    return toolchain, {"python": python_version, "node": node_version, "pnpm": pnpm_version}
+    return toolchain, {"python": python_version, "node": node_version, "bun": bun_version}
 
 
 def resolve_base_sha(base: str, repo_root: Path, git: Path) -> str:

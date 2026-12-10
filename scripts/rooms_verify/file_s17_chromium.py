@@ -59,11 +59,13 @@ async def browser_journey(fixture: WorkFixture) -> AsyncIterator[BrowserJourney]
     output = Path(os.environ["ROOMS_BROWSER_OUTPUT"])
     await asyncio.to_thread(output.mkdir, mode=0o700, parents=True, exist_ok=False)
     env = browser_env()
-    await asyncio.to_thread(command, "web-preflight", ["pnpm", "preflight"], web, env, logs)
-    await asyncio.to_thread(command, "web-build", ["pnpm", "build"], web, env, logs, timeout=900)
+    await asyncio.to_thread(command, "web-preflight", ["bun", "run", "preflight"], web, env, logs)
+    await asyncio.to_thread(
+        command, "web-build", ["bun", "run", "build"], web, env, logs, timeout=900
+    )
     serve = [
-        "pnpm",
-        "exec",
+        "bun",
+        "run",
         "next",
         "start",
         "--hostname",

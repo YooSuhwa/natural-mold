@@ -73,18 +73,18 @@ def test_trusted_system_paths_reject_unsafe_mandatory_prefix(
 def test_fixed_candidates_exclude_omitted_system_prefix() -> None:
     toolchain = load_module("project_gate_toolchain")
     candidates = (
-        Path("/usr/local/opt/node@22/bin/node"),
-        Path("/usr/local/bin/pnpm"),
+        Path("/usr/local/opt/node@26/bin/node"),
+        Path("/usr/local/bin/bun"),
         Path("/usr/local/bin/uv"),
         Path("/usr/bin/python3"),
     )
 
     trusted = toolchain._filter_candidates_for_system_paths(candidates, ("/usr/bin", "/bin"))
 
-    assert trusted == (Path("/usr/local/opt/node@22/bin/node"), Path("/usr/bin/python3"))
+    assert trusted == (Path("/usr/local/opt/node@26/bin/node"), Path("/usr/bin/python3"))
 
 
-@pytest.mark.parametrize("tool_name", ["pnpm", "uv"])
+@pytest.mark.parametrize("tool_name", ["bun", "uv"])
 def test_selected_tool_symlink_cannot_target_omitted_system_prefix(
     tmp_path: Path,
     tool_name: str,
@@ -102,7 +102,7 @@ def test_selected_tool_symlink_cannot_target_omitted_system_prefix(
         )
 
 
-@pytest.mark.parametrize("tool_name", ["node", "pnpm", "docker"])
+@pytest.mark.parametrize("tool_name", ["node", "bun", "docker"])
 def test_executable_identity_cannot_end_below_omitted_system_prefix(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -165,7 +165,7 @@ def test_resolve_toolchain_excludes_candidates_below_omitted_system_prefix(
 ) -> None:
     toolchain = load_module("project_gate_toolchain")
     selections: list[tuple[Path, ...]] = []
-    returned = iter((tmp_path / "node", tmp_path / "pnpm", tmp_path / "uv"))
+    returned = iter((tmp_path / "node", tmp_path / "bun", tmp_path / "uv"))
     account = SimpleNamespace(pw_dir=str(tmp_path / "home"), pw_name="tester")
     monkeypatch.setattr(toolchain, "_trusted_system_paths", lambda: ("/usr/bin", "/bin"))
     monkeypatch.setattr(toolchain.pwd, "getpwuid", lambda _uid: account)
@@ -181,9 +181,9 @@ def test_resolve_toolchain_excludes_candidates_below_omitted_system_prefix(
     with pytest.raises(toolchain.ProjectGateError, match=r"^runtime_preflight_failed$"):
         toolchain.resolve_toolchain(tmp_path)
 
-    assert Path("/usr/local/bin/pnpm") not in selections[1]
+    assert Path("/usr/local/bin/bun") not in selections[1]
     assert Path("/usr/local/bin/uv") not in selections[2]
-    assert Path("/usr/local/opt/node@22/bin/node") in selections[0]
+    assert Path("/usr/local/opt/node@26/bin/node") in selections[0]
 
 
 def test_direct_base_resolution_rejects_nonancestor_with_captured_git(
@@ -214,28 +214,28 @@ def test_direct_base_resolution_rejects_nonancestor_with_captured_git(
 def test_trusted_path_excludes_mutable_runtime_directories(tmp_path: Path) -> None:
     """Given narrow runtime bins, when validated, then only exact paths and versions survive."""
     toolchain = load_module("project_gate_toolchain")
-    node_bin = tmp_path / ".nvm/versions/node/v22/bin"
-    pnpm_bin = tmp_path / "Cellar/pnpm/10/bin"
+    node_bin = tmp_path / ".nvm/versions/node/v26.15.0/bin"
+    bun_bin = tmp_path / "Cellar/bun/1.4.5/bin"
     trusted = toolchain.TrustedToolchain(
         tmp_path / "backend/.venv/bin/python",
         node_bin / "node",
-        pnpm_bin / "pnpm",
+        bun_bin / "bun",
         tmp_path / "uv",
         tmp_path,
         "tester",
-        runtime_paths=(str(node_bin), str(pnpm_bin)),
+        runtime_paths=(str(node_bin), str(bun_bin)),
     )
 
-    assert trusted.path == (f"{node_bin}:{pnpm_bin}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
-    assert str(tmp_path / ".nvm/versions/node/v22") not in trusted.path.split(":")
-    launcher = tmp_path / "bin/pnpm"
+    assert trusted.path == (f"{node_bin}:{bun_bin}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+    assert str(tmp_path / ".nvm/versions/node/v26.15.0") not in trusted.path.split(":")
+    launcher = tmp_path / "bin/bun"
     launcher.parent.mkdir()
-    launcher.symlink_to(Path("../Cellar/pnpm/10/bin/pnpm"))
-    assert toolchain._one_hop_executable(launcher) == pnpm_bin / "pnpm"
+    launcher.symlink_to(Path("../Cellar/bun/1.4.5/bin/bun"))
+    assert toolchain._one_hop_executable(launcher) == bun_bin / "bun"
     valid: tuple[tuple[str, re.Pattern[str], str], ...] = (
         ("Python 3.12.13", toolchain.PYTHON_VERSION, "3.12.13"),
-        ("v22.22.3", toolchain.NODE_VERSION, "22.22.3"),
-        ("10.32.1", toolchain.PNPM_VERSION, "10.32.1"),
+        ("v26.15.0", toolchain.NODE_VERSION, "26.15.0"),
+        ("1.4.5", toolchain.BUN_VERSION, "1.4.5"),
     )
     for output, pattern, expected in valid:
         assert toolchain._normalized_version(output, pattern) == expected
@@ -333,7 +333,7 @@ def test_toolchain_identity_rejects_uv_replacement(tmp_path: Path) -> None:
     trusted = toolchain.TrustedToolchain(
         Path("/trusted/python"),
         Path("/trusted/node"),
-        Path("/trusted/pnpm"),
+        Path("/trusted/bun"),
         uv,
         tmp_path,
         "tester",
@@ -360,7 +360,7 @@ def test_toolchain_identity_rejects_git_replacement(tmp_path: Path) -> None:
     trusted = toolchain.TrustedToolchain(
         Path("/trusted/python"),
         Path("/trusted/node"),
-        Path("/trusted/pnpm"),
+        Path("/trusted/bun"),
         Path("/trusted/uv"),
         tmp_path,
         "tester",

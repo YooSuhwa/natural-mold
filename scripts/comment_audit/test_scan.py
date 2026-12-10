@@ -127,7 +127,7 @@ class CommentScanTest(unittest.TestCase):
         for path in [
             "vendor/upstream.ts",
             "frontend/src/components/agent-prism/trace.ts",
-            "pnpm-lock.yaml",
+            "bun.lock",
             "frontend/e2e/fixtures/safe-content-frame/shim.html",
             "docs/design-docs/adr.md",
             "db.json",

@@ -55,7 +55,7 @@ EXTERNAL = (
     "frontend/e2e/fixtures/safe-content-frame/",
     "frontend/src/components/agent-prism/",
 )
-LOCKS = {"pnpm-lock.yaml", "backend/uv.lock"}
+LOCKS = {"bun.lock", "backend/uv.lock"}
 NODES = {
     "sql": ("comment", "marginalia"),
     "javascript": ("comment", "html_comment", "hash_bang_line"),

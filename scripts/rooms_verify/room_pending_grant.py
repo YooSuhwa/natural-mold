@@ -24,7 +24,7 @@ from ag_ui_acceptance.openfga import acceptance_openfga
 from ag_ui_acceptance.processes import command, ports
 from ag_ui_acceptance.stack_sources import digest, revision, stage
 from e2e_runner_contract import E2eDsns
-from e2e_runner_environment import assert_node22, build_lane_environment
+from e2e_runner_environment import assert_pinned_node, build_lane_environment
 from management_gate import api_server, stage_probes
 from room_http import checked, list_rooms, login
 from room_rls import verify_room_rls
@@ -215,7 +215,7 @@ def run(ref: str, output: Path, *, browser: bool = False) -> None:
     if output.exists() or (browser and browser_dir.exists()):
         raise FileExistsError("Provide a new output path for the delayed grant check")
     if browser:
-        assert_node22()
+        assert_pinned_node()
     with tempfile.TemporaryDirectory(prefix=".moldy-test-run.rooms-grant-") as temporary:
         root = Path(temporary).resolve()
         repo = stage(
@@ -302,7 +302,7 @@ def run(ref: str, output: Path, *, browser: bool = False) -> None:
             source_commit=sha,
             status="passed",
             completed=datetime.now(UTC).isoformat(),
-            openfga_image="openfga/openfga:v1.22.0",
+            openfga_image="openfga/openfga:v1.23.0",
             model_sha256=digest(backend / "app/authz/model.json"),
             probe_sha256={key: checksums[key] for key in selected},
         )

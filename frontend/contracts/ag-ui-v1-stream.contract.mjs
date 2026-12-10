@@ -1,4 +1,3 @@
-// From the repo root: pnpm --dir frontend exec node --test contracts/ag-ui-v1-stream.contract.mjs
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { before, test } from 'node:test'

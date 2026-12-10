@@ -31,7 +31,7 @@ trap '"$python_bin" scripts/rooms_verify/stack.py down --run-dir "$run_dir/stack
 
 ## Rooms 3-1 관리·접근 권한 검수
 
-PostgreSQL 16, Docker의 `openfga/openfga:v1.22.0` 이미지, Node.js 22, 잠금 파일과 일치하는 Python 및 pnpm 의존성, Playwright Chromium을 준비한다. 검수할 커밋과 아직 없는 결과 디렉터리를 지정한다.
+PostgreSQL 16, Docker의 `openfga/openfga:v1.23.0` 이미지, Node.js 26.15.0, 잠금 파일과 일치하는 Python 및 Bun 의존성, Playwright Chromium을 준비한다. 검수할 커밋과 아직 없는 결과 디렉터리를 지정한다.
 
 ```sh
 backend/.venv/bin/python scripts/rooms_verify/management_gate.py \
@@ -53,8 +53,8 @@ backend/.venv/bin/python scripts/rooms_verify/room_pending_grant.py --browser \
 
 ## Rooms 3-2 내부 실행
 
-Node 22, 저장소의 잠긴 backend·frontend 의존성, Playwright Chromium, PostgreSQL 16,
-로컬 Docker의 `openfga/openfga:v1.22.0` 이미지를 준비한다. 다음 명령은 지정한 제품
+Node 26.15.0, 저장소의 잠긴 backend·frontend 의존성, Playwright Chromium, PostgreSQL 16,
+로컬 Docker의 `openfga/openfga:v1.23.0` 이미지를 준비한다. 다음 명령은 지정한 제품
 커밋에서 시나리오별로 새 DB와 OpenFGA 저장소, API와 워커 프로세스를 실행한다.
 
 ```sh

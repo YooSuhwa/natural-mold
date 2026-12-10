@@ -6,9 +6,9 @@ Next.js 16 + React 19 기반 Moldy 웹 클라이언트입니다. 전체 프로�
 ## 빠른 시작
 
 ```bash
-pnpm install
+bun install
 cp .env.example .env.local
-pnpm dev -- --port 3000
+bun run dev --port 3000
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
@@ -29,7 +29,7 @@ CORS_ALLOWED_ORIGINS=http://localhost:3010,http://127.0.0.1:3010 \
 
 # frontend
 cd ../frontend
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8010 pnpm dev -- --port 3010
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8010 bun run dev --port 3010
 ```
 
 Next.js가 포트 충돌로 자동 선택한 포트를 그대로 쓰면 CORS/cookie/CSRF가 어긋날 수
@@ -38,11 +38,11 @@ Next.js가 포트 충돌로 자동 선택한 포트를 그대로 쓰면 CORS/coo
 ## 테스트
 
 ```bash
-pnpm lint
-pnpm exec tsc --noEmit
-pnpm test --run
-pnpm build
-pnpm test:e2e
+bun run lint
+bun run tsc --noEmit
+bun run test --run
+bun run build
+bun run test:e2e
 ```
 
 ## Playwright E2E 인증
@@ -73,19 +73,19 @@ Playwright `workers=1`/`retries=0`, 기존 서버 재사용 금지로 고정되�
 
 ```bash
 # scripted smoke
-pnpm test:e2e:scripted -- --project=scripted-smoke
+bun run test:e2e:scripted --project=scripted-smoke
 
 # scripted full (기본 scripted project)
-pnpm test:e2e:scripted -- --project=scripted-full
+bun run test:e2e:scripted --project=scripted-full
 
 # scripted capture (capture tour를 요청할 때만)
-E2E_CAPTURE_TOUR=1 pnpm test:e2e:scripted -- --project=scripted-capture
+E2E_CAPTURE_TOUR=1 bun run test:e2e:scripted --project=scripted-capture
 
 # live manual — 아래 세 변수가 모두 필요
 E2E_LLM_BASE_URL='https://llm.example/v1' \
 E2E_LLM_API_KEY='...' \
 E2E_LLM_MODEL='...' \
-pnpm test:e2e:live -- --project=live-manual
+bun run test:e2e:live --project=live-manual
 ```
 
 `E2E_LLM_BASE_URL`, `E2E_LLM_API_KEY`, `E2E_LLM_MODEL` 중 하나라도 비어 있으면

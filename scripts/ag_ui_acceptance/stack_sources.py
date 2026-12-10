@@ -126,6 +126,35 @@ def _node_modules(
     *,
     backend_only: bool = False,
 ) -> dict:
+    if (repo / "bun.lock").is_file():
+        subprocess.run(
+            ["bun", "install", "--frozen-lockfile", "--ignore-scripts"], cwd=repo, check=True
+        )
+
+        def versions(workspace: str, names: list[str]) -> dict[str, str]:
+            modules = repo / workspace / "node_modules"
+            result = {}
+            for name in names:
+                manifest = (modules / name / "package.json").resolve(strict=True)
+                if not manifest.is_relative_to(repo):
+                    raise ValueError(f"{name} is outside the frozen installation")
+                package = json.loads(manifest.read_bytes())
+                if package["name"] != name:
+                    raise ValueError(f"{name}: unexpected package in frozen installation")
+                result[name] = package["version"]
+            return result
+
+        names = ["react", "next", "@assistant-ui/react", "@playwright/test"]
+        if require_protocol:
+            names.extend(["@ag-ui/core", "@ag-ui/client", "@assistant-ui/react-ag-ui"])
+        skill_names = list(
+            json.loads((repo / "backend/skill-node/package.json").read_bytes())["dependencies"]
+        )
+        return {
+            "bun_lock_sha256": digest(repo / "bun.lock"),
+            "frontend": {} if backend_only else versions("frontend", names),
+            "skills": versions("backend/skill-node", skill_names),
+        }
     source_lock = repo / "pnpm-lock.yaml"
     lock_digest = digest(source_lock)
     store = (deps / "node_modules/.pnpm").resolve()
@@ -238,8 +267,8 @@ def stage(
             check=True,
             capture_output=True,
         )
-        if (deps / "node_modules").is_dir():
-            (root / "node_modules").symlink_to(deps / "node_modules", target_is_directory=True)
+        if (repo / "node_modules").is_dir():
+            (root / "node_modules").symlink_to(repo / "node_modules", target_is_directory=True)
     if require_protocol:
         (root / sdk_verifier).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(repo / sdk_verifier, root / sdk_verifier)

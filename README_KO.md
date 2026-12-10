@@ -324,11 +324,11 @@ docker compose -f docker-compose.yml -f docker-compose.office.yml up -d --build
 
 사무실을 먼저 둘러보려면 [몰디 여섯 명이 있는 시연 룸](http://localhost:8080/office/studio)을 여세요.
 
-시연 룸만 로컬에서 띄우려면 Node.js 22와 pnpm을 준비한 뒤 저장소 루트에서 실행합니다.
+시연 룸만 로컬에서 띄우려면 Node.js 26.15.0와 Bun 1.4.5를 준비한 뒤 저장소 루트에서 실행합니다.
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm --dir office dev
+bun install --frozen-lockfile
+bun run --cwd office dev
 ```
 
 Vite가 출력한 로컬 주소에서 `/office/studio`를 여세요. 개발 서버를 기존 몰디 웹과 API에 연결하는 방법은 [오피스 가이드](office/README.md)에 있습니다.
@@ -422,8 +422,8 @@ Docker 기본값(`MCP_GATEWAY_ENABLED=true`)에서는 외부 MCP 서버의 도�
 
 ## 로컬 개발
 
-필요한 것: [uv](https://docs.astral.sh/uv/)(Python 3.12 자동 설치), Node.js 22
-(`.node-version`)와 [pnpm](https://pnpm.io/), PostgreSQL용 Docker.
+필요한 것: [uv](https://docs.astral.sh/uv/)(Python 3.12 자동 설치), Node.js 26.15.0
+(`.node-version`)와 [Bun 1.4.5](https://bun.com/), PostgreSQL용 Docker.
 
 ```bash
 # DB
@@ -447,8 +447,8 @@ uv run python -m app.jobs.worker
 # 프론트엔드 (http://localhost:3000), 다른 터미널에서
 cd frontend
 cp .env.example .env.local      # NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
-pnpm install
-pnpm dev
+bun install
+bun run dev
 ```
 
 `backend/.env.example`은 `E2E_SEED_USER_ENABLED`를 켜 두어 기동할 때 로컬 Playwright용
@@ -460,7 +460,7 @@ pnpm dev
 `backend/.env`를 main checkout으로 연결해 모든 worktree가 같은 DB, `ENCRYPTION_KEYS`,
 `JWT_SECRET`을 씁니다. 백엔드를 여러 개 띄울 때는 프론트 포트, 백엔드 포트,
 `CORS_ALLOWED_ORIGINS`, `NEXT_PUBLIC_API_BASE_URL`을 한 쌍으로 맞추고
-`pnpm dev -- --port <port>`로 포트를 고정합니다. 같은 DB를 쓰는 백엔드 중 하나가
+`bun run dev -- --port <port>`로 포트를 고정합니다. 같은 DB를 쓰는 백엔드 중 하나가
 PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연결을 잃으면 다른 백엔드가
 승계하며, 다른 백엔드를 통해 변경한 예약도 리더가 반영합니다.
 
@@ -511,7 +511,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `SKILL_SANDBOX_ENABLED` | `false` (Docker 스택은 `true`) | 스킬 스크립트를 호출마다 새 OpenSandbox 샌드박스에서 실행. 서버가 없으면 호스트로 대신 실행하지 않고 실패합니다. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, 빈 값 | 샌드박스 서버 주소와 키. Docker 스택이 둘 다 설정합니다(`opensandbox:8090`, 생성된 키). |
 | `SKILL_SANDBOX_USE_SERVER_PROXY` | `false` (Docker 스택은 `true`) | 서버를 거쳐 샌드박스에 접속. 백엔드가 컨테이너 안에 있을 때 필요합니다. |
-| `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (Docker 스택은 `moldy-skill-sandbox:local`) | 샌드박스 이미지. `moldy-skill-sandbox`에는 Node 22와 skill-node 패키지도 있습니다. |
+| `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (Docker 스택은 `moldy-skill-sandbox:local`) | 샌드박스 이미지. `moldy-skill-sandbox`에는 Node 26.15.0와 skill-node 패키지도 있습니다. |
 | `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY` | `1`, `512Mi` | 샌드박스 하나의 한도. |
 | `GUARDRAIL_PII_MODEL_URL` | 빈 값 (Docker 스택은 `http://pii-detector:8095`) | 설정 → 가드레일 모델의 기본 주소입니다. 규칙만 쓰는 정책은 ko-pii를 사용할 수 있습니다. 텍스트 보호 정책이 한국어 모델을 필수로 지정했다면 모델 장애 시 해당 요청을 보류합니다. |
 | `GUARDRAIL_PII_MODEL_API_KEY`, `GUARDRAIL_PII_MODEL_TIMEOUT_SECONDS` | 빈 값, `15` | 서비스가 `PII_DETECTOR_API_KEY`를 설정했을 때만 쓰는 키, 요청 시간 제한. |
@@ -531,10 +531,10 @@ LLM 키는 화면에서 등록하는 것을 권장합니다. 개발 환경에서
 |---|---|---|
 | 백엔드 단위(SQLite 메모리) | `cd backend && uv run pytest -n 4` (빠른 장비는 `-n 8`까지) | 약 5~7분 |
 | 백엔드 린트 | `cd backend && uv run ruff check .` (Ruff 0.16.5) | 수 초 |
-| 프론트엔드 단위(vitest) | `cd frontend && pnpm test -- --run` | 약 2.5분 |
-| 프론트엔드 점검 | `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm build` | 수 분 |
+| 프론트엔드 단위(vitest) | `cd frontend && bun run test -- --run` | 약 2.5분 |
+| 프론트엔드 점검 | `bun run lint`, `bun run tsc --noEmit`, `bun run build` | 수 분 |
 | 네이티브 PostgreSQL 레인(Docker 필요) | `bash scripts/run-isolated-postgres-tests.sh all --manifest <file>.json` | 템플릿 DB 캐시(PR #315)가 있으면 약 6분, 없으면 더 걸림 |
-| E2E(Playwright) | `cd frontend && pnpm test:e2e` | 프로젝트에 따라 다름 |
+| E2E(Playwright) | `cd frontend && bun run test:e2e` | 프로젝트에 따라 다름 |
 
 - PostgreSQL 레인은 일회용 PostgreSQL 16 컨테이너를 띄워 마이그레이션하고 통합
   테스트를 돌린 뒤, 만든 것을 기록해 정리할 수 있게 합니다. 정리 확인:

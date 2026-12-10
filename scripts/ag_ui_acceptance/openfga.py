@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
-_IMAGE = "openfga/openfga:v1.22.0"
+_IMAGE = "openfga/openfga:v1.23.0"
 _OWNER = "dev.moldy.ag-ui-openfga"
 
 

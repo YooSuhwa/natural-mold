@@ -28,14 +28,14 @@ async def production_web() -> AsyncIterator[BrowserServer]:
     env = browser_env()
     origin = f"http://127.0.0.1:{os.environ['E2E_FRONTEND_PORT']}"
     await asyncio.to_thread(
-        command, "timeline-web-preflight", ["pnpm", "preflight"], web, env, logs
+        command, "timeline-web-preflight", ["bun", "run", "preflight"], web, env, logs
     )
     await asyncio.to_thread(
-        command, "timeline-web-build", ["pnpm", "build"], web, env, logs, timeout=900
+        command, "timeline-web-build", ["bun", "run", "build"], web, env, logs, timeout=900
     )
     serve = [
-        "pnpm",
-        "exec",
+        "bun",
+        "run",
         "next",
         "start",
         "--hostname",

@@ -88,10 +88,10 @@ def test_ci_lanes_are_exact_and_mutually_exclusive() -> None:
     assert _run_body(execution).splitlines() == [
         'E2E_RUN_MANIFEST="$PWD/.omo/evidence/project-restart-consolidated-roadmap/'
         'ci-live-manual.json" ' + "\\",
-        "  pnpm --dir frontend test:e2e:live -- --project=live-manual --workers=1",
+        "  bun run --cwd frontend test:e2e:live --project=live-manual --workers=1",
     ]
     assert all(not SECRET_EXPRESSION.search(step) for step in steps if step != execution)
-    assert _run_body(_named_step(steps, "Govern skips")) == "pnpm --dir frontend lint:e2e-skips"
+    assert _run_body(_named_step(steps, "Govern skips")) == "bun run --cwd frontend lint:e2e-skips"
 
 
 def test_nightly_runs_goal_notifications_and_org_accessibility() -> None:
@@ -135,7 +135,7 @@ def test_all_browser_e2e_workflows_install_locked_chromium_before_execution() ->
         execution = _named_step(steps, execution_name)
 
         assert _run_body(install) == (
-            "pnpm --dir frontend exec playwright install --with-deps chromium"
+            "bun run --cwd frontend playwright install --with-deps chromium"
         )
         assert steps.index(install) < steps.index(execution)
 
@@ -186,7 +186,7 @@ def test_changed_python_type_ratchet_bootstrap_exception_is_bounded() -> None:
 
 def test_all_deterministic_profiles_forbid_retries() -> None:
     config = (REPO_ROOT / "scripts/project-gates.json").read_text(encoding="utf-8")
-    playwright = (REPO_ROOT / "frontend/playwright.config.ts").read_text(encoding="utf-8")
+    playwright = (REPO_ROOT / "frontend/playwright.config.mts").read_text(encoding="utf-8")
 
     assert '"retries": 0' in config
     assert "retries: executionPolicy.retries" in playwright
@@ -217,20 +217,20 @@ def test_frontend_ci_provisions_backend_python_before_script_tests() -> None:
     assert "cache-dependency-glob: backend/uv.lock" in frontend
     assert backend_sync in frontend
     assert frontend.index(backend_sync) < frontend.index("run_coverage_gate.py frontend")
-    assert "- run: pnpm exec vitest run" not in frontend
+    assert "- run: bun run vitest run" not in frontend
 
 
 def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() -> None:
     backend = _job("backend-unit")
     workspace_install = "\n".join(
         (
-            "      - run: pnpm install --frozen-lockfile",
+            "      - run: bun install --frozen-lockfile",
             "        working-directory: .",
         )
     )
     isolated_pytest = "bash scripts/run-isolated-command.sh --cwd backend -- \\"
 
-    assert "- uses: pnpm/action-setup@" in backend
+    assert "- uses: oven-sh/setup-bun@" in backend
     assert "- uses: actions/setup-node@" in backend
     assert "node-version-file: .node-version" in backend
     assert workspace_install in backend
