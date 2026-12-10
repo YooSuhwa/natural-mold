@@ -4461,6 +4461,34 @@
     }
   },
   "systemCredentials": {
+    "accountMail": {
+      "title": "계정 메일",
+      "description": "가입 확인과 비밀번호 재설정 메일에 사용할 Resend 발송 설정입니다.",
+      "error": "메일 설정을 불러오거나 변경하지 못했어요.",
+      "active": "사용 중 · {from}",
+      "inactive": "사용 중인 발송 설정이 없어요.",
+      "candidate": "시험할 설정 · {from} · 키 등록됨",
+      "sender": "보낸 사람 이름과 이메일",
+      "key": "Resend 발송 키",
+      "save": "후보 설정 저장",
+      "test": "시험 메일 보내기",
+      "testRecipient": "시험 수신 주소 · {email}",
+      "noRecipient": "배포 설정에 시험 수신 주소를 등록해 주세요.",
+      "receipt": "시험 메일에 나온 확인값",
+      "activate": "이 설정 사용하기",
+      "disable": "메일 발송 끄기",
+      "confirmDisable": "발송을 끄면 신규 가입 인증과 비밀번호 재설정 요청에 메일을 보낼 수 없어요. 설정을 지울까요?",
+      "testedAt": "마지막 시험 · {at}",
+      "status": {
+        "unset": "미설정",
+        "saved": "시험 발송 대기",
+        "sending": "시험 발송 중",
+        "accepted": "발송 요청을 접수했어요. 메일함에서 확인값을 확인해 주세요.",
+        "failed": "시험 발송 실패",
+        "confirmed": "시험 수신 확인 완료",
+        "disabled": "발송 중지"
+      }
+    },
     "title": "시스템 자격증명",
     "description": "Fix Agent, 에이전트 빌더, 이미지 생성에 쓰는 운영자 관리 키입니다. 사용자용 선택 목록에는 표시되지 않습니다.",
     "add": "시스템 자격증명 추가",

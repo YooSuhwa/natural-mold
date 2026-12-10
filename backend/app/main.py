@@ -60,6 +60,7 @@ from app.seed.default_templates import DEFAULT_TEMPLATES
 from app.seed.e2e_llm import seed_e2e_llm
 from app.seed.e2e_scripted_model import seed_e2e_scripted_model
 from app.seed.e2e_user import seed_e2e_user
+from app.services import account_mail
 from app.services.skill_evaluation_worker import skill_evaluation_worker
 from app.services.spend_writer import spend_queue
 
@@ -140,6 +141,8 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
             try:
                 await _lock_seed_catalog(db)
                 await bootstrap_system_credentials(db)
+                await db.commit()
+                await account_mail.bootstrap(db)
                 await db.commit()
             except Exception:
                 await db.rollback()

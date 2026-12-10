@@ -4461,6 +4461,34 @@
     }
   },
   "systemCredentials": {
+    "accountMail": {
+      "title": "Account email",
+      "description": "Resend delivery settings for signup verification and password recovery.",
+      "error": "Could not load or change account email settings.",
+      "active": "Active · {from}",
+      "inactive": "There is no active delivery setting.",
+      "candidate": "Pending test · {from} · Key saved",
+      "sender": "Sender name and email address",
+      "key": "Resend sending key",
+      "save": "Save candidate",
+      "test": "Send test email",
+      "testRecipient": "Test recipient · {email}",
+      "noRecipient": "Set a test recipient in the deployment configuration.",
+      "receipt": "Confirmation value from the test email",
+      "activate": "Activate setting",
+      "disable": "Disable account email",
+      "confirmDisable": "Disabling delivery pauses signup and password reset email. Clear the setting?",
+      "testedAt": "Last tested · {at}",
+      "status": {
+        "unset": "Not configured",
+        "saved": "Ready to test",
+        "sending": "Sending test email",
+        "accepted": "Send request accepted. Check the inbox for the confirmation value.",
+        "failed": "Test delivery failed",
+        "confirmed": "Test receipt confirmed",
+        "disabled": "Delivery disabled"
+      }
+    },
     "title": "System Credentials",
     "description": "Manage operator-owned credentials available to system resources.",
     "add": "Add",
