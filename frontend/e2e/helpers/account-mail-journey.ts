@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, type Browser, type Page } from '@playwright/test'
+import { expect, type Browser, type Locator, type Page } from '@playwright/test'
 
 type Stage =
   | 'signup'
@@ -18,14 +18,39 @@ interface JourneyOptions {
   email: string
   receivedMail: (recipient: string, subject: string, requestedAt: Date) => Promise<string>
   onStage?: (stage: Stage) => void
+  checkLocalSignupInput?: boolean
+}
+
+async function tabTo(page: Page, target: Locator) {
+  await expect(target).toBeVisible()
+  for (let remaining = 12; remaining > 0; remaining--) {
+    if (await target.evaluate((element) => element === element.ownerDocument.activeElement)) return
+    await page.keyboard.press('Tab')
+  }
+  await expect(target).toBeFocused()
 }
 
 async function login(page: Page, email: string, password: string) {
-  await page.goto('/login')
-  await page.locator('#login-email').fill(email)
-  await page.locator('#login-password').fill(password)
-  await page.getByRole('button', { name: '로그인', exact: true }).click()
+  await tabTo(page, page.locator('#login-email'))
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type(email)
+  await tabTo(page, page.locator('#login-password'))
+  await page.keyboard.type(password)
+  await page.keyboard.press('Enter')
   await page.waitForURL((url) => url.pathname === '/')
+}
+
+async function requestSignup(page: Page, email: string, password: string): Promise<Date> {
+  await page.locator('#reg-display-name').fill('메일 확인 테스트')
+  await page.locator('#reg-email').fill(email)
+  await page.locator('#reg-password').fill(password)
+  await page.getByRole('checkbox').check()
+  const requestedAt = new Date()
+  await page.getByRole('button', { name: '인증 코드 받기', exact: true }).click()
+  await expect(page).toHaveURL(/\/register$/)
+  await expect(page.getByRole('heading', { name: '이메일을 확인해 주세요' })).toBeVisible()
+  await expect(page.getByText(email, { exact: false })).toBeVisible()
+  return requestedAt
 }
 
 export async function verifyAccountMail({
@@ -35,6 +60,7 @@ export async function verifyAccountMail({
   email,
   receivedMail,
   onStage,
+  checkLocalSignupInput = false,
 }: JourneyOptions) {
   const oldPassword = `Password ${randomUUID()}`
   const newPassword = `New password ${randomUUID()}`
@@ -46,14 +72,13 @@ export async function verifyAccountMail({
     onStage?.('signup')
     const signup = await first.newPage()
     await signup.goto(`${baseURL}/register`)
-    await signup.locator('#reg-display-name').fill('메일 확인 테스트')
-    await signup.locator('#reg-email').fill(email)
-    await signup.locator('#reg-password').fill(oldPassword)
-    await signup.getByRole('checkbox').check()
-    const signupRequestedAt = new Date()
-    await signup.getByRole('button', { name: '인증 코드 받기', exact: true }).click()
-    await expect(signup).toHaveURL(/\/register$/)
-    await expect(signup.getByRole('heading', { name: '이메일을 확인해 주세요' })).toBeVisible()
+    if (checkLocalSignupInput) {
+      const typo = `typo-${email}`
+      await requestSignup(signup, typo, oldPassword)
+      await signup.getByRole('button', { name: '이메일 주소 수정' }).click()
+      await expect(signup.locator('#reg-email')).toHaveValue(typo)
+    }
+    const signupRequestedAt = await requestSignup(signup, email, oldPassword)
     expect((await first.request.get(`${apiBase}/api/auth/me`, { maxRedirects: 0 })).status()).toBe(
       401,
     )
@@ -70,12 +95,28 @@ export async function verifyAccountMail({
     const verification = await receivedMail(email, '[몰디] 가입 인증 코드', signupRequestedAt)
     const code = /^\d{6}$/m.exec(verification)?.[0]
     if (!code) throw new Error('Missing signup code')
-    await signup.getByLabel('이메일 인증 코드').fill(code)
+    const codeField = signup.getByLabel('이메일 인증 코드')
+    if (checkLocalSignupInput) {
+      await first.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
+      try {
+        for (const value of ['012345', code]) {
+          await signup.evaluate((text) => navigator.clipboard.writeText(text), value)
+          await codeField.press('ControlOrMeta+a')
+          await codeField.press('ControlOrMeta+v')
+          await expect(codeField).toHaveValue(value)
+        }
+      } finally {
+        await signup.evaluate(() => navigator.clipboard.writeText(''))
+      }
+    } else {
+      await codeField.fill(code)
+    }
     await signup.getByRole('button', { name: '인증하고 가입하기' }).click()
     await signup.waitForURL((url) => url.pathname === '/')
 
     onStage?.('pre_reset_sessions')
     const secondPage = await second.newPage()
+    await secondPage.goto('/login')
     await login(secondPage, email, oldPassword)
 
     for (const context of [first, second]) {
@@ -98,8 +139,10 @@ export async function verifyAccountMail({
     onStage?.('reset_request')
     const resetPage = await recovery.newPage()
     await resetPage.goto(`${baseURL}/login`)
-    await resetPage.locator('#login-email').fill(email)
-    await resetPage.getByRole('link', { name: '비밀번호 찾기' }).click()
+    await tabTo(resetPage, resetPage.locator('#login-email'))
+    await resetPage.keyboard.type(email)
+    await tabTo(resetPage, resetPage.getByRole('link', { name: '비밀번호 찾기' }))
+    await resetPage.keyboard.press('Enter')
     await expect(resetPage).toHaveURL(/\/forgot-password$/)
     await expect(resetPage.getByRole('link', { name: '계정 복구 문의' })).toHaveAttribute(
       'href',
@@ -107,8 +150,9 @@ export async function verifyAccountMail({
     )
     await expect(resetPage.getByText(/가입한 이메일과 겪고 있는 문제를/)).toBeVisible()
     await expect(resetPage.getByLabel('가입한 이메일')).toHaveValue(email)
+    await tabTo(resetPage, resetPage.getByRole('button', { name: '재설정 링크 받기' }))
     const resetRequestedAt = new Date()
-    await resetPage.getByRole('button', { name: '재설정 링크 받기' }).click()
+    await resetPage.keyboard.press('Enter')
     await expect(resetPage.getByRole('status')).toContainText('재설정이 가능한 계정이면')
 
     onStage?.('reset_email')
@@ -121,8 +165,10 @@ export async function verifyAccountMail({
     await resetPage.goto(link)
     await expect(resetPage.getByLabel('새 비밀번호', { exact: true })).toBeVisible()
     expect(new URL(resetPage.url()).hash).toBe('')
-    await resetPage.getByLabel('새 비밀번호', { exact: true }).fill(newPassword)
-    await resetPage.getByRole('button', { name: '새 비밀번호 저장' }).click()
+    await tabTo(resetPage, resetPage.getByLabel('새 비밀번호', { exact: true }))
+    await resetPage.keyboard.type(newPassword)
+    await tabTo(resetPage, resetPage.getByRole('button', { name: '새 비밀번호 저장' }))
+    await resetPage.keyboard.press('Enter')
     await expect(resetPage.getByRole('status')).toContainText('비밀번호를 바꿨습니다')
 
     onStage?.('session_revocation')
@@ -159,7 +205,9 @@ export async function verifyAccountMail({
       ).status(),
     ).toBe(409)
     onStage?.('new_login')
-    await resetPage.getByRole('link', { name: '새 비밀번호로 로그인' }).click()
+    await tabTo(resetPage, resetPage.getByRole('link', { name: '새 비밀번호로 로그인' }))
+    await resetPage.keyboard.press('Enter')
+    await expect(resetPage).toHaveURL(/\/login$/)
     await login(resetPage, email, newPassword)
     expect(
       (await recovery.request.get(`${apiBase}/api/auth/me`, { maxRedirects: 0 })).status(),

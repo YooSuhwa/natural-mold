@@ -69,5 +69,6 @@ test('verifies signup and resets the password from the inbox', async ({
     apiBase,
     email,
     receivedMail,
+    checkLocalSignupInput: true,
   })
 })
