@@ -130,6 +130,7 @@ def test_runner_cleans_root_on_sigint(tmp_path: Path) -> None:
     (repo / "backend").mkdir(parents=True)
     (repo / "frontend/node_modules").mkdir(parents=True)
     (repo / "frontend/package.json").write_text("{}")
+    (repo / ".node-version").write_bytes((REPO_ROOT / ".node-version").read_bytes())
     scripts = repo / "scripts"
     scripts.mkdir()
     for name in (

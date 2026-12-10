@@ -22,7 +22,7 @@ PostgreSQL 통합 테스트에는 디렉터리 단위로 integration 마커를 �
 
 마이그레이션 비용은 같은 권한으로 만든 빈 최신 스키마를 템플릿으로 복제해 줄인다. 복제 전에 연결을 종료하고 새 연결을 막는다. 앱 역할과 마이그레이션 역할이 분리된 검사는 권한 부여 과정을 실제로 거쳐야 하므로 직접 마이그레이션한다.
 
-[Playwright 서버 구성](../../frontend/playwright.config.ts) · [워커 시작](../../frontend/scripts/e2e-lane-runtime.mjs) · [통합 테스트 선택](../../backend/tests/test_integration_marker_hook.py) · [모듈 분할](../../backend/tests/postgres_execution_plugin.py) · [커버리지 합산](../../scripts/combine_backend_coverage.py) · [DB 템플릿](../../backend/tests/authz/head_template_database.py)
+[Playwright 서버 구성](../../frontend/playwright.config.mts) · [워커 시작](../../frontend/scripts/e2e-lane-runtime.mjs) · [통합 테스트 선택](../../backend/tests/test_integration_marker_hook.py) · [모듈 분할](../../backend/tests/postgres_execution_plugin.py) · [커버리지 합산](../../scripts/combine_backend_coverage.py) · [DB 템플릿](../../backend/tests/authz/head_template_database.py)
 
 ## 원래 요청을 기준으로 한 실행 판정
 
