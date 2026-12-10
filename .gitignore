@@ -80,3 +80,7 @@ backend/app/data/model_catalog/fetch_metadata.json
 backend/app/data/model_catalog/sources/
 
 certs/
+
+# verify-moldy skill run state/evidence
+.verify-moldy/
+frontend/.next-verify/
