@@ -13,7 +13,7 @@ import logging
 import secrets
 import uuid
 from collections.abc import AsyncGenerator
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -130,7 +130,7 @@ async def stream_session_is_current(request: Request, actor: CurrentUser) -> boo
     token = _extract_access_token(request)
     if token is None:
         return False
-    async with tenant_session(None) as db:
+    async with asynccontextmanager(get_db)() as db:
         current = await _resolve_user(token, db)
     return (
         current is not None
