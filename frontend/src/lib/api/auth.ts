@@ -63,6 +63,21 @@ export const authApi = {
       body: JSON.stringify({ token, password }),
     }),
 
+  requestEmailVerification: (password: string) =>
+    apiFetch<{ expires_at: string; resend_after: string }>(
+      '/api/auth/me/email-verification/request',
+      {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+      },
+    ),
+
+  confirmEmailVerification: (code: string) =>
+    apiFetch<void>('/api/auth/me/email-verification/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+
   updateProfile: (payload: ProfileUpdatePayload) =>
     apiFetch<User>('/api/auth/me/profile', {
       method: 'PATCH',

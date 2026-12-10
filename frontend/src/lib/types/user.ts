@@ -11,6 +11,8 @@ export interface User {
   is_active?: boolean
   created_at: string
   last_login_at?: string | null
+  email_verified_at?: string | null
+  email_verification_available?: boolean
 }
 
 export interface AuthResponse {

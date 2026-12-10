@@ -1,5 +1,7 @@
 'use client'
 
+import { VerifyAccountEmail } from './_components/verify-account-email'
+
 import { useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useFormatter, useTranslations } from 'next-intl'
@@ -319,6 +321,9 @@ function ProfileForm({
               {user.avatar_mode === 'image' ? t('avatarImageMode') : t('avatarLetterMode')}
             </ProfileField>
           </dl>
+          {user.email_verified_at || user.email_verification_available ? (
+            <VerifyAccountEmail verified={Boolean(user.email_verified_at)} email={user.email} />
+          ) : null}
         </CardContent>
       </Card>
     </div>

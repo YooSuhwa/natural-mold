@@ -50,6 +50,7 @@ class User(Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    email_verify_attempts: Mapped[int] = mapped_column(default=0, server_default="0")
     email_verify_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
     email_verify_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -70,6 +71,12 @@ class User(Base):
     preferences: Mapped[dict[str, JsonValue]] = mapped_column(
         JSON, nullable=False, default=dict, server_default="{}"
     )
+
+    @property
+    def email_verification_available(self) -> bool:
+        return (
+            self.is_active and self.hashed_password is not None and self.email_verified_at is None
+        )
 
     @property
     def avatar_image_url(self) -> str | None:

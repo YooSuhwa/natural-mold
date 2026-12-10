@@ -8,6 +8,7 @@ from app.config import settings
 def include_app_routers(app: FastAPI) -> None:
     from app.routers import (
         access_requests,
+        account_email_verification,
         account_mail,
         account_recovery,
         admin_authz,
@@ -115,6 +116,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(auth.signup_router)
     app.include_router(account_mail.router)
     app.include_router(account_recovery.router)
+    app.include_router(account_email_verification.router)
     app.include_router(auth_sso.router)
     app.include_router(agent_blueprints.router)
     app.include_router(agent_api.router)

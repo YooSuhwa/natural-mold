@@ -99,6 +99,8 @@ class UserResponse(BaseModel):
     is_active: bool = True
     created_at: UtcDatetime
     last_login_at: UtcDatetime | None = None
+    email_verified_at: UtcDatetime | None = None
+    email_verification_available: bool = False
 
 
 class ProfileUpdateRequest(BaseModel):

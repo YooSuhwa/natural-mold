@@ -133,6 +133,17 @@
     "description": "대화로 만드는 AI 에이전트 빌더"
   },
   "auth": {
+    "verifyAccount": {
+      "verified": "이메일 확인 완료",
+      "start": "계정 이메일 확인",
+      "password": "현재 비밀번호",
+      "sent": "{email}으로 받은 코드를 입력해 주세요.",
+      "code": "이메일 인증 코드",
+      "send": "인증 코드 받기",
+      "confirm": "이메일 확인",
+      "resend": "새 코드 받기",
+      "failed": "이메일 확인을 진행하지 못했어요. 잠시 뒤 다시 시도해 주세요."
+    },
     "recovery": {
       "title": "비밀번호 찾기",
       "email": "가입한 이메일",

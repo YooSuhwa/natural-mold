@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
-from sqlalchemy import text
+from sqlalchemy import DateTime, bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import AppError
@@ -15,7 +15,10 @@ _INCREMENT = text("""
                         THEN excluded.expires_at ELSE account_mail_limits.expires_at END
     WHERE account_mail_limits.expires_at <= :now OR account_mail_limits.count < :max_count
     RETURNING count
-""")
+""").bindparams(
+    bindparam("expires_at", type_=DateTime(timezone=True)),
+    bindparam("now", type_=DateTime(timezone=True)),
+)
 
 
 async def charge(

@@ -133,6 +133,17 @@
     "description": "Create, chat with, and schedule AI agents."
   },
   "auth": {
+    "verifyAccount": {
+      "verified": "Email verified",
+      "start": "Verify account email",
+      "password": "Current password",
+      "sent": "Enter the code sent to {email}.",
+      "code": "Email verification code",
+      "send": "Send verification code",
+      "confirm": "Verify email",
+      "resend": "Request a new code",
+      "failed": "Could not verify your email. Try again shortly."
+    },
     "recovery": {
       "title": "Forgot your password?",
       "email": "Account email",
