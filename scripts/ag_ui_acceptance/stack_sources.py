@@ -127,7 +127,6 @@ def _node_modules(
     backend_only: bool = False,
 ) -> dict:
     if (repo / "bun.lock").is_file():
-        # Install from the archived revision so the evidence cannot refer to stale modules.
         subprocess.run(
             ["bun", "install", "--frozen-lockfile", "--ignore-scripts"], cwd=repo, check=True
         )
@@ -148,7 +147,9 @@ def _node_modules(
         names = ["react", "next", "@assistant-ui/react", "@playwright/test"]
         if require_protocol:
             names.extend(["@ag-ui/core", "@ag-ui/client", "@assistant-ui/react-ag-ui"])
-        skill_names = list(json.loads((repo / "backend/skill-node/package.json").read_bytes())["dependencies"])
+        skill_names = list(
+            json.loads((repo / "backend/skill-node/package.json").read_bytes())["dependencies"]
+        )
         return {
             "bun_lock_sha256": digest(repo / "bun.lock"),
             "frontend": {} if backend_only else versions("frontend", names),

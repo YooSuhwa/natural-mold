@@ -49,7 +49,9 @@ async def verify(fixture: WorkFixture, workers: WorkProcesses) -> dict:
     env = browser_env()
     await asyncio.to_thread(output.mkdir, mode=0o700, parents=True, exist_ok=True)
     await asyncio.to_thread(command, "web-preflight", ["bun", "run", "preflight"], web, env, logs)
-    await asyncio.to_thread(command, "web-build", ["bun", "run", "build"], web, env, logs, timeout=900)
+    await asyncio.to_thread(
+        command, "web-build", ["bun", "run", "build"], web, env, logs, timeout=900
+    )
     serve = [
         "bun",
         "run",

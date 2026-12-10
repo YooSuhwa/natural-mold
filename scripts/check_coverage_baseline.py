@@ -13,7 +13,6 @@ from typing import Final
 SCHEMA_VERSION: Final = 1
 MANUAL_POLICY: Final = "reviewed-manual-only"
 SHA40: Final = re.compile(r"[0-9a-f]{40}\Z")
-# Reviewed baselines retain the command used at their recorded source commit.
 FRONTEND_MEASUREMENT_COMMANDS: Final = (
     "pnpm exec vitest --coverage --run",
     "bun run vitest --coverage --run",

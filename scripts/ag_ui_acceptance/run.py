@@ -374,7 +374,11 @@ def execute(args: argparse.Namespace, record: dict) -> None:
                 }
             )
         record["locks"] = {
-            name: digest(repo / name) for name in ("bun.lock" if (repo / "bun.lock").exists() else "pnpm-lock.yaml", "backend/uv.lock")
+            name: digest(repo / name)
+            for name in (
+                "bun.lock" if (repo / "bun.lock").exists() else "pnpm-lock.yaml",
+                "backend/uv.lock",
+            )
         }
         if previous_sha is not None:
             from revision_rollback import run_revision_rollback

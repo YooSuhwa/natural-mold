@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run with the project's backend Python, Node 26.15.0, Bun 1.4.5, Chromium, and PostgreSQL 16 installed.
 # MOLDY_GATE_PYTHON and PG_BINDIR can select the prepared tools in a secondary worktree.
 set -euo pipefail
 if [[ ${1:-} != --isolated ]]; then

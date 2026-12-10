@@ -181,7 +181,6 @@ def test_resolve_toolchain_excludes_candidates_below_omitted_system_prefix(
     with pytest.raises(toolchain.ProjectGateError, match=r"^runtime_preflight_failed$"):
         toolchain.resolve_toolchain(tmp_path)
 
-    # Then: direct bun/uv paths below the omitted root are never selectable.
     assert Path("/usr/local/bin/bun") not in selections[1]
     assert Path("/usr/local/bin/uv") not in selections[2]
     assert Path("/usr/local/opt/node@26/bin/node") in selections[0]

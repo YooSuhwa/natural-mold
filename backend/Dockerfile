@@ -18,7 +18,6 @@ FROM node:26.15.0-slim AS node-runtime
 
 FROM python:3.12-slim
 
-# The Node 26 binary copied below dynamically links libatomic.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libatomic1 \
     && rm -rf /var/lib/apt/lists/*
