@@ -34,7 +34,7 @@ MCP_AUTH_ARTIFACT_KEY = "mcp_auth_error"
 BINDING_REQUIRED = "credential_binding_required"
 AuthDecision = Literal["retry", "skip", "cancel"]
 _DECISIONS: tuple[AuthDecision, ...] = ("retry", "skip", "cancel")
-_ITEM_KEY_FIELDS = ("resource_type", "resource_name", "credential_id", "fixable_by", "connect")
+_ITEM_KEY_FIELDS = ("resource_type", "credential_id", "fixable_by", "connect")
 
 DETAILS = {
     "permission_required": "this run is not allowed to use this tool",
@@ -92,18 +92,28 @@ def bundle(problems: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[str, Any] 
 
     merged: dict[str, dict[str, Any]] = {}
     reasons: list[str] = []
+    own: dict[str, str] = {}
     for reason, item in problems:
-        key = json.dumps({k: item.get(k) for k in _ITEM_KEY_FIELDS}, sort_keys=True, default=str)
+        fields = {k: item.get(k) for k in _ITEM_KEY_FIELDS}
+        # Two servers may share a name; an item without an id (stored before ids) keys by name.
+        fields["resource"] = item.get("resource_id") or item.get("resource_name")
+        key = json.dumps(fields, sort_keys=True, default=str)
         entry = merged.get(key)
         names = [str(name) for name in item.get("tool_names") or ()]
         if entry is None:
             merged[key] = {**item, "tool_names": list(dict.fromkeys(names))}
+            own[key] = reason
         else:
             entry["tool_names"] += [name for name in names if name not in entry["tool_names"]]
         if reason not in reasons:
             reasons.append(reason)
     if not merged:
         return None
+    if len(reasons) > 1:
+        # The payload reason collapses to ``auth_needed``; each item keeps its own so a
+        # scope upgrade still asks for the widened scope.
+        for key, entry in merged.items():
+            entry.setdefault("reason", own[key])
     return {
         "type": "auth_required",
         "reason": reasons[0] if len(reasons) == 1 else "auth_needed",
@@ -133,8 +143,13 @@ def decision_of(response: object) -> AuthDecision | None:
     return None
 
 
-def auth_interrupt_of(message: ToolMessage) -> dict[str, Any] | None:
-    """The 11.5 payload an executed call asked for (F-12 artifact or a binding error)."""
+def auth_interrupt_of(
+    message: ToolMessage, *, resource: tuple[str, str] | None = None
+) -> dict[str, Any] | None:
+    """The 11.5 payload an executed call asked for (F-12 artifact or a binding error).
+
+    ``resource`` is the called tool's ``(type, id)``, for the binding error's item.
+    """
 
     artifact = message.artifact if isinstance(message.artifact, Mapping) else {}
     auth = artifact.get(MCP_AUTH_ARTIFACT_KEY)
@@ -142,7 +157,8 @@ def auth_interrupt_of(message: ToolMessage) -> dict[str, Any] | None:
         return dict(auth["interrupt"])
     if isinstance(message.content, str) and message.content.startswith(BINDING_REQUIRED):
         item = {
-            "resource_type": "tool",
+            "resource_type": resource[0] if resource else "tool",
+            "resource_id": resource[1] if resource else None,
             "resource_name": message.name or "tool",
             "tool_names": [message.name or "tool"],
             "credential_id": None,

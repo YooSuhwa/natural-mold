@@ -161,7 +161,20 @@ def _ask(value: Mapping[str, Any]) -> JsonObject | None:
     )
 
 
-def _auth_item(value: object) -> JsonObject | None:
+_VIEWER = "requester"
+"""In-run items were already decided for the run's requester; ``me`` means the viewer."""
+
+
+def _connection(value: Mapping[str, Any], reason: object) -> JsonObject:
+    from app.credentials.connection_requirements import from_guard_item, to_public
+
+    internal = from_guard_item(
+        value, requester_user_id=_VIEWER, reason=reason if isinstance(reason, str) else None
+    )
+    return to_public(internal, viewer_user_id=_VIEWER, can_view_config=False)
+
+
+def _auth_item(value: object, reason: object = None) -> JsonObject | None:
     if not isinstance(value, Mapping):
         return None
     name = value.get("resource_name")
@@ -181,6 +194,11 @@ def _auth_item(value: object) -> JsonObject | None:
         connect = value.get("connect")
         if isinstance(connect, Mapping) and connect.get("kind") in ("oauth", "api_key", "binding"):
             item["connect"] = {"kind": connect["kind"]}
+            scope = connect.get("scope")
+            if isinstance(scope, str) and scope:
+                item["connect"]["scope"] = scope
+    # Old builds read the fields above; new ones read the requirement format.
+    item["connection"] = _connection(value, reason)
     return item
 
 
@@ -195,8 +213,8 @@ def _auth(value: Mapping[str, Any]) -> JsonObject | None:
     ):
         return None
     items = value.get("items")
-    safe_items = [_auth_item(item) for item in items] if isinstance(items, list) else []
     reason = value.get("reason")
+    safe_items = [_auth_item(item, reason) for item in items] if isinstance(items, list) else []
     data = {
         "type": "auth_required",
         "reason": reason

@@ -99,6 +99,7 @@ def plan_scope_step_up(
     tool_name: str,
     credential_id: uuid.UUID | None,
     fixable_by: Literal["me", "owner"] = "me",
+    resource_id: str | None = None,
 ) -> ScopeStepUp | None:
     """Return the merged scope and the ``auth_required`` interrupt, or None.
 
@@ -112,6 +113,7 @@ def plan_scope_step_up(
         return None
     item = {
         "resource_type": "mcp_server",
+        "resource_id": resource_id,
         "resource_name": resource_name,
         "tool_names": [tool_name],
         "credential_id": str(credential_id) if credential_id else None,

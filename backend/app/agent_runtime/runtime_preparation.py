@@ -18,7 +18,7 @@ from sqlalchemy import select
 from app.agent_runtime.memory_paths import memory_access
 from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
 from app.agent_runtime.runtime import memory_context
-from app.agent_runtime.runtime.connection_guard import with_connection_guard
+from app.agent_runtime.runtime.connection_guard import pinned_guard, with_connection_guard
 from app.agent_runtime.runtime.direct_stream_retry import (
     DirectStreamRetryMiddleware,
     configured_attempts,
@@ -477,7 +477,10 @@ async def prepare_runtime_components_impl(
     mode = (
         "refuse" if not include_agent_memory_file else ("raise" if is_trigger_mode else "interrupt")
     )
-    middleware = with_connection_guard(middleware, cfg, langchain_tools, mode=mode)
+    installed = await pinned_guard(cfg, langchain_tools, mode=mode, run_id=run_id)
+    middleware = with_connection_guard(
+        middleware, cfg, langchain_tools, mode=mode, installed=installed
+    )
     middleware = await with_usage_guard(middleware, cfg)
     if room_guard:
         from app.agent_runtime.room_credentials import room_actor_policy

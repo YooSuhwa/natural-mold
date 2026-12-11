@@ -26,6 +26,7 @@ from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.history_ids import historical_input_scope
 from app.conversation_runs.commands import is_legacy
+from app.credentials import connection_requirements as requirements
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.guardrails.history import RefusedTurnInputs, watch_refused_input
@@ -127,6 +128,7 @@ async def _run_conversation(
     final_status: TerminalRunState = "completed"
     failure: Exception | None = None
     error_code: str | None = None
+    connection: list[dict[str, Any]] = []
     error_message: str | None = None
     interrupt_id: str | None = None
     heartbeat_task: asyncio.Task[None] | None = None
@@ -312,6 +314,10 @@ async def _run_conversation(
             or isinstance(exc, prepared_start.PreparedStartError)
         )
         error_code = run_error_code(failure, "runtime_error")
+        needed = None if protected else requirements.connection_error(exc)
+        if needed is not None:
+            # The card needs the original code and what to connect (1-5).
+            error_code, connection = needed.code, requirements.requirements_of(needed)
         if room_prestart and isinstance(exc, AppError) and exc.status in {403, 404}:
             error_code = "authority_revoked"
         error_message = _redact_run_error_message(
@@ -377,6 +383,7 @@ async def _run_conversation(
                     **({"require_unstarted": True} if rejected_before_start else {}),
                     error_code=error_code,
                     error_message=error_message,
+                    connection=connection,
                     interrupt_id=interrupt_id,
                     cancellation_ack_worker_id=registry.worker_instance_id,
                     allow_workerless_cancellation_ack=workerless_cancel_before_start,

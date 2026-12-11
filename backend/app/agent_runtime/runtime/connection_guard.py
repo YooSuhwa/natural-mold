@@ -28,6 +28,8 @@ task namespace, so a still-broken ``retry`` re-asks under the same id. Resume (1
 
 from __future__ import annotations
 
+import logging
+import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
@@ -56,7 +58,9 @@ from app.agent_runtime.runtime.connection_guard_policy import (
 from app.agent_runtime.runtime.connection_guard_resume import ask, recorded_answers
 from app.authz.runtime_access_planner import runtime_access_enforced
 
+logger = logging.getLogger(__name__)
 GUARD_NAME = "ConnectionGuardMiddleware"
+GUARD_PIN_KEY = "connection_guard_installed"
 Problem = tuple[ToolCall, str, dict[str, Any]]
 
 
@@ -159,7 +163,7 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         problems: list[Problem] = []
         actor = self.policy.actor_user_id
         for call, tool in targets:
-            state = states.get(tool.credential_id)
+            state = states.get(tool.name)
             if state is None:
                 continue
             if state.status not in USABLE:
@@ -173,6 +177,7 @@ class ConnectionGuardMiddleware(AgentMiddleware):
                 continue
             item = {
                 "resource_type": tool.resource_type,
+                "resource_id": tool.resource_id,
                 "resource_name": tool.resource_name,
                 "tool_names": [tool.name],
                 "credential_id": tool.credential_id,
@@ -192,7 +197,11 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         ):
             return None
         _, trailing = _last_step(messages)
-        asked = [(m, p) for m in trailing if (p := auth_interrupt_of(m)) is not None]
+        asked = [
+            (m, p)
+            for m in trailing
+            if (p := auth_interrupt_of(m, resource=self._resource(m.name))) is not None
+        ]
         if not asked:
             return None
         mine = [(m, p) for m, p in asked if any(i["fixable_by"] != "owner" for i in p["items"])]
@@ -221,6 +230,9 @@ class ConnectionGuardMiddleware(AgentMiddleware):
             update["jump_to"] = "end"
         return update
 
+    def _resource(self, name: str | None) -> tuple[str, str] | None:
+        return self.policy.resources.get(name or "")
+
     async def _still_broken(self, payload: dict[str, Any]) -> bool:
         ids = {str(i["credential_id"]) for i in payload["items"] if i.get("credential_id")}
         tools = [t for t in self.policy.guarded.values() if t.credential_id in ids]
@@ -230,7 +242,7 @@ class ConnectionGuardMiddleware(AgentMiddleware):
             states = await self.policy.read_states(tools)
         except Exception:
             return False
-        current = [states.get(tool.credential_id) for tool in tools]
+        current = [states.get(tool.name) for tool in tools]
         return any(state is not None and state.status != "active" for state in current)
 
     async def awrap_tool_call(
@@ -255,20 +267,131 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         return await handler(request)
 
 
-def with_connection_guard(
-    middleware: list[Any], cfg: Any, tools: Sequence[BaseTool], *, mode: GuardMode
-) -> list[Any]:
-    """``middleware`` plus the run's guard while run types are enforced (else unchanged)."""
+def guard_wanted(cfg: Any, tools: Sequence[BaseTool], *, mode: GuardMode, card: bool) -> bool:
+    """Whether a fresh run installs the guard.
 
+    With the card flag on, every user-facing root run gets it so an in-run connection
+    problem becomes a card in every authz mode (without a plan it only checks
+    connections). Otherwise only while run types are enforced.
+    """
+
+    if card and mode == "interrupt":
+        return True
     if cfg.access_plan is None:
-        return middleware
-    if not runtime_access_enforced():
-        from app.agent_runtime.room_news_connection import is_room_news_tool
+        return False
+    if runtime_access_enforced():
+        return True
+    from app.agent_runtime.room_news_connection import is_room_news_tool
 
-        if mode != "interrupt" or not any(is_room_news_tool(tool) for tool in tools):
-            return middleware
+    return mode == "interrupt" and any(is_room_news_tool(tool) for tool in tools)
+
+
+async def pinned_guard(
+    cfg: Any, tools: Sequence[BaseTool], *, mode: GuardMode, run_id: str | None = None
+) -> bool:
+    """``guard_wanted``, fixed on the run (``run_id``, or the fenced run) when it is first
+    prepared.
+
+    Recovery compares the middleware list, so a later generation of the same run keeps
+    the first answer even after the flag changed. A resume run continues its parent's
+    checkpoint, whose pending interrupt sits on a node the guard renames
+    (``connection_guard_order``): it keeps the parent's guard, and the flag alone never
+    adds one (authz enforcement still does, as before the flag). A run prepared before
+    the pin existed keeps the flag-off rule. Only the root (``interrupt``) graph is pinned.
+    """
+
+    from sqlalchemy import select
+
+    from app.chat_recovery.fence import current_run_fence, lock_run_fence, open_run_session
+    from app.credentials.connection_requirements import card_enabled
+    from app.database import async_session, tenant_session
+    from app.models.conversation_run import ConversationRun
+
+    def unpinned() -> bool:
+        return guard_wanted(cfg, tools, mode=mode, card=card_enabled())
+
+    async def pin(db: Any, run: ConversationRun, *, first: bool) -> bool:
+        metadata = run.metadata_json or {}
+        stored = metadata.get(GUARD_PIN_KEY)
+        if isinstance(stored, bool):
+            return stored
+        if run.source == "resume" and run.parent_run_id is not None:
+            parent = await db.scalar(
+                select(ConversationRun.metadata_json).where(
+                    ConversationRun.id == run.parent_run_id,
+                    ConversationRun.conversation_id == run.conversation_id,
+                )
+            )
+            inherited = (parent or {}).get(GUARD_PIN_KEY) is True
+            installed = inherited or guard_wanted(cfg, tools, mode=mode, card=False)
+        else:
+            installed = guard_wanted(cfg, tools, mode=mode, card=card_enabled() and first)
+        run.metadata_json = {**metadata, GUARD_PIN_KEY: installed}
+        await db.commit()
+        return installed
+
+    if mode != "interrupt":
+        return unpinned()  # subagent graphs follow their root
+    fence = current_run_fence()
+    if fence is not None:
+        async with open_run_session(fence) as db:
+            return await pin(db, await lock_run_fence(db, fence), first=fence.generation == 1)
+    run_uuid, conversation_id = _uuid(run_id), _uuid(getattr(cfg, "thread_id", None))
+    if run_uuid is None or conversation_id is None:
+        return unpinned()  # not a conversation run: nothing resumes it
+    try:
+        async with tenant_session(cfg.org_context, maker=async_session) as db:
+            # Waits out brief row locks (the run's heartbeat, a steer): skipping them would
+            # leave the run unpinned and its resume on another graph. Preparation runs after
+            # the start committed, so the caller holds no lock on this row.
+            run = await db.scalar(
+                select(ConversationRun)
+                .where(
+                    ConversationRun.id == run_uuid,
+                    ConversationRun.conversation_id == conversation_id,
+                )
+                .with_for_update()
+            )
+            return unpinned() if run is None else await pin(db, run, first=True)
+    except Exception:
+        # Unpinned like a run from before the pin: the flag alone never adds the guard, so
+        # this run and its resume (which then finds no pin either) build the same graph.
+        logger.warning("connection guard pin unavailable run_id=%s", run_id, exc_info=True)
+        return guard_wanted(cfg, tools, mode=mode, card=False)
+
+
+def _uuid(value: str | None) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(value)) if value else None
+    except ValueError:
+        return None
+
+
+def with_connection_guard(
+    middleware: list[Any],
+    cfg: Any,
+    tools: Sequence[BaseTool],
+    *,
+    mode: GuardMode,
+    installed: bool | None = None,
+) -> list[Any]:
+    """``middleware`` plus the run's guard when ``installed`` (default: ``guard_wanted``)."""
+
+    if installed is None:
+        from app.credentials.connection_requirements import card_enabled
+
+        installed = guard_wanted(cfg, tools, mode=mode, card=card_enabled())
+    if not installed:
+        return middleware
     policy = build_connection_guard_policy(cfg, tools, mode=mode)
     return [*middleware, ConnectionGuardMiddleware(policy)]
 
 
-__all__ = ["GUARD_NAME", "ConnectionGuardMiddleware", "with_connection_guard"]
+__all__ = [
+    "GUARD_NAME",
+    "GUARD_PIN_KEY",
+    "ConnectionGuardMiddleware",
+    "guard_wanted",
+    "pinned_guard",
+    "with_connection_guard",
+]

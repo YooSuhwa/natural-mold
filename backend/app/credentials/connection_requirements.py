@@ -238,11 +238,13 @@ def from_guard_item(
     connect: Mapping[str, Any] = raw_connect if isinstance(raw_connect, Mapping) else {}
     credential_id = item.get("credential_id")
     item_reason = str(item.get("reason") or reason or "auth_needed")
-    mapped: Reason = _GUARD_REASONS.get(
-        item_reason, "expired" if credential_id is not None else "missing"
-    )
     raw_kind = connect.get("kind")
     kind: ConnectKind = raw_kind if raw_kind in ("oauth", "binding", "api_key") else "binding"
+    # A binding item names the user's credential but this resource has none bound: like
+    # the start-stage binding rows, that is ``missing``, not an expired connection.
+    mapped: Reason = _GUARD_REASONS.get(
+        item_reason, "expired" if credential_id is not None and kind != "binding" else "missing"
+    )
     scope = connect.get("scope")
     return requirement(
         reason=mapped,
@@ -391,6 +393,22 @@ def left_out_of(items: object) -> frozenset[LeftOut]:
     return frozenset(found)
 
 
+CONNECTION_KEY = "connection"
+"""``run.metadata_json`` key of the connection requirements a failed start needed."""
+
+
+def connection_error(error: BaseException | None) -> AppError | None:
+    """The ``AppError`` carrying connection requirements in ``error``'s cause chain (a
+    prepared start wraps the resolver's error)."""
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, AppError) and requirements_of(error):
+            return error
+        error = error.__cause__ or error.__context__
+    return None
+
+
 def record_skipped(run: Any, items: Sequence[Mapping[str, Any]]) -> None:
     """Keep a run's skipped optional tools in ``metadata_json["connection_skipped"]``."""
 
@@ -402,11 +420,13 @@ def record_skipped(run: Any, items: Sequence[Mapping[str, Any]]) -> None:
 
 
 __all__ = [
+    "CONNECTION_KEY",
     "LEFT_OUT_BY_KEY",
     "SKIPPED_KEY",
     "LeftOut",
     "VERSION",
     "attach",
+    "connection_error",
     "card_enabled",
     "details_of",
     "from_guard_item",

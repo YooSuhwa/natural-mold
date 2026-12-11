@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from fastapi import HTTPException
@@ -23,6 +24,7 @@ from app.conversation_runs import commands
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
 from app.conversation_runs.sources import AGENT_SOURCES
+from app.credentials import connection_requirements as requirements
 from app.credentials.run_resolution import connections_strict
 from app.exceptions import AppError
 from app.guardrails.pinning import (
@@ -43,7 +45,7 @@ from app.services.chat_resource_context_integration import (
     reauthorize_resource_context_payload,
 )
 from app.services.chat_resource_context_sources import ResourceContextScope
-from app.services.connection_resume import resume_left_out
+from app.services.connection_resume import resume_left_out, store_connection
 from app.services.conversation_run_worker import RunTaskAlreadyRegisteredError
 from app.services.room_queue_binding import room_start_deferred
 from app.services.room_work_budget import RoomBudgetExceeded
@@ -91,6 +93,7 @@ async def _launch_claimed_input(
     registry = facade_attr("get_run_task_registry")()
     cfg: AgentConfig | None = None
     error_code: str | None = None
+    connection: list[dict[str, Any]] = []
     scope = await facade_attr("_input_company")(input_id)
     if scope is None:
         return None
@@ -261,8 +264,13 @@ async def _launch_claimed_input(
             logger.warning(
                 "queued input rehydration failed input_id=%s", input_id, exc_info=not protected
             )
+            needed = requirements.connection_error(exc) if not protected else None
             if isinstance(exc, commands.CommandUnavailable):
                 error_code = "run_command_unavailable"
+            elif needed is not None:
+                # The card needs the original code and what to connect (1-5); a protected
+                # conversation shows the plain failure.
+                error_code, connection = needed.code, requirements.requirements_of(needed)
             elif isinstance(exc, AppError) and exc.code in {
                 "independent_job_unsupported",
                 "queue_branch_unpinned",
@@ -325,7 +333,10 @@ async def _launch_claimed_input(
 
     if error_code is not None or cfg is None:
         await _fail_claimed_input(
-            input_id, error_code=error_code or "queue_rehydrate_failed", expected_run_id=run_id
+            input_id,
+            error_code=error_code or "queue_rehydrate_failed",
+            expected_run_id=run_id,
+            connection=connection,
         )
         return None if error_code in ROOM_BUDGET_RUN_CODES else run
 
@@ -366,7 +377,11 @@ async def _launch_claimed_input(
 
 
 async def _fail_claimed_input(
-    input_id: uuid.UUID, *, error_code: str, expected_run_id: uuid.UUID | None = None
+    input_id: uuid.UUID,
+    *,
+    error_code: str,
+    expected_run_id: uuid.UUID | None = None,
+    connection: Sequence[Mapping[str, Any]] = (),
 ) -> None:
     scope = await facade_attr("_input_company")(input_id)
     if scope is None:
@@ -415,6 +430,7 @@ async def _fail_claimed_input(
             error_code=error_code,
             error_message="Queued input could not be reconstructed.",
         )
+        await store_connection(db, run.id, connection)
         context = None
         if (
             identity.conversation_source != ROOM_SOURCE

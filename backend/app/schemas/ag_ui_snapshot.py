@@ -108,6 +108,8 @@ class AgUiSnapshot(_SnapshotModel):
     position: int | None = None
     failed_physical_run_id: str | None = None
     error_code: str | None = None
+    # A failed start's connection requirements (``to_public``), shown as a card (1-5).
+    connection: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
     partial_output: PartialOutput | None = None
     messages: list[PublicMessage] = Field(default_factory=list)
     message_links: list[AgUiSnapshotMessageLink] = Field(default_factory=list)

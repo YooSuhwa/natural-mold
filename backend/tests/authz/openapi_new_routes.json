@@ -35039,6 +35039,18 @@
           ],
           "title": "Errorcode"
         },
+        "connection": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Connection"
+        },
         "failedPhysicalRunId": {
           "anyOf": [
             {

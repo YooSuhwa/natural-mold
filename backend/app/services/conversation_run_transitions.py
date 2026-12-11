@@ -87,6 +87,7 @@ async def _transition(
     interrupt_id: str | None = None,
     error_code: str | None = None,
     error_message: str | None = None,
+    connection: Sequence[Mapping[str, Any]] = (),
     cancellation_ack_worker_id: str | None = None,
     allow_workerless_cancellation_ack: bool = False,
     require_unstarted: bool = False,
@@ -163,6 +164,11 @@ async def _transition(
                 cancellation_ack_worker_id=cancellation_ack_worker_id,
                 allow_workerless_cancellation_ack=allow_workerless_cancellation_ack,
             )
+            if effective_status == "failed" and connection:
+                run.metadata_json = {
+                    **(run.metadata_json or {}),
+                    requirements.CONNECTION_KEY: [dict(item) for item in connection],
+                }
             if (
                 effective_status == "failed"
                 and error_code == PARTIAL_STREAM_ERROR

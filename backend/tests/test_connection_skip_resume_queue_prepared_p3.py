@@ -261,8 +261,10 @@ async def test_a_queued_resume_fails_when_a_tool_its_first_run_had_lost_its_conn
 
     assert seen == []
     run, queued = await _stored(run_id)
-    assert (run.status, run.error_code) == ("failed", "queue_rehydrate_failed")
+    # The launch keeps the connection code and what to connect for the card (1-5).
+    assert (run.status, run.error_code) == ("failed", "credential_binding_required")
     assert queued.status == "failed"
+    assert (run.metadata_json or {}).get(requirements.CONNECTION_KEY)
     causes = [
         record.exc_info[1]
         for record in caplog.records

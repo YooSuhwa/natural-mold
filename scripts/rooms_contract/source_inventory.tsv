@@ -297,6 +297,7 @@ agent_runtime/room_text_surface.py	configure_room_text	cfg.room_execution is Non
 agent_runtime/room_text_surface.py	configure_room_text	not cfg.room_text_only	room-runtime
 agent_runtime/room_text_surface.py	configure_room_text	room_clock_configs(cfg.access_plan, cfg.conversation_gate, cfg.middleware_configs)	room-runtime
 agent_runtime/room_text_surface.py	configure_room_text	room_clock_configs(cfg.access_plan, cfg.conversation_gate, cfg.middleware_configs) if cfg.room_controls_enabled else []	room-runtime
+agent_runtime/runtime/connection_guard.py	pinned_guard.pin	run.source == 'resume' and run.parent_run_id is not None	room-lineage
 agent_runtime/runtime/connection_guard_policy.py	build_connection_guard_policy	cfg.room_execution is None	credential
 agent_runtime/runtime/direct_stream_retry.py	direct_stream_retry_for	cfg.run_path not in {'chat', 'subagent'}	retry
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	allowed_scopes_for(cfg.run_path, policy.allowed_scopes)	switch

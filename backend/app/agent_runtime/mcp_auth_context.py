@@ -144,6 +144,7 @@ def step_up_budget(scope: str) -> ScopeStepUpBudget:
 def _interrupt(error: McpAuthError, context: McpAuthContext, tool_name: str) -> dict[str, Any]:
     item = {
         "resource_type": "mcp_server",
+        "resource_id": context.server_id,
         "resource_name": context.server_name,
         "tool_names": [tool_name],
         "credential_id": context.credential_id,
@@ -175,6 +176,7 @@ def _step_up(
         tool_name=tool_name,
         credential_id=_uuid(context.credential_id),
         fixable_by=context.fixable_by,
+        resource_id=context.server_id,
     )
     return None if planned is None else planned.interrupt
 

@@ -500,7 +500,13 @@ def test_the_snapshot_shows_the_skipped_tools_under_the_runs_last_answer() -> No
         {"id": "a2", "role": "assistant", "content": "answer"},
         {"id": "child", "role": "assistant", "content": "child answer"},
     ]
-    ag_ui_snapshot._attach_connection_skipped(messages, links, {run_id: run}, unit_context(CALLER))
+    ag_ui_snapshot._attach_connection_skipped(
+        messages,
+        links,
+        ag_ui_snapshot._skipped_by_run({run_id: run}),
+        unit_context(CALLER),
+        can_view_config=False,
+    )
     by_id = {link.message_id: link for link in links}
     assert [m for m, link in by_id.items() if link.connection_skipped] == ["a2"]
     shown = by_id["a2"].connection_skipped or []

@@ -141,10 +141,19 @@ def checked_room_connection_payload(
         or not _canonical_uuid(credential_id)
     ):
         raise _invalid()
+    items = payload["items"]
+    # The guard names the tool's id since connection cards (the guard node check pins the
+    # id to the news tool); checkpoints stored before that carry no id.
+    first = items[0] if type(items) is list and items and type(items[0]) is dict else {}
+    resource_id = first.get("resource_id")
+    if "resource_id" in first and not (
+        isinstance(resource_id, str) and _canonical_uuid(resource_id)
+    ):
+        raise _invalid()
     for kind in ("api_key", "binding"):
         if kind == "binding" and payload["reason"] != "auth_needed":
             continue
-        expected = {
+        expected: dict[str, Any] = {
             "resource_type": "tool",
             "resource_name": ROOM_NEWS_TOOL,
             "tool_names": [ROOM_NEWS_TOOL],
@@ -152,7 +161,9 @@ def checked_room_connection_payload(
             "fixable_by": "me",
             "connect": {"kind": kind},
         }
-        if payload["items"] == [expected]:
+        if resource_id is not None:
+            expected["resource_id"] = resource_id
+        if items == [expected]:
             return {**payload, "items": [expected], "allowed_decisions": ["respond"]}
     raise _invalid()
 
