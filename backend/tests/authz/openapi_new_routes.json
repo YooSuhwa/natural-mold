@@ -35345,6 +35345,21 @@
             }
           ]
         },
+        "connectionSkipped": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Connectionskipped"
+        },
         "runId": {
           "anyOf": [
             {

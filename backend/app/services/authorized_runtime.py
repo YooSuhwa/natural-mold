@@ -13,7 +13,7 @@ there with its reason.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from app.authz.runtime_access_planner import RuntimeAccessPlan, RuntimeAccessPlanner
@@ -42,6 +42,10 @@ class AuthorizedRuntime:
     agent_skills: list[dict[str, Any]]
 
     @property
+    def connection_skipped(self) -> list[dict[str, Any]]:
+        return list(self.plan.connection_skipped)
+
+    @property
     def sub_agent_links(self) -> tuple[Any, ...]:
         return self.plan.sub_agent_links
 
@@ -61,11 +65,18 @@ async def prepare_authorized_runtime(
     authz: AuthzService | None = None,
     root: bool = True,
     model_only: bool = False,
+    parent_required: bool = True,
 ) -> AuthorizedRuntime:
     """``identity`` ``None``: a fixed run as the agent owner (triggers). ``root=False``:
-    a child whose link its parent's plan already decided."""
+    a child whose link its parent's plan already decided (``parent_required``: that link's
+    ``required``)."""
     plan = await plan_authorized_runtime(
-        agent, context=context, identity=identity, authz=authz, root=root
+        agent,
+        context=context,
+        identity=identity,
+        authz=authz,
+        root=root,
+        parent_required=parent_required,
     )
     if model_only:
         return AuthorizedRuntime(path, plan, [], [])
@@ -81,10 +92,13 @@ async def plan_authorized_runtime(
     identity: AgentRunIdentity | None,
     authz: AuthzService | None = None,
     root: bool = True,
+    parent_required: bool = True,
 ) -> RuntimeAccessPlan:
     """The decision step alone (legacy: the owner check, no query), for callers that must
-    run their own cheap checks before credentials are resolved."""
-    return await RuntimeAccessPlanner(context, identity, authz).plan(agent, root=root)
+    run their own cheap checks before credentials are resolved. A child's links are
+    required only when its parent link is (``parent_required``, as readiness)."""
+    plan = await RuntimeAccessPlanner(context, identity, authz).plan(agent, root=root)
+    return plan if parent_required else replace(plan, parent_required=False)
 
 
 def authorized_skills(plan: RuntimeAccessPlan) -> list[dict[str, Any]]:
@@ -105,6 +119,7 @@ async def bind_authorized_runtime(
     """Resolve the allowed links' credentials (``RunCredentialResolver``) and skills."""
     from app.services import chat_service
 
+    skipped: list[dict[str, Any]] = []
     tools_config = await chat_service.build_tools_config(
         plan.agent,
         context=plan.subject.context,
@@ -113,7 +128,12 @@ async def bind_authorized_runtime(
         identity=identity,
         authz=authz,
         plan=plan,
+        skipped=skipped,
     )
+    if skipped:
+        # The plan travels into every run's ``AgentConfig`` (``access_plan``), so the skipped
+        # optional tools reach the run start the same way the excluded ones do.
+        plan = replace(plan, connection_skipped=tuple(skipped))
     return AuthorizedRuntime(path, plan, tools_config, authorized_skills(plan))
 
 

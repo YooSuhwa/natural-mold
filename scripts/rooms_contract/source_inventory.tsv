@@ -1369,6 +1369,7 @@ services/ag_ui_deferred_delivery.py	_prepare	conversation.source not in DEDICATE
 services/ag_ui_deferred_delivery.py	_prepare	leave_to_workers and await requires_task_worker(db, conversation.id, conversation.source)	private-write
 services/ag_ui_deferred_delivery.py	_prepare	run.source == 'regenerate'	private-write
 services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume'	private-write
+services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume'	credential
 services/ag_ui_deferred_delivery.py	_start_delivery	run.source == 'resume'	private-write
 services/ag_ui_deferred_delivery.py	seal_ag_ui_delivery	source == 'resume'	private-write
 services/ag_ui_deferred_delivery.py	seal_ag_ui_delivery	source not in DELIVERY_SOURCES or not checkpoint_id or (source == 'resume') != (parent_run_id is not None)	private-write
@@ -1659,6 +1660,7 @@ services/conversation_run_queue_launch.py	_launch_claimed_input	identity.convers
 services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source == ROOM_SOURCE and run.status != 'queued'	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	isinstance(context, RoomExecutionContext) and source == ROOM_SOURCE and (queued.source in (ROOM_PEER_QUESTION, ROOM_HANDOFF))	room-handoff
 services/conversation_run_queue_launch.py	_launch_claimed_input	queued.source == 'resume'	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	queued.source == 'resume'	credential
 services/conversation_run_queue_launch.py	_launch_claimed_input	resolved.runtime_profile != 'standard' or resolved.run_path != 'chat'	separate-queue
 services/conversation_run_queue_mutations.py	require_queue_executable	isinstance(context, RoomExecutionContext) or exc.code == 'AGENT_ARCHIVED'	separate-queue
 services/conversation_run_queue_persistence.py	enqueue_input_with_result	conversation.source == INDEPENDENT_JOB_SOURCE and (not job_child)	separate-queue
@@ -1769,6 +1771,7 @@ services/prepared_run_adapter.py	PreparedRunResolver.__call__	isinstance(request
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	resolved.children and cfg.run_path == 'chat' and (not trigger) and (not room)	no-child
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	selected_room_news(cfg.tools_config)	room-runtime
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	self._memory.context(cfg, db)	switch
+services/prepared_run_adapter.py	PreparedRunResolver.__call__	run.source == 'resume'	credential
 services/prepared_run_adapter.py	chat_config_resolver.resolve	admission_policy_for_run(run.metadata_json, context.tenant_id) if isinstance(context, RoomExecutionContext) else None	room-runtime
 services/prepared_run_adapter.py	chat_config_resolver.resolve	cfg.run_path = origin	mapper
 services/prepared_run_adapter.py	chat_config_resolver.resolve	gate is not None and gate.surface == 'room_text'	room-runtime

@@ -40,6 +40,8 @@ class RuntimeOwnershipRequest:
     context: OrgContext
     independent_job: bool = False
     write_completion: CompletionWriter | None = None
+    connection_skipped: tuple[dict[str, Any], ...] = ()
+    """Optional tools the run starts without; kept on the run when it starts."""
 
 
 @dataclass(frozen=True, slots=True)

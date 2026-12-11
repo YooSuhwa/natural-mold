@@ -54,6 +54,8 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import execution_scope, live_proof
 from app.authz.room_execution_context import RoomExecutionContext
 from app.child_tasks.persistence import has_open_child_tasks
+from app.credentials import connection_requirements as requirements
+from app.credentials.run_resolution import connections_strict
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found
 from app.feature_settings import child_instructions_allowed
@@ -63,6 +65,7 @@ from app.guardrails.run import effective_rules, guardrail_versions
 from app.models.conversation_run import ConversationRun
 from app.services import chat_service
 from app.services.chat.attachment_inputs import conversation_has_attachments
+from app.services.connection_resume import resume_left_out
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.prepared_run_children import resolve_prepared_children
 from app.services.run_feature_settings import configure_run_steering
@@ -180,7 +183,10 @@ class PreparedRunResolver:
         await load_agent_tree_for_execution(
             db, AgentExecutionTarget(run.agent_id, request.context, run=True)
         )
-        cfg = await request.resolve_config(db, run)
+        # The run's tools and its children's resolve under one resume scope.
+        left_out = await resume_left_out(db, run.id) if run.source == "resume" else None
+        with connections_strict(left_out):
+            cfg = await request.resolve_config(db, run)
         if (room or cfg.room_execution) and (
             cfg.org_context != request.context or cfg.run_path != "chat"
         ):
@@ -254,15 +260,18 @@ class PreparedRunResolver:
             {agent.id, *(link.sub_agent_id for link in agent.sub_agent_links)},
             request.context,
         )
-        resolved = await resolve_prepared_children(
-            db,
-            agent,
-            cfg,
-            bindings,
-            is_trigger_mode=trigger,
-            write_policy=self._memory.write_policy,
-        )
+        with connections_strict(left_out):
+            resolved = await resolve_prepared_children(
+                db,
+                agent,
+                cfg,
+                bindings,
+                is_trigger_mode=trigger,
+                write_policy=self._memory.write_policy,
+            )
         cfg.secret_values |= resolved.secret_values
+        # Committed with the running transition of the same transaction.
+        requirements.record_skipped(run, cfg.connection_skipped)
         cfg.memory_run_id = str(run.id)
         memory_prompt, recalled = await self._memory.context(cfg, db)
         read_scopes = cfg.memory_search_scopes

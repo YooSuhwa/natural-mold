@@ -32,6 +32,7 @@ Phase = Literal["admission", "launch", "in_run"]
 ConnectKind = Literal["oauth", "binding", "api_key", "notify_owner", "none"]
 
 VERSION = 1
+SKIPPED_KEY = "connection_skipped"
 _SUBJECT_KEY = "subject_user_id"
 _PUBLIC_MARK = "_connection_public"
 
@@ -178,7 +179,8 @@ def from_mcp_auth(
         resource_type="mcp_server",
         resource_id=server_id,
         resource_name=server_name,
-        subject_user_id=credential_user_id if credential_user_id is not None else requester_user_id,
+        # A company credential (no owner) is no one's to fix: the viewer only learns it.
+        subject_user_id=credential_user_id,
         requester_user_id=requester_user_id,
         connect_kind="none" if transient else "oauth",
         phase=phase,
@@ -265,6 +267,7 @@ def to_public(
     """What a viewer may see of a requirement (same visibility as readiness)."""
 
     out = copy.deepcopy(dict(req))
+    out.pop(LEFT_OUT_BY_KEY, None)
     if _SUBJECT_KEY not in out:
         return out  # already public: filtering twice would only lose what the viewer may see
     subject = out.pop(_SUBJECT_KEY, None)
@@ -342,7 +345,66 @@ def is_published(error: AppError) -> bool:
     return bool(getattr(error, _PUBLIC_MARK, False))
 
 
+LEFT_OUT_BY_KEY = "left_out_by"
+"""Internal key of a left-out item: the run account that left the link out (a parent's
+caller, a fixed-identity child's owner). It stays the same between a run and its resume,
+whichever failure the connection shows; ``to_public`` removes it."""
+
+type LeftOut = tuple[str, str, str | None]
+"""A left-out link: resource ``(type, id)`` and the run account that left it out."""
+
+
+def left_out_key(item: Mapping[str, Any]) -> LeftOut | None:
+    resource = item.get("resource")
+    if not isinstance(resource, Mapping) or not resource.get("type") or not resource.get("id"):
+        return None
+    return str(resource["type"]), str(resource["id"]), _text(item.get(LEFT_OUT_BY_KEY))
+
+
+def merged(existing: object, items: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """``existing`` plus ``items``, one entry per left-out link (a later item replaces it).
+
+    One resource can be left out by two run accounts (a parent's caller and a
+    fixed-identity child's owner): both stay, so the caller keeps the button for their
+    own."""
+
+    out: dict[object, dict[str, Any]] = {}
+    for item in [*(existing if isinstance(existing, list) else []), *items]:
+        if not isinstance(item, Mapping):
+            continue
+        out[left_out_key(item) or id(item)] = dict(item)
+    return list(out.values())
+
+
+def resources_of(items: object) -> frozenset[tuple[str, str]]:
+    """``(type, id)`` of the stored requirement items (unknown shapes are ignored)."""
+    return frozenset((kind, rid) for kind, rid, _ in left_out_of(items))
+
+
+def left_out_of(items: object) -> frozenset[LeftOut]:
+    """The left-out links of the stored requirement items (unknown shapes are ignored)."""
+    found: set[LeftOut] = set()
+    for item in items if isinstance(items, list) else ():
+        key = left_out_key(item) if isinstance(item, Mapping) else None
+        if key is not None:
+            found.add(key)
+    return frozenset(found)
+
+
+def record_skipped(run: Any, items: Sequence[Mapping[str, Any]]) -> None:
+    """Keep a run's skipped optional tools in ``metadata_json["connection_skipped"]``."""
+
+    if not items:
+        return
+    metadata = dict(run.metadata_json or {})
+    metadata[SKIPPED_KEY] = merged(metadata.get(SKIPPED_KEY), items)
+    run.metadata_json = metadata
+
+
 __all__ = [
+    "LEFT_OUT_BY_KEY",
+    "SKIPPED_KEY",
+    "LeftOut",
     "VERSION",
     "attach",
     "card_enabled",
@@ -353,7 +415,12 @@ __all__ = [
     "from_subject_mismatch",
     "is_published",
     "kind_for_definition",
+    "merged",
     "publish",
+    "record_skipped",
+    "left_out_key",
+    "left_out_of",
+    "resources_of",
     "requirement",
     "requirements_of",
     "to_public",

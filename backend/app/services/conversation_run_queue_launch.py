@@ -23,6 +23,7 @@ from app.conversation_runs import commands
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
 from app.conversation_runs.sources import AGENT_SOURCES
+from app.credentials.run_resolution import connections_strict
 from app.exceptions import AppError
 from app.guardrails.pinning import (
     ADMISSION_METADATA_KEY,
@@ -42,6 +43,7 @@ from app.services.chat_resource_context_integration import (
     reauthorize_resource_context_payload,
 )
 from app.services.chat_resource_context_sources import ResourceContextScope
+from app.services.connection_resume import resume_left_out
 from app.services.conversation_run_worker import RunTaskAlreadyRegisteredError
 from app.services.room_queue_binding import room_start_deferred
 from app.services.room_work_budget import RoomBudgetExceeded
@@ -219,14 +221,16 @@ async def _launch_claimed_input(
                 resolve_options["include_subagents"] = False
             if gate is not None and gate.surface == "room_text":
                 resolve_options["room_text_policy"] = gate
-            resolved: AgentConfig = await facade_attr("resolve_agent_context")(
-                db,
-                queued.conversation_id,
-                current_user,
-                context=context,
-                checkpoint_id=queued.checkpoint_id,
-                **resolve_options,
-            )
+            left_out = await resume_left_out(db, run.id) if queued.source == "resume" else None
+            with connections_strict(left_out):
+                resolved: AgentConfig = await facade_attr("resolve_agent_context")(
+                    db,
+                    queued.conversation_id,
+                    current_user,
+                    context=context,
+                    checkpoint_id=queued.checkpoint_id,
+                    **resolve_options,
+                )
             cfg = resolved
             if gate is not None:
                 if resolved.runtime_profile != "standard" or resolved.run_path != "chat":

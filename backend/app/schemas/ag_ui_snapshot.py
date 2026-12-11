@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from ag_ui.core import ActivityMessage, AssistantMessage, Interrupt, ToolMessage, UserMessage
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,6 +29,11 @@ class SnapshotQuotaStop(BaseModel):
 class AgUiSnapshotMessageLink(_SnapshotModel):
     message_id: str
     quota_stop: SnapshotQuotaStop | None = Field(default=None, exclude_if=lambda v: v is None)
+    connection_skipped: list[dict[str, Any]] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    """Public connection requirements of the optional tools the answer's run started
+    without (on the run's last answer only)."""
     ui_message_id: str | None = None
     run_id: str | None = None
     physical_run_id: str | None = None

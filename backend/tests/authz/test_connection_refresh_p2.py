@@ -46,6 +46,7 @@ from tests.authz.f05_support import (
     bind,
     enforce,
     per_user_server,
+    require_links,
     run_config,
     shared_agent,
 )
@@ -367,6 +368,7 @@ async def _start_error(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> tup
     authz = enforce(
         (ME, "can_run", f"agent:{agent.id}"), (ME, "can_use", f"mcp_server:{server.id}")
     )
+    await require_links(db, agent)
     with pytest.raises(AppError) as caught:
         await run_config(db, agent, authz)
     return caught.value, server

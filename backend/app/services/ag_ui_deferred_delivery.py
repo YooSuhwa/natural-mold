@@ -21,6 +21,7 @@ from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
+from app.credentials.run_resolution import connections_strict
 from app.database import SessionTenant
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
@@ -38,6 +39,7 @@ from app.security.ag_ui_delivery_envelope import (
 from app.services import chat_service
 from app.services import conversation_run_queue_worker as queue_worker
 from app.services.ag_ui_delivery_scope import DELIVERY_SOURCES, bound_deliveries
+from app.services.connection_resume import resume_left_out
 from app.services.conversation_branch_service import with_regeneration_guidance
 from app.services.conversation_run_queue_worker import (
     _company_of as queue_company_of,
@@ -172,14 +174,16 @@ async def _prepare(
     ):
         await require_agent_ready(db, context, row.agent_id)
     restricted = bool((run.metadata_json or {}).get("goal_followup_input_id"))
-    cfg = await queue_worker.resolve_agent_context(
-        db,
-        row.id,
-        current_user,
-        context=context,
-        checkpoint_id=checkpoint_id,
-        include_subagents=not restricted,
-    )
+    left_out = await resume_left_out(db, run.id) if run.source == "resume" else None
+    with connections_strict(left_out):
+        cfg = await queue_worker.resolve_agent_context(
+            db,
+            row.id,
+            current_user,
+            context=context,
+            checkpoint_id=checkpoint_id,
+            include_subagents=not restricted,
+        )
     if cfg.checkpoint_id != checkpoint_id:
         raise InvalidDelivery
     if run.source == "resume":

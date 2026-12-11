@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
@@ -147,6 +147,21 @@ class AgentConfig:
     def room_execution(self) -> RoomExecutionContext | None:
         """The server-verified assignment carried through root and delegated configs."""
         return self.org_context if isinstance(self.org_context, RoomExecutionContext) else None
+
+    @property
+    def connection_skipped(self) -> list[dict[str, Any]]:
+        """Optional tools this run starts without (internal requirement format)."""
+        return list(self.access_plan.connection_skipped) if self.access_plan else []
+
+    def add_connection_skipped(self, items: Sequence[Mapping[str, Any]]) -> None:
+        """Count a subagent's left-out links as this run's too (one entry per resource),
+        so the answer's notice lists them."""
+        if not items or self.access_plan is None:
+            return
+        from app.credentials.connection_requirements import merged
+
+        combined = merged(list(self.access_plan.connection_skipped), items)
+        self.access_plan = replace(self.access_plan, connection_skipped=tuple(combined))
 
     @property
     def room_text_only(self) -> bool:

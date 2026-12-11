@@ -8,9 +8,14 @@ company blocks by its risk level (guardrails/tool_risk.py) is not run, so it doe
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from app.authz.runtime_access_planner import RuntimeAccessPlan, RuntimeAccessPlanner
+from app.authz.runtime_access_planner import (
+    RuntimeAccessPlan,
+    RuntimeAccessPlanner,
+    child_link_required,
+)
 from app.authz.runtime_capability_scope import require_runtime_capability_tree
 from app.guardrails.policy import resolve_tool_risk
 from app.guardrails.tool_risk import ToolRiskPolicy, config_blocked
@@ -31,7 +36,7 @@ async def trigger_blocked_tools_for_agent_tree(
     plan: RuntimeAccessPlan | None = None,
 ) -> list[Any]:
     """Return trigger-unsafe capabilities for parent plus one-hop children."""
-    from app.services.chat.runtime_context import build_agent_skills, build_tools_config
+    from app.services.chat.runtime_context import build_agent_skills
 
     if plan is None:
         require_runtime_capability_tree(agent, context)
@@ -39,7 +44,7 @@ async def trigger_blocked_tools_for_agent_tree(
     policy = await resolve_tool_risk(db, context.tenant_id, agent.runtime_profile)
     blocked = _unsafe(
         policy,
-        await build_tools_config(agent, context=context, db=db, conversation_id=None, plan=plan),
+        await _judged_tools(agent, context=context, db=db, plan=plan),
         has_agent_skills=bool(build_agent_skills(agent, context, plan)),
     )
     planner = RuntimeAccessPlanner(context, None)
@@ -48,9 +53,10 @@ async def trigger_blocked_tools_for_agent_tree(
         if child is None:
             continue
         child_plan = await planner.plan(child, root=False) if plan is not None else None
-        child_tools_config = await build_tools_config(
-            child, context=context, db=db, conversation_id=None, plan=child_plan
-        )
+        if child_plan is not None and not child_link_required(plan, link):
+            # As readiness and the run: an optional subagent's links are optional too.
+            child_plan = replace(child_plan, parent_required=False)
+        child_tools_config = await _judged_tools(child, context=context, db=db, plan=child_plan)
         blocked.extend(
             _unsafe(
                 policy,
@@ -59,6 +65,30 @@ async def trigger_blocked_tools_for_agent_tree(
             )
         )
     return blocked
+
+
+async def _judged_tools(
+    agent: Agent, *, context: OrgContext, db: AsyncSession, plan: RuntimeAccessPlan | None
+) -> list[Any]:
+    """The tools to judge: the run's build (a required link's missing connection still
+    blocks here), or, once an optional link was left out for its connection, every linked
+    tool. Whether a tool is safe must not depend on its connection at this moment: the
+    children are built again later and may have it by then.
+
+    The root's plan already says what its bound build left out (its required links
+    passed): it goes straight to the listing, so a refused refresh is not tried again."""
+    from app.services.chat.runtime_context import build_tools_config
+
+    if plan is None or not plan.connection_skipped:
+        skipped: list[dict[str, Any]] = []
+        tools = await build_tools_config(
+            agent, context=context, db=db, conversation_id=None, plan=plan, skipped=skipped
+        )
+        if not skipped:
+            return tools
+    return await build_tools_config(
+        agent, context=context, db=db, conversation_id=None, plan=plan, read_only=True
+    )
 
 
 def _unsafe(

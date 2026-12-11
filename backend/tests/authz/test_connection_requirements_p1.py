@@ -37,6 +37,7 @@ from tests.authz.f05_support import (
     enforce,
     per_user_server,
     per_user_tool,
+    require_links,
     run_config,
     secret,
     shared_agent,
@@ -63,6 +64,7 @@ def _connection(error: AppError) -> list[dict[str, Any]]:
 
 
 async def _refused(db: AsyncSession, agent: Any, authz: Any) -> AppError:
+    await require_links(db, agent)
     with pytest.raises(AppError) as caught:
         await run_config(db, agent, authz)
     return caught.value

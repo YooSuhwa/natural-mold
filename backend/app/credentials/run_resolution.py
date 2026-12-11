@@ -22,6 +22,9 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -54,6 +57,31 @@ from app.models.tool import Tool
 
 logger = logging.getLogger(__name__)
 Resource = Tool | McpServer
+# A refused refresh an optional link is left out for even without a requirement attached
+# (a company credential has no one to reconnect it).
+_UNREPAIRABLE_CODE = "MCP_CREDENTIAL_AUTH_NEEDED"
+_STRICT: ContextVar[frozenset[requirements.LeftOut] | None] = ContextVar(
+    "connections_strict", default=None
+)
+
+
+@contextmanager
+def connections_strict(left_out: Iterable[requirements.LeftOut] | None) -> Iterator[None]:
+    """Inside the block, only the links in ``left_out`` (resource and the run account that
+    left it out) may still be left out; every other optional link resolves as required.
+    ``None`` changes nothing.
+
+    A resume continues calls planned with the run's first tool list: a link the first run
+    already left out stays out, but a link it had must not silently disappear (an approved
+    call would hit an unknown tool), so its broken connection fails the resume as before.
+    """
+    token = _STRICT.set(None if left_out is None else frozenset(left_out))
+    try:
+        yield
+    finally:
+        _STRICT.reset(token)
+
+
 USABLE_STATUSES = frozenset({"active", "auth_needed"})
 
 
@@ -114,7 +142,91 @@ class RunCredentialResolver:
         self.read_only = subject.read_only or db is None
         self.missing: list[dict[str, str]] = []
         self.connection_missing: list[dict[str, Any]] = []
+        self.skipped: list[dict[str, Any]] = []
+        self._skipped: set[tuple[str, uuid.UUID]] = set()
         self._opened: dict[uuid.UUID, dict[str, Any] | None] = {}
+        self._servers: dict[uuid.UUID, McpResolution | None] = {}
+
+    def skipped_resource(self, kind: str, resource_id: uuid.UUID) -> bool:
+        """Whether an optional ``kind`` (``tool``/``mcp_server``) was left out."""
+        return (kind, resource_id) in self._skipped
+
+    def _may_skip(self, required: bool, kind: str, resource_id: uuid.UUID) -> bool:
+        if required or self.read_only:
+            return False
+        allowed = _STRICT.get()
+        if allowed is None:
+            return requirements.card_enabled()
+        # A resume keeps out what the run it continues left out, even with the flag since
+        # turned off: that run's planned calls never had the link.
+        return (kind, str(resource_id), self._account()) in allowed
+
+    def _account(self) -> str:
+        return str(self.subject.account_user_id)
+
+    async def _optional[T](
+        self,
+        kind: str,
+        row: Resource,
+        tool_names: Sequence[str],
+        resolve: Callable[[], Awaitable[T]],
+    ) -> T | None:
+        """Run ``resolve`` for an optional link: a missing or broken connection leaves the
+        link out (``None``) and records its requirement instead of failing the run."""
+        missing, connection_missing = len(self.missing), len(self.connection_missing)
+        try:
+            result = await resolve()
+        except AppError as error:
+            found = requirements.requirements_of(error)
+            if not found and error.code != _UNREPAIRABLE_CODE:
+                raise
+            logger.info("optional %s %s left out: %s", kind, row.id, error.code)
+            if not found:
+                found = [self._unrepairable(kind, row)]
+            self._skip(kind, row.id, found, tool_names)
+            return None
+        if len(self.missing) == missing:
+            return result
+        entries = self.connection_missing[connection_missing:]
+        found = requirements.from_missing(
+            entries,
+            {str(row.id): list(tool_names)},
+            requester_user_id=self.subject.context.user_id,
+        )
+        del self.missing[missing:]
+        del self.connection_missing[connection_missing:]
+        self._skip(kind, row.id, found, tool_names)
+        return None
+
+    def _unrepairable(self, kind: str, row: Resource) -> dict[str, Any]:
+        """A left-out link no one can reconnect from a card (a company credential): the
+        answer still says it ran without it, with no button."""
+        item = requirements.requirement(
+            reason="owner_repair",
+            resource_type=kind,
+            resource_id=row.id,
+            resource_name=str(_loaded(row, "name") or ""),
+            subject_user_id=None,
+            requester_user_id=self.subject.context.user_id,
+            connect_kind="none",
+            credential_id=row.credential_id,
+        )
+        item["connect"]["kind"] = "none"
+        return item
+
+    def _skip(
+        self,
+        kind: str,
+        resource_id: uuid.UUID,
+        found: Sequence[Mapping[str, Any]],
+        tool_names: Sequence[str],
+    ) -> None:
+        self._skipped.add((kind, resource_id))
+        for req in found:
+            item = {**req, "required": False, requirements.LEFT_OUT_BY_KEY: self._account()}
+            if not item.get("tool_names"):
+                item["tool_names"] = list(dict.fromkeys(tool_names))
+            self.skipped.append(item)
 
     async def require_resource(self, row: Resource, kind: str, not_found: AppError) -> None:
         """The 11.1 subject's ``can_use`` on a resource the run account does not own."""
@@ -344,15 +456,40 @@ class RunCredentialResolver:
             ),
         )
 
-    async def tool(self, tool: Tool) -> ResolvedCredential | None:
+    async def tool(self, tool: Tool, *, required: bool = True) -> ResolvedCredential | None:
+        """``required=False`` (card flag): a missing or broken connection leaves the tool out
+        (``skipped_resource``) instead of failing the run."""
         await self.require_resource(tool, "tool", tool_not_found())
+        if self._may_skip(required, "tool", tool.id):
+            name = _loaded(tool, "name")
+            return await self._optional(
+                "tool", tool, [name] if name else [], lambda: self._tool(tool)
+            )
+        return await self._tool(tool)
+
+    async def _tool(self, tool: Tool) -> ResolvedCredential | None:
         credential = await self.credential_for(tool, "tool")
         if credential is None:
             return None
         return self._resolved(credential, tool, "tool", await self._open(credential))
 
-    async def mcp(self, server: McpServer) -> McpResolution | None:
-        """``None`` for a server without URL (not emitted by the runtime)."""
+    async def mcp(
+        self, server: McpServer, *, required: bool = True, tool_names: Sequence[str] = ()
+    ) -> McpResolution | None:
+        """``None`` for a server without URL (not emitted by the runtime) or an optional
+        server left out. Resolved once per server: its tools share one refresh."""
+        if server.id in self._servers:
+            return self._servers[server.id]
+        if self._may_skip(required, "mcp_server", server.id):
+            resolution = await self._optional(
+                "mcp_server", server, tool_names, lambda: self._mcp(server)
+            )
+        else:
+            resolution = await self._mcp(server)
+        self._servers[server.id] = resolution
+        return resolution
+
+    async def _mcp(self, server: McpServer) -> McpResolution | None:
         await self.require_resource(server, "mcp_server", mcp_server_not_found())
         if not server.url:
             if server.credential_mode != "per_user":
@@ -427,7 +564,8 @@ class RunCredentialResolver:
         return requirements.attach(error, [req] if req is not None else [])
 
     def raise_missing(self, links: dict[str, list[str]] | None = None) -> None:
-        """``links``: resource id → tool names attached through it (for the requirement)."""
+        """``links``: resource id → tool names attached through it (for the requirement).
+        Optional links were already left out (``skipped``): what is left is required."""
         if self.missing and not self.read_only:
             error = authorization_error("credential_binding_required", {"resources": self.missing})
             raise requirements.attach(
@@ -449,4 +587,4 @@ def _kind_of(row: Resource) -> str:
     return "mcp_server" if isinstance(row, McpServer) else "tool"
 
 
-__all__ = ["McpResolution", "RunCredentialResolver", "subject_mismatch"]
+__all__ = ["McpResolution", "RunCredentialResolver", "connections_strict", "subject_mismatch"]

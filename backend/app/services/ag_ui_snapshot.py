@@ -22,6 +22,7 @@ from app.agent_runtime.protocol_events import ProtocolInterrupt
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.conversation_gate.snapshot import protect_snapshot
+from app.credentials import connection_requirements as requirements
 from app.error_codes import resume_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
@@ -137,6 +138,45 @@ def _message_link(
         sibling_checkpoint_ids=[] if runs.independent else list(ref.sibling_checkpoint_ids),
         created_at=created,
     )
+
+
+def _attach_connection_skipped(
+    messages: Sequence[Mapping[str, Any]],
+    links: Sequence[AgUiSnapshotMessageLink],
+    runs: Mapping[UUID, ConversationRun],
+    context: OrgContext,
+) -> None:
+    """Show each run's skipped optional tools under its last answer (``to_public``)."""
+    skipped = {
+        str(run.id): items
+        for run in runs.values()
+        if isinstance(items := (run.metadata_json or {}).get(requirements.SKIPPED_KEY), list)
+        and items
+    }
+    if not skipped:
+        return
+    answers = {
+        message["id"]
+        for message in messages
+        if message.get("role") == "assistant" and message.get("content")
+    }
+    last: dict[str, AgUiSnapshotMessageLink] = {}
+    for link in links:
+        if (
+            link.physical_run_id in skipped
+            and link.message_id in answers
+            and not link.subagent_run_id
+            and not link.parent_tool_call_id
+        ):
+            last[link.physical_run_id] = link
+    for run_id, link in last.items():
+        # Only the viewer's own connection keeps its ids; whether the viewer may read the
+        # agent's configuration is not checked on a history read, so assume not.
+        link.connection_skipped = [
+            requirements.to_public(item, viewer_user_id=context.user_id, can_view_config=False)
+            for item in skipped[run_id]
+            if isinstance(item, Mapping)
+        ]
 
 
 async def _current_interrupts(
@@ -472,6 +512,7 @@ async def load_ag_ui_snapshot(
                     link.checkpoint_id = None
                 if link.parent_checkpoint_id not in known_checkpoints:
                     link.parent_checkpoint_id = None
+        _attach_connection_skipped(merged.messages, merged.message_links, accepted, context)
         children = []
         for row in merged.subagents:
             row = dict(row)

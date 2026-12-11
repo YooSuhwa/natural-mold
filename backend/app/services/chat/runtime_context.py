@@ -151,6 +151,7 @@ async def build_tools_config(
     read_only: bool = False,
     authz: AuthzService | None = None,
     plan: RuntimeAccessPlan | None = None,
+    skipped: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Build the runtime tools_config list for an agent.
 
@@ -162,6 +163,9 @@ async def build_tools_config(
     resolves without decisions, errors for missing connections or OAuth refresh.
     MCP tool links are emitted in the executor's ``mcp_server_url`` shape. ``plan``
     (``prepare_authorized_runtime``, F-06) already decided the agent and its links.
+    With the connection card flag an optional link (readiness ``required``, one MCP server
+    is required when any of its links is) whose connection is missing or broken is left
+    out and its requirement appended to ``skipped``.
     """
 
     if plan is None:
@@ -182,11 +186,18 @@ async def build_tools_config(
         "credential_subject_user_id": str(subject.account_user_id),
     }
 
+    def required(kind: str, target: Any, declared: bool) -> bool:
+        if plan is None:
+            return bool(declared)
+        return plan.required_of(kind, target, declared)
+
     for link in plan.tool_links if plan is not None else agent.tool_links:
         tool = link.tool
         if tool is None or not tool.enabled or not registered(tool):
             continue
-        resolved = await resolver.tool(tool)
+        resolved = await resolver.tool(tool, required=required("tool", link.tool_id, link.required))
+        if resolver.skipped_resource("tool", tool.id):
+            continue
         configs.append(
             {
                 "tool_id": str(tool.id),
@@ -217,6 +228,8 @@ async def build_tools_config(
         else set()
     )
     links: dict[str, list[str]] = {}
+    server_required: dict[Any, bool] = {}
+    usable: list[Any] = []
     for mcp_link in mcp_links:
         mcp_tool = mcp_link.mcp_tool
         if mcp_tool is None or not review.is_usable(mcp_tool) or mcp_tool.server is None:
@@ -227,7 +240,17 @@ async def build_tools_config(
         if not registered(server):
             continue
         links.setdefault(str(server.id), []).append(mcp_tool.name)
-        resolution = await resolver.mcp(server)
+        server_required[server.id] = server_required.get(server.id, False) or required(
+            "mcp_tool", mcp_link.mcp_tool_id, mcp_link.required
+        )
+        usable.append(mcp_tool)
+    for mcp_tool in usable:
+        server = mcp_tool.server
+        resolution = await resolver.mcp(
+            server,
+            required=server_required[server.id],
+            tool_names=links[str(server.id)],
+        )
         if resolution is None:
             continue
         configs.append(
@@ -259,4 +282,6 @@ async def build_tools_config(
         )
 
     resolver.raise_missing(links)
+    if skipped is not None:
+        skipped.extend(resolver.skipped)
     return configs
