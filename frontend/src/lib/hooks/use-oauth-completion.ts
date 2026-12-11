@@ -65,6 +65,11 @@ export function useOAuthCompletion({
 
 export type OAuthAuthorizeResult = 'started' | 'blocked' | 'failed'
 
+export interface OAuthAuthorizeOptions {
+  /** A widened scope for a scope upgrade; sent as the OAuth start body. */
+  readonly scope?: string | null
+}
+
 export function openOAuthPopup(): Window | null {
   return openNamedPopupWindow('moldy-oauth', 'popup,width=560,height=760')
 }
@@ -76,12 +81,15 @@ export function useOAuthAuthorize() {
       credentialId: string,
       openedPopup?: Window | null,
       canContinue?: () => boolean,
+      options?: OAuthAuthorizeOptions,
     ): Promise<OAuthAuthorizeResult> => {
       if (canContinue?.() === false) return 'failed'
       const popup = openedPopup === undefined ? openOAuthPopup() : openedPopup
       if (!popup) return 'blocked'
       try {
-        const { authorization_url: url } = await mutateAsync(credentialId)
+        const { authorization_url: url } = await mutateAsync(
+          options?.scope ? { id: credentialId, scope: options.scope } : credentialId,
+        )
         if (canContinue?.() === false) return 'failed'
         if (!navigateOpenedWindow(popup, url)) {
           popup.close()

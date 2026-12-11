@@ -53,6 +53,7 @@ vi.mock('@assistant-ui/react', () => ({
 import { featureSettingsApi } from '@/lib/api/feature-settings'
 import { conversationInboxApi } from '@/lib/api/conversation-inbox'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
+import { CONNECTION_REQUIRED_OPERATION } from '@/lib/chat/connection-required-signal'
 import { ServerMessageQueueProvider } from '@/lib/chat/message-queue/server-message-queue-context'
 import type { ServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-contract'
 import { render, screen, userEvent, within } from '../../../../../tests/test-utils'
@@ -387,5 +388,40 @@ describe('ServerMessageQueuePanel', () => {
       list.mockRestore()
       settings.mockRestore()
     }
+  })
+
+  it('shows no generic failure for a connection refusal (cross-queue-panel-generic-failed)', () => {
+    const refused = {
+      lastOperation: {
+        kind: 'failed' as const,
+        requestId: 'request-1',
+        message: CONNECTION_REQUIRED_OPERATION,
+      },
+    }
+    const queue = controller()
+    vi.spyOn(queue, 'getSnapshot').mockReturnValue({ ...queue.getSnapshot(), ...refused })
+    const { unmount } = render(
+      <ServerMessageQueueProvider controller={queue}>
+        <ServerMessageQueuePanel labels={labels} />
+      </ServerMessageQueueProvider>,
+    )
+    expect(screen.getByText('Queue')).toBeInTheDocument()
+    expect(screen.queryByText('Failed')).not.toBeInTheDocument()
+    unmount()
+
+    // With nothing else to show, the refusal alone does not open the panel.
+    const empty = controller()
+    vi.spyOn(empty, 'getSnapshot').mockReturnValue({
+      ...empty.getSnapshot(),
+      ...refused,
+      items: [],
+      queuePaused: false,
+    })
+    const { container } = render(
+      <ServerMessageQueueProvider controller={empty}>
+        <ServerMessageQueuePanel labels={labels} />
+      </ServerMessageQueueProvider>,
+    )
+    expect(container.querySelector('[data-moldy-message-queue]')).toBeNull()
   })
 })

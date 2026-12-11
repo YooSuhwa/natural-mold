@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import type { PartialModelOutput } from '@/lib/chat/partial-model-output'
 import type { ChatCommandActions } from '@/lib/chat/commands/chat-command-types'
 import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'
+import { connectionRequirementsOf } from '@/lib/chat/connection-requirement'
 
 type RetryAction = ChatCommandActions['retryLastFailedInput']
 
@@ -65,6 +66,22 @@ export function useFailedMessageRetryAction(
     : { kind: 'unavailable' }
 }
 
+/**
+ * Reports a failed retry with a toast. A connection error gets no toast: the connection card
+ * of that error explains it.
+ */
+export function useFailedRetryErrorToast(): (error: unknown) => void {
+  const t = useTranslations('chat.page')
+  return useCallback(
+    (error: unknown) => {
+      if (connectionRequirementsOf(error).length > 0) return
+      const gate = conversationGateFailureFromError(error)
+      toast.error(gate ? t(`recovery.${gate.notice}`) : t('runFailed'))
+    },
+    [t],
+  )
+}
+
 export function FailedMessageRetryButton({
   children,
   className,
@@ -77,7 +94,7 @@ export function FailedMessageRetryButton({
   readonly messageId: string | undefined
 }) {
   const resolution = useFailedMessageRetryAction(messageId)
-  const t = useTranslations('chat.page')
+  const reportError = useFailedRetryErrorToast()
   const submittingRef = useRef(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const retryAction = resolution.kind === 'available' ? resolution.retryAction : undefined
@@ -88,13 +105,12 @@ export function FailedMessageRetryButton({
     try {
       await retryAction.execute(retryAction.failedInputId)
     } catch (error) {
-      const gate = conversationGateFailureFromError(error)
-      toast.error(gate ? t(`recovery.${gate.notice}`) : t('runFailed'))
+      reportError(error)
     } finally {
       submittingRef.current = false
       setIsSubmitting(false)
     }
-  }, [retryAction, t])
+  }, [reportError, retryAction])
 
   if (!retryAction) return null
   return (

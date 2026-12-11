@@ -65,6 +65,7 @@ class McpAuthContext:
     conversation_id: str | None
     run_source: str | None
     tenant_id: str | None
+    definition_key: str | None = None
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> McpAuthContext | None:
@@ -97,6 +98,9 @@ class McpAuthContext:
             else None,
             run_source=str(config["run_source"]) if config.get("run_source") else None,
             tenant_id=str(config["tenant_id"]) if config.get("tenant_id") else None,
+            definition_key=str(config["credential_definition_key"])
+            if config.get("credential_definition_key")
+            else None,
         )
 
 
@@ -107,9 +111,14 @@ def mcp_auth_fields(
 
     source = getattr(identity, "source", None)
     owner = resolved.credential_subject_id if resolved is not None else server.user_id
+    # Same source as readiness: the server's definition, else its (eagerly loaded) shared
+    # credential's. ``vars`` never triggers a lazy load.
+    shared = vars(server).get("credential") if hasattr(server, "__dict__") else None
     return {
         "mcp_server_name": server.name,
         "credential_id": str(resolved.credential_id) if resolved is not None else None,
+        "credential_definition_key": getattr(server, "credential_definition_key", None)
+        or getattr(shared, "definition_key", None),
         "credential_mode": "per_user" if server.credential_mode == "per_user" else "shared",
         "credential_fixable_by": "me" if str(owner) == str(actor_user_id) else "owner",
         "run_source": None if source is None else str(getattr(source, "value", source)),
@@ -148,6 +157,7 @@ def _interrupt(error: McpAuthError, context: McpAuthContext, tool_name: str) -> 
         "resource_name": context.server_name,
         "tool_names": [tool_name],
         "credential_id": context.credential_id,
+        "definition_key": context.definition_key,
         "fixable_by": context.fixable_by,
         "connect": {"kind": context.connect_kind},
     }
@@ -178,7 +188,11 @@ def _step_up(
         fixable_by=context.fixable_by,
         resource_id=context.server_id,
     )
-    return None if planned is None else planned.interrupt
+    if planned is None:
+        return None
+    for item in planned.interrupt["items"]:
+        item["definition_key"] = context.definition_key
+    return planned.interrupt
 
 
 _MESSAGES = {

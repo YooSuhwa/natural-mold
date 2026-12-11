@@ -55,3 +55,22 @@ it('masks serialized header values without masking their names', () => {
     'Authorization: Bearer <redacted>',
   )
 })
+
+it('keeps the connection requirement owner flags so owner copy can be chosen (1-A20)', () => {
+  const connection = {
+    reason: 'owner_repair',
+    connect: {
+      kind: 'notify_owner',
+      credential_id: null,
+      owner_notified: false,
+      owner_has_credential: true,
+    },
+  }
+  expect(redactSensitiveRecord({ items: [{ resource_name: 'Slack', connection }] })).toEqual({
+    items: [{ resource_name: 'Slack', connection }],
+  })
+  // Other credential-named keys stay masked.
+  expect(redactSensitiveRecord({ owner_credential: 'fixture' })).toEqual({
+    owner_credential: '<redacted>',
+  })
+})

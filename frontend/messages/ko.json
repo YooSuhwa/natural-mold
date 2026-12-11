@@ -3140,22 +3140,140 @@
       "allowForSession": "이 세션에서 계속 허용",
       "noReviewConfig": "검토 설정을 읽을 수 없어 이 작업은 여기서 응답할 수 없습니다."
     },
-    "authRequired": {
-      "title": "연결이 필요합니다",
-      "reasonAuthNeeded": "이 작업을 계속하려면 아래 계정 연결이 필요합니다. 연결한 뒤 다시 시도하세요.",
-      "reasonExpired": "아래 계정 연결이 만료되었습니다. 다시 연결한 뒤 다시 시도하세요.",
-      "reasonScopeUpgrade": "아래 연결에 추가 권한이 필요합니다. 권한을 허용한 뒤 다시 시도하세요.",
-      "ownerNotified": "이 연결은 소유자만 고칠 수 있어 소유자에게 알렸습니다.",
-      "retry": "다시 시도",
-      "skip": "건너뛰기",
-      "cancel": "실행 취소",
-      "sent": "응답을 보냈습니다.",
-      "resumeFailed": "응답을 전송하지 못했습니다. 다시 시도하세요.",
-      "stillNotConnected": "아직 연결되지 않았어요. 연결한 뒤 다시 시도하세요.",
-      "connectOAuth": "{name} 연결하기",
-      "oauthWaiting": "팝업에서 연결을 마치면 다시 시도해요",
-      "oauthPopupBlocked": "팝업이 차단됐어요. 팝업을 허용한 뒤 다시 눌러 주세요.",
-      "oauthStartFailed": "연결을 시작하지 못했어요"
+    "connection": {
+      "missing": {
+        "title": "{name} 연결이 필요해요",
+        "body": "요청을 처리하려면 {name} 계정을 연결해 주세요. 연결을 마치면 이어서 진행할게요."
+      },
+      "expired": {
+        "title": "{name}에 다시 연결해 주세요",
+        "body": "계정 연결이 만료됐어요. 다시 연결하면 이어서 진행할게요."
+      },
+      "expiredKey": {
+        "title": "{name} 키를 다시 등록해 주세요",
+        "body": "등록한 키를 쓸 수 없어요. 키를 다시 등록하면 이어서 진행할게요."
+      },
+      "scopeUpgrade": {
+        "title": "{name} 권한을 더 허용해 주세요",
+        "body": "이 작업에는 추가 권한이 필요해요. 권한을 허용하면 이어서 진행할게요."
+      },
+      "ownerRepair": {
+        "title": "{name} 계정 소유자가 다시 연결해야 해요",
+        "body": "함께 쓰는 계정이라 소유자만 다시 연결할 수 있어요. 소유자에게 알렸으니, 연결을 마치면 이어서 진행할게요."
+      },
+      "ownerRepairManual": {
+        "title": "{name} 계정 소유자가 다시 연결해야 해요",
+        "body": "함께 쓰는 계정이라 소유자만 다시 연결할 수 있어요. 소유자에게 다시 연결해 달라고 알린 뒤 ‘다시 확인’을 눌러 주세요."
+      },
+      "ownerSetup": {
+        "title": "{name} 연결은 에이전트 소유자가 해야 해요",
+        "body": "에이전트 소유자가 계정을 연결한 뒤 ‘다시 확인’을 눌러 주세요."
+      },
+      "transient": {
+        "title": "{name}에 잠시 연결할 수 없어요",
+        "body": "로그인은 다시 하지 않아도 돼요. 잠시 뒤에 ‘다시 시도’를 눌러 주세요."
+      },
+      "noContinue": {
+        "body": "{name} 계정을 연결한 뒤 다시 요청해 주세요."
+      },
+      "noContinueOwner": {
+        "body": "소유자가 계정을 고친 뒤에 한 번 더 요청해 주세요."
+      },
+      "noContinueTransient": {
+        "body": "잠시 뒤에 다시 요청해 주세요."
+      },
+      "optional": {
+        "title": "{name} 계정을 연결하면 더 정확하게 답할 수 있어요",
+        "body": "연결하지 않고 계속할 수도 있어요."
+      },
+      "skipped": {
+        "title": "{name} 연결 없이 답했어요",
+        "body": "연결하면 다음 요청부터 이 도구도 함께 쓸게요."
+      },
+      "skippedMulti": {
+        "title": "일부 도구 없이 답했어요",
+        "body": "연결하면 다음 요청부터 함께 쓸게요."
+      },
+      "skippedTransient": {
+        "item": "{name}: 잠시 연결할 수 없어 빼고 답했어요"
+      },
+      "skippedOwner": {
+        "item": "{name}: 소유자가 다시 연결해야 해요"
+      },
+      "multi": {
+        "title": "연결이 필요한 도구가 {count}개 있어요"
+      },
+      "apiKeyWarning": "키는 채팅에 붙여 넣지 마세요.",
+      "sentText": "보낸 글",
+      "action": {
+        "oauth": "{name} 연결하기",
+        "oauthReconnect": "다시 연결하기",
+        "oauthScope": "권한 허용하기",
+        "binding": "{name} 연결하기",
+        "apiKey": "키 등록하기",
+        "recheck": "다시 확인",
+        "retry": "다시 시도",
+        "cancel": "작업 취소",
+        "skip": "연결 없이 계속",
+        "copyText": "보낸 글 복사"
+      },
+      "status": {
+        "popupOpen": "열린 창에서 연결을 마쳐 주세요.",
+        "dialogOpen": "연결 대화상자에서 연결을 마쳐 주세요.",
+        "popupClosed": "로그인 창이 닫혔어요. 다시 연결하거나 작업을 취소할 수 있어요.",
+        "dialogClosed": "연결 대화상자를 닫았어요. 다시 연결하거나 작업을 취소할 수 있어요.",
+        "popupBlocked": "로그인 창이 차단됐어요. 브라우저에서 팝업을 허용한 뒤 연결 버튼을 다시 눌러 주세요.",
+        "startFailed": "로그인 창을 열지 못했어요. 연결 버튼을 다시 눌러 주세요.",
+        "checking": "연결을 확인하고 있어요.",
+        "connected": "연결됐어요. 이어서 진행할게요.",
+        "checkFailedOauth": "아직 연결되지 않았어요. 연결 창에서 마지막 단계까지 마쳤는지 확인해 주세요.",
+        "checkFailedSetup": "아직 연결되지 않았어요. 연결 설정을 저장했는지 확인해 주세요.",
+        "checkFailedOwner": "아직 소유자가 다시 연결하지 않았어요.",
+        "checkUnavailable": "지금은 연결을 확인하지 못했어요. 잠시 뒤에 ‘다시 확인’을 눌러 주세요.",
+        "continueUnavailable": "지금은 이어서 진행하지 못했어요. 잠시 뒤에 ‘다시 확인’을 눌러 주세요.",
+        "restored": "보낸 내용은 입력창에 다시 넣어 두었어요.",
+        "attachmentsNotRestored": "첨부 파일은 다시 올려 주세요.",
+        "textNotRestored": "입력창에 쓰던 글이 있어서 보낸 글은 넣지 않았어요. 아래에서 복사할 수 있어요.",
+        "copied": "보낸 글을 복사했어요.",
+        "connectedEdited": "연결됐어요. 고친 내용을 확인하고 보내기를 눌러 주세요.",
+        "retrying": "다시 시도할게요.",
+        "skipping": "{name} 없이 이어서 답할게요.",
+        "skippedConnected": {
+          "title": "{name} 연결을 마쳤어요",
+          "body": "다음 요청부터 함께 쓸게요."
+        },
+        "canceled": {
+          "title": "이 요청을 취소했어요",
+          "body": "나중에 연결해도 자동으로 실행하지 않아요."
+        },
+        "textRestored": "보낸 글은 입력창에 다시 넣어 두었어요.",
+        "alreadyContinuing": "이미 이어서 진행하고 있어요.",
+        "superseded": {
+          "title": "상황이 바뀌어서 이 요청은 이어서 진행하지 않아요"
+        },
+        "supersededInput": {
+          "title": "상황이 바뀌어서 이 요청은 보내지 않았어요",
+          "body": "보낸 글은 입력창에 다시 넣어 두었어요."
+        },
+        "supersededRetry": {
+          "title": "다른 요청이 먼저 처리돼서 이 요청은 이어서 진행하지 못했어요",
+          "body": "보낸 글은 입력창에 다시 넣어 두었어요."
+        },
+        "expiredInput": {
+          "title": "24시간 동안 연결되지 않아 요청을 취소했어요",
+          "body": "보낸 글은 입력창에 다시 넣어 두었어요."
+        },
+        "expiredRun": {
+          "title": "24시간 동안 연결되지 않아 자동으로 이어서 진행하지 않아요",
+          "body": "연결한 뒤 다시 시도해 주세요."
+        },
+        "otherSlots": "연결됐어요. 남은 확인을 마치면 이어서 진행할게요.",
+        "queueBlocked": "앞 요청이 연결을 기다리고 있어요. 그다음 차례로 보낼게요.",
+        "queueWaiting": "연결 기다리는 중",
+        "sharedRecord": "연결이 필요해 멈춘 요청이에요.",
+        "sent": "응답을 보냈어요.",
+        "resumeFailed": "응답을 보내지 못했어요. 다시 눌러 주세요."
+      }
     },
     "userInput": {
       "placeholder": "답변을 입력하세요…",
@@ -8291,11 +8409,6 @@
       "notPerUser": "이 서비스는 사용자마다 연결하는 방식이 아니에요",
       "close": "닫기",
       "oauthWaiting": "팝업에서 계정 연결을 마쳐 주세요. 끝나면 자동으로 연결돼요."
-    },
-    "authCard": {
-      "connect": "연결하기",
-      "reconnectNote": "이 연결은 자격증명 화면에서 다시 연결한 뒤 다시 시도하세요.",
-      "openCredentials": "자격증명 열기"
     }
   },
   "systemStatus": {

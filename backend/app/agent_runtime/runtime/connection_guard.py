@@ -184,6 +184,8 @@ class ConnectionGuardMiddleware(AgentMiddleware):
                 "fixable_by": "me" if mine else "owner",
                 "connect": {"kind": kind},
             }
+            if state.definition_key:
+                item["definition_key"] = state.definition_key
             problems.append((call, reason, item))
         return problems
 

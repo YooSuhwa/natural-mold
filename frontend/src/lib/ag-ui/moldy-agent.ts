@@ -17,6 +17,13 @@ import {
   type ConversationGateNotice,
 } from '@/lib/chat-runs/conversation-gate-error'
 import { announceIfAgentNotReady } from '@/lib/chat/agent-not-ready-signal'
+import { parseConnectionDetails } from '@/lib/chat/connection-requirement'
+import {
+  announceConnectionCommandAccepted,
+  announceConnectionRequired,
+  connectionCommandOf,
+  type ConnectionCommand,
+} from '@/lib/chat/connection-required-signal'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
 import type { QueueRunStartAcceptance } from '@/lib/chat/message-queue/server-message-queue-contract'
 import { queueInputText } from '@/lib/chat/message-queue/queue-message-projection'
@@ -140,7 +147,15 @@ export class MoldyAgUiAgent extends HttpAgent {
     return signalForOrgScope(scope, path, local) ?? local
   }
 
-  private async request(path: string, init: RequestInit): Promise<Response> {
+  /**
+   * `connection` is passed only by `submit()` for a POST /runs command (never a resume): a
+   * refusal with `details.connection` then announces the start-stage connection card.
+   */
+  private async request(
+    path: string,
+    init: RequestInit,
+    connection?: ConnectionCommand | null,
+  ): Promise<Response> {
     const { options } = this.session
     const signal = this.scopeSignal(init.signal)
     signal.throwIfAborted()
@@ -162,6 +177,15 @@ export class MoldyAgUiAgent extends HttpAgent {
       const { code, message, details } = await readApiErrorBody(response, {
         fallbackCode: 'UNKNOWN_ERROR',
       })
+      if (connection && details) {
+        announceConnectionRequired({
+          conversationId: options.conversationId,
+          requirements: parseConnectionDetails(details),
+          command: connection,
+          status: response.status,
+          code,
+        })
+      }
       const gate = conversationGateFailure(code)
       if (gate) {
         throw new ApiError(
@@ -298,14 +322,19 @@ export class MoldyAgUiAgent extends HttpAgent {
         : undefined
     const display = session.localInput
     if (localInputId && display?.policyVersion()) display.replace(localInputId, '')
+    const connection = connectionCommandOf(input, command, activate)
     let response: Response
     try {
-      response = await this.request(session.path + '/runs', {
-        method: 'POST',
-        headers: { Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE },
-        body: JSON.stringify(command),
-        signal,
-      })
+      response = await this.request(
+        session.path + '/runs',
+        {
+          method: 'POST',
+          headers: { Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE },
+          body: JSON.stringify(command),
+          signal,
+        },
+        connection,
+      )
     } catch (error) {
       if (error instanceof ApiError && error.status === 429 && error.code === 'quota_exceeded') {
         const parsed = quotaStop.safeParse(error.details)
@@ -342,6 +371,11 @@ export class MoldyAgUiAgent extends HttpAgent {
         session.generation++
       }
       if (activate) session.options.onAccepted?.(receipt)
+      if (connection)
+        announceConnectionCommandAccepted({
+          conversationId: session.options.conversationId,
+          command: connection,
+        })
       return { response, receipt }
     } catch (error) {
       void response.body?.cancel().catch(() => {})

@@ -362,19 +362,18 @@ it('reopens a credential checkpoint with an active binding and past OAuth popup 
     )
   try {
     const previous = restore()
-    await screen.findByRole('link', { name: 'openCredentials' })
-    expect(writes).toEqual([])
-    fireEvent.click(screen.getByRole('button', { name: 'connectOAuth' }))
-    await screen.findByText('oauthWaiting')
+    fireEvent.click(await screen.findByRole('button', { name: 'action.oauthReconnect' }))
+    await screen.findByText('status.popupOpen')
     expect(writes).toEqual(['POST ' + oauthPath])
     previous.unmount()
 
     reads.length = 0
     writes.length = 0
     restore()
-    await screen.findByRole('link', { name: 'openCredentials' })
-    expect(screen.getByRole('button', { name: 'connectOAuth' })).toBeEnabled()
-    expect(reads).toEqual(expect.arrayContaining([snapshotPath, readinessPath]))
+    expect(await screen.findByRole('button', { name: 'action.oauthReconnect' })).toBeEnabled()
+    expect(reads).toEqual(expect.arrayContaining([snapshotPath]))
+    // Readiness is read only when the card checks a connection.
+    expect(reads).not.toContain(readinessPath)
     await act(async () => {
       window.dispatchEvent(
         new MessageEvent('message', {
@@ -386,8 +385,10 @@ it('reopens a credential checkpoint with an active binding and past OAuth popup 
     expect(open).toHaveBeenCalledTimes(1)
     expect(writes).toEqual([])
 
-    fireEvent.click(screen.getByRole('button', { name: 'retry' }))
+    // Neither old-shape item has a resource id: "다시 확인" lets the server decide.
+    fireEvent.click(screen.getByRole('button', { name: 'action.recheck' }))
     await waitFor(() => expect(commands).toHaveLength(1))
+    expect(reads).toContain(readinessPath)
     expect(commands[0]?.resume).toMatchObject([
       {
         interruptId: currentSlot,

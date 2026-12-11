@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useInboxMessageHeader } from '@/components/chat/inbox-message-note'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
+import { CONNECTION_REQUIRED_OPERATION } from '@/lib/chat/connection-required-signal'
 import { isAgentInboxSource, parseInboxMessage } from '@/lib/chat/inbox-message'
 import { queueInputText, queueItemText } from '@/lib/chat/message-queue/queue-message-projection'
 import {
@@ -112,11 +113,15 @@ export function ServerMessageQueuePanel({
     )
     controller.dismissRejectedSubmission()
   }
+  // A connection refusal is explained by the connection card, not by a generic failure.
+  const connectionRefused =
+    snapshot.lastOperation.kind === 'failed' &&
+    snapshot.lastOperation.message === CONNECTION_REQUIRED_OPERATION
   if (
     pending.length === 0 &&
     agentSteers.length === 0 &&
     !snapshot.queuePaused &&
-    snapshot.lastOperation.kind === 'idle'
+    (snapshot.lastOperation.kind === 'idle' || connectionRefused)
   ) {
     return null
   }
@@ -179,7 +184,7 @@ export function ServerMessageQueuePanel({
           ? labels.queued
           : snapshot.lastOperation.kind === 'applied'
             ? labels.applied
-            : snapshot.lastOperation.kind === 'failed'
+            : snapshot.lastOperation.kind === 'failed' && !connectionRefused
               ? labels.failed
               : null
 

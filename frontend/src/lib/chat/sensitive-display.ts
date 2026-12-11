@@ -8,6 +8,8 @@ const SAFE_DISPLAY_KEYS = new Set([
   'input_tokens',
   'output_token_details',
   'output_tokens',
+  // Connection requirement flag (boolean only): whether the owner already has a credential.
+  'owner_has_credential',
   'prompt_tokens',
   'total_tokens',
   'token_count',

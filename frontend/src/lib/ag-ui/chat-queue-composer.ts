@@ -12,6 +12,7 @@ import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { reportClientWarning } from '@/lib/logging/client-logger'
 import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'
+import { isConnectionRequiredFailure } from '@/lib/chat/connection-required-signal'
 import type { AgUiChatActions } from './chat-action-context'
 
 const isComplete = (attachment: Attachment): attachment is CompleteAttachment =>
@@ -107,6 +108,10 @@ export function useAgUiQueueComposer(
           if (gate) {
             retry.current = null
             toast.error(gateNotice(gate.notice))
+          } else if (isConnectionRequiredFailure(error)) {
+            // The connection card shows instead of a toast and the draft stays. Drop the
+            // cached submission so the re-send after connecting gets a new request id.
+            retry.current = null
           } else {
             reportClientWarning('AgUiQueueComposer', 'Could not confirm the queued message', error)
             toast.error(t('failed'))

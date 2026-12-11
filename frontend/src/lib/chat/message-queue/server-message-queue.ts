@@ -1,6 +1,10 @@
 import type { AppendMessage, ExternalThreadQueueAdapter } from '@assistant-ui/react'
 import { ApiError } from '@/lib/api/errors'
 import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
+import {
+  CONNECTION_REQUIRED_OPERATION,
+  isConnectionRequiredFailure,
+} from '@/lib/chat/connection-required-signal'
 
 import type {
   ConversationRunInput,
@@ -139,6 +143,13 @@ export function createServerMessageQueue(
       if (gate) {
         rejectedSubmission = null
         setOperation({ kind: 'failed', requestId, message: gate.code })
+        return
+      }
+      if (isConnectionRequiredFailure(error)) {
+        // A start-stage refusal stores nothing and is final: the connection card takes over
+        // and the composer keeps the draft, so there is no rejected submission to restore.
+        rejectedSubmission = null
+        setOperation({ kind: 'failed', requestId, message: CONNECTION_REQUIRED_OPERATION })
         return
       }
       rejectedSubmission = { message, strategy }

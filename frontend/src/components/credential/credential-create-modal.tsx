@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { ArrowLeft } from 'lucide-react'
@@ -34,6 +34,8 @@ interface CredentialCreateModalProps {
   authorizeOAuth?: boolean
   canContinue?: () => boolean
   mode?: 'user' | 'system'
+  /** Shown right above the key fields (e.g. "do not paste keys into the chat"). */
+  notice?: ReactNode
 }
 
 export function CredentialCreateModal({
@@ -46,6 +48,7 @@ export function CredentialCreateModal({
   authorizeOAuth = false,
   canContinue,
   mode = 'user',
+  notice,
 }: CredentialCreateModalProps) {
   const t = useTranslations('credentials.create')
   const tValidation = useTranslations('shared.validation')
@@ -221,6 +224,12 @@ export function CredentialCreateModal({
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
+
+            {notice ? (
+              <p role="note" className="text-xs text-muted-foreground break-keep">
+                {notice}
+              </p>
+            ) : null}
 
             <DynamicFieldsForm
               fields={definition.properties as FieldDef[]}

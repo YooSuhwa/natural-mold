@@ -1,0 +1,191 @@
+'use client'
+
+import { useMemo } from 'react'
+import { useTranslations } from 'next-intl'
+
+import type {
+  ConnectionBodyKey,
+  ConnectionPrimaryAction,
+  ConnectionReasonCopyKey,
+  SkippedItemKind,
+} from '@/lib/chat/connection-requirement'
+
+/** Progress statuses a card can show in its status line (`chat.connection.status.*`). */
+export type ConnectionStatus =
+  | 'popupOpen'
+  | 'dialogOpen'
+  | 'popupClosed'
+  | 'dialogClosed'
+  | 'popupBlocked'
+  | 'startFailed'
+  | 'checking'
+  | 'connected'
+  | 'checkFailedOauth'
+  | 'checkFailedSetup'
+  | 'checkFailedOwner'
+  | 'checkUnavailable'
+  | 'continueUnavailable'
+  | 'connectedEdited'
+  | 'retrying'
+  | 'skipping'
+  | 'otherSlots'
+  | 'sent'
+  | 'resumeFailed'
+
+export type ConnectionSecondaryAction = 'recheck' | 'retry' | 'cancel' | 'skip'
+
+/**
+ * Every lookup ends in a literal `t('…')`, so the message-key lint checks each key in every
+ * catalog.
+ */
+export function useConnectionCopy() {
+  const t = useTranslations('chat.connection')
+  return useMemo(
+    () => ({
+      title(key: ConnectionReasonCopyKey, name: string): string {
+        switch (key) {
+          case 'missing':
+            return t('missing.title', { name })
+          case 'expired':
+            return t('expired.title', { name })
+          case 'expiredKey':
+            return t('expiredKey.title', { name })
+          case 'scopeUpgrade':
+            return t('scopeUpgrade.title', { name })
+          case 'ownerRepair':
+            return t('ownerRepair.title', { name })
+          case 'ownerRepairManual':
+            return t('ownerRepairManual.title', { name })
+          case 'ownerSetup':
+            return t('ownerSetup.title', { name })
+          case 'transient':
+            return t('transient.title', { name })
+          case 'optional':
+            return t('optional.title', { name })
+        }
+      },
+      body(key: ConnectionBodyKey, name: string): string {
+        switch (key) {
+          case 'missing':
+            return t('missing.body', { name })
+          case 'expired':
+            return t('expired.body')
+          case 'expiredKey':
+            return t('expiredKey.body')
+          case 'scopeUpgrade':
+            return t('scopeUpgrade.body')
+          case 'ownerRepair':
+            return t('ownerRepair.body')
+          case 'ownerRepairManual':
+            return t('ownerRepairManual.body')
+          case 'ownerSetup':
+            return t('ownerSetup.body')
+          case 'transient':
+            return t('transient.body')
+          case 'optional':
+            return t('optional.body')
+          case 'noContinue':
+            return t('noContinue.body', { name })
+          case 'noContinueOwner':
+            return t('noContinueOwner.body')
+          case 'noContinueTransient':
+            return t('noContinueTransient.body')
+        }
+      },
+      multiTitle: (count: number) => t('multi.title', { count }),
+      skippedTitle: (name: string) => t('skipped.title', { name }),
+      skippedBody: () => t('skipped.body'),
+      skippedMultiTitle: () => t('skippedMulti.title'),
+      skippedMultiBody: () => t('skippedMulti.body'),
+      skippedItem(kind: Exclude<SkippedItemKind, 'connect'>, name: string): string {
+        return kind === 'skippedTransient'
+          ? t('skippedTransient.item', { name })
+          : t('skippedOwner.item', { name })
+      },
+      skippedConnectedTitle: (name: string) => t('status.skippedConnected.title', { name }),
+      skippedConnectedBody: () => t('status.skippedConnected.body'),
+      apiKeyWarning: () => t('apiKeyWarning'),
+      sentText: () => t('sentText'),
+      copyText: () => t('action.copyText'),
+      primary(action: ConnectionPrimaryAction, name: string): string {
+        switch (action) {
+          case 'oauth':
+            return t('action.oauth', { name })
+          case 'oauthReconnect':
+            return t('action.oauthReconnect')
+          case 'oauthScope':
+            return t('action.oauthScope')
+          case 'binding':
+            return t('action.binding', { name })
+          case 'apiKey':
+            return t('action.apiKey')
+          case 'recheck':
+            return t('action.recheck')
+          case 'retry':
+            return t('action.retry')
+        }
+      },
+      secondary(action: ConnectionSecondaryAction): string {
+        switch (action) {
+          case 'recheck':
+            return t('action.recheck')
+          case 'retry':
+            return t('action.retry')
+          case 'cancel':
+            return t('action.cancel')
+          case 'skip':
+            return t('action.skip')
+        }
+      },
+      status(status: ConnectionStatus, name: string): string {
+        switch (status) {
+          case 'popupOpen':
+            return t('status.popupOpen')
+          case 'dialogOpen':
+            return t('status.dialogOpen')
+          case 'popupClosed':
+            return t('status.popupClosed')
+          case 'dialogClosed':
+            return t('status.dialogClosed')
+          case 'popupBlocked':
+            return t('status.popupBlocked')
+          case 'startFailed':
+            return t('status.startFailed')
+          case 'checking':
+            return t('status.checking')
+          case 'connected':
+            return t('status.connected')
+          case 'checkFailedOauth':
+            return t('status.checkFailedOauth')
+          case 'checkFailedSetup':
+            return t('status.checkFailedSetup')
+          case 'checkFailedOwner':
+            return t('status.checkFailedOwner')
+          case 'checkUnavailable':
+            return t('status.checkUnavailable')
+          case 'continueUnavailable':
+            return t('status.continueUnavailable')
+          case 'connectedEdited':
+            return t('status.connectedEdited')
+          case 'retrying':
+            return t('status.retrying')
+          case 'skipping':
+            return t('status.skipping', { name })
+          case 'otherSlots':
+            return t('status.otherSlots')
+          case 'sent':
+            return t('status.sent')
+          case 'resumeFailed':
+            return t('status.resumeFailed')
+        }
+      },
+      restored: () => t('status.restored'),
+      textNotRestored: () => t('status.textNotRestored'),
+      attachmentsNotRestored: () => t('status.attachmentsNotRestored'),
+      copied: () => t('status.copied'),
+    }),
+    [t],
+  )
+}
+
+export type ConnectionCopy = ReturnType<typeof useConnectionCopy>

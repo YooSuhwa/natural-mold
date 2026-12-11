@@ -9,11 +9,13 @@ interface IdRow {
 }
 
 const CREDENTIAL_ID = '33333333-3333-4333-8333-333333333333'
+const SERVER_ID = '33333333-3333-4333-8333-3333333333d1'
+const SCOPE = 'chat:write'
 const INTERRUPT = {
   id: 'intr-auth-oauth',
   value: {
     type: 'auth_required',
-    reason: 'expired',
+    reason: 'scope_upgrade',
     attempt: 2,
     allowed_decisions: ['respond'],
     items: [
@@ -23,13 +25,30 @@ const INTERRUPT = {
         tool_names: ['post_message'],
         credential_id: CREDENTIAL_ID,
         fixable_by: 'me',
-        connect: { kind: 'oauth' },
+        connect: { kind: 'oauth', scope: SCOPE },
+        connection: {
+          version: 1,
+          reason: 'scope_upgrade',
+          phase: 'in_run',
+          required: true,
+          resource: { type: 'mcp_server', id: SERVER_ID, name: 'Slack' },
+          tool_names: ['post_message'],
+          fixable_by: 'me',
+          connect: {
+            kind: 'oauth',
+            credential_id: CREDENTIAL_ID,
+            definition_key: null,
+            scope: SCOPE,
+            owner_notified: false,
+            owner_has_credential: false,
+          },
+        },
       },
     ],
   },
 }
 
-test.describe('Auth card → OAuth popup → retry (G-05)', () => {
+test.describe('Auth card → OAuth popup → retry (G-05, 1-A12, 1-A26)', () => {
   test('restores the card after reload and retries once OAuth completes', async ({
     page,
     request,
@@ -51,35 +70,41 @@ test.describe('Auth card → OAuth popup → retry (G-05)', () => {
     )) as IdRow
     try {
       const submissions = await installAuthPause(page, conversation.id, INTERRUPT)
-      await page.route(`**/api/oauth2-credential/auth/${CREDENTIAL_ID}`, (route) =>
-        route.fulfill({
+      const starts: unknown[] = []
+      await page.route(`**/api/oauth2-credential/auth/${CREDENTIAL_ID}`, (route) => {
+        starts.push(route.request().postDataJSON())
+        return route.fulfill({
           json: { authorization_url: 'https://oauth.example.test/authorize', state: 's' },
-        }),
-      )
+        })
+      })
       await page.route('https://oauth.example.test/**', (route) =>
         route.fulfill({ contentType: 'text/html', body: '<p>provider</p>' }),
       )
 
       const url = `/agents/${agent.id}/conversations/${conversation.id}`
+      const title = page.getByRole('heading', { name: 'Slack 권한을 더 허용해 주세요' })
       await page.goto(url)
-      await expect(page.getByText('연결이 필요합니다')).toBeVisible({ timeout: 20_000 })
+      await expect(title).toBeVisible({ timeout: 20_000 })
+      // 1-A26: the reloaded card keeps connection and connect.scope.
       await page.reload()
-      await expect(page.getByText('연결이 필요합니다')).toBeVisible({ timeout: 20_000 })
+      await expect(title).toBeVisible({ timeout: 20_000 })
       await expect(page.getByText('아직 연결되지 않았어요', { exact: false })).toBeVisible()
 
       expect(submissions).toHaveLength(0)
 
       const popupPromise = page.waitForEvent('popup')
-      await page.getByRole('button', { name: 'Slack 연결하기' }).click()
+      await page.getByRole('button', { name: '권한 허용하기' }).click()
       const popup = await popupPromise
-      await expect(page.getByText('팝업에서 연결을 마치면 다시 시도해요')).toBeVisible()
+      await expect(page.getByText('열린 창에서 연결을 마쳐 주세요.')).toBeVisible()
+      // 1-A12: the widened scope reaches the OAuth start body.
+      expect(starts).toEqual([{ scope: SCOPE }])
 
       await page.evaluate((credentialId) => {
         window.postMessage({ type: 'moldy.oauth.completed', credentialId }, window.location.origin)
       }, CREDENTIAL_ID)
       await popup.close()
       await expect.poll(() => submissions.length).toBe(1)
-      await expect(page.getByText('연결이 필요합니다')).toHaveCount(0)
+      await expect(title).toHaveCount(0)
       expect(submissions).toHaveLength(1)
     } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${agent.id}`, csrf)

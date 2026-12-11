@@ -4,6 +4,7 @@ import {
   parsePublicInterrupts,
   parseWireChatSnapshot,
 } from '../chat-history-types'
+import { wireRequirement } from '@/lib/chat/__tests__/connection-requirement-fixtures'
 
 const threadId = 'conversation'
 const runId = 'public/run'
@@ -272,5 +273,97 @@ describe('public chat snapshot decoding', () => {
       parseWireChatSnapshot({ ...envelope, partialOutput }, threadId).partialOutput,
     ).toBeUndefined()
     expect(parseWireChatSnapshot(envelope, threadId).partialOutput).toBeUndefined()
+  })
+})
+
+describe('connection requirements survive history decoding (1-A26)', () => {
+  const ownerItem = {
+    ...wireRequirement(
+      { reason: 'owner_repair', fixable_by: 'owner', tool_names: [] },
+      { kind: 'notify_owner', owner_has_credential: true },
+    ),
+    resource: { type: 'mcp_server', name: 'Slack' },
+  }
+
+  it('keeps the failed-run connection and the skipped list on answer links', () => {
+    const snapshot = parseWireChatSnapshot(
+      {
+        ...envelope,
+        failedPhysicalRunId: physicalRunId,
+        latestPhysicalRunId: physicalRunId,
+        runStatus: 'failed',
+        errorCode: 'run_failed',
+        connection: { requirements: [wireRequirement(), ownerItem] },
+        messageLinks: [
+          {
+            messageId: 'answer',
+            physicalRunId,
+            connectionSkipped: [wireRequirement({ required: false })],
+          },
+          { messageId: 'other', connectionSkipped: 'broken' },
+        ],
+      },
+      threadId,
+    )
+    expect(snapshot.connection?.requirements.map((req) => req.resource)).toEqual([
+      { type: 'mcp_server', id: 'srv-1', name: 'Confluence' },
+      { type: 'mcp_server', id: null, name: 'Slack' },
+    ])
+    expect(snapshot.connection?.requirements[1].connect.owner_has_credential).toBe(true)
+    expect(snapshot.messageLinks[0].connectionSkipped).toHaveLength(1)
+    expect(snapshot.messageLinks[0].connectionSkipped?.[0].required).toBe(false)
+    expect(snapshot.messageLinks[1].connectionSkipped).toBeUndefined()
+  })
+
+  it('treats a missing or malformed connection as no card', () => {
+    expect(parseWireChatSnapshot(envelope, threadId).connection).toBeUndefined()
+    expect(
+      parseWireChatSnapshot(
+        { ...envelope, connection: { requirements: [{ version: 9 }] } },
+        threadId,
+      ).connection,
+    ).toBeUndefined()
+    expect(parseWireChatSnapshot({ ...envelope, connection: 'x' }, threadId).connection).toBe(
+      undefined,
+    )
+  })
+
+  it('keeps connect.scope and the item connection of an in-run auth slot', () => {
+    const scoped = wireRequirement(
+      { reason: 'scope_upgrade', phase: 'in_run' },
+      { kind: 'oauth', credential_id: 'cred-1', scope: 'read:page' },
+    )
+    const [slot] = parsePublicInterrupts([
+      {
+        id: 'auth',
+        reason: 'moldy.auth_required',
+        metadata: {
+          moldy: {
+            type: 'auth_required',
+            reason: 'scope_upgrade',
+            attempt: 1,
+            items: [
+              {
+                resource_name: 'Confluence',
+                fixable_by: 'me',
+                credential_id: 'cred-1',
+                connect: { kind: 'oauth', scope: 'read:page' },
+                connection: scoped,
+              },
+              { resource_name: 'Legacy', fixable_by: 'owner', connection: { version: 2 } },
+            ],
+          },
+        },
+      },
+    ])
+    const items = slot.metadata?.moldy?.items as Record<string, unknown>[]
+    expect(items[0].connect).toEqual({ kind: 'oauth', scope: 'read:page' })
+    expect(items[0].connection).toMatchObject({
+      reason: 'scope_upgrade',
+      resource: { id: 'srv-1' },
+      connect: { credential_id: 'cred-1', scope: 'read:page' },
+    })
+    // An old or unknown item still parses, without a connection.
+    expect(items[1]).toEqual({ resource_name: 'Legacy', fixable_by: 'owner' })
   })
 })

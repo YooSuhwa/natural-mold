@@ -188,6 +188,8 @@ function restoredRoot(
       isInboxAuthor(record.message.name) && { isInboxInput: true }),
     ...(approvals && { moldyToolApprovalDecisions: Object.fromEntries(approvals) }),
     ...(selectedCheckpoint && { moldySelectedCheckpointId: selectedCheckpoint }),
+    ...(record.message.role === 'assistant' &&
+      link.connectionSkipped?.length && { connectionSkipped: link.connectionSkipped }),
     ...(link.uiMessageId && { publicMessageId: link.uiMessageId }),
     ...(checkpointId && { branchCheckpointId: checkpointId }),
     ...(link.parentCheckpointId && { parentCheckpointId: link.parentCheckpointId }),
@@ -343,6 +345,8 @@ export function buildAgUiChatRepository(
     const id = `moldy-failed-${failed}`
     if (!visibleIds.has(id)) {
       const gateNotice = conversationGateFailure(snapshot.errorCode)?.notice
+      // Keyed off the field, not the code: the snapshot collapses connection codes to run_failed.
+      const connection = snapshot.connection?.requirements
       messages.push({
         parentId: headId,
         message: fromThreadMessageLike(
@@ -350,7 +354,9 @@ export function buildAgUiChatRepository(
             id,
             role: 'assistant',
             content: [],
-            metadata: { custom: { terminalNotice: 'failed', gateNotice } },
+            metadata: {
+              custom: { terminalNotice: 'failed', gateNotice, ...(connection && { connection }) },
+            },
           },
           id,
           { type: 'incomplete', reason: 'error' },
