@@ -1,0 +1,360 @@
+"""Connection requirement v1: one shape for every "connect this tool" signal.
+
+Start-stage errors, launch-stage failures, in-run interrupts and (later) connection waits
+all describe a missing or broken tool connection with the same dict::
+
+    {"version": 1, "reason": "missing"|"expired"|"scope_upgrade"|"owner_repair"|"transient",
+     "phase": "admission"|"launch"|"in_run", "required": bool,
+     "resource": {"type": "mcp_server"|"tool"|"skill", "id": str, "name": str},
+     "tool_names": [...], "fixable_by": "me"|"owner",
+     "connect": {"kind": "oauth"|"binding"|"api_key"|"notify_owner"|"none",
+                 "credential_id": str|None, "definition_key": str|None, "scope": str|None,
+                 "owner_notified": bool, "owner_has_credential": bool}}
+
+Internal values (run metadata, error details before the response) also carry
+``subject_user_id``: whose connection fixes it (the credential owner, else the run
+account). ``to_public`` strips it and everything a viewer may not see; the HTTP layer
+applies it to every response (``publish``). No token, auth URL or PKCE value is ever
+part of a requirement.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any, Literal
+
+from app.config import settings
+from app.exceptions import AppError
+
+Reason = Literal["missing", "expired", "scope_upgrade", "owner_repair", "transient"]
+Phase = Literal["admission", "launch", "in_run"]
+ConnectKind = Literal["oauth", "binding", "api_key", "notify_owner", "none"]
+
+VERSION = 1
+_SUBJECT_KEY = "subject_user_id"
+_PUBLIC_MARK = "_connection_public"
+
+
+def card_enabled() -> bool:
+    return bool(settings.tool_connection_card_enabled)
+
+
+def kind_for_definition(definition_key: str | None) -> ConnectKind:
+    """``oauth`` when the definition can sign in (it declares a token hook), else a key."""
+    from app.credentials.registry import registry
+
+    definition = registry.get(definition_key) if definition_key else None
+    return "oauth" if definition is not None and definition.pre_authentication else "api_key"
+
+
+def _text(value: object) -> str | None:
+    return None if value is None else str(value)
+
+
+def requirement(
+    *,
+    reason: Reason,
+    resource_type: str,
+    resource_id: object,
+    resource_name: str,
+    subject_user_id: object,
+    requester_user_id: object,
+    connect_kind: ConnectKind,
+    phase: Phase = "admission",
+    required: bool = True,
+    tool_names: Iterable[str] = (),
+    credential_id: object = None,
+    definition_key: str | None = None,
+    scope: str | None = None,
+    owner_notified: bool = False,
+) -> dict[str, Any]:
+    """One internal requirement; ``fixable_by`` follows the one rule of the format.
+
+    The fixing user is ``subject_user_id`` (credential owner, else run account). When it is
+    not the requester the item becomes ``owner_repair``/``notify_owner``.
+    """
+
+    subject = _text(subject_user_id)
+    fixable_by = "me" if subject is not None and subject == _text(requester_user_id) else "owner"
+    names = list(dict.fromkeys(str(name) for name in tool_names))
+    connect: dict[str, Any] = {
+        "kind": connect_kind,
+        "credential_id": _text(credential_id),
+        "definition_key": definition_key,
+        "scope": scope if reason == "scope_upgrade" else None,
+        "owner_notified": False,
+        "owner_has_credential": False,
+    }
+    if fixable_by == "owner" and reason != "transient":
+        reason = "owner_repair"
+        connect["kind"] = "notify_owner"
+        connect["scope"] = None
+        connect["owner_notified"] = bool(owner_notified)
+        connect["owner_has_credential"] = credential_id is not None
+    return {
+        "version": VERSION,
+        "reason": reason,
+        "phase": phase,
+        "required": bool(required),
+        "resource": {
+            "type": resource_type,
+            "id": _text(resource_id),
+            "name": resource_name,
+        },
+        "tool_names": names,
+        "fixable_by": fixable_by,
+        "connect": connect,
+        _SUBJECT_KEY: subject,
+    }
+
+
+def from_missing(
+    entries: Iterable[Mapping[str, Any]],
+    links: Mapping[str, Sequence[str]] | None,
+    *,
+    requester_user_id: object,
+    phase: Phase = "admission",
+) -> list[dict[str, Any]]:
+    """Requirements for the resolver's missing/unusable bindings.
+
+    Each entry: ``resource_type``, ``resource_id``, ``resource_name``, ``kind``
+    (``missing``: no binding or must re-bind; ``expired``: the account's own credential
+    of the right definition is not usable), ``subject_user_id``, optional
+    ``credential_id``/``definition_key``/``required``/``tool_names``. ``links`` maps a
+    resource id to the tool names attached through it.
+    """
+
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for entry in entries:
+        resource_id = str(entry["resource_id"])
+        key = (str(entry["resource_type"]), resource_id)
+        if key in seen:  # one MCP server is resolved once per attached tool
+            continue
+        seen.add(key)
+        names = list(entry.get("tool_names") or ()) or list((links or {}).get(resource_id, ()))
+        expired = entry.get("kind") == "expired"
+        out.append(
+            requirement(
+                reason="expired" if expired else "missing",
+                resource_type=str(entry["resource_type"]),
+                resource_id=resource_id,
+                resource_name=str(entry.get("resource_name") or ""),
+                subject_user_id=entry.get("subject_user_id"),
+                requester_user_id=requester_user_id,
+                connect_kind=(
+                    kind_for_definition(entry.get("definition_key")) if expired else "binding"
+                ),
+                phase=phase,
+                required=bool(entry.get("required", True)),
+                tool_names=names,
+                credential_id=entry.get("credential_id") if expired else None,
+                definition_key=entry.get("definition_key"),
+            )
+        )
+    return out
+
+
+def from_mcp_auth(
+    *,
+    server_id: object,
+    server_name: str,
+    credential_id: object,
+    credential_user_id: object,
+    definition_key: str | None,
+    requester_user_id: object,
+    transient: bool = False,
+    required: bool = True,
+    tool_names: Iterable[str] = (),
+    phase: Phase = "admission",
+) -> dict[str, Any] | None:
+    """A failed MCP token refresh. A company credential (no owner) is not a requirement."""
+
+    if credential_user_id is None and not transient:
+        return None
+    return requirement(
+        reason="transient" if transient else "expired",
+        resource_type="mcp_server",
+        resource_id=server_id,
+        resource_name=server_name,
+        subject_user_id=credential_user_id if credential_user_id is not None else requester_user_id,
+        requester_user_id=requester_user_id,
+        connect_kind="none" if transient else "oauth",
+        phase=phase,
+        required=required,
+        tool_names=tool_names,
+        credential_id=credential_id,
+        definition_key=definition_key,
+    )
+
+
+def from_subject_mismatch(
+    *,
+    resource_type: str,
+    resource_id: object,
+    resource_name: str,
+    credential_id: object,
+    credential_user_id: object,
+    definition_key: str | None,
+    requester_user_id: object,
+    required: bool = True,
+    tool_names: Iterable[str] = (),
+    phase: Phase = "admission",
+) -> dict[str, Any]:
+    """``shared_unusable``: the resource owner's shared credential is not usable."""
+
+    return requirement(
+        reason="expired",
+        resource_type=resource_type,
+        resource_id=resource_id,
+        resource_name=resource_name,
+        subject_user_id=credential_user_id,
+        requester_user_id=requester_user_id,
+        connect_kind=kind_for_definition(definition_key),
+        phase=phase,
+        required=required,
+        tool_names=tool_names,
+        credential_id=credential_id,
+        definition_key=definition_key,
+    )
+
+
+_GUARD_REASONS: dict[str, Reason] = {"expired": "expired", "scope_upgrade": "scope_upgrade"}
+
+
+def from_guard_item(
+    item: Mapping[str, Any], *, requester_user_id: object, reason: str | None = None
+) -> dict[str, Any]:
+    """An in-run interrupt item (connection guard, MCP 401, scope step-up).
+
+    The guard already decided ``fixable_by``; a ``me`` item is the requester's own
+    connection.
+    """
+
+    raw_connect = item.get("connect")
+    connect: Mapping[str, Any] = raw_connect if isinstance(raw_connect, Mapping) else {}
+    credential_id = item.get("credential_id")
+    item_reason = str(item.get("reason") or reason or "auth_needed")
+    mapped: Reason = _GUARD_REASONS.get(
+        item_reason, "expired" if credential_id is not None else "missing"
+    )
+    raw_kind = connect.get("kind")
+    kind: ConnectKind = raw_kind if raw_kind in ("oauth", "binding", "api_key") else "binding"
+    scope = connect.get("scope")
+    return requirement(
+        reason=mapped,
+        resource_type=str(item.get("resource_type") or "mcp_server"),
+        resource_id=item.get("resource_id"),
+        resource_name=str(item.get("resource_name") or ""),
+        subject_user_id=None if item.get("fixable_by") == "owner" else requester_user_id,
+        requester_user_id=requester_user_id,
+        connect_kind=kind,
+        phase="in_run",
+        tool_names=[str(name) for name in item.get("tool_names") or ()],
+        credential_id=credential_id,
+        definition_key=item.get("definition_key"),
+        scope=scope if isinstance(scope, str) else None,
+        owner_notified=bool(connect.get("owner_notified")),
+    )
+
+
+def to_public(
+    req: Mapping[str, Any], *, viewer_user_id: object, can_view_config: bool
+) -> dict[str, Any]:
+    """What a viewer may see of a requirement (same visibility as readiness)."""
+
+    out = copy.deepcopy(dict(req))
+    if _SUBJECT_KEY not in out:
+        return out  # already public: filtering twice would only lose what the viewer may see
+    subject = out.pop(_SUBJECT_KEY, None)
+    connect = dict(out.get("connect") or {})
+    resource = dict(out.get("resource") or {})
+    viewer = _text(viewer_user_id)
+    if out.get("fixable_by") == "me" and (subject is None or subject != viewer):
+        # Someone else's connection fixes it: the viewer only learns that.
+        out["fixable_by"] = "owner"
+        if out.get("reason") != "transient":
+            out["reason"] = "owner_repair"
+            connect["kind"] = "notify_owner"
+            connect["owner_has_credential"] = connect.get("credential_id") is not None
+    if out.get("fixable_by") != "me":
+        connect["credential_id"] = None
+    if out.get("fixable_by") == "owner" or out.get("reason") == "owner_repair":
+        connect["credential_id"] = None
+        connect["scope"] = None
+        if not can_view_config:
+            resource.pop("id", None)
+            resource = {"type": resource.get("type"), "name": resource.get("name")}
+            out["tool_names"] = []
+            connect.pop("definition_key", None)
+    out["resource"] = resource
+    out["connect"] = connect
+    return out
+
+
+def details_of(requirements: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    return {"requirements": [dict(req) for req in requirements]}
+
+
+def requirements_of(error: AppError) -> list[dict[str, Any]]:
+    details = error.details if isinstance(error.details, Mapping) else {}
+    connection = details.get("connection")
+    if not isinstance(connection, Mapping):
+        return []
+    found = connection.get("requirements")
+    if not isinstance(found, list):
+        return []
+    return [dict(req) for req in found if isinstance(req, Mapping)]
+
+
+def attach(error: AppError, requirements: Sequence[Mapping[str, Any]]) -> AppError:
+    """Add ``details.connection`` (internal values) when the card flag is on."""
+
+    if not requirements or not card_enabled():
+        return error
+    details = dict(error.details or {})
+    details["connection"] = details_of(requirements)
+    error.details = details
+    return error
+
+
+def publish(error: AppError, *, viewer_user_id: object, can_view_config: bool) -> AppError:
+    """Apply ``to_public`` to an error's requirements once, before it leaves the server."""
+
+    if getattr(error, _PUBLIC_MARK, False):
+        return error
+    found = requirements_of(error)
+    if found:
+        details = dict(error.details or {})
+        details["connection"] = details_of(
+            [
+                to_public(req, viewer_user_id=viewer_user_id, can_view_config=can_view_config)
+                for req in found
+            ]
+        )
+        error.details = details
+    setattr(error, _PUBLIC_MARK, True)
+    return error
+
+
+def is_published(error: AppError) -> bool:
+    return bool(getattr(error, _PUBLIC_MARK, False))
+
+
+__all__ = [
+    "VERSION",
+    "attach",
+    "card_enabled",
+    "details_of",
+    "from_guard_item",
+    "from_mcp_auth",
+    "from_missing",
+    "from_subject_mismatch",
+    "is_published",
+    "kind_for_definition",
+    "publish",
+    "requirement",
+    "requirements_of",
+    "to_public",
+]

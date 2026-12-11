@@ -16,6 +16,7 @@ from app.authz.organization_execution_gateway import prepare_delivery_key
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_on_worker
+from app.credentials import connection_requirements as requirements
 from app.dependencies import CurrentUser
 from app.exceptions import AppError, ValidationError
 from app.models.conversation import Conversation
@@ -127,6 +128,13 @@ async def submit_ag_ui_run(
         await db.rollback()
         if web_intake is not None:
             await record_web_refusal(db, web_intake, context, exc.reason)
+        raise
+    except AppError as exc:
+        await db.rollback()
+        if requirements.requirements_of(exc):
+            from app.services.connection_publish import publish_for_agent
+
+            await publish_for_agent(db, context, conversation.agent_id, exc)
         raise
     except Exception:
         await db.rollback()

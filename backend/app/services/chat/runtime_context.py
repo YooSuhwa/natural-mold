@@ -216,6 +216,7 @@ async def build_tools_config(
         if db is not None
         else set()
     )
+    links: dict[str, list[str]] = {}
     for mcp_link in mcp_links:
         mcp_tool = mcp_link.mcp_tool
         if mcp_tool is None or not review.is_usable(mcp_tool) or mcp_tool.server is None:
@@ -225,6 +226,7 @@ async def build_tools_config(
         server = mcp_tool.server
         if not registered(server):
             continue
+        links.setdefault(str(server.id), []).append(mcp_tool.name)
         resolution = await resolver.mcp(server)
         if resolution is None:
             continue
@@ -256,5 +258,5 @@ async def build_tools_config(
             }
         )
 
-    resolver.raise_missing()
+    resolver.raise_missing(links)
     return configs
