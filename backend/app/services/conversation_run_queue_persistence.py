@@ -104,6 +104,7 @@ async def enqueue_input_with_result(
     delivery_key: str | None = None,
     job_child: bool = False,
     web_admission: Admitted | None = None,
+    position: int | None = None,
 ) -> EnqueuedConversationInput:
     """Persist an idempotent input without allocating an active run.
 
@@ -161,11 +162,13 @@ async def enqueue_input_with_result(
             raise _conflict("Client request id was already used for different input")
         return EnqueuedConversationInput(input=existing, created=False)
 
-    max_position = await db.scalar(
-        select(func.max(ConversationRunInput.position)).where(
-            ConversationRunInput.conversation_id == conversation_id
+    if position is None:
+        max_position = await db.scalar(
+            select(func.max(ConversationRunInput.position)).where(
+                ConversationRunInput.conversation_id == conversation_id
+            )
         )
-    )
+        position = (max_position or 0) + 1
     queued = ConversationRunInput(
         id=input_id or uuid.uuid4(),
         conversation_id=conversation.id,
@@ -175,7 +178,7 @@ async def enqueue_input_with_result(
         source=source,
         status="pending",
         priority=priority,
-        position=(max_position or 0) + 1,
+        position=position,
         revision=1,
         input_payload=input_payload,
         attachment_ids=attachment_values,
