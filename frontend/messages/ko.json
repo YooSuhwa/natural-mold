@@ -1756,7 +1756,8 @@
         "delegation_broken": "위임된 연결을 쓸 수 없어요",
         "required_unavailable": "필수 연결을 쓸 수 없어요",
         "auth_required": "연결 인증이 필요해요",
-        "authz_unavailable": "권한을 확인하지 못해 건너뛰었어요"
+        "authz_unavailable": "권한을 확인하지 못해 건너뛰었어요",
+        "connection_unavailable": "도구에 잠시 연결할 수 없어 실행하지 못했어요. 잠시 뒤에 다시 실행해 주세요."
       }
     },
     "context": {

@@ -372,6 +372,8 @@ class RunCredentialResolver:
                 user_id=credential.user_id,
                 static_headers=static,
             )
+            if auth.status == "transient" and requirements.card_enabled():
+                raise self._temporarily_unavailable(server, credential)
             if auth.error:
                 if auth.status == "credential_not_found":
                     raise subject_mismatch(reason="not_found")
@@ -402,6 +404,25 @@ class RunCredentialResolver:
             credential_user_id=credential.user_id,
             definition_key=credential.definition_key,
             requester_user_id=self.subject.context.user_id,
+        )
+        return requirements.attach(error, [req] if req is not None else [])
+
+    def _temporarily_unavailable(self, server: McpServer, credential: Credential) -> AppError:
+        """``CREDENTIAL_TEMPORARILY_UNAVAILABLE`` (503): the refresh hit provider/network
+        trouble and the credential was left as it was. Without the card flag the caller
+        keeps answering the old 422 ``MCP_CREDENTIAL_AUTH_NEEDED``."""
+        name = _loaded(server, "name") or ""
+        error = AppError(
+            "CREDENTIAL_TEMPORARILY_UNAVAILABLE", f"{name}에 잠시 연결할 수 없어요.", 503
+        )
+        req = requirements.from_mcp_auth(
+            server_id=server.id,
+            server_name=name,
+            credential_id=credential.id,
+            credential_user_id=credential.user_id,
+            definition_key=credential.definition_key,
+            requester_user_id=self.subject.context.user_id,
+            transient=True,
         )
         return requirements.attach(error, [req] if req is not None else [])
 

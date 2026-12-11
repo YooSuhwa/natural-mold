@@ -13,6 +13,7 @@ export const TRIGGER_STOP_REASONS = [
   'required_unavailable',
   'auth_required',
   'authz_unavailable',
+  'connection_unavailable',
 ] as const
 
 export type TriggerStopReasonCode = (typeof TRIGGER_STOP_REASONS)[number]

@@ -24,6 +24,7 @@ from app.conversation_runs.site import requires_task_worker, runs_held_by_worker
 from app.database import SessionTenant
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
+from app.mcp.auth import after_company_keys
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import DEDICATED_CHAT_SOURCES, Conversation
 from app.models.conversation_run import ConversationRun
@@ -277,6 +278,7 @@ async def dispatch_ag_ui_run_here(
     return await _start_delivery(scope, run_id, registry)
 
 
+@after_company_keys
 async def _start_delivery(
     scope: SessionTenant,
     run_id: UUID,

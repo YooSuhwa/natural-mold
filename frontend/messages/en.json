@@ -1756,7 +1756,8 @@
         "delegation_broken": "a delegated connection can't be used",
         "required_unavailable": "a required connection can't be used",
         "auth_required": "a connection needs authentication",
-        "authz_unavailable": "skipped because permissions couldn't be checked"
+        "authz_unavailable": "skipped because permissions couldn't be checked",
+        "connection_unavailable": "a tool was briefly unreachable, so it didn't run. Run it again in a moment"
       }
     },
     "context": {

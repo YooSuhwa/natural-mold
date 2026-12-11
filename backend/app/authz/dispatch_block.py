@@ -11,7 +11,10 @@ error is not an authorization block (the entry keeps its existing handling).
 ``skipped`` so it never counts toward the auto pause (backoff = the next fire).
 ``quota_exceeded`` (H-06, 8.7: a usage limit of the run's company/org/owner/agent) is
 transient too — recorded ``skipped`` with that reason; it clears with the monthly reset
-or a raised limit, so it must not pause the schedule.
+or a raised limit, so it must not pause the schedule. ``connection_unavailable`` (1-3: a
+token refresh hit provider/network trouble, ``CREDENTIAL_TEMPORARILY_UNAVAILABLE``) is
+transient as well. With the tool connection card flag, a refused MCP refresh, a missing
+skill credential and an unusable shared credential are ``auth_required`` (stage 5).
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Final, Literal
 
+from app.credentials.connection_requirements import card_enabled, requirements_of
 from app.exceptions import AppError
 
 BlockReason = Literal[
@@ -32,8 +36,11 @@ BlockReason = Literal[
     "auth_required",
     "authz_unavailable",
     "quota_exceeded",
+    "connection_unavailable",
 ]
-TRANSIENT: Final[frozenset[str]] = frozenset({"authz_unavailable", "quota_exceeded"})
+TRANSIENT: Final[frozenset[str]] = frozenset(
+    {"authz_unavailable", "quota_exceeded", "connection_unavailable"}
+)
 _BY_CODE: Final[Mapping[str, BlockReason]] = {
     "permission_required": "permission_revoked",
     "not_found": "permission_revoked",
@@ -49,6 +56,12 @@ _BY_CODE: Final[Mapping[str, BlockReason]] = {
     "auth_required": "auth_required",
     "authz_unavailable": "authz_unavailable",
     "quota_exceeded": "quota_exceeded",
+    "CREDENTIAL_TEMPORARILY_UNAVAILABLE": "connection_unavailable",
+}
+# Connection errors the card flag turns into connection requirements (stage 5).
+_CONNECTION_CODES: Final[Mapping[str, BlockReason]] = {
+    "MCP_CREDENTIAL_AUTH_NEEDED": "auth_required",
+    "MARKETPLACE_CREDENTIAL_REQUIRED": "auth_required",
 }
 _OWNER_CODES: Final[Mapping[str, BlockReason]] = {
     "organization_unavailable": "org_archived",
@@ -87,6 +100,11 @@ def _one(error: BaseException) -> tuple[BlockReason | None, bool]:
     if isinstance(error, DispatchBlockedError):
         return error.reason, True
     code = getattr(error, "code", None)
+    if isinstance(code, str) and isinstance(error, AppError) and card_enabled():
+        if code in _CONNECTION_CODES:
+            return _CONNECTION_CODES[code], True
+        if code == "CREDENTIAL_SUBJECT_MISMATCH" and requirements_of(error):
+            return "auth_required", True  # shared_unusable: the owner must reconnect
     if not isinstance(code, str) or code not in _BY_CODE:
         return None, False
     if code == "agent_not_ready":

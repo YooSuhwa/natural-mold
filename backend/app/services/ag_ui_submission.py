@@ -19,6 +19,7 @@ from app.conversation_runs.site import requires_task_worker, runs_on_worker
 from app.credentials import connection_requirements as requirements
 from app.dependencies import CurrentUser
 from app.exceptions import AppError, ValidationError
+from app.mcp.auth import after_company_keys
 from app.models.conversation import Conversation
 from app.services.ag_ui_commands import AgUiRunBinding, find_or_reserve, has_command_receipt
 from app.services.ag_ui_request_digest import ag_ui_request_digest
@@ -41,6 +42,7 @@ def _validate_version(version: str | None) -> None:
         logger.warning("Consumer requested a newer AG-UI minor version; serving protocol 1.0")
 
 
+@after_company_keys
 async def submit_ag_ui_run(
     db: AsyncSession,
     *,

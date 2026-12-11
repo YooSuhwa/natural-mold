@@ -45,6 +45,7 @@ __all__ = [
     "destroy_tenant_keys",
     "ensure_active_key",
     "get_key",
+    "has_active_key",
     "legacy_01_closed",
     "reopen_legacy_01",
     "rewrap_all_tenants",
@@ -183,6 +184,23 @@ async def ensure_active_key(db: AsyncSession, tenant_id: UUID) -> TenantDataKey:
     if state.get("destroyed_at"):
         raise TenantKeyDestroyedError("company data keys were destroyed")
     return await ensure_locked_active_key(db, await _lock(db, tenant_id))
+
+
+async def has_active_key(db: AsyncSession, tenant_id: UUID) -> bool:
+    """Read-only: whether the company has an active data key that can seal (no row lock).
+
+    A destroyed or unreadable entry is not one: sealing with it would fail after the
+    provider already rotated the token."""
+
+    state = await _read_state(db, tenant_id)
+    active = state.get("active_key_id")
+    if not isinstance(active, str):
+        return False
+    try:
+        _usable_entry(state, active)
+    except TenantKeyError:
+        return False
+    return True
 
 
 async def ensure_locked_active_key(db: AsyncSession, tenant: Tenant) -> TenantDataKey:

@@ -30,6 +30,7 @@ from app.guardrails.pinning import (
     queue_admission_policy,
 )
 from app.jobs.registry import JobDeferred
+from app.mcp.auth import after_company_keys
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -81,6 +82,7 @@ async def launch_claimed_input_here(
         return await _launch_claimed_input(input_id, expected_run_id=expected_run_id)
 
 
+@after_company_keys
 async def _launch_claimed_input(
     input_id: uuid.UUID, *, leave_to_workers: bool = False, expected_run_id: uuid.UUID | None = None
 ) -> ConversationRun | None:

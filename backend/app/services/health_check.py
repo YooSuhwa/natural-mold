@@ -133,7 +133,9 @@ async def check_mcp_server(
             static_headers=server.headers,
         )
         if auth.error:
-            status: HealthStatus = "degraded" if auth.status == "auth_needed" else "unhealthy"
+            status: HealthStatus = (
+                "degraded" if auth.status in {"auth_needed", "transient"} else "unhealthy"
+            )
             history = await _record(
                 db,
                 target_kind="mcp_server",
@@ -144,7 +146,13 @@ async def check_mcp_server(
                 error_message=f"credential resolution failed: {auth.error}",
                 raw={"phase": "auth", "status": auth.status},
             )
-            await _update_mcp_status(server, history)
+            if auth.status == "transient":
+                # Provider trouble during a refresh says nothing about the server or the
+                # sign-in: keep the server's status (readiness reads it).
+                server.last_pinged_at = history.checked_at
+                server.last_error = history.error_message
+            else:
+                await _update_mcp_status(server, history)
             return history
     except Exception as exc:
         history = await _record(

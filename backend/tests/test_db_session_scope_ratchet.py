@@ -110,6 +110,8 @@ PLATFORM_REASONS: dict[str, str] = {
     "platform.tenant_admin": "S04 SaaS operator company directory/lifecycle screens (I-06)",
     "mcp_apps.conversation_company": "I-06 held conversation picks the MCP App binding company",
     "oauth.callback_state": "I-06 OAuth callback state row picks its credential's company",
+    "mcp.credential_refresh": "1-3: refresh a platform-catalog credential (tenant_id NULL) "
+    "in its own transaction so the rotated token survives the request's rollback",
 }
 
 UNBOUND_TENANT_SITES: Counter[str] = Counter(
