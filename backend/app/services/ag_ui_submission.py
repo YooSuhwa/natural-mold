@@ -132,11 +132,13 @@ async def submit_ag_ui_run(
             await record_web_refusal(db, web_intake, context, exc.reason)
         raise
     except AppError as exc:
+        # Read before the rollback: it expires the row, and a reload here cannot await.
+        agent_id = conversation.agent_id if requirements.requirements_of(exc) else None
         await db.rollback()
-        if requirements.requirements_of(exc):
+        if agent_id is not None:
             from app.services.connection_publish import publish_for_agent
 
-            await publish_for_agent(db, context, conversation.agent_id, exc)
+            await publish_for_agent(db, context, agent_id, exc)
         raise
     except Exception:
         await db.rollback()
