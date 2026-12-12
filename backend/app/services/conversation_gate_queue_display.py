@@ -15,6 +15,7 @@ from app.models.conversation_run_input import ConversationRunInput, JsonValue
 from app.schemas.conversation_inbox import ConversationInboxItem
 from app.schemas.conversation_run_input import ConversationRunInputResponse
 from app.services.ag_ui_read_target import conversation_output_policy
+from app.services.tool_connection_wait_queue import queue_connection_waits
 
 
 async def _visible_text(policy: GatePolicy, text: str, *, identifier: bool = False) -> str | None:
@@ -96,6 +97,10 @@ async def visible_queue_inputs(
     """Call after committing mutations; list_inputs may still hold a conversation read lock."""
     policy = await _read_policy(db, context, conversation_id)
     rows = [ConversationRunInputResponse.model_validate(item) for item in items]
+    # Only ids and a status: shown on protected conversations too, where the hold applies.
+    waits = await queue_connection_waits(db, [row.id for row in rows if row.status == "pending"])
+    for row in rows:
+        row.connection_wait = waits.get(row.id)
     if policy is None or policy.mode == "off" or not rows:
         return rows
     await db.rollback()

@@ -40,6 +40,7 @@ from app.services.conversation_run_queue_mutations import (
 )
 from app.services.conversation_run_steer_branch import pin_steer_continuation
 from app.services.room_queue_binding import bind_room_queue_run, room_conversation_busy
+from app.services.tool_connection_wait_queue import held_input
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +136,7 @@ async def claim_next_input(
                 else ()
             ),
             *((~inbox_runs.automatic_input(),) if capped else ()),
+            ~held_input(),
         )
         .order_by(
             (ConversationRunInput.source == "goal_followup").asc(),

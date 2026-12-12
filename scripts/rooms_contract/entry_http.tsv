@@ -93,6 +93,9 @@ POST	/api/conversations/{conversation_id}/share	path.conversation_id	deny-room-i
 POST	/api/conversations/{conversation_id}/side-chats	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/side-chats/save	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/steers	path.conversation_id	deny-room-id
+GET	/api/conversations/{conversation_id}/tool-connection-waits/{wait_id}	path.conversation_id	deny-room-id
+POST	/api/conversations/{conversation_id}/tool-connection-waits/{wait_id}/cancel	path.conversation_id	deny-room-id
+POST	/api/conversations/{conversation_id}/tool-connection-waits/{wait_id}/check	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/tool-grants	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/tool-grants	path.conversation_id	deny-room-id
 DELETE	/api/conversations/{conversation_id}/tool-grants/{tool}	path.conversation_id	deny-room-id

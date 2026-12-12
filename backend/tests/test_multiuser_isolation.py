@@ -473,6 +473,10 @@ _INLINE_CONVERSATION_ACCESS = {
     "promote_conversation_run_input",
     "reorder_conversation_run_inputs",
     "resume_conversation_run_inputs",
+    # owned_wait: require_private_conversation, then the caller's own wait.
+    "get_tool_connection_wait",
+    "check_tool_connection_wait",
+    "cancel_tool_connection_wait",
     "post_ag_ui_run",
     "read_snapshot",
     "read_history_page",

@@ -63,6 +63,7 @@ from app.services.partial_model_output import (
     PARTIAL_STREAM_ERROR,
     read_partial_output,
 )
+from app.services.tool_connection_waits import snapshot_item, snapshot_waits
 
 
 @dataclass(frozen=True, slots=True)
@@ -527,10 +528,11 @@ async def load_ag_ui_snapshot(
         failed_connection = (
             (failed.metadata_json or {}).get(requirements.CONNECTION_KEY) if failed else None
         )
+        waits = await snapshot_waits(db, context, conversation.id)
         # The viewer sees what readiness shows them (``config_viewable``), decided once.
         viewable = (
             await config_viewable_for(db, context, conversation.agent_id)
-            if skipped or failed_connection
+            if skipped or failed_connection or any(wait.requirements for wait in waits)
             else False
         )
         _attach_connection_skipped(
@@ -673,6 +675,9 @@ async def load_ag_ui_snapshot(
                 "failedPhysicalRunId": str(failed.id) if failed else None,
                 "errorCode": error_code,
                 "connection": connection,
+                "connectionWaits": [
+                    snapshot_item(wait, context, can_view_config=viewable) for wait in waits
+                ],
                 "partialOutput": partial,
                 "messages": merged.messages,
                 "messageLinks": merged.message_links,

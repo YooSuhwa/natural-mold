@@ -125,6 +125,7 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_prepared_recall_rls_postgres.py",
     "tests/integration/test_independent_notification_files.py",
     "tests/integration/test_tool_connection_wait_migration.py",
+    "tests/integration/test_tool_connection_wait_cancel_concurrency.py",
 )
 COMPANY_ADMINISTRATION_LEGACY_NODES: Final[tuple[str, ...]] = (
     "tests/authz/test_org_catalog_invitation_integration.py"

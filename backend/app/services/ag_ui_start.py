@@ -54,6 +54,7 @@ from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.conversation_run_queue_payload import input_preview, string_content
 from app.services.conversation_run_queue_promotion import interrupt_active_for_input
+from app.services.tool_connection_wait_queue import is_held
 from app.tenancy.limits import Subject, UsageLimits
 
 
@@ -267,16 +268,18 @@ async def accept_start(
     if parsed.strategy == "interrupt":
         if request is None:
             raise RuntimeError("A server-submitted command cannot interrupt the active run")
-        active = await interrupt_active_for_input(
-            db,
-            conversation_id=conversation.id,
-            context=context,
-            user=user,
-            request=request,
-            admitted=checked.proof if checked else None,
-        )
-        if active is not None:
-            request.state.ag_ui_predecessor_id = active.id
+        # Behind a connection wait the input cannot run next, so the run keeps going (2-A24).
+        if not await is_held(db, enqueued.queued.id):
+            active = await interrupt_active_for_input(
+                db,
+                conversation_id=conversation.id,
+                context=context,
+                user=user,
+                request=request,
+                admitted=checked.proof if checked else None,
+            )
+            if active is not None:
+                request.state.ag_ui_predecessor_id = active.id
     return await bind_command(db, admission, input_id=enqueued.queued.id)
 
 

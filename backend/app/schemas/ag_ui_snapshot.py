@@ -81,6 +81,21 @@ class SnapshotSubagent(_SnapshotModel):
     todos: list[SnapshotTodo] = Field(default_factory=list)
 
 
+class SnapshotConnectionWait(_SnapshotModel):
+    """One of the viewer's own connection waits (2-7). ``source_run_id`` is the failed or
+    interrupted run of a retry or checkpoint wait, null for an input wait."""
+
+    wait_id: str
+    target_kind: str
+    status: str
+    continuation: str | None = None
+    last_outcome: str | None = None
+    source_run_id: str | None = None
+    input_id: str | None = None
+    continuation_run_id: str | None = None
+    requirements: list[dict[str, Any]] = Field(default_factory=list)
+
+
 type PublicMessage = Annotated[
     UserMessage | AssistantMessage | ToolMessage | ActivityMessage, Field(discriminator="role")
 ]
@@ -110,6 +125,10 @@ class AgUiSnapshot(_SnapshotModel):
     error_code: str | None = None
     # A failed start's connection requirements (``to_public``), shown as a card (1-5).
     connection: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
+    # The viewer's active waits and those finished within 24 hours (2-7).
+    connection_waits: list[SnapshotConnectionWait] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     partial_output: PartialOutput | None = None
     messages: list[PublicMessage] = Field(default_factory=list)
     message_links: list[AgUiSnapshotMessageLink] = Field(default_factory=list)

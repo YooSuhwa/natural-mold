@@ -8899,6 +8899,168 @@
         ]
       }
     },
+    "/api/conversations/{conversation_id}/tool-connection-waits/{wait_id}": {
+      "get": {
+        "operationId": "get_tool_connection_wait_api_conversations__conversation_id__tool_connection_waits__wait_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "wait_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Wait Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolConnectionWaitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tool Connection Wait",
+        "tags": [
+          "conversations",
+          "tool-connection-waits"
+        ]
+      }
+    },
+    "/api/conversations/{conversation_id}/tool-connection-waits/{wait_id}/cancel": {
+      "post": {
+        "operationId": "cancel_tool_connection_wait_api_conversations__conversation_id__tool_connection_waits__wait_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "wait_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Wait Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolConnectionWaitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Tool Connection Wait",
+        "tags": [
+          "conversations",
+          "tool-connection-waits"
+        ]
+      }
+    },
+    "/api/conversations/{conversation_id}/tool-connection-waits/{wait_id}/check": {
+      "post": {
+        "operationId": "check_tool_connection_wait_api_conversations__conversation_id__tool_connection_waits__wait_id__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "wait_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Wait Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolConnectionWaitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Tool Connection Wait",
+        "tags": [
+          "conversations",
+          "tool-connection-waits"
+        ]
+      }
+    },
     "/api/conversations/{conversation_id}/tool-grants": {
       "get": {
         "operationId": "list_tool_grants_api_conversations__conversation_id__tool_grants_get",
@@ -35007,6 +35169,25 @@
           ],
           "title": "Checkpointid"
         },
+        "connection": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Connection"
+        },
+        "connectionWaits": {
+          "items": {
+            "$ref": "#/components/schemas/SnapshotConnectionWait"
+          },
+          "title": "Connectionwaits",
+          "type": "array"
+        },
         "cursor": {
           "anyOf": [
             {
@@ -35038,18 +35219,6 @@
             }
           ],
           "title": "Errorcode"
-        },
-        "connection": {
-          "anyOf": [
-            {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Connection"
         },
         "failedPhysicalRunId": {
           "anyOf": [
@@ -35287,6 +35456,21 @@
           ],
           "title": "Checkpointid"
         },
+        "connectionSkipped": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Connectionskipped"
+        },
         "createdAt": {
           "anyOf": [
             {
@@ -35356,21 +35540,6 @@
               "type": "null"
             }
           ]
-        },
-        "connectionSkipped": {
-          "anyOf": [
-            {
-              "items": {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Connectionskipped"
         },
         "runId": {
           "anyOf": [
@@ -42559,6 +42728,16 @@
         "client_request_id": {
           "title": "Client Request Id",
           "type": "string"
+        },
+        "connection_wait": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/QueueConnectionWait"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "conversation_id": {
           "format": "uuid",
@@ -59042,6 +59221,26 @@
       "title": "PublishSkillIn",
       "type": "object"
     },
+    "QueueConnectionWait": {
+      "description": "The active input wait holding a pending queue item.",
+      "properties": {
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "wait_id": {
+          "format": "uuid",
+          "title": "Wait Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "wait_id",
+        "status"
+      ],
+      "title": "QueueConnectionWait",
+      "type": "object"
+    },
     "QueueOut": {
       "properties": {
         "failed_last_day": {
@@ -67466,6 +67665,94 @@
       "title": "SkillUsageSummaryResponse",
       "type": "object"
     },
+    "SnapshotConnectionWait": {
+      "additionalProperties": false,
+      "description": "One of the viewer's own connection waits (2-7). ``source_run_id`` is the failed or\ninterrupted run of a retry or checkpoint wait, null for an input wait.",
+      "properties": {
+        "continuation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Continuation"
+        },
+        "continuationRunId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Continuationrunid"
+        },
+        "inputId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Inputid"
+        },
+        "lastOutcome": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lastoutcome"
+        },
+        "requirements": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Requirements",
+          "type": "array"
+        },
+        "sourceRunId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sourcerunid"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "targetKind": {
+          "title": "Targetkind",
+          "type": "string"
+        },
+        "waitId": {
+          "title": "Waitid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "waitId",
+        "targetKind",
+        "status"
+      ],
+      "title": "SnapshotConnectionWait",
+      "type": "object"
+    },
     "SnapshotQuotaStop": {
       "description": "Only public recovery information from the committed usage guard message.",
       "properties": {
@@ -72110,6 +72397,95 @@
         "function"
       ],
       "title": "ToolCall",
+      "type": "object"
+    },
+    "ToolConnectionWaitResponse": {
+      "description": "``requirements`` are public (``to_public``). ``input_text`` is the sent text (no\nattachments) of an input wait that ended expired or canceled, or of a retry wait that\nended superseded, so the card can put it back in the composer.",
+      "properties": {
+        "continuation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Continuation"
+        },
+        "continuation_run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Continuation Run Id"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "input_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Input Text"
+        },
+        "last_outcome": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Outcome"
+        },
+        "requirements": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Requirements",
+          "type": "array"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "target_kind": {
+          "title": "Target Kind",
+          "type": "string"
+        },
+        "wait_id": {
+          "format": "uuid",
+          "title": "Wait Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "wait_id",
+        "target_kind",
+        "status",
+        "continuation",
+        "last_outcome",
+        "continuation_run_id",
+        "requirements",
+        "expires_at",
+        "input_text"
+      ],
+      "title": "ToolConnectionWaitResponse",
       "type": "object"
     },
     "ToolCreate": {
