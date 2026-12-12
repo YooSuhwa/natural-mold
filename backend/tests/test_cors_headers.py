@@ -35,7 +35,7 @@ _AG_UI_RUNS = "/api/conversations/00000000-0000-0000-0000-000000000001/ag-ui/run
 @pytest.mark.parametrize(
     ("path", "method", "request_headers"),
     [
-        (_AG_UI_RUNS, "POST", {"content-type", "x-csrf-token"}),
+        (_AG_UI_RUNS, "POST", {"content-type", "x-csrf-token", "x-moldy-connection-wait"}),
         (f"{_AG_UI_RUNS}/client-id/stream", "GET", {"last-event-id"}),
     ],
 )

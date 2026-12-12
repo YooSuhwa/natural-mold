@@ -713,6 +713,12 @@
           "default": "none",
           "kind": "keyword_only",
           "name": "room_resume_signature"
+        },
+        {
+          "annotation": "list[dict[str, Any]]",
+          "default": "value:_HAS_DEFAULT_FACTORY_CLASS",
+          "kind": "keyword_only",
+          "name": "connection_requirements"
         }
       ],
       "return": "None"

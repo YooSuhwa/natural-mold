@@ -335,6 +335,7 @@ async def _launch_claimed_input(
             error_code=error_code or "queue_rehydrate_failed",
             expected_run_id=run_id,
             connection=connection,
+            org_context=context,
         )
         return None if error_code in ROOM_BUDGET_RUN_CODES else run
 
@@ -380,7 +381,13 @@ async def _fail_claimed_input(
     error_code: str,
     expected_run_id: uuid.UUID | None = None,
     connection: Sequence[Mapping[str, Any]] = (),
+    org_context: OrgContext | None = None,
 ) -> None:
+    """Fail the claimed input and its queued run, keeping ``connection`` for the card (1-5).
+
+    With the launch's ``org_context`` the same transaction can also open the ``retry``
+    wait the server continues once connected (2-3); its owners hear after the commit (2-6).
+    """
     scope = await facade_attr("_input_company")(input_id)
     if scope is None:
         return
@@ -429,6 +436,20 @@ async def _fail_claimed_input(
             error_message="Queued input could not be reconstructed.",
         )
         await store_connection(db, run.id, connection)
+        wait_id = None
+        if org_context is not None and connection:
+            from app.services.tool_connection_wait_open import open_retry_wait
+
+            wait_id = await open_retry_wait(
+                db,
+                context=org_context,
+                conversation_source=identity.conversation_source,
+                conversation_id=identity.conversation_id,
+                agent_id=queued.agent_id,
+                input_id=queued.id,
+                run_id=run.id,
+                items=connection,
+            )
         context = None
         if (
             identity.conversation_source != ROOM_SOURCE
@@ -438,6 +459,10 @@ async def _fail_claimed_input(
         ):
             context = OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id)
         await db.commit()
+        if wait_id is not None:
+            from app.services.tool_connection_waits import notify_wait_owners
+
+            await notify_wait_owners(db, wait_id)
 
     if context is not None:
         from app.approvals.waiters import settle_best_effort

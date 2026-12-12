@@ -58,6 +58,20 @@ def card_enabled() -> bool:
     return _CARD_FORCED.get() or bool(settings.tool_connection_card_enabled)
 
 
+WAITABLE: frozenset[Reason] = frozenset({"missing", "expired", "owner_repair"})
+"""The reasons a request waits for (2-2, 2-3): connecting fixes them."""
+
+
+def wait_enabled() -> bool:
+    """New connection waits are made (2-2, 2-3): the wait flag, with the card flag on."""
+    return bool(settings.tool_connection_wait_enabled) and card_enabled()
+
+
+def waitable(items: Sequence[Mapping[str, Any]]) -> bool:
+    """Every requirement is one the request can wait for; transient trouble never is."""
+    return bool(items) and all(item.get("reason") in WAITABLE for item in items)
+
+
 @contextmanager
 def card_semantics() -> Iterator[None]:
     """Resolve with the card flag's behaviour (requirements attached, transient kept apart)
@@ -662,4 +676,7 @@ __all__ = [
     "requirement",
     "requirements_of",
     "to_public",
+    "WAITABLE",
+    "wait_enabled",
+    "waitable",
 ]

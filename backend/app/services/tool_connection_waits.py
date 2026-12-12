@@ -144,6 +144,29 @@ async def wait_response(
     )
 
 
+async def input_connection_wait(
+    db: AsyncSession, context: OrgContext, conversation_id: uuid.UUID, input_id: uuid.UUID
+) -> dict[str, Any] | None:
+    """2-2: the caller's active wait on a start input as the start answer carries it,
+    ``{"waitId", "requirements"}`` with the card's requirements (``wait_response``).
+    ``None`` when the input has no active wait, so a resend gets today's answer once
+    its wait has finished (2-A15)."""
+    wait = await db.scalar(
+        _viewer_waits(context, conversation_id)
+        .where(
+            ToolConnectionWait.target_kind == "input",
+            ToolConnectionWait.input_id == input_id,
+            ToolConnectionWait.status.in_(ACTIVE),
+        )
+        .execution_options(populate_existing=True, autoflush=False)
+    )
+    if wait is None:
+        return None
+    conversation = await require_private_conversation(db, conversation_id, context)
+    view = await wait_response(db, context, conversation, wait)
+    return {"waitId": str(wait.id), "requirements": view.requirements}
+
+
 async def request_checks(
     db: AsyncSession, wait_ids: Collection[uuid.UUID]
 ) -> list[ToolConnectionWait]:
@@ -409,6 +432,7 @@ __all__ = [
     "CHECKPOINT_CANCEL_CODE",
     "CanceledWait",
     "cancel_wait",
+    "input_connection_wait",
     "notify_wait_owners",
     "owned_wait",
     "public_requirements",

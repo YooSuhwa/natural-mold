@@ -98,12 +98,28 @@ async def _transition(
     llm_credential_scope: str | None = None,
     partial_output: PartialOutput | None = None,
     fork_target: WorkerConversationTarget | None = None,
+    retry_target: WorkerConversationTarget | None = None,
     persist_resume_outputs: Callable[[AsyncSession], Awaitable[None]] | None = None,
 ) -> tuple[ConversationRun | None, TerminalRunState]:
+    """Commit the run's terminal state.
+
+    A failure kept with its ``connection`` for the card (1-5) also opens, in the same
+    transaction, the ``retry`` wait of ``retry_target``'s conversation, locked before the
+    run (2-3); the owners of its requirements hear after the commit (2-6).
+    """
+    wait_id: uuid.UUID | None = None
     async with _tenant_session(tenant) as session:
         fork_conversation = (
             await load_worker_conversation(session, fork_target)
             if fork_target is not None and status in {"completed", "interrupted"}
+            else None
+        )
+        retry_conversation = (
+            await load_worker_conversation(session, retry_target)
+            if retry_target is not None
+            and status == "failed"
+            and connection
+            and requirements.wait_enabled()
             else None
         )
         job = (
@@ -169,6 +185,16 @@ async def _transition(
                     **(run.metadata_json or {}),
                     requirements.CONNECTION_KEY: [dict(item) for item in connection],
                 }
+                if retry_conversation is not None and retry_target is not None:
+                    from app.services.tool_connection_wait_open import open_run_retry_wait
+
+                    wait_id = await open_run_retry_wait(
+                        session,
+                        context=retry_target.context,
+                        conversation=retry_conversation,
+                        run=run,
+                        items=connection,
+                    )
             if (
                 effective_status == "failed"
                 and error_code == PARTIAL_STREAM_ERROR
@@ -199,7 +225,12 @@ async def _transition(
                 exc_info=not private_chat_diagnostics(),
             )
             raise
-        return run, effective_status
+    if wait_id is not None:
+        from app.services.tool_connection_waits import notify_wait_owners
+
+        async with _tenant_session(tenant) as notice:
+            await notify_wait_owners(notice, wait_id)
+    return run, effective_status
 
 
 def _execution_target(

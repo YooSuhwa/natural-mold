@@ -394,6 +394,11 @@ async def _run_conversation(
                         if sealed_fork
                         else {}
                     ),
+                    **(
+                        {"retry_target": WorkerConversationTarget(conversation_id, cfg.org_context)}
+                        if connection and private_callbacks
+                        else {}
+                    ),
                     llm_credential_scope=getattr(cfg, "llm_credential_scope", None),
                     **(
                         {

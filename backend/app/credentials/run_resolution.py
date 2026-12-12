@@ -80,6 +80,24 @@ def connections_strict(left_out: Iterable[requirements.LeftOut] | None) -> Itera
         _STRICT.reset(token)
 
 
+_COLLECTED: ContextVar[list[dict[str, Any]] | None] = ContextVar(
+    "connections_collected", default=None
+)
+
+
+@contextmanager
+def connections_collected(collected: list[dict[str, Any]] | None) -> Iterator[None]:
+    """Inside the block a required link whose connection the run can wait for (missing,
+    expired, owner repair) is left out and its requirement appended to ``collected``
+    instead of failing the start (2-2 collect mode). Transient trouble and every other
+    refusal still raise. ``None`` changes nothing."""
+    token = _COLLECTED.set(collected)
+    try:
+        yield
+    finally:
+        _COLLECTED.reset(token)
+
+
 USABLE_STATUSES = frozenset({"active", "auth_needed"})
 
 
@@ -193,6 +211,62 @@ class RunCredentialResolver:
         del self.connection_missing[connection_missing:]
         self._skip(kind, row.id, found, tool_names)
         return None
+
+    def _collecting(self) -> list[dict[str, Any]] | None:
+        return None if self.read_only else _COLLECTED.get()
+
+    async def _collect[T](
+        self,
+        kind: str,
+        row: Resource,
+        tool_names: Sequence[str],
+        resolve: Callable[[], Awaitable[T]],
+        collected: list[dict[str, Any]],
+    ) -> T | None:
+        """Run ``resolve`` for a required link in collect mode: a connection the run can
+        wait for leaves the link out (``None``) and adds its requirement to ``collected``;
+        anything else fails as before."""
+        missing, connection_missing = len(self.missing), len(self.connection_missing)
+        try:
+            result = await resolve()
+        except AppError as error:
+            found = requirements.requirements_of(error)
+            if not requirements.waitable(found):
+                raise
+            self._gather(kind, row.id, found, tool_names, collected)
+            return None
+        if len(self.missing) == missing:
+            return result
+        found = requirements.from_missing(
+            self.connection_missing[connection_missing:],
+            {str(row.id): list(tool_names)},
+            requester_user_id=self.subject.context.user_id,
+        )
+        if not requirements.waitable(found):
+            return result
+        del self.missing[missing:]
+        del self.connection_missing[connection_missing:]
+        self._gather(kind, row.id, found, tool_names, collected)
+        return None
+
+    def _gather(
+        self,
+        kind: str,
+        resource_id: uuid.UUID,
+        found: Sequence[Mapping[str, Any]],
+        tool_names: Sequence[str],
+        collected: list[dict[str, Any]],
+    ) -> None:
+        """One entry per resource and fixing user, whichever agent of the run needs it."""
+        self._skipped.add((kind, resource_id))
+        seen = {_collected_key(item) for item in collected}
+        for req in found:
+            item = dict(req)
+            if not item.get("tool_names"):
+                item["tool_names"] = list(dict.fromkeys(tool_names))
+            if _collected_key(item) not in seen:
+                seen.add(_collected_key(item))
+                collected.append(item)
 
     def _unrepairable(self, kind: str, row: Resource) -> dict[str, Any]:
         """A left-out link no one can reconnect from a card (a company credential): the
@@ -459,6 +533,11 @@ class RunCredentialResolver:
             return await self._optional(
                 "tool", tool, [name] if name else [], lambda: self._tool(tool)
             )
+        if (collected := self._collecting()) is not None:
+            name = _loaded(tool, "name")
+            return await self._collect(
+                "tool", tool, [name] if name else [], lambda: self._tool(tool), collected
+            )
         return await self._tool(tool)
 
     async def _tool(self, tool: Tool) -> ResolvedCredential | None:
@@ -477,6 +556,10 @@ class RunCredentialResolver:
         if self._may_skip(required, "mcp_server", server.id):
             resolution = await self._optional(
                 "mcp_server", server, tool_names, lambda: self._mcp(server)
+            )
+        elif (collected := self._collecting()) is not None:
+            resolution = await self._collect(
+                "mcp_server", server, tool_names, lambda: self._mcp(server), collected
             )
         else:
             resolution = await self._mcp(server)
@@ -579,4 +662,16 @@ def _kind_of(row: Resource) -> str:
     return "mcp_server" if isinstance(row, McpServer) else "tool"
 
 
-__all__ = ["McpResolution", "RunCredentialResolver", "connections_strict", "subject_mismatch"]
+def _collected_key(item: Mapping[str, Any]) -> tuple[object, object, object]:
+    resource = item.get("resource")
+    resource = resource if isinstance(resource, Mapping) else {}
+    return resource.get("type"), resource.get("id"), item.get("subject_user_id")
+
+
+__all__ = [
+    "McpResolution",
+    "RunCredentialResolver",
+    "connections_collected",
+    "connections_strict",
+    "subject_mismatch",
+]

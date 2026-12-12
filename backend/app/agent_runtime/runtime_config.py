@@ -142,6 +142,10 @@ class AgentConfig:
     room_peer_targets: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
     room_instructions: str | None = field(default=None, kw_only=True, repr=False)
     room_resume_signature: bytes | None = field(default=None, kw_only=True, repr=False)
+    connection_requirements: list[dict[str, Any]] = field(
+        default_factory=list, kw_only=True, repr=False
+    )
+    """Collect mode (2-2): the required connections a start waits for (internal form)."""
 
     @property
     def room_execution(self) -> RoomExecutionContext | None:

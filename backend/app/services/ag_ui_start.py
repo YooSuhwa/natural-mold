@@ -7,6 +7,7 @@ from uuid import UUID
 
 from ag_ui.core import RunAgentInput
 from fastapi import HTTPException, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.models import validate_middleware_model_routes
@@ -21,16 +22,18 @@ from app.conversation_runs.inbox import (
     post_to_inbox,
 )
 from app.conversation_runs.sources import web_input_path
+from app.credentials import connection_requirements as requirements
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found
 from app.models.conversation import (
     ASSISTANT_EDIT_SOURCE,
     DEDICATED_CHAT_SOURCES,
     INDEPENDENT_JOB_SOURCE,
+    ROOM_SOURCE,
     WORKFLOW_EDIT_SOURCE,
     Conversation,
 )
-from app.models.conversation_run_input import JsonValue
+from app.models.conversation_run_input import ConversationRunInput, JsonValue
 from app.schemas.conversation_graph_input import is_omitted_user_message
 from app.services import chat_service, conversation_run_service
 from app.services.ag_ui_commands import (
@@ -55,7 +58,8 @@ from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.conversation_run_queue_payload import input_preview, string_content
 from app.services.conversation_run_queue_promotion import interrupt_active_for_input
-from app.services.tool_connection_wait_queue import is_held
+from app.services.tool_connection_wait_open import CONNECTION_WAIT_HEADER, open_input_wait
+from app.services.tool_connection_wait_queue import is_held, supersede_retry_waits
 from app.tenancy.limits import Subject, UsageLimits
 
 
@@ -90,6 +94,16 @@ async def accept_start(
 
     Without ``request`` (a command the server submits for the user) the command can
     neither fork nor interrupt the active run.
+
+    A browser send that says it shows a wait card (``X-Moldy-Connection-Wait: 1``) on an
+    unprotected conversation, with the wait flag, waits instead of failing when every
+    required connection is missing, expired or for its owner to repair (2-2): the input is
+    saved pending with its ``input`` wait, whose id goes to
+    ``request.state.tool_connection_wait_id``. A retry the user pressed ends the active
+    retry wait of the same failed run and takes the failed input's place in the queue,
+    as the server's retry would, so it runs before the inputs the wait held (2-A20h, D11).
+    On a protected conversation the gate's admission (``checked``) binds the queue place,
+    so a retry there, the user's or the server's, is queued as a new send would be.
     """
     if (
         admission.context != context
@@ -157,8 +171,22 @@ async def accept_start(
                 agent_id=agent_id,
             ),
         )
+    collect = (
+        request is not None
+        and parsed.operation == "send"
+        and request.headers.get(CONNECTION_WAIT_HEADER) == "1"
+        and checked is None
+        and conversation.source != ROOM_SOURCE
+        and (intake is None or intake.policy.mode == "off")
+        and requirements.wait_enabled()
+    )
     cfg = await resolve_agent_context(
-        db, conversation.id, user, context=context, checkpoint_id=parsed.checkpoint_id
+        db,
+        conversation.id,
+        user,
+        context=context,
+        checkpoint_id=parsed.checkpoint_id,
+        connection_mode="collect" if collect else "raise",
     )
     validate_middleware_model_routes(cfg)
     if parsed.operation == "edit" or parsed.operation == "regenerate":
@@ -213,6 +241,13 @@ async def accept_start(
                 input_id=parsed.retry_input_id,
                 public_run_id=admission.public_run_id,
             )
+        if request is not None and await supersede_retry_waits(db, context, parsed.retry_input_id):
+            place = await db.execute(
+                select(ConversationRunInput.priority, ConversationRunInput.position).where(
+                    ConversationRunInput.id == parsed.retry_input_id
+                )
+            )
+            queue_order = place.tuples().one()
         request_id = retry_request_id(parsed.retry_input_id)
     input_id, omitted_media = _queued_message_identity(payload)
     if omitted_media:
@@ -226,7 +261,7 @@ async def accept_start(
         QueuedResourceContextInput(conversation.id, request_id, payload),
     )
     priority, position = 100 if parsed.strategy == "interrupt" else 0, None
-    if queue_order is not None:
+    if queue_order is not None and checked is None:
         priority, position = queue_order
     post = UserMessage(
         conversation_id=conversation.id,
@@ -254,6 +289,16 @@ async def accept_start(
         )
     if not enqueued.created:
         raise HTTPException(409, "This conversation input was already submitted")
+    if request is not None and cfg.connection_requirements:
+        wait = await open_input_wait(
+            db,
+            context=context,
+            conversation_id=conversation.id,
+            agent_id=agent_id,
+            input_id=enqueued.queued.id,
+            items=cfg.connection_requirements,
+        )
+        request.state.tool_connection_wait_id = wait.id
     await apply_start_effects(
         db,
         context=context,

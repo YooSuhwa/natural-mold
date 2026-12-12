@@ -22,6 +22,8 @@ from sqlalchemy import ColumnElement, and_, case, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.authz.org_context import OrgContext
+from app.authz.tool_connection_wait_scope import owned_wait_predicate
 from app.exceptions import ConflictError
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.tool_connection_wait import ACTIVE, ToolConnectionWait
@@ -116,6 +118,40 @@ async def cancel_input_waits(db: AsyncSession, input_id: uuid.UUID) -> list[Tool
     return waits
 
 
+async def supersede_retry_waits(
+    db: AsyncSession, context: OrgContext, input_id: uuid.UUID
+) -> list[ToolConnectionWait]:
+    """The user retries the failed input from its bubble (2-5, 2-A20h): the caller's active
+    retry wait on the same failed run ends ``superseded``, so the new retry is not held
+    behind it and the server's own retry is refused. The caller holds the conversation
+    lock (2-5 lock order)."""
+    failed_run = (
+        select(ConversationRunInput.run_id)
+        .where(ConversationRunInput.id == input_id)
+        .scalar_subquery()
+    )
+    waits = list(
+        await db.scalars(
+            select(ToolConnectionWait)
+            .where(
+                ToolConnectionWait.target_kind == "retry",
+                ToolConnectionWait.input_id == input_id,
+                ToolConnectionWait.source_run_id == failed_run,
+                ToolConnectionWait.status.in_(ACTIVE),
+                ToolConnectionWait.tenant_id == context.tenant_id,
+                owned_wait_predicate(context.user_id, context.org_id),
+            )
+            .order_by(ToolConnectionWait.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    for wait in waits:
+        wait.status = "superseded"
+    await db.flush()
+    return waits
+
+
 async def record_continuation_run(
     db: AsyncSession, queued: ConversationRunInput, run_id: uuid.UUID
 ) -> None:
@@ -172,4 +208,5 @@ __all__ = [
     "queue_connection_waits",
     "record_continuation_run",
     "require_not_waiting",
+    "supersede_retry_waits",
 ]

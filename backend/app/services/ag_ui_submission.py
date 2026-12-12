@@ -67,7 +67,8 @@ async def accept_ag_ui_command(
 
     ``request`` is ``None`` only for a command the server submits for the user, which never
     interrupts the active run or forks. ``queue_order`` keeps a server retry at the failed
-    input's ``(priority, position)``; ``audit_metadata`` joins the message audit row.
+    input's ``(priority, position)`` unless the gate's admission binds the place;
+    ``audit_metadata`` joins the message audit row.
     ``before_commit`` runs last inside the admission transaction (the conversation
     execution lock still held); whatever it raises rolls the whole command back.
     A server command's connection requirements stay internal: they are not a response.
@@ -207,4 +208,9 @@ async def submit_ag_ui_run(
                     "conversation_id": str(conversation_id),
                 },
             )
+        wait_id = getattr(request.state, "tool_connection_wait_id", None)
+        if wait_id is not None:
+            from app.services.tool_connection_waits import notify_wait_owners
+
+            await notify_wait_owners(db, wait_id)
     return binding

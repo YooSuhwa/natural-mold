@@ -1439,6 +1439,7 @@ services/ag_ui_start.py	accept_start	conversation.source == ASSISTANT_EDIT_SOURC
 services/ag_ui_start.py	accept_start	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
 services/ag_ui_start.py	accept_start	conversation.source == WORKFLOW_EDIT_SOURCE and parsed.operation == 'send'	private-write
 services/ag_ui_start.py	accept_start	conversation.source in DEDICATED_CHAT_SOURCES and (parsed.operation not in {'send', 'retry'} or parsed.attachment_ids or 'resource_context' in parsed.input_payload or (parsed.strategy == 'interrupt'))	private-write
+services/ag_ui_start.py	accept_start	request is not None and parsed.operation == 'send' and (request.headers.get(CONNECTION_WAIT_HEADER) == '1') and (checked is None) and (conversation.source != ROOM_SOURCE) and (intake is None or intake.policy.mode == 'off') and requirements.wait_enabled()	private-write
 services/ag_ui_start_effects.py	apply_start_effects	conversation.source == 'draft'	private-write
 services/ag_ui_tool_continuations.py	_predecessors	current.source == 'resume' and current.parent_run_id and current.interrupt_id	private-read
 services/ag_ui_tool_continuations.py	read_tool_continuations	run.source != 'resume' or run.parent_run_id is None	private-read
@@ -1618,6 +1619,7 @@ services/conversation_run_execution.py	_run_conversation	room_prestart and isins
 services/conversation_run_execution.py	_run_conversation	run_path=cfg.run_path	cache
 services/conversation_run_execution.py	_run_conversation	start is None and fence is None and (cfg.room_execution is not None)	privacy
 services/conversation_run_execution.py	_run_conversation._finalize_run_status	{'persist_resume_outputs': partial(persist_completed_outputs, run_id, cfg.org_context, cfg.secret_values)} if private_callbacks and moldy_source == 'resume' else {}	privacy
+services/conversation_run_execution.py	_run_conversation._finalize_run_status	{'retry_target': WorkerConversationTarget(conversation_id, cfg.org_context)} if connection and private_callbacks else {}	private-write
 services/conversation_run_execution.py	_settle_personal_conversation	cfg.room_execution is not None	private-only
 services/conversation_run_owned_start.py	prepare_owned_start	bind_configured_room_news(session, run, room, selected_room_news(cfg.tools_config), recovering=True)	room-runtime
 services/conversation_run_owned_start.py	prepare_owned_start	bind_run_clock(run, selected_clock_id(cfg.tools_config), recovering=True)	room-runtime
@@ -2511,6 +2513,7 @@ services/share_service.py	load_share_with_conversation_and_agent	conversation.so
 services/skill_builder_service.py	attach_chat_runtime	Conversation.source != ROOM_SOURCE	panel
 services/tool_connection_wait_cleanup.py	_target_gone	Conversation.source.in_(('draft', 'ui'))	web
 services/tool_connection_wait_cleanup.py	_target_gone	ConversationRunInput.source == 'chat'	web
+services/tool_connection_wait_open.py	open_retry_wait	agent_id is None or not requirements.wait_enabled() or (not requirements.waitable(items)) or (conversation_source in (ROOM_SOURCE, INDEPENDENT_JOB_SOURCE)) or isinstance(context, RoomExecutionContext) or await _user_retry(db, conversation_id, input_id) or (not await retry_eligible(db, context=context, conversation_id=conversation_id, agent_id=agent_id, input_id=input_id))	private-write
 services/tool_connection_wait_worker.py	_current_links	load_execution_conversation(db, conversation_id, context)	room-proof
 services/tool_connection_wait_worker.py	_current_links	source=AgentRunSource.CHAT	origin
 services/trace_debug_spans.py	source_from_events	public_source if isinstance(public_source, str) else 'chat'	display-label

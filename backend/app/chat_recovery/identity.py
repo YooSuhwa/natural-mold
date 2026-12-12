@@ -108,6 +108,7 @@ _SEPARATE_FIELDS = frozenset(
         "memory_recall_block",
         "recalled_memories",
         "steer_store",
+        "connection_requirements",
     }
 )
 
