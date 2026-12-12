@@ -75,7 +75,6 @@ async def test_input_cancel_first_then_wait_cancel(monkeypatch: pytest.MonkeyPat
     user_id, conversation_id, input_id, wait_id = await _held_input(session_factory)
     context = unit_context(user_id)
     entered = anyio.Event()
-    # The input cancel holds the conversation and input locks, then reaches the wait row.
     monkeypatch.setattr(
         conversation_run_queue_mutations,
         "cancel_input_waits",
@@ -120,7 +119,6 @@ async def test_wait_cancel_first_then_input_cancel(monkeypatch: pytest.MonkeyPat
     user_id, conversation_id, input_id, wait_id = await _held_input(session_factory)
     context = unit_context(user_id)
     entered = anyio.Event()
-    # The wait cancel holds the conversation and wait locks, then cancels the input.
     monkeypatch.setattr(
         wait_service,
         "delete_pending_input",

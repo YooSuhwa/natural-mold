@@ -483,7 +483,7 @@ async def test_a_newer_run_after_the_failed_one_supersedes_a_retry_wait(
         status="verifying",
     )
     conversation = await db.get_one(Conversation, conversation_id)
-    newer = await conversation_run_service.create_run(  # an interrupt ran ahead of the basis
+    newer = await conversation_run_service.create_run(
         db,
         conversation_id=conversation_id,
         agent_id=require_conversation_agent_id(conversation),
@@ -609,7 +609,7 @@ async def test_the_owner_fixing_the_shared_account_wakes_the_requesters_wait(
     """2-A10: the requester talks to the owner's agent, whose tool runs on the owner's
     shared account. The owner's credential change reaches the wait through its credential
     id, and the check then releases the requester's question."""
-    await seed_conversation_with_agent()  # the requester's membership
+    await seed_conversation_with_agent()
     owner = await _member(db)
     shared = await _credential(db, user_id=owner.user_id, status="auth_needed")
     model = Model(provider="openai", model_name="gpt-4o", display_name="GPT-4o")
@@ -653,10 +653,10 @@ async def test_the_owner_fixing_the_shared_account_wakes_the_requesters_wait(
         *runnable(agent, account=TEST_USER_ID),
         (f"user:{TEST_USER_ID}", "can_use", f"tool:{tool.id}"),
     )
-    service = g01_enforce(monkeypatch, *allowed)  # the requester may run the owner's agent
+    service = g01_enforce(monkeypatch, *allowed)
     wait = await _wait(db, conversation.id, [_owner_repair(tool, shared.id, owner.user_id)])
     assert wait.requirements[0]["reason"] == "owner_repair"
-    monkeypatch.setattr(runtime, "_current", None)  # the owner edits their own credential
+    monkeypatch.setattr(runtime, "_current", None)
 
     act_as(owner)
     response = await client.patch(f"/api/credentials/{shared.id}", json={"status": "active"})

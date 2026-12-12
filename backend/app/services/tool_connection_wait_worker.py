@@ -221,7 +221,7 @@ async def _protected(
 async def target_open(db: AsyncSession, context: OrgContext, claimed: ClaimedWait) -> bool:
     """Whether the wait's target can still be continued (2-5, step 2)."""
     if claimed.target_kind == "checkpoint":
-        return True  # checkpoint targets come with stage 3
+        return True
     conversation = await db.scalar(
         select(Conversation)
         .where(Conversation.id == claimed.conversation_id)
@@ -366,7 +366,6 @@ async def current_requirements(
         if _authz_down(error):
             logger.warning("tool connection check unavailable wait_id=%s: %s", claimed.id, error)
             return _unavailable(claimed)
-        # Not a connection problem: keep what the wait is known to need.
         logger.info("tool connection check refused wait_id=%s: %s", claimed.id, error)
         return CheckOutcome(tuple(stored), max(len(stored), 1))
     by_key = {key: item for item in stored if (key := _key(item)) is not None}
@@ -395,9 +394,8 @@ async def current_requirements(
             continue
         found = list(checked.found) or ([item] if item is not None else [])
         if not found and checked.verdict != "transient":
-            continue  # not a connection the user can make: the start reports it
+            continue
         for entry in found:
-            # One resource two agents of the tree need through the same account is one card.
             remaining.setdefault((_key(entry) or key, entry.get("subject_user_id")), entry)
         verdicts.append(checked.verdict)
     return CheckOutcome(
@@ -452,7 +450,7 @@ async def finish_check(
     """
     wait = await _locked(db, claimed)
     if wait is None:
-        await db.rollback()  # another job took it, or it was canceled
+        await db.rollback()
         return None
     now = utc_now_naive()
     wait.last_checked_at = now
@@ -539,8 +537,6 @@ async def process_claimed_wait(claimed: ClaimedWait) -> None:
                 await finish_check(db, claimed, _unavailable(claimed))
             return
         except (AuthzUnavailable, *CONNECTION_ERRORS) as error:
-            # Transient trouble before the requirement check counts like trouble in it
-            # (2-A19c); a ``continuing`` wait's lease runs out as a failed submission.
             await db.rollback()
             logger.warning(
                 "tool connection check unavailable wait_id=%s: %s", claimed.id, type(error).__name__

@@ -349,8 +349,6 @@ async def _start_delivery(
         if needed is None and isinstance(error, AppError) and error.code == _TRANSIENT_CODE:
             needed = error
         if needed is not None:
-            # A connection failure ends the run with its card; a temporary one (503) is not
-            # retried by the recovery sweep, which would call the provider every round.
             return await _fail_before_start(scope, run_id, failure=needed)
         if status >= 500:
             raise

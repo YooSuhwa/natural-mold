@@ -37,8 +37,6 @@ async def _seed(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> tuple[str,
     monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", False)
     agent, deployment, _key, cleartext = await _seed_deployed_agent_with_key(db)
-    # A required tool that needs no connection, and an optional per-user tool the key
-    # owner never connected.
     kept = await add_tool(db, owner=TEST_USER_ID)
     db.add(AgentToolLink(agent_id=agent.id, tool_id=kept.id, required=True))
     await db.commit()
@@ -90,7 +88,6 @@ async def test_a_wait_run_starts_without_the_optional_tool_and_records_it(
     body = response.json()
     assert body["status"] == "succeeded"
     assert body["output"] == {"answer": "done"}
-    # The run used the required tool only; the unconnected optional tool was left out.
     assert seen["tools"] == {str(kept.id)}
     stored, skipped = await _stored_skip(body["id"])
     assert stored.status == "completed"

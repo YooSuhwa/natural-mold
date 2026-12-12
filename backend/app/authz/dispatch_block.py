@@ -58,7 +58,6 @@ _BY_CODE: Final[Mapping[str, BlockReason]] = {
     "quota_exceeded": "quota_exceeded",
     "CREDENTIAL_TEMPORARILY_UNAVAILABLE": "connection_unavailable",
 }
-# Connection errors the card flag turns into connection requirements (stage 5).
 _CONNECTION_CODES: Final[Mapping[str, BlockReason]] = {
     "MCP_CREDENTIAL_AUTH_NEEDED": "auth_required",
     "MARKETPLACE_CREDENTIAL_REQUIRED": "auth_required",
@@ -104,7 +103,7 @@ def _one(error: BaseException) -> tuple[BlockReason | None, bool]:
         if code in _CONNECTION_CODES:
             return _CONNECTION_CODES[code], True
         if code == "CREDENTIAL_SUBJECT_MISMATCH" and requirements_of(error):
-            return "auth_required", True  # shared_unusable: the owner must reconnect
+            return "auth_required", True
     if not isinstance(code, str) or code not in _BY_CODE:
         return None, False
     if code == "agent_not_ready":

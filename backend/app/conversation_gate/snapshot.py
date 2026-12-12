@@ -223,8 +223,6 @@ class _HistoryProjection:
             if isinstance(resource.get("name"), str):
                 resource["name"] = await self.text(resource["name"])
             connect = dict(safe.get("connect") or {})
-            # Server-generated row ids: inspected as such (a free identifier check would
-            # reject some random UUIDs); anything else is withheld.
             for holder, key in ((resource, "id"), (connect, "credential_id")):
                 value = holder.get(key)
                 if value is None:

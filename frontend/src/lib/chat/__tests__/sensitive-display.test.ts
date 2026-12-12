@@ -69,7 +69,6 @@ it('keeps the connection requirement owner flags so owner copy can be chosen (1-
   expect(redactSensitiveRecord({ items: [{ resource_name: 'Slack', connection }] })).toEqual({
     items: [{ resource_name: 'Slack', connection }],
   })
-  // Other credential-named keys stay masked.
   expect(redactSensitiveRecord({ owner_credential: 'fixture' })).toEqual({
     owner_credential: '<redacted>',
   })

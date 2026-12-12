@@ -59,7 +59,6 @@ describe('CredentialBindingDialog create mode', () => {
 
     await waitFor(() => expect(onConnected).toHaveBeenCalledTimes(1))
     expect(bindings.bind).toHaveBeenCalledWith('tool', 'tool-1', 'c-new')
-    // The form's own close after saving does not end the flow before the binding.
     expect(onOpenChange).toHaveBeenCalledTimes(1)
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })

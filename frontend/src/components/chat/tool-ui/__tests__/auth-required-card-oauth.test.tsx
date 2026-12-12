@@ -22,7 +22,6 @@ vi.mock('@/lib/api/readiness', () => ({ readinessApi: readiness }))
 type Render = (props: { args: Record<string, unknown>; status: { type: string } }) => ReactNode
 const renderCard = AuthRequiredCard as unknown as Render
 
-/** An old-server item: no `connection` field. */
 const legacySlack = {
   resource_name: 'Slack',
   tool_names: ['post_message'],
@@ -158,7 +157,6 @@ describe('AuthRequiredCard OAuth connect', () => {
     await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
     expect(credentialsApi.startOAuth2).toHaveBeenCalledWith('cred-1', { scope: 'chat:write' })
 
-    // Readiness cannot see a scope: the completion message itself counts.
     completeOAuth('cred-1')
     await waitFor(() => expect(registerDecision).toHaveBeenCalledWith(...retryAnswer(1)))
   })

@@ -51,7 +51,6 @@ describe('connection-required signal', () => {
     const details = { connection: { requirements: [wireRequirement()] } }
     expect(isConnectionRequiredFailure(new ApiError(409, 'x', 'm', details))).toBe(true)
     expect(isConnectionRequiredFailure(connectionRequiredQueueError())).toBe(true)
-    // An old server, or the card flag off (1-A18): the code alone never makes a card.
     expect(
       isConnectionRequiredFailure(new ApiError(409, 'credential_binding_required', 'm', {})),
     ).toBe(false)

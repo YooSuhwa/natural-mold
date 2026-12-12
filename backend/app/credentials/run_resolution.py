@@ -57,8 +57,6 @@ from app.models.tool import Tool
 
 logger = logging.getLogger(__name__)
 Resource = Tool | McpServer
-# A refused refresh an optional link is left out for even without a requirement attached
-# (a company credential has no one to reconnect it).
 _UNREPAIRABLE_CODE = "MCP_CREDENTIAL_AUTH_NEEDED"
 _STRICT: ContextVar[frozenset[requirements.LeftOut] | None] = ContextVar(
     "connections_strict", default=None
@@ -157,8 +155,6 @@ class RunCredentialResolver:
         allowed = _STRICT.get()
         if allowed is None:
             return requirements.card_enabled()
-        # A resume keeps out what the run it continues left out, even with the flag since
-        # turned off: that run's planned calls never had the link.
         return (kind, str(resource_id), self._account()) in allowed
 
     def _account(self) -> str:
@@ -357,8 +353,6 @@ class RunCredentialResolver:
         self.missing.append({"resource_type": kind, "resource_id": str(row.id), "reason": reason})
         if not requirements.card_enabled():
             return
-        # Only attributes already loaded: metadata-only callers hold partially loaded rows,
-        # and a lazy load here would run IO outside the async context.
         name = _loaded(row, "name") or ""
         self.connection_missing.append(
             {
@@ -526,8 +520,6 @@ class RunCredentialResolver:
             return ValidationError("MCP_CREDENTIAL_AUTH_NEEDED", raw)
         logger.info("mcp credential refresh failed credential_id=%s: %s", credential.id, raw)
         name = _loaded(server, "name") or ""
-        # A company credential has no owner to reconnect it: no requirement, and the
-        # sentence does not ask the requester to reconnect.
         message = (
             f"{name} 계정 연결이 만료됐어요."
             if credential.user_id is not None

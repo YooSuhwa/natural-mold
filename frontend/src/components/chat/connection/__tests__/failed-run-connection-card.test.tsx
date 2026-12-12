@@ -33,7 +33,6 @@ vi.mock('@/lib/api/readiness', () => ({ readinessApi: readiness }))
 vi.mock('@/lib/api/credentials', () => ({ credentialsApi: credentials, systemCredentialsApi: {} }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-// A closed card stays closed per failed bubble id, so every test gets its own failed run.
 let runSeq = 0
 let failedRun = ''
 
@@ -73,7 +72,6 @@ const chatInput = (overrides: Partial<ConversationRunInput> = {}) =>
 
 type Harness = {
   readonly requirements?: readonly ConnectionRequirement[]
-  /** What the queue holds; `loaded` is what it holds after a refresh. */
   readonly inputs?: readonly ConversationRunInput[]
   readonly loaded?: readonly ConversationRunInput[]
   readonly refresh?: () => Promise<void>
@@ -153,7 +151,6 @@ describe('FailedRunConnectionCard (spec 1-5)', () => {
     expect(retried.mock.calls[0][0].id).toBe('input-failed')
     expect(screen.getByRole('status')).toHaveTextContent('연결됐어요. 이어서 진행할게요.')
 
-    // More completion signals and checks never send a second retry.
     completeOAuth()
     await act(async () => {})
     expect(retried).toHaveBeenCalledTimes(1)
@@ -223,7 +220,6 @@ describe('FailedRunConnectionCard (spec 1-5)', () => {
     await act(async () => {})
     expect(retried).not.toHaveBeenCalled()
 
-    // The closed card stays closed when the bubble mounts again.
     unmount()
     render(<CardHarness />)
     expect(screen.getByText('plain failed bubble')).toBeInTheDocument()

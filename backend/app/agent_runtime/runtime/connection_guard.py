@@ -333,19 +333,16 @@ async def pinned_guard(
         return installed
 
     if mode != "interrupt":
-        return unpinned()  # subagent graphs follow their root
+        return unpinned()
     fence = current_run_fence()
     if fence is not None:
         async with open_run_session(fence) as db:
             return await pin(db, await lock_run_fence(db, fence), first=fence.generation == 1)
     run_uuid, conversation_id = _uuid(run_id), _uuid(getattr(cfg, "thread_id", None))
     if run_uuid is None or conversation_id is None:
-        return unpinned()  # not a conversation run: nothing resumes it
+        return unpinned()
     try:
         async with tenant_session(cfg.org_context, maker=async_session) as db:
-            # Waits out brief row locks (the run's heartbeat, a steer): skipping them would
-            # leave the run unpinned and its resume on another graph. Preparation runs after
-            # the start committed, so the caller holds no lock on this row.
             run = await db.scalar(
                 select(ConversationRun)
                 .where(
@@ -356,8 +353,6 @@ async def pinned_guard(
             )
             return unpinned() if run is None else await pin(db, run, first=True)
     except Exception:
-        # Unpinned like a run from before the pin: the flag alone never adds the guard, so
-        # this run and its resume (which then finds no pin either) build the same graph.
         logger.warning("connection guard pin unavailable run_id=%s", run_id, exc_info=True)
         return guard_wanted(cfg, tools, mode=mode, card=False)
 

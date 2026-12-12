@@ -263,7 +263,6 @@ describe('primary action', () => {
     expect(
       hasApiKeyItem([req(), req({}, { kind: 'api_key' }, { id: 'tool-1', type: 'tool' })]),
     ).toBe(true)
-    // Without a resource id there is no registration form, so no key is asked for.
     expect(hasApiKeyItem([req({}, { kind: 'api_key' }, { id: null })])).toBe(false)
   })
 })
@@ -302,15 +301,12 @@ describe('readiness verdict (decision 3)', () => {
   })
 
   it('counts an item ready for a viewer who sees ready items only as a count row', () => {
-    // readiness_service.present() for a viewer without can_view_config: the connected item
-    // is folded into an id-less count row.
     const counted = readiness(
       { kind: 'llm_model', required: true, result: 'ready', count: 1 },
       { kind: 'mcp_server', required: true, result: 'ready', count: 2 },
     )
     expect(connectionItemState(req(), counted, { surface: 'inrun' })).toBe('ready')
     expect(connectionReadinessVerdict([req()], counted, { surface: 'start' }).ready).toBe(true)
-    // While it is still listed by id, its own row decides over any ready count row.
     const stillListed = readiness(notConnected('srv-1'), {
       kind: 'mcp_server',
       required: true,
@@ -318,7 +314,6 @@ describe('readiness verdict (decision 3)', () => {
       count: 1,
     })
     expect(connectionItemState(req(), stillListed, { surface: 'start' })).toBe('pending')
-    // A ready count row of another kind does not count.
     const otherKind = readiness({ kind: 'tool', required: true, result: 'ready', count: 1 })
     expect(connectionItemState(req(), otherKind, { surface: 'start' })).toBe('unverifiable')
   })
@@ -344,7 +339,6 @@ describe('readiness verdict (decision 3)', () => {
       { kind: 'notify_owner' },
       { id: null, name: 'Confluence' },
     )
-    // Even a ready item with the same name must not count (no name matching).
     const named = readiness(ready('srv-1', 'Confluence'))
     expect(connectionItemState(owner, named, { surface: 'start' })).toBe('unverifiable')
     expect(connectionItemState(owner, named, { surface: 'inrun' })).toBe('ignored')
@@ -410,7 +404,6 @@ describe('recheck outcome (decision 2, 1-A10b)', () => {
     expect(connectionRecheckOutcome(verdict([req()], null, 'failed'), true)).toBe(
       'checkUnavailable',
     )
-    // Items without id do not need readiness: the server still decides.
     expect(connectionRecheckOutcome(verdict([owner], null, 'failed'), true)).toBe('rerun')
   })
 

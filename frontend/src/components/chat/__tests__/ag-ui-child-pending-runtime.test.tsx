@@ -372,7 +372,6 @@ it('reopens a credential checkpoint with an active binding and past OAuth popup 
     restore()
     expect(await screen.findByRole('button', { name: 'action.oauthReconnect' })).toBeEnabled()
     expect(reads).toEqual(expect.arrayContaining([snapshotPath]))
-    // Readiness is read only when the card checks a connection.
     expect(reads).not.toContain(readinessPath)
     await act(async () => {
       window.dispatchEvent(
@@ -385,7 +384,6 @@ it('reopens a credential checkpoint with an active binding and past OAuth popup 
     expect(open).toHaveBeenCalledTimes(1)
     expect(writes).toEqual([])
 
-    // Neither old-shape item has a resource id: "다시 확인" lets the server decide.
     fireEvent.click(screen.getByRole('button', { name: 'action.recheck' }))
     await waitFor(() => expect(commands).toHaveLength(1))
     expect(reads).toContain(readinessPath)

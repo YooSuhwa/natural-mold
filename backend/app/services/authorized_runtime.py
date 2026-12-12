@@ -131,8 +131,6 @@ async def bind_authorized_runtime(
         skipped=skipped,
     )
     if skipped:
-        # The plan travels into every run's ``AgentConfig`` (``access_plan``), so the skipped
-        # optional tools reach the run start the same way the excluded ones do.
         plan = replace(plan, connection_skipped=tuple(skipped))
     return AuthorizedRuntime(path, plan, tools_config, authorized_skills(plan))
 

@@ -17,8 +17,6 @@ import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
 vi.mock('sonner', () => ({ toast }))
-// The real registration dialog is covered by the foundation card tests (1-A17); here it only
-// reports a saved key so the re-send after saving can be checked.
 vi.mock('@/components/readiness/credential-binding-dialog', () => ({
   CredentialBindingDialog: ({
     mode,
@@ -63,10 +61,6 @@ function refusal(requirements: readonly object[]) {
 
 type Ready = Record<string, boolean>
 
-/**
- * Wraps the ordinary chat fake: the listed POST /runs answers (by order) are replaced, the
- * agent readiness and the OAuth start are served, and every POST /runs body is recorded.
- */
 function serve(
   answers: readonly (((command: RunAgentInput) => Response | Promise<Response>) | null)[],
   {
@@ -506,7 +500,6 @@ it('shows the card instead of a toast for a queued send and keeps the draft (1-A
   expect(composer).toHaveValue(question)
   expect(within(shown).queryByText('보낸 내용은 입력창에 다시 넣어 두었어요.')).toBeNull()
   expect(toast.error).not.toHaveBeenCalled()
-  // The card explains the refusal; the queue shows no generic failure next to it.
   expect(screen.queryByText('대기열 작업을 완료하지 못함')).toBeNull()
 
   await user.click(within(shown).getByRole('button', { name: 'Confluence 연결하기' }))
@@ -554,7 +547,6 @@ const waitingInput = () =>
     input_payload: { messages: [{ role: 'user', content: '앞선 요청' }] },
   })
 
-/** A queue server: accepted commands join `items`, so the composer keeps routing to the queue. */
 function queueServer() {
   const items = [waitingInput()]
   let seq = 0
@@ -692,7 +684,6 @@ it('closes the card once the blocked question is queued from the composer (cross
   await user.type(composer, question + '{Enter}')
   await card('Confluence 연결이 필요해요')
 
-  // Connected somewhere else; the user sends the kept draft again.
   api.ready['srv-1'] = true
   await user.click(composer)
   await user.keyboard('{Enter}')

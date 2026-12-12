@@ -241,7 +241,6 @@ async def test_a_deferred_resume_fails_when_a_tool_its_first_run_had_lost_its_co
     chat: PausedChat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _kept, optional = await _tools(chat)
-    # The first run had every tool: it left nothing out.
     run_id = await _accepted_resume(chat, monkeypatch, [])
     seen = _streams(monkeypatch)
     raised = _resolution_errors(monkeypatch)
@@ -253,7 +252,6 @@ async def test_a_deferred_resume_fails_when_a_tool_its_first_run_had_lost_its_co
     assert returned is not None and returned.status == "failed"
     run = await _stored(run_id)
     assert (run.status, run.is_active) == ("failed", False)
-    # The delivery keeps the connection code and what to connect for the card (1-5).
     assert run.error_code == "credential_binding_required"
     stored = (run.metadata_json or {}).get(requirements.CONNECTION_KEY)
     assert requirements.resources_of(stored) == {("tool", str(optional.id))}

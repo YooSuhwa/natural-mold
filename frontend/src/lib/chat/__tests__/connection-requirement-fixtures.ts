@@ -2,7 +2,6 @@ import { parseConnectionRequirement, type ConnectionRequirement } from '../conne
 
 type Raw = Record<string, unknown>
 
-/** A wire ConnectionRequirement v1 (snake_case), as the server sends it. */
 export function wireRequirement(overrides: Raw = {}, connect: Raw = {}, resource: Raw = {}): Raw {
   return {
     version: 1,
@@ -25,7 +24,6 @@ export function wireRequirement(overrides: Raw = {}, connect: Raw = {}, resource
   }
 }
 
-/** The same requirement, parsed. */
 export function connectionRequirement(
   overrides: Raw = {},
   connect: Raw = {},

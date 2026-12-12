@@ -97,7 +97,6 @@ async def visible_queue_inputs(
     """Call after committing mutations; list_inputs may still hold a conversation read lock."""
     policy = await _read_policy(db, context, conversation_id)
     rows = [ConversationRunInputResponse.model_validate(item) for item in items]
-    # Only ids and a status: shown on protected conversations too, where the hold applies.
     waits = await queue_connection_waits(db, [row.id for row in rows if row.status == "pending"])
     for row in rows:
         row.connection_wait = waits.get(row.id)

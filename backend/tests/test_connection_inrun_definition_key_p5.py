@@ -43,9 +43,6 @@ def _connection(payload: Mapping[str, Any]) -> dict[str, Any]:
     return item["connection"]
 
 
-# --- MCP tool config ---------------------------------------------------------------------
-
-
 def test_mcp_auth_fields_carry_the_servers_configured_definition() -> None:
     per_user = types.SimpleNamespace(
         name="Slack",
@@ -62,11 +59,7 @@ def test_mcp_auth_fields_carry_the_servers_configured_definition() -> None:
     )
 
     assert mcp_auth_fields(per_user, None, ACTOR)["credential_definition_key"] == DEFINITION
-    # A shared server without its own definition: its loaded credential's, like readiness.
     assert mcp_auth_fields(shared, None, ACTOR)["credential_definition_key"] == "http_bearer"
-
-
-# --- MCP 401 and scope step-up -------------------------------------------------------------
 
 
 def _context(fixable_by: str) -> McpAuthContext:
@@ -84,7 +77,6 @@ async def _mcp_payload(error: McpAuthError, fixable_by: str) -> dict[str, Any]:
     return interrupt
 
 
-# ``invalid_request`` keeps the 401 path from writing the credential row.
 UNAUTHORIZED = McpAuthError("auth_required", 401, error_code="invalid_request")
 SCOPE = McpAuthError(
     "insufficient_scope", 403, challenge=ScopeChallenge(scope="write", resource_metadata=None)
@@ -125,9 +117,6 @@ async def test_scope_step_up_owner_item_hides_the_definition() -> None:
     assert "definition_key" not in connection["connect"]
 
 
-# --- Connection guard pre-call items -----------------------------------------------------
-
-
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 async def test_guard_pre_call_me_item_carries_the_credentials_definition() -> None:
     from app.agent_runtime.runtime.connection_guard_policy import CredentialState
@@ -152,9 +141,6 @@ async def test_guard_pre_call_me_item_carries_the_credentials_definition() -> No
     (item,) = payload["items"]
     assert item["definition_key"] == DEFINITION
     assert _connection(payload)["connect"]["definition_key"] == DEFINITION
-
-
-# --- Room connection checkpoint ----------------------------------------------------------
 
 
 def _room_payload(**item: Any) -> dict[str, Any]:
@@ -197,7 +183,6 @@ def test_room_checkpoint_keeps_a_guard_items_definition_key() -> None:
     payload = _room_payload(definition_key="http_bearer")
     checked = checked_room_connection_payload(_room_policy(), payload, credential_id=ACTOR)
     assert checked["items"][0]["definition_key"] == "http_bearer"
-    # Checkpoints stored before connection cards carry no definition.
     plain = checked_room_connection_payload(_room_policy(), _room_payload(), credential_id=ACTOR)
     assert "definition_key" not in plain["items"][0]
 

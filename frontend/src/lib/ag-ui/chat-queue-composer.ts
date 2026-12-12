@@ -109,8 +109,6 @@ export function useAgUiQueueComposer(
             retry.current = null
             toast.error(gateNotice(gate.notice))
           } else if (isConnectionRequiredFailure(error)) {
-            // The connection card shows instead of a toast and the draft stays. Drop the
-            // cached submission so the re-send after connecting gets a new request id.
             retry.current = null
           } else {
             reportClientWarning('AgUiQueueComposer', 'Could not confirm the queued message', error)

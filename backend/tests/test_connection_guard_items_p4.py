@@ -174,7 +174,7 @@ async def _only_b_is_asked(
     _route(monkeypatch, servers)
     configs = [_config(SERVER_A, credential_a), _config(SERVER_B, credential_b)]
     run, by_server = await _graph(configs, _calls_both)
-    assert by_server[SERVER_A] != by_server[SERVER_B]  # same "Slack" name, two tools
+    assert by_server[SERVER_A] != by_server[SERVER_B]
 
     (payload,) = interrupts(await run.start())
 

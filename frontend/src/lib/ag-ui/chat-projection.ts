@@ -345,7 +345,6 @@ export function buildAgUiChatRepository(
     const id = `moldy-failed-${failed}`
     if (!visibleIds.has(id)) {
       const gateNotice = conversationGateFailure(snapshot.errorCode)?.notice
-      // Keyed off the field, not the code: the snapshot collapses connection codes to run_failed.
       const connection = snapshot.connection?.requirements
       messages.push({
         parentId: headId,

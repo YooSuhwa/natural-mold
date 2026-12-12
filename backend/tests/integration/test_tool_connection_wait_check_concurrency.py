@@ -54,12 +54,11 @@ class _Lane:
 
     async def _resolved(self, _db: Any, _context: Any, claimed: Any) -> worker.CheckOutcome:
         if claimed.id != self.wait_id:
-            return worker.CheckOutcome()  # the lane is shared: another test's leftover
+            return worker.CheckOutcome()
         self.checks.append(claimed.id)
         self.entered.set()
         await anyio.sleep(_HOLD_SECONDS)
         if self.unresolved_first and len(self.checks) == 1:
-            # The check read the state from before the callback's commit.
             return worker.CheckOutcome(remaining=({"reason": "missing"},), open=1)
         return worker.CheckOutcome()
 
@@ -146,8 +145,8 @@ async def test_concurrent_check_requests_and_two_job_runs_continue_the_input_onc
         conversation_id, wait_id = await lane.seed()
         with anyio.fail_after(10):
             async with anyio.create_task_group() as task_group:
-                task_group.start_soon(lane.after_change)  # the OAuth callback
-                task_group.start_soon(lane.after_change)  # a binding save
+                task_group.start_soon(lane.after_change)
+                task_group.start_soon(lane.after_change)
                 task_group.start_soon(lane.check_call, wait_id)
         asked = await lane.wait(wait_id)
         assert (asked.status, asked.check_seq) == ("verifying", 3)
@@ -158,11 +157,9 @@ async def test_concurrent_check_requests_and_two_job_runs_continue_the_input_onc
 
         with anyio.fail_after(10):
             async with anyio.create_task_group() as task_group:
-                # Two runs claim at once, and a third starts while the check is running.
                 task_group.start_soon(job.check_due_tool_connection_waits)
                 task_group.start_soon(job.check_due_tool_connection_waits)
                 task_group.start_soon(run_during_the_check)
-            # A late run finds nothing left to do.
             await job.check_due_tool_connection_waits()
 
         done = await lane.wait(wait_id)
@@ -199,7 +196,6 @@ async def test_a_check_request_during_a_running_check_does_not_wait_for_it(
                 task_group.start_soon(job.check_due_tool_connection_waits)
                 task_group.start_soon(request_during_the_check)
 
-        # A request waiting for the check would take the whole hold; a free one is quick.
         assert took and took[0] < _HOLD_SECONDS / 4
         raced = await lane.wait(wait_id)
         assert (raced.status, raced.check_seq) == ("verifying", 2)

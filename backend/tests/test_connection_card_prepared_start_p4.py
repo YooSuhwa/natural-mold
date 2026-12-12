@@ -140,7 +140,6 @@ def _assert_connection_kept(row: ConversationRun, tool: Tool, harness: ekit.Harn
         True,
         "binding",
     )
-    # Internal values: the subject stays for the snapshot's own visibility judgement.
     assert item["subject_user_id"] == str(harness.seeded.graph.context.user_id)
 
 
@@ -157,7 +156,6 @@ async def test_a_prepared_start_without_a_required_binding_keeps_the_card(
         harness, harness.seeded.run_id, cfg, PAYLOAD, execute_agent_stream_langgraph
     )
 
-    # The lease resolved again (under the run lock) and refused before materializing.
     assert [locked for _, locked in harness.resolutions] == [True]
     assert harness.leases == []
     assert (row.status, row.error_code) == ("failed", "credential_binding_required")
@@ -178,8 +176,6 @@ async def test_a_legacy_start_failing_in_graph_preparation_keeps_the_card(
     streamed: list[Any] = []
 
     async def executor(cfg: Any, payload: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
-        # Graph preparation resolves the run's tools again (real resolver) and fails
-        # before the first chunk.
         async with TestSession() as session:
             await stream_service.resolve_agent_context(
                 session, seeded.request.conversation_id, seeded.user, context=seeded.graph.context
@@ -206,7 +202,6 @@ async def test_a_protected_legacy_start_keeps_the_plain_failure_and_no_card(
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", False)
     seeded = harness.seeded
     cfg = await ekit.entry_cfg(harness)
-    # The run was admitted by the conversation gate; the worker pins that admission.
     policy = GatePolicy(cfg.org_context.tenant_id, "enforce")
     cfg = dataclasses.replace(cfg, conversation_gate=policy)
     async with TestSession() as session:
@@ -235,7 +230,6 @@ async def test_a_protected_legacy_start_keeps_the_plain_failure_and_no_card(
 
     row = await ekit.run_through_worker(harness, seeded.run_id, cfg, PAYLOAD, executor)
 
-    # The resolver did attach what to connect; the protected run does not keep it.
     [error] = attached
     assert requirements.requirements_of(error)
     assert (row.status, row.error_code) == ("failed", "runtime_error")

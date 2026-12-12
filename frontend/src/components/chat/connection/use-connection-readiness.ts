@@ -11,13 +11,6 @@ import {
 } from '@/lib/chat/connection-requirement'
 import { useAgentReadiness } from '@/lib/hooks/use-readiness'
 
-/**
- * Re-reads the agent's readiness (shared `readinessQueryKeys.detail` cache) and decides
- * whether the items are connected (decision 3: kind and resource id, never the name). A
- * failed read leaves every id item unverifiable and the verdict says `read: 'failed'`, so the
- * card shows checkUnavailable instead of re-running. The query stays disabled: it is read only
- * when the card checks.
- */
 export function useConnectionReadinessCheck(agentId: string | null | undefined) {
   const { data, refetch } = useAgentReadiness(agentId, false)
   const check = useCallback(
@@ -36,7 +29,6 @@ export function useConnectionReadinessCheck(agentId: string | null | undefined) 
     },
     [agentId, refetch],
   )
-  /** The item's credential definition, from readiness when the item has none. */
   const definitionKey = useCallback(
     async (req: ConnectionRequirement): Promise<string | null> => {
       const cached = connectionDefinitionKey(req, data)

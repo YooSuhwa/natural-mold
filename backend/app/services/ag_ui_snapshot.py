@@ -529,7 +529,6 @@ async def load_ag_ui_snapshot(
             (failed.metadata_json or {}).get(requirements.CONNECTION_KEY) if failed else None
         )
         waits = await snapshot_waits(db, context, conversation.id)
-        # The viewer sees what readiness shows them (``config_viewable``), decided once.
         viewable = (
             await config_viewable_for(db, context, conversation.agent_id)
             if skipped or failed_connection or any(wait.requirements for wait in waits)

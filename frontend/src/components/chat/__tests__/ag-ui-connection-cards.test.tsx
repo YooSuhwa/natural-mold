@@ -38,13 +38,10 @@ function path(input: RequestInfo | URL) {
 type Server = {
   readonly snapshot: Record<string, unknown>
   readonly source?: string
-  /** The start-stage refusal every retry gets. */
   readonly refuseRetry?: readonly object[]
-  /** Only the first retry is refused; later ones fail with a server error. */
   readonly failLaterRetries?: boolean
 }
 
-/** The chat fake plus the failed run, its queue input, readiness, OAuth start and retry. */
 function installFailedRun({ snapshot, source = 'chat', refuseRetry, failLaterRetries }: Server) {
   csrfStore.set('synthetic-csrf')
   installChatApi()

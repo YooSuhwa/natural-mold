@@ -268,8 +268,6 @@ async def _launch_claimed_input(
             if isinstance(exc, commands.CommandUnavailable):
                 error_code = "run_command_unavailable"
             elif needed is not None:
-                # The card needs the original code and what to connect (1-5); a protected
-                # conversation shows the plain failure.
                 error_code, connection = needed.code, requirements.requirements_of(needed)
             elif isinstance(exc, AppError) and exc.code in {
                 "independent_job_unsupported",

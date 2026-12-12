@@ -10,7 +10,6 @@ import type {
   SkippedItemKind,
 } from '@/lib/chat/connection-requirement'
 
-/** Progress statuses a card can show in its status line (`chat.connection.status.*`). */
 export type ConnectionStatus =
   | 'popupOpen'
   | 'dialogOpen'
@@ -34,10 +33,6 @@ export type ConnectionStatus =
 
 export type ConnectionSecondaryAction = 'recheck' | 'retry' | 'cancel' | 'skip'
 
-/**
- * Every lookup ends in a literal `t('…')`, so the message-key lint checks each key in every
- * catalog.
- */
 export function useConnectionCopy() {
   const t = useTranslations('chat.connection')
   return useMemo(

@@ -98,7 +98,6 @@ class UserMessage:
     priority: int = 0
     input_id: uuid.UUID | None = None
     gate_path: WebInputPath = "web_ingress"
-    # Set only when the server retries a failed input in its original place (2-3).
     position: int | None = None
 
 

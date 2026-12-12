@@ -197,7 +197,6 @@ def _auth_item(value: object, reason: object = None) -> JsonObject | None:
             scope = connect.get("scope")
             if isinstance(scope, str) and scope:
                 item["connect"]["scope"] = scope
-    # Old builds read the fields above; new ones read the requirement format.
     item["connection"] = _connection(value, reason)
     return item
 

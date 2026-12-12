@@ -160,9 +160,6 @@ async def _oauth_server(db: AsyncSession, agent: Any) -> Any:
     return server
 
 
-# 1-A1 ---------------------------------------------------------------------------------
-
-
 async def test_an_optional_tool_without_a_binding_is_left_out(
     db: AsyncSession, card_on: None
 ) -> None:
@@ -199,8 +196,6 @@ async def test_an_optional_mcp_whose_refresh_is_refused_is_left_out(
     )
     assert item["resource"]["id"] == str(server.id)
     assert item["tool_names"] == [f"{server.name}-tool"]
-    # A resume may leave the same link out again, but not this server as another run
-    # account left it out (a fixed-identity child's): it fails as before.
     left_out = requirements.left_out_of(skipped)
     with run_resolution.connections_strict(left_out):
         configs, again = await _build(db, agent, authz)
@@ -311,9 +306,6 @@ async def test_without_the_flag_an_optional_tool_still_blocks(db: AsyncSession) 
     assert caught.value.code == "credential_binding_required"
 
 
-# 1-A25 --------------------------------------------------------------------------------
-
-
 async def test_one_server_is_refreshed_and_audited_once_for_all_its_tools(
     db: AsyncSession, card_on: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -347,9 +339,6 @@ async def test_one_server_is_refreshed_and_audited_once_for_all_its_tools(
     assert audits.count("refresh") == 1
 
 
-# 1-A28 --------------------------------------------------------------------------------
-
-
 async def test_a_read_only_build_keeps_the_unconnected_optional_tool(
     db: AsyncSession, card_on: None
 ) -> None:
@@ -359,9 +348,6 @@ async def test_a_read_only_build_keeps_the_unconnected_optional_tool(
     authz = enforce((ME, "can_run", f"agent:{agent.id}"), (ME, "can_use", f"tool:{tool.id}"))
     configs, skipped = await _build(db, agent, authz, read_only=True)
     assert str(tool.id) in _ids(configs) and skipped == []
-
-
-# required: one value for readiness and runs -------------------------------------------
 
 
 def test_a_link_is_required_by_its_classified_value_else_its_own() -> None:
@@ -385,9 +371,6 @@ def test_a_childs_links_are_required_only_when_its_parent_link_is() -> None:
     assert plan.required_of("tool", target, False) is True
     child = dataclasses.replace(plan, parent_required=False)
     assert child.required_of("tool", target, True) is False
-
-
-# 1-A27 and run metadata ---------------------------------------------------------------
 
 
 async def test_the_external_api_starts_without_the_optional_tool_and_records_it(
@@ -459,9 +442,6 @@ def test_recording_keeps_one_entry_per_resource() -> None:
     assert run.metadata_json == {"other": 1, requirements.SKIPPED_KEY: [again, other]}
     requirements.record_skipped(run, [])
     assert (run.metadata_json or {})[requirements.SKIPPED_KEY] == [again, other]
-
-
-# snapshot -----------------------------------------------------------------------------
 
 
 def _skipped_item(subject: UUID, *, credential: UUID | None = None) -> dict[str, Any]:
@@ -668,8 +648,6 @@ async def test_a_resume_leaves_out_only_what_the_first_run_left_out(
     with run_resolution.connections_strict(frozenset()), pytest.raises(AppError) as caught:
         await _build(db, agent, authz)
     assert caught.value.code == "credential_binding_required"
-    # The same tool left out by another run account (a fixed-identity child's owner) does
-    # not let this run's own link go missing.
     elsewhere = {("tool", str(optional.id), str(OWNER))}
     with run_resolution.connections_strict(elsewhere), pytest.raises(AppError) as caught:
         await _build(db, agent, authz)
@@ -729,17 +707,17 @@ async def test_a_resume_reads_what_its_first_run_left_out(db: AsyncSession) -> N
     first.status, first.is_active = "interrupted", False
     await db.flush()
     second = await run()
-    second.source = "resume"  # only the chain matters here
+    second.source = "resume"
     first.metadata_json = {
         requirements.SKIPPED_KEY: [{"resource": {"type": "tool", "id": "t1"}, "reason": "missing"}]
     }
     second.parent_run_id = first.id
     await db.flush()
     assert await resume_left_out(db, second.id) == {("tool", "t1", None)}
-    assert await resume_left_out(db, first.id) == frozenset()  # not a resume
+    assert await resume_left_out(db, first.id) == frozenset()
     assert await left_out_by(db, first.id) == {("tool", "t1", None)}
     assert await left_out_by(db, second.id) == frozenset()
-    second.parent_run_id = uuid4()  # a parent that cannot be found allows nothing
+    second.parent_run_id = uuid4()
     assert await resume_left_out(db, second.id) == frozenset()
     elsewhere = Conversation(
         agent_id=agent.id,
@@ -752,7 +730,7 @@ async def test_a_resume_reads_what_its_first_run_left_out(db: AsyncSession) -> N
     )
     db.add(elsewhere)
     await db.flush()
-    first.conversation_id = elsewhere.id  # a parent outside the conversation is not its chain
+    first.conversation_id = elsewhere.id
     second.parent_run_id = first.id
     await db.flush()
     assert await resume_left_out(db, second.id) == frozenset()

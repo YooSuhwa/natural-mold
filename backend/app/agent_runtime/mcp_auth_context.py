@@ -111,8 +111,6 @@ def mcp_auth_fields(
 
     source = getattr(identity, "source", None)
     owner = resolved.credential_subject_id if resolved is not None else server.user_id
-    # Same source as readiness: the server's definition, else its (eagerly loaded) shared
-    # credential's. ``vars`` never triggers a lazy load.
     shared = vars(server).get("credential") if hasattr(server, "__dict__") else None
     return {
         "mcp_server_name": server.name,

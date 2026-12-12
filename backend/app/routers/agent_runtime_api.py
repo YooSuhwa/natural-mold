@@ -345,8 +345,6 @@ async def _worker_wait_response(
             status=result.http_status,
             details=result.details,
         )
-        # The worker stored the internal requirement; the key owner is the viewer and,
-        # without a config check here, owner items show name and reason only.
         raise requirements.publish(error, viewer_user_id=run.user_id, can_view_config=False)
     return await run_response(db, run, agent_id=wait.deployment.public_id, thread_id=thread_id)
 

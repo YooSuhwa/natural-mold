@@ -49,8 +49,6 @@ async def test_the_chat_owned_start_keeps_the_skipped_optional_tool(
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None and conversation.agent_id is not None
     agent = await db.get_one(Agent, conversation.agent_id)
-    # A required tool that needs no connection, and an optional per-user tool the caller
-    # never connected.
     kept = await add_tool(db, owner=TEST_USER_ID)
     db.add(AgentToolLink(agent_id=agent.id, tool_id=kept.id, required=True))
     await db.commit()

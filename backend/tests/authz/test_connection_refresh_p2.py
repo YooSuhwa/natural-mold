@@ -293,7 +293,7 @@ async def _failing_audit(
     db: AsyncSession, credential: Credential, error: str | None = None
 ) -> None:
     """A real failed flush: the session must roll back and its rows are expired."""
-    db.add(CredentialAuditLog(action="refresh"))  # violates NOT NULL
+    db.add(CredentialAuditLog(action="refresh"))
     await db.flush()
 
 

@@ -146,7 +146,6 @@ async def accept_ag_ui_command(
             await record_web_refusal(db, web_intake, context, exc.reason)
         raise
     except AppError as exc:
-        # Read before the rollback: it expires the row, and a reload here cannot await.
         agent_id = conversation.agent_id if requirements.requirements_of(exc) else None
         await db.rollback()
         if agent_id is not None:

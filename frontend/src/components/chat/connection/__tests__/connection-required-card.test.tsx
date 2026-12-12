@@ -35,7 +35,6 @@ function ready(...ids: string[]): AgentReadiness {
   }
 }
 
-/** Readiness that still lists the items by id as not connected. */
 function notConnected(...ids: string[]): AgentReadiness {
   return {
     overall: 'needs_connection',
@@ -49,7 +48,6 @@ function notConnected(...ids: string[]): AgentReadiness {
   }
 }
 
-/** What a viewer without can_view_config gets once the item is ready: an id-less count row. */
 const countedReady: AgentReadiness = {
   overall: 'ready',
   items: [
@@ -281,7 +279,6 @@ describe('OAuth button', () => {
     expect(await screen.findByText('연결됐어요. 이어서 진행할게요.')).toBeInTheDocument()
     expect(onAllDone).toHaveBeenCalledTimes(1)
 
-    // A second completion signal for the same card does not continue again.
     await userEvent.click(screen.getByRole('button', { name: '다시 연결하기' }))
     await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
     completeOAuth('cred-1')
@@ -358,7 +355,6 @@ describe('in-run buttons (1-A10b)', () => {
     await userEvent.click(screen.getByRole('button', { name: '작업 취소' }))
     expect(onCancel).toHaveBeenCalledTimes(1)
 
-    // Open and close the binding dialog: the card says so and offers a recheck.
     await userEvent.click(screen.getByRole('button', { name: 'Confluence 연결하기' }))
     await screen.findByRole('dialog')
     await userEvent.keyboard('{Escape}')
@@ -388,7 +384,6 @@ describe('items without a resource id (decision 2)', () => {
       { kind: 'notify_owner', owner_has_credential: true },
       { id: null, name: 'Confluence' },
     )
-    // A same-named ready item must not count.
     readiness.get.mockResolvedValue({
       overall: 'ready',
       items: [
@@ -466,14 +461,12 @@ describe('api key (1-A17)', () => {
       />,
     )
     expect(screen.getByText('Jira 키를 다시 등록해 주세요')).toBeInTheDocument()
-    // copy-5: the card body warns before any dialog opens.
     expect(screen.getByText('키는 채팅에 붙여 넣지 마세요.')).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: '키 등록하기' }))
 
     expect(
       within(await screen.findByRole('dialog')).getByText('키는 채팅에 붙여 넣지 마세요.'),
     ).toBeInTheDocument()
-    // The registration form opens directly, not the list of existing credentials.
     expect(screen.queryByText('내 자격증명')).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText(/API Key/), { target: { value: 'secret-value' } })
     await userEvent.click(await screen.findByRole('button', { name: '자격증명 저장' }))
@@ -709,7 +702,6 @@ describe('one OAuth window per card (inrun-shared-popup-stale-watcher)', () => {
     readiness.get.mockResolvedValue(ready('srv-2'))
     completeOAuth('cred-b')
     await waitFor(() => expect(readiness.get).toHaveBeenCalledTimes(1))
-    // The callback page closes the shared window after B signed in.
     popup.closed = true
     await act(() => new Promise((resolve) => setTimeout(resolve, 1300)))
     expect(screen.queryByText(/로그인 창이 닫혔어요/)).toBeNull()

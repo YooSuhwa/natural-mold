@@ -159,7 +159,6 @@ describe('AuthRequiredCard copy', () => {
     expect(screen.queryByText('Jira 연결은 에이전트 소유자가 해야 해요')).toBeNull()
     expect(screen.queryByRole('button', { name: /연결하기/ })).toBeNull()
 
-    // No resource id: "다시 확인" lets the server decide (decision 2).
     await userEvent.click(screen.getByRole('button', { name: '다시 확인' }))
     await waitFor(() =>
       expect(registerDecision).toHaveBeenCalledWith(
@@ -182,7 +181,6 @@ describe('AuthRequiredCard copy', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       '아직 연결되지 않았어요. 연결 창에서 마지막 단계까지 마쳤는지 확인해 주세요.',
     )
-    // Connected meanwhile in another tab: “다시 확인” continues without a new sign-in.
     readiness.get.mockResolvedValue(ready('srv-slack'))
     await userEvent.click(screen.getByRole('button', { name: '다시 확인' }))
     await waitFor(() =>

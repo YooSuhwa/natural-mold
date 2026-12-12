@@ -409,7 +409,6 @@ describe('ServerMessageQueuePanel', () => {
     expect(screen.queryByText('Failed')).not.toBeInTheDocument()
     unmount()
 
-    // With nothing else to show, the refusal alone does not open the panel.
     const empty = controller()
     vi.spyOn(empty, 'getSnapshot').mockReturnValue({
       ...empty.getSnapshot(),

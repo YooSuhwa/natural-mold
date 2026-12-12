@@ -74,7 +74,6 @@ export function AuthRequiredForm({
   )
 }
 
-/** Without connections the card offers only "다시 확인", which lets the server decide. */
 function withoutConnectControls(req: ConnectionRequirement): ConnectionRequirement {
   return {
     ...req,
@@ -164,7 +163,6 @@ function AuthRequiredAttempt({
   const names = requirements.map((req) => req.resource.name).join(', ')
   const [first] = requirements
   const multi = requirements.length > 1
-  // A payload without a readable item still needs its skip and cancel buttons.
   const title = !first
     ? t('status.sharedRecord')
     : multi
@@ -202,20 +200,14 @@ function AuthRequiredAttempt({
         ) : (
           <div onClickCapture={checkConnectionAction} onSubmitCapture={checkConnectionAction}>
             <ConnectionActions
-              // A failed answer starts the actions over, so the card can continue once more.
               key={failures}
               requirements={requirements}
               surface="inrun"
               agentId={agentId}
               disabled={!canRespond || state === 'sending'}
               canContinue={mayAct}
-              // A re-asked card or one whose answer failed follows a connection attempt.
               initiallyAttempted={askedAttempt > 1 || failed}
-              // The status reads the items as the server sent them, before connect controls
-              // are dropped, so a viewer's own item never says the owner must reconnect.
               initialStatus={askedAttempt > 1 && !failed ? refusalStatusOf(parsed) : null}
-              // Without an agent there is no readiness to read: a finished connection lets the
-              // server decide, as before.
               onItemDone={agentId ? undefined : () => void answer('retry', recheckText)}
               onAllDone={() => void answer('retry', recheckText)}
               onRecheck={() => void answer('retry', recheckText)}

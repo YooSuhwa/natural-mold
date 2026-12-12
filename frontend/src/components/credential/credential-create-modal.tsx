@@ -34,7 +34,6 @@ interface CredentialCreateModalProps {
   authorizeOAuth?: boolean
   canContinue?: () => boolean
   mode?: 'user' | 'system'
-  /** Shown right above the key fields (e.g. "do not paste keys into the chat"). */
   notice?: ReactNode
 }
 

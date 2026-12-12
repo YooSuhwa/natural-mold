@@ -183,7 +183,6 @@ class PreparedRunResolver:
         await load_agent_tree_for_execution(
             db, AgentExecutionTarget(run.agent_id, request.context, run=True)
         )
-        # The run's tools and its children's resolve under one resume scope.
         left_out = await resume_left_out(db, run.id) if run.source == "resume" else None
         with connections_strict(left_out):
             cfg = await request.resolve_config(db, run)
@@ -270,7 +269,6 @@ class PreparedRunResolver:
                 write_policy=self._memory.write_policy,
             )
         cfg.secret_values |= resolved.secret_values
-        # Committed with the running transition of the same transaction.
         requirements.record_skipped(run, cfg.connection_skipped)
         cfg.memory_run_id = str(run.id)
         memory_prompt, recalled = await self._memory.context(cfg, db)

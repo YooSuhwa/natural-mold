@@ -482,7 +482,6 @@ async def test_cancel_with_an_archived_agent_ends_a_checkpoint_wait_only(
 
 
 async def _snapshot_waits(conversation_id: UUID) -> list[dict[str, Any]]:
-    # An empty in-memory checkpointer: the conversation has no history yet.
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("app.agent_runtime.checkpointer.get_checkpointer", InMemorySaver)
         return await _load_snapshot_waits(conversation_id)

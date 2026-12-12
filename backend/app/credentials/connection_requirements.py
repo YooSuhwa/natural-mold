@@ -159,7 +159,7 @@ def from_missing(
     for entry in entries:
         resource_id = str(entry["resource_id"])
         key = (str(entry["resource_type"]), resource_id)
-        if key in seen:  # one MCP server is resolved once per attached tool
+        if key in seen:
             continue
         seen.add(key)
         names = list(entry.get("tool_names") or ()) or list((links or {}).get(resource_id, ()))
@@ -207,7 +207,6 @@ def from_mcp_auth(
         resource_type="mcp_server",
         resource_id=server_id,
         resource_name=server_name,
-        # A company credential (no owner) is no one's to fix: the viewer only learns it.
         subject_user_id=credential_user_id,
         requester_user_id=requester_user_id,
         connect_kind="none" if transient else "oauth",
@@ -268,8 +267,6 @@ def from_guard_item(
     item_reason = str(item.get("reason") or reason or "auth_needed")
     raw_kind = connect.get("kind")
     kind: ConnectKind = raw_kind if raw_kind in ("oauth", "binding", "api_key") else "binding"
-    # A binding item names the user's credential but this resource has none bound: like
-    # the start-stage binding rows, that is ``missing``, not an expired connection.
     mapped: Reason = _GUARD_REASONS.get(
         item_reason, "expired" if credential_id is not None and kind != "binding" else "missing"
     )
@@ -299,13 +296,12 @@ def to_public(
     out = copy.deepcopy(dict(req))
     out.pop(LEFT_OUT_BY_KEY, None)
     if _SUBJECT_KEY not in out:
-        return out  # already public: filtering twice would only lose what the viewer may see
+        return out
     subject = out.pop(_SUBJECT_KEY, None)
     connect = dict(out.get("connect") or {})
     resource = dict(out.get("resource") or {})
     viewer = _text(viewer_user_id)
     if out.get("fixable_by") == "me" and (subject is None or subject != viewer):
-        # Someone else's connection fixes it: the viewer only learns that.
         out["fixable_by"] = "owner"
         if out.get("reason") != "transient":
             out["reason"] = "owner_repair"
@@ -539,7 +535,7 @@ async def inspect_requirement(
     if row is None:
         row = await _resource(db, str(kind), resource_id)
         if row is None:
-            return Checked("resolved")  # the resource is gone: nothing left to connect
+            return Checked("resolved")
     resolver = RunCredentialResolver(db, subject, decided=decided)
     values: Mapping[str, Any] | None = None
     credential_id: uuid.UUID | None = None
@@ -577,7 +573,6 @@ async def inspect_requirement(
             )
         ).first()
         if credential is None or credential.status != "active":
-            # Usable for a start (``auth_needed``) but not connected: reconnect it.
             found = _reconnect(row, credential, credential_id, tool_names, subject)
             return Checked("unresolved", tuple(found))
     if req.get("reason") == "scope_upgrade":

@@ -241,7 +241,6 @@ async def promote_pending_input(
     queued.priority = _INTERRUPT_PRIORITY
     queued.revision += 1
     await db.flush()
-    # Behind a connection wait the input cannot run next, so the run keeps going (2-4).
     if active is not None and await is_held(db, queued.id):
         active = None
     if active is not None:

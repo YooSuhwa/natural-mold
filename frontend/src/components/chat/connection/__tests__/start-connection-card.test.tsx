@@ -29,7 +29,6 @@ function fakeRuntime({
   text?: string
   attachments?: number
   running?: boolean
-  /** Extra thread messages with their parents, as `thread.export()` lists them. */
   repository?: readonly { readonly message: FakeMessage; readonly parentId: string | null }[]
 } = {}) {
   const listeners = new Set<() => void>()
@@ -240,7 +239,6 @@ describe('useStartConnectionCard', () => {
 
   it('retries a failed input once and marks the next refusal of a re-check (decision 2)', () => {
     const fake = fakeRuntime()
-    // The refusal arrives while the retry request is still open.
     const { hook, retryInput } = mount(
       fake,
       vi.fn(() => new Promise<void>(() => {})),
@@ -265,7 +263,6 @@ describe('useStartConnectionCard', () => {
     const { hook } = mount(fake)
     announce({ kind: 'retry', retryInputId: 'input-1' }, [owner])
     act(() => hook.result.current.resend(shownCard(hook), 'recheck'))
-    // The retry was accepted: the re-check is over.
     await act(async () => {})
 
     announce({ kind: 'retry', retryInputId: 'input-1' }, [owner])

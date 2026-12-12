@@ -121,9 +121,6 @@ def _user() -> CurrentUser:
     return CurrentUser(id=TEST_USER_ID, email="test@test.com", name="Test")
 
 
-# Queue launch (conversation_run_queue_launch._launch_claimed_input) ----------------------
-
-
 @pytest.fixture
 def queue_worker(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     saved = dict(registry._TYPES)
@@ -252,7 +249,6 @@ async def test_a_queued_resume_fails_when_a_tool_its_first_run_had_lost_its_conn
     conversation = await seed_conversation(db)
     agent = await db.get_one(Agent, conversation.agent_id)
     await _tools(db, agent, unit_context(TEST_USER_ID))
-    # The first run had every tool: it left nothing out.
     first_id, run_id = await _queued_resume(db, conversation)
     await _first_run_stored(db, first_id, [])
 
@@ -261,7 +257,6 @@ async def test_a_queued_resume_fails_when_a_tool_its_first_run_had_lost_its_conn
 
     assert seen == []
     run, queued = await _stored(run_id)
-    # The launch keeps the connection code and what to connect for the card (1-5).
     assert (run.status, run.error_code) == ("failed", "credential_binding_required")
     assert queued.status == "failed"
     assert (run.metadata_json or {}).get(requirements.CONNECTION_KEY)
@@ -272,9 +267,6 @@ async def test_a_queued_resume_fails_when_a_tool_its_first_run_had_lost_its_conn
         and record.exc_info is not None
     ]
     assert [getattr(cause, "code", None) for cause in causes] == ["credential_binding_required"]
-
-
-# Prepared lease (prepared_run_adapter.PreparedRunResolver) -------------------------------
 
 
 @dataclass
@@ -324,7 +316,6 @@ async def _prepared_resume(*, first_left_out: bool) -> PreparedCase:
     optional tool out (``first_left_out``) or had every tool."""
     async with TestSession() as db:
         seeded = await akit.seed(db, with_child=False)
-        # Memory tools are not leasable: the lease needs the caller's memory writes off.
         db.add(UserMemorySettings(user_id=seeded.graph.context.user_id, memory_write_policy="off"))
         conversation_id = seeded.graph.conversation_ids[0]
         agent = await db.get_one(Agent, seeded.graph.agent_id)
@@ -353,8 +344,6 @@ async def _prepared_start(seeded: akit.Seeded) -> Any:
     """The chat worker's own start of the resume run, with the lease on."""
     conversation_id = seeded.graph.conversation_ids[0]
     async with TestSession() as db:
-        # The configuration handed to the start. The lease resolves the run's tools again
-        # on its own, under the resume scope, so this input does not decide the outcome.
         cfg = await stream_service.resolve_agent_context(
             db, conversation_id, seeded.user, context=seeded.graph.context
         )
@@ -384,7 +373,6 @@ async def test_a_prepared_resume_stays_without_what_its_first_run_left_out(
     start = await _prepared_start(case.seeded)
 
     assert start.started and start.binding is not None
-    # The lease the resume streams: its tools are the ones the run carries.
     [lease] = lease_on.built
     assert f"root/{case.kept.name}" in lease.tool_access
     assert not any(path.endswith(f"/{case.optional.name}") for path in lease.tool_access)

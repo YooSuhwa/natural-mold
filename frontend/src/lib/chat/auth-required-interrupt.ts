@@ -17,10 +17,6 @@ export interface AuthRequiredItem {
   readonly fixableBy: 'me' | 'owner'
   readonly credentialId: string | null
   readonly connectKind: AuthConnectKind | null
-  /**
-   * The item's `connection` (ConnectionRequirement v1) when the server sent one, otherwise the
-   * same shape built from the old fields above (old servers), without a resource id.
-   */
   readonly requirement: ConnectionRequirement
 }
 
@@ -38,7 +34,6 @@ function legacyReason(reason: unknown, fixableBy: 'me' | 'owner'): ConnectionRea
   return reason === 'expired' || reason === 'scope_upgrade' ? reason : 'missing'
 }
 
-/** An old-server item has no resource id, so it is never matched against readiness. */
 function legacyRequirement(
   value: Record<string, unknown>,
   item: Omit<AuthRequiredItem, 'requirement'>,
@@ -63,7 +58,6 @@ function legacyRequirement(
       credential_id: mine ? item.credentialId : null,
       definition_key: null,
       scope: mine && typeof scope === 'string' && scope ? scope : null,
-      // Old servers notified the owner of every owner item.
       owner_notified: !mine,
       owner_has_credential: false,
     },

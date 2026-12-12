@@ -316,7 +316,6 @@ async def _run_conversation(
         error_code = run_error_code(failure, "runtime_error")
         needed = None if protected else requirements.connection_error(exc)
         if needed is not None:
-            # The card needs the original code and what to connect (1-5).
             error_code, connection = needed.code, requirements.requirements_of(needed)
         if room_prestart and isinstance(exc, AppError) and exc.status in {403, 404}:
             error_code = "authority_revoked"

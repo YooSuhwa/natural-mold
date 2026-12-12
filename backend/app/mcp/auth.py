@@ -119,20 +119,18 @@ async def _audit(db: AsyncSession, credential: Credential, error: str | None = N
 async def _refresh_in_own_session(credential: Credential) -> _Refresh:
     """Lock, re-check, refresh and commit outside the request transaction."""
 
-    credential_id = credential.id  # rows of a failed session are expired: never read them
+    credential_id = credential.id
     async with _refresh_session(credential) as db:
         try:
             if is_postgres(db):
                 await db.execute(text(f"SET LOCAL lock_timeout = '{_LOCK_TIMEOUT}'"))
-            # NO KEY UPDATE: only non-key columns change, so foreign-key inserts that hold
-            # KEY SHARE on the row (the request's own included) do not block the refresh.
             row = await db.scalar(
                 select(Credential)
                 .where(Credential.id == credential_id)
                 .with_for_update(key_share=True)
                 .execution_options(populate_existing=True)
             )
-        except SQLAlchemyError as exc:  # lock timeout, pool timeout, lost connection
+        except SQLAlchemyError as exc:
             logger.warning(
                 "mcp credential refresh could not lock credential_id=%s: %s",
                 credential_id,
@@ -144,7 +142,6 @@ async def _refresh_in_own_session(credential: Credential) -> _Refresh:
             await db.rollback()
             return _Refresh("missing")
         if row.status == "auth_needed" and credential.status != "auth_needed":
-            # Another request's refresh was just refused: do not spend the token again.
             await db.rollback()
             return _Refresh("rejected", error="token refresh was refused")
         data = await open_values(row, "refresh")
@@ -158,7 +155,6 @@ async def _refresh_in_own_session(credential: Credential) -> _Refresh:
                 _company_key_needed(tenant_id)
             return _Refresh("transient", tenant_key_pending=True)
         definition = registry.require(row.definition_key)
-        # From the provider call to the commit a cancellation would lose a rotated token.
         result = _Refresh("transient")
         with anyio.CancelScope(shield=True):
             result = await _call_provider_and_commit(db, row, definition, data, credential_id)

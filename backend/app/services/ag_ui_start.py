@@ -268,7 +268,6 @@ async def accept_start(
     if parsed.strategy == "interrupt":
         if request is None:
             raise RuntimeError("A server-submitted command cannot interrupt the active run")
-        # Behind a connection wait the input cannot run next, so the run keeps going (2-A24).
         if not await is_held(db, enqueued.queued.id):
             active = await interrupt_active_for_input(
                 db,

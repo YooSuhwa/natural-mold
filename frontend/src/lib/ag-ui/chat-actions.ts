@@ -167,8 +167,6 @@ export function useAgUiChatActions({
           if (mounted.current?.scope !== scope) return
           if (error instanceof ApiError && conversationGateFailure(error.code)) throw error
           if (isConnectionRequiredFailure(error)) {
-            // A start-stage refusal is final and stored nothing: the card re-runs the retry
-            // with a new request id once the connection is fixed.
             scope.retryRequests.delete(input.id)
             throw error
           }

@@ -95,7 +95,6 @@ def bundle(problems: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[str, Any] 
     own: dict[str, str] = {}
     for reason, item in problems:
         fields = {k: item.get(k) for k in _ITEM_KEY_FIELDS}
-        # Two servers may share a name; an item without an id (stored before ids) keys by name.
         fields["resource"] = item.get("resource_id") or item.get("resource_name")
         key = json.dumps(fields, sort_keys=True, default=str)
         entry = merged.get(key)
@@ -110,8 +109,6 @@ def bundle(problems: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[str, Any] 
     if not merged:
         return None
     if len(reasons) > 1:
-        # The payload reason collapses to ``auth_needed``; each item keeps its own so a
-        # scope upgrade still asks for the widened scope.
         for key, entry in merged.items():
             entry.setdefault("reason", own[key])
     return {

@@ -63,7 +63,6 @@ describe('server message queue: start-stage connection refusal (1-A4)', () => {
       },
       rejectedSubmission: null,
     })
-    // Nothing was stored: no reconciliation, and later sends are not forced into the queue.
     expect(api.list).not.toHaveBeenCalled()
     expect(shouldRouteComposerToServerQueue(queue.getSnapshot(), false)).toBe(false)
   })

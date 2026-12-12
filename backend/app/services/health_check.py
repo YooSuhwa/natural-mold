@@ -147,8 +147,6 @@ async def check_mcp_server(
                 raw={"phase": "auth", "status": auth.status},
             )
             if auth.status == "transient":
-                # Provider trouble during a refresh says nothing about the server or the
-                # sign-in: keep the server's status (readiness reads it).
                 server.last_pinged_at = history.checked_at
                 server.last_error = history.error_message
             else:

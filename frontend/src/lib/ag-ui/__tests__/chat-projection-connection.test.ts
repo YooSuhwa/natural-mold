@@ -32,7 +32,6 @@ function repository(fields: Record<string, unknown> = {}) {
   return buildAgUiChatRepository(snapshot, [])
 }
 
-// A failed run as the snapshot reports it: connection codes collapse to run_failed.
 const failure = {
   failedPhysicalRunId: physical,
   latestPhysicalRunId: physical,

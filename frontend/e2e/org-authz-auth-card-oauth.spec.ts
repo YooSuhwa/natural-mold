@@ -2,7 +2,6 @@ import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test 
 import { installAuthPause } from './helpers/ag-ui-auth-card'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-
 interface IdRow {
   id: string
   provider?: string
@@ -85,7 +84,6 @@ test.describe('Auth card → OAuth popup → retry (G-05, 1-A12, 1-A26)', () => 
       const title = page.getByRole('heading', { name: 'Slack 권한을 더 허용해 주세요' })
       await page.goto(url)
       await expect(title).toBeVisible({ timeout: 20_000 })
-      // 1-A26: the reloaded card keeps connection and connect.scope.
       await page.reload()
       await expect(title).toBeVisible({ timeout: 20_000 })
       await expect(page.getByText('아직 연결되지 않았어요', { exact: false })).toBeVisible()
@@ -96,7 +94,6 @@ test.describe('Auth card → OAuth popup → retry (G-05, 1-A12, 1-A26)', () => 
       await page.getByRole('button', { name: '권한 허용하기' }).click()
       const popup = await popupPromise
       await expect(page.getByText('열린 창에서 연결을 마쳐 주세요.')).toBeVisible()
-      // 1-A12: the widened scope reaches the OAuth start body.
       expect(starts).toEqual([{ scope: SCOPE }])
 
       await page.evaluate((credentialId) => {

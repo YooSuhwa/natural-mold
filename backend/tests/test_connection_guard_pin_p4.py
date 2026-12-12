@@ -66,7 +66,6 @@ def _runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         "app.agent_runtime.runtime.connection_guard_policy.async_session", TestSession
     )
-    # Memory policy and usage limits read the run's company from the test database.
     monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
     mcp_auth_context._BUDGETS.clear()
@@ -158,9 +157,6 @@ def _names(components: RuntimeComponents) -> list[str]:
     return [f"{type(m).__module__}.{type(m).__qualname__}" for m in components.middleware]
 
 
-# 1-A10 -----------------------------------------------------------------------------------
-
-
 async def test_a_legacy_run_without_a_plan_gets_the_guard_and_a_401_asks_to_connect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -217,9 +213,6 @@ def test_without_a_plan_only_the_root_graph_gets_the_guard_with_the_flag_on() ->
     (guard,) = with_connection_guard([], cfg, [], mode="interrupt")
     assert isinstance(guard, ConnectionGuardMiddleware)
     assert with_connection_guard([], cfg, [], mode="refuse") == []
-
-
-# 1-A29 -----------------------------------------------------------------------------------
 
 
 async def test_a_run_first_prepared_with_the_flag_off_keeps_the_guard_out_after_it_goes_on(
@@ -372,7 +365,7 @@ async def test_the_resume_of_a_run_prepared_before_the_pin_keeps_the_flag_off_ru
     monkeypatch: pytest.MonkeyPatch, claimed: bool
 ) -> None:
     conversation_id, agent_id, first = await _running_run()
-    resumed = await _resume_run(first, claimed=claimed)  # the parent never stored a pin
+    resumed = await _resume_run(first, claimed=claimed)
 
     after = await _prepare(monkeypatch, _cfg(conversation_id, agent_id, []), resumed, _model())
 
@@ -389,7 +382,7 @@ async def test_an_unfenced_run_pins_its_first_answer_too(
     assert isinstance(resumed, uuid.UUID)
     async with TestSession() as db:
         row = await db.get_one(ConversationRun, resumed)
-        row.source = "chat"  # an unclaimed chat start, not a resume
+        row.source = "chat"
         await db.commit()
 
     first_prepare = await _prepare(
@@ -424,13 +417,13 @@ async def test_authz_enforcement_still_guards_a_resume_whose_parent_had_no_guard
 
     def enforced(_cfg: Any, _tools: Any, *, mode: str, card: bool) -> bool:
         asked.append(card)
-        return True  # what an enforced run type with an access plan answers
+        return True
 
     monkeypatch.setattr(connection_guard, "guard_wanted", enforced)
     cfg = _cfg(conversation_id, agent_id, [])
 
     assert await connection_guard.pinned_guard(cfg, [], mode="interrupt", run_id=str(resumed))
-    assert asked == [False]  # the flag is not what decided it
+    assert asked == [False]
     assert (await _metadata(resumed))[GUARD_PIN_KEY] is True
 
 

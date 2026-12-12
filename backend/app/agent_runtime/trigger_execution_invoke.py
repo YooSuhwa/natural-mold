@@ -185,7 +185,6 @@ async def invoke_trigger_run(
     async def legacy_fallback() -> Any:
         async with tenant_session(context, maker=_executor_attr("async_session")) as child_db:
             await _configure_legacy_children(child_db, agent, cfg)
-            # The claim recorded the root's left-out links; the children come only now.
             started = await child_db.get(ConversationRun, accepted.run_id)
             if started is not None and cfg.connection_skipped:
                 requirements.record_skipped(started, cfg.connection_skipped)

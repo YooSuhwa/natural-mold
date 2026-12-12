@@ -113,7 +113,6 @@ export function ServerMessageQueuePanel({
     )
     controller.dismissRejectedSubmission()
   }
-  // A connection refusal is explained by the connection card, not by a generic failure.
   const connectionRefused =
     snapshot.lastOperation.kind === 'failed' &&
     snapshot.lastOperation.message === CONNECTION_REQUIRED_OPERATION

@@ -88,8 +88,6 @@ async def test_server(db: AsyncSession, server: McpServer) -> dict[str, Any]:
         await db.flush()
         await notify_review_needed(db, server, list(observed.flagged))
     elif probe.get("status") == "transient":
-        # A refresh that could not reach the provider says nothing about the server:
-        # keep its status so readiness does not turn the tool unavailable for everyone.
         server.last_error = probe.get("error")
     else:
         err = (probe.get("error") or "").lower()

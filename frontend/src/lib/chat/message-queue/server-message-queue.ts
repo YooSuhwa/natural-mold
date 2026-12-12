@@ -146,8 +146,6 @@ export function createServerMessageQueue(
         return
       }
       if (isConnectionRequiredFailure(error)) {
-        // A start-stage refusal stores nothing and is final: the connection card takes over
-        // and the composer keeps the draft, so there is no rejected submission to restore.
         rejectedSubmission = null
         setOperation({ kind: 'failed', requestId, message: CONNECTION_REQUIRED_OPERATION })
         return

@@ -147,10 +147,6 @@ export class MoldyAgUiAgent extends HttpAgent {
     return signalForOrgScope(scope, path, local) ?? local
   }
 
-  /**
-   * `connection` is passed only by `submit()` for a POST /runs command (never a resume): a
-   * refusal with `details.connection` then announces the start-stage connection card.
-   */
   private async request(
     path: string,
     init: RequestInit,

@@ -34,9 +34,7 @@ interface CredentialBindingDialogProps {
   readonly agentName?: string | null
   readonly canContinue?: () => boolean
   readonly onConnected?: () => void
-  /** `create` opens only the registration form for the target's definition, then binds it. */
   readonly mode?: 'choose' | 'create'
-  /** Passed to the registration form, next to the key fields. */
   readonly createNotice?: ReactNode
 }
 
@@ -63,8 +61,6 @@ export function CredentialBindingDialog({
   const { data: definitions } = useCredentialTypes()
   const { authorize } = useOAuthAuthorize()
   const [creating, setCreating] = useState(false)
-  // Create mode: hide the form once a credential was saved, while it is being bound. The
-  // ref answers the form's own close call, which comes right after `onCreated`.
   const [created, setCreated] = useState(false)
   const createdRef = useRef(false)
   const createOnly = mode === 'create'

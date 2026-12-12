@@ -34,7 +34,6 @@ class ConversationRunInputResponse(BaseModel):
     claimed_at: datetime | None
     created_at: datetime
     updated_at: datetime
-    # The active input wait holding this pending item, else null (2-7).
     connection_wait: QueueConnectionWait | None = None
 
     @computed_field

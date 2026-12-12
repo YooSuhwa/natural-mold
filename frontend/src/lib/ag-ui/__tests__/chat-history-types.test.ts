@@ -363,7 +363,6 @@ describe('connection requirements survive history decoding (1-A26)', () => {
       resource: { id: 'srv-1' },
       connect: { credential_id: 'cred-1', scope: 'read:page' },
     })
-    // An old or unknown item still parses, without a connection.
     expect(items[1]).toEqual({ resource_name: 'Legacy', fixable_by: 'owner' })
   })
 })

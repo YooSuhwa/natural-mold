@@ -16,7 +16,6 @@ import { cn } from '@/lib/utils'
 import { ConnectionActions, type ConnectionActionsProps } from './connection-actions'
 import { useConnectionCopy } from './use-connection-copy'
 
-/** What happened to the composer when a start-stage send was blocked (spec 1-4). */
 export type ConnectionRestoredText =
   | { readonly kind: 'restored'; readonly hadAttachments: boolean }
   | { readonly kind: 'textNotRestored'; readonly text: string; readonly hadAttachments: boolean }
@@ -26,10 +25,6 @@ export interface ConnectionRequiredCardProps extends ConnectionActionsProps {
   readonly className?: string
 }
 
-/**
- * The one connection card: title and body from the reason (or the multi-item layout), the
- * restored-text note of the start stage, then the shared actions.
- */
 export function ConnectionRequiredCard({
   restored,
   className,
@@ -75,7 +70,6 @@ export function ConnectionRequiredCard({
       </div>
       <div className="space-y-3 p-4 text-sm">
         {body && <p className="text-muted-foreground break-keep">{body}</p>}
-        {/* A list (several items, skipped cards) shows the warning under its rows instead. */}
         {!multi && surface !== 'skipped' && hasApiKeyItem(items) && (
           <p className="text-muted-foreground break-keep">{copy.apiKeyWarning()}</p>
         )}

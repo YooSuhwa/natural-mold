@@ -412,8 +412,6 @@ async def test_owner_notices_and_check_results_on_one_wait_both_stay(
     ]
     assert stored[0]["connect"]["owner_notified"] is True
 
-    # A later rewrite without the mark (a fresh requirement of the same account) does not
-    # send the wait's notice again: the run key is the wait.
     row = await _reload(db, wait)
     fresh = [dict(item) for item in row.requirements]
     fresh[0] = {**fresh[0], "connect": {**fresh[0]["connect"], "owner_notified": False}}

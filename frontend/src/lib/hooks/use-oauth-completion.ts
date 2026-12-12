@@ -66,7 +66,6 @@ export function useOAuthCompletion({
 export type OAuthAuthorizeResult = 'started' | 'blocked' | 'failed'
 
 export interface OAuthAuthorizeOptions {
-  /** A widened scope for a scope upgrade; sent as the OAuth start body. */
   readonly scope?: string | null
 }
 

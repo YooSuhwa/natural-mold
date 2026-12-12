@@ -377,7 +377,7 @@ async def test_a_waiting_input_cannot_be_promoted_or_applied_now(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """2-A17."""
-    company_default_on(monkeypatch)  # steering on, so "apply now" could otherwise succeed
+    company_default_on(monkeypatch)
     conversation_id = await seed_conversation_with_agent()
     run = await _running(db, conversation_id)
     held = await _enqueue(db, conversation_id, "held")

@@ -40,10 +40,8 @@ async def test_a_trigger_run_starts_without_the_optional_tool_and_records_it(
 ) -> None:
     monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
     agent = await add_agent(db, owner=CALLER)
-    # A required tool of the trigger owner's that needs no connection: the run keeps it.
     kept = await add_tool(db, owner=CALLER)
     db.add(AgentToolLink(agent_id=agent.id, tool_id=kept.id, required=True))
-    # An optional per-user tool with no binding: the run starts without it.
     optional = await per_user_tool(db, agent, owner=CALLER)
     trigger = AgentTrigger(
         org_id=TEST_ORG_ID,

@@ -53,7 +53,6 @@ DECISIONS = {"decisions": [{"type": "approve"}, {"type": "approve"}]}
 @pytest.fixture(autouse=True)
 def _card_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
-    # The in-process path: the resume starts here, not on a run worker or a lease.
     monkeypatch.setattr(settings, "chat_run_execution", "api")
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", False)
 
@@ -119,7 +118,6 @@ async def _interrupted(db: AsyncSession, *, first_left_out: bool) -> Interrupted
     conversation = await seed_conversation(db)
     agent = await db.get_one(Agent, conversation.agent_id)
     kept, optional = await _tools(db, agent, context)
-    # The first start fixes the conversation's runtime policy before resolving its tools.
     await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(conversation.id, context))
     await db.commit()
     left_out = await _first_run_left_out(db, conversation.id, context)
@@ -183,12 +181,10 @@ async def test_a_direct_resume_fails_when_a_tool_its_first_run_had_lost_its_conn
         await _resume(db, case.conversation, start)
 
     assert failed.value.code == "credential_binding_required"
-    # The refusal names the optional tool, not the kept one.
     assert failed.value.details is not None
     assert failed.value.details["resources"] == [
         {"resource_type": "tool", "resource_id": str(case.optional.id), "reason": "missing"}
     ]
-    # No execution starts: nothing handed to the start, no resume run accepted.
     assert started == []
     assert await resume_runs(db, case.conversation) == []
     first = await db.scalar(select(ConversationRun).where(ConversationRun.id == case.first_id))

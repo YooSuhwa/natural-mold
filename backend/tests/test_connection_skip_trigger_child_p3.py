@@ -65,7 +65,6 @@ async def _trigger_tree(
     )
     db.add(trigger)
     await db.commit()
-    # The owner owns the whole tree; the child's model is the only extra grant.
     enforce(
         monkeypatch,
         *runnable(agent, account=CALLER),
@@ -86,14 +85,9 @@ async def test_an_optional_subagents_unconnected_tool_does_not_block_the_trigger
 
     claim = await _claim(db, trigger)
 
-    # The run is claimed (started), not recorded as a blocked run.
     assert isinstance(claim, TriggerClaim), claim
-    # The tool stays in the trigger-safety judgement (it makes the run ask for approval):
-    # whether a tool is safe must not depend on its connection at claim, since the child
-    # is built again later and may have the connection by then.
     assert [blocked.name for blocked in claim.blocked_tools] == [tool.name]
     assert claim.run.status == "queued" and claim.run.reason_code is None
-    # The optional subagent is still part of the run.
     assert claim.access_plan is not None
     assert [link.sub_agent_id for link in claim.access_plan.sub_agent_links] == [child.id]
     runs = list(
@@ -110,10 +104,8 @@ async def test_a_required_subagents_unconnected_tool_blocks_the_trigger(
 
     blocked = await _claim(db, trigger)
 
-    # The claim records a blocked run: the owner must connect the child's tool first.
     assert isinstance(blocked, AgentTriggerRun), blocked
     assert (blocked.status, blocked.reason_code) == ("failed", "auth_required")
-    # The stored machine code says why: the child's tool has no connection.
     assert blocked.error_message == "auth_required: credential_binding_required"
 
 
@@ -138,7 +130,6 @@ async def test_a_roots_unconnected_optional_unsafe_tool_still_counts_for_the_tri
 
     assert isinstance(claim, TriggerClaim), claim
     assert [blocked.name for blocked in claim.blocked_tools] == [mcp_tool.name, tool.name]
-    # The run itself still starts without the root's unconnected optional MCP tool.
     assert all(config.get("mcp_tool_id") != str(mcp_tool.id) for config in claim.tools_config)
 
 

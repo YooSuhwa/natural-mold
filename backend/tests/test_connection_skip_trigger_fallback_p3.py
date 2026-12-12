@@ -30,12 +30,11 @@ async def test_a_legacy_fallback_records_what_the_child_left_out(
     seeded = await tkit.seed_trigger(db, stored_policy=False, with_child=True)
     agent = await db.get(Agent, seeded.graph.agent_id)
     assert agent is not None
-    agent.model_params = {"recursion_limit": 50}  # a shape the lease does not support
+    agent.model_params = {"recursion_limit": 50}
     child_id = await db.scalar(
         select(AgentSubAgentLink.sub_agent_id).where(AgentSubAgentLink.parent_agent_id == agent.id)
     )
     context = seeded.graph.context
-    # A trigger-safe tool of the child's that needs the owner's connection, which is missing.
     tool = Tool(
         user_id=context.user_id,
         org_id=context.org_id,

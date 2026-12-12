@@ -3,7 +3,6 @@ import { readinessServer, SERVER_ID } from './helpers/readiness-server'
 import { installAuthPause } from './helpers/ag-ui-auth-card'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-
 interface IdRow {
   id: string
   provider?: string
@@ -34,7 +33,6 @@ const INTERRUPT = {
           connect: {
             kind: 'binding',
             credential_id: null,
-            // In-run items carry no definition; the card takes it from the readiness row.
             definition_key: null,
             scope: null,
             owner_notified: false,
@@ -77,7 +75,6 @@ test.describe('Auth card → connect → continue (E2E #5)', () => {
 
       expect(submissions).toHaveLength(0)
 
-      // The card opens the personal connection dialog for this server id directly.
       await page.getByRole('button', { name: 'Slack 연결하기' }).click()
       await expect(page.getByText('연결 대화상자에서 연결을 마쳐 주세요.')).toBeVisible()
       await page.getByRole('dialog').getByRole('button', { name: '내 Slack 연결' }).click()

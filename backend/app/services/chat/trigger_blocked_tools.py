@@ -54,7 +54,6 @@ async def trigger_blocked_tools_for_agent_tree(
             continue
         child_plan = await planner.plan(child, root=False) if plan is not None else None
         if child_plan is not None and not child_link_required(plan, link):
-            # As readiness and the run: an optional subagent's links are optional too.
             child_plan = replace(child_plan, parent_required=False)
         child_tools_config = await _judged_tools(child, context=context, db=db, plan=child_plan)
         blocked.extend(

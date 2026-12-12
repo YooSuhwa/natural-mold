@@ -66,10 +66,6 @@ export function useFailedMessageRetryAction(
     : { kind: 'unavailable' }
 }
 
-/**
- * Reports a failed retry with a toast. A connection error gets no toast: the connection card
- * of that error explains it.
- */
 export function useFailedRetryErrorToast(): (error: unknown) => void {
   const t = useTranslations('chat.page')
   return useCallback(

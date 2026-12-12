@@ -143,15 +143,12 @@ def checked_room_connection_payload(
     ):
         raise _invalid()
     items = payload["items"]
-    # The guard names the tool's id since connection cards (the guard node check pins the
-    # id to the news tool); checkpoints stored before that carry no id.
     first = items[0] if type(items) is list and items and type(items[0]) is dict else {}
     resource_id = first.get("resource_id")
     if "resource_id" in first and not (
         isinstance(resource_id, str) and _canonical_uuid(resource_id)
     ):
         raise _invalid()
-    # Guard items name the credential definition since connection cards; older ones do not.
     definition_key = first.get("definition_key")
     if "definition_key" in first and not (
         isinstance(definition_key, str) and _DEFINITION.fullmatch(definition_key)

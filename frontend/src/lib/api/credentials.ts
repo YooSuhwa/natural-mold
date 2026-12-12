@@ -41,7 +41,6 @@ export const credentialsApi = {
   listAuditLogs: (id: string, limit = 50) =>
     apiFetch<CredentialAuditLog[]>(`/api/credentials/${id}/audit-logs?limit=${limit}`),
 
-  /** `scope` widens the consent (scope upgrade); the server merges it with the stored scope. */
   startOAuth2: (id: string, options?: { readonly scope?: string | null }) =>
     apiFetch<OAuth2AuthStartResponse>(`/api/oauth2-credential/auth/${id}`, {
       method: 'POST',

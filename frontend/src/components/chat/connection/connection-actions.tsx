@@ -34,28 +34,15 @@ export interface ConnectionActionsProps {
   readonly surface: ConnectionSurface
   readonly agentId: string | null | undefined
   readonly disabled?: boolean
-  /** Checked before every action and callback; `false` makes the card inert (stale slot). */
   readonly canContinue?: () => boolean
-  /** Replaces the card's own status line when set; `null` hides it. */
   readonly status?: ConnectionStatus | null
-  /** The status line at mount; any later status of the card (popup, dialog, check) replaces it. */
   readonly initialStatus?: ConnectionStatus | null
-  /** The card follows an earlier connection attempt, so "다시 확인" shows from the start. */
   readonly initiallyAttempted?: boolean
-  /** One item's connect flow finished (OAuth completion, binding saved, key saved). */
   readonly onItemDone?: (requirement: ConnectionRequirement) => void
-  /** Every gating item is verified connected. Called at most once per mount. */
   readonly onAllDone?: () => void
-  /**
-   * "다시 확인" found nothing still missing and only items without a resource id are left
-   * unverified (decision 2): re-run once and let the server decide. Without it the card shows a
-   * check-failed status.
-   */
   readonly onRecheck?: () => void
-  /** "다시 시도" of a transient item. */
   readonly onRetry?: () => void
   readonly onCancel?: () => void
-  /** "연결 없이 계속" (in-run cards). */
   readonly onSkip?: () => void
 }
 
@@ -72,10 +59,6 @@ const buttonBase =
 const primaryButton = 'bg-primary text-primary-foreground hover:bg-primary/90'
 const secondaryButton = 'bg-muted text-foreground hover:bg-muted/80'
 
-/**
- * Buttons and status line of a connection card, shared by the start-stage, failed-run,
- * in-run and skipped cards. Surfaces talk to it only through callbacks.
- */
 export function ConnectionActions({
   requirements,
   surface,
@@ -103,7 +86,6 @@ export function ConnectionActions({
   const allDoneRef = useRef(false)
   const checkSeq = useRef(0)
   const mounted = useRef(true)
-  // One OAuth window per card: a new start replaces the previous item's watcher and spinner.
   const [activeOAuth, setActiveOAuth] = useState<number | null>(null)
   const [oauthSlot] = useState(createOAuthSlot)
   useEffect(() => {
@@ -204,7 +186,6 @@ export function ConnectionActions({
     continues && !allDone && (attempted || actions.some((action) => action === 'recheck'))
   const showRetry = continues && !!onRetry && actions.some((action) => action === 'retry')
   const single = rows || items.length === 0 ? null : connectButton(items[0], 0, true)
-  // Single-item cards put the key warning after their body; lists put it under the list.
   const listKeyWarning = rows && hasApiKeyItem(items)
 
   return (
@@ -313,7 +294,6 @@ function ConnectionRowText({
   return <span className="min-w-0 flex-1 text-sm break-words">{text}</span>
 }
 
-/** The card's one OAuth window: a start in flight, and the closed-window watcher. */
 function createOAuthSlot() {
   let starting = false
   let stopWatching: (() => void) | null = null
@@ -323,7 +303,6 @@ function createOAuthSlot() {
   }
   return {
     stop,
-    /** `false` while another start is in flight (a quick second click). */
     begin(): boolean {
       if (starting) return false
       starting = true
@@ -364,7 +343,6 @@ function ConnectionOAuthButton({
   readonly canContinue: () => boolean
   readonly credentialId: string
   readonly scope: string | null
-  /** This item owns the card's OAuth window; another item's start takes it over. */
   readonly active: boolean
   readonly slot: OAuthSlot
   readonly onActivate: () => void
@@ -387,17 +365,14 @@ function ConnectionOAuthButton({
   })
 
   async function start() {
-    // Not the mutation state: a second click before the re-render must not start again.
     if (disabled || !canContinue() || !slot.begin()) return
     try {
       onAttempt()
-      // Open the window inside the click, or the browser blocks it.
       const popup = openOAuthPopup()
       if (!popup) {
         onStatus('popupBlocked')
         return
       }
-      // Only a window that opened takes the card's sign-in over from another item.
       slot.stop()
       onActivate()
       setPhase('starting')
@@ -458,7 +433,6 @@ function ConnectionDialogButton({
   readonly onStatus: (status: ConnectionStatus) => void
   readonly onCompleted: () => void
   readonly target: BindingTarget
-  /** Fills a missing definition key (in-run items) so the dialog lists only matching kinds. */
   readonly resolveDefinitionKey: () => Promise<string | null>
   readonly create: boolean
   readonly notice?: ReactNode
@@ -505,8 +479,6 @@ function ConnectionDialogButton({
           onOpenChange={(next) => {
             if (next) return
             setOpen(false)
-            // A successful save closes the dialog and then reports onConnected in the same
-            // tick, so that status replaces this one.
             onStatus('dialogClosed')
           }}
           onConnected={onCompleted}

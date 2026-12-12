@@ -36,23 +36,15 @@ import { reportClientWarning } from '@/lib/logging/client-logger'
 
 import { ConnectionRequiredCard, type ConnectionRestoredText } from './connection-required-card'
 
-/** What only the thread composer owns: its resource-context chips and its queue send. */
 export interface StartConnectionComposer {
   readonly addReferences: (references: readonly ResourceContextReference[]) => void
-  /** Set while the composer routes sends to the server queue. */
   readonly queueSend?: (steer: boolean) => void | Promise<void>
-  /** The composer's queue send, for re-running a blocked queue command. */
   readonly sendQueued?: (steer: boolean) => Promise<void>
 }
 
 export const StartConnectionComposerContext =
   createContext<RefObject<StartConnectionComposer | null> | null>(null)
 
-/**
- * Mounted inside the thread composer next to QuoteComposerBridge. It lends the start-stage
- * card the resource-context composer (`setRunConfig` alone is dropped while the composer has
- * no references) and the queue send.
- */
 export function ConnectionComposerBridge({
   addReference,
   queueSend,
@@ -65,8 +57,6 @@ export function ConnectionComposerBridge({
   const slotRef = useContext(StartConnectionComposerContext)
   const pendingRef = useRef<ResourceContextReference[]>([])
   const addRef = useRef(addReference)
-  // `addReference` closes over the current references, so one is added per render: each
-  // accepted add re-renders the composer with a new `addReference`, which adds the next.
   const drain = useCallback(() => {
     while (pendingRef.current.length > 0) {
       const next = pendingRef.current.shift()
@@ -100,21 +90,10 @@ export interface StartConnectionCardState {
   readonly conversationId: string
   readonly signal: ConnectionRequiredSignal
   readonly restored: ConnectionRestoredText | null
-  /**
-   * The composer text an automatic re-send expects (`send` only). `null` means the card never
-   * sends by itself: the text was not restored, or the attachments must be added again.
-   */
   readonly baseline: string | null
-  /**
-   * The first status line of a card the server showed again for the card's own "다시 확인"
-   * re-run; any later status of the card replaces it.
-   */
   readonly refusal: ConnectionCheckFailedStatus | null
-  /** `edit` only: the thread message the re-run hangs under, `null` when it cannot be found. */
   readonly editParent?: { readonly id: string | null } | null
-  /** Final status line: the command cannot be re-run as it was. */
   readonly status?: 'connectedEdited'
-  /** A re-run waiting for the current run to settle. */
   readonly deferred?: ResendReason
 }
 
@@ -134,7 +113,6 @@ function attachmentOf(file: ConnectionCommandFile): CompleteAttachment {
   }
 }
 
-/** Whether a thread message has this AG-UI id (an agent-named record keeps its local id). */
 function hasWireId(message: { readonly id: string; readonly metadata?: unknown }, wireId: string) {
   if (message.id === wireId) return true
   const custom = (message.metadata as { custom?: { agui?: unknown } } | undefined)?.custom
@@ -146,18 +124,12 @@ function hasWireId(message: { readonly id: string; readonly metadata?: unknown }
   )
 }
 
-/** The thread id of an AG-UI message id (an agent-named record keeps its local id). */
 function threadMessageId(runtime: Runtime, wireId: string | null): string | null {
   if (wireId === null) return null
   const found = runtime.thread.getState().messages.find((message) => hasWireId(message, wireId))
   return found?.id ?? wireId
 }
 
-/**
- * Where a blocked edit hangs, read while the runtime still holds the optimistic edited message.
- * Falls back to the last user or assistant record of the transcript when it is a thread message;
- * `null` when neither is found, so the card never appends the edit at the head.
- */
 function editParentOf(
   runtime: Runtime,
   command: Extract<ConnectionCommand, { kind: 'edit' }>,
@@ -174,13 +146,6 @@ function editParentOf(
   return parent ? { id: parent.id } : null
 }
 
-/**
- * Start-stage connection cards (spec 1-4). It listens to the connection-required signal of
- * this conversation, puts a blocked composer send back in the composer (only when the composer
- * is empty), and re-runs the same command with a new run id exactly once per card: when every
- * required item is ready, on "다시 시도" of a transient item, or on "다시 확인" of items the card
- * cannot verify (the server then decides).
- */
 export function useStartConnectionCard({
   conversationId,
   runtime,
@@ -195,7 +160,6 @@ export function useStartConnectionCard({
   const [card, setCard] = useState<StartConnectionCardState | null>(null)
   const sequence = useRef(0)
   const resent = useRef<number | null>(null)
-  /** The command a "다시 확인" re-run is running, until the server answers it. */
   const recheck = useRef<{ readonly key: string } | null>(null)
 
   useEffect(
@@ -203,7 +167,6 @@ export function useStartConnectionCard({
       onConnectionRequired((signal) => {
         if (signal.conversationId !== conversationId) return
         const { command } = signal
-        // The failed-run card that started this retry shows the refusal itself.
         if (command.kind === 'retry' && isConnectionRetryClaimed(command.retryInputId)) return
         let restored: ConnectionRestoredText | null = null
         let baseline: string | null = null
@@ -213,8 +176,6 @@ export function useStartConnectionCard({
           const draft = composer.getState()
           const hadAttachments = command.attachmentIds.length > 0
           if (!command.activate) {
-            // Queue sends keep the draft in the composer; nothing to restore. Text typed while
-            // the request was in flight is not what was sent, so it is never sent by itself.
             baseline = draft.text === command.text ? command.text : null
           } else if (!draft.text.trim() && draft.attachments.length === 0) {
             composer.setText(command.text)
@@ -248,7 +209,6 @@ export function useStartConnectionCard({
     () =>
       onConnectionCommandAccepted((accepted) => {
         if (accepted.conversationId !== conversationId) return
-        // The blocked command went through another way (the queue composer, a retry button).
         const key = connectionCommandKey(accepted.command)
         if (recheck.current?.key === key) recheck.current = null
         setCard((shown) =>
@@ -263,7 +223,6 @@ export function useStartConnectionCard({
     setCard(null)
   }, [])
 
-  /** A runtime re-run failed for another reason: its later answers are not the re-check's. */
   const rerunFailed = useCallback(() => {
     recheck.current = null
   }, [])
@@ -352,7 +311,6 @@ export function useStartConnectionCard({
 
   const resend = useCallback(
     (current: StartConnectionCardState, reason: ResendReason) => {
-      // Exactly one re-run per card, whatever mix of completion signals arrives.
       if (resent.current === current.id) return
       run(current, reason)
     },

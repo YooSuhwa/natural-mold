@@ -93,7 +93,6 @@ describe('failed bubble with a connection (spec 1-5)', () => {
         custom={{ terminalNotice: 'failed', connection: [expired] }}
       />,
     )
-    // No retry provider: the run cannot be retried here, so the card never continues by itself.
     const card = await screen.findByRole('region', { name: 'Confluence에 다시 연결해 주세요' })
     expect(within(card).getByText('Confluence 계정을 연결한 뒤 다시 요청해 주세요.')).toBeVisible()
     expect(screen.queryByText(/요청을 처리하지 못했어요/)).not.toBeInTheDocument()

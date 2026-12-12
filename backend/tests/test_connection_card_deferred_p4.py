@@ -282,10 +282,8 @@ async def test_provider_trouble_on_a_required_oauth_mcp_fails_the_delivery_once(
 
     returned, launched = await _deliver(run_id)
 
-    # The real resolution refused with the temporary code (the provider was asked once)...
     assert [getattr(error, "code", None) for error in raised] == [TRANSIENT]
     assert calls == ["refresh-1"]
-    # ...and the dispatch did not raise: the run ended failed under that code.
     assert seen == [] and not launched
     assert returned is not None and returned.status == "failed"
     run = await _stored(run_id)
@@ -294,7 +292,6 @@ async def test_provider_trouble_on_a_required_oauth_mcp_fails_the_delivery_once(
     assert requirements.resources_of(stored) == {("mcp_server", str(server.id))}
     assert [req["reason"] for req in stored] == ["transient"]
 
-    # The recovery sweep finds nothing to retry: no new provider call, nothing launched.
     launched_count, tasks = await _sweep()
     assert (launched_count, tasks) == (0, False)
     assert calls == ["refresh-1"]
@@ -325,7 +322,6 @@ async def test_a_protected_delivery_keeps_its_own_code_and_stores_no_connection(
     assert run.error_code == "ag_ui_delivery_unavailable"
     assert requirements.CONNECTION_KEY not in (run.metadata_json or {})
 
-    # Not retried either.
     assert await _sweep() == (0, False)
     assert calls == ["refresh-1"]
 

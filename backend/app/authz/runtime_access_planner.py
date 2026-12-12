@@ -72,7 +72,6 @@ class RuntimeAccessPlan:
     sub_agent_links: tuple[Any, ...]
     excluded: tuple[Exclusion, ...] = ()
     decided: frozenset[str] = frozenset()
-    # Unhashable values stay out of the hash so the plan stays hashable as before.
     required: Mapping[tuple[str, UUID], bool] = field(default_factory=dict, hash=False)
     parent_required: bool = True
     connection_skipped: tuple[dict[str, Any], ...] = field(default=(), hash=False)

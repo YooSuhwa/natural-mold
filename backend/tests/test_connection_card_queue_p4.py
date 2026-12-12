@@ -194,7 +194,6 @@ async def test_a_queued_chat_without_its_required_connection_fails_with_what_to_
     assert isinstance(stored, list)
     assert requirements.resources_of(stored) == {("tool", str(tool.id))}
     [item] = stored
-    # Internal values: whose connection fixes it stays on the run, not in what is shown.
     assert item["subject_user_id"] == str(TEST_USER_ID)
     assert (item["reason"], item["required"], item["fixable_by"]) == ("missing", True, "me")
     assert item["connect"]["kind"] == "binding"
@@ -225,7 +224,7 @@ async def test_without_the_card_flag_the_queued_chat_shows_the_plain_failure(
 
     [error] = raised
     assert isinstance(error, AppError) and error.code == "credential_binding_required"
-    assert requirements.connection_error(error) is None  # the flag off attaches nothing
+    assert requirements.connection_error(error) is None
 
     assert executed == []
     run, queued = await _stored(run_id)
@@ -246,7 +245,6 @@ async def test_a_protected_queued_chat_keeps_the_plain_failure_and_no_requiremen
 
     run_id = await _launch_by_worker(conversation_id)
 
-    # The resolver did attach what to connect; the protected conversation does not keep it.
     [error] = raised
     needed = requirements.connection_error(error)
     assert needed is not None and needed.code == "credential_binding_required"

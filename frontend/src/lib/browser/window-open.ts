@@ -35,12 +35,6 @@ export function navigateOpenedWindow(openedWindow: Window, url: string): boolean
   return true
 }
 
-/**
- * Calls `onClosed` once a window the page opened has been closed (by the user, or by the
- * OAuth callback page right after its completion message). The window must read closed on
- * two polls in a row, so a completion message posted just before closing is handled first.
- * Returns a function that stops watching.
- */
 export function watchWindowClosed(
   openedWindow: Window,
   onClosed: () => void,

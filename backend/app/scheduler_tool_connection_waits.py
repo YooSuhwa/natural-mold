@@ -61,7 +61,6 @@ async def check_due_tool_connection_waits() -> None:
             try:
                 await process_claimed_wait(wait)
             except Exception as error:
-                # The lease runs out and the next claim takes the wait again.
                 logger.warning(
                     "tool connection wait check failed tenant=%s id=%s error_type=%s",
                     tenant_id,

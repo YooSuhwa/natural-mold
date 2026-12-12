@@ -31,7 +31,7 @@ async def config_viewable_for(
     from app.services.readiness_service import config_viewable
 
     try:
-        async with db.begin_nested():  # a failed check must not end the caller's transaction
+        async with db.begin_nested():
             agent = await get_run_agent_with_tools(db, agent_id, context)
             return agent is not None and agent.id in await config_viewable(
                 current_authz(), context, agent
