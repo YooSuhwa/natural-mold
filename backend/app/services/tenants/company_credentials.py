@@ -36,6 +36,7 @@ from app.services.tenants.catalog_common import (
     record,
     require_company_orgs,
 )
+from app.services.tool_connection_waits import request_checks_after_change
 from app.tenancy.admin_context import TenantAdminContext
 
 _SOURCE = "tenant_api"
@@ -128,6 +129,7 @@ async def create_company_credential(
     await _audit(mutation, tenant, credential, audit_actions.TENANT_CREDENTIAL_CREATE, orgs)
     view = credential_view(credential, tenant)
     await commit_company_change(mutation, tenant, "credential", credential.id, created)
+    await request_checks_after_change(mutation.db, tenant_id=tenant.id, credential_id=credential.id)
     return view
 
 
@@ -164,6 +166,7 @@ async def update_company_credential(
     await mutation.db.flush()
     view = credential_view(credential, tenant)
     await commit_company_change(mutation, tenant, "credential", credential.id)
+    await request_checks_after_change(mutation.db, tenant_id=tenant.id, credential_id=credential.id)
     return view
 
 

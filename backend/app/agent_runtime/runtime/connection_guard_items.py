@@ -169,23 +169,31 @@ def auth_interrupt_of(
     return None
 
 
-_NOTIFIED: OrderedDict[tuple[str, str], None] = OrderedDict()
+_NOTIFIED: OrderedDict[tuple[str, str], bool] = OrderedDict()
+"""(run, credential) keys handled, with whether the owner got a notice for it."""
 _NOTIFIED_LIMIT = 4096
 OWNER_NOTIFY_TIMEOUT = 2.0
 
 
 async def notify_owner(
-    items: Iterable[Mapping[str, Any]], *, run: str, tenants: Mapping[str, str] | None = None
-) -> None:
+    items: Iterable[Mapping[str, Any]], *, run: str, tenants: Mapping[str, str]
+) -> list[str]:
     """Owner notification for ``fixable_by=owner`` connections (11.5), once per
     (run, credential) — a resumed node re-runs its hooks — delivered as the 14.2
     ``connection.owner_needed`` notification (H-02; merged per credential for 24 hours).
+
+    ``tenants`` maps a credential id to its company; an item without one is skipped.
+    Returns the credential ids of ``items`` whose owner got (or had merged) a notice, in
+    this call or an earlier one for the same ``run``.
     """
 
     fresh: dict[tuple[str, str], Mapping[str, Any]] = {}
+    notified: list[str] = []
     for item in items:
         key = (run, str(item.get("credential_id") or item.get("resource_name")))
         if key in _NOTIFIED or key in fresh:
+            if _NOTIFIED.get(key) and key[1] not in notified:
+                notified.append(key[1])
             continue
         fresh[key] = item
         logger.info(
@@ -197,20 +205,22 @@ async def notify_owner(
             ",".join(str(name) for name in item.get("tool_names") or ()),
         )
     if not fresh:
-        return
+        return notified
     try:
-        sent = await asyncio.wait_for(
-            owner_needed(fresh.values(), tenants or {}), OWNER_NOTIFY_TIMEOUT
-        )
+        sent = await asyncio.wait_for(owner_needed(fresh.values(), tenants), OWNER_NOTIFY_TIMEOUT)
     except TimeoutError:
         logger.warning("connection_guard owner_notification timed out")
-        return
-    if not sent:
-        return
+        return notified
+    if sent is None:
+        return notified
+    written = {str(credential_id) for credential_id in sent}
     for key in fresh:
-        _NOTIFIED[key] = None
+        _NOTIFIED[key] = key[1] in written
+        if key[1] in written and key[1] not in notified:
+            notified.append(key[1])
     while len(_NOTIFIED) > _NOTIFIED_LIMIT:
         _NOTIFIED.popitem(last=False)
+    return notified
 
 
 __all__ = [

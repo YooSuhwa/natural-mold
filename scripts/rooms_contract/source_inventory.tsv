@@ -2509,6 +2509,8 @@ services/share_service.py	create_or_get_active_share	conversation.source in PRIV
 services/share_service.py	load_share_with_conversation_and_agent	conversation is None or conversation.agent_id is None or conversation.source in PRIVATE_CHAT_SOURCES or (conversation.source == ROOM_SOURCE)	no-share
 services/share_service.py	load_share_with_conversation_and_agent	conversation.source == INDEPENDENT_JOB_SOURCE	no-share
 services/skill_builder_service.py	attach_chat_runtime	Conversation.source != ROOM_SOURCE	panel
+services/tool_connection_wait_worker.py	_current_links	load_execution_conversation(db, conversation_id, context)	room-proof
+services/tool_connection_wait_worker.py	_current_links	source=AgentRunSource.CHAT	origin
 services/trace_debug_spans.py	source_from_events	public_source if isinstance(public_source, str) else 'chat'	display-label
 services/trace_debug_spans.py	source_from_events	return 'chat'	display-label
 services/trace_storage.py	get_readable_conversation_traces	conversation.source != INDEPENDENT_JOB_SOURCE	private-read

@@ -40,7 +40,7 @@ from app.services.conversation_run_queue_mutations import (
 )
 from app.services.conversation_run_steer_branch import pin_steer_continuation
 from app.services.room_queue_binding import bind_room_queue_run, room_conversation_busy
-from app.services.tool_connection_wait_queue import held_input
+from app.services.tool_connection_wait_queue import held_input, record_continuation_run
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,4 +255,6 @@ async def claim_next_input(
     await db.flush()
     if isinstance(context, RoomExecutionContext):
         await bind_room_queue_run(db, context, run, input_id=queued.id)
+    else:
+        await record_continuation_run(db, queued, run.id)
     return ClaimedConversationInput(input=queued, run=run)

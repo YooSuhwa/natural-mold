@@ -238,6 +238,10 @@ ENTRIES = {
         "personal",
         "dispatch_next_for_conversation",
     ),
+    "services.tool_connection_wait_worker._wake": (
+        "personal",
+        "dispatch_next_for_conversation",
+    ),
     "routers.independent_chat_jobs.create_job": ("personal", "enqueue_run launch_claimed_input"),
     "services.ag_ui_start.wake_queued_start": ("personal", "dispatch_next_for_conversation"),
     "services.ag_ui_submission.accept_ag_ui_command": ("personal", "enqueue_run"),

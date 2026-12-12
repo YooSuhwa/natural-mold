@@ -82,6 +82,10 @@ from app.scheduler_tenant_purge import (
     tenant_export_gc_run,
     tenant_purge_run,
 )
+from app.scheduler_tool_connection_waits import (
+    check_due_tool_connection_waits,
+    register_tool_connection_wait_job,
+)
 
 logger = logging.getLogger(__name__)
 _FAILED_CHECKS_ALARM = 3
@@ -156,6 +160,8 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             await resume_workflow_chats()
         case LeaderSchedulerJobId.WORKFLOW_SCHEDULES:
             await fire_workflow_schedules()
+        case LeaderSchedulerJobId.TOOL_CONNECTION_WAIT_CHECK:
+            await check_due_tool_connection_waits()
         case LeaderSchedulerJobId.CHAT_ARCHIVE_EXPIRY:
             await expire_chat_archives()
         case LeaderSchedulerJobId.RETENTION_SWEEP:
@@ -270,6 +276,7 @@ def _register_leader_jobs() -> None:
     register_chat_notification_job()
     register_workflow_chat_resume_job()
     register_workflow_schedules_job()
+    register_tool_connection_wait_job()
 
 
 async def activate_scheduler() -> None:

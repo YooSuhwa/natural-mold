@@ -18,7 +18,7 @@ import uuid
 from collections.abc import Sequence
 from typing import Final
 
-from sqlalchemy import ColumnElement, and_, case, exists, or_, select
+from sqlalchemy import ColumnElement, and_, case, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -116,6 +116,32 @@ async def cancel_input_waits(db: AsyncSession, input_id: uuid.UUID) -> list[Tool
     return waits
 
 
+async def record_continuation_run(
+    db: AsyncSession, queued: ConversationRunInput, run_id: uuid.UUID
+) -> None:
+    """The queue claim of ``queued`` started what a released wait continued: an input wait's
+    own input, or a retry wait's server retry input (data, ``continuation_run_id``)."""
+    await db.execute(
+        update(ToolConnectionWait)
+        .where(
+            ToolConnectionWait.conversation_id == queued.conversation_id,
+            ToolConnectionWait.status == "released",
+            ToolConnectionWait.continuation_run_id.is_(None),
+            or_(
+                and_(
+                    ToolConnectionWait.target_kind == "input",
+                    ToolConnectionWait.input_id == queued.id,
+                ),
+                and_(
+                    ToolConnectionWait.target_kind == "retry",
+                    ToolConnectionWait.continuation_input_id == queued.id,
+                ),
+            ),
+        )
+        .values(continuation_run_id=run_id)
+    )
+
+
 async def queue_connection_waits(
     db: AsyncSession, input_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, QueueConnectionWait]:
@@ -144,5 +170,6 @@ __all__ = [
     "is_held",
     "ordered_before",
     "queue_connection_waits",
+    "record_continuation_run",
     "require_not_waiting",
 ]

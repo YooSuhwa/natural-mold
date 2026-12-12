@@ -21,11 +21,27 @@ part of a requirement.
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, Literal
+import logging
+import uuid
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, Literal
+
+from sqlalchemy import select
 
 from app.config import settings
 from app.exceptions import AppError
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.credentials.run_subject import RunSubject
+    from app.models.mcp_server import McpServer
+    from app.models.tool import Tool
+
+logger = logging.getLogger(__name__)
 
 Reason = Literal["missing", "expired", "scope_upgrade", "owner_repair", "transient"]
 Phase = Literal["admission", "launch", "in_run"]
@@ -35,10 +51,22 @@ VERSION = 1
 SKIPPED_KEY = "connection_skipped"
 _SUBJECT_KEY = "subject_user_id"
 _PUBLIC_MARK = "_connection_public"
+_CARD_FORCED: ContextVar[bool] = ContextVar("connection_card_forced", default=False)
 
 
 def card_enabled() -> bool:
-    return bool(settings.tool_connection_card_enabled)
+    return _CARD_FORCED.get() or bool(settings.tool_connection_card_enabled)
+
+
+@contextmanager
+def card_semantics() -> Iterator[None]:
+    """Resolve with the card flag's behaviour (requirements attached, transient kept apart)
+    whatever the flag says: active waits are checked to the end after it is turned off."""
+    token = _CARD_FORCED.set(True)
+    try:
+        yield
+    finally:
+        _CARD_FORCED.reset(token)
 
 
 def kind_for_definition(definition_key: str | None) -> ConnectKind:
@@ -419,13 +447,207 @@ def record_skipped(run: Any, items: Sequence[Mapping[str, Any]]) -> None:
     run.metadata_json = metadata
 
 
+CheckResult = Literal["resolved", "unresolved", "transient"]
+
+
+@dataclass(frozen=True, slots=True)
+class Checked:
+    verdict: CheckResult
+    found: tuple[dict[str, Any], ...] = ()
+    """The requirements the resolver reports for the resource now (internal form); empty
+    when resolved, or when the verdict came from a check without a fresh requirement."""
+
+
+def _scopes(value: object) -> set[str]:
+    if isinstance(value, str):
+        return set(value.split())
+    if isinstance(value, list | tuple):
+        return {str(item) for item in value}
+    return set()
+
+
+async def _resource(db: AsyncSession, kind: str, resource_id: uuid.UUID) -> Tool | McpServer | None:
+    """The row only: its company and organization are checked by the resolver."""
+    from app.models.mcp_server import McpServer
+    from app.models.tool import Tool
+
+    if kind == "mcp_server":
+        return await db.get(McpServer, resource_id, populate_existing=True)
+    return await db.get(Tool, resource_id, populate_existing=True)
+
+
+async def _skill_resolved(db: AsyncSession, subject: RunSubject, skill_id: uuid.UUID) -> bool:
+    """Every required user credential of the skill has a binding of the run account."""
+    from app.marketplace.credential_requirements import missing_required_keys
+    from app.models.skill import Skill
+
+    skill = await db.get(Skill, skill_id)
+    if skill is None:
+        return True
+    context = replace(subject.context, user_id=subject.account_user_id)
+    try:
+        return not await missing_required_keys(db, skill=skill, context=context)
+    except AppError as error:
+        logger.info("skill connection check refused skill_id=%s: %s", skill_id, error.code)
+        return False
+
+
+async def inspect_requirement(
+    db: AsyncSession,
+    subject: RunSubject,
+    req: Mapping[str, Any],
+    *,
+    decided: frozenset[str] = frozenset(),
+    row: Tool | McpServer | None = None,
+    tool_names: Sequence[str] = (),
+) -> Checked:
+    """Check one requirement the way a run start resolves it (2-5).
+
+    The resource resolves as a required link: a binding exists, the MCP OAuth refresh
+    succeeds (its result committed in its own session, 1-3) and provider or network
+    trouble is ``transient``. The bound credential must also be ``active`` (``auth_needed``
+    is not resolved), a ``scope_upgrade`` needs the stored scope to cover the requested
+    one, and a skill needs its credential bindings. ``row`` is the resource when the
+    caller already loaded it.
+    """
+    from app.authz.client import AuthzUnavailable
+    from app.credentials.run_resolution import RunCredentialResolver
+    from app.database_errors import CONNECTION_ERRORS
+    from app.models.credential import Credential
+    from app.models.mcp_server import McpServer
+
+    resource = req.get("resource")
+    resource = resource if isinstance(resource, Mapping) else {}
+    kind = resource.get("type")
+    try:
+        resource_id = uuid.UUID(str(resource.get("id")))
+    except ValueError:
+        return Checked("unresolved")
+    if kind == "skill":
+        try:
+            resolved = await _skill_resolved(db, subject, resource_id)
+        except (AuthzUnavailable, *CONNECTION_ERRORS) as error:
+            logger.warning(
+                "skill connection check unavailable skill_id=%s: %s",
+                resource_id,
+                type(error).__name__,
+            )
+            return Checked("transient")
+        return Checked("resolved" if resolved else "unresolved")
+    if kind not in ("tool", "mcp_server"):
+        return Checked("unresolved")
+    if row is None:
+        row = await _resource(db, str(kind), resource_id)
+        if row is None:
+            return Checked("resolved")  # the resource is gone: nothing left to connect
+    resolver = RunCredentialResolver(db, subject, decided=decided)
+    values: Mapping[str, Any] | None = None
+    credential_id: uuid.UUID | None = None
+    try:
+        with card_semantics():
+            if isinstance(row, McpServer):
+                resolution = await resolver.mcp(row, required=True, tool_names=tool_names)
+                if resolution is not None and resolution.resolved is not None:
+                    credential_id = resolution.resolved.credential_id
+                    values = resolution.credentials
+            else:
+                resolved_tool = await resolver.tool(row, required=True)
+                if resolved_tool is not None:
+                    credential_id = resolved_tool.credential_id
+                    values = resolved_tool.values.reveal()
+            resolver.raise_missing({str(row.id): list(tool_names)})
+    except AppError as error:
+        found = requirements_of(error)
+        if not found:
+            logger.info("connection check refused resource_id=%s: %s", row.id, error.code)
+            return Checked("unresolved")
+        transient = all(item.get("reason") == "transient" for item in found)
+        return Checked("transient" if transient else "unresolved", tuple(found))
+    except (AuthzUnavailable, *CONNECTION_ERRORS) as error:
+        logger.warning(
+            "connection check unavailable resource_id=%s: %s", row.id, type(error).__name__
+        )
+        return Checked("transient")
+    if credential_id is not None:
+        credential = (
+            await db.execute(
+                select(Credential.status, Credential.user_id, Credential.definition_key).where(
+                    Credential.id == credential_id
+                )
+            )
+        ).first()
+        if credential is None or credential.status != "active":
+            # Usable for a start (``auth_needed``) but not connected: reconnect it.
+            found = _reconnect(row, credential, credential_id, tool_names, subject)
+            return Checked("unresolved", tuple(found))
+    if req.get("reason") == "scope_upgrade":
+        connect = req.get("connect")
+        wanted = _scopes(connect.get("scope") if isinstance(connect, Mapping) else None)
+        if not wanted <= _scopes((values or {}).get("scope")):
+            return Checked("unresolved")
+    return Checked("resolved")
+
+
+def _reconnect(
+    row: Tool | McpServer,
+    credential: Any,
+    credential_id: uuid.UUID,
+    tool_names: Sequence[str],
+    subject: RunSubject,
+) -> list[dict[str, Any]]:
+    """The requirement for a bound credential that is not ``active``: an expired
+    connection of its owner (a company MCP credential has no one to reconnect it)."""
+    from app.models.mcp_server import McpServer
+
+    if credential is None:
+        return []
+    if isinstance(row, McpServer):
+        item = from_mcp_auth(
+            server_id=row.id,
+            server_name=row.name,
+            credential_id=credential_id,
+            credential_user_id=credential.user_id,
+            definition_key=credential.definition_key,
+            requester_user_id=subject.context.user_id,
+            tool_names=tool_names,
+        )
+        return [item] if item is not None else []
+    return from_missing(
+        [
+            {
+                "resource_type": "tool",
+                "resource_id": row.id,
+                "resource_name": row.name,
+                "kind": "expired",
+                "subject_user_id": credential.user_id,
+                "credential_id": credential_id,
+                "definition_key": credential.definition_key,
+                "tool_names": list(tool_names) or [row.name],
+            }
+        ],
+        None,
+        requester_user_id=subject.context.user_id,
+    )
+
+
+async def check_requirement(
+    db: AsyncSession, subject: RunSubject, req: Mapping[str, Any]
+) -> CheckResult:
+    """``resolved`` | ``unresolved`` | ``transient`` for one stored requirement (2-5)."""
+    return (await inspect_requirement(db, subject, req)).verdict
+
+
 __all__ = [
     "CONNECTION_KEY",
+    "CheckResult",
+    "Checked",
     "LEFT_OUT_BY_KEY",
     "SKIPPED_KEY",
     "LeftOut",
     "VERSION",
     "attach",
+    "card_semantics",
+    "check_requirement",
     "connection_error",
     "card_enabled",
     "details_of",
@@ -433,6 +655,7 @@ __all__ = [
     "from_mcp_auth",
     "from_missing",
     "from_subject_mismatch",
+    "inspect_requirement",
     "is_published",
     "kind_for_definition",
     "merged",

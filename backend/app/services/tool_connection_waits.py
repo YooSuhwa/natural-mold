@@ -6,6 +6,7 @@ takes the conversation lock first. ``request_checks`` touches wait rows only.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
@@ -13,7 +14,7 @@ from datetime import timedelta
 from typing import Any, Final
 
 from fastapi import HTTPException
-from sqlalchemy import Select, or_, select
+from sqlalchemy import ColumnElement, Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import require_private_conversation
@@ -23,7 +24,11 @@ from app.exceptions import AppError, ConflictError, NotFoundError
 from app.models.conversation import Conversation
 from app.models.conversation_run import utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
-from app.models.tool_connection_wait import ACTIVE, ToolConnectionWait
+from app.models.tool_connection_wait import (
+    ACTIVE,
+    ToolConnectionWait,
+    ToolConnectionWaitCredential,
+)
 from app.schemas.tool_connection_wait import ToolConnectionWaitResponse
 from app.services.ag_ui_read_target import conversation_output_policy
 from app.services.connection_publish import config_viewable_for
@@ -33,6 +38,9 @@ from app.services.conversation_run_queue_mutations import (
     lock_owned_conversation,
     require_queue_executable,
 )
+from app.services.tool_connection_wait_store import set_requirements
+
+logger = logging.getLogger(__name__)
 
 SNAPSHOT_WINDOW: Final = timedelta(hours=24)
 ROLLED_BACK: Final = "rolled_back"
@@ -167,6 +175,138 @@ async def request_checks(
     return waits
 
 
+async def request_checks_after_change(
+    db: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    credential_id: uuid.UUID | None,
+    user_id: uuid.UUID | None = None,
+    org_id: uuid.UUID | None = None,
+) -> None:
+    """D6: after a credential change has committed, ask for a check of the active waits it
+    may resolve: the changing user's own (``user_id`` in ``org_id``) and those whose
+    requirements name ``credential_id``. A short transaction of its own; a failure is only
+    logged, so the credential response stays a success (the card's check or the next
+    change wakes the wait). The conditions are explicit even in a scoped session."""
+    targets: list[ColumnElement[bool]] = []
+    if user_id is not None and org_id is not None:
+        targets.append(
+            and_(ToolConnectionWait.user_id == user_id, ToolConnectionWait.org_id == org_id)
+        )
+    if credential_id is not None:
+        targets.append(
+            ToolConnectionWait.id.in_(
+                select(ToolConnectionWaitCredential.wait_id).where(
+                    ToolConnectionWaitCredential.tenant_id == tenant_id,
+                    ToolConnectionWaitCredential.credential_id == credential_id,
+                )
+            )
+        )
+    if not targets:
+        return
+    try:
+        ids = await db.scalars(
+            select(ToolConnectionWait.id).where(
+                ToolConnectionWait.tenant_id == tenant_id,
+                ToolConnectionWait.status.in_(ACTIVE),
+                or_(*targets),
+            )
+        )
+        await request_checks(db, set(ids))
+        await db.commit()
+    except Exception as error:
+        logger.warning(
+            "tool connection check request failed credential_id=%s: %s",
+            credential_id,
+            type(error).__name__,
+        )
+        try:
+            await db.rollback()
+        except Exception:
+            logger.warning("tool connection check request rollback failed", exc_info=True)
+
+
+def _owner_items(items: object) -> list[dict[str, Any]]:
+    """Owner-repair requirements naming the owner's credential, not yet notified."""
+    found = []
+    for item in items if isinstance(items, list) else ():
+        connect = item.get("connect") if isinstance(item, Mapping) else None
+        if (
+            isinstance(connect, Mapping)
+            and item.get("reason") == "owner_repair"
+            and connect.get("credential_id")
+            and not connect.get("owner_notified")
+        ):
+            found.append(dict(item))
+    return found
+
+
+async def notify_wait_owners(db: AsyncSession, wait_id: uuid.UUID) -> list[str]:
+    """2-6: after the transaction that created a wait has committed, tell the owners of its
+    ``owner_repair`` connections (``connection.owner_needed``, merged per credential for 24
+    hours). The run key is ``wait:<id>``, so one wait notifies once. Only the requirements
+    whose owner got a notice are marked ``connect.owner_notified``, on the wait's current
+    requirements under its row lock while it is active (a check job's change in between
+    stays). Returns the notified credential ids; failures are logged, never raised."""
+    from app.agent_runtime.runtime.connection_guard_items import notify_owner
+
+    try:
+        wait = await db.get(ToolConnectionWait, wait_id, populate_existing=True)
+        if wait is None or wait.status not in ACTIVE:
+            return []
+        tenant_id = str(wait.tenant_id)
+        owners = _owner_items(wait.requirements)
+        await db.rollback()
+        if not owners:
+            return []
+        items = [
+            {
+                "resource_type": (item.get("resource") or {}).get("type"),
+                "resource_name": (item.get("resource") or {}).get("name"),
+                "credential_id": str(item["connect"]["credential_id"]),
+                "tool_names": item.get("tool_names") or [],
+            }
+            for item in owners
+        ]
+        notified = await notify_owner(
+            items,
+            run=f"wait:{wait_id}",
+            tenants={item["credential_id"]: tenant_id for item in items},
+        )
+        if not notified:
+            return []
+        locked = await db.scalar(
+            select(ToolConnectionWait)
+            .where(ToolConnectionWait.id == wait_id, ToolConnectionWait.status.in_(ACTIVE))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked is None:
+            await db.rollback()
+            return notified
+        current = [dict(item) for item in locked.requirements or [] if isinstance(item, Mapping)]
+        for item in current:
+            connect = item.get("connect")
+            if (
+                item.get("reason") == "owner_repair"
+                and isinstance(connect, Mapping)
+                and str(connect.get("credential_id")) in notified
+            ):
+                item["connect"] = {**connect, "owner_notified": True}
+        await set_requirements(db, locked, current)
+        await db.commit()
+        return notified
+    except Exception as error:
+        logger.warning(
+            "tool connection owner notice failed wait_id=%s: %s", wait_id, type(error).__name__
+        )
+        try:
+            await db.rollback()
+        except Exception:
+            logger.warning("tool connection owner notice rollback failed", exc_info=True)
+        return []
+
+
 @dataclass(frozen=True, slots=True)
 class CanceledWait:
     target_kind: str
@@ -271,9 +411,11 @@ __all__ = [
     "CHECKPOINT_CANCEL_CODE",
     "CanceledWait",
     "cancel_wait",
+    "notify_wait_owners",
     "owned_wait",
     "public_requirements",
     "request_checks",
+    "request_checks_after_change",
     "snapshot_item",
     "snapshot_waits",
     "wait_not_found",
