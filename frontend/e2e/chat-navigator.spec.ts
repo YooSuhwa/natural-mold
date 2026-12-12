@@ -148,7 +148,7 @@ async function mockApi(route: Route) {
       json: {
         id: 'user-1',
         email: 'e2e@moldy.dev',
-        name: 'E2E User',
+        name: '김서윤',
         is_super_user: true,
       },
     })

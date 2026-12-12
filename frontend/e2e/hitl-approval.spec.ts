@@ -1,3 +1,4 @@
+import { examples } from './captures/shareable.cjs'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import { test, expect } from './fixtures'
 import type { APIRequestContext, Locator, Page, Request } from '@playwright/test'
@@ -157,7 +158,7 @@ test.describe('HITL tool approval — reject', () => {
       await request.post(`${API}/api/agents`, {
         headers: csrf,
         data: {
-          name: `E2E HITL Reject Agent ${Date.now()}`,
+          name: examples.ko.reportAgent,
           system_prompt: 'Use execute_in_skill exactly when the scripted model requests it.',
           model_id: scripted.id,
           skill_ids: [skillId],
@@ -168,7 +169,7 @@ test.describe('HITL tool approval — reject', () => {
     const conv = (await (
       await request.post(`${API}/api/agents/${agentId}/conversations`, {
         headers: csrf,
-        data: { title: 'HITL Reject E2E' },
+        data: { title: examples.ko.reportTitle },
       })
     ).json()) as { id: string }
     conversationId = conv.id
@@ -204,7 +205,7 @@ test.describe('HITL tool approval — reject', () => {
       const form = page.locator('form[data-moldy-thread-composer]').last()
       const composer = form.locator('textarea[data-moldy-composer-input="true"]')
       await expect(composer).toBeVisible()
-      await composer.fill('mcp 도구 사용 승인 HITL')
+      await composer.fill(examples.ko.reportPrompt)
       await expect(form.locator('button[type="submit"]')).toBeEnabled({ timeout: 30_000 })
       await composer.press('Enter')
 
@@ -234,7 +235,7 @@ test.describe('HITL tool approval — reject', () => {
         )
         .toBe('idle')
       const artifacts = await getJson<{ display_name: string }[]>(request, api + '/artifacts')
-      expect(artifacts.map((a) => a.display_name)).not.toContain('moldy-docx-demo.docx')
+      expect(artifacts).toEqual([])
 
       expect(commands.length).toBe(2)
       const [snapshot] = await Promise.all([

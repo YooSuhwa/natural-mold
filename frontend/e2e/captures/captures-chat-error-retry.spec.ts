@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { API_BASE, apiPostJson, expect, isRecord, test, type CsrfHeaders } from '../fixtures'
 import {
@@ -63,11 +64,11 @@ test.describe('Chat error + retry captures', () => {
       request,
       csrfHeaders,
       agentId,
-      '에러 재시도 캡쳐',
+      '도착한 자료 확인',
     )
     await gotoChat(page, agentId, conversationId)
 
-    const runId = await sendMessageForRun(page, conversationId, 'E2E_ERROR 강제 실패 시나리오')
+    const runId = await sendMessageForRun(page, conversationId, examples.ko.tour.ERROR)
     await waitForRunStatus(request, conversationId, runId, 'failed')
 
     const retryButton = page.getByRole('button', { name: '다시 시도' })

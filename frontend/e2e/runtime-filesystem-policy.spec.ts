@@ -225,7 +225,7 @@ test.describe('stored runtime filesystem policy E2E', () => {
       const setup = await createRuntimePolicyAgent(
         request,
         csrfHeaders,
-        `E2E Runtime Inspect Agent ${unique}`,
+        '파일 검토 도우미',
         'inspect',
         [skillId],
         (createdAgentId) => {
@@ -299,7 +299,7 @@ test.describe('stored runtime filesystem policy E2E', () => {
       const setup = await createRuntimePolicyAgent(
         request,
         csrfHeaders,
-        `E2E Runtime Artifact Agent ${unique}`,
+        '파일 작성 도우미',
         'artifact_write',
         [],
         (createdAgentId) => {

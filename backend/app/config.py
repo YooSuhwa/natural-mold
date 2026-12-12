@@ -248,9 +248,11 @@ class Settings(AuthzSettings):
     resend_from: str = ""
 
     e2e_seed_user_enabled: bool = False
+    e2e_capture_tour: bool = False
+    e2e_fixture_locale: Literal["ko", "en"] = "ko"
     e2e_user_email: str = "playwright-e2e@moldy.dev"
     e2e_user_password: str = "correct horse battery staple 42"  # noqa: S105 — local E2E seed account; inert unless e2e_seed_user_enabled
-    e2e_user_name: str = "E2E User"
+    e2e_user_name: str = ""
     e2e_scripted_model_enabled: bool = False
     e2e_test_helpers_enabled: bool = False
     e2e_llm_base_url: str = ""

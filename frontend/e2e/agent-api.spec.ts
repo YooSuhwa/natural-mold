@@ -29,7 +29,7 @@ test.describe('Agent API deployment & keys', () => {
 
   let csrf: Record<string, string>
   let agentId: string
-  const agentName = `E2E API Agent ${Date.now()}`
+  const agentName = '문서 접수 도우미'
   const keyName = `E2E API Key ${Date.now()}`
 
   test.beforeAll(async ({ request }) => {

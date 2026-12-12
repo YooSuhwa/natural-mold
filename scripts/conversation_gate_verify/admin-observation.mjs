@@ -186,7 +186,7 @@ async function checkMember(ctx, org, policyPath) {
   const member = await ctx.context.browser().newContext({baseURL:ctx.appUrl, locale:'ko-KR'})
   try {
     const registered = await member.request.post(ctx.apiUrl + '/api/auth/register', {
-      data:{email:address, password:'Verify-' + randomUUID() + '!', name:'Verify Member', invitation_token:inv.token},
+      data:{email:address, password:'Verify-' + randomUUID() + '!', name:'이서연', invitation_token:inv.token},
     })
     assert.equal(registered.status(), 201)
     const {csrf_token: csrf} = await registered.json()

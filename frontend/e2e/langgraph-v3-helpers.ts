@@ -135,10 +135,9 @@ export async function setupLangGraphV3Agent(request: APIRequestContext): Promise
   const csrfHeaders = await loginApi(request)
   const modelId = await scriptedModelId(request)
   const skillId = await installDocxSkill(request, csrfHeaders)
-  const unique = Date.now()
   const child = await createAgent(request, csrfHeaders, {
-    name: `E2E LangGraph v3 Child ${unique}`,
-    description: 'Deterministic delegated subagent for LangGraph v3 E2E.',
+    name: '자료 조사원',
+    description: '보고서에 필요한 자료를 조사하고 출처를 정리합니다.',
     system_prompt: 'Return the deterministic E2E_SUBAGENT response.',
     model_id: modelId,
     tool_ids: [],
@@ -148,9 +147,11 @@ export async function setupLangGraphV3Agent(request: APIRequestContext): Promise
     middleware_configs: [],
   })
   const parent = await createAgent(request, csrfHeaders, {
-    name: `E2E LangGraph v3 Agent ${unique}`,
-    description: 'Deterministic LangGraph v3 runtime E2E fixture.',
-    system_prompt: 'Use write_todos, the delegated child subagent, and execute_in_skill.',
+    name: '보고서 작성 도우미',
+    description: '조사한 내용을 바탕으로 주간 보고서를 작성합니다.',
+    system_prompt: process.env.E2E_CAPTURE_TOUR === '1'
+      ? '자료 조사는 ' + stringField(child, 'runtime_name', 'child agent') + '에게 맡기세요.'
+      : 'Use write_todos, the delegated child subagent, and execute_in_skill.',
     model_id: modelId,
     tool_ids: [],
     mcp_tool_ids: [],
@@ -162,7 +163,7 @@ export async function setupLangGraphV3Agent(request: APIRequestContext): Promise
     request,
     `${API_BASE}/api/agents/${stringField(parent, 'id', 'parent agent')}/conversations`,
     csrfHeaders,
-    { title: 'LangGraph v3 E2E conversation' },
+    { title: '주간 보고서 작성' },
   )
   if (!isRecord(conversation)) throw new Error('conversation create did not return an object')
   return {

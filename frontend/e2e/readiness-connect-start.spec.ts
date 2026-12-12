@@ -18,7 +18,7 @@ async function scriptedAgent(request: Parameters<typeof loginApi>[0]) {
   const model = models.find(isSeededScriptedModel)
   if (!model) throw new Error('Scripted model is not seeded')
   const agent = (await apiPostJson(request, `${API_BASE}/api/agents`, csrf, {
-    name: `E2E 인사 도우미 ${Date.now()}`,
+    name: '인사 안내 도우미',
     model_id: model.id,
     system_prompt: 'Answer briefly.',
   })) as IdRow

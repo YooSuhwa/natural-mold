@@ -74,12 +74,47 @@ DB_SYNC="postgresql://gate_verify_app:$APP_DB_PASSWORD@127.0.0.1:$PG_PORT/moldy"
     replace_once(up, "# 3) Backend.", activate + "\n# 3) Backend.")
 
 
+def update_legacy_display_names(scripts: Path, journeys: Path) -> None:
+    up = scripts / "up.sh"
+    source = up.read_text()
+    up.write_text(
+        source.replace(
+            'USER_EMAIL="verify-$RUN_ID@moldy.dev"',
+            'USER_EMAIL="seoyun.kim@example.com"',
+        )
+        .replace('USER_NAME "Verify User"', 'USER_NAME "김서윤"')
+        .replace("E2E_USER_NAME=Verify User", "E2E_USER_NAME=김서윤")
+    )
+    replacements = {
+        "agent-create-manual.mjs": {
+            "`Verify Manual Agent ${Date.now()}`": "'일정 관리 도우미'"
+        },
+        "chat-send.mjs": {
+            "`Verify Chat Agent ${Date.now()}`": "'업무 정리 도우미'",
+            "'Verify chat'": "'업무 메모 정리'",
+        },
+        "hitl-reject.mjs": {
+            "`Verify HITL Agent ${Date.now()}`": "'문서 발행 도우미'",
+            "'Verify HITL'": "'주간 보고서 발행'",
+        },
+    }
+    for filename, names in replacements.items():
+        journey = journeys / filename
+        if journey.is_file():
+            source = journey.read_text()
+            for old, new in names.items():
+                source = source.replace(old, new)
+            journey.write_text(source)
+
+
 def prepare(run: str, skill: Path, local: bool, *, rls: bool = False) -> Path:
     scripts = ROOT / ARTIFACTS / "harness" / run / "scripts"
     if scripts.parent.exists():
         raise SystemExit(f"Run {run} already exists. Use a new run ID.")
     shutil.copytree(skill / "scripts", scripts)
-    shutil.copytree(skill / "journeys", scripts.parent / "journeys")
+    journeys = scripts.parent / "journeys"
+    shutil.copytree(skill / "journeys", journeys)
+    update_legacy_display_names(scripts, journeys)
     source = scripts.parent / "backend" / "app"
     shutil.copytree(
         ROOT / "backend/app",
@@ -186,11 +221,11 @@ def main() -> None:
         capture_frontend(args.run, scripts)
     if args.action == "down" and process.returncode == 0:
         state = ROOT / ARTIFACTS / "run-state/runs" / args.run / "state.env"
-        state.write_text(
-            "".join(
+        state.write_bytes(
+            b"".join(
                 line
-                for line in state.read_text().splitlines(keepends=True)
-                if not line.startswith(("USER_PASSWORD=", "PG_PASSWORD="))
+                for line in state.read_bytes().splitlines(keepends=True)
+                if not line.startswith((b"USER_PASSWORD=", b"PG_PASSWORD="))
             )
         )
         shutil.rmtree(scripts.parent / "backend", ignore_errors=True)

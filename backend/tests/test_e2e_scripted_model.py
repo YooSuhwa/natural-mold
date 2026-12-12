@@ -65,7 +65,9 @@ from app.agent_runtime.e2e_scripted_model import (
     TOOL_GROUP_SEPARATE_TOOL,
     E2EScriptedChatModel,
 )
+from app.config import settings
 from app.models.model import Model
+from app.seed.e2e_examples import EXAMPLES
 from app.seed.e2e_scripted_model import (
     E2E_SCRIPTED_MODEL_NAME,
     E2E_SCRIPTED_PROVIDER,
@@ -837,6 +839,145 @@ def test_e2e_scripted_model_emits_hitl_approval_tool_call_for_explicit_marker() 
     ]
 
 
+@pytest.mark.parametrize(
+    ("prompt", "filename", "confirmation"),
+    [
+        (
+            "주간 보고서를 문서로 만들어줘. 도구를 실행하기 전에 내 승인을 받아줘.",
+            "weekly-report.ko.json",
+            "주간 보고서",
+        ),
+        (
+            "Please draft the weekly report. Ask me for approval before you run the document tool",
+            "weekly-report.json",
+            "The weekly report is ready",
+        ),
+    ],
+)
+def test_weekly_report_capture(prompt: str, filename: str, confirmation: str) -> None:
+    model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
+        [{"name": "execute_in_skill"}]
+    )
+    request = HumanMessage(content=prompt)
+    result = model.invoke([request])
+    call = result.tool_calls[0]
+    assert call["args"]["command"] == (
+        f"node scripts/create_docx.cjs --input examples/{filename} --output weekly-report.docx"
+    )
+    response = model.invoke(
+        [
+            request,
+            result,
+            ToolMessage(content="OUTPUT_FILES: weekly-report.docx", tool_call_id=call["id"]),
+        ]
+    )
+    assert confirmation in response.content
+
+
+def test_tour_uses_natural_prompts_without_changing_control_messages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
+        [{"name": "execute_in_skill"}, {"name": "ask_user"}]
+    )
+    prompts = EXAMPLES["ko"]["tour"]
+    monkeypatch.setattr(settings, "e2e_capture_tour", True)
+    choice = model.invoke([HumanMessage(content=prompts["ASK_USER_FRUIT"])])
+    assert choice.tool_calls[0]["name"] == "ask_user"
+    result = model.invoke([HumanMessage(content=prompts["HITL_MULTI"])])
+    assert len(result.tool_calls) == 2
+    assert all("weekly-report.ko.json" in call["args"]["command"] for call in result.tool_calls)
+    assert len({call["args"]["command"] for call in result.tool_calls}) == 2
+    completed = model.invoke(
+        [
+            HumanMessage(content=prompts["HITL_MULTI"]),
+            result,
+            *[ToolMessage(content="ok", tool_call_id=call["id"]) for call in result.tool_calls],
+        ]
+    )
+    assert "주간 보고서" in completed.content
+    chart = model.invoke([HumanMessage(content=prompts["UI_DATA_CHART"])])
+    assert chart.tool_calls[0]["name"] == "visualize_data"
+    monkeypatch.setattr(settings, "e2e_capture_tour", False)
+    original = model.invoke([HumanMessage(content=HITL_MULTI_MARKER)])
+    assert original.tool_calls[0]["args"] == HITL_MULTI_TOOL_CALLS[0]["args"]
+
+
+@pytest.mark.asyncio
+async def test_capture_chart_uses_same_policy_and_renders_only_with_demo_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.agent_runtime.tool_factory import create_builtin_tool
+    from app.agent_runtime.ui_data_projection import ui_data_from_tool_result
+    from app.tools.keys import ref_of
+    from app.tools.risk import get_tool_risk
+
+    key = "builtin:e2e_ui_data_demo"
+    monkeypatch.setattr(settings, "e2e_capture_tour", False)
+    original = create_builtin_tool(key)
+    assert original is not None and original.name == "e2e_ui_data_demo"
+    monkeypatch.setattr(settings, "e2e_capture_tour", True)
+    chart = create_builtin_tool(key)
+    assert chart is not None and chart.name == "visualize_data"
+    assert ref_of(chart).key == ref_of(original).key == key
+    assert get_tool_risk(chart) == get_tool_risk(original)
+    result = await chart.ainvoke({"kind": "chart"})
+    assert "요일별 처리 건수" in result
+    assert ui_data_from_tool_result(chart.name, result, tool_call_id="chart") == []
+    for name in (chart.name, original.name):
+        assert ui_data_from_tool_result(name, result, tool_call_id="chart", demo_enabled=True)
+    monkeypatch.setattr(settings, "e2e_capture_tour", False)
+    assert not ui_data_from_tool_result(chart.name, result, tool_call_id="chart", demo_enabled=True)
+
+
+@pytest.mark.parametrize("key", ["SLOW_STREAM", "VISUAL_SLOW_STREAM"])
+def test_capture_stream_matches_complete_reply(key: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "e2e_capture_tour", True)
+    model = E2EScriptedChatModel(slow_stream_delay_seconds=0)
+    messages = [HumanMessage(content=EXAMPLES["ko"]["tour"][key])]
+    reply = model.invoke(messages).content
+    assert "E2E" not in reply
+    assert reply == "".join(chunk.content for chunk in model.stream(messages))
+
+
+def test_meeting_agenda_capture_in_korean() -> None:
+    model = E2EScriptedChatModel(model="document-artifact-scripted")
+    result = model.invoke([HumanMessage(content="내일 제품 회의에서 확인할 안건을 정리해줘.")])
+    assert "내일 제품 회의" in result.content
+    assert "E2E" not in result.content
+
+
+def test_e2e_scripted_model_requests_approval_for_weekly_report() -> None:
+    model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
+        [{"name": "execute_in_skill"}]
+    )
+
+    result = model.invoke(
+        [
+            HumanMessage(
+                content=(
+                    "Draft the weekly report. Ask me for approval before you run the document tool."
+                ),
+            )
+        ]
+    )
+
+    assert result.tool_calls == [
+        {
+            "name": "execute_in_skill",
+            "args": {
+                "skill_directory": "/skills/docx-document",
+                "command": (
+                    "node scripts/create_docx.cjs --input examples/weekly-report.json "
+                    "--output weekly-report.docx"
+                ),
+            },
+            "id": "call_weekly_report",
+            "type": "tool_call",
+        }
+    ]
+
+
 def test_e2e_scripted_model_emits_two_execute_in_skill_tool_calls_for_hitl_multi() -> None:
     model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
         [{"name": "execute_in_skill"}]
@@ -1205,5 +1346,5 @@ async def test_seed_e2e_scripted_model_creates_model_when_enabled(
             .where(Model.model_name == E2E_SCRIPTED_MODEL_NAME)
         )
     ).scalar_one()
-    assert model.display_name == "E2E Scripted Document Model"
+    assert model.display_name == "몰디 문서 모델"
     assert model.supports_function_calling is True

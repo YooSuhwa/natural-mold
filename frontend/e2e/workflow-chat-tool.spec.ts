@@ -100,21 +100,20 @@ test.describe('workflow as a chat tool', () => {
     const models = (await (await request.get(`${API}/api/models`)).json()) as unknown[]
     const scripted = models.find(isSeededScriptedModel)
     if (!scripted) throw new Error('the seeded scripted model should exist')
-    const stamp = Date.now()
     const agent = (name: string) =>
       post<{ id: string }>(request, csrf, '/api/agents', {
         name,
         system_prompt: '고객 문의를 처리합니다.',
         model_id: scripted.id,
       })
-    const classifier = await agent(`E2E 분류 ${stamp}`)
-    const chat = await agent(`E2E 상담 ${stamp}`)
+    const classifier = await agent('문의 분류 도우미')
+    const chat = await agent('고객 상담 도우미')
     chatAgentId = chat.id
     const created = await post<{ id: string; draft_revision: number }>(
       request,
       csrf,
       '/api/workflows',
-      { name: `E2E 문의 처리 ${stamp}` },
+      { name: '고객 문의 처리' },
     )
     workflowId = created.id
     const saved = await post<{ draft_revision: number }>(
@@ -138,7 +137,7 @@ test.describe('workflow as a chat tool', () => {
     await panel.getByLabel('붙일 워크플로').selectOption(workflowId)
     await panel.getByRole('button', { name: '붙이기' }).click()
     await expect(panel.getByRole('list', { name: '붙인 워크플로' })).toContainText(
-      'E2E 문의 처리',
+      '고객 문의 처리',
       SLOW,
     )
 
@@ -147,7 +146,7 @@ test.describe('workflow as a chat tool', () => {
       request,
       csrf,
       `/api/agents/${chatAgentId}/conversations`,
-      { title: 'E2E 워크플로 도구' },
+      { title: '중복 결제 문의' },
     )
     await page.goto(`/agents/${chatAgentId}/conversations/${conversation.id}`)
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
@@ -155,7 +154,7 @@ test.describe('workflow as a chat tool', () => {
     await composer.fill('E2E_CALL_WORKFLOW E2E_WORKFLOW_YES 결제가 두 번 됐어요')
     await composer.press('Enter')
 
-    const card = page.getByRole('region', { name: /^워크플로 E2E 문의 처리/ })
+    const card = page.getByRole('region', { name: /^워크플로 고객 문의 처리/ })
     await expect(card).toContainText('승인 대기', SLOW)
     await card.getByRole('button', { name: '승인 후 계속' }).click()
     await expect(card).toContainText('완료', SLOW)

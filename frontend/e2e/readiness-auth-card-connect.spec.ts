@@ -38,7 +38,7 @@ test.describe('Auth card → connect → continue (E2E #5)', () => {
     const model = models.find(isSeededScriptedModel)
     if (!model) throw new Error('Scripted model is not seeded')
     const agent = (await apiPostJson(request, `${API_BASE}/api/agents`, csrf, {
-      name: `E2E 인증 카드 ${Date.now()}`,
+      name: '계정 설정 도우미',
       model_id: model.id,
       system_prompt: 'Post to Slack.',
     })) as IdRow

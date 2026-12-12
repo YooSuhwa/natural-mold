@@ -127,6 +127,8 @@ async def generate_followup_suggestion(
     """Return ONE follow-up suggestion for the conversation tail, or ``None``."""
 
     if settings.e2e_scripted_model_enabled:
+        if settings.e2e_fixture_locale == "en":
+            return "Summarize this in a table."
         return E2E_FOLLOWUP_SUGGESTION
 
     try:

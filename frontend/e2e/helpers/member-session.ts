@@ -4,6 +4,8 @@ import { z } from 'zod'
 
 import { API_BASE, apiGetJson, apiJson, apiPostJson, type CsrfHeaders } from '../fixtures'
 
+export const MEMBER_NAME = '이서연'
+
 interface MemberInvitation {
   readonly email: string
   readonly token: string
@@ -14,7 +16,7 @@ export async function registerMember(page: Page, invitation?: MemberInvitation) 
     await page.request.post(`${API_BASE}/api/auth/register`, {
       data: {
         email: invitation?.email ?? `member-${randomUUID()}@moldy.dev`,
-        name: 'E2E Member',
+        name: MEMBER_NAME,
         password: 'E2E member password 42!',
         ...(invitation ? { invitation_token: invitation.token } : {}),
       },

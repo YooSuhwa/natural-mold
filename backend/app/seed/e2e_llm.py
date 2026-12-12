@@ -140,11 +140,12 @@ async def seed_e2e_llm(db: AsyncSession) -> Model | None:
             .limit(1)
         )
     ).scalar_one_or_none()
+    display_name = f"LiteLLM ({model_name})"
     if model is None:
         model = Model(
             provider=E2E_LLM_DEFINITION_KEY,
             model_name=model_name,
-            display_name=f"E2E LiteLLM ({model_name})",
+            display_name=display_name,
             base_url=base_url,
             default_credential_id=default_credential_id,
             is_default=False,
@@ -160,6 +161,8 @@ async def seed_e2e_llm(db: AsyncSession) -> Model | None:
         await db.flush()
         logger.info("seed_e2e_llm: created model %s", model_name)
     else:
+        if model.source == "seed" and model.display_name == f"E2E LiteLLM ({model_name})":
+            model.display_name = display_name
         model.base_url = base_url
         model.default_credential_id = default_credential_id
         model.is_visible = True

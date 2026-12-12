@@ -31,7 +31,7 @@ async function createScriptedAgent(
     await request.post(`${API_BASE}/api/agents`, {
       headers: csrfHeaders,
       data: {
-        name: `E2E Run Summary ${Date.now()}`,
+        name: '진행 상황 요약 도우미',
         system_prompt: 'Return the deterministic scripted response.',
         model_id: model.id,
       },

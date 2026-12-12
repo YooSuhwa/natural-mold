@@ -1,0 +1,27 @@
+{
+  "title": "Weekly Product Report",
+  "subtitle": "Product Planning",
+  "sections": [
+    {
+      "heading": "This week",
+      "bullets": [
+        "Reviewed the onboarding prototype with the support team.",
+        "Prioritized the feedback for the next design iteration."
+      ]
+    },
+    {
+      "heading": "Next week",
+      "bullets": [
+        "Test the revised onboarding flow with five participants.",
+        "Review the results and agree on the release checklist."
+      ]
+    }
+  ],
+  "table": {
+    "headers": ["Action item", "Owner"],
+    "rows": [
+      ["Update the onboarding prototype", "Product Design"],
+      ["Prepare participant sessions", "User Research"]
+    ]
+  }
+}

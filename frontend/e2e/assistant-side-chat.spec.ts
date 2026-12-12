@@ -38,7 +38,7 @@ async function createSideChatFixture(request: APIRequestContext): Promise<SideCh
   if (!scripted) throw new Error('The isolated scripted model was not seeded')
 
   const agent = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
-    name: `E2E Side Chat ${Date.now()}`,
+    name: '업무 정리 비서',
     system_prompt: 'Exercise the independent assistant side chat.',
     model_id: scripted.id,
   })
@@ -47,7 +47,7 @@ async function createSideChatFixture(request: APIRequestContext): Promise<SideCh
     request,
     `${API_BASE}/api/agents/${agentId}/conversations`,
     csrfHeaders,
-    { title: 'E2E Side Chat' },
+    { title: '프로젝트 메모' },
   )
   return {
     agentId,
@@ -156,7 +156,7 @@ test.describe('Independent assistant side chat', () => {
     await settingsItem.dispatchEvent('click')
     await expect(page).toHaveURL(new RegExp(`/agents/${fixture.agentId}/settings`))
     const settingsName = main.getByPlaceholder('에이전트 이름')
-    await settingsName.fill('E2E Side Chat unsaved')
+    await settingsName.fill('업무 메모 도우미')
 
     await page.getByRole('button', { name: 'AI Assistant' }).click()
     await expect(
@@ -164,7 +164,7 @@ test.describe('Independent assistant side chat', () => {
     ).toBeVisible()
     await expect(page.getByTestId('assistant-side-chat')).not.toHaveAttribute('aria-modal')
     await expect(main.getByRole('button', { name: '저장', exact: true }).first()).toBeEnabled()
-    await expect(settingsName).toHaveValue('E2E Side Chat unsaved')
+    await expect(settingsName).toHaveValue('업무 메모 도우미')
     await page.screenshot({ path: testInfo.outputPath('desktop-retained-side-chat.png') })
     await page.setViewportSize({ width: 1600, height: 900 })
     await page.screenshot({ path: testInfo.outputPath('wide-retained-side-chat.png') })

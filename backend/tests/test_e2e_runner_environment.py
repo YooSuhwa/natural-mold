@@ -124,3 +124,13 @@ def test_chat_goal_notifications_only_forward_scripted_full_opt_in(
     monkeypatch.setenv("E2E_CHAT_GOAL_NOTIFICATIONS", "true")
     with pytest.raises(E2eContractError, match="invalid_chat_goal_notifications"):
         _environment(tmp_path, "scripted-full")
+
+
+def test_localized_captures_do_not_silently_replace_the_full_tour(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("E2E_FIXTURE_LOCALE", "en")
+    assert _environment(tmp_path, "scripted-capture")["E2E_FIXTURE_LOCALE"] == "en"
+    monkeypatch.setenv("E2E_CAPTURE_TOUR", "1")
+    with pytest.raises(E2eContractError, match="invalid_capture_tour"):
+        _environment(tmp_path, "scripted-capture")

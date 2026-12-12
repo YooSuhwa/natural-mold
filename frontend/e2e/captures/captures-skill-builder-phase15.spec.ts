@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { test, expect, loginApi, API_BASE } from '../fixtures'
@@ -15,7 +16,7 @@ const BACKEND_DATA = path.join('..', 'backend', 'data')
 
 const CREATE_REQUEST = '회의록에서 담당자, 할 일, 마감일을 표로 정리하는 스킬을 만들어줘'
 const IMPROVE_REQUEST = '요약 형식을 표 기반으로 개선해줘'
-const SCRIPTED_REPLY = 'E2E scripted document model is ready.'
+const SCRIPTED_REPLY = '요청하신 내용을 확인했어요.'
 
 test.describe('스킬 빌더 Phase 1.5 — 자동 첫 메시지 + 바이너리 finalize 캡처', () => {
   test.skip(process.env.E2E_CAPTURE_TOUR !== '1', 'Set E2E_CAPTURE_TOUR=1 to run the capture tour')
@@ -124,7 +125,7 @@ test.describe('스킬 빌더 Phase 1.5 — 자동 첫 메시지 + 바이너리 f
       await expect(composer).toHaveValue('', { timeout: 10_000 })
     }
 
-    await sendMessage(`E2E_SKILL_BUILDER_WRITE /skill-drafts/${sessionId}`)
+    await sendMessage(examples.ko.tour.SKILL_BUILDER_WRITE)
     await expect(page.getByText('드래프트 파일을 작성했습니다').last()).toBeVisible({
       timeout: 45_000,
     })
@@ -134,7 +135,7 @@ test.describe('스킬 빌더 Phase 1.5 — 자동 첫 메시지 + 바이너리 f
     await fs.mkdir(assetDir, { recursive: true })
     await fs.writeFile(path.join(assetDir, 'logo.png'), pngBytes)
 
-    await sendMessage('E2E_SKILL_BUILDER_VALIDATE')
+    await sendMessage(examples.ko.tour.SKILL_BUILDER_VALIDATE)
     await expect(page.getByText('드래프트 검증을 실행했습니다').last()).toBeVisible({
       timeout: 45_000,
     })
@@ -144,7 +145,7 @@ test.describe('스킬 빌더 Phase 1.5 — 자동 첫 메시지 + 바이너리 f
     await settle(page)
     await capture(page, WAVE, '05-binary-draft-validated.png')
 
-    await sendMessage('E2E_SKILL_BUILDER_FINALIZE')
+    await sendMessage(examples.ko.tour.SKILL_BUILDER_FINALIZE)
     await expect(page.getByText('finalize_skill').last()).toBeVisible({ timeout: 45_000 })
     await settle(page, 300)
     await capture(page, WAVE, '06-binary-finalize-approval.png')

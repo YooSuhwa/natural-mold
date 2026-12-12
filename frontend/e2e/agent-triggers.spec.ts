@@ -34,7 +34,7 @@ test.describe('Agent schedule triggers', () => {
       await request.post(`${API}/api/agents`, {
         headers: csrf,
         data: {
-          name: 'E2E Trigger Agent',
+          name: '팀 소식 도우미',
           system_prompt: 'x',
           model_id: litellmModel.id,
           identity_mode: 'fixed',

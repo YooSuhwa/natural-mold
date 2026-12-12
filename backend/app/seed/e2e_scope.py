@@ -22,6 +22,7 @@ from app.models.organization import (
     TenantRoleGrant,
 )
 from app.models.user import User
+from app.seed.e2e_examples import EXAMPLES
 
 E2E_TENANT_ID: Final = uuid5(NAMESPACE_URL, "moldy/e2e-tenant")
 E2E_ORG_ID: Final = uuid5(NAMESPACE_URL, "moldy/e2e-organization")
@@ -42,11 +43,13 @@ def unavailable_scope() -> AppError:
 
 async def seed_e2e_scope(db: AsyncSession, user: User) -> None:
     """Enroll the development fixture explicitly without reopening suspended scope."""
+    example = EXAMPLES[settings.e2e_fixture_locale]
+    company_name, org_name = example["company"], example["team"]
     tenant = await db.get(Tenant, E2E_TENANT_ID)
     if tenant is None:
         tenant = Tenant(
             id=E2E_TENANT_ID,
-            name="E2E Company",
+            name=company_name,
             slug="moldy-e2e",
             secrets_namespace=f"tenants/{E2E_TENANT_ID}",
             settings={},
@@ -66,12 +69,14 @@ async def seed_e2e_scope(db: AsyncSession, user: User) -> None:
         await db.flush()
     if tenant.status != "active":
         raise unavailable_scope()
+    if tenant.name in {"E2E Company", EXAMPLES["ko"]["company"], EXAMPLES["en"]["company"]}:
+        tenant.name = company_name
     org = await db.get(Organization, E2E_ORG_ID)
     if org is None:
         org = Organization(
             id=E2E_ORG_ID,
             tenant_id=E2E_TENANT_ID,
-            name="E2E Organization",
+            name=org_name,
             slug="e2e",
             is_default=True,
         )
@@ -79,6 +84,8 @@ async def seed_e2e_scope(db: AsyncSession, user: User) -> None:
         await db.flush()
     if org.tenant_id != E2E_TENANT_ID or org.status != "active":
         raise unavailable_scope()
+    if org.name in {"E2E Organization", EXAMPLES["ko"]["team"], EXAMPLES["en"]["team"]}:
+        org.name = org_name
     subjects = [
         UserSubject(E2E_TENANT_ID, user.id, frozenset({E2E_ORG_ID})),
         OrgSubject(E2E_ORG_ID),
