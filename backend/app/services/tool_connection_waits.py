@@ -14,11 +14,12 @@ from datetime import timedelta
 from typing import Any, Final
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, Select, and_, or_, select
+from sqlalchemy import ColumnElement, Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
+from app.authz.tool_connection_wait_scope import owned_wait_predicate
 from app.credentials import connection_requirements as requirements
 from app.exceptions import AppError, ConflictError, NotFoundError
 from app.models.conversation import Conversation
@@ -57,9 +58,8 @@ def _viewer_waits(
     """The viewer's own waits on the conversation, without rolled-back ones."""
     return select(ToolConnectionWait).where(
         ToolConnectionWait.conversation_id == conversation_id,
-        ToolConnectionWait.user_id == context.user_id,
+        owned_wait_predicate(context.user_id, context.org_id),
         ToolConnectionWait.tenant_id == context.tenant_id,
-        ToolConnectionWait.org_id == context.org_id,
         or_(
             ToolConnectionWait.continuation.is_(None),
             ToolConnectionWait.continuation != ROLLED_BACK,
@@ -190,9 +190,7 @@ async def request_checks_after_change(
     change wakes the wait). The conditions are explicit even in a scoped session."""
     targets: list[ColumnElement[bool]] = []
     if user_id is not None and org_id is not None:
-        targets.append(
-            and_(ToolConnectionWait.user_id == user_id, ToolConnectionWait.org_id == org_id)
-        )
+        targets.append(owned_wait_predicate(user_id, org_id))
     if credential_id is not None:
         targets.append(
             ToolConnectionWait.id.in_(
