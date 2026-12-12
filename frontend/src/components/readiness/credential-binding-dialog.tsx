@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import { KeyRoundIcon, PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
@@ -34,6 +34,8 @@ interface CredentialBindingDialogProps {
   readonly agentName?: string | null
   readonly canContinue?: () => boolean
   readonly onConnected?: () => void
+  readonly mode?: 'choose' | 'create'
+  readonly createNotice?: ReactNode
 }
 
 function errorKey(error: unknown): 'typeMismatch' | 'notPerUser' | 'failed' {
@@ -50,6 +52,8 @@ export function CredentialBindingDialog({
   agentName,
   canContinue,
   onConnected,
+  mode = 'choose',
+  createNotice,
 }: CredentialBindingDialogProps) {
   const t = useTranslations('readiness.binding')
   const { data: credentials } = useCredentials()
@@ -57,6 +61,9 @@ export function CredentialBindingDialog({
   const { data: definitions } = useCredentialTypes()
   const { authorize } = useOAuthAuthorize()
   const [creating, setCreating] = useState(false)
+  const [created, setCreated] = useState(false)
+  const createdRef = useRef(false)
+  const createOnly = mode === 'create'
   const [awaitingOAuthId, setAwaitingOAuthId] = useState<string | null>(null)
   const mineId = useId()
   const { definitionKey } = target
@@ -128,8 +135,37 @@ export function CredentialBindingDialog({
           flowRef.current = null
           setAwaitingOAuthId(null)
           toast.error(t(errorKey(error)))
+          if (createOnly) {
+            createdRef.current = false
+            setCreated(false)
+            onOpenChange(false)
+          }
         },
       },
+    )
+  }
+
+  if (createOnly) {
+    return (
+      <CredentialCreateModal
+        open={open && !created}
+        onOpenChange={(next) => {
+          if (!next && !createdRef.current) onOpenChange(false)
+        }}
+        presetDefinitionKey={definitionKey ?? undefined}
+        initialName={target.resourceName}
+        authorizeOAuth
+        canContinue={canContinue}
+        notice={createNotice}
+        onCreated={(credentialId, options) => {
+          createdRef.current = true
+          setCreated(true)
+          void connect(
+            credentialId,
+            options?.oauthStarted ? { popup: options.popup, started: true } : undefined,
+          )
+        }}
+      />
     )
   }
 

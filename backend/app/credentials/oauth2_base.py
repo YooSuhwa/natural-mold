@@ -8,9 +8,14 @@ by acquiring ``SELECT ... FOR UPDATE`` before invoking :func:`refresh_oauth_toke
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, Literal
+
+import httpx
 
 from app.credentials.domain import CredentialDefinition
+from app.outbound.destination import OutboundBlockedError
+
+RefreshFailure = Literal["transient", "rejected"]
 
 
 def _coerce_epoch(value: Any) -> float | None:
@@ -82,4 +87,30 @@ async def refresh_oauth_token(
     return refreshed
 
 
-__all__ = ["is_token_expired", "refresh_oauth_token"]
+def classify_refresh_failure(exc: BaseException) -> RefreshFailure:
+    """``transient`` only for provider/network trouble worth retrying as is.
+
+    5xx/429 answers and transport errors (timeouts, connection, read, protocol) are
+    transient. ``OutboundBlockedError`` is the SSRF guard refusing a destination and
+    counts as rejected, except a DNS lookup failure (``OSError`` cause). Everything
+    else (400/401/403, missing configuration, a response without a token) is rejected.
+    """
+
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return "transient" if status >= 500 or status == 429 else "rejected"
+    if isinstance(exc, OutboundBlockedError):
+        return "transient" if isinstance(exc.__cause__, OSError) else "rejected"
+    if isinstance(exc, httpx.UnsupportedProtocol | httpx.ProxyError):
+        return "rejected"
+    if isinstance(exc, httpx.TransportError):
+        return "transient"
+    return "rejected"
+
+
+__all__ = [
+    "RefreshFailure",
+    "classify_refresh_failure",
+    "is_token_expired",
+    "refresh_oauth_token",
+]

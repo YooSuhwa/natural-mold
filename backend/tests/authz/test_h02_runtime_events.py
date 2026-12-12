@@ -120,8 +120,8 @@ async def test_owner_needed_goes_to_the_credential_owner_once_per_run(
     await items.notify_owner([item, item], run="h02-run-1", tenants=tenants)
     await items.notify_owner([item], run="h02-run-1", tenants=tenants)
     await items.notify_owner([item], run="h02-run-2", tenants=tenants)
-    await items.notify_owner([{"credential_id": "not-a-uuid"}], run="h02-run-3")
-    await items.notify_owner([item], run="h02-run-4")
+    await items.notify_owner([{"credential_id": "not-a-uuid"}], run="h02-run-3", tenants={})
+    await items.notify_owner([item], run="h02-run-4", tenants={})
     [row] = await rows(OTHER_USER_ID)
     assert (row.kind, row.target_type, row.target_id, row.actor_id) == (
         "connection.owner_needed",
@@ -146,18 +146,18 @@ async def test_owner_notice_is_retried_after_a_failed_or_slow_write(monkeypatch)
     from app.agent_runtime.runtime import connection_guard_items as items
 
     item = {"credential_id": "c-retry", "resource_name": "Slack"}
-    sent = AsyncMock(side_effect=[False, True, True])
+    sent = AsyncMock(side_effect=[None, set(), set()])
     monkeypatch.setattr(items, "owner_needed", sent)
-    await items.notify_owner([item], run="h02-retry")
-    await items.notify_owner([item], run="h02-retry")
-    await items.notify_owner([item], run="h02-retry")
+    await items.notify_owner([item], run="h02-retry", tenants={})
+    await items.notify_owner([item], run="h02-retry", tenants={})
+    await items.notify_owner([item], run="h02-retry", tenants={})
     assert sent.await_count == 2
 
-    async def slow(*_: object) -> bool:
+    async def slow(*_: object) -> set[object]:
         await asyncio.sleep(5)
-        return True
+        return set()
 
     monkeypatch.setattr(items, "owner_needed", slow)
     monkeypatch.setattr(items, "OWNER_NOTIFY_TIMEOUT", 0.05)
-    await items.notify_owner([item], run="h02-slow")
+    await items.notify_owner([item], run="h02-slow", tenants={})
     assert ("h02-slow", "c-retry") not in items._NOTIFIED

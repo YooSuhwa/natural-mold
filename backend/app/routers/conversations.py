@@ -20,6 +20,7 @@ from app.routers import (
     conversation_traces,
     conversation_transcript,
     independent_chat_jobs,
+    tool_connection_waits,
 )
 
 router = APIRouter(tags=["conversations"])
@@ -33,6 +34,7 @@ router.include_router(conversation_traces.router)
 router.include_router(conversation_run_management.router)
 router.include_router(conversation_run_inputs.router)
 router.include_router(conversation_run_steers.router)
+router.include_router(tool_connection_waits.router)
 router.include_router(conversation_inbox.router)
 router.include_router(conversation_ag_ui_commands.router)
 router.include_router(conversation_ag_ui_v1_read.router)

@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.authz.execution_lock_cursor import ExecutionProofError
+from app.credentials import connection_requirements as requirements
 from app.exceptions import AppError
 from app.routers.conversation_gate_http import AG_UI_SUBMIT
 from app.security.conversation_access_log import (
@@ -126,6 +127,11 @@ def register_exception_handlers(app: FastAPI) -> None:
                 await audit_service.record_platform_event_best_effort(**event)
             else:
                 await audit_service.record_event_best_effort(tenant=org_context, **event)
+        if requirements.requirements_of(exc):
+            current_user = getattr(request.state, "current_user", None)
+            requirements.publish(
+                exc, viewer_user_id=getattr(current_user, "id", None), can_view_config=False
+            )
         error: dict[str, object] = {"code": exc.code, "message": exc.message}
         if exc.details is not None:
             error["details"] = jsonable_encoder(exc.details)

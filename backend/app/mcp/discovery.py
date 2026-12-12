@@ -87,6 +87,8 @@ async def test_server(db: AsyncSession, server: McpServer) -> dict[str, Any]:
         observed = review.observe(await _server_tools(db, server), probe["tools"], server.url)
         await db.flush()
         await notify_review_needed(db, server, list(observed.flagged))
+    elif probe.get("status") == "transient":
+        server.last_error = probe.get("error")
     else:
         err = (probe.get("error") or "").lower()
         if probe.get("status") == "auth_needed" or any(

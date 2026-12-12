@@ -39,7 +39,7 @@ async def accept_resume(
     context: OrgContext,
     user: CurrentUser,
     conversation: Conversation,
-    request: Request,
+    request: Request | None,
     entries: Sequence[ResumeEntry],
     admission: CommandAdmission,
 ) -> AgUiRunBinding:

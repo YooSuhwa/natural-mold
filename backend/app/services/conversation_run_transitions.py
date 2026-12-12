@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, cast
 
 from sqlalchemy import select
@@ -27,6 +27,7 @@ from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_diges
 from app.chat_recovery.model_attempts import new_model_attempt_budget
 from app.config import settings
 from app.conversation_runs.room_controls import supports_room_controls
+from app.credentials import connection_requirements as requirements
 from app.database import TenantScoped
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError
@@ -86,6 +87,7 @@ async def _transition(
     interrupt_id: str | None = None,
     error_code: str | None = None,
     error_message: str | None = None,
+    connection: Sequence[Mapping[str, Any]] = (),
     cancellation_ack_worker_id: str | None = None,
     allow_workerless_cancellation_ack: bool = False,
     require_unstarted: bool = False,
@@ -162,6 +164,11 @@ async def _transition(
                 cancellation_ack_worker_id=cancellation_ack_worker_id,
                 allow_workerless_cancellation_ack=allow_workerless_cancellation_ack,
             )
+            if effective_status == "failed" and connection:
+                run.metadata_json = {
+                    **(run.metadata_json or {}),
+                    requirements.CONNECTION_KEY: [dict(item) for item in connection],
+                }
             if (
                 effective_status == "failed"
                 and error_code == PARTIAL_STREAM_ERROR
@@ -224,8 +231,11 @@ async def _transition_to_running(
     room_clock_id: uuid.UUID | None = None,
     room_news: tuple[uuid.UUID, uuid.UUID] | None = None,
     room_peer_stamp: str | None = None,
+    connection_skipped: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[ConversationRun | None, bool]:
     """``queued -> running`` 전이 시도. ``(run, started)`` 반환.
+
+    ``connection_skipped``: optional tools the run starts without, kept on the run.
 
     cancel API 가 워커 기동 전에 ``queued -> canceling`` 을 커밋했거나 sweep 이
     먼저 terminal 로 보냈을 수 있다. 이때 무조건 전이하면 ``ValueError`` 가
@@ -290,6 +300,7 @@ async def _transition_to_running(
             "running",
             worker_instance_id=worker_instance_id,
         )
+        requirements.record_skipped(run, connection_skipped)
         if (
             recovery_config is not None
             and run.source in {"chat", "start"}

@@ -98,9 +98,11 @@ async def test_call_401_is_not_retried_and_asks_for_auth(monkeypatch, marked) ->
         "items": [
             {
                 "resource_type": "mcp_server",
+                "resource_id": "11111111-1111-1111-1111-111111111111",
                 "resource_name": "Slack",
                 "tool_names": ["post_message"],
                 "credential_id": "22222222-2222-2222-2222-222222222222",
+                "definition_key": None,
                 "fixable_by": "me",
                 "connect": {"kind": "oauth"},
             }

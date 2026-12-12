@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from ag_ui.core import ActivityMessage, AssistantMessage, Interrupt, ToolMessage, UserMessage
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,6 +29,11 @@ class SnapshotQuotaStop(BaseModel):
 class AgUiSnapshotMessageLink(_SnapshotModel):
     message_id: str
     quota_stop: SnapshotQuotaStop | None = Field(default=None, exclude_if=lambda v: v is None)
+    connection_skipped: list[dict[str, Any]] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    """Public connection requirements of the optional tools the answer's run started
+    without (on the run's last answer only)."""
     ui_message_id: str | None = None
     run_id: str | None = None
     physical_run_id: str | None = None
@@ -76,6 +81,21 @@ class SnapshotSubagent(_SnapshotModel):
     todos: list[SnapshotTodo] = Field(default_factory=list)
 
 
+class SnapshotConnectionWait(_SnapshotModel):
+    """One of the viewer's own connection waits (2-7). ``source_run_id`` is the failed or
+    interrupted run of a retry or checkpoint wait, null for an input wait."""
+
+    wait_id: str
+    target_kind: str
+    status: str
+    continuation: str | None = None
+    last_outcome: str | None = None
+    source_run_id: str | None = None
+    input_id: str | None = None
+    continuation_run_id: str | None = None
+    requirements: list[dict[str, Any]] = Field(default_factory=list)
+
+
 type PublicMessage = Annotated[
     UserMessage | AssistantMessage | ToolMessage | ActivityMessage, Field(discriminator="role")
 ]
@@ -103,6 +123,10 @@ class AgUiSnapshot(_SnapshotModel):
     position: int | None = None
     failed_physical_run_id: str | None = None
     error_code: str | None = None
+    connection: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
+    connection_waits: list[SnapshotConnectionWait] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     partial_output: PartialOutput | None = None
     messages: list[PublicMessage] = Field(default_factory=list)
     message_links: list[AgUiSnapshotMessageLink] = Field(default_factory=list)

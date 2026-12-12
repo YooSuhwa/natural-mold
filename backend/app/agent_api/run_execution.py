@@ -121,6 +121,7 @@ async def execute_owned_wait(request: ApiOwnedExecution) -> str | ApiAwaitingApp
         request.conversation_id,
         request.root_agent_id,
         request.context,
+        connection_skipped=tuple(request.config.connection_skipped),
     )
 
     async def operation() -> str | ApiAwaitingApproval:
@@ -161,6 +162,7 @@ async def stream_owned_run(request: ApiOwnedExecution) -> AsyncGenerator[str, No
         request.root_agent_id,
         request.context,
         write_completion=request.write_completion,
+        connection_skipped=tuple(request.config.connection_skipped),
     )
 
     async def operation() -> AsyncGenerator[str, None]:

@@ -22,8 +22,11 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +41,7 @@ from app.authz.run_decisions import require_decided
 from app.authz.runtime import runtime_authz
 from app.authz.service import AuthzService
 from app.authz.service_types import Verdict
+from app.credentials import connection_requirements as requirements
 from app.credentials.boundary import ResolvedCredential, SecretValues, open_values
 from app.credentials.company_use import company_credential_usable, is_company_credential
 from app.credentials.run_subject import RunSubject
@@ -53,6 +57,29 @@ from app.models.tool import Tool
 
 logger = logging.getLogger(__name__)
 Resource = Tool | McpServer
+_UNREPAIRABLE_CODE = "MCP_CREDENTIAL_AUTH_NEEDED"
+_STRICT: ContextVar[frozenset[requirements.LeftOut] | None] = ContextVar(
+    "connections_strict", default=None
+)
+
+
+@contextmanager
+def connections_strict(left_out: Iterable[requirements.LeftOut] | None) -> Iterator[None]:
+    """Inside the block, only the links in ``left_out`` (resource and the run account that
+    left it out) may still be left out; every other optional link resolves as required.
+    ``None`` changes nothing.
+
+    A resume continues calls planned with the run's first tool list: a link the first run
+    already left out stays out, but a link it had must not silently disappear (an approved
+    call would hit an unknown tool), so its broken connection fails the resume as before.
+    """
+    token = _STRICT.set(None if left_out is None else frozenset(left_out))
+    try:
+        yield
+    finally:
+        _STRICT.reset(token)
+
+
 USABLE_STATUSES = frozenset({"active", "auth_needed"})
 
 
@@ -71,10 +98,20 @@ CREDENTIAL_POLICY_COLUMNS = load_only(
 )
 
 
-def subject_mismatch() -> ValidationError:
-    return ValidationError(
+MismatchReason = Literal["shared_unusable", "identity", "company", "room_scope", "not_found"]
+
+
+def subject_mismatch(
+    *, reason: MismatchReason, connection: dict[str, Any] | None = None
+) -> ValidationError:
+    """``CREDENTIAL_SUBJECT_MISMATCH``; only ``shared_unusable`` is a connection requirement
+    (the public message never changes)."""
+    error = ValidationError(
         "CREDENTIAL_SUBJECT_MISMATCH", "credential is not available for this agent run identity"
     )
+    if reason == "shared_unusable" and connection is not None:
+        requirements.attach(error, [connection])
+    return error
 
 
 def _platform(row: Resource) -> bool:
@@ -102,7 +139,90 @@ class RunCredentialResolver:
         self.authz = authz or runtime_authz()
         self.read_only = subject.read_only or db is None
         self.missing: list[dict[str, str]] = []
+        self.connection_missing: list[dict[str, Any]] = []
+        self.skipped: list[dict[str, Any]] = []
+        self._skipped: set[tuple[str, uuid.UUID]] = set()
         self._opened: dict[uuid.UUID, dict[str, Any] | None] = {}
+        self._servers: dict[uuid.UUID, McpResolution | None] = {}
+
+    def skipped_resource(self, kind: str, resource_id: uuid.UUID) -> bool:
+        """Whether an optional ``kind`` (``tool``/``mcp_server``) was left out."""
+        return (kind, resource_id) in self._skipped
+
+    def _may_skip(self, required: bool, kind: str, resource_id: uuid.UUID) -> bool:
+        if required or self.read_only:
+            return False
+        allowed = _STRICT.get()
+        if allowed is None:
+            return requirements.card_enabled()
+        return (kind, str(resource_id), self._account()) in allowed
+
+    def _account(self) -> str:
+        return str(self.subject.account_user_id)
+
+    async def _optional[T](
+        self,
+        kind: str,
+        row: Resource,
+        tool_names: Sequence[str],
+        resolve: Callable[[], Awaitable[T]],
+    ) -> T | None:
+        """Run ``resolve`` for an optional link: a missing or broken connection leaves the
+        link out (``None``) and records its requirement instead of failing the run."""
+        missing, connection_missing = len(self.missing), len(self.connection_missing)
+        try:
+            result = await resolve()
+        except AppError as error:
+            found = requirements.requirements_of(error)
+            if not found and error.code != _UNREPAIRABLE_CODE:
+                raise
+            logger.info("optional %s %s left out: %s", kind, row.id, error.code)
+            if not found:
+                found = [self._unrepairable(kind, row)]
+            self._skip(kind, row.id, found, tool_names)
+            return None
+        if len(self.missing) == missing:
+            return result
+        entries = self.connection_missing[connection_missing:]
+        found = requirements.from_missing(
+            entries,
+            {str(row.id): list(tool_names)},
+            requester_user_id=self.subject.context.user_id,
+        )
+        del self.missing[missing:]
+        del self.connection_missing[connection_missing:]
+        self._skip(kind, row.id, found, tool_names)
+        return None
+
+    def _unrepairable(self, kind: str, row: Resource) -> dict[str, Any]:
+        """A left-out link no one can reconnect from a card (a company credential): the
+        answer still says it ran without it, with no button."""
+        item = requirements.requirement(
+            reason="owner_repair",
+            resource_type=kind,
+            resource_id=row.id,
+            resource_name=str(_loaded(row, "name") or ""),
+            subject_user_id=None,
+            requester_user_id=self.subject.context.user_id,
+            connect_kind="none",
+            credential_id=row.credential_id,
+        )
+        item["connect"]["kind"] = "none"
+        return item
+
+    def _skip(
+        self,
+        kind: str,
+        resource_id: uuid.UUID,
+        found: Sequence[Mapping[str, Any]],
+        tool_names: Sequence[str],
+    ) -> None:
+        self._skipped.add((kind, resource_id))
+        for req in found:
+            item = {**req, "required": False, requirements.LEFT_OUT_BY_KEY: self._account()}
+            if not item.get("tool_names"):
+                item["tool_names"] = list(dict.fromkeys(tool_names))
+            self.skipped.append(item)
 
     async def require_resource(self, row: Resource, kind: str, not_found: AppError) -> None:
         """The 11.1 subject's ``can_use`` on a resource the run account does not own."""
@@ -148,7 +268,7 @@ class RunCredentialResolver:
         else:
             return None
         if credential is None:
-            raise subject_mismatch()
+            raise subject_mismatch(reason="not_found")
         ctx = self.subject.context
         if is_company_credential(credential, ctx.tenant_id):
             return await self._company(credential)
@@ -162,9 +282,24 @@ class RunCredentialResolver:
             ctx.org_id,
             ctx.tenant_id,
         ):
-            raise subject_mismatch()
+            raise subject_mismatch(reason="identity")
         if credential.status not in USABLE_STATUSES and not self.read_only:
-            raise subject_mismatch()
+            raise subject_mismatch(
+                reason="shared_unusable",
+                connection=(
+                    requirements.from_subject_mismatch(
+                        resource_type=_kind_of(row),
+                        resource_id=row.id,
+                        resource_name=_loaded(row, "name") or "",
+                        credential_id=credential.id,
+                        credential_user_id=credential.user_id,
+                        definition_key=credential.definition_key,
+                        requester_user_id=self.subject.context.user_id,
+                    )
+                    if requirements.card_enabled()
+                    else None
+                ),
+            )
         return credential
 
     async def _company(self, credential: Credential) -> Credential:
@@ -181,7 +316,7 @@ class RunCredentialResolver:
             run_source=self.subject.principal.run_source,
             authz=self.authz,
         ):
-            raise subject_mismatch()
+            raise subject_mismatch(reason="company")
         return credential
 
     async def bound(
@@ -202,30 +337,59 @@ class RunCredentialResolver:
         credential = await self.db.scalar(query)
         if credential is None:
             return self._missing(kind, row, "missing")
-        if self.read_only or await self._usable(credential, row):
+        if self.read_only:
             return credential
-        return self._missing(kind, row, "unusable")
+        problem = await self._unusable(credential, row)
+        if problem is None:
+            return credential
+        return self._missing(kind, row, "unusable", credential if problem == "expired" else None)
 
-    def _missing(self, kind: str, row: Resource, reason: str) -> None:
+    def _missing(
+        self, kind: str, row: Resource, reason: str, expired: Credential | None = None
+    ) -> None:
+        """``reason`` is the public ``details.resources`` value; ``expired`` is the account's
+        own credential of the right definition that is not usable (reconnect it), anything
+        else must be re-bound."""
         self.missing.append({"resource_type": kind, "resource_id": str(row.id), "reason": reason})
+        if not requirements.card_enabled():
+            return
+        name = _loaded(row, "name") or ""
+        self.connection_missing.append(
+            {
+                "resource_type": kind,
+                "resource_id": str(row.id),
+                "resource_name": name,
+                "kind": "expired" if expired is not None else "missing",
+                "subject_user_id": (
+                    expired.user_id if expired is not None else self.subject.account_user_id
+                ),
+                "credential_id": expired.id if expired is not None else None,
+                "definition_key": _loaded(row, "credential_definition_key"),
+                "tool_names": [name] if kind == "tool" and name else [],
+            }
+        )
 
-    async def _usable(self, credential: Credential, row: Resource) -> bool:
+    async def _unusable(
+        self, credential: Credential, row: Resource
+    ) -> Literal["expired", "rebind"] | None:
+        """``None`` when usable; ``expired`` when only the credential's state blocks it."""
         ctx, account = self.subject.context, self.subject.account_user_id
         if (
             credential.is_system
-            or credential.status not in USABLE_STATUSES
             or (credential.org_id, credential.tenant_id) != (ctx.org_id, ctx.tenant_id)
             or credential.definition_key != row.credential_definition_key
         ):
-            return False
+            return "rebind"
         if account != ctx.user_id and self.db is not None:
             member = await self.db.scalar(
                 active_memberships(account).where(Organization.id == ctx.org_id).limit(1)
             )
             if member is None:
-                return False
+                return "rebind"
+        if credential.status not in USABLE_STATUSES:
+            return "expired" if credential.user_id == account else "rebind"
         if credential.user_id == account:
-            return True
+            return None
         principal = Principal(
             "user", account, ctx.org_id, run_source=self.subject.principal.run_source
         )
@@ -234,9 +398,9 @@ class RunCredentialResolver:
             await self._require(principal, obj, credential.org_id, authorization_error("not_found"))
         except AppError as denied:
             if denied.status in (403, 404):
-                return False
+                return "rebind"
             raise
-        return True
+        return None
 
     async def _open(self, credential: Credential) -> dict[str, Any] | None:
         from app.authz.room_execution_context import RoomExecutionContext
@@ -245,7 +409,7 @@ class RunCredentialResolver:
         if isinstance(context, RoomExecutionContext):
             allowed = context.allowed_connections
             if allowed is not None and credential.id not in allowed:
-                raise subject_mismatch()
+                raise subject_mismatch(reason="room_scope")
         if credential.id not in self._opened:
             try:
                 self._opened[credential.id] = await (
@@ -286,15 +450,40 @@ class RunCredentialResolver:
             ),
         )
 
-    async def tool(self, tool: Tool) -> ResolvedCredential | None:
+    async def tool(self, tool: Tool, *, required: bool = True) -> ResolvedCredential | None:
+        """``required=False`` (card flag): a missing or broken connection leaves the tool out
+        (``skipped_resource``) instead of failing the run."""
         await self.require_resource(tool, "tool", tool_not_found())
+        if self._may_skip(required, "tool", tool.id):
+            name = _loaded(tool, "name")
+            return await self._optional(
+                "tool", tool, [name] if name else [], lambda: self._tool(tool)
+            )
+        return await self._tool(tool)
+
+    async def _tool(self, tool: Tool) -> ResolvedCredential | None:
         credential = await self.credential_for(tool, "tool")
         if credential is None:
             return None
         return self._resolved(credential, tool, "tool", await self._open(credential))
 
-    async def mcp(self, server: McpServer) -> McpResolution | None:
-        """``None`` for a server without URL (not emitted by the runtime)."""
+    async def mcp(
+        self, server: McpServer, *, required: bool = True, tool_names: Sequence[str] = ()
+    ) -> McpResolution | None:
+        """``None`` for a server without URL (not emitted by the runtime) or an optional
+        server left out. Resolved once per server: its tools share one refresh."""
+        if server.id in self._servers:
+            return self._servers[server.id]
+        if self._may_skip(required, "mcp_server", server.id):
+            resolution = await self._optional(
+                "mcp_server", server, tool_names, lambda: self._mcp(server)
+            )
+        else:
+            resolution = await self._mcp(server)
+        self._servers[server.id] = resolution
+        return resolution
+
+    async def _mcp(self, server: McpServer) -> McpResolution | None:
         await self.require_resource(server, "mcp_server", mcp_server_not_found())
         if not server.url:
             if server.credential_mode != "per_user":
@@ -314,17 +503,80 @@ class RunCredentialResolver:
                 user_id=credential.user_id,
                 static_headers=static,
             )
+            if auth.status == "transient" and requirements.card_enabled():
+                raise self._temporarily_unavailable(server, credential)
             if auth.error:
                 if auth.status == "credential_not_found":
-                    raise subject_mismatch()
-                raise ValidationError("MCP_CREDENTIAL_AUTH_NEEDED", auth.error)
+                    raise subject_mismatch(reason="not_found")
+                raise self._auth_needed(server, credential, auth.error)
             values, headers = auth.credentials, auth.headers
         resolved = self._resolved(credential, server, "mcp_server", values)
         return McpResolution(resolved, values, headers)
 
-    def raise_missing(self) -> None:
+    def _auth_needed(self, server: McpServer, credential: Credential, raw: str) -> AppError:
+        """``MCP_CREDENTIAL_AUTH_NEEDED``. With the card flag the message is the fixed
+        sentence and the provider's text stays in the log."""
+        if not requirements.card_enabled():
+            return ValidationError("MCP_CREDENTIAL_AUTH_NEEDED", raw)
+        logger.info("mcp credential refresh failed credential_id=%s: %s", credential.id, raw)
+        name = _loaded(server, "name") or ""
+        message = (
+            f"{name} 계정 연결이 만료됐어요."
+            if credential.user_id is not None
+            else f"{name} 회사 계정 연결을 쓸 수 없어요. 관리자에게 알려 주세요."
+        )
+        error = ValidationError("MCP_CREDENTIAL_AUTH_NEEDED", message)
+        req = requirements.from_mcp_auth(
+            server_id=server.id,
+            server_name=name,
+            credential_id=credential.id,
+            credential_user_id=credential.user_id,
+            definition_key=credential.definition_key,
+            requester_user_id=self.subject.context.user_id,
+        )
+        return requirements.attach(error, [req] if req is not None else [])
+
+    def _temporarily_unavailable(self, server: McpServer, credential: Credential) -> AppError:
+        """``CREDENTIAL_TEMPORARILY_UNAVAILABLE`` (503): the refresh hit provider/network
+        trouble and the credential was left as it was. Without the card flag the caller
+        keeps answering the old 422 ``MCP_CREDENTIAL_AUTH_NEEDED``."""
+        name = _loaded(server, "name") or ""
+        error = AppError(
+            "CREDENTIAL_TEMPORARILY_UNAVAILABLE", f"{name}에 잠시 연결할 수 없어요.", 503
+        )
+        req = requirements.from_mcp_auth(
+            server_id=server.id,
+            server_name=name,
+            credential_id=credential.id,
+            credential_user_id=credential.user_id,
+            definition_key=credential.definition_key,
+            requester_user_id=self.subject.context.user_id,
+            transient=True,
+        )
+        return requirements.attach(error, [req] if req is not None else [])
+
+    def raise_missing(self, links: dict[str, list[str]] | None = None) -> None:
+        """``links``: resource id → tool names attached through it (for the requirement).
+        Optional links were already left out (``skipped``): what is left is required."""
         if self.missing and not self.read_only:
-            raise authorization_error("credential_binding_required", {"resources": self.missing})
+            error = authorization_error("credential_binding_required", {"resources": self.missing})
+            raise requirements.attach(
+                error,
+                requirements.from_missing(
+                    self.connection_missing,
+                    links,
+                    requester_user_id=self.subject.context.user_id,
+                ),
+            )
 
 
-__all__ = ["McpResolution", "RunCredentialResolver", "subject_mismatch"]
+def _loaded(row: object, attr: str) -> Any:
+    """The attribute if the ORM row already holds it, without triggering a lazy load."""
+    return vars(row).get(attr) if hasattr(row, "__dict__") else getattr(row, attr, None)
+
+
+def _kind_of(row: Resource) -> str:
+    return "mcp_server" if isinstance(row, McpServer) else "tool"
+
+
+__all__ = ["McpResolution", "RunCredentialResolver", "connections_strict", "subject_mismatch"]

@@ -14,6 +14,10 @@ import {
   standardPayloadsFromInterrupts,
 } from '@/lib/chat/interrupt-payload'
 import { standardInterruptToToolCalls } from '@/lib/chat/standard-interrupt'
+import { connectionReasonCopyKey } from '@/lib/chat/connection-requirement'
+import { moldyAgUiInterruptPayloads } from '@/lib/ag-ui/chat-actions-interrupts'
+import { parsePublicInterrupts } from '@/lib/ag-ui/chat-history-types'
+import { wireRequirement } from './connection-requirement-fixtures'
 
 const value = {
   type: 'auth_required',
@@ -79,7 +83,7 @@ describe('auth_required interrupts', () => {
   })
 
   it('parses items defensively (streaming or malformed args never throw)', () => {
-    expect(authRequiredItems(value)).toEqual([
+    expect(authRequiredItems(value)).toMatchObject([
       {
         resourceName: 'Slack',
         toolNames: ['post_message', 'read_channel'],
@@ -98,6 +102,114 @@ describe('auth_required interrupts', () => {
     expect(authRequiredItems({ items: '[{"resource' })).toEqual([])
     expect(authRequiredItems({ items: [null, { tool_names: 'x' }] })).toEqual([])
     expect(authRequiredItems(undefined)).toEqual([])
+  })
+
+  it('reads the connection requirement of an item when the server sends one', () => {
+    const connection = wireRequirement(
+      { reason: 'scope_upgrade', phase: 'in_run' },
+      { kind: 'oauth', credential_id: 'c1', scope: 'chat:write' },
+      { id: 'srv-slack', name: 'Slack' },
+    )
+    const [item] = authRequiredItems({
+      reason: 'scope_upgrade',
+      items: [{ ...value.items[0], connection }],
+    })
+    expect(item?.requirement).toMatchObject({
+      reason: 'scope_upgrade',
+      resource: { type: 'mcp_server', id: 'srv-slack', name: 'Slack' },
+      connect: { kind: 'oauth', credential_id: 'c1', scope: 'chat:write' },
+    })
+  })
+
+  it('builds the requirement from the old fields when connection is absent or unreadable', () => {
+    const legacy = {
+      reason: 'scope_upgrade',
+      items: [
+        { ...value.items[0], connect: { kind: 'oauth', scope: 'read:page' } },
+        { ...value.items[1], connection: { version: 2, reason: 'missing' } },
+        { resource_name: 'Notion', fixable_by: 'me' },
+      ],
+    }
+    const [slack, jira, notion] = authRequiredItems(legacy).map((item) => item.requirement)
+    expect(slack).toMatchObject({
+      reason: 'scope_upgrade',
+      phase: 'in_run',
+      required: true,
+      resource: { type: 'mcp_server', id: null, name: 'Slack' },
+      fixable_by: 'me',
+      connect: { kind: 'oauth', credential_id: 'c1', scope: 'read:page' },
+    })
+    expect(jira).toMatchObject({
+      reason: 'owner_repair',
+      resource: { id: null, name: 'Jira' },
+      fixable_by: 'owner',
+      connect: { kind: 'notify_owner', credential_id: null, scope: null, owner_notified: true },
+    })
+    expect(notion).toMatchObject({
+      reason: 'scope_upgrade',
+      resource: { type: 'tool', id: null, name: 'Notion' },
+      connect: { kind: 'binding', credential_id: null },
+    })
+    const [expired] = authRequiredItems({ reason: 'auth_needed', items: [value.items[0]] })
+    expect(expired?.requirement.reason).toBe('missing')
+  })
+
+  it('keeps owner_has_credential through the display redaction (1-A20)', () => {
+    const owner = wireRequirement(
+      { reason: 'owner_repair', fixable_by: 'owner', phase: 'in_run' },
+      { kind: 'notify_owner', owner_notified: false, owner_has_credential: true },
+      { id: null, name: 'Jira' },
+    )
+    const payload = standardPayloadFromInterrupt({
+      id: 'int-owner',
+      value: { ...value, items: [{ ...value.items[1], connection: owner }] },
+    })
+    if (!payload) throw new Error('auth_required payload was not recognized')
+    const [call] = standardInterruptToToolCalls(payload)
+    const [item] = authRequiredItems(call.args)
+    if (!item) throw new Error('auth_required item was not parsed')
+    expect(item.requirement.connect.owner_has_credential).toBe(true)
+    expect(connectionReasonCopyKey(item.requirement, 'inrun')).toBe('ownerRepairManual')
+  })
+
+  it('keeps connection and connect.scope of a reloaded in-run card (1-A26)', () => {
+    const connection = wireRequirement(
+      { reason: 'scope_upgrade', phase: 'in_run' },
+      { kind: 'oauth', credential_id: 'c1', scope: 'chat:write' },
+      { id: 'srv-slack', name: 'Slack' },
+    )
+    const [interrupt] = parsePublicInterrupts([
+      {
+        id: 'int-reload',
+        reason: 'moldy.auth_required',
+        metadata: {
+          moldy: {
+            type: 'auth_required',
+            reason: 'scope_upgrade',
+            attempt: 1,
+            items: [
+              {
+                resource_type: 'mcp_server',
+                resource_name: 'Slack',
+                fixable_by: 'me',
+                credential_id: 'c1',
+                connect: { kind: 'oauth', scope: 'chat:write' },
+                connection,
+              },
+            ],
+          },
+        },
+      },
+    ])
+    const [payload] = moldyAgUiInterruptPayloads([interrupt])
+    if (!payload) throw new Error('auth_required payload was not restored')
+    const [call] = standardInterruptToToolCalls(payload)
+    const [item] = authRequiredItems(call.args)
+    expect(item?.requirement).toMatchObject({
+      reason: 'scope_upgrade',
+      resource: { id: 'srv-slack' },
+      connect: { kind: 'oauth', credential_id: 'c1', scope: 'chat:write' },
+    })
   })
 
   it('normalizes the discriminated wire payload of the legacy and reconnect paths', () => {

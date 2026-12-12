@@ -22,6 +22,7 @@ from app.agent_runtime.protocol_events import ProtocolInterrupt
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.conversation_gate.snapshot import protect_snapshot
+from app.credentials import connection_requirements as requirements
 from app.error_codes import resume_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
@@ -56,11 +57,13 @@ from app.services.ag_ui_snapshot_runs import SnapshotRuns, snapshot_runs
 from app.services.ag_ui_snapshot_targets import load_completed_root_targets
 from app.services.ag_ui_snapshot_widgets import restore_snapshot_widgets
 from app.services.chat.secrets import collect_conversation_secret_values
+from app.services.connection_publish import config_viewable_for
 from app.services.partial_model_output import (
     PARTIAL_OUTPUT_KEY,
     PARTIAL_STREAM_ERROR,
     read_partial_output,
 )
+from app.services.tool_connection_waits import snapshot_item, snapshot_waits
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +140,55 @@ def _message_link(
         sibling_checkpoint_ids=[] if runs.independent else list(ref.sibling_checkpoint_ids),
         created_at=created,
     )
+
+
+def _skipped_by_run(runs: Mapping[UUID, ConversationRun]) -> dict[str, list[Any]]:
+    return {
+        str(run.id): items
+        for run in runs.values()
+        if isinstance(items := (run.metadata_json or {}).get(requirements.SKIPPED_KEY), list)
+        and items
+    }
+
+
+def _public(items: object, context: OrgContext, *, can_view_config: bool) -> list[dict[str, Any]]:
+    return [
+        requirements.to_public(
+            item, viewer_user_id=context.user_id, can_view_config=can_view_config
+        )
+        for item in (items if isinstance(items, list) else ())
+        if isinstance(item, Mapping)
+    ]
+
+
+def _attach_connection_skipped(
+    messages: Sequence[Mapping[str, Any]],
+    links: Sequence[AgUiSnapshotMessageLink],
+    skipped: Mapping[str, list[Any]],
+    context: OrgContext,
+    *,
+    can_view_config: bool,
+) -> None:
+    """Show each run's skipped optional tools under its last answer (``to_public``)."""
+    if not skipped:
+        return
+    answers = {
+        message["id"]
+        for message in messages
+        if message.get("role") == "assistant" and message.get("content")
+    }
+    last: dict[str, AgUiSnapshotMessageLink] = {}
+    for link in links:
+        if (
+            link.physical_run_id is not None
+            and link.physical_run_id in skipped
+            and link.message_id in answers
+            and not link.subagent_run_id
+            and not link.parent_tool_call_id
+        ):
+            last[link.physical_run_id] = link
+    for run_id, link in last.items():
+        link.connection_skipped = _public(skipped[run_id], context, can_view_config=can_view_config)
 
 
 async def _current_interrupts(
@@ -472,6 +524,24 @@ async def load_ag_ui_snapshot(
                     link.checkpoint_id = None
                 if link.parent_checkpoint_id not in known_checkpoints:
                     link.parent_checkpoint_id = None
+        skipped = _skipped_by_run(accepted)
+        failed_connection = (
+            (failed.metadata_json or {}).get(requirements.CONNECTION_KEY) if failed else None
+        )
+        waits = await snapshot_waits(db, context, conversation.id)
+        viewable = (
+            await config_viewable_for(db, context, conversation.agent_id)
+            if skipped or failed_connection or any(wait.requirements for wait in waits)
+            else False
+        )
+        _attach_connection_skipped(
+            merged.messages, merged.message_links, skipped, context, can_view_config=viewable
+        )
+        connection = (
+            {"requirements": _public(failed_connection, context, can_view_config=viewable)}
+            if failed_connection
+            else None
+        )
         children = []
         for row in merged.subagents:
             row = dict(row)
@@ -603,6 +673,10 @@ async def load_ag_ui_snapshot(
                 "position": target.position if target else None,
                 "failedPhysicalRunId": str(failed.id) if failed else None,
                 "errorCode": error_code,
+                "connection": connection,
+                "connectionWaits": [
+                    snapshot_item(wait, context, can_view_config=viewable) for wait in waits
+                ],
                 "partialOutput": partial,
                 "messages": merged.messages,
                 "messageLinks": merged.message_links,

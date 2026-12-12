@@ -105,6 +105,7 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Case:
     monkeypatch.setattr(api, "snapshot_runs", AsyncMock(return_value=runs))
     monkeypatch.setattr(api, "replay_snapshot_run", AsyncMock(return_value=replay))
     monkeypatch.setattr(api, "read_proven_interrupts", pending)
+    monkeypatch.setattr(api, "snapshot_waits", AsyncMock(return_value=[]))
     return Case(
         AsyncSession(),
         conv,

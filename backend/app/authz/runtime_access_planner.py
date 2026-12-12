@@ -22,7 +22,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import UUID
@@ -72,6 +72,15 @@ class RuntimeAccessPlan:
     sub_agent_links: tuple[Any, ...]
     excluded: tuple[Exclusion, ...] = ()
     decided: frozenset[str] = frozenset()
+    required: Mapping[tuple[str, UUID], bool] = field(default_factory=dict, hash=False)
+    parent_required: bool = True
+    connection_skipped: tuple[dict[str, Any], ...] = field(default=(), hash=False)
+    """Optional links the credential resolver left out (connection requirement format)."""
+
+    def required_of(self, kind: str, target: UUID, declared: bool) -> bool:
+        """The readiness ``required`` of a link: a child plan's links are required only
+        when the parent's subagent link is (``parent_required``)."""
+        return self.parent_required and link_required(self.required, kind, target, declared)
 
     @property
     def excluded_capabilities(self) -> list[dict[str, str]]:
@@ -176,7 +185,15 @@ class RuntimeAccessPlanner:
             _ordered(_links(agent, name, root), draft.kept[kind]) for kind, name, _ in _LINKS
         )
         return RuntimeAccessPlan(
-            agent, subject, tools, mcp, skills, subs, tuple(draft.excluded), frozenset(decided)
+            agent,
+            subject,
+            tools,
+            mcp,
+            skills,
+            subs,
+            tuple(draft.excluded),
+            frozenset(decided),
+            required_map(draft.pending),
         )
 
     async def _assess(
@@ -251,6 +268,30 @@ class RuntimeAccessPlanner:
         return allowed
 
 
+def required_map(pending: Iterable[_Pending]) -> dict[tuple[str, UUID], bool]:
+    """``required`` after classification (a non-enforced foreign row counts as required),
+    keyed by (kind, link target)."""
+    return {
+        (item.kind, UUID(item.obj.partition(":")[2])): item.required
+        for item in pending
+        if item.link is not None
+    }
+
+
+def link_required(
+    required: Mapping[tuple[str, UUID], bool], kind: str, target: UUID, declared: bool
+) -> bool:
+    """One answer for readiness and runs: the classified value, else the link's own."""
+    return required.get((kind, target), bool(declared))
+
+
+def child_link_required(parent_plan: RuntimeAccessPlan | None, link: Any) -> bool:
+    """A subagent link's readiness ``required`` (its child's links inherit it)."""
+    if parent_plan is None:
+        return bool(link.required)
+    return parent_plan.required_of("agent", link.sub_agent_id, link.required)
+
+
 def _blocked_item(agent: Agent, item: _Pending) -> dict[str, object]:
     broken = item.reason == "broken"
     return {
@@ -291,6 +332,9 @@ __all__ = [
     "Exclusion",
     "RuntimeAccessPlan",
     "RuntimeAccessPlanner",
+    "child_link_required",
+    "link_required",
     "require_legacy_runtime_tree",
+    "required_map",
     "runtime_access_enforced",
 ]

@@ -23,6 +23,7 @@ from app.models.conversation_run_input import ConversationRunInput
 from app.services.chat.conversations import require_executable_conversation
 from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_run_queue_payload import JsonValue, validate_queue_input_payload
+from app.services.tool_connection_wait_queue import cancel_input_waits
 
 
 def queue_input_not_found() -> HTTPException:
@@ -203,6 +204,7 @@ async def delete_pending_input(
     )
     queued.status = "canceled"
     queued.revision += 1
+    await cancel_input_waits(db, queued.id)
     await db.flush()
     return queued
 

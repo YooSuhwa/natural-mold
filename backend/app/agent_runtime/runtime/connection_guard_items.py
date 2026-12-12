@@ -34,7 +34,7 @@ MCP_AUTH_ARTIFACT_KEY = "mcp_auth_error"
 BINDING_REQUIRED = "credential_binding_required"
 AuthDecision = Literal["retry", "skip", "cancel"]
 _DECISIONS: tuple[AuthDecision, ...] = ("retry", "skip", "cancel")
-_ITEM_KEY_FIELDS = ("resource_type", "resource_name", "credential_id", "fixable_by", "connect")
+_ITEM_KEY_FIELDS = ("resource_type", "credential_id", "fixable_by", "connect")
 
 DETAILS = {
     "permission_required": "this run is not allowed to use this tool",
@@ -92,18 +92,25 @@ def bundle(problems: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[str, Any] 
 
     merged: dict[str, dict[str, Any]] = {}
     reasons: list[str] = []
+    own: dict[str, str] = {}
     for reason, item in problems:
-        key = json.dumps({k: item.get(k) for k in _ITEM_KEY_FIELDS}, sort_keys=True, default=str)
+        fields = {k: item.get(k) for k in _ITEM_KEY_FIELDS}
+        fields["resource"] = item.get("resource_id") or item.get("resource_name")
+        key = json.dumps(fields, sort_keys=True, default=str)
         entry = merged.get(key)
         names = [str(name) for name in item.get("tool_names") or ()]
         if entry is None:
             merged[key] = {**item, "tool_names": list(dict.fromkeys(names))}
+            own[key] = reason
         else:
             entry["tool_names"] += [name for name in names if name not in entry["tool_names"]]
         if reason not in reasons:
             reasons.append(reason)
     if not merged:
         return None
+    if len(reasons) > 1:
+        for key, entry in merged.items():
+            entry.setdefault("reason", own[key])
     return {
         "type": "auth_required",
         "reason": reasons[0] if len(reasons) == 1 else "auth_needed",
@@ -133,8 +140,13 @@ def decision_of(response: object) -> AuthDecision | None:
     return None
 
 
-def auth_interrupt_of(message: ToolMessage) -> dict[str, Any] | None:
-    """The 11.5 payload an executed call asked for (F-12 artifact or a binding error)."""
+def auth_interrupt_of(
+    message: ToolMessage, *, resource: tuple[str, str] | None = None
+) -> dict[str, Any] | None:
+    """The 11.5 payload an executed call asked for (F-12 artifact or a binding error).
+
+    ``resource`` is the called tool's ``(type, id)``, for the binding error's item.
+    """
 
     artifact = message.artifact if isinstance(message.artifact, Mapping) else {}
     auth = artifact.get(MCP_AUTH_ARTIFACT_KEY)
@@ -142,7 +154,8 @@ def auth_interrupt_of(message: ToolMessage) -> dict[str, Any] | None:
         return dict(auth["interrupt"])
     if isinstance(message.content, str) and message.content.startswith(BINDING_REQUIRED):
         item = {
-            "resource_type": "tool",
+            "resource_type": resource[0] if resource else "tool",
+            "resource_id": resource[1] if resource else None,
             "resource_name": message.name or "tool",
             "tool_names": [message.name or "tool"],
             "credential_id": None,
@@ -153,23 +166,31 @@ def auth_interrupt_of(message: ToolMessage) -> dict[str, Any] | None:
     return None
 
 
-_NOTIFIED: OrderedDict[tuple[str, str], None] = OrderedDict()
+_NOTIFIED: OrderedDict[tuple[str, str], bool] = OrderedDict()
+"""(run, credential) keys handled, with whether the owner got a notice for it."""
 _NOTIFIED_LIMIT = 4096
 OWNER_NOTIFY_TIMEOUT = 2.0
 
 
 async def notify_owner(
-    items: Iterable[Mapping[str, Any]], *, run: str, tenants: Mapping[str, str] | None = None
-) -> None:
+    items: Iterable[Mapping[str, Any]], *, run: str, tenants: Mapping[str, str]
+) -> list[str]:
     """Owner notification for ``fixable_by=owner`` connections (11.5), once per
     (run, credential) — a resumed node re-runs its hooks — delivered as the 14.2
     ``connection.owner_needed`` notification (H-02; merged per credential for 24 hours).
+
+    ``tenants`` maps a credential id to its company; an item without one is skipped.
+    Returns the credential ids of ``items`` whose owner got (or had merged) a notice, in
+    this call or an earlier one for the same ``run``.
     """
 
     fresh: dict[tuple[str, str], Mapping[str, Any]] = {}
+    notified: list[str] = []
     for item in items:
         key = (run, str(item.get("credential_id") or item.get("resource_name")))
         if key in _NOTIFIED or key in fresh:
+            if _NOTIFIED.get(key) and key[1] not in notified:
+                notified.append(key[1])
             continue
         fresh[key] = item
         logger.info(
@@ -181,20 +202,22 @@ async def notify_owner(
             ",".join(str(name) for name in item.get("tool_names") or ()),
         )
     if not fresh:
-        return
+        return notified
     try:
-        sent = await asyncio.wait_for(
-            owner_needed(fresh.values(), tenants or {}), OWNER_NOTIFY_TIMEOUT
-        )
+        sent = await asyncio.wait_for(owner_needed(fresh.values(), tenants), OWNER_NOTIFY_TIMEOUT)
     except TimeoutError:
         logger.warning("connection_guard owner_notification timed out")
-        return
-    if not sent:
-        return
+        return notified
+    if sent is None:
+        return notified
+    written = {str(credential_id) for credential_id in sent}
     for key in fresh:
-        _NOTIFIED[key] = None
+        _NOTIFIED[key] = key[1] in written
+        if key[1] in written and key[1] not in notified:
+            notified.append(key[1])
     while len(_NOTIFIED) > _NOTIFIED_LIMIT:
         _NOTIFIED.popitem(last=False)
+    return notified
 
 
 __all__ = [

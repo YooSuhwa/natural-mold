@@ -25,6 +25,7 @@ from app.agent_runtime.runtime_component_builder import (
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.authz.agent_execution_scope import AgentExecutionTarget, require_executable_agent_tree
+from app.authz.runtime_access_planner import child_link_required
 from app.error_codes import agent_not_found
 from app.feature_settings import child_instructions_allowed
 from app.guardrails.tool_risk import skills_on
@@ -182,7 +183,9 @@ async def build_subagents_config(
             identity=child_identity,
             conversation_id=parent_cfg.thread_id,
             root=False,
+            parent_required=child_link_required(plan, link),
         )
+        parent_cfg.add_connection_skipped(child_runtime.connection_skipped)
         child_cfg = AgentConfig(
             org_context=parent_cfg.org_context,
             provider=child.model.provider,

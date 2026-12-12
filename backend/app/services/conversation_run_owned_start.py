@@ -185,6 +185,8 @@ async def prepare_owned_start(
             ),
         )
 
+    if cfg.connection_skipped:
+        transition = partial(transition, connection_skipped=cfg.connection_skipped)
     if cfg.room_controls_enabled:
         transition = partial(
             transition,

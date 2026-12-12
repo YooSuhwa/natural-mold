@@ -1,0 +1,173 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { resetRefreshBackoff } from '@/lib/api/client'
+import { csrfStore } from '@/lib/auth/csrf'
+import { wireRequirement } from '@/lib/chat/__tests__/connection-requirement-fixtures'
+import {
+  onConnectionRequired,
+  type ConnectionRequiredSignal,
+} from '@/lib/chat/connection-required-signal'
+
+import { MoldyAgUiAgent } from '../moldy-agent'
+
+const threadId = 'af17af43-5337-41c0-a578-e541b1eca95b'
+const runId = 'ddc6e709-37d2-4c6b-971d-42b51006907f'
+const inputId = '1f0e8d5e-2f8c-4a43-9a52-5bd9c7f2c001'
+const base = `/api/conversations/${threadId}/ag-ui`
+const question = '이번 주 일정 정리해 줘'
+const requirement = wireRequirement()
+
+type Call = { url: URL; method: string; body: unknown }
+
+function refuse(details: Record<string, unknown>, status = 409) {
+  return Response.json(
+    { error: { code: 'credential_binding_required', message: 'Connect first', details } },
+    { status },
+  )
+}
+
+function intercept(reply: (call: Call) => Response) {
+  const calls: Call[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input, init = {}) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString())
+      const call = {
+        url,
+        method: (init.method ?? 'GET').toUpperCase(),
+        body: init.body ? JSON.parse(String(init.body)) : undefined,
+      }
+      calls.push(call)
+      return reply(call)
+    }),
+  )
+  return calls
+}
+
+function listen() {
+  const signals: ConnectionRequiredSignal[] = []
+  const off = onConnectionRequired((signal) => signals.push(signal))
+  return { signals, off }
+}
+
+const withConnection = {
+  resources: [{ type: 'mcp_server', id: 'srv-1', name: 'Confluence' }],
+  connection: { requirements: [requirement] },
+}
+
+let off: (() => void) | undefined
+
+afterEach(() => {
+  off?.()
+  off = undefined
+  vi.unstubAllGlobals()
+  csrfStore.clear()
+  resetRefreshBackoff()
+})
+
+describe('MoldyAgUiAgent connection-required signal', () => {
+  it('announces a composer send refused for a connection, and keeps the error details (1-A2)', async () => {
+    intercept(() => refuse(withConnection))
+    const listener = listen()
+    off = listener.off
+    const onAccepted = vi.fn()
+    const agent = new MoldyAgUiAgent({ conversationId: threadId, onAccepted })
+    agent.messages = [{ id: 'user-1', role: 'user', content: question }]
+
+    await expect(agent.runAgent({ runId })).rejects.toMatchObject({
+      status: 409,
+      code: 'credential_binding_required',
+      details: withConnection,
+    })
+    expect(onAccepted).not.toHaveBeenCalled()
+    expect(listener.signals).toHaveLength(1)
+    expect(listener.signals[0]).toMatchObject({
+      conversationId: threadId,
+      status: 409,
+      code: 'credential_binding_required',
+      command: { kind: 'send', activate: true, text: question, attachmentIds: [] },
+      requirements: [
+        { reason: 'missing', resource: { type: 'mcp_server', id: 'srv-1', name: 'Confluence' } },
+      ],
+    })
+  })
+
+  it('stays silent when the refusal has no details.connection (card flag off, 1-A18)', async () => {
+    intercept(() => refuse({ resources: withConnection.resources }))
+    const listener = listen()
+    off = listener.off
+    const agent = new MoldyAgUiAgent({ conversationId: threadId })
+    agent.messages = [{ id: 'user-1', role: 'user', content: question }]
+    await expect(agent.runAgent({ runId })).rejects.toMatchObject({ status: 409 })
+    expect(listener.signals).toEqual([])
+  })
+
+  it('carries the strategy of a queue command and the input of a failed-input retry', async () => {
+    const calls = intercept(() => refuse(withConnection, 422))
+    const listener = listen()
+    off = listener.off
+    const agent = new MoldyAgUiAgent({ conversationId: threadId })
+
+    await expect(
+      agent.submitQueuedInput(
+        { id: 'request-1', text: question, attachmentIds: [] },
+        'interrupt',
+        'request-1',
+      ),
+    ).rejects.toMatchObject({ status: 422 })
+    await expect(agent.retryFailedInput(inputId, 'request-2')).rejects.toMatchObject({
+      status: 422,
+    })
+
+    expect(calls.map(({ method, url }) => [method, url.pathname])).toEqual([
+      ['POST', `${base}/runs`],
+      ['POST', `${base}/runs`],
+    ])
+    expect(listener.signals.map(({ command }) => command)).toEqual([
+      {
+        kind: 'send',
+        activate: false,
+        text: question,
+        attachmentIds: [],
+        resourceContext: [],
+        strategy: 'interrupt',
+      },
+      { kind: 'retry', retryInputId: inputId },
+    ])
+  })
+
+  it('carries the regenerate options and parent so the same command can run again (1-A14)', async () => {
+    intercept(() => refuse(withConnection))
+    const listener = listen()
+    off = listener.off
+    const agent = new MoldyAgUiAgent({ conversationId: threadId })
+    agent.messages = [{ id: 'user-1', role: 'user', content: question }]
+    const moldy = { operation: 'regenerate', checkpointId: 'cp-a', expectedHead: 'cp-b' }
+    await expect(
+      agent.runAgent({ runId, forwardedProps: { runConfig: { moldy } } }),
+    ).rejects.toMatchObject({ status: 409 })
+    expect(listener.signals.map(({ command }) => command)).toEqual([
+      { kind: 'regenerate', moldy, runConfig: { moldy }, parentId: 'user-1' },
+    ])
+  })
+
+  it('never announces for reads or resume submissions', async () => {
+    const calls = intercept(() => refuse(withConnection))
+    const listener = listen()
+    off = listener.off
+    const agent = new MoldyAgUiAgent({ conversationId: threadId })
+    await expect(agent.readSnapshot()).rejects.toMatchObject({ status: 409 })
+
+    const interruptId = 'approval-1'
+    agent.pendingInterrupts = [{ id: interruptId, reason: 'credential_required' }]
+    await expect(
+      agent.runAgent({
+        runId,
+        resume: [{ interruptId, status: 'resolved', payload: { decision: 'retry' } }],
+      }),
+    ).rejects.toMatchObject({ status: 409 })
+    expect(calls.map(({ method }) => method)).toEqual(['GET', 'POST'])
+    expect(calls[1].body).toMatchObject({ resume: [{ interruptId }] })
+    expect(listener.signals).toEqual([])
+  })
+})

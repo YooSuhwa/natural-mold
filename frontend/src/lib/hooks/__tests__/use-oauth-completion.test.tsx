@@ -109,6 +109,27 @@ describe('useOAuthAuthorize', () => {
     open.mockRestore()
   })
 
+  it('sends a widened scope as the OAuth start body (1-A12)', async () => {
+    const popup = { location: { href: 'about:blank' }, close: vi.fn(), focus: vi.fn() }
+    vi.mocked(credentialsApi.startOAuth2).mockResolvedValue({
+      authorization_url: 'https://auth.example/authorize',
+      state: 's',
+    })
+    const { result } = renderHook(() => useOAuthAuthorize(), {
+      wrapper: wrapper(new QueryClient()),
+    })
+
+    await act(async () => {
+      await result.current.authorize('cred-1', popup as unknown as Window, undefined, {
+        scope: 'read:page:confluence',
+      })
+    })
+
+    expect(credentialsApi.startOAuth2).toHaveBeenCalledWith('cred-1', {
+      scope: 'read:page:confluence',
+    })
+  })
+
   it('reports a blocked popup without starting the flow', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const { result } = renderHook(() => useOAuthAuthorize(), {

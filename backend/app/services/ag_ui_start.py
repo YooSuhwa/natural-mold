@@ -54,6 +54,7 @@ from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.conversation_run_queue_payload import input_preview, string_content
 from app.services.conversation_run_queue_promotion import interrupt_active_for_input
+from app.services.tool_connection_wait_queue import is_held
 from app.tenancy.limits import Subject, UsageLimits
 
 
@@ -76,13 +77,18 @@ async def accept_start(
     context: OrgContext,
     user: CurrentUser,
     conversation: Conversation,
-    request: Request,
+    request: Request | None,
     run_input: RunAgentInput,
     admission: CommandAdmission,
     intake: WebIntake | None = None,
     checked: CheckedPost | None = None,
+    queue_order: tuple[int, int] | None = None,
 ) -> AgUiRunBinding:
-    """Bind the validated command and work to the caller's open admission transaction."""
+    """Bind the validated command and work to the caller's open admission transaction.
+
+    Without ``request`` (a command the server submits for the user) the command can
+    neither fork nor interrupt the active run.
+    """
     if (
         admission.context != context
         or admission.conversation_id != conversation.id
@@ -157,6 +163,8 @@ async def accept_start(
         from app.services.ag_ui_fork import accept_fork
 
         assert parsed.checkpoint_id is not None  # noqa: S101 - validated fork controls
+        if request is None:
+            raise RuntimeError("A server-submitted command cannot fork the conversation")
         return await accept_fork(
             db=db,
             context=context,
@@ -215,13 +223,17 @@ async def accept_start(
         ResourceContextScope(context, agent_id, conversation.id),
         QueuedResourceContextInput(conversation.id, request_id, payload),
     )
+    priority, position = 100 if parsed.strategy == "interrupt" else 0, None
+    if queue_order is not None:
+        priority, position = queue_order
     post = UserMessage(
         conversation_id=conversation.id,
         context=context,
         client_request_id=request_id,
         input_payload=frozen,
         attachment_ids=attachments,
-        priority=100 if parsed.strategy == "interrupt" else 0,
+        priority=priority,
+        position=position,
         input_id=input_id,
         gate_path=web_input_path(conversation.source, cfg.runtime_profile),
     )
@@ -254,16 +266,19 @@ async def accept_start(
         queued_input=enqueued.queued,
     )
     if parsed.strategy == "interrupt":
-        active = await interrupt_active_for_input(
-            db,
-            conversation_id=conversation.id,
-            context=context,
-            user=user,
-            request=request,
-            admitted=checked.proof if checked else None,
-        )
-        if active is not None:
-            request.state.ag_ui_predecessor_id = active.id
+        if request is None:
+            raise RuntimeError("A server-submitted command cannot interrupt the active run")
+        if not await is_held(db, enqueued.queued.id):
+            active = await interrupt_active_for_input(
+                db,
+                conversation_id=conversation.id,
+                context=context,
+                user=user,
+                request=request,
+                admitted=checked.proof if checked else None,
+            )
+            if active is not None:
+                request.state.ag_ui_predecessor_id = active.id
     return await bind_command(db, admission, input_id=enqueued.queued.id)
 
 

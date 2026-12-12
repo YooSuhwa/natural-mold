@@ -41,9 +41,10 @@ export const credentialsApi = {
   listAuditLogs: (id: string, limit = 50) =>
     apiFetch<CredentialAuditLog[]>(`/api/credentials/${id}/audit-logs?limit=${limit}`),
 
-  startOAuth2: (id: string) =>
+  startOAuth2: (id: string, options?: { readonly scope?: string | null }) =>
     apiFetch<OAuth2AuthStartResponse>(`/api/oauth2-credential/auth/${id}`, {
       method: 'POST',
+      ...(options?.scope ? { body: JSON.stringify({ scope: options.scope }) } : {}),
     }),
 
   oauth2CallbackUrl: () => `${API_BASE}/api/oauth2-credential/callback`,

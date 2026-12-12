@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from dataclasses import dataclass
 
 from ag_ui.core import RunAgentInput
 from fastapi import HTTPException, Request
@@ -16,8 +17,10 @@ from app.authz.organization_execution_gateway import prepare_delivery_key
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_on_worker
+from app.credentials import connection_requirements as requirements
 from app.dependencies import CurrentUser
 from app.exceptions import AppError, ValidationError
+from app.mcp.auth import after_company_keys
 from app.models.conversation import Conversation
 from app.services.ag_ui_commands import AgUiRunBinding, find_or_reserve, has_command_receipt
 from app.services.ag_ui_request_digest import ag_ui_request_digest
@@ -40,16 +43,29 @@ def _validate_version(version: str | None) -> None:
         logger.warning("Consumer requested a newer AG-UI minor version; serving protocol 1.0")
 
 
-async def submit_ag_ui_run(
+@dataclass(frozen=True, slots=True)
+class AcceptedCommand:
+    binding: AgUiRunBinding
+    created: bool
+
+
+async def accept_ag_ui_command(
     db: AsyncSession,
     *,
-    request: Request,
+    request: Request | None,
     context: OrgContext,
     user: CurrentUser,
     conversation: Conversation,
     run_input: RunAgentInput,
     wire_input: dict[str, object] | None = None,
-) -> AgUiRunBinding:
+    queue_order: tuple[int, int] | None = None,
+) -> AcceptedCommand:
+    """Admit one command and commit it; the browser and the server submit through here (D13).
+
+    ``request`` is ``None`` only for a command the server submits for the user, which never
+    interrupts the active run or forks. ``queue_order`` keeps a server retry at the failed
+    input's ``(priority, position)``.
+    """
     if run_input.thread_id != str(conversation.id):
         raise ValidationError("AG_UI_THREAD_MISMATCH", "The thread ID must match the conversation")
     if not 1 <= len(run_input.run_id) <= 200 or any(
@@ -119,6 +135,7 @@ async def submit_ag_ui_run(
                     admission=admission,
                     intake=web_intake,
                     checked=checked,
+                    queue_order=queue_order,
                 )
             if worker_available and binding.input_id is None and binding.run_id is not None:
                 await enqueue_run(db, context, run_id=binding.run_id)
@@ -128,11 +145,43 @@ async def submit_ag_ui_run(
         if web_intake is not None:
             await record_web_refusal(db, web_intake, context, exc.reason)
         raise
+    except AppError as exc:
+        agent_id = conversation.agent_id if requirements.requirements_of(exc) else None
+        await db.rollback()
+        if agent_id is not None:
+            from app.services.connection_publish import publish_for_agent
+
+            await publish_for_agent(db, context, agent_id, exc)
+        raise
     except Exception:
         await db.rollback()
         raise
+    return AcceptedCommand(binding, admission.existing is None)
 
-    if admission.existing is None:
+
+@after_company_keys
+async def submit_ag_ui_run(
+    db: AsyncSession,
+    *,
+    request: Request,
+    context: OrgContext,
+    user: CurrentUser,
+    conversation: Conversation,
+    run_input: RunAgentInput,
+    wire_input: dict[str, object] | None = None,
+) -> AgUiRunBinding:
+    conversation_id = conversation.id
+    accepted = await accept_ag_ui_command(
+        db,
+        request=request,
+        context=context,
+        user=user,
+        conversation=conversation,
+        run_input=run_input,
+        wire_input=wire_input,
+    )
+    binding = accepted.binding
+    if accepted.created:
         try:
             if binding.input_id is not None:
                 await wake_queued_start(request, conversation_id)

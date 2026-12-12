@@ -22,6 +22,7 @@ from app.credentials import oauth_service
 from app.credentials.mcp_oauth_spec import client_metadata_document
 from app.dependencies import get_db, get_org_context, verify_csrf
 from app.schemas.credential import OAuth2AuthStartRequest, OAuth2AuthStartResponse
+from app.services.tool_connection_waits import request_checks_after_change
 
 oauth_router = APIRouter(prefix="/api/oauth2-credential", tags=["credentials"])
 well_known_router = APIRouter(prefix="/.well-known", tags=["credentials"])
@@ -96,6 +97,13 @@ async def oauth2_callback(
         await db.commit()
         raise
     await db.commit()
+    await request_checks_after_change(
+        db,
+        tenant_id=result.tenant_id,
+        credential_id=result.credential_id,
+        user_id=result.user_id,
+        org_id=result.org_id,
+    )
     return _oauth_callback_html(result.credential_id, result.return_to)
 
 

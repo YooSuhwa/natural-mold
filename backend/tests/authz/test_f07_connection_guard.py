@@ -288,12 +288,12 @@ async def test_owner_notifications_are_sent_once_per_run_and_credential(
 ) -> None:
     from app.agent_runtime.runtime import connection_guard_items as items
 
-    sent = AsyncMock()
+    sent = AsyncMock(return_value=set())
     monkeypatch.setattr(items, "owner_needed", sent)
     item = {"resource_name": "Slack", "credential_id": "c-owner", "tool_names": ["a"]}
     with caplog.at_level("INFO"):
-        await items.notify_owner([item, item], run="run-1")
-        await items.notify_owner([item], run="run-1")
-        await items.notify_owner([item], run="run-2")
+        await items.notify_owner([item, item], run="run-1", tenants={})
+        await items.notify_owner([item], run="run-1", tenants={})
+        await items.notify_owner([item], run="run-2", tenants={})
     assert caplog.text.count("owner_notification") == 2
     assert sent.await_count == 2

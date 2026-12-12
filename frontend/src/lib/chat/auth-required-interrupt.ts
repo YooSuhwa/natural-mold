@@ -1,3 +1,8 @@
+import {
+  parseConnectionRequirement,
+  type ConnectionReason,
+  type ConnectionRequirement,
+} from '@/lib/chat/connection-requirement'
 import type { Decision, InterruptPayload, StandardInterruptPayload } from '@/lib/types'
 
 export const AUTH_REQUIRED_ACTION = 'moldy_auth_required'
@@ -12,6 +17,7 @@ export interface AuthRequiredItem {
   readonly fixableBy: 'me' | 'owner'
   readonly credentialId: string | null
   readonly connectKind: AuthConnectKind | null
+  readonly requirement: ConnectionRequirement
 }
 
 function connectKindOf(value: unknown): AuthConnectKind | null {
@@ -23,26 +29,68 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function parseItem(value: unknown): AuthRequiredItem | null {
+function legacyReason(reason: unknown, fixableBy: 'me' | 'owner'): ConnectionReason {
+  if (fixableBy === 'owner') return 'owner_repair'
+  return reason === 'expired' || reason === 'scope_upgrade' ? reason : 'missing'
+}
+
+function legacyRequirement(
+  value: Record<string, unknown>,
+  item: Omit<AuthRequiredItem, 'requirement'>,
+  reason: unknown,
+): ConnectionRequirement {
+  const scope = isRecord(value.connect) ? value.connect.scope : null
+  const mine = item.fixableBy === 'me'
+  return {
+    version: 1,
+    reason: legacyReason(reason, item.fixableBy),
+    phase: 'in_run',
+    required: true,
+    resource: {
+      type: value.resource_type === 'mcp_server' ? 'mcp_server' : 'tool',
+      id: null,
+      name: item.resourceName,
+    },
+    tool_names: item.toolNames,
+    fixable_by: item.fixableBy,
+    connect: {
+      kind: mine ? (item.connectKind ?? 'binding') : 'notify_owner',
+      credential_id: mine ? item.credentialId : null,
+      definition_key: null,
+      scope: mine && typeof scope === 'string' && scope ? scope : null,
+      owner_notified: !mine,
+      owner_has_credential: false,
+    },
+  }
+}
+
+function parseItem(value: unknown, reason: unknown): AuthRequiredItem | null {
   if (!isRecord(value)) return null
   const name = typeof value.resource_name === 'string' ? value.resource_name : ''
   if (!name) return null
   const tools = Array.isArray(value.tool_names)
     ? value.tool_names.filter((tool): tool is string => typeof tool === 'string')
     : []
-  return {
+  const item = {
     resourceName: name,
     toolNames: tools,
     fixableBy: value.fixable_by === 'owner' ? 'owner' : 'me',
     credentialId:
       typeof value.credential_id === 'string' && value.credential_id ? value.credential_id : null,
     connectKind: connectKindOf(value.connect),
+  } as const
+  return {
+    ...item,
+    requirement:
+      parseConnectionRequirement(value.connection) ?? legacyRequirement(value, item, reason),
   }
 }
 
 export function authRequiredItems(args: unknown): AuthRequiredItem[] {
   if (!isRecord(args) || !Array.isArray(args.items)) return []
-  return args.items.map(parseItem).filter((item): item is AuthRequiredItem => item !== null)
+  return args.items
+    .map((item) => parseItem(item, args.reason))
+    .filter((item): item is AuthRequiredItem => item !== null)
 }
 
 export function nativeAuthRequiredPayload(

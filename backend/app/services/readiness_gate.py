@@ -4,8 +4,10 @@
 본문을 돌려줍니다": ``require_agent_ready`` runs the readiness check (``assess_agent``, the
 F-06 decisions without raising, through the request's decision memo) and raises
 ``agent_not_ready`` with the 12.3 body (``present``: per-agent ``can_view_config``
-visibility) when the overall state is ``blocked``. ``needs_connection`` and ``limited``
-start: the connection guard asks in-run (F-07) and optional links are left out (F-06).
+visibility) when the overall state is ``blocked`` (with the tool connection card flag, a
+required ``owner_must_connect`` item is left to credential resolution). ``needs_connection``
+and ``limited`` start: the connection guard asks in-run (F-07) and optional links are left
+out (F-06).
 
 While no run type is enforced (``legacy``, ``shadow``) nothing is assessed, so legacy
 requests keep their queries and answers. Never cached: the summary cache is advisory.
@@ -27,6 +29,8 @@ from app.authz.error_codes import agent_not_ready
 from app.authz.org_context import OrgContext
 from app.authz.runtime_access_planner import runtime_access_enforced
 from app.authz.service import AuthzService
+from app.credentials import connection_requirements as requirements
+from app.services.readiness_items import BLOCKING, ReadinessItem
 
 
 async def require_agent_ready(
@@ -42,11 +46,40 @@ async def require_agent_ready(
     from app.services import readiness_service
 
     readiness = await readiness_service.assess_agent(db, service, context, agent_id)
-    if readiness.overall == "blocked":
+    if _blocks_start(readiness.items, agent_id):
         body = readiness_service.present(readiness)
         raise agent_not_ready(
             body["items"], identity_mode=body["identity_mode"], agent_id=body.get("agent_id")
         )
+
+
+def _blocks_start(items: Iterable[ReadinessItem], agent_id: UUID | None = None) -> bool:
+    """A required blocking item stops the start. With the card flag a required
+    ``owner_must_connect`` item does not when credential resolution turns it into an
+    ``owner_repair`` connection requirement instead (:func:`_resolved_at_start`)."""
+    card = requirements.card_enabled()
+    return any(
+        item.required
+        and item.result in BLOCKING
+        and not (card and _resolved_at_start(item, agent_id))
+        for item in items
+    )
+
+
+def _resolved_at_start(item: ReadinessItem, agent_id: UUID | None) -> bool:
+    """The root agent's tool/MCP connection the start-stage resolver reports itself.
+
+    Not the LLM credential (the key resolver falls back silently), not a subagent's item,
+    and not a shared resource whose credential row is gone (``CREDENTIAL_SUBJECT_MISMATCH``
+    without a requirement): those keep the readiness dialog.
+    """
+
+    if item.result != "owner_must_connect" or item.kind not in {"tool", "mcp_server"}:
+        return False
+    if agent_id is not None and item.agent_id != agent_id:
+        return False
+    credential = item.credential or {}
+    return not (credential.get("mode") != "per_user" and credential.get("status") == "missing")
 
 
 def resume_answers(resume: object) -> list[object]:

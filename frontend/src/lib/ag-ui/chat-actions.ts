@@ -5,6 +5,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 
 import { ApiError } from '@/lib/api/errors'
 import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
+import { isConnectionRequiredFailure } from '@/lib/chat/connection-required-signal'
 import type { ConversationRunInput } from '@/lib/api/conversation-run-inputs'
 import { withResourceContextRunInput } from '@/lib/chat/context/resource-context-payload'
 import { shouldRouteComposerToServerQueue } from '@/lib/chat/message-queue/server-message-queue'
@@ -165,6 +166,10 @@ export function useAgUiChatActions({
         } catch (error) {
           if (mounted.current?.scope !== scope) return
           if (error instanceof ApiError && conversationGateFailure(error.code)) throw error
+          if (isConnectionRequiredFailure(error)) {
+            scope.retryRequests.delete(input.id)
+            throw error
+          }
           const reconciled = await messageQueue.reconcileRequest(requestId)
           if (!reconciled) throw error
         }

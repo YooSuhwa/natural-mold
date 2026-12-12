@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
-from typing import Literal
+from typing import Any, Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from ag_ui.core import ActivityMessage, AssistantMessage, UserMessage
@@ -132,6 +133,15 @@ def _read_secrets(values: Collection[str] | None) -> Iterator[None]:
             reset_run_secrets(token)
 
 
+def _canonical_uuid(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        return str(UUID(value)) == value
+    except ValueError:
+        return False
+
+
 class _HistoryProjection:
     def __init__(
         self,
@@ -200,6 +210,38 @@ class _HistoryProjection:
     async def text(self, body: str) -> str:
         value = redact_protocol_data("messages", body, redact_memory=False)
         return await inspect_text(self.policy, value, direction="egress")
+
+    async def requirements(self, items: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+        """Connection requirements: ids inspected like every other id, free text (names,
+        scope) like a body."""
+        if items is None:
+            return None
+        out: list[dict[str, Any]] = []
+        for item in items:
+            safe = copy.deepcopy(item)
+            resource = dict(safe.get("resource") or {})
+            if isinstance(resource.get("name"), str):
+                resource["name"] = await self.text(resource["name"])
+            connect = dict(safe.get("connect") or {})
+            for holder, key in ((resource, "id"), (connect, "credential_id")):
+                value = holder.get(key)
+                if value is None:
+                    continue
+                if _canonical_uuid(value):
+                    await self._identifier(value, "server")
+                else:
+                    holder[key] = None
+            for key in ("definition_key", "scope"):
+                if isinstance(connect.get(key), str):
+                    connect[key] = await self.text(connect[key])
+            safe["resource"], safe["connect"] = resource, connect
+            safe["tool_names"] = [
+                await self.text(name)
+                for name in safe.get("tool_names") or []
+                if isinstance(name, str)
+            ]
+            out.append(safe)
+        return out
 
     async def display(
         self, envelope: MessagesEnvelope, *, linked_rows: set[str] | None = None
@@ -471,6 +513,7 @@ class _HistoryProjection:
                 AgUiSnapshotMessageLink.model_validate(
                     {
                         **refs,
+                        "connection_skipped": await self.requirements(link.connection_skipped),
                         "created_at": link.created_at,
                         "checkpoint_id": await self.checkpoint(link.checkpoint_id),
                         "parent_checkpoint_id": await self.checkpoint(link.parent_checkpoint_id),

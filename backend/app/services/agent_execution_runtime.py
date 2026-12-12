@@ -15,6 +15,7 @@ from app.agent_runtime.runtime_config import PreparedRunLease
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.conversation_run_scope import lock_executable_run
 from app.authz.room_execution_context import RoomExecutionContext
+from app.credentials import connection_requirements as requirements
 from app.database import async_session as default_async_session
 from app.database import tenant_session, tenant_sessions
 from app.exceptions import AppError
@@ -53,6 +54,7 @@ async def _claim(request: RuntimeOwnershipRequest) -> OwnedRuntime:
             "running",
             worker_instance_id=registry.worker_instance_id,
         )
+        requirements.record_skipped(run, request.connection_skipped)
         await db.commit()
     return OwnedRuntime(request, registry.worker_instance_id)
 

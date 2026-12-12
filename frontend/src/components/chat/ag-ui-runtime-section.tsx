@@ -48,6 +48,11 @@ import { supportsConversationCommands } from './chat-presets'
 import { RuntimeFrame, type ThreadRenderProps } from './chat-runtime-frame'
 import { CanceledRunSummaryContext } from './run-summary'
 
+import {
+  StartConnectionCard,
+  StartConnectionComposerContext,
+  useStartConnectionCard,
+} from '@/components/chat/connection/start-connection-card'
 import { BudgetNotice } from '@/components/usage/member-budget'
 import type { BudgetRecovery } from '@/lib/types/usage'
 
@@ -85,6 +90,8 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const gateNotice = useTranslations('chat.page.recovery')
   const [submissionNotice, setSubmissionNotice] = useState<ConversationGateNotice>()
   const [denial, setDenial] = useState<BudgetRecovery>()
+  const clearConnectionCard = useRef<() => void>(() => {})
+  const connectionRerunFailed = useRef<() => void>(() => {})
   const { agent, session } = useChatSession({
     ...props,
     gateNotice,
@@ -92,6 +99,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     onNewMessageAccepted: () => {
       setDenial(undefined)
       setSubmissionNotice(undefined)
+      clearConnectionCard.current()
       props.onNewMessageAccepted?.()
     },
   })
@@ -151,6 +159,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     onError: (error) => {
       const gate = 'code' in error && conversationGateFailure(error.code)
       if (gate) setSubmissionNotice(gate.notice)
+      connectionRerunFailed.current()
     },
     adapters,
     resumeTranscript: 'appended',
@@ -216,6 +225,28 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     outputPolicyVersion: policyVersion ?? (isDedicated ? undefined : null),
     onClaimedRun: setClaimedRunId,
   })
+  const retryInputById = useCallback(
+    async (inputId: string) => {
+      const find = () => messageQueue.getSnapshot().items.find((input) => input.id === inputId)
+      let input = find()
+      if (!input) {
+        await messageQueue.refresh()
+        input = find()
+      }
+      if (!input) throw new Error('The failed input is no longer listed.')
+      await retryFailedInput(input)
+    },
+    [messageQueue, retryFailedInput],
+  )
+  const connection = useStartConnectionCard({
+    conversationId,
+    runtime,
+    retryInput: retryInputById,
+  })
+  useLayoutEffect(() => {
+    clearConnectionCard.current = connection.clear
+    connectionRerunFailed.current = connection.rerunFailed
+  }, [connection.clear, connection.rerunFailed])
   const getReadyBatchKey = useCallback(
     (pending: readonly AgUiInterrupt[]) =>
       threadProps.readOnlyConversation
@@ -297,18 +328,29 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       runtime={runtime}
       threadProps={{
         ...threadProps,
-        composerHint: quota ? (
-          <>
-            <BudgetNotice budget={quota} />
-            {threadProps.composerHint}
-          </>
-        ) : (
-          threadProps.composerHint
-        ),
+        composerHint:
+          quota || connection.card ? (
+            <>
+              {connection.card && (
+                <StartConnectionCard
+                  key={connection.card.id}
+                  card={connection.card}
+                  agentId={agentId}
+                  onResend={connection.resend}
+                  onDismiss={connection.clear}
+                />
+              )}
+              {quota && <BudgetNotice budget={quota} />}
+              {threadProps.composerHint}
+            </>
+          ) : (
+            threadProps.composerHint
+          ),
         enableAttachments: Boolean(adapters.attachments),
         loadOlderHistory: state.olderCursor ? loadOlderHistory : undefined,
         olderHistoryDisabled: isRunning,
-        emptyContent: isStale || visibleFailureNotice ? false : threadProps.emptyContent,
+        emptyContent:
+          isStale || visibleFailureNotice || connection.card ? false : threadProps.emptyContent,
         threadHeader: (
           <>
             {threadProps.threadHeader}
@@ -377,9 +419,11 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
               <AgUiInboxMessageContext.Provider value={state.liveInboxIds}>
                 <AgUiSteerMessageContext.Provider value={state.liveSteerIds}>
                   <AgUiChatActionContext.Provider value={actions}>
-                    <CanceledRunSummaryContext.Provider value={canceledSummary}>
-                      {children}
-                    </CanceledRunSummaryContext.Provider>
+                    <StartConnectionComposerContext.Provider value={connection.composerSlot}>
+                      <CanceledRunSummaryContext.Provider value={canceledSummary}>
+                        {children}
+                      </CanceledRunSummaryContext.Provider>
+                    </StartConnectionComposerContext.Provider>
                   </AgUiChatActionContext.Provider>
                 </AgUiSteerMessageContext.Provider>
               </AgUiInboxMessageContext.Provider>

@@ -68,6 +68,7 @@ from app.schemas.credential import (
 )
 from app.schemas.model import DiscoveredModelSchema
 from app.services import model_discovery
+from app.services.tool_connection_waits import request_checks_after_change
 
 router = APIRouter(tags=["credentials"])
 
@@ -117,6 +118,18 @@ async def _load_owned(
         return cred
 
     return await gate_row(authz, db, context, CREDENTIAL, credential_id, permission, legacy)
+
+
+async def _request_checks(db: AsyncSession, context: OrgContext, credential_id: uuid.UUID) -> None:
+    """D6: the saved key may resolve the caller's waits and those naming this credential.
+    The response is built before, as a failed check request rolls the session back."""
+    await request_checks_after_change(
+        db,
+        tenant_id=context.tenant_id,
+        credential_id=credential_id,
+        user_id=context.user_id,
+        org_id=context.org_id,
+    )
 
 
 async def _maybe_sync_env_fallback(db: AsyncSession, definition_key: str) -> None:
@@ -216,7 +229,9 @@ async def create_credential(
     await db.refresh(cred)
     await apply_lifecycle(change, authz)
     await _maybe_sync_env_fallback(db, payload.definition_key)
-    return _to_response(cred)
+    response = _to_response(cred)
+    await _request_checks(db, context, cred.id)
+    return response
 
 
 @crud_router.get("/{credential_id}", response_model=CredentialResponse)
@@ -262,7 +277,9 @@ async def update_credential(
     await db.commit()
     await db.refresh(cred)
     await _maybe_sync_env_fallback(db, cred.definition_key)
-    return _to_response(cred)
+    response = _to_response(cred)
+    await _request_checks(db, context, cred.id)
+    return response
 
 
 @crud_router.delete("/{credential_id}", status_code=204)

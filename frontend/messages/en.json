@@ -1756,7 +1756,8 @@
         "delegation_broken": "a delegated connection can't be used",
         "required_unavailable": "a required connection can't be used",
         "auth_required": "a connection needs authentication",
-        "authz_unavailable": "skipped because permissions couldn't be checked"
+        "authz_unavailable": "skipped because permissions couldn't be checked",
+        "connection_unavailable": "a tool was briefly unreachable, so it didn't run. Run it again in a moment"
       }
     },
     "context": {
@@ -3139,22 +3140,140 @@
       "allowForSession": "Allow for the rest of this session",
       "noReviewConfig": "This action can't be answered here because its review settings are missing."
     },
-    "authRequired": {
-      "title": "Connection required",
-      "reasonAuthNeeded": "This step needs the connections below. Connect them, then try again.",
-      "reasonExpired": "The connections below have expired. Reconnect them, then try again.",
-      "reasonScopeUpgrade": "The connections below need additional permission. Grant it, then try again.",
-      "ownerNotified": "Only the owner can fix this connection; the owner was notified.",
-      "retry": "Try again",
-      "skip": "Skip",
-      "cancel": "Cancel run",
-      "sent": "Response sent.",
-      "resumeFailed": "Could not send your response. Try again.",
-      "stillNotConnected": "Still not connected. Connect it, then try again.",
-      "connectOAuth": "Connect {name}",
-      "oauthWaiting": "Finish in the popup and we'll try again",
-      "oauthPopupBlocked": "The popup was blocked. Allow popups and try again.",
-      "oauthStartFailed": "Couldn't start the connection"
+    "connection": {
+      "missing": {
+        "title": "Connect {name} to continue",
+        "body": "To handle this request, connect your {name} account. We’ll continue as soon as it’s connected."
+      },
+      "expired": {
+        "title": "Reconnect to {name}",
+        "body": "Your account connection has expired. Reconnect, and we’ll continue."
+      },
+      "expiredKey": {
+        "title": "Register your {name} key again",
+        "body": "The key you registered can’t be used. Register it again, and we’ll continue."
+      },
+      "scopeUpgrade": {
+        "title": "Allow more access for {name}",
+        "body": "This task needs additional permissions. Allow them, and we’ll continue."
+      },
+      "ownerRepair": {
+        "title": "The {name} account owner needs to reconnect",
+        "body": "This account is shared, so only its owner can reconnect it. We’ve let the owner know and will continue once it’s reconnected."
+      },
+      "ownerRepairManual": {
+        "title": "The {name} account owner needs to reconnect",
+        "body": "This account is shared, so only its owner can reconnect it. Ask the owner to reconnect it, then select ‘Check again’."
+      },
+      "ownerSetup": {
+        "title": "The agent owner needs to connect {name}",
+        "body": "Once the agent owner connects the account, select ‘Check again’."
+      },
+      "transient": {
+        "title": "{name} is temporarily unavailable",
+        "body": "You don’t need to sign in again. Wait a moment, then select ‘Try again’."
+      },
+      "noContinue": {
+        "body": "Connect your {name} account, then send your request again."
+      },
+      "noContinueOwner": {
+        "body": "Once the owner fixes the account, send your request again."
+      },
+      "noContinueTransient": {
+        "body": "Wait a moment, then send your request again."
+      },
+      "optional": {
+        "title": "Connect {name} for a more accurate answer",
+        "body": "You can also continue without connecting."
+      },
+      "skipped": {
+        "title": "Answered without {name}",
+        "body": "Connect it, and we’ll also use this tool from your next request."
+      },
+      "skippedMulti": {
+        "title": "Answered without some tools",
+        "body": "Connect them, and we’ll use them from your next request."
+      },
+      "skippedTransient": {
+        "item": "{name}: temporarily unavailable, so it was left out"
+      },
+      "skippedOwner": {
+        "item": "{name}: the owner needs to reconnect it"
+      },
+      "multi": {
+        "title": "{count, plural, one {# tool needs a connection} other {# tools need a connection}}"
+      },
+      "apiKeyWarning": "Don’t paste keys into the chat.",
+      "sentText": "Your message",
+      "action": {
+        "oauth": "Connect {name}",
+        "oauthReconnect": "Reconnect",
+        "oauthScope": "Allow access",
+        "binding": "Connect {name}",
+        "apiKey": "Register key",
+        "recheck": "Check again",
+        "retry": "Try again",
+        "cancel": "Cancel task",
+        "skip": "Continue without connecting",
+        "copyText": "Copy message"
+      },
+      "status": {
+        "popupOpen": "Finish connecting in the window that opened.",
+        "dialogOpen": "Finish connecting in the connection dialog.",
+        "popupClosed": "The sign-in window was closed. You can connect again or cancel the task.",
+        "dialogClosed": "You closed the connection dialog. You can connect again or cancel the task.",
+        "popupBlocked": "The sign-in window was blocked. Allow pop-ups in your browser, then select the connect button again.",
+        "startFailed": "Couldn’t open the sign-in window. Select the connect button again.",
+        "checking": "Checking the connection.",
+        "connected": "Connected. Continuing now.",
+        "checkFailedOauth": "Not connected yet. Make sure you finished every step in the sign-in window.",
+        "checkFailedSetup": "Not connected yet. Make sure you saved the connection settings.",
+        "checkFailedOwner": "The owner hasn’t reconnected yet.",
+        "checkUnavailable": "We couldn’t check the connection right now. Wait a moment, then select ‘Check again’.",
+        "continueUnavailable": "We couldn’t continue right now. Wait a moment, then select ‘Check again’.",
+        "restored": "We put what you sent back in the message box.",
+        "attachmentsNotRestored": "Attach your files again.",
+        "textNotRestored": "You were already typing, so we didn’t put your sent message back. You can copy it below.",
+        "copied": "Message copied.",
+        "connectedEdited": "Connected. Review your changes, then select Send.",
+        "retrying": "Trying again.",
+        "skipping": "Continuing without {name}.",
+        "skippedConnected": {
+          "title": "{name} is connected",
+          "body": "We’ll use it from your next request."
+        },
+        "canceled": {
+          "title": "Request canceled",
+          "body": "It won’t run automatically, even if you connect later."
+        },
+        "textRestored": "We put your message back in the message box.",
+        "alreadyContinuing": "This request is already continuing.",
+        "superseded": {
+          "title": "Things changed, so this request won’t continue"
+        },
+        "supersededInput": {
+          "title": "Things changed, so this request wasn’t sent",
+          "body": "We put your message back in the message box."
+        },
+        "supersededRetry": {
+          "title": "Another request went first, so this one couldn’t continue",
+          "body": "We put your message back in the message box."
+        },
+        "expiredInput": {
+          "title": "No connection for 24 hours, so the request was canceled",
+          "body": "We put your message back in the message box."
+        },
+        "expiredRun": {
+          "title": "No connection for 24 hours, so this won’t continue automatically",
+          "body": "Connect, then try again."
+        },
+        "otherSlots": "Connected. We’ll continue once the remaining confirmations are done.",
+        "queueBlocked": "An earlier request is waiting for a connection. This one will be sent right after it.",
+        "queueWaiting": "Waiting for connection",
+        "sharedRecord": "This request stopped because it needed a connection.",
+        "sent": "Response sent.",
+        "resumeFailed": "Couldn’t send your response. Select it again."
+      }
     },
     "userInput": {
       "placeholder": "Placeholder",
@@ -8290,11 +8409,6 @@
       "notPerUser": "This service isn't connected per user",
       "close": "Close",
       "oauthWaiting": "Finish connecting your account in the popup. It connects automatically when done."
-    },
-    "authCard": {
-      "connect": "Connect",
-      "reconnectNote": "Reconnect this on the credentials screen, then try again.",
-      "openCredentials": "Open credentials"
     }
   },
   "systemStatus": {

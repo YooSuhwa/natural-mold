@@ -5,6 +5,11 @@ import { z } from 'zod'
 import { ApiError } from '@/lib/api/errors'
 import { parsePartialModelOutput, type PartialModelOutput } from '@/lib/chat/partial-model-output'
 import { recoveryErrorCode } from '@/lib/chat-runs/recovery-error'
+import {
+  connectionContainerSchema,
+  connectionRequirementListSchema,
+  connectionRequirementSchema,
+} from '@/lib/chat/connection-requirement'
 import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 import type { AgUiHistoryChild } from './chat-history-children'
 import type { MessagesEnvelope } from '@/lib/types'
@@ -28,6 +33,7 @@ export const quotaStop = z
 const messageLink = z.object({
   messageId: id,
   quotaStop: quotaStop.nullish().catch(undefined),
+  connectionSkipped: connectionRequirementListSchema.optional().catch(undefined),
   uiMessageId: nullableId,
   runId: nullableId,
   physicalRunId: nullableId,
@@ -126,6 +132,7 @@ const envelope = z.object({
   latestPhysicalRunId: nullableId,
   selectedPhysicalRunId: nullableId.optional(),
   errorCode: nullableId,
+  connection: connectionContainerSchema.optional().catch(undefined),
   runId: nullableId,
   runStatus: nullableId,
   inputId: nullableId,
@@ -335,7 +342,8 @@ const auth = z.object({
         tool_names: z.array(id).optional(),
         fixable_by: z.enum(['me', 'owner']),
         credential_id: id.optional(),
-        connect: z.object({ kind: id }).optional(),
+        connect: z.object({ kind: id, scope: id.optional().catch(undefined) }).optional(),
+        connection: connectionRequirementSchema.optional().catch(undefined),
       })
       .transform(({ credential_id, ...item }) =>
         item.fixable_by === 'me' && credential_id ? { ...item, credential_id } : item,

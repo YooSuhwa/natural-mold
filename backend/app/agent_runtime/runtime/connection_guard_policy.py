@@ -63,6 +63,11 @@ GuardMode = Literal["interrupt", "raise", "refuse"]
 
 
 StateReader = Callable[[Sequence[GuardedTool]], Awaitable[Mapping[str, CredentialState]]]
+"""Reads the current state of each guarded tool's credential, keyed by tool name.
+
+Keyed per tool, not per credential: one per-user credential can be bound to one server
+and not to another, so ``bound`` belongs to the tool's own resource (plan 1-A11).
+"""
 Recheck = Callable[[], Awaitable[bool | None]]
 
 
@@ -71,7 +76,7 @@ def _binding_key(tool: GuardedTool) -> tuple[str, str, str, str | None]:
 
 
 async def read_credential_states(tools: Sequence[GuardedTool]) -> dict[str, CredentialState]:
-    """Current status of the tools' credentials (one tenant session per company).
+    """Current status of each tool's credential, by tool name (one session per company).
 
     A credential the session cannot see (no tenant, row gone, RLS) is simply absent:
     the guard then skips its pre-check and the leaf call fails closed.
@@ -110,9 +115,7 @@ async def read_credential_states(tools: Sequence[GuardedTool]) -> dict[str, Cred
             bound_now = (
                 _binding_key(tool) in bindings if tool.credential_mode == "per_user" else None
             )
-            states[tool.credential_id] = CredentialState(
-                status, str(uid) if uid else None, key, bound_now
-            )
+            states[tool.name] = CredentialState(status, str(uid) if uid else None, key, bound_now)
     return states
 
 
@@ -125,6 +128,8 @@ class ConnectionGuardPolicy:
     actor_user_id: str | None = None
     read_states: StateReader = read_credential_states
     notify_connection_owners: bool = True
+    resources: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    """Tool name -> ``(resource type, id)`` for every configured tool, credentialed or not."""
 
     @property
     def interactive(self) -> bool:
@@ -153,6 +158,14 @@ def _config_for(tool: BaseTool, configs: Sequence[Mapping[str, Any]]) -> Mapping
         if _safe_name(str(config.get("name") or ""), fallback) == tool.name:
             return config
     return None
+
+
+def _resource_of(config: Mapping[str, Any]) -> tuple[str, str] | None:
+    if config.get("mcp_server_url"):
+        found = config.get("mcp_server_id")
+        return ("mcp_server", str(found)) if found else None
+    found = config.get("tool_id")
+    return ("tool", str(found)) if found else None
 
 
 def _guarded(tool: BaseTool, config: Mapping[str, Any]) -> GuardedTool | None:
@@ -216,8 +229,11 @@ def build_connection_guard_policy(
     configs = list(cfg.tools_config or ())
     guarded: dict[str, GuardedTool] = {}
     matched: dict[str, Mapping[str, Any]] = {}
+    resources: dict[str, tuple[str, str]] = {}
     for tool in tools:
         config = _config_for(tool, configs)
+        if config is not None and (found := _resource_of(config)) is not None:
+            resources[tool.name] = found
         item = _guarded(tool, config) if config is not None else None
         if item is not None and config is not None:
             guarded[tool.name], matched[tool.name] = item, config
@@ -229,6 +245,7 @@ def build_connection_guard_policy(
         checks=_checks(plan, matched) if plan is not None else {},
         actor_user_id=cfg.caller_user_id or cfg.agent_owner_user_id or cfg.user_id,
         notify_connection_owners=cfg.room_execution is None,
+        resources=resources,
     )
 
 

@@ -132,6 +132,8 @@ DIRECT_TENANT: Final = frozenset(
         "tenant_purges",
         "tenant_role_grants",
         "token_usages",
+        "tool_connection_wait_credentials",
+        "tool_connection_waits",
         "tools",
         "workflow_runs",
         "workflow_schedules",

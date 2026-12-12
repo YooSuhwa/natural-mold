@@ -21,12 +21,14 @@ from app.authz.organization_execution_gateway import prepare_delivery_key
 from app.conversation_runs.commands import store_respond
 from app.conversation_runs.jobs import enqueue_stored_run
 from app.conversation_runs.site import requires_task_worker, runs_on_worker
+from app.credentials.run_resolution import connections_strict
 from app.dependencies import CurrentUser
 from app.exceptions import ConflictError
 from app.models.conversation import Conversation
 from app.schemas.conversation_resume import InputRespondParams
 from app.services import chat_service, conversation_run_service, conversation_run_worker
 from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
+from app.services.connection_resume import left_out_by
 from app.services.conversation_audit_service import record_conversation_audit
 from app.services.conversation_continuation_gate import require_unprotected_resume
 from app.services.conversation_pending_interrupts import (
@@ -164,13 +166,14 @@ async def resume_conversation(
     await db.commit()
     await chat_service.require_executable_conversation(db, conversation.id, context)
     restricted = bool((parent_run.metadata_json or {}).get("goal_followup_input_id"))
-    cfg = await resolve_agent_context(
-        db,
-        conversation.id,
-        user,
-        context=context,
-        include_subagents=not restricted,
-    )
+    with connections_strict(await left_out_by(db, parent_run.id)):
+        cfg = await resolve_agent_context(
+            db,
+            conversation.id,
+            user,
+            context=context,
+            include_subagents=not restricted,
+        )
     cfg.run_path = await origin_run_path(db, parent_run)
     await adapt_workflow_resume(db, parent_run, cfg)
     await db.commit()

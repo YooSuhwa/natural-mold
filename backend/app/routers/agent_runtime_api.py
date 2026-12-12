@@ -29,6 +29,7 @@ from app.authz.agent_api_access import (
 )
 from app.authz.agent_api_scope import private_deployment_predicate
 from app.authz.policies import KEY, PUBLIC, authz_policy
+from app.credentials import connection_requirements as requirements
 from app.dependencies import get_db
 from app.exceptions import AppError
 from app.models.agent_api import AgentApiRun, AgentDeployment
@@ -338,12 +339,13 @@ async def _worker_wait_response(
     )
     await db.commit()
     if result.failed:
-        raise AppError(
+        error = AppError(
             code=result.code,
             message=result.message,
             status=result.http_status,
             details=result.details,
         )
+        raise requirements.publish(error, viewer_user_id=run.user_id, can_view_config=False)
     return await run_response(db, run, agent_id=wait.deployment.public_id, thread_id=thread_id)
 
 

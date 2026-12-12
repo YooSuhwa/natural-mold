@@ -97,7 +97,7 @@ HTTP 도구도 실행기에 자격증명의 목적지 제한을 전달한다. �
 
 대화에서는 실행자가 직접 연결할 수 있는 사용자별 자원에만 연결 버튼을 표시한다. 공유 계정과 모델 키는 관리 화면으로 안내한다. 준비 상태 응답도 본인이 연결할 때만 필요한 자격증명 종류를 보여 주고, 소유자에게 알리는 데 쓰는 식별자는 서버에 둔다. 대화는 연결을 기다릴 수 있지만 트리거와 호출 API는 차단 결과를 돌려주고, 하위 에이전트는 부모 그래프를 멈추지 않고 해당 호출을 거절한다.
 
-OAuth 창은 브라우저가 허용하는 클릭 시점에 열고, 자원 바인딩과 공급자 인증이 모두 성공했을 때 완료를 표시한다. 바인딩에 실패하면 창을 닫는다. MCP 추가 권한의 재시도 횟수는 대화에 귀속해 런타임이 다시 만들어져도 한도가 유지된다. 발견한 도구 목록은 회사·계정·바인딩 자격증명을 캐시 키에 반영해 서로 다른 계정의 결과가 섞이지 않게 한다. [연결 안내](../../frontend/src/components/readiness/auth-card-connect.tsx) · [준비 상태](../../backend/app/services/readiness_items.py) · [실행별 연결 처리](../../backend/app/agent_runtime/runtime_preparation.py) · [OAuth 완료 조건](../../frontend/tests/components/readiness/credential-binding-dialog-oauth.test.tsx) · [재시도](../../backend/tests/authz/test_f12_mcp_auth_errors.py) · [도구 캐시 격리](../../backend/tests/authz/test_f12_mcp_cache_identity.py)
+OAuth 창은 브라우저가 허용하는 클릭 시점에 열고, 자원 바인딩과 공급자 인증이 모두 성공했을 때 완료를 표시한다. 바인딩에 실패하면 창을 닫는다. MCP 추가 권한의 재시도 횟수는 대화에 귀속해 런타임이 다시 만들어져도 한도가 유지된다. 발견한 도구 목록은 회사·계정·바인딩 자격증명을 캐시 키에 반영해 서로 다른 계정의 결과가 섞이지 않게 한다. [연결 안내](../../frontend/src/components/chat/connection/connection-actions.tsx) · [준비 상태](../../backend/app/services/readiness_items.py) · [실행별 연결 처리](../../backend/app/agent_runtime/runtime_preparation.py) · [OAuth 완료 조건](../../frontend/tests/components/readiness/credential-binding-dialog-oauth.test.tsx) · [재시도](../../backend/tests/authz/test_f12_mcp_auth_errors.py) · [도구 캐시 격리](../../backend/tests/authz/test_f12_mcp_cache_identity.py)
 
 ## 도구 등록과 MCP 검토
 

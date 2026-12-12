@@ -45,6 +45,7 @@ import { reportClientWarning } from '@/lib/logging/client-logger'
 import { ChatComposerTriggers } from '@/components/chat/context/chat-composer-triggers'
 import { ResourceContextChips } from '@/components/chat/context/resource-context-chips'
 import { QuoteComposerBridge } from '@/components/chat/side-chat/quote-composer-bridge'
+import { ConnectionComposerBridge } from '@/components/chat/connection/start-connection-card'
 import { useSideChat } from '@/components/chat/side-chat/side-chat-context'
 import { QuoteContextChips, isMessageQuote } from '@/components/chat/side-chat/quote-context-chips'
 import { createChatCommands } from '@/lib/chat/commands/chat-command-catalog'
@@ -324,6 +325,11 @@ export function ThreadComposer({
             context={resourceContext}
             inputRef={composerTextareaRef}
             queueSend={serverQueueSend}
+          />
+          <ConnectionComposerBridge
+            addReference={resourceContext.add}
+            queueSend={serverQueueSend}
+            sendQueued={agUi && enableMessageQueue ? sendQueued : undefined}
           />
           <QuoteContextChips
             references={resourceContext.references}
