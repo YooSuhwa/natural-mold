@@ -86,7 +86,7 @@ export function ConnectionRequiredCard({
   )
 }
 
-function RestoredNote({ restored }: { readonly restored: ConnectionRestoredText }) {
+export function RestoredNote({ restored }: { readonly restored: ConnectionRestoredText }) {
   const copy = useConnectionCopy()
   const [copied, setCopied] = useState(false)
   return (

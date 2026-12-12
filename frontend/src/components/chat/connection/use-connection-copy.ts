@@ -9,6 +9,7 @@ import type {
   ConnectionReasonCopyKey,
   SkippedItemKind,
 } from '@/lib/chat/connection-requirement'
+import type { ConnectionWaitEnding } from '@/lib/chat/connection-wait'
 
 export type ConnectionStatus =
   | 'popupOpen'
@@ -30,6 +31,7 @@ export type ConnectionStatus =
   | 'otherSlots'
   | 'sent'
   | 'resumeFailed'
+  | 'alreadyContinuing'
 
 export type ConnectionSecondaryAction = 'recheck' | 'retry' | 'cancel' | 'skip'
 
@@ -172,8 +174,43 @@ export function useConnectionCopy() {
             return t('status.sent')
           case 'resumeFailed':
             return t('status.resumeFailed')
+          case 'alreadyContinuing':
+            return t('status.alreadyContinuing')
         }
       },
+      endedTitle(ending: ConnectionWaitEnding): string {
+        switch (ending) {
+          case 'canceled':
+            return t('status.canceled.title')
+          case 'superseded':
+            return t('status.superseded.title')
+          case 'supersededInput':
+            return t('status.supersededInput.title')
+          case 'supersededRetry':
+            return t('status.supersededRetry.title')
+          case 'expiredInput':
+            return t('status.expiredInput.title')
+          case 'expiredRun':
+            return t('status.expiredRun.title')
+        }
+      },
+      endedBody(ending: Exclude<ConnectionWaitEnding, 'superseded'>): string {
+        switch (ending) {
+          case 'canceled':
+            return t('status.canceled.body')
+          case 'supersededInput':
+            return t('status.supersededInput.body')
+          case 'supersededRetry':
+            return t('status.supersededRetry.body')
+          case 'expiredInput':
+            return t('status.expiredInput.body')
+          case 'expiredRun':
+            return t('status.expiredRun.body')
+        }
+      },
+      textRestored: () => t('status.textRestored'),
+      queueWaiting: () => t('status.queueWaiting'),
+      queueBlocked: () => t('status.queueBlocked'),
       restored: () => t('status.restored'),
       textNotRestored: () => t('status.textNotRestored'),
       attachmentsNotRestored: () => t('status.attachmentsNotRestored'),

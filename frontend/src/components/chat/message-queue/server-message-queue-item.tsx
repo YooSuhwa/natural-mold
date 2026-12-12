@@ -41,6 +41,7 @@ export function ServerMessageQueueItem({
   sameRunLabel,
   allowRestart = true,
   sourceLabel,
+  connection,
 }: {
   readonly id: string
   readonly text: string
@@ -52,6 +53,7 @@ export function ServerMessageQueueItem({
   readonly allowRestart?: boolean
   readonly sourceLabel?: string
   readonly actions: 'runtime' | 'server' | 'promoted'
+  readonly connection?: { readonly waiting: boolean; readonly label: string }
 }) {
   const controller = useServerMessageQueueController()
   const [editing, setEditing] = useState(false)
@@ -110,6 +112,15 @@ export function ServerMessageQueueItem({
         ) : (
           <span className="line-clamp-2 text-sm text-foreground">{text}</span>
         )}
+        {connection && !editing ? (
+          connection.waiting ? (
+            <Badge variant="outline" className="mt-1" data-moldy-queue-connection-wait={id}>
+              {connection.label}
+            </Badge>
+          ) : (
+            <p className="mt-1 text-xs text-muted-foreground break-keep">{connection.label}</p>
+          )
+        ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {editing ? (
@@ -132,7 +143,7 @@ export function ServerMessageQueueItem({
           </>
         ) : (
           <>
-            {sourceLabel ? null : actions !== 'promoted' && !steerArmed ? (
+            {sourceLabel || connection?.waiting ? null : actions !== 'promoted' && !steerArmed ? (
               <Button
                 type="button"
                 size="sm"

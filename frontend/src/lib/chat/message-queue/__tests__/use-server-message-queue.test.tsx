@@ -17,6 +17,7 @@ vi.mock('@/lib/api/conversation-run-inputs', () => ({
   conversationRunInputsApi: mocks,
 }))
 
+import type { ConnectionWaitStatus } from '@/lib/chat/connection-wait'
 import { useServerMessageQueue, useWatchForQueueArrivals } from '../use-server-message-queue'
 import { queuedInput, queueList } from './server-message-queue-test-fixtures'
 
@@ -227,5 +228,74 @@ describe('useServerMessageQueue', () => {
       runId: 'run-accepted',
     })
     unmount()
+  })
+
+  it('does not poll every second for inputs held behind an active retry wait, and polls again once it ends', async () => {
+    vi.useFakeTimers()
+    mocks.list.mockResolvedValue(
+      queueList([
+        queuedInput({ id: 'input-failed', status: 'failed', run_id: 'run-failed', position: 1 }),
+        queuedInput({ id: 'input-behind', position: 2 }),
+      ]),
+    )
+    const hook = renderHook(
+      (status: ConnectionWaitStatus) =>
+        useServerMessageQueue({
+          conversationId: 'conversation-1',
+          submit: vi.fn(),
+          onClaimedRun: vi.fn(),
+          connectionWaits: [
+            { waitId: 'wait-retry', targetKind: 'retry', inputId: 'input-failed', status },
+          ],
+        }),
+      { initialProps: 'waiting' as ConnectionWaitStatus },
+    )
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(mocks.list).toHaveBeenCalledTimes(1)
+      hook.rerender('superseded')
+      await act(() => vi.advanceTimersByTimeAsync(3_000))
+      expect(mocks.list).toHaveBeenCalledTimes(4)
+    } finally {
+      hook.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('polls for the claim once the tracked wait ended, even while the queue list still shows it waiting', async () => {
+    vi.useFakeTimers()
+    const waiting = queuedInput({ connection_wait: { wait_id: 'wait-1', status: 'waiting' } })
+    mocks.list.mockResolvedValueOnce(queueList([waiting])).mockResolvedValue(
+      queueList([
+        {
+          ...waiting,
+          status: 'claimed',
+          run_id: 'run-1',
+          claimed_at: '2026-09-06T00:00:01Z',
+          connection_wait: null,
+        },
+      ]),
+    )
+    const onClaimedRun = vi.fn()
+    const hook = renderHook(
+      (status: ConnectionWaitStatus) =>
+        useServerMessageQueue({
+          conversationId: 'conversation-1',
+          submit: vi.fn(),
+          onClaimedRun,
+          connectionWaits: [{ waitId: 'wait-1', targetKind: 'input', inputId: waiting.id, status }],
+        }),
+      { initialProps: 'waiting' as ConnectionWaitStatus },
+    )
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(mocks.list).toHaveBeenCalledTimes(1)
+      hook.rerender('released')
+      await act(() => vi.advanceTimersByTimeAsync(1_000))
+      expect(onClaimedRun).toHaveBeenCalledExactlyOnceWith('run-1')
+    } finally {
+      hook.unmount()
+      vi.useRealTimers()
+    }
   })
 })

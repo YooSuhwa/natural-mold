@@ -15,8 +15,11 @@ import { useSteerAttachmentsEnabled } from '@/lib/hooks/use-feature-settings'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useInboxMessageHeader } from '@/components/chat/inbox-message-note'
+import { useConnectionCopy } from '@/components/chat/connection/use-connection-copy'
+import { useTrackedConnectionWaits } from '@/components/chat/connection/use-connection-waits'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
 import { CONNECTION_REQUIRED_OPERATION } from '@/lib/chat/connection-required-signal'
+import { awaitsOwnConnection, connectionHeldInputIds } from '@/lib/chat/connection-wait'
 import { isAgentInboxSource, parseInboxMessage } from '@/lib/chat/inbox-message'
 import { queueInputText, queueItemText } from '@/lib/chat/message-queue/queue-message-projection'
 import {
@@ -66,16 +69,19 @@ export function ServerMessageQueuePanel({
   const tSteer = useTranslations('chat.runSteer')
   const tInbox = useTranslations('chat.inboxMessage')
   const inboxHeader = useInboxMessageHeader()
+  const connectionCopy = useConnectionCopy()
   const agentSteers = useAgentInboxSteers(conversationId, watching) ?? []
   const applyQueued = useApplyQueuedInstruction()
   const steerAttachmentsEnabled = useSteerAttachmentsEnabled()
   const controller = useServerMessageQueueController()
   const snapshot = useServerMessageQueueSnapshot()
-  useWatchForQueueArrivals(conversationId, controller, snapshot)
+  const connectionWaits = useTrackedConnectionWaits()
+  useWatchForQueueArrivals(conversationId, controller, snapshot, connectionWaits)
   const aui = useAui()
   const agUi = useContext(AgUiChatActionContext)
   const pending = snapshot.items.filter((item) => item.status === 'pending')
   const ordinary = pending.filter((item) => item.priority < 100)
+  const held = connectionHeldInputIds(snapshot.items, connectionWaits)
   const rejected = snapshot.rejectedSubmission
   const restoreRejected = async (): Promise<void> => {
     if (!rejected) return
@@ -120,7 +126,9 @@ export function ServerMessageQueuePanel({
     pending.length === 0 &&
     agentSteers.length === 0 &&
     !snapshot.queuePaused &&
-    (snapshot.lastOperation.kind === 'idle' || connectionRefused)
+    (snapshot.lastOperation.kind === 'idle' ||
+      snapshot.lastOperation.kind === 'settled' ||
+      connectionRefused)
   ) {
     return null
   }
@@ -157,6 +165,13 @@ export function ServerMessageQueuePanel({
         }
       : undefined
     const sent = item ? agentInput(item.source, text) : null
+    const input = pending.find((row) => row.id === id)
+    const connection =
+      input && awaitsOwnConnection(input, connectionWaits)
+        ? { waiting: true, label: connectionCopy.queueWaiting() }
+        : held.has(id)
+          ? { waiting: false, label: connectionCopy.queueBlocked() }
+          : undefined
     return (
       <ServerMessageQueueItem
         key={`${id}:${item?.revision}:${steerRunId ?? ''}`}
@@ -170,6 +185,7 @@ export function ServerMessageQueuePanel({
         previousId={index > 0 ? ordinary[index - 1].id : undefined}
         nextId={index >= 0 ? ordinary[index + 1]?.id : undefined}
         actions={index < 0 ? 'promoted' : agUi ? 'server' : 'runtime'}
+        connection={connection}
       />
     )
   }

@@ -22,8 +22,14 @@ import {
   announceConnectionCommandAccepted,
   announceConnectionRequired,
   connectionCommandOf,
+  connectionRequiredQueueError,
   type ConnectionCommand,
 } from '@/lib/chat/connection-required-signal'
+import {
+  announceConnectionWait,
+  CONNECTION_WAIT_HEADER,
+  parseConnectionWaitStart,
+} from '@/lib/chat/connection-wait'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
 import type { QueueRunStartAcceptance } from '@/lib/chat/message-queue/server-message-queue-contract'
 import { queueInputText } from '@/lib/chat/message-queue/queue-message-projection'
@@ -325,7 +331,10 @@ export class MoldyAgUiAgent extends HttpAgent {
         session.path + '/runs',
         {
           method: 'POST',
-          headers: { Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE },
+          headers: {
+            Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE,
+            [CONNECTION_WAIT_HEADER]: '1',
+          },
           body: JSON.stringify(command),
           signal,
         },
@@ -342,15 +351,17 @@ export class MoldyAgUiAgent extends HttpAgent {
     }
     try {
       const contentType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
-      if (
-        contentType !== 'text/event-stream' &&
-        (activate || contentType !== QUEUE_RECEIPT_MEDIA_TYPE)
-      ) {
+      const json = contentType === QUEUE_RECEIPT_MEDIA_TYPE
+      if (contentType !== 'text/event-stream' && !json) {
         throw new Error('Chat command did not return an event stream.')
       }
       const receipt = readAcceptance(response.headers, command.runId)
-      if (contentType === QUEUE_RECEIPT_MEDIA_TYPE) {
-        const body: unknown = await response.json()
+      const body: unknown = json ? await response.json() : undefined
+      const wait = json ? parseConnectionWaitStart(body) : null
+      if (json && !wait && activate) {
+        throw new Error('Chat command did not return an event stream.')
+      }
+      if (json) {
         if (
           !receipt.queue ||
           typeof body !== 'object' ||
@@ -359,6 +370,16 @@ export class MoldyAgUiAgent extends HttpAgent {
           body.inputId !== receipt.queue.inputId
         )
           throw new Error('Chat queue receipt does not match the accepted input.')
+      }
+      if (wait) {
+        announceConnectionWait({ conversationId: session.options.conversationId, ...wait })
+        if (connection)
+          announceConnectionCommandAccepted({
+            conversationId: session.options.conversationId,
+            command: connection,
+          })
+        if (activate) throw connectionRequiredQueueError()
+        return { response, receipt }
       }
       if (localInputId) void this.replaceAcceptedInput(localInputId, response.headers)
       if (activate || receipt.physicalRunId !== null) {

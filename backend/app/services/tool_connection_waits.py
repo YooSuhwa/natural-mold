@@ -95,8 +95,13 @@ def public_requirements(
 
 
 def _returns_text(wait: ToolConnectionWait) -> bool:
+    """The card puts the sent text back: an input wait that expired or was canceled, or a
+    superseded retry wait (2-A22). A retry wait the user's own retry ended has
+    ``retry_submitted``; that retry carries the text on, so nothing comes back (2-A20h)."""
     return (wait.target_kind == "input" and wait.status in ("expired", "canceled")) or (
-        wait.target_kind == "retry" and wait.status == "superseded"
+        wait.target_kind == "retry"
+        and wait.status == "superseded"
+        and wait.continuation != "retry_submitted"
     )
 
 
@@ -141,6 +146,7 @@ async def wait_response(
         ),
         expires_at=wait.expires_at,
         input_text=None if protected else await _input_text(db, conversation, wait),
+        check_requested=wait.check_seq > 0,
     )
 
 
@@ -425,6 +431,7 @@ def snapshot_item(
         "requirements": public_requirements(
             wait.requirements, context, can_view_config=can_view_config
         ),
+        "checkRequested": wait.check_seq > 0,
     }
 
 

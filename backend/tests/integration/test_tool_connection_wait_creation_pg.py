@@ -687,6 +687,10 @@ async def test_the_user_retry_and_the_server_retry_run_the_input_once(
     else:
         assert answer.status_code == 200, answer.text
         assert answer.json() == {"inputId": str(retries[0])}
-        assert (done.status, done.continuation) == ("superseded", None)
+        assert (done.status, done.continuation, done.continuation_input_id) == (
+            "superseded",
+            "retry_submitted",
+            None,
+        )
         assert lane.claimed_by == ["route"]
     assert lane.executed == []

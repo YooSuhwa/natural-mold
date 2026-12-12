@@ -124,7 +124,16 @@ async def supersede_retry_waits(
     """The user retries the failed input from its bubble (2-5, 2-A20h): the caller's active
     retry wait on the same failed run ends ``superseded``, so the new retry is not held
     behind it and the server's own retry is refused. The caller holds the conversation
-    lock (2-5 lock order)."""
+    lock (2-5 lock order).
+
+    ``continuation="retry_submitted"`` records that the user's retry carried the request
+    on, so no tab or device reads the wait as pushed out by another request (no
+    ``supersededRetry`` notice, no text put back, 2-7). The CHECKs allow it:
+    ``ck_tool_conn_wait_released`` requires a continuation only for ``released``, and
+    ``ck_tool_conn_wait_continuation`` allows ``retry_submitted``. ``continuation_input_id``
+    and ``continuation_run_id`` stay empty, as ``_user_retry`` tells the server's retry
+    input by ``continuation_input_id``. The marker is written in the retry's acceptance
+    transaction, so a refused retry rolls it back with the supersede."""
     failed_run = (
         select(ConversationRunInput.run_id)
         .where(ConversationRunInput.id == input_id)
@@ -148,6 +157,7 @@ async def supersede_retry_waits(
     )
     for wait in waits:
         wait.status = "superseded"
+        wait.continuation = "retry_submitted"
     await db.flush()
     return waits
 

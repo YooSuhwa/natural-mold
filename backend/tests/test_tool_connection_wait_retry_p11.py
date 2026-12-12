@@ -696,9 +696,8 @@ async def test_when_the_user_retry_commits_first_the_server_retry_rolls_back(
         await _server_retry(db, conversation_id, wait_id, token, failed_id)
 
     assert refused.value.status_code == 404
-    assert (await db.get_one(ToolConnectionWait, wait_id, populate_existing=True)).status == (
-        "superseded"
-    )
+    done = await db.get_one(ToolConnectionWait, wait_id, populate_existing=True)
+    assert (done.status, done.continuation) == ("superseded", "retry_submitted")
     assert await _retries(db, conversation_id, failed_id) == [UUID(pressed.json()["inputId"])]
 
 

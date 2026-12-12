@@ -53,6 +53,12 @@ import {
   StartConnectionComposerContext,
   useStartConnectionCard,
 } from '@/components/chat/connection/start-connection-card'
+import { ConnectionWaitCards } from '@/components/chat/connection/connection-wait-card'
+import {
+  ConnectionWaitContext,
+  composerConnectionWaits,
+  useConnectionWaits,
+} from '@/components/chat/connection/use-connection-waits'
 import { BudgetNotice } from '@/components/usage/member-budget'
 import type { BudgetRecovery } from '@/lib/types/usage'
 
@@ -91,6 +97,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const [submissionNotice, setSubmissionNotice] = useState<ConversationGateNotice>()
   const [denial, setDenial] = useState<BudgetRecovery>()
   const clearConnectionCard = useRef<() => void>(() => {})
+  const clearEndedWaits = useRef<() => void>(() => {})
   const connectionRerunFailed = useRef<() => void>(() => {})
   const { agent, session } = useChatSession({
     ...props,
@@ -100,6 +107,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       setDenial(undefined)
       setSubmissionNotice(undefined)
       clearConnectionCard.current()
+      clearEndedWaits.current()
       props.onNewMessageAccepted?.()
     },
   })
@@ -212,6 +220,19 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     onRuntimeStatusChange(isRunning ? 'running' : 'idle')
   }, [isRunning, onRuntimeStatusChange])
 
+  const waitQueue = useRef<{ refresh: () => Promise<void> } | null>(null)
+  const waitQueueRefresh = useMemo(
+    () => ({ refresh: () => waitQueue.current?.refresh() ?? Promise.resolve() }),
+    [],
+  )
+  const connectionWaits = useConnectionWaits({
+    conversationId,
+    snapshotWaits: state.snapshot?.connectionWaits,
+    runtime,
+    messageQueue: waitQueueRefresh,
+    onClaimedRun: setClaimedRunId,
+    running: isRunning,
+  })
   const { actions, messageQueue, retryFailedInput } = useAgUiChatActions({
     agent,
     conversationId,
@@ -224,7 +245,12 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       !isDedicated && !threadProps.readOnlyConversation && props.enableMessageQueue !== false,
     outputPolicyVersion: policyVersion ?? (isDedicated ? undefined : null),
     onClaimedRun: setClaimedRunId,
+    connectionWaits: connectionWaits.waits,
+    connectionWaitStore: connectionWaits.store,
   })
+  useLayoutEffect(() => {
+    waitQueue.current = messageQueue
+  }, [messageQueue])
   const retryInputById = useCallback(
     async (inputId: string) => {
       const find = () => messageQueue.getSnapshot().items.find((input) => input.id === inputId)
@@ -247,6 +273,14 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     clearConnectionCard.current = connection.clear
     connectionRerunFailed.current = connection.rerunFailed
   }, [connection.clear, connection.rerunFailed])
+  useLayoutEffect(() => {
+    clearEndedWaits.current = connectionWaits.store.dismissEnded
+  }, [connectionWaits.store])
+  const interruptRunId = state.snapshot?.physicalInterruptRunId ?? null
+  const waitScope = useMemo(
+    () => ({ store: connectionWaits.store, interruptRunId }),
+    [connectionWaits.store, interruptRunId],
+  )
   const getReadyBatchKey = useCallback(
     (pending: readonly AgUiInterrupt[]) =>
       threadProps.readOnlyConversation
@@ -316,6 +350,9 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     !isRunning && state.snapshot?.messageLinks.find((link) => link.messageId === tip)?.quotaStop
   const quota = denial ?? stopped
   const visibleFailureNotice = submissionNotice ?? selectedFailureNotice
+  const waitCards = threadProps.readOnlyConversation
+    ? []
+    : composerConnectionWaits(connectionWaits.waits, currentFailure ?? null)
   const isStale =
     !!currentFailure &&
     currentFailure === activityRunId &&
@@ -329,8 +366,13 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       threadProps={{
         ...threadProps,
         composerHint:
-          quota || connection.card ? (
+          quota || connection.card || waitCards.length ? (
             <>
+              <ConnectionWaitCards
+                store={connectionWaits.store}
+                waits={waitCards}
+                agentId={agentId}
+              />
               {connection.card && (
                 <StartConnectionCard
                   key={connection.card.id}
@@ -350,7 +392,9 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
         loadOlderHistory: state.olderCursor ? loadOlderHistory : undefined,
         olderHistoryDisabled: isRunning,
         emptyContent:
-          isStale || visibleFailureNotice || connection.card ? false : threadProps.emptyContent,
+          isStale || visibleFailureNotice || connection.card || waitCards.length
+            ? false
+            : threadProps.emptyContent,
         threadHeader: (
           <>
             {threadProps.threadHeader}
@@ -420,9 +464,11 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
                 <AgUiSteerMessageContext.Provider value={state.liveSteerIds}>
                   <AgUiChatActionContext.Provider value={actions}>
                     <StartConnectionComposerContext.Provider value={connection.composerSlot}>
-                      <CanceledRunSummaryContext.Provider value={canceledSummary}>
-                        {children}
-                      </CanceledRunSummaryContext.Provider>
+                      <ConnectionWaitContext.Provider value={waitScope}>
+                        <CanceledRunSummaryContext.Provider value={canceledSummary}>
+                          {children}
+                        </CanceledRunSummaryContext.Provider>
+                      </ConnectionWaitContext.Provider>
                     </StartConnectionComposerContext.Provider>
                   </AgUiChatActionContext.Provider>
                 </AgUiSteerMessageContext.Provider>

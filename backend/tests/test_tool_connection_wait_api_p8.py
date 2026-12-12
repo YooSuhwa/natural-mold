@@ -209,6 +209,7 @@ async def test_the_owner_reads_the_wait_with_public_requirements(
         ],
         "expires_at": body["expires_at"],
         "input_text": None,
+        "check_requested": False,
     }
     assert "subject_user_id" not in body["requirements"][0]
 
@@ -525,6 +526,7 @@ async def test_the_snapshot_lists_the_viewers_current_and_recent_waits(
             "requirements": [
                 requirements.to_public(item, viewer_user_id=TEST_USER_ID, can_view_config=False)
             ],
+            "checkRequested": False,
         },
         {
             "waitId": str(recent.id),
@@ -536,6 +538,7 @@ async def test_the_snapshot_lists_the_viewers_current_and_recent_waits(
             "inputId": str(recent.input_id),
             "continuationRunId": None,
             "requirements": [],
+            "checkRequested": False,
         },
     ]
     assert "subject_user_id" not in listed[0]["requirements"][0]

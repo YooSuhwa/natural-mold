@@ -83,7 +83,10 @@ class SnapshotSubagent(_SnapshotModel):
 
 class SnapshotConnectionWait(_SnapshotModel):
     """One of the viewer's own connection waits (2-7). ``source_run_id`` is the failed or
-    interrupted run of a retry or checkpoint wait, null for an input wait."""
+    interrupted run of a retry or checkpoint wait, null for an input wait.
+    ``check_requested`` is the wait GET's: a check was ever asked for (``check_seq > 0``).
+    A retry wait the user's own retry ended is ``superseded`` with ``continuation``
+    ``retry_submitted``; one superseded any other way has no continuation."""
 
     wait_id: str
     target_kind: str
@@ -94,6 +97,7 @@ class SnapshotConnectionWait(_SnapshotModel):
     input_id: str | None = None
     continuation_run_id: str | None = None
     requirements: list[dict[str, Any]] = Field(default_factory=list)
+    check_requested: bool = False
 
 
 type PublicMessage = Annotated[

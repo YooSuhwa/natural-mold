@@ -5,8 +5,15 @@ import { useParams } from 'next/navigation'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { KeyRoundIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { ConnectionActions } from '@/components/chat/connection/connection-actions'
+import {
+  ConnectionActions,
+  type ConnectionActionsProps,
+} from '@/components/chat/connection/connection-actions'
+import { useConnectionWaitActions } from '@/components/chat/connection/connection-wait-card'
 import { useConnectionCopy } from '@/components/chat/connection/use-connection-copy'
+import { useCheckpointConnectionWait } from '@/components/chat/connection/use-connection-waits'
+import { isActiveConnectionWait } from '@/lib/chat/connection-wait'
+import type { ConnectionWaitStore, TrackedConnectionWait } from '@/lib/chat/connection-wait-store'
 import { useHiTL, type HiTLContextValue } from '@/lib/chat/hitl-context'
 import { canRespondToAction, useApprovalGeneration } from '@/lib/chat/hitl-readiness'
 import {
@@ -37,22 +44,34 @@ export function AuthRequiredCard({
   status,
 }: ToolCallMessagePartProps<AuthRequiredArgs, unknown>) {
   return (
-    <AuthRequiredForm args={args} resolved={status.type === 'complete' || result !== undefined} />
+    <AuthRequiredForm
+      args={args}
+      resolved={status.type === 'complete' || result !== undefined}
+      checkpointWait
+    />
   )
+}
+
+type ConnectionWaitBinding = {
+  readonly store: ConnectionWaitStore
+  readonly wait: TrackedConnectionWait
 }
 
 type AuthRequiredFormProps = Pick<ToolCallMessagePartProps<AuthRequiredArgs, unknown>, 'args'> & {
   allowConnections?: boolean
   resolved?: boolean
+  checkpointWait?: boolean
 }
 
 export function AuthRequiredForm({
   args,
   allowConnections = true,
   resolved = false,
+  checkpointWait = false,
 }: AuthRequiredFormProps) {
   const hitl = useHiTL()
   const generation = useApprovalGeneration(hitl)
+  const waiting = useCheckpointConnectionWait()
   const routeAgentId = useParams<{ agentId?: string }>()?.agentId
   const agentId = allowConnections ? hitl?.agentId || routeAgentId : undefined
   return (
@@ -70,6 +89,32 @@ export function AuthRequiredForm({
       agentId={agentId}
       allowConnections={allowConnections}
       hitl={hitl}
+      connectionWait={checkpointWait && !resolved ? waiting : null}
+    />
+  )
+}
+
+function WaitingConnectionActions({
+  waiting,
+  onCancelFallback,
+  ...actions
+}: ConnectionActionsProps & {
+  readonly waiting: ConnectionWaitBinding
+  readonly onCancelFallback: () => void
+}) {
+  const { active, statusEvent, check, cancel } = useConnectionWaitActions(
+    waiting.store,
+    waiting.wait,
+    { onCancelFallback },
+  )
+  return (
+    <ConnectionActions
+      {...actions}
+      disabled={actions.disabled || !active}
+      initialStatus={statusEvent.status}
+      statusEvent={statusEvent}
+      onCheck={check}
+      onCancel={cancel}
     />
   )
 }
@@ -88,7 +133,12 @@ function AuthRequiredAttempt({
   agentId,
   allowConnections,
   hitl,
-}: AuthRequiredFormProps & { agentId?: string; hitl: HiTLContextValue | null }) {
+  connectionWait,
+}: Omit<AuthRequiredFormProps, 'checkpointWait'> & {
+  agentId?: string
+  hitl: HiTLContextValue | null
+  connectionWait: ConnectionWaitBinding | null
+}) {
   const copy = useConnectionCopy()
   const t = useTranslations('chat.connection')
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
@@ -171,6 +221,11 @@ function AuthRequiredAttempt({
   const body =
     first && !multi ? copy.body(connectionBodyKey(first, 'inrun'), first.resource.name) : null
   const done = resolved || state === 'sent'
+  const waiting =
+    connectionWait &&
+    (isActiveConnectionWait(connectionWait.wait) || connectionWait.wait.status === 'released')
+      ? connectionWait
+      : null
 
   return (
     <section
@@ -199,22 +254,38 @@ function AuthRequiredAttempt({
           </p>
         ) : (
           <div onClickCapture={checkConnectionAction} onSubmitCapture={checkConnectionAction}>
-            <ConnectionActions
-              key={failures}
-              requirements={requirements}
-              surface="inrun"
-              agentId={agentId}
-              disabled={!canRespond || state === 'sending'}
-              canContinue={mayAct}
-              initiallyAttempted={askedAttempt > 1 || failed}
-              initialStatus={askedAttempt > 1 && !failed ? refusalStatusOf(parsed) : null}
-              onItemDone={agentId ? undefined : () => void answer('retry', recheckText)}
-              onAllDone={() => void answer('retry', recheckText)}
-              onRecheck={() => void answer('retry', recheckText)}
-              onRetry={() => void answer('retry', copy.secondary('retry'))}
-              onSkip={() => void answer('skip', copy.secondary('skip'))}
-              onCancel={() => void answer('cancel', copy.secondary('cancel'))}
-            />
+            {waiting ? (
+              <WaitingConnectionActions
+                key={failures}
+                waiting={waiting}
+                requirements={requirements}
+                surface="inrun"
+                agentId={agentId}
+                disabled={!canRespond || state === 'sending'}
+                canContinue={mayAct}
+                initiallyAttempted
+                onRetry={() => void answer('retry', copy.secondary('retry'))}
+                onSkip={() => void answer('skip', copy.secondary('skip'))}
+                onCancelFallback={() => void answer('cancel', copy.secondary('cancel'))}
+              />
+            ) : (
+              <ConnectionActions
+                key={failures}
+                requirements={requirements}
+                surface="inrun"
+                agentId={agentId}
+                disabled={!canRespond || state === 'sending'}
+                canContinue={mayAct}
+                initiallyAttempted={askedAttempt > 1 || failed}
+                initialStatus={askedAttempt > 1 && !failed ? refusalStatusOf(parsed) : null}
+                onItemDone={agentId ? undefined : () => void answer('retry', recheckText)}
+                onAllDone={() => void answer('retry', recheckText)}
+                onRecheck={() => void answer('retry', recheckText)}
+                onRetry={() => void answer('retry', copy.secondary('retry'))}
+                onSkip={() => void answer('skip', copy.secondary('skip'))}
+                onCancel={() => void answer('cancel', copy.secondary('cancel'))}
+              />
+            )}
           </div>
         )}
       </div>

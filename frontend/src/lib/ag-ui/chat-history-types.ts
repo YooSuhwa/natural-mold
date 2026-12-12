@@ -10,6 +10,7 @@ import {
   connectionRequirementListSchema,
   connectionRequirementSchema,
 } from '@/lib/chat/connection-requirement'
+import { connectionWaitListSchema } from '@/lib/chat/connection-wait'
 import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 import type { AgUiHistoryChild } from './chat-history-children'
 import type { MessagesEnvelope } from '@/lib/types'
@@ -133,6 +134,7 @@ const envelope = z.object({
   selectedPhysicalRunId: nullableId.optional(),
   errorCode: nullableId,
   connection: connectionContainerSchema.optional().catch(undefined),
+  connectionWaits: connectionWaitListSchema,
   runId: nullableId,
   runStatus: nullableId,
   inputId: nullableId,

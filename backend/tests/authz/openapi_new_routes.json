@@ -67667,8 +67667,13 @@
     },
     "SnapshotConnectionWait": {
       "additionalProperties": false,
-      "description": "One of the viewer's own connection waits (2-7). ``source_run_id`` is the failed or\ninterrupted run of a retry or checkpoint wait, null for an input wait.",
+      "description": "One of the viewer's own connection waits (2-7). ``source_run_id`` is the failed or\ninterrupted run of a retry or checkpoint wait, null for an input wait.\n``check_requested`` is the wait GET's: a check was ever asked for (``check_seq > 0``).\nA retry wait the user's own retry ended is ``superseded`` with ``continuation``\n``retry_submitted``; one superseded any other way has no continuation.",
       "properties": {
+        "checkRequested": {
+          "default": false,
+          "title": "Checkrequested",
+          "type": "boolean"
+        },
         "continuation": {
           "anyOf": [
             {
@@ -72400,8 +72405,12 @@
       "type": "object"
     },
     "ToolConnectionWaitResponse": {
-      "description": "``requirements`` are public (``to_public``). ``input_text`` is the sent text (no\nattachments) of an input wait that ended expired or canceled, or of a retry wait that\nended superseded, so the card can put it back in the composer.",
+      "description": "``requirements`` are public (``to_public``). ``input_text`` is the sent text (no\nattachments) of an input wait that ended expired or canceled, or of a retry wait that\nended superseded, so the card can put it back in the composer. A retry wait the user's\nown retry ended is ``superseded`` with ``continuation`` ``retry_submitted`` and has no\n``input_text``: that retry carries the text on.\n\n``check_requested`` is whether a check was ever asked for (``check_seq > 0``): the\ncard's check, or a credential or binding save on any tab or device. It stays false\nthrough the wait's creation and the check job's own checks, so a card shows that the\nconnection is still missing only after a check was asked for (2-5, 2-A7).",
       "properties": {
+        "check_requested": {
+          "title": "Check Requested",
+          "type": "boolean"
+        },
         "continuation": {
           "anyOf": [
             {
@@ -72483,7 +72492,8 @@
         "continuation_run_id",
         "requirements",
         "expires_at",
-        "input_text"
+        "input_text",
+        "check_requested"
       ],
       "title": "ToolConnectionWaitResponse",
       "type": "object"

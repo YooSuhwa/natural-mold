@@ -38,8 +38,10 @@ export interface ConnectionActionsProps {
   readonly status?: ConnectionStatus | null
   readonly initialStatus?: ConnectionStatus | null
   readonly initiallyAttempted?: boolean
+  readonly statusEvent?: { readonly id: number; readonly status: ConnectionStatus | null }
   readonly onItemDone?: (requirement: ConnectionRequirement) => void
   readonly onAllDone?: () => void
+  readonly onCheck?: () => void
   readonly onRecheck?: () => void
   readonly onRetry?: () => void
   readonly onCancel?: () => void
@@ -52,6 +54,15 @@ const CONNECT_ACTIONS = new Set<ConnectionPrimaryAction>([
   'oauthScope',
   'binding',
   'apiKey',
+])
+
+const WINDOW_STATUSES = new Set<ConnectionStatus>([
+  'popupOpen',
+  'dialogOpen',
+  'popupClosed',
+  'dialogClosed',
+  'popupBlocked',
+  'startFailed',
 ])
 
 const buttonBase =
@@ -68,8 +79,10 @@ export function ConnectionActions({
   status,
   initialStatus = null,
   initiallyAttempted = false,
+  statusEvent,
   onItemDone,
   onAllDone,
+  onCheck,
   onRecheck,
   onRetry,
   onCancel,
@@ -79,6 +92,12 @@ export function ConnectionActions({
   const { check, definitionKey } = useConnectionReadinessCheck(agentId)
   const items = useMemo(() => sortConnectionRequirements(requirements), [requirements])
   const [localStatus, setLocalStatus] = useState<ConnectionStatus | null>(initialStatus)
+  const [appliedEvent, setAppliedEvent] = useState(statusEvent?.id)
+  if (statusEvent && statusEvent.id !== appliedEvent) {
+    setAppliedEvent(statusEvent.id)
+    if (statusEvent.status || !localStatus || !WINDOW_STATUSES.has(localStatus))
+      setLocalStatus(statusEvent.status)
+  }
   const [attempted, setAttempted] = useState(initiallyAttempted)
   const [completed, setCompleted] = useState<ReadonlySet<number>>(() => new Set())
   const [allDone, setAllDone] = useState(false)
@@ -126,13 +145,19 @@ export function ConnectionActions({
     setLocalStatus(own ? connectionCompletionStatus(own, verdict) : null)
   }
 
+  function requestCheck() {
+    setLocalStatus('checking')
+    onCheck?.()
+  }
+
   function complete(index: number) {
     if (!live()) return
     completedRef.current.add(index)
     setCompleted(new Set(completedRef.current))
     onItemDone?.(items[index])
-    if (continues) void verify('completion', index)
-    else setLocalStatus(null)
+    if (!continues) setLocalStatus(null)
+    else if (onCheck) requestCheck()
+    else void verify('completion', index)
   }
 
   function connectButton(req: ConnectionRequirement, index: number, emphasized: boolean) {
@@ -183,7 +208,9 @@ export function ConnectionActions({
   const everyRecheck = actions.every((action) => action === 'recheck')
   const everyRetry = actions.every((action) => action === 'retry')
   const showRecheck =
-    continues && !allDone && (attempted || actions.some((action) => action === 'recheck'))
+    continues &&
+    !allDone &&
+    (attempted || !!onCheck || actions.some((action) => action === 'recheck'))
   const showRetry = continues && !!onRetry && actions.some((action) => action === 'retry')
   const single = rows || items.length === 0 ? null : connectButton(items[0], 0, true)
   const listKeyWarning = rows && hasApiKeyItem(items)
@@ -235,7 +262,9 @@ export function ConnectionActions({
               type="button"
               disabled={disabled || shownStatus === 'checking'}
               onClick={() => {
-                if (live()) void verify('recheck')
+                if (!live()) return
+                if (onCheck) requestCheck()
+                else void verify('recheck')
               }}
               className={cn(buttonBase, everyRecheck ? primaryButton : secondaryButton)}
             >

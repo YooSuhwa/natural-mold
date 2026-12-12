@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import {
+  failedRunIdFromTerminalMessageId,
   useFailedMessageRetryAction,
   useFailedRetryErrorToast,
 } from '@/components/chat/failed-message-retry'
@@ -13,11 +14,14 @@ import {
   type ConnectionRequirement,
 } from '@/lib/chat/connection-requirement'
 import { claimConnectionRetry } from '@/lib/chat/connection-required-signal'
+import { isActiveConnectionWait } from '@/lib/chat/connection-wait'
 import { useOptionalServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-context'
 
 import { ConnectionRequiredCard } from './connection-required-card'
+import { ConnectionWaitCard } from './connection-wait-card'
 import type { ConnectionStatus } from './use-connection-copy'
 import { useChatConnectionAgentId } from './use-chat-connection-agent-id'
+import { useRetryConnectionWait } from './use-connection-waits'
 
 const dismissedFailedCards = new Set<string>()
 
@@ -52,6 +56,7 @@ export function FailedRunConnectionCard({
   readonly children?: ReactNode
 }) {
   const agentId = useChatConnectionAgentId()
+  const waiting = useRetryConnectionWait(failedRunIdFromTerminalMessageId(messageId))
   const resolution = useFailedMessageRetryAction(messageId)
   const retryAction = resolution.kind === 'available' ? resolution.retryAction : undefined
   const queueRead = useQueueRead(!retryAction)
@@ -94,7 +99,26 @@ export function FailedRunConnectionCard({
     [reportError, retryAction],
   )
 
-  if (dismissed) return fallback
+  if (dismissed || waiting?.wait.status === 'canceled') return fallback
+  const dismiss = () => {
+    dismissedFailedCards.add(messageId)
+    setDismissed(true)
+  }
+  if (waiting && (isActiveConnectionWait(waiting.wait) || waiting.wait.status === 'released')) {
+    return (
+      <div className="space-y-2">
+        <ConnectionWaitCard
+          store={waiting.store}
+          wait={waiting.wait.requirements.length ? waiting.wait : { ...waiting.wait, requirements }}
+          agentId={agentId}
+          surface="failed"
+          onCanceled={dismiss}
+          onCancelFallback={dismiss}
+        />
+        {children}
+      </div>
+    )
+  }
   const surface = retryAction || retrying ? 'failed' : queueRead ? 'noContinue' : null
   if (!surface) return null
   const continues = surface === 'failed'
@@ -113,10 +137,7 @@ export function FailedRunConnectionCard({
         onAllDone={continues ? () => void retry('auto') : undefined}
         onRecheck={continues ? () => void retry('recheck') : undefined}
         onRetry={continues ? () => void retry('retry') : undefined}
-        onCancel={() => {
-          dismissedFailedCards.add(messageId)
-          setDismissed(true)
-        }}
+        onCancel={dismiss}
       />
       {children}
     </div>

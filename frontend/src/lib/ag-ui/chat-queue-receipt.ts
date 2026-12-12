@@ -18,7 +18,12 @@ export function waitForChatQueueReceipt(
       unsubscribe()
       signal.removeEventListener('abort', check)
       if (signal.aborted) reject(signal.reason)
-      else if (ours && (lastOperation.kind === 'queued' || lastOperation.kind === 'applied'))
+      else if (
+        ours &&
+        (lastOperation.kind === 'queued' ||
+          lastOperation.kind === 'settled' ||
+          lastOperation.kind === 'applied')
+      )
         resolve()
       else if (
         ours &&
