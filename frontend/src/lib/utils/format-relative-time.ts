@@ -8,17 +8,31 @@ const dayKeyFmt = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 })
 
-const todayTimeFmt = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: TIMEZONE,
-  hour: 'numeric',
-  minute: '2-digit',
-})
+function createRelativeFormats(locale: string) {
+  return {
+    time: new Intl.DateTimeFormat(locale, {
+      timeZone: TIMEZONE,
+      hour: 'numeric',
+      minute: '2-digit',
+    }),
+    date: new Intl.DateTimeFormat(locale, {
+      timeZone: TIMEZONE,
+      month: 'numeric',
+      day: 'numeric',
+    }),
+    shortDate: new Intl.DateTimeFormat(locale, {
+      timeZone: TIMEZONE,
+      month: 'short',
+      day: 'numeric',
+    }),
+    relative: new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }),
+  }
+}
 
-const monthDayFmt = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: TIMEZONE,
-  month: 'numeric',
-  day: 'numeric',
-})
+const relativeFormats = {
+  ko: createRelativeFormats(LOCALE),
+  en: createRelativeFormats('en-US'),
+}
 
 const longDateFmt = new Intl.DateTimeFormat(LOCALE, {
   timeZone: TIMEZONE,
@@ -49,7 +63,7 @@ export function parseTimestamp(value: Date | string): Date {
 }
 
 /**
- * 짧은 한국어 상대 시간 (KST 기준):
+ * 언어 설정에 맞춘 짧은 상대 시간 (KST 기준):
  * - 오늘  → "오전 10:30"
  * - 어제  → yesterdayLabel
  * - 그 외 → "5. 22."
@@ -61,13 +75,15 @@ export function formatRelativeShort(
   date: Date | string,
   yesterdayLabel: string,
   now: Date = new Date(),
+  locale = 'ko',
 ): string {
+  const formats = locale === 'en' ? relativeFormats.en : relativeFormats.ko
   const d = parseTimestamp(date)
   const dKey = dayKey(d)
   const nowKey = dayKey(now)
 
   if (dKey === nowKey) {
-    return todayTimeFmt.format(d)
+    return formats.time.format(d)
   }
 
   const yesterday = new Date(now.getTime() - 86_400_000)
@@ -75,7 +91,7 @@ export function formatRelativeShort(
     return yesterdayLabel
   }
 
-  return monthDayFmt.format(d)
+  return formats.date.format(d)
 }
 
 /**
@@ -92,26 +108,13 @@ export function formatMediumDate(date: Date | string): string {
   return mediumDateFmt.format(parseTimestamp(date))
 }
 
-const shortMonthDayFmt = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: TIMEZONE,
-  month: 'short',
-  day: 'numeric',
-})
-
-const relativeFmt = new Intl.RelativeTimeFormat(LOCALE, {
-  numeric: 'auto',
-})
-
-/**
- * "방금 전 / N분 전 / N시간 전 / N일 전 / 5월 22일" — KST-anchored relative time
- * for compact meta strips (e.g., agent card footer "last used").
- */
-export function formatRelativeKo(date: Date | string, now: Date = new Date()): string {
+export function formatRelative(date: Date | string, locale = 'ko', now: Date = new Date()): string {
+  const formats = locale === 'en' ? relativeFormats.en : relativeFormats.ko
   const d = parseTimestamp(date)
   const diffSec = Math.max(0, (now.getTime() - d.getTime()) / 1000)
-  if (diffSec < 60) return relativeFmt.format(0, 'second')
-  if (diffSec < 3600) return relativeFmt.format(-Math.floor(diffSec / 60), 'minute')
-  if (diffSec < 86_400) return relativeFmt.format(-Math.floor(diffSec / 3600), 'hour')
-  if (diffSec < 86_400 * 7) return relativeFmt.format(-Math.floor(diffSec / 86_400), 'day')
-  return shortMonthDayFmt.format(d)
+  if (diffSec < 60) return formats.relative.format(0, 'second')
+  if (diffSec < 3600) return formats.relative.format(-Math.floor(diffSec / 60), 'minute')
+  if (diffSec < 86_400) return formats.relative.format(-Math.floor(diffSec / 3600), 'hour')
+  if (diffSec < 86_400 * 7) return formats.relative.format(-Math.floor(diffSec / 86_400), 'day')
+  return formats.shortDate.format(d)
 }

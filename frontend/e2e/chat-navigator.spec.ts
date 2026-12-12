@@ -1,3 +1,4 @@
+import { E2E_USER_NAME } from './user-name.mjs'
 import { test, expect } from './fixtures'
 import type { Page, Route } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
@@ -128,7 +129,7 @@ async function mockApi(route: Route) {
       json: {
         id: 'user-1',
         email: 'e2e@moldy.dev',
-        name: 'E2E User',
+        name: E2E_USER_NAME,
         is_super_user: true,
       },
     })

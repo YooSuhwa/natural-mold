@@ -737,6 +737,79 @@ def test_e2e_scripted_model_emits_hitl_approval_tool_call_for_explicit_marker() 
     ]
 
 
+@pytest.mark.parametrize(
+    ("prompt", "filename", "confirmation"),
+    [
+        (
+            "주간 보고서를 문서로 만들어줘. 도구를 실행하기 전에 내 승인을 받아줘.",
+            "weekly-report.ko.json",
+            "주간 보고서",
+        ),
+        (
+            "Please draft the weekly report. Ask me for approval before you run the document tool",
+            "weekly-report.json",
+            "The weekly report is ready",
+        ),
+    ],
+)
+def test_weekly_report_capture(prompt: str, filename: str, confirmation: str) -> None:
+    model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
+        [{"name": "execute_in_skill"}]
+    )
+    request = HumanMessage(content=prompt)
+    result = model.invoke([request])
+    call = result.tool_calls[0]
+    assert call["args"]["command"] == (
+        f"node scripts/create_docx.cjs --input examples/{filename} --output weekly-report.docx"
+    )
+    response = model.invoke(
+        [
+            request,
+            result,
+            ToolMessage(content="OUTPUT_FILES: weekly-report.docx", tool_call_id=call["id"]),
+        ]
+    )
+    assert confirmation in response.content
+
+
+def test_meeting_agenda_capture_in_korean() -> None:
+    model = E2EScriptedChatModel(model="document-artifact-scripted")
+    result = model.invoke([HumanMessage(content="내일 제품 회의에서 확인할 안건을 정리해줘.")])
+    assert "내일 제품 회의" in result.content
+    assert "E2E" not in result.content
+
+
+def test_e2e_scripted_model_requests_approval_for_weekly_report() -> None:
+    model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
+        [{"name": "execute_in_skill"}]
+    )
+
+    result = model.invoke(
+        [
+            HumanMessage(
+                content=(
+                    "Draft the weekly report. Ask me for approval before you run the document tool."
+                ),
+            )
+        ]
+    )
+
+    assert result.tool_calls == [
+        {
+            "name": "execute_in_skill",
+            "args": {
+                "skill_directory": "/skills/docx-document",
+                "command": (
+                    "node scripts/create_docx.cjs --input examples/weekly-report.json "
+                    "--output weekly-report.docx"
+                ),
+            },
+            "id": "call_weekly_report",
+            "type": "tool_call",
+        }
+    ]
+
+
 def test_e2e_scripted_model_emits_two_execute_in_skill_tool_calls_for_hitl_multi() -> None:
     # langchain's HumanInTheLoopMiddleware batches every interrupting tool call from
     # a single AIMessage into ONE interrupt with N action_requests. Emitting two
@@ -1138,5 +1211,5 @@ async def test_seed_e2e_scripted_model_creates_model_when_enabled(
             .where(Model.model_name == E2E_SCRIPTED_MODEL_NAME)
         )
     ).scalar_one()
-    assert model.display_name == "E2E Scripted Document Model"
+    assert model.display_name == "몰디 문서 모델"
     assert model.supports_function_calling is True

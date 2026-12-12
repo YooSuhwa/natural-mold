@@ -24,13 +24,12 @@ Preconditions:
 - **Open login.** `page.goto('/login')`. `#login-email` and `#login-password` are visible.
 - **Reject.** Fill the seed email and a wrong password, click button `로그인` (exact). Text
   `이메일 또는 비밀번호가 올바르지 않습니다` appears; URL still `/login`.
-- **Succeed.** Fill the real password, click `로그인`. URL path becomes `/`; heading matching
-  `Verify User님` is visible.
-- **Second view.** `GET /api/auth/me` with the browser context returns the seed email.
+- **Succeed.** Fill the seed password and click `로그인`. The dashboard shows the
+  seeded display name, and the sidebar shows the company and team for the selected language.
+- **Second view.** `GET /api/auth/me` returns the email and display name from `state.env`.
 - **Run it.** `node .agents/skills/verify-moldy/scripts/drive.mjs auth-login`.
 
 ## Gotchas
 
 - `RATE_LIMIT_ENABLED=false` in the verify stack; repeated wrong passwords in a real
   deployment trigger lockout (`users` lockout columns) — do not port this journey there.
-- The success heading includes the display name; the seed user's is `Verify User`.

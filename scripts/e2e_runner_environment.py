@@ -97,7 +97,6 @@ def build_lane_environment(
             "E2E_SEED_USER_ENABLED": "true",
             "E2E_USER_EMAIL": f"e2e-{secrets.token_hex(8)}@moldy.dev",
             "E2E_USER_PASSWORD": secrets.token_urlsafe(24),
-            "E2E_USER_NAME": "Isolated E2E User",
             "ENCRYPTION_KEYS": secrets.token_hex(32),
             "JWT_SECRET": secrets.token_urlsafe(48),
             "RATE_LIMIT_ENABLED": "false",

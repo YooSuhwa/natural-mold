@@ -54,6 +54,13 @@ if (fs.existsSync(path.join(runDir, 'CLEANED'))) {
   process.exit(2)
 }
 
+const locale = state.FIXTURE_LOCALE ?? 'ko'
+if (!['ko', 'en'].includes(locale)) throw new Error('Expected a ko or en verification run')
+const messages = JSON.parse(fs.readFileSync(path.join(repo, 'frontend', 'messages', `${locale}.json`), 'utf8'))
+
+const { examples, checkCapture } = await import(pathToFileURL(path.join(repo, 'frontend/e2e/captures/shareable.cjs')).href)
+const example = examples[locale]
+
 const journeyPath = fs.existsSync(journeyArg)
   ? path.resolve(journeyArg)
   : path.join(skillDir, 'journeys', `${journeyArg.replace(/\.mjs$/, '')}.mjs`)
@@ -69,10 +76,11 @@ const appendJsonl = (file, record) =>
 const browser = await chromium.launch({ headless: !headed })
 const context = await browser.newContext({
   baseURL: state.APP_URL,
-  locale: 'ko-KR',
+  locale: locale === 'en' ? 'en-US' : 'ko-KR',
   timezoneId: 'Asia/Seoul',
   viewport: { width: 1440, height: 900 },
 })
+await context.addCookies([{ name: 'moldy_locale', value: locale, url: state.APP_URL }])
 await context.tracing.start({ screenshots: true, snapshots: true })
 // Same dismissals the E2E suite uses so onboarding/welcome overlays do not cover the app.
 await context.addInitScript(() => {
@@ -120,7 +128,13 @@ let stepNo = 0
 async function step(name, note = '') {
   stepNo += 1
   const base = `${String(stepNo).padStart(2, '0')}-${name.replace(/[^a-z0-9-]+/gi, '-')}`
-  await page.screenshot({ path: path.join(outDir, `${base}.png`), fullPage: false, caret: 'initial' })
+  if (name !== 'failure') await checkCapture(page.locator('body'))
+  await page.screenshot({
+    path: path.join(outDir, `${base}.png`),
+    fullPage: false,
+    caret: 'initial',
+    style: 'nextjs-portal{display:none}',
+  })
   const aria = await page.locator('body').ariaSnapshot().catch((e) => `ariaSnapshot failed: ${e}`)
   fs.writeFileSync(path.join(outDir, `${base}.aria.yml`), aria)
   appendJsonl('steps.jsonl', { step: stepNo, name, note, url: page.url(), at: new Date().toISOString() })
@@ -133,11 +147,11 @@ async function scriptedModelId() {
   return model.id
 }
 
-const result = { journey: journeyName, run: state.RUN_ID, rev: state.GIT_REV, app: state.APP_URL, startedAt: new Date().toISOString() }
+const result = { journey: journeyName, locale, run: state.RUN_ID, rev: state.GIT_REV, app: state.APP_URL, startedAt: new Date().toISOString() }
 let exitCode = 0
 console.log(`drive ${journeyName} on run ${state.RUN_ID} (${state.APP_URL})`)
 try {
-  const ctx = { page, context, api, state, step, expect, scriptedModelId, appUrl: state.APP_URL, apiUrl: state.API_URL, outDir, apiLogin }
+  const ctx = { page, context, api, state, locale, messages, example, step, expect, scriptedModelId, appUrl: state.APP_URL, apiUrl: state.API_URL, outDir, apiLogin }
   result.output = (await journey.default(ctx)) ?? null
   result.status = 'pass'
 } catch (error) {

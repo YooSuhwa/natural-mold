@@ -8,7 +8,7 @@ use the matching feature file as the recipe. Harness = `verify-moldy` (`../SKILL
 - A run launched by `bash .agents/skills/verify-moldy/scripts/up.sh`, and
   `doctor.sh` reports `healthy`.
 - Logged in as the per-run seed super user (`USER_EMAIL`/`USER_PASSWORD` in
-  `runs/<RUN_ID>/state.env`, display name `Verify User`). `drive.mjs` does this unless
+  `runs/<RUN_ID>/state.env`). `drive.mjs` does this unless
   the journey sets `options.loggedOut`.
 - The keyless scripted model `e2e_scripted/document-artifact-scripted` is seeded
   alongside the normal model catalog. Chat and HITL journeys select it explicitly;
@@ -21,7 +21,7 @@ use the matching feature file as the recipe. Harness = `verify-moldy` (`../SKILL
 ## Driving conventions
 
 - Start each recipe from the baseline. Create the agents/conversations a recipe needs
-  with fresh unique names; the DB is throwaway, so no fixture teardown is required.
+  with localized names and fresh IDs; the DB is throwaway, so no fixture teardown is required.
 - Prefer ARIA roles and Korean accessible names; fall back to the stable data
   attributes listed in `../SKILL.md`.
 - Run browser actions as journey code through `node scripts/drive.mjs`.
@@ -44,4 +44,4 @@ Each feature file has an H1, one paragraph of user-visible behavior, then exactl
 - [Login](./auth-login.md) — email/password login, wrong-password error, landing dashboard.
 - [Create an agent](./agent-create.md) — manual creation form; template and conversational builder entry points listed.
 - [Chat send and stream](./chat-send.md) — composer send, streamed assistant reply, persistence after reload.
-- [Tool approval (HITL)](./hitl-approval.md) — approval card for `execute_in_skill`, reject path; approve path listed.
+- [Tool approval (HITL)](./hitl-approval.md) — approval card for `execute_in_skill`, inbox approval, DOCX preview, chat rejection and decision history.

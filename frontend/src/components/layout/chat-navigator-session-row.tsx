@@ -15,7 +15,7 @@ import {
   Share2Icon,
   Trash2Icon,
 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
 import type { ConversationRowActions } from '@/components/chat/use-conversation-row-actions'
 import { isActiveRunStatus, isInterruptedRunStatus } from '@/lib/chat-runs/status'
@@ -59,6 +59,7 @@ export function ChatNavigatorSessionRow({
   const t = useTranslations('sidebar.agents')
   const tActions = useTranslations('sidebar.agents.conversationActions')
   const tCommon = useTranslations('common')
+  const locale = useLocale()
   const tRunStatus = useTranslations('sidebar.agents.session.status')
   const runtimeStatuses = useAtomValue(conversationRuntimeStatusAtom)
   const shortcutPreviewActive = useAtomValue(shortcutPreviewActiveAtom)
@@ -150,7 +151,7 @@ export function ChatNavigatorSessionRow({
           </span>
         ) : (
           <span className="truncate text-right moldy-ui-caption text-muted-foreground group-hover/session:hidden group-focus-within/session:hidden">
-            {formatRelativeShort(conversation.updated_at, tCommon('yesterday'))}
+            {formatRelativeShort(conversation.updated_at, tCommon('yesterday'), undefined, locale)}
           </span>
         )}
         <DropdownMenu>

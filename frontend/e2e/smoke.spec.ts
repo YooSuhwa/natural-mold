@@ -1,3 +1,4 @@
+import { E2E_USER_NAME } from './user-name.mjs'
 import { expect, isRecord, loginApi, test } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
@@ -64,7 +65,7 @@ test.describe('Smoke Test - Static Pages', () => {
     const main = page.getByRole('main')
 
     // Verify personalized dashboard hero rendered
-    await expect(page.getByRole('heading', { name: /E2E User님/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: `${E2E_USER_NAME}님` })).toBeVisible()
     // Verify quick action cards
     await expect(main.getByText('대화로 만들기')).toBeVisible()
     await expect(main.getByText('템플릿으로 만들기')).toBeVisible()
@@ -156,8 +157,8 @@ test.describe('Smoke Test - Dynamic Pages', () => {
     const agentRes = await request.post(`${API_BASE}/api/agents`, {
       headers: csrfHeaders,
       data: {
-        name: 'E2E Smoke Agent',
-        system_prompt: 'You are a test agent for E2E smoke tests.',
+        name: '업무 정리 도우미',
+        system_prompt: '오늘 할 일을 정리해 주세요.',
         model_id: modelId,
       },
     })
@@ -191,7 +192,7 @@ test.describe('Smoke Test - Dynamic Pages', () => {
 
     // Agent name appears in multiple headings (sidebar h2, chat header h1, empty state h2).
     // smoke 검증은 적어도 하나가 보이면 OK.
-    await expect(main.getByRole('heading', { name: 'E2E Smoke Agent' }).first()).toBeVisible()
+    await expect(main.getByRole('heading', { name: '업무 정리 도우미' }).first()).toBeVisible()
     // 사이드바 통합 이후 '새 대화'/'설정'은 채팅 헤더의 더보기 메뉴 항목으로 이동했다.
     // 메뉴는 portal로 렌더되므로 menuitem은 page 레벨에서 찾는다.
     await main.getByRole('button', { name: '더보기 메뉴' }).click()
@@ -211,7 +212,7 @@ test.describe('Smoke Test - Dynamic Pages', () => {
 
     const main = page.getByRole('main')
 
-    await expect(page.locator('header input').first()).toHaveValue('E2E Smoke Agent')
+    await expect(page.locator('header input').first()).toHaveValue('업무 정리 도우미')
     // Form labels
     await expect(main.getByText('시스템 프롬프트')).toBeVisible()
     // "저장" button
@@ -232,7 +233,7 @@ test.describe('Smoke Test - Dynamic Pages', () => {
 
     // Verify we landed on the chat page (heading 여러 곳 — first 매칭으로 충분)
     await expect(
-      page.getByRole('main').getByRole('heading', { name: 'E2E Smoke Agent' }).first(),
+      page.getByRole('main').getByRole('heading', { name: '업무 정리 도우미' }).first(),
     ).toBeVisible()
 
     expect(errors.console).toEqual([])
@@ -258,7 +259,7 @@ test.describe('Smoke Test - Chat Navigator', () => {
     const agentRes = await request.post(`${API_BASE}/api/agents`, {
       headers: csrfHeaders,
       data: {
-        name: 'E2E Navigator Smoke Agent',
+        name: '고객 문의 도우미',
         system_prompt: 'Test agent for chat navigator smoke tests.',
         model_id: modelId,
       },
@@ -292,7 +293,7 @@ test.describe('Smoke Test - Chat Navigator', () => {
     await page.waitForLoadState('domcontentloaded')
 
     // 통합 내비게이터: 에이전트 그룹과 세션 행이 사이드바에 렌더된다
-    await expect(page.getByText('E2E Navigator Smoke Agent').first()).toBeVisible()
+    await expect(page.getByText('고객 문의 도우미').first()).toBeVisible()
     const sessionRow = page.locator(
       `[data-chat-session-href="/agents/${agentId}/conversations/${conversationId}"]`,
     )
@@ -313,7 +314,7 @@ test.describe('Smoke Test - Chat Navigator', () => {
   test('quick switcher opens with Cmd/Ctrl+K and closes with Escape', async ({ page, errors }) => {
     await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
     await page.waitForLoadState('domcontentloaded')
-    await expect(page.getByText('E2E Navigator Smoke Agent').first()).toBeVisible()
+    await expect(page.getByText('고객 문의 도우미').first()).toBeVisible()
 
     const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
     await page.keyboard.press(`${modifier}+K`)
@@ -328,7 +329,7 @@ test.describe('Smoke Test - Chat Navigator', () => {
   test('agent search finds the seeded conversation', async ({ page, errors }) => {
     await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
     await page.waitForLoadState('domcontentloaded')
-    await expect(page.getByText('E2E Navigator Smoke Agent').first()).toBeVisible()
+    await expect(page.getByText('고객 문의 도우미').first()).toBeVisible()
 
     await page.getByRole('button', { name: '에이전트 검색' }).click()
     await page
@@ -360,7 +361,7 @@ test.describe('Smoke Test - Dialogs', () => {
     const agentRes = await request.post(`${API_BASE}/api/agents`, {
       headers: csrfHeaders,
       data: {
-        name: 'E2E Dialog Agent',
+        name: '일정 관리 도우미',
         system_prompt: 'Test agent for dialog smoke tests.',
         model_id: modelId,
       },
@@ -481,7 +482,7 @@ test.describe('Smoke Test - Dialogs', () => {
     await page.waitForLoadState('domcontentloaded')
 
     await expect(page.getByRole('tab', { name: 'Fix 에이전트' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'E2E Dialog Agent 수정' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '일정 관리 도우미 수정' })).toBeVisible()
     await expect(page.getByText('자연어로 에이전트를 수정하세요')).toBeVisible()
 
     expect(errors.console).toEqual([])
