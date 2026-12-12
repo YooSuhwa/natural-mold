@@ -428,15 +428,38 @@ Docker 기본값(`MCP_GATEWAY_ENABLED=true`)에서는 외부 MCP 서버의 도�
 필요한 것: [uv](https://docs.astral.sh/uv/)(Python 3.12 자동 설치), Node.js 26.15.0
 (`.node-version`)와 [Bun 1.4.5](https://bun.com/), PostgreSQL용 Docker.
 
+### 로컬 HTTPS로 한 번에 실행하기 (macOS·Linux)
+
+기본 체크아웃에서 아래 DB와 백엔드 초기 설정을 마이그레이션까지 한 번 마칩니다.
+추가 워크트리에서는 `bash scripts/worktree-setup.sh`로 준비된 환경과 데이터를 연결합니다.
+그다음 작업할 저장소 루트에서 실행합니다.
+
+```bash
+bun install --frozen-lockfile
+bun run dev
+```
+
+첫 실행 때 [Portless](https://portless.sh/https)가 로컬 인증 기관을 등록하면서 관리자 권한을 요청할 수 있습니다.
+`Moldy ready`에 표시된 주소로 접속하세요. 기본 체크아웃은 `https://moldy.localhost`,
+추가 워크트리는 브랜치 이름의 마지막 부분을 앞에 붙입니다. 브랜치가 없으면 워크트리 경로로 고유값을 만듭니다.
+이름이 겹치면 `PORTLESS_PREFIX=chat bun run dev`처럼 지정합니다.
+
+Office의 Vite 서버가 `/office/`와 `/office/studio`를 제공하고 웹과 API 요청을 Next.js와
+FastAPI로 전달합니다. 두 워커도 함께 실행합니다. 포트와 로그인 쿠키는 주소별로 분리되며,
+같은 DB를 쓰는 워크트리는 데이터와 작업 큐를 공유합니다. Ctrl+C로 현재 실행과 해당 주소 등록을
+종료합니다. 공용 프록시까지 종료하려면 다른 작업이 끝난 뒤 `bun run portless proxy stop`을 실행합니다.
+
+### HTTP로 개별 실행하기
+
 ```bash
 # DB
 docker compose up -d postgres
 
 # 백엔드 (http://localhost:8001/docs)
 cd backend
-cp .env.example .env            # ENCRYPTION_KEYS, JWT_SECRET 설정
+cp -n .env.example .env         # 처음 생성할 때 ENCRYPTION_KEYS, JWT_SECRET 설정
 uv sync
-uv run alembic upgrade head     # head: i100_agent_office_appearance
+uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # 런 워커, 새 터미널에서 저장소 루트 기준
