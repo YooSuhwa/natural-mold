@@ -79,6 +79,8 @@ PLATFORM_REASONS: dict[str, str] = {
     "deliver inside each company session",
     "scheduler.tool_connection_waits": "2-5: discover only companies with due tool "
     "connection waits; each is checked in its user's company session",
+    "tool_connection_waits.release": "2-5 rollback command: list companies with active tool "
+    "connection waits; each wait ends in its user's company session",
     "workflow.chat_resume": "workflow tools: leader lists ended runs a chat waits for, of every "
     "company; each is resumed in its own company session",
     "workflow.schedule_sweep": "workflow schedules: leader lists due schedules of every company; "

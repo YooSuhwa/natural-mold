@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from uuid import UUID
 
 from ag_ui.core import RunAgentInput
@@ -83,6 +84,7 @@ async def accept_start(
     intake: WebIntake | None = None,
     checked: CheckedPost | None = None,
     queue_order: tuple[int, int] | None = None,
+    audit_metadata: Mapping[str, str] | None = None,
 ) -> AgUiRunBinding:
     """Bind the validated command and work to the caller's open admission transaction.
 
@@ -264,6 +266,7 @@ async def accept_start(
         source="ag_ui",
         cfg=cfg,
         queued_input=enqueued.queued,
+        audit_metadata=audit_metadata,
     )
     if parsed.strategy == "interrupt":
         if request is None:

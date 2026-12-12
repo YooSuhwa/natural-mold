@@ -12,7 +12,8 @@ one (2-A3). Every later change is made under ``id``, the claimed status and the
 2. Target check, in a read transaction before the wait row is locked (the protection
    reads never lock the conversation): an input wait's input is still pending, a retry
    wait's failed run is still the conversation's latest, and the conversation is not
-   protected. Otherwise ``superseded``. Checkpoint targets come with stage 3.
+   protected. Otherwise ``superseded``, and the queue is woken (2-A19b). Checkpoint
+   targets come with stage 3.
 3. Requirement check (``verifying`` only): the requirements are rebuilt from the agent's
    current configuration (2-A25), each through ``inspect_requirement``.
 4. Finish, in a new transaction: all resolved releases an input wait and wakes its
@@ -20,7 +21,8 @@ one (2-A3). Every later change is made under ``id``, the claimed status and the
    unresolved item returns the wait to ``waiting`` unless a check request came during
    the check (``check_seq`` moved); only transient trouble retries in 30 seconds, and
    the third time in a row returns it to ``waiting`` (``check_unavailable``).
-5. Server submission of a ``continuing`` wait (P10, ``submit_continuation``).
+5. Server submission of a ``continuing`` retry wait through the browser's command path
+   (``submit_continuation``); a failure is classified under the lease (``submission_failed``).
 
 A wait row lock is never held while another lock is taken (2-5 lock order).
 """
@@ -32,10 +34,11 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import (
@@ -55,7 +58,7 @@ from app.authz.runtime_access_planner import RuntimeAccessPlan, child_link_requi
 from app.conversation_gate.decisions import GateRejected
 from app.credentials import connection_requirements as requirements
 from app.database import SessionTenant, async_session, tenant_session
-from app.database_errors import CONNECTION_ERRORS
+from app.database_errors import CONNECTION_ERRORS, connection_lost
 from app.error_codes import agent_not_found
 from app.exceptions import AppError
 from app.guardrails.pinning import queue_admission_policy
@@ -65,9 +68,17 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.tool_connection_wait import ToolConnectionWait
+from app.models.user import User
+from app.services.ag_ui_server_submission import (
+    ContinuingWait,
+    WaitNotContinuing,
+    retry_command,
+    submit_server_ag_ui_command,
+)
 from app.services.authorized_runtime import plan_authorized_runtime
 from app.services.conversation_agent_context import load_execution_conversation
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
+from app.services.conversation_run_queue_worker_metadata import queue_current_user
 from app.services.runtime_links import runnable_agent
 from app.services.tool_connection_wait_store import set_requirements
 
@@ -77,6 +88,7 @@ LEASE: Final = timedelta(seconds=60)
 TRANSIENT_DELAY: Final = timedelta(seconds=30)
 TRANSIENT_LIMIT: Final = 3
 SUBMIT_FAILURE_LIMIT: Final = 5
+SUBMIT_RETRY_DELAY: Final = timedelta(seconds=60)
 CLAIM_LIMIT: Final = 20
 DUE: Final = ("verifying", "continuing")
 
@@ -97,6 +109,19 @@ class ClaimedWait:
     input_id: uuid.UUID | None
     source_run_id: uuid.UUID | None
     requirements: tuple[dict[str, Any], ...]
+
+
+class WaitTarget(Protocol):
+    """What the target check reads of a wait."""
+
+    @property
+    def target_kind(self) -> str: ...
+    @property
+    def conversation_id(self) -> uuid.UUID: ...
+    @property
+    def input_id(self) -> uuid.UUID | None: ...
+    @property
+    def source_run_id(self) -> uuid.UUID | None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,13 +222,14 @@ async def _locked(db: AsyncSession, claimed: ClaimedWait) -> ToolConnectionWait 
     )
 
 
-async def _supersede(db: AsyncSession, claimed: ClaimedWait, why: str) -> None:
+async def _supersede(db: AsyncSession, claimed: ClaimedWait, why: str) -> bool:
     wait = await _locked(db, claimed)
     if wait is not None:
         wait.status = "superseded"
         _clear_lease(wait)
         logger.info("tool connection wait superseded wait_id=%s reason=%s", claimed.id, why)
     await db.commit()
+    return wait is not None
 
 
 async def _protected(
@@ -218,7 +244,7 @@ async def _protected(
     return policy is not None
 
 
-async def target_open(db: AsyncSession, context: OrgContext, claimed: ClaimedWait) -> bool:
+async def target_open(db: AsyncSession, context: OrgContext, claimed: WaitTarget) -> bool:
     """Whether the wait's target can still be continued (2-5, step 2)."""
     if claimed.target_kind == "checkpoint":
         return True
@@ -462,7 +488,7 @@ async def finish_check(
             wait.continuation_input_id = wait.input_id
             _clear_lease(wait)
             await db.commit()
-            await _wake(claimed.conversation_id)
+            await wake_queue(claimed.conversation_id)
             return None
         token = uuid.uuid4()
         wait.status = "continuing"
@@ -495,7 +521,7 @@ async def finish_check(
     return None
 
 
-async def _wake(conversation_id: uuid.UUID) -> None:
+async def wake_queue(conversation_id: uuid.UUID) -> None:
     """Start the released input; the queue recovery job does it when this fails."""
     try:
         await dispatch_next_for_conversation(conversation_id)
@@ -510,12 +536,141 @@ async def _wake(conversation_id: uuid.UUID) -> None:
 async def submit_continuation(
     db: AsyncSession, context: OrgContext, claimed: ClaimedWait, token: uuid.UUID
 ) -> None:
-    """Step 5, the server submission of a ``continuing`` retry or checkpoint wait (P10).
+    """Step 5: the server submission of a ``continuing`` retry wait (2-5, D13).
 
-    Until it exists the lease runs out without a result, which the claim counts as a
-    failed submission.
+    The failed input's retry goes through the browser's command path under
+    ``moldy-conn-<wait_id>`` at the failed input's place in the queue (2-4); its admission
+    transaction releases the wait. A checkpoint wait is resumed from stage 3 (P15); until
+    then its lease runs out without a result.
     """
-    logger.debug("tool connection wait submission pending wait_id=%s", claimed.id)
+    if claimed.target_kind != "retry" or claimed.input_id is None:
+        logger.debug("tool connection wait submission deferred wait_id=%s", claimed.id)
+        return
+    conversation = await db.get(Conversation, claimed.conversation_id, populate_existing=True)
+    original = await db.get(ConversationRunInput, claimed.input_id, populate_existing=True)
+    owner = await db.get(User, claimed.user_id)
+    if conversation is None or original is None or owner is None:
+        await db.rollback()
+        await _end_continuing(db, claimed, token, "superseded", "target")
+        return
+    try:
+        await submit_server_ag_ui_command(
+            db,
+            context=context,
+            user=queue_current_user(owner),
+            conversation=conversation,
+            run_input=retry_command(conversation.id, claimed.id, original.id),
+            wait=ContinuingWait(claimed.id, token),
+            queue_order=(original.priority, original.position),
+        )
+    except WaitNotContinuing:
+        logger.info("tool connection wait submission rolled back wait_id=%s", claimed.id)
+    except Exception as error:
+        await db.rollback()
+        await submission_failed(db, claimed, token, error)
+
+
+def _status(error: BaseException) -> int | None:
+    if isinstance(error, AppError):
+        return error.status
+    if isinstance(error, HTTPException):
+        return error.status_code
+    return None
+
+
+def _retryable(error: BaseException) -> bool:
+    """A usage limit, a retryable 503 (authorization unavailable included), or a lost
+    database connection: the same command can succeed later."""
+    if isinstance(error, (AuthzUnavailable, OperationalError)) or connection_lost(error):
+        return True
+    status = _status(error)
+    if status == 429:
+        return True
+    details = error.details if isinstance(error, AppError) else None
+    return status == 503 and not (
+        isinstance(details, Mapping) and details.get("retryable") is False
+    )
+
+
+_PERMANENT: Final = frozenset({404, 409, 422})
+"""Not the latest run (404), not retryable (409), a run ID conflict (409), a refusal of
+the protection gate or a protected conversation (422)."""
+
+
+async def submission_failed(
+    db: AsyncSession, claimed: ClaimedWait, token: uuid.UUID, error: BaseException
+) -> None:
+    """Classify a failed submission, first match wins (2-5), under the claim's lease.
+
+    1. Connection requirements in the error: only transient ones retry like 4.; otherwise
+       the wait returns to ``waiting`` with the new requirements (``unresolved``).
+    2. Retryable: stay ``continuing`` 60 seconds later, lease cleared; the fifth failure
+       in a row returns to ``waiting`` (``continue_unavailable``).
+    3. A permanent refusal, or anything not classified (logged): ``superseded``.
+    """
+    found = requirements.connection_error(error)
+    items = requirements.requirements_of(found) if found is not None else []
+    if items and not all(item.get("reason") == "transient" for item in items):
+        wait = await _continuing(db, claimed, token)
+        if wait is None:
+            await db.rollback()
+            return
+        _to_waiting(wait, "unresolved")
+        wait.transient_streak = 0
+        await set_requirements(db, wait, _keep_owner_notices(wait.requirements, items))
+        await db.commit()
+        return
+    if items or _retryable(error):
+        wait = await _continuing(db, claimed, token)
+        if wait is None:
+            await db.rollback()
+            return
+        wait.submit_failures += 1
+        _clear_lease(wait)
+        if wait.submit_failures >= SUBMIT_FAILURE_LIMIT:
+            _to_waiting(wait, "continue_unavailable")
+        else:
+            wait.available_at = utc_now_naive() + SUBMIT_RETRY_DELAY
+        logger.info(
+            "tool connection wait submission retries wait_id=%s: %s",
+            claimed.id,
+            getattr(error, "code", type(error).__name__),
+        )
+        await db.commit()
+        return
+    code = getattr(error, "code", None) or _status(error) or type(error).__name__
+    why = "refused" if _status(error) in _PERMANENT else f"unclassified:{code}"
+    await _end_continuing(db, claimed, token, "superseded", why)
+
+
+async def _continuing(
+    db: AsyncSession, claimed: ClaimedWait, token: uuid.UUID
+) -> ToolConnectionWait | None:
+    """The wait row, only while it is still continuing under ``token``."""
+    return await db.scalar(
+        select(ToolConnectionWait)
+        .where(
+            ToolConnectionWait.id == claimed.id,
+            ToolConnectionWait.status == "continuing",
+            ToolConnectionWait.lease_token == token,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def _end_continuing(
+    db: AsyncSession, claimed: ClaimedWait, token: uuid.UUID, status: str, why: str
+) -> None:
+    wait = await _continuing(db, claimed, token)
+    if wait is None:
+        await db.rollback()
+        return
+    wait.status = status
+    _clear_lease(wait)
+    logger.info("tool connection wait %s wait_id=%s reason=%s", status, claimed.id, why)
+    await db.commit()
+    await wake_queue(claimed.conversation_id)
 
 
 async def process_claimed_wait(claimed: ClaimedWait) -> None:
@@ -546,7 +701,8 @@ async def process_claimed_wait(claimed: ClaimedWait) -> None:
             return
         if not still_open:
             await db.rollback()
-            await _supersede(db, claimed, "target")
+            if await _supersede(db, claimed, "target"):
+                await wake_queue(claimed.conversation_id)
             return
         await db.rollback()
         token = claimed.token
@@ -567,14 +723,18 @@ __all__ = [
     "CLAIM_LIMIT",
     "LEASE",
     "SUBMIT_FAILURE_LIMIT",
+    "SUBMIT_RETRY_DELAY",
     "TRANSIENT_DELAY",
     "TRANSIENT_LIMIT",
     "CheckOutcome",
     "ClaimedWait",
+    "WaitTarget",
     "claim_due_waits",
     "current_requirements",
     "finish_check",
     "process_claimed_wait",
+    "submission_failed",
     "submit_continuation",
     "target_open",
+    "wake_queue",
 ]

@@ -181,13 +181,14 @@ async def _wait(
     kind: str = "input",
     input_id: UUID | None = None,
     source_run_id: UUID | None = None,
+    wait_id: UUID | None = None,
     **values: Any,
 ) -> ToolConnectionWait:
     conversation = await db.get_one(Conversation, conversation_id)
     if input_id is None:
         input_id = (await _input(db, conversation_id)).id
     wait = ToolConnectionWait(
-        id=uuid4(),
+        id=wait_id or uuid4(),
         tenant_id=TEST_TENANT_ID,
         org_id=TEST_ORG_ID,
         conversation_id=conversation_id,
@@ -379,7 +380,16 @@ async def test_a_check_request_during_the_check_keeps_the_wait_verifying(
     assert woken == [wait.conversation_id]
 
 
-async def test_a_resolved_retry_wait_continues_under_a_new_lease(db: AsyncSession) -> None:
+async def test_a_resolved_retry_wait_continues_under_a_new_lease(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The submission under the new lease is tested with P10."""
+    submitted: list[UUID] = []
+
+    async def submission(_db: Any, _context: Any, _claimed: Any, token: UUID) -> None:
+        submitted.append(token)
+
+    monkeypatch.setattr(worker, "submit_continuation", submission)
     conversation_id = await seed_conversation_with_agent()
     tool = await _tool(db, conversation_id)
     await _bind(db, tool, await _credential(db))
@@ -408,6 +418,7 @@ async def test_a_resolved_retry_wait_continues_under_a_new_lease(db: AsyncSessio
     assert (moved.status, moved.submit_failures) == ("continuing", 0)
     assert moved.lease_token not in (None, mine.token)
     assert moved.lease_until is not None and moved.lease_until > utc_now_naive()
+    assert submitted == [moved.lease_token]
 
 
 async def test_a_removed_or_optional_tool_releases_the_wait(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 
 from ag_ui.core import RunAgentInput
@@ -59,12 +60,17 @@ async def accept_ag_ui_command(
     run_input: RunAgentInput,
     wire_input: dict[str, object] | None = None,
     queue_order: tuple[int, int] | None = None,
+    audit_metadata: Mapping[str, str] | None = None,
+    before_commit: Callable[[AgUiRunBinding], Awaitable[None]] | None = None,
 ) -> AcceptedCommand:
     """Admit one command and commit it; the browser and the server submit through here (D13).
 
     ``request`` is ``None`` only for a command the server submits for the user, which never
     interrupts the active run or forks. ``queue_order`` keeps a server retry at the failed
-    input's ``(priority, position)``.
+    input's ``(priority, position)``; ``audit_metadata`` joins the message audit row.
+    ``before_commit`` runs last inside the admission transaction (the conversation
+    execution lock still held); whatever it raises rolls the whole command back.
+    A server command's connection requirements stay internal: they are not a response.
     """
     if run_input.thread_id != str(conversation.id):
         raise ValidationError("AG_UI_THREAD_MISMATCH", "The thread ID must match the conversation")
@@ -136,9 +142,12 @@ async def accept_ag_ui_command(
                     intake=web_intake,
                     checked=checked,
                     queue_order=queue_order,
+                    audit_metadata=audit_metadata,
                 )
             if worker_available and binding.input_id is None and binding.run_id is not None:
                 await enqueue_run(db, context, run_id=binding.run_id)
+        if before_commit is not None:
+            await before_commit(binding)
         await db.commit()
     except GateRejected as exc:
         await db.rollback()
@@ -146,7 +155,8 @@ async def accept_ag_ui_command(
             await record_web_refusal(db, web_intake, context, exc.reason)
         raise
     except AppError as exc:
-        agent_id = conversation.agent_id if requirements.requirements_of(exc) else None
+        published = request is not None and requirements.requirements_of(exc)
+        agent_id = conversation.agent_id if published else None
         await db.rollback()
         if agent_id is not None:
             from app.services.connection_publish import publish_for_agent

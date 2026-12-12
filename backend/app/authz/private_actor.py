@@ -7,8 +7,9 @@ from sqlalchemy import ColumnElement, Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext, active_memberships, context_from_membership
+from app.authz.scoping import RequiredPrivateScopedModel
 from app.exceptions import AppError
-from app.models.organization import Organization, Tenant, TenantMember
+from app.models.organization import Organization, OrganizationMember, Tenant, TenantMember
 from app.models.user import User
 
 
@@ -87,6 +88,33 @@ def current_private_actor(resource: PrivateResourceActor) -> Select[tuple[bool]]
 
 def private_actor_current_predicate(resource: PrivateResourceActor) -> ColumnElement[bool]:
     return current_private_actor(resource).exists()
+
+
+def private_actor_current_rows(model: type[RequiredPrivateScopedModel]) -> ColumnElement[bool]:
+    """``private_actor_current_predicate`` for each ``model`` row's own user, organization
+    and company: the same conditions as ``current_private_actor``, correlated, so a job
+    finds the rows whose actor is gone in one statement."""
+    return (
+        select(User.id)
+        .select_from(Organization)
+        .join(Tenant, Organization.tenant_id == Tenant.id)
+        .join(OrganizationMember, OrganizationMember.org_id == Organization.id)
+        .join(TenantMember, TenantMember.tenant_id == Tenant.id)
+        .join(User, User.id == TenantMember.user_id)
+        .where(
+            OrganizationMember.user_id == model.user_id,
+            OrganizationMember.tenant_id == Tenant.id,
+            OrganizationMember.status == "active",
+            TenantMember.user_id == model.user_id,
+            TenantMember.status == "active",
+            User.is_active.is_(True),
+            Organization.id == model.org_id,
+            Organization.status == "active",
+            Tenant.id == model.tenant_id,
+            Tenant.status == "active",
+        )
+        .exists()
+    )
 
 
 async def private_actor_is_current(db: AsyncSession, resource: PrivateResourceActor) -> bool:
