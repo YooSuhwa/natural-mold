@@ -35,6 +35,7 @@ from app.agent_runtime.temporal import (
     parse_reference_datetime,
     resolve_relative_date_expression,
 )
+from app.agent_runtime.ui_data_projection import DEMO_UI_DATA_TOOL_NAME, demo_ui_data_tool_name
 from app.agent_runtime.url_guard import BlockedUrlError, ensure_url_allowed
 from app.config import settings
 from app.hooks import HookContext, HookResult, hooks
@@ -409,7 +410,7 @@ def _build_e2e_scripted_search_tool() -> BaseTool:
     )
 
 
-E2E_UI_DATA_DEMO_TOOL_NAME = "e2e_ui_data_demo"
+E2E_UI_DATA_DEMO_TOOL_NAME = DEMO_UI_DATA_TOOL_NAME
 E2E_UI_DATA_DEMO_TEXT = "E2E generative UI demo note."
 E2E_UI_DATA_DEMO_FIXTURES: dict[str, dict[str, Any]] = {
     "demo_note": {"ui_type": "demo_note", "text": E2E_UI_DATA_DEMO_TEXT},
@@ -468,11 +469,24 @@ def _build_e2e_ui_data_demo_tool() -> BaseTool:
         """Deterministic E2E generative-UI demo: returns a payload for ``kind``."""
 
         payload = E2E_UI_DATA_DEMO_FIXTURES.get(kind, E2E_UI_DATA_DEMO_FIXTURES["demo_note"])
+        if settings.e2e_capture_tour:
+            if kind == "chart":
+                payload = {**payload, "title": "요일별 처리 건수"}
+            elif kind == "data_table":
+                payload = {**payload, "title": "팀별 업무 평가"}
+            elif kind == "terminal":
+                payload = {
+                    **payload,
+                    "command": "python weekly_report.py",
+                    "lines": ["이번 주 자료를 불러왔어요.", "weekly-report.docx 저장 완료"],
+                }
+            elif kind == "demo_note":
+                payload = {**payload, "text": "회의 전에 검토할 내용을 정리했어요."}
         return json.dumps(payload, ensure_ascii=False)
 
     return StructuredTool.from_function(
         coroutine=e2e_ui_data_demo,
-        name=E2E_UI_DATA_DEMO_TOOL_NAME,
+        name=demo_ui_data_tool_name(),
         description="E2E-only generative UI demo tool returning a typed ui_data payload by kind.",
     )
 
@@ -494,7 +508,12 @@ def create_builtin_tool(definition_key: str) -> BaseTool | None:
     if builder is None:
         return None
     tool = attach_tool_risk(builder(), builtin_tool_risk(definition_key))
-    return attach_tool_ref(tool, ToolRef(builtin_key(tool.name), tool.name))
+    key = (
+        definition_key
+        if definition_key == builtin_key(DEMO_UI_DATA_TOOL_NAME)
+        else builtin_key(tool.name)
+    )
+    return attach_tool_ref(tool, ToolRef(key, tool.name))
 
 
 def _safe_tool_name(raw_name: str, *, fallback: str = "tool") -> str:

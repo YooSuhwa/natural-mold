@@ -37,9 +37,14 @@ def assert_pinned_node() -> None:
 
 def _optional_frontend_controls(project: Project) -> dict[str, str]:
     controls: dict[str, str] = {}
+    fixture_locale = os.environ.get("E2E_FIXTURE_LOCALE")
+    if fixture_locale is not None:
+        if project != "scripted-capture" or fixture_locale not in {"ko", "en"}:
+            raise E2eContractError("invalid_fixture_locale")
+        controls["E2E_FIXTURE_LOCALE"] = fixture_locale
     capture_tour = os.environ.get("E2E_CAPTURE_TOUR")
     if capture_tour is not None:
-        if project != "scripted-capture" or capture_tour != "1":
+        if project != "scripted-capture" or capture_tour != "1" or fixture_locale is not None:
             raise E2eContractError("invalid_capture_tour")
         controls["E2E_CAPTURE_TOUR"] = capture_tour
     org_authz = os.environ.get("E2E_ORG_AUTHZ")
@@ -90,9 +95,8 @@ def build_lane_environment(
             "E2E_BACKEND_PORT": str(backend_port),
             "E2E_SEED_USER_ENABLED": "true",
             "ACCOUNT_MAIL_SIGNUP_ENABLED": "false",
-            "E2E_USER_EMAIL": f"e2e-{secrets.token_hex(8)}@moldy.dev",
+            "E2E_USER_EMAIL": "seoyun.kim@example.com",
             "E2E_USER_PASSWORD": secrets.token_urlsafe(24),
-            "E2E_USER_NAME": "Isolated E2E User",
             "ENCRYPTION_KEYS": secrets.token_hex(32),
             "JWT_SECRET": secrets.token_urlsafe(48),
             "RATE_LIMIT_ENABLED": "false",

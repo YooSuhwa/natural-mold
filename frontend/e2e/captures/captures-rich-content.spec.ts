@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { Page } from '@playwright/test'
 import { API_BASE, apiGetJson, isRecord, loginApi, test } from '../fixtures'
 import { sendMessage, waitForActiveRun, approveExecuteInSkill } from '../langgraph-v3-helpers'
@@ -135,7 +136,7 @@ test.describe('Wave 7 — rich content captures', () => {
     })
     const simpleAgent = (await simpleCreated.json()) as { id: string }
     try {
-      const cid = await createConversation(request, csrf, simpleAgent.id, '첨부 데모')
+      const cid = await createConversation(request, csrf, simpleAgent.id, '회원증 확인')
       await nav(page, `/agents/${simpleAgent.id}/conversations/${cid}`)
 
       try {
@@ -164,7 +165,7 @@ test.describe('Wave 7 — rich content captures', () => {
         if (upload.status() !== 201) throw new Error(`attachment upload failed: ${upload.status()}`)
 
         await page
-          .getByText('E2E scripted document model is ready.')
+          .getByText('요청하신 내용을 확인했어요.')
           .first()
           .waitFor({ state: 'visible', timeout: 60_000 })
         const userMsg = page.locator('[data-moldy-message-role="user"]').last()
@@ -185,7 +186,7 @@ test.describe('Wave 7 — rich content captures', () => {
       try {
         const cid2 = await createConversation(request, csrf, skillAgentId, '문서 생성')
         await nav(page, `/agents/${skillAgentId}/conversations/${cid2}`)
-        await sendMessage(page, 'E2E_DOCX 문서를 생성해줘')
+        await sendMessage(page, examples.ko.reportPrompt)
         await approveExecuteInSkill(page).catch(() => {})
         await settleStream(page, 120_000)
         await nav(page, '/artifacts')
@@ -206,14 +207,14 @@ test.describe('Wave 7 — rich content captures', () => {
     const modelId = await scriptedModelId(request)
     const created = await request.post(`${API_BASE}/api/agents`, {
       headers: csrf,
-      data: { name: '트레이스 데모', system_prompt: '도움.', model_id: modelId },
+      data: { name: '시간 관리 도우미', system_prompt: '도움.', model_id: modelId },
     })
     const agent = (await created.json()) as { id: string }
     try {
       const cid = await createConversation(request, csrf, agent.id, '트레이스 대화')
       await page.goto(`/agents/${agent.id}/conversations/${cid}`, { waitUntil: 'commit', timeout: 120_000 }).catch(() => {})
       await page.getByPlaceholder('메시지 입력...').waitFor({ state: 'visible', timeout: 60_000 }).catch(() => {})
-      await sendMessage(page, 'E2E_TOOL_GROUP')
+      await sendMessage(page, examples.ko.tour.TOOL_GROUP)
       const traceRunId = await waitForActiveRun(request, cid).catch(() => '')
       await settleStream(page)
       for (let i = 0; i < 30 && traceRunId; i += 1) {
@@ -263,14 +264,14 @@ test.describe('Wave 7 — rich content captures', () => {
     const modelId = await scriptedModelId(request)
     const created = await request.post(`${API_BASE}/api/agents`, {
       headers: csrf,
-      data: { name: '사용량 데모', system_prompt: '응답.', model_id: modelId },
+      data: { name: '일정 안내 도우미', system_prompt: '응답.', model_id: modelId },
     })
     const agent = (await created.json()) as { id: string }
     try {
       const cid = await createConversation(request, csrf, agent.id, '사용량 대화')
       await nav(page, `/agents/${agent.id}/conversations/${cid}`)
       for (let i = 0; i < 3; i += 1) {
-        await sendMessage(page, 'E2E_TOKEN_USAGE_STREAM')
+        await sendMessage(page, examples.ko.tour.TOKEN_USAGE_STREAM)
         await settleStream(page)
       }
       await nav(page, '/usage')

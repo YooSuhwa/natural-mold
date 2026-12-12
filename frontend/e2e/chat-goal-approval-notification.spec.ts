@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import type { APIRequestContext } from '@playwright/test'
 
 import {
@@ -59,7 +59,7 @@ test('the approval inbox resumes a goal and delivers one separately verified com
   if (!model) throw new Error('Missing seeded scripted model')
   const agent = object(
     await apiPostJson(request, `${API_BASE}/api/agents`, headers, {
-      name: `E2E approved goal ${randomUUID()}`,
+      name: '업무 결과 정리 도우미',
       model_id: model.id,
       system_prompt: 'Write the requested conversation file.',
       runtime_policy: {

@@ -46,7 +46,7 @@ async function createFixture(request: APIRequestContext): Promise<PinnedSummaryF
   const scripted = models.find(isSeededScriptedModel)
   if (!scripted) throw new Error('The isolated scripted model was not seeded')
   const agent = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
-    name: `E2E Pinned Summary ${Date.now()}`,
+    name: '업무 요약 도우미',
     system_prompt: 'Return the deterministic scripted response.',
     model_id: scripted.id,
   })
@@ -55,7 +55,7 @@ async function createFixture(request: APIRequestContext): Promise<PinnedSummaryF
     request,
     `${API_BASE}/api/agents/${agentId}/conversations`,
     csrfHeaders,
-    { title: 'E2E Pinned Summary' },
+    { title: '회의 요약 정리' },
   )
   return {
     agentId,

@@ -1,9 +1,10 @@
+import { checkCapture } from './shareable.cjs'
 import { scriptedModelId } from '../helpers/scripted-model'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test'
 import { getE2EAuthStatePath } from '../../scripts/e2e-lane-contract.mjs'
-import { API_BASE, apiGetJson, apiPostJson, isRecord, type CsrfHeaders } from '../fixtures'
+import { expect, API_BASE, apiGetJson, apiPostJson, isRecord, type CsrfHeaders } from '../fixtures'
 
 
 export const CAPTURE_ROOT = path.join('..', 'output', 'captures')
@@ -33,15 +34,26 @@ export async function warmUpChatRoute(browser: Browser): Promise<void> {
   }
 }
 
+async function requireCleanCapture(locator: Locator) {
+  try {
+    await checkCapture(locator)
+  } catch (error) {
+    expect.soft(error).toBeUndefined()
+    throw error
+  }
+}
+
 export async function capture(page: Page, wave: string, filename: string): Promise<void> {
   const dir = path.join(CAPTURE_ROOT, wave)
   await fs.mkdir(dir, { recursive: true })
+  await requireCleanCapture(page.locator('body'))
   await page.screenshot({ path: path.join(dir, filename), fullPage: true })
 }
 
 export async function captureViewport(page: Page, wave: string, filename: string): Promise<void> {
   const dir = path.join(CAPTURE_ROOT, wave)
   await fs.mkdir(dir, { recursive: true })
+  await requireCleanCapture(page.locator('body'))
   await page.screenshot({ path: path.join(dir, filename) })
 }
 
@@ -52,6 +64,7 @@ export async function captureLocator(
 ): Promise<void> {
   const dir = path.join(CAPTURE_ROOT, wave)
   await fs.mkdir(dir, { recursive: true })
+  await requireCleanCapture(locator)
   await locator.screenshot({ path: path.join(dir, filename) })
 }
 

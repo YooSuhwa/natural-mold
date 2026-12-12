@@ -6,7 +6,7 @@ import { capture, DESKTOP_VIEWPORT, settle, warmUpChatRoute } from './_capture-h
 
 const WAVE = 'wave2-followup'
 const SUGGESTION = '방금 답변을 표로 정리해줘'
-const SCRIPTED_READY = 'E2E scripted document model is ready.'
+const SCRIPTED_READY = '요청하신 내용을 확인했어요.'
 const FIRST_MESSAGE = '오늘 할 일 정리해줘'
 const SECOND_MESSAGE = '어제 회의록 요약해줘'
 
@@ -55,7 +55,7 @@ test.describe('Wave 2 follow-up ghost + composer history captures', () => {
       request,
       csrfHeaders,
       setup.parentAgentId,
-      'Follow-up 데모',
+      '오늘 할 일 정리',
     )
     await gotoChat(page, setup.parentAgentId, conversationId)
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
@@ -107,7 +107,7 @@ test.describe('Wave 2 follow-up ghost + composer history captures', () => {
     await expect(toggle).toHaveAttribute('data-moldy-followup-toggle', 'on')
     await toggle.click()
     await expect(toggle).toHaveAttribute('data-moldy-followup-toggle', 'off')
-    await sendMessage(page, '토글 끈 상태 확인')
+    await sendMessage(page, '이번 주 남은 일정도 정리해줘')
     await expect(page.getByText(SCRIPTED_READY).nth(2)).toBeVisible({ timeout: 120_000 })
     await expect(ghost).toBeHidden()
     await settle(page)

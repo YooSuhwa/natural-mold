@@ -63,7 +63,7 @@ test('discovered MCP tool attaches, survives reload and detaches from agent sett
     const modelId = await scriptedModelId(request)
     agentId = idSchema.parse(
       await apiPostJson(request, `${API_BASE}/api/agents`, csrf, {
-        name: `E2E MCP agent ${randomUUID()}`,
+        name: '사내 도구 연결 도우미',
         model_id: modelId,
         system_prompt: 'Use weather.',
       }),

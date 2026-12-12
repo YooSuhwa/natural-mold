@@ -119,7 +119,7 @@ test.describe('tool approval modes', () => {
       await request.post(`${API}/api/agents`, {
         headers: csrf,
         data: {
-          name: `E2E 도구 승인 ${Date.now()}`,
+          name: '문서 처리 도우미',
           system_prompt: 'Use execute_in_skill exactly when the scripted model requests it.',
           model_id: scripted.id,
           skill_ids: [skillId],

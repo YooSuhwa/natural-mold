@@ -1,3 +1,4 @@
+import { checkCapture } from './shareable.cjs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
@@ -22,6 +23,7 @@ test.describe('Org-authz screens — capture tour', () => {
 
     async function shot(file: string, options: ScreenOptions = {}): Promise<void> {
       const target = options.page ?? page
+      await checkCapture(target.locator('body'))
       if (!options.fullPage) {
         await target.screenshot({ path: path.join(OUT_DIR, file) })
         done.push(file)

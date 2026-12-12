@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { Page } from '@playwright/test'
 
 import { API_BASE, apiGetJson, apiJson, test, expect } from './fixtures'
-import { registerMember } from './helpers/member-session'
+import { MEMBER_NAME, registerMember } from './helpers/member-session'
 import { captureResourcePage } from './helpers/capture-resource-page'
 
 const profileSchema = z.object({
@@ -16,7 +16,7 @@ const profileSchema = z.object({
 async function expectAvatarLoaded(page: Page): Promise<void> {
   const image = page
     .locator('img')
-    .and(page.getByRole('img', { name: 'E2E Member 프로필 아이콘' }))
+    .and(page.getByRole('img', { name: `${MEMBER_NAME} 프로필 아이콘` }))
     .first()
   await expect(image).toBeVisible()
   await expect

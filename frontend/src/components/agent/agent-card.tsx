@@ -3,7 +3,7 @@
 import { useCanPublishMarketplace } from '@/components/marketplace/use-marketplace-publish'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { WrenchIcon, StarIcon, Settings2Icon, CpuIcon, Share2Icon, UsersIcon } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useToggleFavorite } from '@/lib/hooks/use-agents'
@@ -13,7 +13,7 @@ import { ReadinessBadge } from '@/components/readiness/readiness-badge'
 import { canShareResource } from '@/components/sharing/share-permissions'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
-import { formatRelativeKo } from '@/lib/utils/format-relative-time'
+import { formatRelative } from '@/lib/utils/format-relative-time'
 import type { Agent, AgentSummary } from '@/lib/types'
 
 interface AgentCardProps {
@@ -32,6 +32,7 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
   const router = useRouter()
   const { mutate: toggleFavorite } = useToggleFavorite()
   const t = useTranslations('agent.card')
+  const locale = useLocale()
   const { data: readiness } = useReadinessSummary(agent.id)
 
   const dot =
@@ -140,7 +141,7 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
         <div className="mx-5 mt-1 flex items-center justify-between border-t border-dashed border-border pt-3">
           <span className="text-xs text-muted-foreground">
             {agent.last_used_at
-              ? t('lastUsed', { time: formatRelativeKo(agent.last_used_at) })
+              ? t('lastUsed', { time: formatRelative(agent.last_used_at, locale) })
               : t('neverUsed')}
           </span>
           <div className="flex items-center gap-1 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">

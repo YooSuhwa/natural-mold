@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 
 import {
@@ -31,7 +31,7 @@ test('a closed chat delivers one goal notification and downloads its verified fi
   const model = models.find(isSeededScriptedModel)
   if (!model) throw new Error('Missing seeded scripted model')
   const agent = await apiPostJson(request, `${API_BASE}/api/agents`, headers, {
-    name: `E2E goal notification ${randomUUID()}`,
+    name: '업무 진행 도우미',
     model_id: model.id,
     system_prompt: 'Create the requested conversation artifact.',
     runtime_policy: {

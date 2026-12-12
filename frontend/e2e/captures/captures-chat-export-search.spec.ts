@@ -54,12 +54,12 @@ test.describe('Chat export + search captures', () => {
     const setup = await setupLangGraphV3Agent(request)
     const { parentAgentId: agentId, csrfHeaders } = setup
 
-    const conversationId = await freshConversation(request, csrfHeaders, agentId, '내보내기·검색 캡쳐')
+    const conversationId = await freshConversation(request, csrfHeaders, agentId, '제품 회의 정리')
     await gotoChat(page, agentId, conversationId)
     for (const text of [
-      'E2E 회의 내용을 요약해줘',
-      'E2E 회의 안건도 정리해줘',
-      'E2E 다음 회의 일정 알려줘',
+      '제품 회의 내용을 요약해줘',
+      '제품 회의 안건도 정리해줘',
+      '다음 제품 회의 일정을 알려줘',
     ]) {
       await sendMessage(page, text)
       await settleStream(page)
@@ -83,7 +83,7 @@ test.describe('Chat export + search captures', () => {
     await page.keyboard.press('ControlOrMeta+f')
     const overlay = page.getByRole('search')
     await expect(overlay).toBeVisible({ timeout: 10_000 })
-    await overlay.getByRole('textbox').fill('E2E')
+    await overlay.getByRole('textbox').fill('제품 회의')
     await page.waitForTimeout(600)
     await settle(page)
     await capture(page, WAVE, '02-search-overlay.png')

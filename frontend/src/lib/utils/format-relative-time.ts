@@ -8,17 +8,31 @@ const dayKeyFmt = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 })
 
-const todayTimeFmt = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: TIMEZONE,
-  hour: 'numeric',
-  minute: '2-digit',
-})
+function createRelativeFormats(locale: string) {
+  return {
+    time: new Intl.DateTimeFormat(locale, {
+      timeZone: TIMEZONE,
+      hour: 'numeric',
+      minute: '2-digit',
+    }),
+    date: new Intl.DateTimeFormat(locale, {
+      timeZone: TIMEZONE,
+      month: 'numeric',
+      day: 'numeric',
+    }),
+    shortDate: new Intl.DateTimeFormat(locale, {
+      timeZone: TIMEZONE,
+      month: 'short',
+      day: 'numeric',
+    }),
+    relative: new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }),
+  }
+}
 
-const monthDayFmt = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: TIMEZONE,
-  month: 'numeric',
-  day: 'numeric',
-})
+const relativeFormats = {
+  ko: createRelativeFormats(LOCALE),
+  en: createRelativeFormats('en-US'),
+}
 
 const longDateFmt = new Intl.DateTimeFormat(LOCALE, {
   timeZone: TIMEZONE,
@@ -48,13 +62,15 @@ export function formatRelativeShort(
   date: Date | string,
   yesterdayLabel: string,
   now: Date = new Date(),
+  locale = 'ko',
 ): string {
+  const formats = locale === 'en' ? relativeFormats.en : relativeFormats.ko
   const d = parseTimestamp(date)
   const dKey = dayKey(d)
   const nowKey = dayKey(now)
 
   if (dKey === nowKey) {
-    return todayTimeFmt.format(d)
+    return formats.time.format(d)
   }
 
   const yesterday = new Date(now.getTime() - 86_400_000)
@@ -62,7 +78,7 @@ export function formatRelativeShort(
     return yesterdayLabel
   }
 
-  return monthDayFmt.format(d)
+  return formats.date.format(d)
 }
 
 export function formatLongDate(date: Date | string): string {
@@ -73,22 +89,13 @@ export function formatMediumDate(date: Date | string): string {
   return mediumDateFmt.format(parseTimestamp(date))
 }
 
-const shortMonthDayFmt = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: TIMEZONE,
-  month: 'short',
-  day: 'numeric',
-})
-
-const relativeFmt = new Intl.RelativeTimeFormat(LOCALE, {
-  numeric: 'auto',
-})
-
-export function formatRelativeKo(date: Date | string, now: Date = new Date()): string {
+export function formatRelative(date: Date | string, locale = 'ko', now: Date = new Date()): string {
+  const formats = locale === 'en' ? relativeFormats.en : relativeFormats.ko
   const d = parseTimestamp(date)
   const diffSec = Math.max(0, (now.getTime() - d.getTime()) / 1000)
-  if (diffSec < 60) return relativeFmt.format(0, 'second')
-  if (diffSec < 3600) return relativeFmt.format(-Math.floor(diffSec / 60), 'minute')
-  if (diffSec < 86_400) return relativeFmt.format(-Math.floor(diffSec / 3600), 'hour')
-  if (diffSec < 86_400 * 7) return relativeFmt.format(-Math.floor(diffSec / 86_400), 'day')
-  return shortMonthDayFmt.format(d)
+  if (diffSec < 60) return formats.relative.format(0, 'second')
+  if (diffSec < 3600) return formats.relative.format(-Math.floor(diffSec / 60), 'minute')
+  if (diffSec < 86_400) return formats.relative.format(-Math.floor(diffSec / 3600), 'hour')
+  if (diffSec < 86_400 * 7) return formats.relative.format(-Math.floor(diffSec / 86_400), 'day')
+  return formats.shortDate.format(d)
 }

@@ -71,7 +71,7 @@ test.describe('Chat interactions', () => {
     const agent = (await (
       await request.post(`${API}/api/agents`, {
         headers: csrf,
-        data: { name: 'E2E Chat Interactions Agent', system_prompt: 'x', model_id: scripted.id },
+        data: { name: '아이디어 정리 도우미', system_prompt: 'x', model_id: scripted.id },
       })
     ).json()) as { id: string }
     agentId = agent.id
@@ -87,7 +87,7 @@ test.describe('Chat interactions', () => {
     const conv = (await (
       await request.post(`${API}/api/agents/${agentId}/conversations`, {
         headers: csrf,
-        data: { title: 'E2E Chat Interactions' },
+        data: { title: '서비스 개선 아이디어' },
       })
     ).json()) as { id: string }
     await page.goto(`/agents/${agentId}/conversations/${conv.id}`)

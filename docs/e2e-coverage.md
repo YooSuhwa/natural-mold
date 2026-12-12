@@ -35,6 +35,30 @@ Its manifest records selected/executed tests, failures and cleanup checks. Logs
 are exported under `output/e2e-captures/`; they are not committed. No shared/main
 DB migration, reused development server, or production credential is needed.
 
+The isolated stack signs in as 김서윤 (`seoyun.kim@example.com`) in 몰디 컴퍼니 / 제품기획팀.
+Use names that describe the work, such as `회의 기록 도우미`, for resources visible in captures.
+Use returned IDs or slugs for cleanup and for distinguishing resources across runs.
+
+For dashboard, settings, chat and approval screenshots, run the localized capture in a fresh
+stack for each language. Use `ko` for 김서윤 / 몰디 컴퍼니 / 제품기획팀 / 일정 관리 도우미,
+or `en` for Seoyun Kim / Moldy Company / Product Planning / Scheduling Assistant.
+
+```bash
+locale=en # or ko
+E2E_FIXTURE_LOCALE="$locale" bash scripts/run-isolated-e2e-tests.sh scripted \
+  --project scripted-capture \
+  --manifest ".omo/evidence/project-restart-consolidated-roadmap/fixture-names-$locale-r1.json"
+```
+
+The localized suite saves the agent, reloads a meeting agenda, approves a weekly report
+in the inbox and rejects a second request in chat. It checks the DOCX download, the empty
+artifact list after rejection and both decisions in the inbox. The browser checks visible
+text and form fields for test labels and known placeholder strings before each screenshot.
+Edit `backend/app/seed/e2e_examples.json` for the shared names and example prompts.
+
+Use `E2E_CAPTURE_TOUR=1` on its own for the broader Korean tour. Its scripted model
+resolves natural requests to the internal scenarios without adding markers to chat history.
+
 ## Member spending limits, 2026-12-04
 
 The personal usage page now reports the current organization's billing month. Its cost,

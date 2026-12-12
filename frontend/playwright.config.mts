@@ -36,6 +36,13 @@ const independentJobEnv = independentJobBackendEnvironment(e2eProject, process.a
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
 Object.assign(process.env, workerEnvironment)
+const fixtureLocale = process.env.E2E_FIXTURE_LOCALE
+if (fixtureLocale && process.env.E2E_CAPTURE_TOUR === '1') {
+  throw new Error('Run the localized screenshots and the full Korean capture tour separately.')
+}
+if (fixtureLocale && (e2eProject !== 'scripted-capture' || !['ko', 'en'].includes(fixtureLocale))) {
+  throw new Error('E2E_FIXTURE_LOCALE must be ko or en and requires scripted-capture.')
+}
 
 const skipBackend = false
 const defaultPorts = getLaneDefaultPorts(e2eLane)
@@ -168,11 +175,9 @@ const projects = [
   },
   {
     name: E2E_PROJECTS[2],
-    testMatch: [
-      ...legacyCaptureSpecGlobs,
-      ...runtimePolicyCaptureSpecGlobs,
-      ...resourceCaptureSpecGlobs,
-    ],
+    testMatch: fixtureLocale
+      ? ['**/captures/captures-fixture-names.spec.ts', '**/captures/captures-localized-chat.spec.ts']
+      : [...legacyCaptureSpecGlobs, ...runtimePolicyCaptureSpecGlobs, ...resourceCaptureSpecGlobs],
     use: buildPlaywrightProjectUse(E2E_PROJECTS[2]),
   },
   {

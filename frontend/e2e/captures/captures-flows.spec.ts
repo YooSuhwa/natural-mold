@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { APIRequestContext } from '@playwright/test'
 import { API_BASE, apiPostJson, isRecord, loginApi, test, type CsrfHeaders } from '../fixtures'
 import { sendMessage } from '../langgraph-v3-helpers'
@@ -76,7 +77,7 @@ test.describe('Wave 1 — hero flow captures', () => {
         await page.waitForTimeout(800)
       }
 
-      await sendMessage(page, 'E2E_DAILY_GREETING 안녕하세요! 오늘 뭐부터 도와줄 수 있어요?')
+      await sendMessage(page, examples.ko.tour.DAILY_GREETING)
       await settleStream()
       await capture(page, WAVE, '01b-greeting-reply.png')
 
@@ -88,7 +89,7 @@ test.describe('Wave 1 — hero flow captures', () => {
       await page.locator('svg').first().waitFor({ state: 'visible', timeout: 12_000 }).catch(() => {})
       await capture(page, WAVE, '02-rich-answer.png')
 
-      await sendMessage(page, '운동 후 간식을 ask_user로 사과, 포도, 배 중에 골라줘')
+      await sendMessage(page, '운동 후 간식으로 먹을 과일을 고를 수 있게 도와줘.')
       await page
         .getByText(/어떤 과일이 좋아요|🍎 사과|입력이 필요합니다/)
         .last()

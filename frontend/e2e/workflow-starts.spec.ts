@@ -44,9 +44,8 @@ test.describe('workflow starts — schedules and webhooks', () => {
     const models = (await (await request.get(`${API}/api/models`)).json()) as unknown[]
     const scripted = models.find(isSeededScriptedModel)
     if (!scripted) throw new Error('the seeded scripted model should exist')
-    const stamp = Date.now()
     const agent = await send<{ id: string }>(request, csrf, '/api/agents', {
-      name: `E2E 요약 ${stamp}`,
+      name: '업무 요약 도우미',
       system_prompt: '요약합니다.',
       model_id: scripted.id,
     })
@@ -54,7 +53,7 @@ test.describe('workflow starts — schedules and webhooks', () => {
       request,
       csrf,
       '/api/workflows',
-      { name: `E2E 시작 경로 ${stamp}` },
+      { name: '업무 시작 안내' },
     )
     workflowId = created.id
     const definition = {

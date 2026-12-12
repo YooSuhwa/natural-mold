@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
   API_BASE,
@@ -13,7 +14,7 @@ import { capture, DESKTOP_VIEWPORT, settle, warmUpChatRoute } from './_capture-h
 
 
 const WAVE = 'wave2-memory'
-const MEMORY_FINAL = 'E2E memory tool run complete.'
+const MEMORY_FINAL = '기억할 내용을 정리했어요.'
 const SAVE_CONTENT = '사용자는 결론 먼저, 표 중심의 보고서를 선호한다.'
 const PROPOSE_CONTENT = '매주 월요일 아침에 주간 계획 브리핑을 받고 싶어한다.'
 
@@ -98,7 +99,7 @@ test.describe('Wave 2 memory lifecycle captures', () => {
         '메모리 자동 저장',
       )
       await gotoChat(page, setup.parentAgentId, autoConversationId)
-      await sendMessage(page, '내 보고서 취향 꼭 기억해줘 E2E_MEMORY_SAVE')
+      await sendMessage(page, examples.ko.tour.MEMORY_SAVE)
       await expect(page.getByText(MEMORY_FINAL).first()).toBeVisible({ timeout: 120_000 })
 
       const memoryCard = page.getByTestId('memory-tool-card').last()
@@ -116,7 +117,7 @@ test.describe('Wave 2 memory lifecycle captures', () => {
         '메모리 저장 제안',
       )
       await gotoChat(page, setup.parentAgentId, proposeConversationId)
-      await sendMessage(page, '월요일 브리핑 얘기 기억해두면 좋겠어 E2E_MEMORY_PROPOSE')
+      await sendMessage(page, examples.ko.tour.MEMORY_PROPOSE)
       await expect(page.getByText(MEMORY_FINAL).first()).toBeVisible({ timeout: 120_000 })
 
       const proposalCard = page.getByTestId('memory-tool-card').last()
@@ -140,7 +141,7 @@ test.describe('Wave 2 memory lifecycle captures', () => {
         '메모리 저장 거절',
       )
       await gotoChat(page, setup.parentAgentId, rejectConversationId)
-      await sendMessage(page, '이건 저장하지 말자 E2E_MEMORY_PROPOSE')
+      await sendMessage(page, examples.ko.tour.MEMORY_PROPOSE)
       await expect(page.getByText(MEMORY_FINAL).first()).toBeVisible({ timeout: 120_000 })
       const rejectCard = page.getByTestId('memory-tool-card').last()
       await expect(rejectCard.getByTestId('memory-proposal-reject')).toBeVisible({
@@ -158,7 +159,7 @@ test.describe('Wave 2 memory lifecycle captures', () => {
         '메모리 수정 후 저장',
       )
       await gotoChat(page, setup.parentAgentId, editConversationId)
-      await sendMessage(page, '브리핑 시간을 기억해줘 E2E_MEMORY_PROPOSE')
+      await sendMessage(page, examples.ko.tour.MEMORY_PROPOSE)
       await expect(page.getByText(MEMORY_FINAL).first()).toBeVisible({ timeout: 120_000 })
       const editCard = page.getByTestId('memory-tool-card').last()
       await expect(editCard.getByTestId('memory-proposal-edit')).toBeVisible({ timeout: 30_000 })

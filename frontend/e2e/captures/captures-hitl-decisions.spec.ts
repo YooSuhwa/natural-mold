@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { API_BASE, apiPostJson, expect, isRecord, test, type CsrfHeaders } from '../fixtures'
 import { approveExecuteInSkill, sendMessage, setupLangGraphV3Agent } from '../langgraph-v3-helpers'
@@ -11,9 +12,9 @@ import {
 
 
 const WAVE = 'wave10-hitl-decisions'
-const SINGLE_PROMPT = '문서 생성 도구를 사용해 승인 후 실행해줘'
-const COMPLETION_MESSAGE = '문서 파일 생성이 완료되었습니다. 오른쪽 파일 패널에서 확인하세요.'
-const DOCX_PREVIEW_HEADING = 'Moldy 문서 생성 검증 보고서'
+const SINGLE_PROMPT = examples.ko.reportPrompt
+const COMPLETION_MESSAGE = examples.ko.reportReady
+const DOCX_PREVIEW_HEADING = examples.ko.reportTitle
 
 async function waitForCompletedDocxCapture(page: Page): Promise<void> {
   await expect(page.getByText(COMPLETION_MESSAGE, { exact: true }).last()).toBeVisible({
@@ -91,7 +92,7 @@ async function runSteps(
     try {
       await step.run()
     } catch (error) {
-      console.warn(`[capture-tour] hitl-decision ${step.file} failed: ${String(error)}`)
+      throw new Error(`Approval capture failed for ${step.file}`, { cause: error })
     }
   }
 }
@@ -116,14 +117,14 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
         {
           file: '01-single-card.png',
           run: async () => {
-            await sendAndWaitCard('HITL 단독 카드', SINGLE_PROMPT)
+            await sendAndWaitCard('보고서 초안 확인', SINGLE_PROMPT)
             await captureLocator(card.last(), WAVE, '01-single-card.png')
           },
         },
         {
           file: '02-single-approved.png',
           run: async () => {
-            await sendAndWaitCard('HITL 단독 승인', SINGLE_PROMPT)
+            await sendAndWaitCard('주간 보고서 발행', SINGLE_PROMPT)
             await approveExecuteInSkill(page)
             await expect(page.getByText('승인됨', { exact: true }).last()).toBeVisible({
               timeout: 30_000,
@@ -136,7 +137,7 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
         {
           file: '03-single-rejected.png',
           run: async () => {
-            await sendAndWaitCard('HITL 단독 거부', SINGLE_PROMPT)
+            await sendAndWaitCard('초안 보류', SINGLE_PROMPT)
             await page.getByRole('button', { name: '거부', exact: true }).last().click()
             await page.getByRole('button', { name: '거부 확인' }).last().click()
             await expect(page.getByText('거부됨', { exact: true }).last()).toBeVisible({
@@ -149,14 +150,14 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
         {
           file: '04-edit-card.png',
           run: async () => {
-            await sendAndWaitCard('HITL 수정 카드', 'E2E_HITL_EDIT')
+            await sendAndWaitCard('배포 지역 변경', examples.ko.tour.HITL_EDIT)
             await captureLocator(card.last(), WAVE, '04-edit-card.png')
           },
         },
         {
           file: '05-edit-field-editor.png',
           run: async () => {
-            await sendAndWaitCard('HITL field editor', 'E2E_HITL_EDIT')
+            await sendAndWaitCard('배포 설정 검토', examples.ko.tour.HITL_EDIT)
             await page.getByRole('button', { name: '수정', exact: true }).last().click()
             await expect(page.getByLabel('file_path').last()).toBeVisible({ timeout: 10_000 })
             await expect(page.getByLabel('api_key').last()).toBeDisabled()
@@ -167,7 +168,7 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
         {
           file: '06-edit-approved.png',
           run: async () => {
-            await sendAndWaitCard('HITL 수정 후 승인', 'E2E_HITL_EDIT')
+            await sendAndWaitCard('배포 지역 확정', examples.ko.tour.HITL_EDIT)
             await page.getByRole('button', { name: '수정', exact: true }).last().click()
             await expect(page.getByLabel('new_string').last()).toBeVisible({ timeout: 10_000 })
             await page.getByLabel('new_string').last().fill('region: eu-west-1')
@@ -213,7 +214,7 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
           await page.waitForTimeout(2_000)
         }
       }
-      await sendMessage(page, 'E2E_HITL_MULTI')
+      await sendMessage(page, examples.ko.tour.HITL_MULTI)
       await expect(
         page.locator('[data-testid^="approval-action-"][data-hitl-active="true"]'),
       ).toBeVisible({ timeout: 40_000 })
@@ -225,7 +226,7 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
         {
           file: '07-multi-card.png',
           run: async () => {
-            await gotoSendMulti('HITL 멀티 카드')
+            await gotoSendMulti('주간 보고서 두 부 준비')
             await expect(group).toBeVisible({ timeout: 20_000 })
             await expect(card).toHaveCount(2, { timeout: 20_000 })
             await expect(
@@ -238,8 +239,8 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
         {
           file: '08-multi-approved.png',
           run: async () => {
-            await gotoSendMulti('HITL 멀티 승인')
-            await page.getByTestId('approval-approve-all-button').click()
+            await gotoSendMulti('보고서 공유 및 보관')
+            await page.getByTestId('approval-approve-all-button').click({ timeout: 15_000 })
             await expect(page.getByText('승인됨', { exact: true })).toHaveCount(2, {
               timeout: 30_000,
             })

@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import { test, expect, loginApi } from '../fixtures'
 import { capture, DESKTOP_VIEWPORT, settle, warmUpChatRoute } from './_capture-helpers'
 
@@ -48,10 +49,9 @@ test.describe('스킬 빌더 챗 — 전 화면 캡처 투어', () => {
 
     await page.getByRole('button', { name: '대화 시작' }).click()
     await page.waitForURL(/\/skills\/builder\/[0-9a-f-]{36}/, { timeout: 120_000 })
-    const sessionId = new URL(page.url()).pathname.split('/').pop() as string
     await expect(page.getByTestId('skill-builder-rail')).toBeVisible({ timeout: 60_000 })
     await expect(composer).toBeVisible({ timeout: 60_000 })
-    await expect(page.getByText('E2E scripted document model is ready.').last()).toBeVisible({
+    await expect(page.getByText('요청하신 내용을 확인했어요.').last()).toBeVisible({
       timeout: 60_000,
     })
     await settle(page)
@@ -62,14 +62,14 @@ test.describe('스킬 빌더 챗 — 전 화면 캡처 투어', () => {
     await settle(page, 300)
     await capture(page, WAVE, '03b-try-hint-prefill.png')
 
-    await sendMessage(`E2E_SKILL_BUILDER_WRITE /skill-drafts/${sessionId}`)
+    await sendMessage(examples.ko.tour.SKILL_BUILDER_WRITE)
     await expect(page.getByText('드래프트 파일을 작성했습니다').last()).toBeVisible({
       timeout: 45_000,
     })
     await settle(page)
     await capture(page, WAVE, '04-draft-written.png')
 
-    await sendMessage('E2E_SKILL_BUILDER_VALIDATE')
+    await sendMessage(examples.ko.tour.SKILL_BUILDER_VALIDATE)
     await expect(page.getByText('드래프트 검증을 실행했습니다').last()).toBeVisible({
       timeout: 45_000,
     })
@@ -82,7 +82,7 @@ test.describe('스킬 빌더 챗 — 전 화면 캡처 투어', () => {
 
     await page.getByTestId('builder-open-source').click()
     await expect(rail.getByTestId('builder-source-pane')).toBeVisible({ timeout: 15_000 })
-    await expect(rail.getByTestId('builder-source-viewer')).toContainText('e2e-notes', {
+    await expect(rail.getByTestId('builder-source-viewer')).toContainText('meeting-notes', {
       timeout: 30_000,
     })
     await settle(page)
@@ -90,7 +90,7 @@ test.describe('스킬 빌더 챗 — 전 화면 캡처 투어', () => {
     await page.getByTestId('builder-open-source').click()
     await expect(rail.getByTestId('builder-status-rows')).toBeVisible({ timeout: 15_000 })
 
-    await sendMessage('E2E_SKILL_BUILDER_TEST run=1')
+    await sendMessage(examples.ko.tour.SKILL_BUILDER_TEST)
     await expect(page.getByText('승인이 필요합니다').last()).toBeVisible({ timeout: 45_000 })
     const consent = page.getByTestId('approval-session-consent').last()
     await expect(consent).toBeVisible()
@@ -105,7 +105,7 @@ test.describe('스킬 빌더 챗 — 전 화면 캡처 투어', () => {
     await settle(page)
     await capture(page, WAVE, '07-test-executed.png')
 
-    await sendMessage('E2E_SKILL_BUILDER_RETEST run=2')
+    await sendMessage(examples.ko.tour.SKILL_BUILDER_RETEST)
     await expect(page.getByText('드래프트 시험 실행이 끝났습니다').nth(1)).toBeVisible({
       timeout: 60_000,
     })
@@ -113,7 +113,7 @@ test.describe('스킬 빌더 챗 — 전 화면 캡처 투어', () => {
     await settle(page)
     await capture(page, WAVE, '08-retest-no-card.png')
 
-    await sendMessage('E2E_SKILL_BUILDER_FINALIZE')
+    await sendMessage(examples.ko.tour.SKILL_BUILDER_FINALIZE)
     await expect(page.getByText('finalize_skill').last()).toBeVisible({ timeout: 45_000 })
     await expect(page.getByTestId('approval-session-consent')).toHaveCount(0)
     await settle(page, 300)
@@ -144,13 +144,13 @@ test.describe('스킬 빌더 챗 — 전 화면 캡처 투어', () => {
     await page.waitForURL(/\/skills\/builder\/[0-9a-f-]{36}/, { timeout: 120_000 })
     await expect(page.getByTestId('skill-builder-rail')).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText('개선', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByText('E2E scripted document model is ready.').last()).toBeVisible({
+    await expect(page.getByText('요청하신 내용을 확인했어요.').last()).toBeVisible({
       timeout: 60_000,
     })
     await settle(page)
     await capture(page, WAVE, '13-improve-entry.png')
 
-    await sendMessage('E2E_SKILL_BUILDER_VALIDATE')
+    await sendMessage(examples.ko.tour.SKILL_BUILDER_VALIDATE)
     await expect(page.getByText('드래프트 검증을 실행했습니다').last()).toBeVisible({
       timeout: 45_000,
     })

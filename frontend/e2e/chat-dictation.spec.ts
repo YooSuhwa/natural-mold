@@ -42,7 +42,7 @@ async function createDictationFixture(request: APIRequestContext): Promise<Dicta
   if (!scripted) throw new Error('The isolated scripted model was not seeded')
 
   const agent = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
-    name: `E2E Dictation ${Date.now()}`,
+    name: '음성 메모 도우미',
     system_prompt: 'Exercise browser dictation only. Do not send a response unless asked.',
     model_id: scripted.id,
   })
@@ -51,7 +51,7 @@ async function createDictationFixture(request: APIRequestContext): Promise<Dicta
     request,
     `${API_BASE}/api/agents/${agentId}/conversations`,
     csrfHeaders,
-    { title: 'E2E Dictation' },
+    { title: '아이디어 음성 메모' },
   )
   return { agentId, conversationId: idFrom(conversation, 'Dictation conversation') }
 }

@@ -15,6 +15,7 @@ const API_BASE = process.env.E2E_API_BASE_URL ?? `http://localhost:${BACKEND_POR
 const E2E_EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
 const E2E_PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
+const AGENT_NAME = '업무 문서 작성 도우미'
 const UI_TIMEOUT_MS = 20_000
 const ARTIFACT_TIMEOUT_MS = 75_000
 const SLOW_ARTIFACT_TIMEOUT_MS = 120_000
@@ -171,7 +172,7 @@ async function setupDocumentAgent(request: APIRequestContext): Promise<E2ESetup>
   expect(scriptedModel, 'E2E scripted document model should be seeded').toBeTruthy()
 
   const agent = await postJson<AgentRow>(request, `${API_BASE}/api/agents`, csrfHeaders, {
-    name: `E2E Document Artifact Agent ${Date.now()}`,
+    name: AGENT_NAME,
     description: 'Generates deterministic document artifacts for E2E viewer verification.',
     system_prompt:
       'You are an E2E document artifact test agent. Use execute_in_skill exactly when the scripted model requests it.',
@@ -460,7 +461,7 @@ test.describe('Document artifact viewers', () => {
     await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
     await page.waitForLoadState('domcontentloaded')
     await expect(
-      page.getByRole('heading', { name: /E2E Document Artifact Agent/ }).first(),
+      page.getByRole('heading', { name: AGENT_NAME }).first(),
     ).toBeVisible()
     await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
 

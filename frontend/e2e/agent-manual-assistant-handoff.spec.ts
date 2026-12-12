@@ -13,7 +13,7 @@ test('recovers a lost manual creation response and sends the first Assistant tur
 }) => {
   test.setTimeout(90_000)
   await loginApi(request)
-  const agentName = 'E2E manual creation with lost response'
+  const agentName = '문서 검토 도우미'
   const text = 'Help refine the visitor welcome message.'
   const attempts: string[] = []
   const resultIds: string[] = []

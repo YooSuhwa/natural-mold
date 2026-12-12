@@ -96,9 +96,8 @@ async function setupCompactionAgent(
 ): Promise<CompactionSetup> {
   const csrfHeaders = await loginApi(request)
   const modelId = await createSmallContextScriptedModel(request, csrfHeaders)
-  const unique = Date.now()
   const agent = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
-    name: `E2E Compaction Agent ${unique}`,
+    name: '장기 프로젝트 비서',
     description: 'Auto-compaction marker E2E fixture (tiny context window).',
     system_prompt: 'You are a helpful assistant. Answer concisely.',
     model_id: modelId,

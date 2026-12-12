@@ -34,8 +34,7 @@ test.describe('Organization switch isolation (org-authz B-07/B-09)', () => {
     const home = orgs.find((row) => row.is_active) ?? orgs[0]
     if (!home) throw new Error('the E2E user has no organization')
     const me = await apiGetJson(request, `${API_BASE}/api/auth/me`)
-    const unique = Date.now()
-    const otherName = `E2E 전환 조직 ${unique}`
+    const otherName = '고객지원팀'
     const created = await apiPostJson(
       request,
       `${API_BASE}/api/tenants/${home.tenant_id}/organizations`,
@@ -50,8 +49,8 @@ test.describe('Organization switch isolation (org-authz B-07/B-09)', () => {
         system_prompt: 'Organization switch fixture.',
         model_id: modelId,
       })
-    const homeAgent = `E2E home org agent ${unique}`
-    const otherAgent = `E2E other org agent ${unique}`
+    const homeAgent = '제품 개선 도우미'
+    const otherAgent = '고객 상담 도우미'
     await agent(homeAgent)
     await apiPostJson(request, `${API_BASE}/api/me/active-org`, csrf, { org_id: otherId })
     await agent(otherAgent)
