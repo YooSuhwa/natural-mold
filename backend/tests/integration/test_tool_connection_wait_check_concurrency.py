@@ -33,6 +33,7 @@ from tests.integration.test_conversation_queue_concurrency import (
 pytestmark = pytest.mark.integration
 
 _HOLD_SECONDS = 0.5
+_HOLD_LIMIT_SECONDS = 5
 
 
 class _Lane:
@@ -42,6 +43,8 @@ class _Lane:
         self.checks: list[uuid.UUID] = []
         self.unresolved_first = False
         self.entered = anyio.Event()
+        self.racing_done = anyio.Event()
+        self.bound_reached: list[bool] = []
         monkeypatch.setattr(worker, "async_session", self.sessions)
         monkeypatch.setattr(job, "async_session", self.sessions)
         monkeypatch.setattr(job, "_last_tenant", None)
@@ -53,11 +56,18 @@ class _Lane:
         return True
 
     async def _resolved(self, _db: Any, _context: Any, claimed: Any) -> worker.CheckOutcome:
+        """The seeded wait's check holds ``_HOLD_SECONDS``, then until the racing step sets
+        ``racing_done``, at most ``_HOLD_LIMIT_SECONDS`` more. ``bound_reached`` records
+        whether the limit ran out first: then the racing step did not finish while the check
+        was running."""
         if claimed.id != self.wait_id:
             return worker.CheckOutcome()
         self.checks.append(claimed.id)
         self.entered.set()
         await anyio.sleep(_HOLD_SECONDS)
+        with anyio.move_on_after(_HOLD_LIMIT_SECONDS) as hold:
+            await self.racing_done.wait()
+        self.bound_reached.append(hold.cancelled_caught)
         if self.unresolved_first and len(self.checks) == 1:
             return worker.CheckOutcome(remaining=({"reason": "missing"},), open=1)
         return worker.CheckOutcome()
@@ -151,9 +161,15 @@ async def test_concurrent_check_requests_and_two_job_runs_continue_the_input_onc
         asked = await lane.wait(wait_id)
         assert (asked.status, asked.check_seq) == ("verifying", 3)
 
+        claimed_during_the_check: list[uuid.UUID] = []
+
         async def run_during_the_check() -> None:
             await lane.entered.wait()
+            async with lane.sessions() as db:
+                claimed = await worker.claim_due_waits(db, TEST_TENANT_ID)
+            claimed_during_the_check.extend(item.id for item in claimed)
             await job.check_due_tool_connection_waits()
+            lane.racing_done.set()
 
         with anyio.fail_after(10):
             async with anyio.create_task_group() as task_group:
@@ -161,10 +177,15 @@ async def test_concurrent_check_requests_and_two_job_runs_continue_the_input_onc
                 task_group.start_soon(job.check_due_tool_connection_waits)
                 task_group.start_soon(run_during_the_check)
             await job.check_due_tool_connection_waits()
+        async with lane.sessions() as db:
+            claimed_after_the_release = await worker.claim_due_waits(db, TEST_TENANT_ID)
 
+        assert wait_id not in claimed_during_the_check
+        assert wait_id not in [item.id for item in claimed_after_the_release]
         done = await lane.wait(wait_id)
         assert (done.status, done.continuation) == ("released", "dispatched")
         assert len(lane.checks) == 1
+        assert lane.bound_reached == [False]
         assert lane.dispatched.count(conversation_id) == 1
         assert await lane.runs(conversation_id) == 1
         assert done.continuation_run_id is not None
@@ -190,13 +211,15 @@ async def test_a_check_request_during_a_running_check_does_not_wait_for_it(
             started = time.monotonic()
             await lane.after_change()
             took.append(time.monotonic() - started)
+            lane.racing_done.set()
 
         with anyio.fail_after(10):
             async with anyio.create_task_group() as task_group:
                 task_group.start_soon(job.check_due_tool_connection_waits)
                 task_group.start_soon(request_during_the_check)
 
-        assert took and took[0] < _HOLD_SECONDS / 4
+        assert lane.bound_reached == [False]
+        assert took and took[0] < _HOLD_SECONDS
         raced = await lane.wait(wait_id)
         assert (raced.status, raced.check_seq) == ("verifying", 2)
         assert (raced.lease_token, raced.lease_until) == (None, None)

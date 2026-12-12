@@ -11,7 +11,6 @@ the retry command path are real; only the run start after the queue claim is lef
 
 from __future__ import annotations
 
-import time
 import uuid
 from datetime import timedelta
 from typing import Any
@@ -19,7 +18,7 @@ from typing import Any
 import anyio
 import pytest
 from pydantic import JsonValue
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 
 from app import scheduler_tool_connection_waits as job
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
@@ -47,6 +46,7 @@ from tests.integration.test_conversation_queue_concurrency import (
 pytestmark = pytest.mark.integration
 
 _HOLD_SECONDS = 0.6
+_BOUND_SECONDS = 10
 
 
 class _Lane:
@@ -56,6 +56,8 @@ class _Lane:
         self.claims: list[uuid.UUID] = []
         self.claiming = True
         self.entered = anyio.Event()
+        self.bound_reached: list[bool] = []
+        self.holder = 0
         for module in (worker, job, cleanup):
             monkeypatch.setattr(module, "async_session", self.sessions)
         monkeypatch.setattr(worker, "dispatch_next_for_conversation", self._dispatch)
@@ -75,8 +77,15 @@ class _Lane:
         if claimed is not None:
             self.claims.append(claimed.input.id)
 
-    def pause(self, module: Any, name: str, *, times: int = 1) -> None:
-        """``module.name`` returns, then holds its caller's transaction for a while."""
+    def pause(
+        self, module: Any, name: str, *, times: int = 1, until: tuple[anyio.Event, ...] = ()
+    ) -> None:
+        """``module.name`` returns, then holds its caller's transaction for ``_HOLD_SECONDS``
+        and, with ``until``, until the racing steps set these events, so the race happens
+        while it is open however slow the machine is. ``bound_reached`` records whether
+        ``_BOUND_SECONDS`` ran out first: a step that must not wait for this transaction
+        waited for it, or a step that must wait for it was not seen waiting. ``holder`` gets
+        the process ID of the held transaction's database backend."""
         real = getattr(module, name)
         calls = {"left": times}
 
@@ -84,8 +93,15 @@ class _Lane:
             result = await real(*args, **kwargs)
             if calls["left"] > 0:
                 calls["left"] -= 1
+                db = kwargs["db"] if "db" in kwargs else args[0]
+                self.holder = await db.scalar(text("SELECT pg_backend_pid()"))
                 self.entered.set()
                 await anyio.sleep(_HOLD_SECONDS)
+                if until:
+                    with anyio.move_on_after(_BOUND_SECONDS) as bound:
+                        for event in until:
+                            await event.wait()
+                    self.bound_reached.append(bound.cancelled_caught)
             return result
 
         self.monkeypatch.setattr(module, name, pausing)
@@ -145,8 +161,11 @@ class _Lane:
         async with self.sessions() as db:
             await worker.submit_continuation(db, self.context, self.claimed(token), token)
 
-    async def cancel(self) -> wait_service.CanceledWait:
+    async def cancel(self, pid: list[int] | None = None) -> wait_service.CanceledWait:
+        """``pid`` receives the process ID of the cancel's database backend."""
         async with self.sessions() as db:
+            if pid is not None:
+                pid.append(await db.scalar(text("SELECT pg_backend_pid()")))
             canceled = await wait_service.cancel_wait(
                 db,
                 context=self.context,
@@ -205,9 +224,11 @@ async def test_a_cancel_during_the_submission_waits_and_finds_it_released(
     try:
         lease = _leased(seconds=-1)
         await lane.seed(**lease, expires_at=utc_now_naive() - timedelta(seconds=1))
-        lane.pause(ag_ui_submission, "accept_start")
+        cancel_blocked = anyio.Event()
+        cleaned = anyio.Event()
+        lane.pause(ag_ui_submission, "accept_start", until=(cancel_blocked, cleaned))
         canceled: list[wait_service.CanceledWait] = []
-        took: list[float] = []
+        cancel_pid: list[int] = []
         candidates: list[uuid.UUID] = []
         cleaned_before_commit: list[bool] = []
         submitted = anyio.Event()
@@ -218,27 +239,40 @@ async def test_a_cancel_during_the_submission_waits_and_finds_it_released(
 
         async def cancel_during_it() -> None:
             await lane.entered.wait()
-            started = time.monotonic()
-            canceled.append(await lane.cancel())
-            took.append(time.monotonic() - started)
+            canceled.append(await lane.cancel(cancel_pid))
+
+        async def watch_the_cancel() -> None:
+            await lane.entered.wait()
+            async with lane.sessions() as db:
+                while not submitted.is_set():
+                    if cancel_pid and await db.scalar(
+                        text("SELECT :holder = ANY(pg_blocking_pids(:pid))"),
+                        {"holder": lane.holder, "pid": cancel_pid[0]},
+                    ):
+                        cancel_blocked.set()
+                        return
+                    await anyio.sleep(0.01)
 
         async def cleanup_during_it() -> None:
             await lane.entered.wait()
             candidates.extend(ending.id for ending in await _candidates(lane))
             await cleanup.clean_up_waits(TEST_TENANT_ID)
             cleaned_before_commit.append(not submitted.is_set())
+            cleaned.set()
 
         with anyio.fail_after(15):
             async with anyio.create_task_group() as task_group:
                 task_group.start_soon(submission)
                 task_group.start_soon(cancel_during_it)
+                task_group.start_soon(watch_the_cancel)
                 task_group.start_soon(cleanup_during_it)
 
         done = await lane.wait()
         assert (done.status, done.continuation) == ("released", "retry_submitted")
         assert canceled == [wait_service.CanceledWait("retry", ended=False, executable=True)]
-        assert took and took[0] >= _HOLD_SECONDS / 2
+        assert cancel_blocked.is_set()
         assert lane.wait_id not in candidates
+        assert lane.bound_reached == [False]
         assert cleaned_before_commit == [True]
         assert await lane.receipts() == [f"moldy-conn-{lane.wait_id}"]
         assert await lane.retries() == [done.continuation_input_id]
@@ -316,7 +350,8 @@ async def test_the_protection_check_does_not_wait_for_a_submission(
             await db.commit()
             other_id = other.id
         lane.claiming = False
-        lane.pause(ag_ui_submission, "accept_start")
+        checked = anyio.Event()
+        lane.pause(ag_ui_submission, "accept_start", until=(checked,))
         checked_during_hold: list[bool] = []
         submitted = anyio.Event()
 
@@ -331,12 +366,14 @@ async def test_the_protection_check_does_not_wait_for_a_submission(
             [mine] = [item for item in claimed if item.id == other_id]
             await worker.process_claimed_wait(mine)
             checked_during_hold.append(not submitted.is_set())
+            checked.set()
 
         with anyio.fail_after(15):
             async with anyio.create_task_group() as task_group:
                 task_group.start_soon(submission)
                 task_group.start_soon(check_during_it)
 
+        assert lane.bound_reached == [False]
         assert checked_during_hold == [True]
         assert (await lane.wait(other_id)).status == "released"
         done = await lane.wait()
@@ -355,7 +392,8 @@ async def test_a_second_claim_after_the_lease_ran_out_submits_the_retry_once(
     lane = _Lane(monkeypatch)
     try:
         await lane.seed(available_at=utc_now_naive() - timedelta(seconds=1))
-        lane.pause(ag_ui_submission, "accept_start")
+        reclaimed = anyio.Event()
+        lane.pause(ag_ui_submission, "accept_start", until=(reclaimed,))
         tokens: list[uuid.UUID] = []
 
         async def claim() -> worker.ClaimedWait:
@@ -377,13 +415,16 @@ async def test_a_second_claim_after_the_lease_ran_out_submits_the_retry_once(
                     .values(lease_until=utc_now_naive() - timedelta(seconds=1))
                 )
                 await db.commit()
-            await worker.process_claimed_wait(await claim())
+            mine = await claim()
+            reclaimed.set()
+            await worker.process_claimed_wait(mine)
 
         with anyio.fail_after(15):
             async with anyio.create_task_group() as task_group:
                 task_group.start_soon(first_job)
                 task_group.start_soon(second_job_after_the_lease)
 
+        assert lane.bound_reached == [False]
         done = await lane.wait()
         assert len(set(tokens)) == 2
         assert (done.status, done.continuation, done.submit_failures) == (
@@ -413,7 +454,8 @@ async def test_a_publication_mark_that_is_not_a_boolean_does_not_stop_the_job(
     """2-A20g (the cycle does not fail every time), for every company: the selection of
     the companies with due waits reads the web publication mark without a cast, so one
     company's malformed mark stops no company's checks, and that company's waiting web
-    chat waits end superseded (the gate refuses its stale policy)."""
+    chat waits end superseded (the gate refuses its stale policy). The seeded wait expires
+    before the company's other waits, so it is among the cycle's first candidates."""
     lane = _Lane(monkeypatch)
 
     async def leader() -> bool:
@@ -422,7 +464,7 @@ async def test_a_publication_mark_that_is_not_a_boolean_does_not_stop_the_job(
     monkeypatch.setattr(job, "scheduler_leader_is_healthy", leader)
     monkeypatch.setattr(job, "_last_tenant", None)
     try:
-        await lane.seed(status="waiting")
+        await lane.seed(status="waiting", expires_at=utc_now_naive() + timedelta(minutes=5))
         async with lane.sessions() as db:
             tenant = await db.get_one(Tenant, TEST_TENANT_ID)
             saved = dict(tenant.settings or {})

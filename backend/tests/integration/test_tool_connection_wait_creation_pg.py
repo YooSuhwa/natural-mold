@@ -80,6 +80,7 @@ from tests.integration.test_conversation_queue_concurrency import (
 pytestmark = pytest.mark.integration
 
 _HOLD_SECONDS = 0.6
+_HOLD_LIMIT_SECONDS = 10
 RECEIPT = "application/vnd.moldy.run-receipt+json"
 
 
@@ -157,10 +158,12 @@ class _Lane:
             await conversation_run_service.transition_run(db, run, "completed")
             await db.commit()
 
-    def pause(self, module: Any, *names: str) -> None:
+    def pause(self, module: Any, *names: str, until: anyio.Event | None = None) -> list[bool]:
         """The first of ``module``'s ``names`` to return holds its caller's transaction
-        for a while."""
+        for a while, or until ``until`` is set; the list returned gets whether ``until``
+        was set within ``_HOLD_LIMIT_SECONDS``."""
         calls = {"left": 1}
+        held: list[bool] = []
         for name in names:
             real = getattr(module, name)
 
@@ -169,10 +172,16 @@ class _Lane:
                 if calls["left"] > 0:
                     calls["left"] -= 1
                     self.entered.set()
-                    await anyio.sleep(_HOLD_SECONDS)
+                    if until is None:
+                        await anyio.sleep(_HOLD_SECONDS)
+                    else:
+                        with anyio.move_on_after(_HOLD_LIMIT_SECONDS) as limit:
+                            await until.wait()
+                        held.append(not limit.cancelled_caught)
                 return result
 
             self.monkeypatch.setattr(module, name, pausing)
+        return held
 
     async def seed(self) -> None:
         """A conversation whose agent has a required per-user tool the caller never
@@ -374,22 +383,27 @@ async def test_a_connection_saved_during_the_send_releases_at_the_first_check(
     """2-A30: the binding is saved and its check request finds no wait while the send's
     transaction is still open; the wait it then commits is due for a check at once, and
     the first check releases it."""
-    lane.pause(ag_ui_start, "open_input_wait")
-    async with lane.client() as client, anyio.create_task_group() as group:
-        answers: list[Response] = []
+    connected = anyio.Event()
+    connected_during_send = lane.pause(ag_ui_start, "open_input_wait", until=connected)
+    with anyio.fail_after(30):
+        async with lane.client() as client, anyio.create_task_group() as group:
+            answers: list[Response] = []
 
-        async def send() -> None:
-            answers.append(await lane.post(client, "sdkwaitpgrace", {}))
+            async def send() -> None:
+                answers.append(await lane.post(client, "sdkwaitpgrace", {}))
 
-        group.start_soon(send)
-        await lane.entered.wait()
-        await lane.connect()
+            group.start_soon(send)
+            await lane.entered.wait()
+            await lane.connect()
+            connected.set()
 
+    assert connected_during_send == [True], "lane.connect() waited for the send's commit"
     [response] = answers
     assert response.status_code == 200, response.text
     input_id = UUID(response.json()["inputId"])
     [wait] = await lane.waits()
     assert wait.status == "verifying"
+    assert wait.check_seq == 0
 
     await job.check_due_tool_connection_waits()
 
