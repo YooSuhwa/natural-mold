@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, select
+from sqlalchemy import ColumnElement, Select, and_, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext, active_memberships, context_from_membership
@@ -92,28 +92,30 @@ def private_actor_current_predicate(resource: PrivateResourceActor) -> ColumnEle
 
 def private_actor_current_rows(model: type[RequiredPrivateScopedModel]) -> ColumnElement[bool]:
     """``private_actor_current_predicate`` for each ``model`` row's own user, organization
-    and company: the same conditions as ``current_private_actor``, correlated, so a job
-    finds the rows whose actor is gone in one statement."""
-    return (
-        select(User.id)
-        .select_from(Organization)
-        .join(Tenant, Organization.tenant_id == Tenant.id)
-        .join(OrganizationMember, OrganizationMember.org_id == Organization.id)
-        .join(TenantMember, TenantMember.tenant_id == Tenant.id)
-        .join(User, User.id == TenantMember.user_id)
-        .where(
+    and company: the same conditions as ``current_private_actor``, so a job finds the rows
+    whose actor is gone in one statement. The row's own ids pin a single row of each table,
+    so each table is its own check: PostgreSQL may run a check once for all rows (a hashed
+    subplan, without the row's own values), and tables joined only through the row would
+    then pair every member of an organization with every member of its company."""
+    return and_(
+        exists().where(User.id == model.user_id, User.is_active.is_(True)),
+        exists().where(
+            Organization.id == model.org_id,
+            Organization.tenant_id == model.tenant_id,
+            Organization.status == "active",
+        ),
+        exists().where(Tenant.id == model.tenant_id, Tenant.status == "active"),
+        exists().where(
+            OrganizationMember.org_id == model.org_id,
             OrganizationMember.user_id == model.user_id,
-            OrganizationMember.tenant_id == Tenant.id,
+            OrganizationMember.tenant_id == model.tenant_id,
             OrganizationMember.status == "active",
+        ),
+        exists().where(
+            TenantMember.tenant_id == model.tenant_id,
             TenantMember.user_id == model.user_id,
             TenantMember.status == "active",
-            User.is_active.is_(True),
-            Organization.id == model.org_id,
-            Organization.status == "active",
-            Tenant.id == model.tenant_id,
-            Tenant.status == "active",
-        )
-        .exists()
+        ),
     )
 
 

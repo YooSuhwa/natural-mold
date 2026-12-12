@@ -75,7 +75,13 @@ def _target_gone(dialect: str) -> ColumnElement[bool]:
     run follows the failed one, the conversation changed agent or is protected, or the
     user's membership is gone. Protected is ``queue_admission_policy``'s rule: the input's
     admission pin, or a standard web chat in a company whose web input policy is published
-    (since the wait began, 2-A19b)."""
+    (since the wait began, 2-A19b).
+
+    PostgreSQL may run an EXISTS once for all waits (a hashed subplan, without the wait's
+    own values); tables tied to each other only through the wait would then pair every row
+    of one with every row of the other. So the web chat's input, conversation and company
+    are three checks, and the run order compares with the wait's own source run id, which
+    keeps that check per wait."""
     pending = exists().where(
         ConversationRunInput.id == ToolConnectionWait.input_id,
         ConversationRunInput.status == "pending",
@@ -84,15 +90,18 @@ def _target_gone(dialect: str) -> ColumnElement[bool]:
         ConversationRunInput.id == ToolConnectionWait.input_id,
         ConversationRunInput.admission_policy_snapshot["mode"].as_string() != "off",
     )
-    web_protected = exists().where(
-        ConversationRunInput.id == ToolConnectionWait.input_id,
-        ConversationRunInput.source == "chat",
-        Agent.id == ConversationRunInput.agent_id,
-        Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
-        Conversation.id == ToolConnectionWait.conversation_id,
-        Conversation.source.in_(("draft", "ui")),
-        Tenant.id == ToolConnectionWait.tenant_id,
-        _published(dialect),
+    web_protected = and_(
+        exists().where(
+            ConversationRunInput.id == ToolConnectionWait.input_id,
+            ConversationRunInput.source == "chat",
+            Agent.id == ConversationRunInput.agent_id,
+            Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+        ),
+        exists().where(
+            Conversation.id == ToolConnectionWait.conversation_id,
+            Conversation.source.in_(("draft", "ui")),
+        ),
+        exists().where(Tenant.id == ToolConnectionWait.tenant_id, _published(dialect)),
     )
     source = aliased(ConversationRun)
     newer = aliased(ConversationRun)
@@ -101,7 +110,10 @@ def _target_gone(dialect: str) -> ColumnElement[bool]:
         newer.conversation_id == ToolConnectionWait.conversation_id,
         or_(
             newer.created_at > source.created_at,
-            and_(newer.created_at == source.created_at, newer.id > source.id),
+            and_(
+                newer.created_at == source.created_at,
+                newer.id > ToolConnectionWait.source_run_id,
+            ),
         ),
     )
     same_agent = exists().where(
