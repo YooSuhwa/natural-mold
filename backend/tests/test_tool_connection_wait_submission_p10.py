@@ -2,7 +2,7 @@
 
 The waits are inserted directly (they are created in P11). The failed input, its run and
 the retry command path are real: the server sends the browser's "다시 시도" command under
-``moldy-conn-<wait_id>``. Only the wake-ups of the queue are spies; where a result is
+the wait's own run ID. Only the wake-ups of the queue are spies; where a result is
 injected, it is raised from ``accept_start`` inside the real admission transaction.
 """
 
@@ -58,6 +58,15 @@ from tests.test_tool_connection_wait_check_p9 import (
 )
 
 pytestmark = pytest.mark.asyncio
+
+_CONSONANT_DIGITS = str.maketrans("0123456789abcdef", "bcdfghjklmnpqrtv")
+
+
+def _server_run_id(wait_id: UUID) -> str:
+    """D13's run ID, ``moldy-conn-`` and the wait id's hex digits in the consonants the
+    browser writes its command ids with: the same wait always resubmits under it."""
+    return "moldy-conn-" + wait_id.hex.translate(_CONSONANT_DIGITS)
+
 
 OWNER = unit_context(TEST_USER_ID)
 
@@ -202,7 +211,7 @@ async def test_a_resolved_retry_wait_is_retried_like_the_browser_once(
         failed.position,
         "pending",
     )
-    assert await _receipts(db, conversation_id) == [f"moldy-conn-{wait.id}"]
+    assert await _receipts(db, conversation_id) == [_server_run_id(wait.id)]
     audit = (
         await db.scalars(
             select(AuditEvent).where(
@@ -247,7 +256,7 @@ async def test_a_lost_submission_is_submitted_again_under_the_same_run_id(
 
     done = await _reload(db, wait)
     assert (done.status, done.submit_failures) == ("released", 1)
-    assert await _receipts(db, conversation_id) == [f"moldy-conn-{wait.id}"]
+    assert await _receipts(db, conversation_id) == [_server_run_id(wait.id)]
     await _continuing(db, wait)
     await _tick()
     retries = [row for row in await _inputs(db, conversation_id) if row.id != failed.id]
@@ -295,7 +304,7 @@ async def test_a_web_checked_company_with_its_policy_off_runs_the_server_retry(
 
     done = await _reload(db, wait)
     assert (done.status, done.continuation) == ("released", "retry_submitted")
-    assert await _receipts(db, conversation_id) == [f"moldy-conn-{wait.id}"]
+    assert await _receipts(db, conversation_id) == [_server_run_id(wait.id)]
     assert woken == [conversation_id]
 
 
@@ -529,7 +538,7 @@ async def test_a_server_command_the_web_gate_admits_keeps_the_wait_in_its_audit(
         conversation=conversation,
         run_input={
             "threadId": str(conversation_id),
-            "runId": f"moldy-conn-{wait.id}",
+            "runId": _server_run_id(wait.id),
             "messages": [{"id": "local-hello", "role": "user", "content": "안녕"}],
             "forwardedProps": {},
         },

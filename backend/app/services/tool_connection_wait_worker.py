@@ -538,8 +538,8 @@ async def submit_continuation(
 ) -> None:
     """Step 5: the server submission of a ``continuing`` retry wait (2-5, D13).
 
-    The failed input's retry goes through the browser's command path under
-    ``moldy-conn-<wait_id>`` at the failed input's place in the queue (2-4); its admission
+    The failed input's retry goes through the browser's command path under the wait's own
+    run ID (``connection_run_id``) at the failed input's place in the queue (2-4); its admission
     transaction releases the wait. A checkpoint wait is resumed from stage 3 (P15); until
     then its lease runs out without a result.
     """

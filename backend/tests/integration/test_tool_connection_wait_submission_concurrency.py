@@ -42,6 +42,7 @@ from tests.integration.test_conversation_queue_concurrency import (
     _postgres_session_factory,
     _seed_conversation,
 )
+from tests.test_tool_connection_wait_submission_p10 import _server_run_id
 
 pytestmark = pytest.mark.integration
 
@@ -274,7 +275,7 @@ async def test_a_cancel_during_the_submission_waits_and_finds_it_released(
         assert lane.wait_id not in candidates
         assert lane.bound_reached == [False]
         assert cleaned_before_commit == [True]
-        assert await lane.receipts() == [f"moldy-conn-{lane.wait_id}"]
+        assert await lane.receipts() == [_server_run_id(lane.wait_id)]
         assert await lane.retries() == [done.continuation_input_id]
         assert lane.claims == [done.continuation_input_id]
     finally:
@@ -432,7 +433,7 @@ async def test_a_second_claim_after_the_lease_ran_out_submits_the_retry_once(
             "retry_submitted",
             1,
         )
-        assert await lane.receipts() == [f"moldy-conn-{lane.wait_id}"]
+        assert await lane.receipts() == [_server_run_id(lane.wait_id)]
         assert await lane.retries() == [done.continuation_input_id]
         assert lane.claims == [done.continuation_input_id]
         async with lane.sessions() as db:

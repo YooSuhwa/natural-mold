@@ -41,6 +41,7 @@ from app.services import (
     conversation_run_queue_service,
     conversation_run_queue_worker,
     conversation_run_service,
+    tool_connection_wait_open,
 )
 from app.services import conversation_goal_worker as goal_worker
 from app.services import tool_connection_wait_worker as worker
@@ -645,6 +646,49 @@ async def test_a_server_retry_after_the_conversation_became_protected_is_admitte
     )
     assert (retried.client_request_id, retried.status) == (f"agui-retry:{failed.id.hex}", "pending")
     assert (retried.priority, retried.position) == (0, failed.position + 1)
+
+
+@pytest.mark.parametrize(
+    "wait_id",
+    [
+        pytest.param(UUID("d5d03054-a520-437c-afc1-8918d4af93a3"), id="postal-code"),
+        pytest.param(UUID("51bcd77a-1751-4579-8e4d-c3a3578a60d8"), id="phone"),
+        pytest.param(UUID("10a3d6b2-aa05-411a-b271-5945795e8229"), id="business-number"),
+    ],
+)
+async def test_the_server_retry_on_a_protected_conversation_is_admitted_for_any_wait_id(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, wait_id: UUID
+) -> None:
+    """2-A20f for a wait whose id has digits the company's web input policy reads as a
+    postal code, a phone or a business number: the server's retry run ID carries the
+    wait id, and the gate still admits the retry and releases the wait."""
+    real = tool_connection_wait_open._new_wait
+
+    def pinned(**kwargs: Any) -> ToolConnectionWait:
+        wait = real(**kwargs)
+        wait.id = wait_id
+        return wait
+
+    monkeypatch.setattr(tool_connection_wait_open, "_new_wait", pinned)
+    conversation_id, failed, wait = await _gate_sent_and_failed(client, db, monkeypatch)
+    assert wait.id == wait_id
+    submit = worker.submit_continuation
+
+    async def published_first(worker_db: AsyncSession, *args: Any) -> None:
+        await _publish_web_policy(worker_db)
+        await submit(worker_db, *args)
+
+    monkeypatch.setattr(worker, "submit_continuation", published_first)
+
+    await job.check_due_tool_connection_waits()
+
+    done = await _reload(db, wait)
+    assert (done.status, done.continuation) == ("released", "retry_submitted")
+    assert await _gate_refusals(db, conversation_id) == []
+    retried = await db.get_one(
+        ConversationRunInput, done.continuation_input_id, populate_existing=True
+    )
+    assert (retried.client_request_id, retried.status) == (f"agui-retry:{failed.id.hex}", "pending")
 
 
 async def _continuing(db: AsyncSession, wait: ToolConnectionWait) -> UUID:

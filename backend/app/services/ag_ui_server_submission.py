@@ -1,12 +1,13 @@
 """The server submits a command for the user through the browser's path (2-5, D13).
 
 A ``continuing`` connection wait is continued with the same AG-UI command the browser
-would send, under the run ID ``moldy-conn-<wait_id>``: a resubmission after a lost result
-finds the same receipt. The admission transaction holds the conversation execution lock
-(taken in ``find_or_reserve``); just before its commit the wait row is locked again under
-its ``continuing`` status and lease token and released in the same transaction. When the
-row cannot be locked (a cancel or another job came first) the whole command rolls back,
-so a committed command always released its wait and its new input is never held by it.
+would send, under the wait's own run ID (``connection_run_id``): a resubmission after a
+lost result finds the same receipt. The admission transaction holds the conversation
+execution lock (taken in ``find_or_reserve``); just before its commit the wait row is
+locked again under its ``continuing`` status and lease token and released in the same
+transaction. When the row cannot be locked (a cancel or another job came first) the whole
+command rolls back, so a committed command always released its wait and its new input is
+never held by it.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
+from typing import Final
 
 from ag_ui.core import RunAgentInput
 from sqlalchemy import select
@@ -45,8 +47,15 @@ class WaitNotContinuing(Exception):
     """The wait was no longer this job's ``continuing`` claim; the command rolled back."""
 
 
+_CONSONANTS: Final = "bcdfghjklmnpqrtv"
+
+
 def connection_run_id(wait_id: uuid.UUID) -> str:
-    return f"moldy-conn-{wait_id}"
+    """``moldy-conn-`` and the wait id's 32 hex digits written as consonants, as the
+    browser writes its command ids (``newWebCommandId``): a protected conversation's gate
+    inspects the run ID as an identifier, and digits of a UUID can read as a postal code,
+    a phone or a business number."""
+    return "moldy-conn-" + "".join(_CONSONANTS[int(digit, 16)] for digit in wait_id.hex)
 
 
 def retry_command(conversation_id: uuid.UUID, wait_id: uuid.UUID, input_id: uuid.UUID) -> dict:
