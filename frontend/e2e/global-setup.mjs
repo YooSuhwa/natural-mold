@@ -1,3 +1,4 @@
+import { E2E_USER_NAME } from './user-name.mjs'
 import { request } from '@playwright/test'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -16,7 +17,7 @@ const apiBase = process.env.E2E_API_BASE_URL ?? `http://localhost:${backendPort}
 const email = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
 const password =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
-const name = process.env.E2E_USER_NAME ?? process.env.E2E_NAME ?? 'E2E User'
+const name = E2E_USER_NAME
 
 export function authenticationSetupFailure(label, status) {
   return new Error(`${label} failed (${status}).`)

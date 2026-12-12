@@ -32,7 +32,21 @@ def enable_development_seed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "e2e_user_password", "test-password-for-explicit-scope")
 
 
-async def test_seeded_account_resolves_reserved_company_and_org(db: AsyncSession) -> None:
+@pytest.mark.parametrize(
+    ("locale", "company_name", "org_name"),
+    [
+        ("ko", "몰디 컴퍼니", "제품기획팀"),
+        ("en", "Moldy Company", "Product Planning"),
+    ],
+)
+async def test_seeded_account_resolves_reserved_company_and_org(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    locale: str,
+    company_name: str,
+    org_name: str,
+) -> None:
+    monkeypatch.setattr(settings, "e2e_fixture_locale", locale)
     # Given: a development database without any organization enrollment.
     user = await seed_e2e_user(db)
     assert user is not None
@@ -48,6 +62,8 @@ async def test_seeded_account_resolves_reserved_company_and_org(db: AsyncSession
         user.id,
     )
     assert user.last_active_org_id == E2E_ORG_ID
+    assert (await db.get_one(Tenant, E2E_TENANT_ID)).name == company_name
+    assert (await db.get_one(Organization, E2E_ORG_ID)).name == org_name
 
 
 async def test_repeated_seed_preserves_one_membership_and_explicit_admin_roles(
@@ -113,3 +129,21 @@ async def test_disabled_seed_creates_no_company_or_org(
     assert user is None
     assert await db.get(Tenant, E2E_TENANT_ID) is None
     assert await db.get(Organization, E2E_ORG_ID) is None
+
+
+async def test_switching_fixture_language_refreshes_only_the_default_labels(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "e2e_user_name", "")
+    for language, user_name, company, team in [
+        ("ko", "김서윤", "몰디 컴퍼니", "제품기획팀"),
+        ("en", "Seoyun Kim", "Moldy Company", "Product Planning"),
+        ("ko", "김서윤", "몰디 컴퍼니", "제품기획팀"),
+    ]:
+        monkeypatch.setattr(settings, "e2e_fixture_locale", language)
+        user = await seed_e2e_user(db)
+        assert user is not None
+        await db.commit()
+        assert user.name == user.display_name == user_name
+        assert (await db.get_one(Tenant, E2E_TENANT_ID)).name == company
+        assert (await db.get_one(Organization, E2E_ORG_ID)).name == team

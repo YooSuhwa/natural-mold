@@ -45,8 +45,12 @@ the failed run before retrying. Dependency installation is separate from `up.sh`
 ## Launch
 
 ```bash
-bash $S/up.sh
+bash $S/up.sh                         # Korean fixtures and UI
+E2E_FIXTURE_LOCALE=en bash $S/up.sh   # English fixtures and UI
 ```
+
+Start a separate run for each language. Use its run ID with `drive.mjs --run` so the
+browser locale and saved fixture names come from the same run.
 
 Steps: `initdb` + `pg_ctl start` of a private cluster in `runs/<RUN_ID>/pg` on a free
 127.0.0.1 port (password auth, no unix socket) → `alembic upgrade head` on that DB only → uvicorn on a free
@@ -88,6 +92,7 @@ node $S/drive.mjs <journey> [--run RUN_ID] [--headed]
 | `auth-login` | `features/auth-login.md` | wrong password rejected, seed user lands on dashboard |
 | `agent-create-manual` | `features/agent-create.md` | `/agents/new` → 직접 만들기 → 저장 persists |
 | `chat-send` | `features/chat-send.md` | composer send → streamed reply → survives reload + API |
+| `hitl-inbox` | `features/hitl-approval.md` | approve a weekly report, check the DOCX preview, reject a second request and verify both decisions |
 | `hitl-reject` | `features/hitl-approval.md` | approval card → 거부 → tool never ran |
 
 For a change not covered, write a journey file (put scratch ones anywhere; promote
@@ -124,8 +129,8 @@ Proof standards:
   absent/present, run idle).
 - Do not use `E2E_TEST_HELPERS` endpoints or internal setters as the action.
 - An empty `console.jsonl` is part of a clean pass; report anything in it.
-- `step()` preserves the caret instead of temporarily changing input styles during
-  screenshots, which can race React hydration. Expected login 401 console errors are
+- `step()` preserves the caret during capture to avoid racing React hydration.
+  Shared examples come from `backend/app/seed/e2e_examples.json`. Capture steps check visible text and form fields for test labels and known placeholder copy. Diagnostic failure screenshots remain available. Screenshots hide the Next.js development indicator so the account name stays visible. Expected login 401 console errors are
   retained too; distinguish them from unexpected application errors in the report.
 - The scripted model replaces the LLM only. Behavior that depends on real model output
   needs the live lane (`frontend/e2e`, `E2E_LANE=live`), not this skill.

@@ -23,11 +23,13 @@ Preconditions:
 
 - **Chooser.** `page.goto('/agents/new')`. Heading `무엇을 만들고 싶으세요?` is visible.
 - **Manual form.** Click `직접 만들기` in `main`. URL becomes `/agents/new/manual`.
-- **Fill.** Fill placeholder `에이전트 이름` with a unique name.
+- **Fill.** Fill placeholder `에이전트 이름` with `일정 관리 도우미` in Korean or `Scheduling Assistant` in English.
 - **Save.** Click button `저장` (exact). URL becomes `/agents/<id>/settings`.
 - **Second view.** `GET /api/agents/<id>` returns the name; after reload the
   `에이전트 이름` field still holds it. The response exposes model metadata under
   `model.id` / `model.display_name`, not a top-level `model_id`.
+- **Editor capture.** Wait for the edit assistant to render. In English, check the
+  `Edit with AI` panel heading, instruction, suggestions, and composer before capturing.
 - **Run it.** `node .agents/skills/verify-moldy/scripts/drive.mjs agent-create-manual`.
 
 ## Gotchas

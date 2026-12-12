@@ -5,6 +5,12 @@
 set -Eeuo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+FIXTURE_LOCALE="${E2E_FIXTURE_LOCALE:-ko}"
+case "$FIXTURE_LOCALE" in
+  ko|en) USER_NAME="$(node -p 'require(process.argv[1])[process.argv[2]].user' "$VERIFY_REPO/backend/app/seed/e2e_examples.json" "$FIXTURE_LOCALE")" ;;
+  *) echo "E2E_FIXTURE_LOCALE must be ko or en" >&2; exit 64 ;;
+esac
+
 RUN_ID="${VERIFY_RUN_ID:-$(date +%Y%m%d-%H%M%S)-$RANDOM}"
 RUN_DIR="$VERIFY_ROOT/runs/$RUN_ID"
 mkdir -p "$VERIFY_ROOT/runs"
@@ -28,7 +34,7 @@ PG_PORT="$(free_port)"
 while [[ "$PG_PORT" == "$BACKEND_PORT" || "$PG_PORT" == "$FRONTEND_PORT" ]]; do PG_PORT="$(free_port)"; done
 PG_DATA="$RUN_DIR/pg"
 PG_PASSWORD="$(python3 -c 'import secrets;print(secrets.token_hex(16))')"
-USER_EMAIL="verify-$RUN_ID@moldy.dev"
+USER_EMAIL="seoyun.kim@example.com"
 USER_PASSWORD="$(python3 -c 'import secrets;print(secrets.token_urlsafe(24))')"
 NEXT_DIST=".next-verify/$RUN_ID"
 
@@ -43,7 +49,8 @@ state_set "$RUN_DIR" API_URL "http://localhost:$BACKEND_PORT"
 state_set "$RUN_DIR" APP_URL "http://localhost:$FRONTEND_PORT"
 state_set "$RUN_DIR" USER_EMAIL "$USER_EMAIL"
 state_set "$RUN_DIR" USER_PASSWORD "$USER_PASSWORD"
-state_set "$RUN_DIR" USER_NAME "Verify User"
+state_set "$RUN_DIR" USER_NAME "$USER_NAME"
+state_set "$RUN_DIR" FIXTURE_LOCALE "$FIXTURE_LOCALE"
 state_set "$RUN_DIR" NEXT_DIST "$NEXT_DIST"
 state_set "$RUN_DIR" GIT_REV "$(git -C "$VERIFY_REPO" rev-parse --short HEAD)"
 
@@ -75,7 +82,8 @@ BACKEND_ENV=(
   "ENCRYPTION_KEYS=$(python3 -c 'import secrets;print(secrets.token_hex(32))')"
   "JWT_SECRET=$(python3 -c 'import secrets;print(secrets.token_urlsafe(48))')"
   E2E_SCRIPTED_MODEL_ENABLED=true E2E_SEED_USER_ENABLED=true E2E_TEST_HELPERS_ENABLED=true
-  "E2E_USER_EMAIL=$USER_EMAIL" "E2E_USER_PASSWORD=$USER_PASSWORD" "E2E_USER_NAME=Verify User"
+  "E2E_FIXTURE_LOCALE=$FIXTURE_LOCALE"
+  "E2E_USER_EMAIL=$USER_EMAIL" "E2E_USER_PASSWORD=$USER_PASSWORD" "E2E_USER_NAME=$USER_NAME"
   RATE_LIMIT_ENABLED=false SKILL_EVALUATION_ENABLED=false
   CHECKPOINTER_POOL_MIN_SIZE=1 CHECKPOINTER_POOL_MAX_SIZE=4
   "SKILL_NODE_MODULES_DIR=$VERIFY_REPO/backend/skill-node/node_modules"

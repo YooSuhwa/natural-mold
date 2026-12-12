@@ -1,3 +1,4 @@
+import { E2E_USER_NAME } from './user-name.mjs'
 import { test, expect } from './fixtures'
 
 // Real auth UI journeys against the live backend: signup, login (success +
@@ -6,7 +7,7 @@ import { test, expect } from './fixtures'
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
 const PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
-const NAME = process.env.E2E_USER_NAME ?? process.env.E2E_NAME ?? 'E2E User'
+const NAME = E2E_USER_NAME
 
 // Start these tests signed OUT, overriding the global logged-in storageState.
 const LOGGED_OUT = { storageState: { cookies: [], origins: [] } }

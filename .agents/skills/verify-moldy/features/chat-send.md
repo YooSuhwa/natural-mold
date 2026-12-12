@@ -27,10 +27,10 @@ Preconditions:
 
 - **Open.** `page.goto('/agents/<id>/conversations/<cid>')`. Heading with the agent name and
   `대화를 시작해보세요.` are visible.
-- **Send.** Fill `textarea[data-moldy-composer-input="true"]` with a unique text, press Enter.
+- **Send.** Enter the product meeting agenda request for the selected language and press Enter.
 - **Stream.** Exactly one `[data-moldy-message-role="user"]` with the text and one
-  `[data-moldy-message-role="assistant"]` with `E2E scripted document model is ready.`;
-  composer value is empty.
+  `[data-moldy-message-role="assistant"]` with the scripted reply for that language.
+  Both languages return a meeting agenda. The composer value is empty.
 - **Persist.** Reload; both bubbles again (count 1 each). `GET
   /api/conversations/<cid>/messages` contains both strings.
 - **Run it.** `node .agents/skills/verify-moldy/scripts/drive.mjs chat-send`.

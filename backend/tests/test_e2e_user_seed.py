@@ -23,7 +23,7 @@ async def test_seed_e2e_user_creates_super_user(db: AsyncSession, monkeypatch: p
 
     assert user is not None
     assert user.email == "playwright-e2e@moldy.dev"
-    assert user.name == "E2E User"
+    assert user.name == "김서윤"
     assert user.is_active is True
     assert user.is_super_user is True
     assert verify_password("correct horse battery staple 42", user.hashed_password)
@@ -54,7 +54,7 @@ async def test_seed_e2e_user_updates_existing_account(
 
     assert user is not None
     assert user.id == existing.id
-    assert user.name == "E2E User"
+    assert user.name == "김서윤"
     assert user.is_active is True
     assert user.is_super_user is True
     assert verify_password("correct horse battery staple 42", user.hashed_password)
@@ -64,9 +64,7 @@ async def test_seed_e2e_user_updates_existing_account(
 
 
 @pytest.mark.asyncio
-async def test_seed_e2e_user_skips_production(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-):
+async def test_seed_e2e_user_skips_production(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "app_env", "production")
     monkeypatch.setattr(settings, "e2e_seed_user_enabled", True)
     monkeypatch.setattr(settings, "e2e_user_email", "playwright-e2e@moldy.dev")

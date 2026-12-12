@@ -31,6 +31,8 @@ from app.agent_runtime.e2e_runtime_filesystem_policy_script import (
     runtime_filesystem_policy_message,
 )
 from app.agent_runtime.e2e_runtime_todo_policy_script import runtime_todo_policy_message
+from app.config import settings
+from app.seed.e2e_examples import EXAMPLES
 
 SCRIPTED_DOCUMENT_COMMANDS: dict[str, dict[str, str]] = {
     "E2E_DOCX": {
@@ -661,6 +663,24 @@ def _is_ask_user_fruit_request(human_text: str) -> bool:
     return asks_user and mentions_fruit_options
 
 
+def _report_language(prompt: str) -> str | None:
+    if not _is_hitl_approval_request(prompt):
+        return None
+    if re.search(r"주간\s*보고서", prompt):
+        return "ko"
+    if re.search(r"\bweekly\s+(?:product\s+)?report\b", prompt, re.IGNORECASE):
+        return "en"
+    return None
+
+
+def _report_args(language: str, output: str = "weekly-report.docx") -> dict[str, str]:
+    filename = EXAMPLES[language]["reportInput"]
+    return {
+        "skill_directory": "/skills/docx-document",
+        "command": f"node scripts/create_docx.cjs --input examples/{filename} --output {output}",
+    }
+
+
 def _is_hitl_approval_request(human_text: str) -> bool:
     # Explicit marker always wins so a generic prompt like "도구 승인 절차를
     # 설명해줘" (explain the tool-approval flow) does not accidentally fire an
@@ -816,7 +836,12 @@ class E2EScriptedChatModel(BaseChatModel):
             # just status="error" — otherwise an edit-approve whose tool errors
             # would wrongly read as "취소했어요".
             if _is_rejected_tool_message(messages[-1]):
-                message = AIMessage(content=HITL_REJECTED_ACK_CONTENT)
+                content = HITL_REJECTED_ACK_CONTENT
+                if settings.e2e_fixture_locale == "en":
+                    content = (
+                        "I won't run the tool. Let me know if you'd like to try something else."
+                    )
+                message = AIMessage(content=content)
                 return ChatResult(generations=[ChatGeneration(message=message)])
             skill_builder_final = _skill_builder_final_content(human_text)
             if skill_builder_final is not None:
@@ -850,6 +875,10 @@ class E2EScriptedChatModel(BaseChatModel):
             if ARTIFACT_SLOW_FINAL_MARKER in human_text:
                 message = AIMessage(content="".join(ARTIFACT_SLOW_FINAL_PARTS))
                 return ChatResult(generations=[ChatGeneration(message=message)])
+            if language := _report_language(human_text):
+                key = "reportReady" if messages[-1].status == "success" else "reportError"
+                content = EXAMPLES[language][key]
+                return ChatResult(generations=[ChatGeneration(message=AIMessage(content=content))])
             message = AIMessage(
                 content="문서 파일 생성이 완료되었습니다. 오른쪽 파일 패널에서 확인하세요."
             )
@@ -1008,12 +1037,12 @@ class E2EScriptedChatModel(BaseChatModel):
             return ChatResult(generations=[ChatGeneration(message=message)])
 
         if _is_hitl_approval_request(human_text):
-            message = AIMessage(
-                content="",
-                tool_calls=[
-                    _document_tool_call("E2E_DOCX", SCRIPTED_DOCUMENT_COMMANDS["E2E_DOCX"]),
-                ],
+            tool_call = (
+                _document_tool_call("weekly_report", _report_args(language))
+                if (language := _report_language(human_text))
+                else _document_tool_call("E2E_DOCX", SCRIPTED_DOCUMENT_COMMANDS["E2E_DOCX"])
             )
+            message = AIMessage(content="", tool_calls=[tool_call])
             return ChatResult(generations=[ChatGeneration(message=message)])
 
         for marker, tool_args in SCRIPTED_DOCUMENT_COMMANDS.items():
@@ -1028,7 +1057,13 @@ class E2EScriptedChatModel(BaseChatModel):
             message = AIMessage(content=DAILY_GREETING_CONTENT)
             return ChatResult(generations=[ChatGeneration(message=message)])
 
-        message = AIMessage(content="E2E scripted document model is ready.")
+        content = "E2E scripted document model is ready."
+        for example in EXAMPLES.values():
+            if human_text.strip().rstrip(".!?") == example["meetingPrompt"].rstrip(".!?"):
+                items = [f"{i}. {item}" for i, item in enumerate(example["agendaItems"], 1)]
+                content = example["agenda"] + "\n\n" + "\n".join(items)
+                break
+        message = AIMessage(content=content)
         return ChatResult(generations=[ChatGeneration(message=message)])
 
     def _stream(
