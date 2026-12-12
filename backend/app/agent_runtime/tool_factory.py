@@ -508,7 +508,6 @@ def create_builtin_tool(definition_key: str) -> BaseTool | None:
     if builder is None:
         return None
     tool = attach_tool_risk(builder(), builtin_tool_risk(definition_key))
-    # The capture tour uses a readable name but keeps the same tool policy key.
     key = (
         definition_key
         if definition_key == builtin_key(DEMO_UI_DATA_TOOL_NAME)

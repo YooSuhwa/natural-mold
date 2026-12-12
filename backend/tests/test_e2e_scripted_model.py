@@ -935,9 +935,10 @@ def test_capture_stream_matches_complete_reply(key: str, monkeypatch: pytest.Mon
     monkeypatch.setattr(settings, "e2e_capture_tour", True)
     model = E2EScriptedChatModel(slow_stream_delay_seconds=0)
     messages = [HumanMessage(content=EXAMPLES["ko"]["tour"][key])]
-    reply = model.invoke(messages).content
+    reply = model.invoke(messages).text
+    assert reply
     assert "E2E" not in reply
-    assert reply == "".join(chunk.content for chunk in model.stream(messages))
+    assert reply == "".join(chunk.text for chunk in model.stream(messages))
 
 
 def test_meeting_agenda_capture_in_korean() -> None:

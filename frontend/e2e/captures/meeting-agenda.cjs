@@ -1,8 +1,3 @@
-// Feature: chat-send (features/chat-send.md)
-// Precondition (API): an agent on the keyless scripted model + an empty conversation.
-// User path (UI): open the conversation, type in the composer, press Enter, see the
-// streamed assistant reply; reload and see both bubbles again; API confirms persistence.
-
 module.exports = async function ({ page, api, step, expect, scriptedModelId, messages, example }) {
   const text = example.meetingPrompt
   const reply = example.agenda

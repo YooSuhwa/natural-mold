@@ -34,7 +34,6 @@ export async function warmUpChatRoute(browser: Browser): Promise<void> {
   }
 }
 
-// Some older tours keep going after a failed step. Record the failure even there.
 async function requireCleanCapture(locator: Locator) {
   try {
     await checkCapture(locator)

@@ -86,9 +86,7 @@ def update_legacy_display_names(scripts: Path, journeys: Path) -> None:
         .replace("E2E_USER_NAME=Verify User", "E2E_USER_NAME=김서윤")
     )
     replacements = {
-        "agent-create-manual.mjs": {
-            "`Verify Manual Agent ${Date.now()}`": "'일정 관리 도우미'"
-        },
+        "agent-create-manual.mjs": {"`Verify Manual Agent ${Date.now()}`": "'일정 관리 도우미'"},
         "chat-send.mjs": {
             "`Verify Chat Agent ${Date.now()}`": "'업무 정리 도우미'",
             "'Verify chat'": "'업무 메모 정리'",
