@@ -2984,6 +2984,14 @@
   },
   "chat": {
     "documentRevision": {
+      "editSource": "Edit source",
+      "editCopy": "Edit working copy",
+      "newCopy": "Create new copy",
+      "preparing": "Opening editor…",
+      "openFailed": "Could not start editing. Reopen the document and try again.",
+      "dirty": "Unsaved changes",
+      "keepEditing": "Keep editing",
+      "discard": "Discard changes",
       "actual": "Actual size",
       "fit": "Fit width",
       "compare": "Compare with",

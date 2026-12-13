@@ -37,6 +37,12 @@ const envelope = {
 }
 const editorEvent = z.discriminatedUnion('type', [
   z.strictObject({ ...envelope, type: z.literal('READY'), payload: z.null() }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal('EXPORT_RESULT'),
+    payload: z.string().max(4 * 1024 ** 2),
+  }),
+  z.strictObject({ ...envelope, type: z.literal('SAVE'), payload: z.null() }),
   z.strictObject({ ...envelope, type: z.literal('DIRTY'), payload: z.boolean() }),
   z.strictObject({
     ...envelope,
@@ -52,7 +58,7 @@ const editorEvent = z.discriminatedUnion('type', [
 
 export type EditorEvent = z.infer<typeof editorEvent>
 
-// Use only on a dedicated port after checking the frame and the exact editor origin.
+// Use only on a dedicated port bound to the verified sandbox document.
 export function receiveEditorEvents(sessionId: string, onEvent: (event: EditorEvent) => void) {
   let next = 1
   let disposed = false

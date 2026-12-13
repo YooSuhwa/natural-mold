@@ -4090,6 +4090,107 @@
         ]
       }
     },
+    "/api/artifacts/{artifact_id}/edit-sessions": {
+      "post": {
+        "operationId": "create_edit_session_api_artifacts__artifact_id__edit_sessions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Edit Session Api Artifacts  Artifact Id  Edit Sessions Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Edit Session",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/artifacts/{artifact_id}/edit-sessions/{session_id}": {
+      "delete": {
+        "operationId": "close_edit_session_api_artifacts__artifact_id__edit_sessions__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close Edit Session",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
     "/api/artifacts/{artifact_id}/opened": {
       "post": {
         "operationId": "record_artifact_opened_api_artifacts__artifact_id__opened_post",
@@ -32687,6 +32788,49 @@
         ]
       }
     },
+    "/api/uploads/{upload_id}/metadata": {
+      "get": {
+        "operationId": "attachment_metadata_api_uploads__upload_id__metadata_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Upload Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Attachment Metadata",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
     "/api/usage-limits": {
       "get": {
         "operationId": "get_usage_limit_api_usage_limits_get",
@@ -57405,6 +57549,26 @@
         "client_secret"
       ],
       "title": "OidcConnectionCreate",
+      "type": "object"
+    },
+    "OpenSession": {
+      "additionalProperties": false,
+      "properties": {
+        "base_version_id": {
+          "format": "uuid",
+          "title": "Base Version Id",
+          "type": "string"
+        },
+        "client_protocol": {
+          "title": "Client Protocol",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "base_version_id",
+        "client_protocol"
+      ],
+      "title": "OpenSession",
       "type": "object"
     },
     "OrgAgentUsage": {

@@ -1,4 +1,8 @@
 'use client'
+import { useQuery } from '@tanstack/react-query'
+import { AttachmentPreviewDialog } from '@/components/chat/message-attachments'
+import { apiFetch } from '@/lib/api/client'
+import type { MessageAttachmentBrief } from '@/lib/types'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
@@ -21,10 +25,47 @@ export function DocumentEditor({ conversationId, selected, add, update }: Props)
   const [pin, setPin] = useState('')
   const { failed, versions } = useChatDocument(conversationId, add, opened)
   const refs = selected.filter((r): r is DocumentRef => r.kind === 'artifact')
-  if (!refs.length && !failed) return null
+  const files = selected.filter((r) => r.kind === 'file')
+  const [file, setFile] = useState('')
+  const meta = useQuery({
+    queryKey: ['upload-content', file, 'metadata'],
+    enabled: !!file && files.some((f) => f.id === file),
+    gcTime: 0,
+    retry: false,
+    queryFn: ({ signal }) =>
+      apiFetch<MessageAttachmentBrief>('/api/uploads/' + file + '/metadata', { signal }),
+  })
+  if (!refs.length && !files.length && !failed) return null
   return (
     <div className="flex flex-wrap gap-1">
-      {failed && <span role="alert">{t('loadError')}</span>}
+      {files.map((ref) => (
+        <Button
+          key={ref.id}
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="max-w-full"
+          onClick={() => {
+            if (file === ref.id) void meta.refetch()
+            else setFile(ref.id)
+          }}
+        >
+          <span className="truncate">
+            {t('openDocument', { label: ref.label ?? t('version') })}
+          </span>
+        </Button>
+      ))}
+      {meta.data && files.some((f) => f.id === file) && !meta.isError && (
+        <AttachmentPreviewDialog
+          open
+          target={conversationId}
+          brief={meta.data}
+          onOpenChange={(open) => {
+            if (!open) setFile('')
+          }}
+        />
+      )}
+      {(failed || meta.isError) && <span role="alert">{t('loadError')}</span>}
       {refs.map((ref) => (
         <Button
           type="button"

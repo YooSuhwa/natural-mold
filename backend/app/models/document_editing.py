@@ -34,3 +34,16 @@ class DocumentCopyRequest(Base):
     version_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("artifact_versions.id", ondelete="CASCADE")
     )
+
+
+class DocumentEditSession(Base):
+    __tablename__ = "document_edit_sessions"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    artifact_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversation_artifacts.id", ondelete="CASCADE"), index=True
+    )
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("artifact_versions.id", ondelete="CASCADE")
+    )
+    engine_build: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime]

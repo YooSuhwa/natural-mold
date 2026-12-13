@@ -1,4 +1,5 @@
 'use client'
+import { DocumentPanel } from '@/components/artifacts/document-panel'
 
 import { useMemo, useState } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -97,7 +98,7 @@ function GeneratedFileRow({
   )
 }
 
-function AttachedFileCard({ file }: { file: FileItem }) {
+function AttachedFileCard({ file, conversationId }: { file: FileItem; conversationId: string }) {
   const t = useTranslations('chat.rightRail.artifacts')
   const tFiles = useTranslations('chat.files')
   const tMessageArtifacts = useTranslations('chat.message.artifacts')
@@ -145,7 +146,12 @@ function AttachedFileCard({ file }: { file: FileItem }) {
         <DownloadIcon className="size-4" />
       </Button>
       <JumpToMessageButton messageId={file.message_id} />
-      <AttachmentPreviewDialog brief={brief} open={open} onOpenChange={setOpen} />
+      <AttachmentPreviewDialog
+        target={conversationId}
+        brief={brief}
+        open={open}
+        onOpenChange={setOpen}
+      />
     </div>
   )
 }
@@ -258,7 +264,11 @@ export function ArtifactPanelContent({ payload }: Props) {
             </h4>
             <div className="space-y-1">
               {attachedFiles.map((file) => (
-                <AttachedFileCard key={file.id} file={file} />
+                <AttachedFileCard
+                  conversationId={payload.conversationId}
+                  key={file.id}
+                  file={file}
+                />
               ))}
             </div>
           </section>
@@ -269,7 +279,9 @@ export function ArtifactPanelContent({ payload }: Props) {
 
   return (
     <section>
-      <ArtifactPreview artifact={selected} previewMode={payload.previewMode ?? 'preview'} />
+      <DocumentPanel artifact={selected} target={payload.conversationId}>
+        <ArtifactPreview artifact={selected} previewMode={payload.previewMode ?? 'preview'} />
+      </DocumentPanel>
     </section>
   )
 }

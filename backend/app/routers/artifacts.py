@@ -18,7 +18,7 @@ from app.schemas.artifact import (
 )
 from app.services import artifact_service, documents
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
-from app.services.artifacts import proposals
+from app.services.artifacts import edit_sessions, proposals
 from app.services.artifacts.library import _get_owned_artifact_with_version
 from app.services.artifacts.summary import _summary_from_artifact_with_version
 from app.services.documents import list_attachments, list_versions
@@ -480,4 +480,29 @@ async def cancel_proposal(
 ) -> Response:
     row, artifact, _ = await proposals.lookup(db, context, artifact_id, proposal_id, lock=True)
     await proposals.cancel(db, row, artifact)
+    return Response(status_code=204)
+
+
+@router.post("/api/artifacts/{artifact_id}/edit-sessions", status_code=201)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def create_edit_session(
+    artifact_id: uuid.UUID,
+    body: edit_sessions.OpenSession,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    return await edit_sessions.open_session(db, context, artifact_id, body)
+
+
+@router.delete("/api/artifacts/{artifact_id}/edit-sessions/{session_id}", status_code=204)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def close_edit_session(
+    artifact_id: uuid.UUID,
+    session_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> Response:
+    await edit_sessions.close_session(db, context, artifact_id, session_id)
     return Response(status_code=204)

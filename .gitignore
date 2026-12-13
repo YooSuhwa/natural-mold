@@ -80,3 +80,4 @@ backend/app/data/model_catalog/fetch_metadata.json
 backend/app/data/model_catalog/sources/
 
 certs/
+/frontend/public/document-engines/

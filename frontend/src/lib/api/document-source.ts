@@ -1,11 +1,11 @@
 import type { ArtifactSummary } from '@/lib/types'
 import { apiFetchBinary } from './client'
 
-export async function readDocumentSource(
+export async function readDocumentBytes(
   artifact: ArtifactSummary,
   upload: boolean,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<ArrayBuffer> {
   const id = encodeURIComponent(artifact.id)
   if (!upload && !artifact.version_id) throw new Error('Missing document version')
   const params = new URLSearchParams({ version_id: artifact.version_id, full_text: 'true' })
@@ -16,6 +16,15 @@ export async function readDocumentSource(
   }
   const bytes = await blob.arrayBuffer()
   signal?.throwIfAborted()
+  return bytes
+}
+
+export async function readDocumentSource(
+  artifact: ArtifactSummary,
+  upload: boolean,
+  signal?: AbortSignal,
+) {
+  const bytes = await readDocumentBytes(artifact, upload, signal)
   return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
 }
 

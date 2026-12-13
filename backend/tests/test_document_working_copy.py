@@ -77,3 +77,23 @@ async def test_copy_rechecks_ownership_digest_and_legacy_hash(client, attachment
     assert (await client.post(PATH, json=attachment)).status_code == 201
     monkeypatch.setattr(settings, "document_editor_enabled", False)
     assert (await client.post(PATH, json=attachment)).status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_open_only_current_version_and_end_session(client, attachment, monkeypatch):
+    metadata = await client.get(f"/api/uploads/{attachment['source_attachment_id']}/metadata")
+    assert metadata.json()["filename"] == "note.md"
+    assert "storage_path" not in metadata.json()
+    assert (await client.get(f"/api/uploads/{uuid.uuid4()}/metadata")).status_code == 404
+    result = (await client.post(PATH, json=attachment)).json()
+    url = f"/api/artifacts/{result['artifact_id']}/edit-sessions"
+    payload = {"client_protocol": 1, "base_version_id": result["version_id"]}
+    for diff in ({"client_protocol": 2}, {"base_version_id": str(uuid.uuid4())}):
+        assert (await client.post(url, json={**payload, **diff})).status_code == 409
+    opened = await client.post(url, json=payload)
+    assert opened.status_code == 201, opened.text
+    assert opened.json()["engine_build"].startswith("text-")
+    for _ in range(2):
+        assert (await client.delete(url + "/" + opened.json()["session_id"])).status_code == 204
+    monkeypatch.setattr(settings, "document_editor_enabled", False)
+    assert (await client.post(url, json=payload)).status_code == 503

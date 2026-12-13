@@ -2984,6 +2984,14 @@
   },
   "chat": {
     "documentRevision": {
+      "editSource": "원문 편집",
+      "editCopy": "작업본 편집",
+      "newCopy": "새 사본 만들기",
+      "preparing": "편집기를 여는 중이에요.",
+      "openFailed": "편집기를 열지 못했어요. 문서를 다시 열어 주세요.",
+      "dirty": "저장하지 않은 변경이 있어요.",
+      "keepEditing": "계속 편집",
+      "discard": "변경 사항 버리기",
       "actual": "원래 크기",
       "fit": "너비에 맞추기",
       "compare": "비교할 버전",
