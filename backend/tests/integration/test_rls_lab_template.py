@@ -72,12 +72,24 @@ def test_labs_share_only_the_role_independent_migration_prefix(
     assert calls["i07_tenant_exports"] <= 1
 
 
-def test_role_separated_clone_matches_full_migration() -> None:
-    from tests.authz.organization_migration_fixture import alembic_head
+@pytest.mark.parametrize("revision", ["head", "i72_room_work"])
+def test_role_separated_clone_matches_full_migration(
+    revision: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.authz import i06_rls_lab
     from tests.authz.test_organization_migrations_integration import _schema_and_rows
 
-    # An explicit revision takes the unabridged migration path, even at the current head.
-    with rls_lab(revision=alembic_head()) as full, rls_lab() as cloned:
+    clones = []
+    create = i06_rls_lab.create_pre_rls_database
+
+    def observe(admin: sa.Engine, source: sa.URL, database: str) -> None:
+        clones.append(database)
+        create(admin, source, database)
+
+    monkeypatch.setattr(i06_rls_lab, "create_pre_rls_database", observe)
+    with rls_lab(revision=revision, from_base=True) as full, rls_lab(revision=revision) as cloned:
+        assert clones == [cloned.admin_url.database]
         assert _schema_and_rows(cloned.admin) == _schema_and_rows(full.admin)
-        with full.admin.connect() as original, cloned.admin.connect() as copy:
-            assert audit(copy, cloned.role) == audit(original, full.role)
+        if revision == "head":
+            with full.admin.connect() as original, cloned.admin.connect() as copy:
+                assert audit(copy, cloned.role) == audit(original, full.role)
