@@ -224,9 +224,64 @@ for (const action of ['preview', 'download'] as const) {
   })
 }
 
-test('F3 a company switch hides the original upload until the owner returns', async ({ page }) => {
-  const api = page.request,
-    headers = await loginApi(api)
+test('F3 F8 S4 resume after logout and isolate a pending document edit across companies', async ({
+  page,
+}) => {
+  test.setTimeout(210000)
+  const api = page.request
+  const setup = await setupLangGraphV3Agent(api)
+  const id = setup.conversationId
+  const route = '/agents/' + setup.parentAgentId + '/conversations/' + id
+  await page.goto(route)
+  await sendMessage(page, 'E2E_LANGGRAPH_V3 subagent=' + setup.childRuntimeName)
+  await expect(page.getByTestId('approval-approve-button').last()).toBeVisible({ timeout: 60000 })
+  await page.getByRole('button', { name: E2E_USER_NAME }).first().click()
+  await page.getByRole('menuitem', { name: '로그아웃' }).click()
+  await expect(page.locator('#login-email')).toBeVisible({ timeout: 15000 })
+  expect((await api.get(API_BASE + '/api/conversations/' + id + '/artifacts')).status()).toBe(401)
+  const headers = await loginApi(api)
+  await page.goto(route)
+  await approveExecuteInSkill(page)
+  await expectFinalTextVisible(page)
+  await waitForArtifact(api, id, REPORT_FILE)
+  const list = await api.get(API_BASE + '/api/conversations/' + id + '/artifacts')
+  const report = records(await list.json(), 'report list').find(
+    (row) => row.display_name === REPORT_FILE,
+  )
+  if (!report) throw new Error('Missing resumed report')
+  const asset = '/api/artifacts/' + stringField(report, 'id', 'report')
+  const v1 = stringField(report, 'version_id', 'report')
+  const proposals = asset + '/proposals'
+  const staged = await api.post(API_BASE + proposals, {
+    headers,
+    data: {
+      mode: 'edit',
+      target_conversation_id: id,
+      request_id: randomUUID(),
+      base_version_id: v1,
+      changes: [
+        { op: 'replace', before: 'LangGraph v3 E2E Report', value: 'Company A revised report' },
+      ],
+    },
+  })
+  expect(staged.status()).toBe(202)
+  const { proposal_id, request_id, base_version_id, digest } = await staged.json()
+  const confirm = { headers, data: { request_id, base_version_id, digest } }
+  const proposal = proposals + '/' + proposal_id
+  const commit = API_BASE + proposal + '/commit'
+  const oldFile = asset + '/download?version_id=' + v1 + '&cv=2'
+  const sources = [
+    oldFile,
+    asset + '/content?full_text=true&version_id=' + v1 + '&cv=2',
+    asset + '/versions?cv=2',
+    proposal + '?cv=2',
+    proposal + '/preview?cv=2',
+  ]
+  const previous = []
+  for (const source of sources) previous.push(await read(page, source, 200))
+  expect(previous[0].hash).toBe(previous[1].hash)
+  expect(previous[4].hash).not.toBe(previous[0].hash)
+
   const me = await (await api.get(API_BASE + '/api/auth/me')).json()
   const orgs = async () =>
     records(await (await api.get(API_BASE + '/api/me/organizations')).json(), 'organizations')
@@ -286,6 +341,10 @@ test('F3 a company switch hides the original upload until the owner returns', as
   }
   await switchTo(peer.name, peer.id, tenant.id)
   const blocked = await read(page, path, 404, before.id ?? '')
+  await expect(page.getByText(REPORT_FILE, { exact: true })).toHaveCount(0)
+  await expect(page.getByText('주간 보고서 작성', { exact: true })).toHaveCount(0)
+  for (const [i, source] of sources.entries()) await read(page, source, 404, previous[i].id ?? '')
+  expect((await api.post(commit, confirm)).status()).toBe(404)
   const provider = API_BASE + '/api/tenants/' + tenant.id + '/sso-connections'
   const draft = await api.post(provider, {
     headers,
@@ -321,6 +380,13 @@ test('F3 a company switch hides the original upload until the owner returns', as
     stringField(home, 'tenant_id', 'home'),
   )
   expect((await read(page, path, 200, blocked.id ?? '')).hash).toBe(before.hash)
+  expect((await read(page, oldFile, 200)).hash).toBe(previous[0].hash)
+  expect((await read(page, proposal + '/preview?cv=2', 200)).hash).toBe(previous[4].hash)
+  expect((await api.post(commit, confirm)).status()).toBe(201)
+  expect((await read(page, asset + '/download?cv=2', 200)).hash).toBe(previous[4].hash)
+  expect((await read(page, oldFile, 200)).hash).toBe(previous[0].hash)
+  const versions = await api.get(API_BASE + asset + '/versions?cv=2')
+  expect((await versions.json()).items).toHaveLength(2)
 })
 
 test('S1 S3 @protected-webkit expired access renews once and ends only the starting session', async ({
