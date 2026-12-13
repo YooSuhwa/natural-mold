@@ -1189,12 +1189,42 @@ test.describe('Document artifact viewers', () => {
     expect(await (await api.get(API_BASE + '/api/uploads/' + id)).body()).toEqual(buffer)
     await panel.getByRole('button', { name: '변환 · MD' }).click()
     const sheet = page.getByRole('dialog').last()
+    const matcher = '**/api/documents/convert'
+    let canceledId = ''
+    let release!: () => void
+    const rejection = page.waitForResponse(
+      (r) => r.url().endsWith('/api/documents/convert') && r.request().method() === 'POST',
+    )
+    const gate = new Promise<void>((done) => {
+      release = done
+    })
+    const sent = page.waitForRequest(
+      (r) => r.url().endsWith('/api/documents/convert') && r.method() === 'POST',
+    )
+    await page.route(matcher, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await gate
+      await route.continue()
+    })
+    try {
+      await sheet.getByRole('button', { name: '변환본 만들기' }).click()
+      canceledId = (await sent).postDataJSON().request_id
+      await sheet.getByRole('button', { name: '변환 중단' }).click()
+      await expect(sheet.getByText('변환을 중단했어요. 새 파일을 만들지 않았어요.')).toBeVisible()
+    } finally {
+      release()
+    }
+    const rejected = await rejection
+    expect(rejected.status()).toBe(409)
+    expect(await rejected.text()).toContain('CONVERSION_CANCELED')
+    await page.unroute(matcher)
     const [converted] = await Promise.all([
       page.waitForResponse(
         (r) => r.url().endsWith('/api/documents/convert') && r.request().method() === 'POST',
       ),
       sheet.getByRole('button', { name: '변환본 만들기' }).click(),
     ])
+    expect(converted.request().postDataJSON().request_id).not.toBe(canceledId)
     expect(converted.status(), await converted.text()).toBe(201)
     const output = await converted.json()
     expect(output.version_number).toBe(1)

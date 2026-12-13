@@ -104,7 +104,7 @@ async def stage(
         ):
             raise ValueError
         images = await document_resources.read_resources(db, context, artifact.id, version)
-        after = await conversions.build(artifact.extension, before, images)
+        after = await conversions.build_with_deadline(artifact.extension, before, images)
         validation = {
             "operation": "agent_convert",
             "target_format": output,

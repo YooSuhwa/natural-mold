@@ -68,6 +68,7 @@ CHILDREN: Final = MappingProxyType(
             Parent("conversation_artifacts", "artifact_id"),
             Parent("artifact_versions", "version_id"),
         ),
+        "document_conversion_cancellations": _rule(Parent("conversations", "target_id")),
         "document_copy_requests": _rule(
             Parent("conversations", "target_id"),
             Parent("conversation_artifacts", "artifact_id"),

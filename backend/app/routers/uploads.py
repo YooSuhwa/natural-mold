@@ -37,6 +37,7 @@ from app.schemas.upload import UploadResponse
 from app.services.artifacts import (
     conversions,
     document_engine,
+    document_output,
     edit_sessions,
     hangul,
     office_generation,
@@ -347,3 +348,14 @@ async def convert_document(
     result, created = await conversions.convert(db, context, body)
     response.status_code = 201 if created else 200
     return result
+
+
+@router.post("/api/documents/convert/cancel")
+@authz_policy(PRIVATE("conversations"))
+async def cancel_document_conversion(
+    body: document_output.OutputRequest,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    return {"canceled": await conversions.cancel(db, context, body)}

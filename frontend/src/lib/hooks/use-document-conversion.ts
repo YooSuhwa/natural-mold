@@ -17,7 +17,8 @@ export function useDocumentConversion(artifact: ArtifactSummary, target: string,
   const convert = useMutation({
     mutationFn: async () => {
       if (!format) throw Error('Unsupported conversion')
-      request.current ??= crypto.randomUUID()
+      const id = request.current ?? crypto.randomUUID()
+      request.current = id
       const source_sha256 = upload
         ? await sha256(await readDocumentBytes(artifact, true))
         : artifact.sha256
@@ -31,7 +32,7 @@ export function useDocumentConversion(artifact: ArtifactSummary, target: string,
             source_version_id: upload ? null : artifact.version_id,
             source_sha256,
             target_conversation_id: target,
-            request_id: request.current,
+            request_id: id,
             target_format: format,
             accept_layout_changes: true,
           }),
@@ -45,9 +46,25 @@ export function useDocumentConversion(artifact: ArtifactSummary, target: string,
       return versions.current
     },
   })
+  const cancel = useMutation({
+    mutationFn: async () => {
+      const id = request.current
+      if (!id) throw Error('Missing conversion')
+      const { canceled } = await apiFetch<{ canceled: boolean }>('/api/documents/convert/cancel', {
+        method: 'POST',
+        body: JSON.stringify({ target_conversation_id: target, request_id: id }),
+      })
+      if (canceled && request.current === id) {
+        request.current = null
+        convert.reset()
+      }
+      return canceled
+    },
+  })
   function resetConversion() {
+    cancel.reset()
     if (convert.data) request.current = null
     convert.reset()
   }
-  return { caps, ext, format, convert, resetConversion }
+  return { caps, ext, format, convert, cancel, resetConversion }
 }

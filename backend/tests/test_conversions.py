@@ -64,6 +64,8 @@ async def test_guard_conversion(client, upload, monkeypatch):
 async def test_convert_upload_and_artifact(client, upload):
     row = await client.post(PATH, json=upload)
     assert row.status_code == 201, row.text
+    token = {key: upload[key] for key in ("request_id", "target_conversation_id")}
+    assert (await client.post(PATH + "/cancel", json=token)).json() == {"canceled": False}
     assert (await client.post(PATH, json=upload)).json() == row.json()
     assert (await client.get("/api/uploads/" + upload["source_id"])).content == TEXT
     original = (
@@ -272,3 +274,46 @@ async def test_long_markdown_reads_and_converts_through_last_multibyte_character
         assert text.count("가") == 350000 and text.endswith("문서 마지막 확인")
     assert (await client.get(url + "/download")).content == raw
     assert (await client.get("/api/uploads/" + ref)).content == raw
+
+
+@pytest.mark.asyncio
+async def test_cancel_at_publication_and_replay(client, upload, monkeypatch):
+    monkeypatch.setattr(conversions, "enabled", lambda ext: ext == "md")
+    token = {key: upload[key] for key in ("request_id", "target_conversation_id")}
+    cancel = PATH + "/cancel"
+    denied = {**token, "target_conversation_id": str(uuid.uuid4())}
+    assert (await client.post(cancel, json=denied)).status_code == 404
+    attempts = []
+
+    async def cancel_before_return(*args, **kwargs):
+        attempts.append(True)
+        for _ in range(2):
+            response = await client.post(cancel, json=token)
+            assert response.status_code == 200 and response.json() == {"canceled": True}
+        return b"must not be published"
+
+    monkeypatch.setattr(conversions, "build", cancel_before_return)
+    for _ in range(2):
+        response = await client.post(PATH, json=upload)
+        assert response.status_code == 409
+        assert "CONVERSION_CANCELED" in response.text
+    assert attempts == [True]
+    items = await client.get(f"/api/conversations/{upload['target_conversation_id']}/artifacts")
+    assert not any(item["display_name"] == "안내.docx" for item in items.json())
+    assert (await client.get("/api/uploads/" + upload["source_id"])).content == TEXT
+
+
+@pytest.mark.asyncio
+async def test_conversion_queue_deadline(client, upload, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(conversions, "enabled", lambda ext: ext == "md")
+    monkeypatch.setattr(conversions, "CONVERSION_SECONDS", 0.01, raising=False)
+
+    async def queued(*args, **kwargs):
+        await asyncio.sleep(0.1)
+        return b"invalid"
+
+    monkeypatch.setattr(conversions, "build", queued)
+    response = await client.post(PATH, json=upload)
+    assert response.status_code == 503 and "CONVERSION_TIMEOUT" in response.text

@@ -75,3 +75,5 @@ bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
 원본을 먼저 저장한 뒤 작업 문서로 연결합니다. Markdown 원문은 Word로, PDF의 텍스트는 Markdown으로, 한 시트의 Excel은 CSV로 변환할 수 있습니다. 한글은 HWP와 HWPX 사이에서 변환합니다. 변환 결과는 사용자가 검토하고 확정하면 별도 문서로 등록됩니다. 선택 범위 또는 과거 버전에는 적용하지 않습니다.
 
 PDF·Excel·한글의 채팅 변환에는 `DOCUMENT_READ_V2=true`가 필요합니다. Excel과 한글에는 문서 워커와 `DOCUMENT_PARSE_FORMATS=xlsx,hwp,hwpx`도 필요합니다. 기존 설정에 다른 형식이 있으면 유지하세요. 격리 브라우저 시험에서만 두 엔진을 지정했을 때 첨부 시험용 DOCX와 PPTX를 함께 설정합니다.
+
+파일 메뉴에서 변환을 시작한 뒤 **변환 중단**을 누르면 `POST /api/documents/convert/cancel`에 대상 대화와 요청 ID를 보냅니다. 저장 전이라면 해당 ID로는 결과를 등록할 수 없습니다. 이미 저장한 파일은 지우지 않습니다. 변환 도중 중단해도 실행 중인 워커는 종료 시한까지 남을 수 있습니다. 메뉴와 채팅의 변환 대기 및 처리 제한은 합계 80초입니다. 결과를 받지 못한 요청은 처음과 같은 ID로 재시도하고, 중단을 확인한 뒤 새로 시작할 때는 새 ID를 씁니다.

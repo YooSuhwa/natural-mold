@@ -76,3 +76,11 @@ class DocumentImageLink(Base):
     attachment_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("message_attachments.id", ondelete="CASCADE"), primary_key=True, index=True
     )
+
+
+class DocumentConversionCancellation(Base):
+    __tablename__ = "document_conversion_cancellations"
+    target_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
+    )
+    request_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)

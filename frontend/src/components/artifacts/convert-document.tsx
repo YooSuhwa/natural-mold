@@ -40,7 +40,7 @@ export function ConvertDocument({
 }) {
   const [open, setOpen] = useState(false)
   const t = useTranslations('chat.documentRevision')
-  const { caps, ext, format, convert, resetConversion } = useDocumentConversion(
+  const { caps, ext, format, convert, cancel, resetConversion } = useDocumentConversion(
     artifact,
     target,
     upload,
@@ -49,7 +49,7 @@ export function ConvertDocument({
   const label = t('convertTo', { format: format.toUpperCase() })
   const result = convert.data
   const close = () => {
-    if (convert.isPending) return
+    if (convert.isPending || cancel.isPending) return
     resetConversion()
     setOpen(false)
   }
@@ -82,7 +82,11 @@ export function ConvertDocument({
           <DialogShell.Body>
             {result ? <ArtifactPreview artifact={result} /> : <p className="text-sm">{warning}</p>}
             {convert.isPending && <p role="status">{t('converting')}</p>}
-            {convert.isError && (
+            {cancel.isSuccess && (
+              <p role="status">{cancel.data ? t('conversionStopped') : t('conversionSaved')}</p>
+            )}
+            {cancel.isError && <p role="alert">{t('stopFailed')}</p>}
+            {convert.isError && !cancel.isPending && (
               <p role="alert">
                 {convert.error instanceof ApiError && convert.error.status === 409
                   ? t('conflict')
@@ -94,11 +98,25 @@ export function ConvertDocument({
             )}
           </DialogShell.Body>
           <DialogShell.Footer>
-            <Button disabled={convert.isPending} variant="outline" onClick={close}>
-              {result ? t('closeConversion') : t('cancel')}
+            <Button
+              disabled={cancel.isPending}
+              variant="outline"
+              onClick={() => (convert.isPending ? cancel.mutate() : close())}
+            >
+              {convert.isPending
+                ? t('stopConversion')
+                : result || cancel.data
+                  ? t('closeConversion')
+                  : t('cancel')}
             </Button>
             {!result && (
-              <Button disabled={convert.isPending} onClick={() => convert.mutate()}>
+              <Button
+                disabled={convert.isPending || cancel.isPending}
+                onClick={() => {
+                  cancel.reset()
+                  convert.mutate()
+                }}
+              >
                 {t('createCopy')}
               </Button>
             )}

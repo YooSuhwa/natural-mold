@@ -19,6 +19,7 @@ from app.authz.attachment_scope import load_private_attachment
 from app.authz.org_context import OrgContext
 from app.error_codes import file_not_found
 from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
+from app.models.document_editing import DocumentConversionCancellation, DocumentCopyRequest
 from app.schemas.document_editing import Sha256
 from app.services.artifacts import (
     document_engine,
@@ -202,6 +203,30 @@ async def build(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
         raise HTTPException(422, "CONVERSION_LOSS") from e
 
 
+CONVERSION_SECONDS = 80
+
+
+async def build_with_deadline(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
+    try:
+        async with asyncio.timeout(CONVERSION_SECONDS):
+            return await build(ext, data, resources)
+    except TimeoutError as error:
+        raise HTTPException(503, "CONVERSION_TIMEOUT") from error
+
+
+async def cancel(
+    db: AsyncSession, context: OrgContext, body: document_output.OutputRequest
+) -> bool:
+    await proposals.destination(db, context, body.target_conversation_id, lock=True)
+    key = (body.target_conversation_id, body.request_id)
+    if await db.get(DocumentCopyRequest, key):
+        return False
+    if not await db.get(DocumentConversionCancellation, key):
+        db.add(DocumentConversionCancellation(target_id=key[0], request_id=key[1]))
+        await db.commit()
+    return True
+
+
 async def convert(db: AsyncSession, context: OrgContext, body: Conversion):
     target = body.target_format
     metadata = {
@@ -241,10 +266,19 @@ async def convert(db: AsyncSession, context: OrgContext, body: Conversion):
         return name, ext, data, images
 
     await proposals.destination(db, context, body.target_conversation_id)
+
+    async def ensure_active():
+        if await db.get(
+            DocumentConversionCancellation, (body.target_conversation_id, body.request_id)
+        ):
+            raise HTTPException(409, "CONVERSION_CANCELED")
+
+    await ensure_active()
     original, ext, data, resources = await load(False)
     metadata["engine"] = document_engine.image(ext)
 
     async def check():
+        await ensure_active()
         if await load(True) != (original, ext, data, resources):
             raise HTTPException(409, "SOURCE_CHANGED")
 
@@ -255,7 +289,7 @@ async def convert(db: AsyncSession, context: OrgContext, body: Conversion):
         operation="convert",
         name=result_name(original, target),
         mime=MIMES[target],
-        build=lambda: build(ext, data, resources),
+        build=lambda: build_with_deadline(ext, data, resources),
         metadata=metadata,
         recheck=check,
     )

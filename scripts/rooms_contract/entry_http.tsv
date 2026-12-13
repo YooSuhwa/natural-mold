@@ -117,6 +117,7 @@ GET	/api/conversations/{conversation_id}/working-document	path.conversation_id	d
 PUT	/api/conversations/{conversation_id}/working-document	path.conversation_id	deny-room-id
 GET	/api/credentials/{credential_id}/audit-logs	related	safe-room-audit
 POST	/api/documents/convert	body.target_conversation_id	deny-room-id
+POST	/api/documents/convert/cancel	body.target_conversation_id	deny-room-id
 POST	/api/documents/generate-hwpx	body.target_conversation_id	deny-room-id
 POST	/api/documents/generate-office	body.target_conversation_id	deny-room-id
 POST	/api/documents/working-copies	body.target_conversation_id	deny-room-id

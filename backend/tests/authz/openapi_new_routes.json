@@ -11001,6 +11001,49 @@
         ]
       }
     },
+    "/api/documents/convert/cancel": {
+      "post": {
+        "operationId": "cancel_document_conversion_api_documents_convert_cancel_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutputRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Document Conversion Api Documents Convert Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Document Conversion",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
     "/api/documents/generate-hwpx": {
       "post": {
         "operationId": "generate_hwpx_api_documents_generate_hwpx_post",
@@ -59535,6 +59578,27 @@
         "lag_seconds"
       ],
       "title": "OutboxStats",
+      "type": "object"
+    },
+    "OutputRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "target_conversation_id": {
+          "format": "uuid",
+          "title": "Target Conversation Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_conversation_id",
+        "request_id"
+      ],
+      "title": "OutputRequest",
       "type": "object"
     },
     "OwnedResource": {
