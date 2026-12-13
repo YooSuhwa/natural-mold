@@ -259,3 +259,39 @@ def test_guard_removal_fails_review(monkeypatch, target):
     with pytest.raises(AssertionError) as error:
         check(app, False)
     assert route.path in str(error.value)
+
+
+async def test_regular_session_never_substitutes_for_operator_or_deployment_key(
+    raw_client, raw_test_app, monkeypatch
+):
+    import re
+
+    from tests.conftest import TestSession, register_session
+
+    monkeypatch.setattr("app.services.audit_service.async_session", TestSession)
+    login = await register_session(raw_client, email="member@example.org", name="Member")
+    monkeypatch.setattr(settings, "deployment_mode", "multi_tenant")
+    operators = registry("operator_routes.txt", 41, 1)
+    expected_counts = {"SUPER": 41, "KEY": 11}
+    for route in raw_test_app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        kind = policy_kind(route.endpoint)
+        if kind not in expected_counts:
+            continue
+        path = re.sub(r"{[^}]+}", "ca02481e-dfb1-452e-995b-45a646297853", route.path)
+        for method in route.methods:
+            key = f"{method} {route.path}"
+            response = await raw_client.request(
+                method,
+                path,
+                headers=login.headers(),
+                json={} if method not in {"GET", "DELETE"} else None,
+            )
+            expected_counts[kind] -= 1
+            status, code = (
+                (403, "forbidden") if key in operators else (401, "AGENT_API_KEY_REQUIRED")
+            )
+            assert response.status_code == status, key
+            assert response.json()["error"]["code"] == code, key
+    assert expected_counts == {"SUPER": 0, "KEY": 0}
