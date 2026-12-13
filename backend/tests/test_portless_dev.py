@@ -35,7 +35,14 @@ def test_detached_worktrees_have_stable_distinct_names(tmp_path: Path) -> None:
 def test_plain_http_fails_before_startup(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PORTLESS_URL", "http://moldy.localhost")
     with pytest.raises(SystemExit, match="HTTPS"):
-        dev.serve()
+        dev.serve("test")
+
+
+def serve_with_launcher() -> int:
+    with dev.worktree_lock() as acquired:
+        assert acquired
+        dev.Session("test").publish("starting")
+        return dev.serve("test")
 
 
 def test_stack_uses_one_origin_and_stops_on_worker_exit() -> None:
@@ -64,7 +71,7 @@ def test_stack_uses_one_origin_and_stops_on_worker_exit() -> None:
         patch.object(dev, "responds", side_effect=AssertionError("run worker must exit")),
         patch.object(dev.os, "killpg") as terminate,
     ):
-        assert dev.serve() == 7
+        assert serve_with_launcher() == 7
         assert dev.current_session() is None
         assert os.environ["PROJECTS_ROOMS_OFFICE_ENABLED"] == "false"
         worker = (sys.executable, "-m", "app.jobs.worker")
@@ -108,18 +115,55 @@ def test_status_and_stop_follow_live_checkout_only(capsys: pytest.CaptureFixture
     assert not replacement.stop_requested()
 
 
-def test_stop_waits_for_portless_to_release_route() -> None:
-    session = dev.Session("test", "https://test.moldy.localhost", 4111, launcher_pid=123)
-    dev.STATE.mkdir()
+def test_stop_waits_for_launcher_lock_and_ignores_stale_state(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    session = dev.Session("first", "https://test.moldy.localhost", 4111)
+    with dev.worktree_lock(session) as acquired:
+        assert acquired
+        assert dev.current_session(request_stop=True) == session
+        assert dev.control(stop=False) == 1
+        assert "stopping" in capsys.readouterr().out
+        with (
+            patch.object(dev.time, "monotonic", side_effect=[0, 36]),
+            pytest.raises(SystemExit, match="did not stop"),
+        ):
+            dev.control(stop=True)
+    assert dev.current_session() is None
+    assert dev.control(stop=True) == 0
+    with dev.worktree_lock(dev.Session("second")) as acquired:
+        assert acquired
+        assert not (dev.STATE / "stop").exists()
+
+
+def test_launcher_reserves_checkout_before_portless_and_honors_early_stop() -> None:
+    def during_launch(_cli: Path, args: list[str]) -> None:
+        session = dev.current_session()
+        assert session and session.phase == "starting"
+        assert session.run_id in args
+        with dev.worktree_lock() as acquired:
+            assert not acquired
+        (dev.STATE / "stop").write_text(session.run_id)
+        with patch.object(dev, "run_stack") as start:
+            assert dev.serve(session.run_id) == 0
+            start.assert_not_called()
+        raise SystemExit(0)
+
     with (
-        patch.object(dev, "current_session", side_effect=[session, None, None]),
-        patch.object(dev.os, "kill", side_effect=[None, ProcessLookupError]) as probe,
-        patch.object(dev.time, "sleep") as wait,
+        patch.dict(
+            os.environ,
+            PORTLESS_PREFIX="test",
+            PORTLESS_URL="https://test.moldy.localhost",
+            PORT="4111",
+        ),
+        patch.object(dev.signal, "signal"),
+        patch.object(Path, "is_file", return_value=True),
+        patch.object(dev.os, "execv", side_effect=during_launch),
+        pytest.raises(SystemExit) as exit_result,
     ):
-        assert dev.control(stop=True) == 0
-        wait.assert_called_once()
-        assert probe.call_count == 2
-        assert all(call.args == (123, 0) for call in probe.call_args_list)
+        dev.launch_proxy()
+    assert exit_result.value.code == 0
+    assert dev.current_session() is None
 
 
 def test_local_ports_exclude_gateway_and_detect_occupied_port() -> None:
@@ -146,8 +190,20 @@ def test_only_busy_startup_port_triggers_retry(occupied: bool) -> None:
         patch.object(dev, "stop_services") as cleanup,
         patch.object(dev, "port_in_use", side_effect=lambda port: occupied and port == 4300),
     ):
-        assert dev.serve() == 1
+        assert serve_with_launcher() == 1
         assert allocate.call_count == cleanup.call_count == (2 if occupied else 1)
+
+
+def test_local_services_alone_do_not_mark_public_https_ready() -> None:
+    session = dev.Session("test", "https://test.moldy.localhost", 4111)
+    dev.STATE.mkdir()
+    with (
+        patch.object(dev, "responds", return_value=True),
+        patch.object(dev.Session, "public_ready", return_value=False),
+        patch.object(dev.time, "sleep"),
+    ):
+        assert dev.monitor(session, {}, 4200, 4300, Mock(side_effect=[False, True])) == 0
+    assert session.phase == "starting"
 
 
 @pytest.mark.parametrize("recovers", [False, True])
@@ -159,13 +215,15 @@ def test_monitor_allows_reload_but_stops_on_sustained_api_failure(recovers: bool
     phases: list[str] = []
 
     def stopping() -> bool:
-        phases.append(session.phase)
+        if not phases or phases[-1] != session.phase:
+            phases.append(session.phase)
         return len(phases) == 4
 
     with (
         patch.object(dev.time, "monotonic", side_effect=[0, 1, 4, 4 + dev.RELOAD_GRACE]),
         patch.object(dev.time, "sleep"),
-        patch.object(dev, "responds", side_effect=[True, True, True, False, recovers]),
+        patch.object(dev.Session, "public_ready", return_value=True),
+        patch.object(dev, "responds", side_effect=[True, True, False, recovers]),
     ):
         if recovers:
             assert dev.monitor(session, {"API": watcher}, 4200, 4300, stopping) == 0

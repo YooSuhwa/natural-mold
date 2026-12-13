@@ -48,6 +48,11 @@ test("Portless keeps the public host for API and OAuth redirects", async () => {
       expect(response.statusCode).toBe(307);
       expect(response.headers.location).toBe(origin + path + "?next=a%2Fb&room=one");
     }
+    for (const prefix of ["/api", "/auth/callback", "/.well-known", "/v1"]) {
+      const response = await get(prefix + "?state=a%2Fb");
+      expect(response.statusCode).toBe(307);
+      expect(response.headers.location).toBe(origin + prefix + "?state=a%2Fb");
+    }
     const office = await get("/office?room=one");
     expect(office.statusCode).toBe(308);
     expect(office.headers.location).toBe("/office/?room=one");

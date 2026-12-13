@@ -513,7 +513,7 @@ data and job queues. The launcher respects `PROJECTS_ROOMS_OFFICE_ENABLED=false`
 From any terminal in the same checkout, run `bun run dev:status` to see its URL
 and state. You don't need to repeat a custom prefix. The command returns zero for
 `ready` after checking `/api/health` and `/login` over HTTPS, and one for `starting`,
-`unhealthy`, or `stopped`. If the API stops responding during a reload, the launcher
+`unhealthy`, `stopping`, or `stopped`. If the API stops responding during a reload, the launcher
 allows 30 seconds for recovery before shutting down that checkout's stack.
 
 Use `bun run dev:stop` or Ctrl+C in the original terminal to stop this checkout's

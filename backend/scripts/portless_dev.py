@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import closing, contextmanager, suppress
+from contextlib import closing, contextmanager, nullcontext, suppress
 from dataclasses import asdict, dataclass
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
@@ -31,11 +31,10 @@ RELOAD_GRACE = 30
 @dataclass
 class Session:
     run_id: str
-    origin: str
-    gateway_port: int
+    origin: str = ""
+    gateway_port: int = 0
     phase: str = "starting"
     ca_file: str | None = None
-    launcher_pid: int | None = None
 
     def publish(self, phase: str) -> None:
         self.phase = phase
@@ -49,24 +48,15 @@ class Session:
         except FileNotFoundError:
             return False
 
-    def launcher_running(self) -> bool:
-        if not self.launcher_pid:
-            return False
-        try:
-            os.kill(self.launcher_pid, 0)
-        except ProcessLookupError:
-            return False
-        return True
-
-    def public_ready(self) -> bool:
+    def public_ready(self, *, login_timeout: int = 5) -> bool:
         url = urlsplit(self.origin)
         if not url.hostname or not url.hostname.endswith(".localhost"):
             return False
         try:
             context = ssl.create_default_context(cafile=self.ca_file)
-            for path in ("/api/health", "/login"):
+            for path, timeout in (("/api/health", 3), ("/login", login_timeout)):
                 with (
-                    socket.create_connection((HOST, url.port or 443), timeout=5) as raw,
+                    socket.create_connection((HOST, url.port or 443), timeout=timeout) as raw,
                     closing(HTTPSConnection(url.hostname, url.port, context=context)) as connection,
                 ):
                     connection.sock = context.wrap_socket(raw, server_hostname=url.hostname)
@@ -79,46 +69,62 @@ class Session:
 
 
 @contextmanager
-def worktree_lock() -> Iterator[bool]:
+def state_guard() -> Iterator[None]:
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (STATE / "guard").open("a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def worktree_lock(initial: Session | None = None) -> Iterator[bool]:
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (STATE / "lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-        else:
-            yield True
+        with state_guard() if initial else nullcontext():
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                acquired = False
+            else:
+                acquired = True
+                if initial:
+                    os.set_inheritable(lock.fileno(), True)
+                    (STATE / "stop").unlink(missing_ok=True)
+                    initial.publish("starting")
+        yield acquired
 
 
-def current_session() -> Session | None:
-    with worktree_lock() as acquired:
+def current_session(*, request_stop: bool = False) -> Session | None:
+    with state_guard(), worktree_lock() as acquired:
         if acquired:
             return None
         try:
-            return Session(**json.loads((STATE / "session.json").read_text()))
+            data = json.loads((STATE / "session.json").read_text())
         except FileNotFoundError:
             return None
+        data.pop("launcher_pid", None)
+        session = Session(**data)
+        if request_stop:
+            (STATE / "stop").write_text(session.run_id)
+        return session
 
 
 def control(*, stop: bool) -> int:
-    session = current_session()
+    session = current_session(request_stop=stop)
     if session is None:
         print(f"Moldy stopped: {ROOT}")
         return 0 if stop else 1
     if not stop:
-        phase = session.phase
+        phase = "stopping" if session.stop_requested() else session.phase
         if phase == "ready" and not session.public_ready():
             phase = "unhealthy"
-        print(f"Moldy {phase}: {session.origin}  |  {ROOT}")
+        print(f"Moldy {phase}: {session.origin or 'waiting for Portless'}  |  {ROOT}")
         return 0 if phase == "ready" else 1
-    (STATE / "stop").write_text(session.run_id)
     deadline = time.monotonic() + 35
     while time.monotonic() < deadline:
         running = current_session()
-        if (running is not None and running.run_id != session.run_id) or (
-            running is None and not session.launcher_running()
-        ):
-            print(f"Moldy stopped: {session.origin}  |  {ROOT}")
+        if running is None or running.run_id != session.run_id:
+            print(f"Moldy stopped: {ROOT}")
             return 0
         time.sleep(0.2)
     sys.exit("Moldy did not stop within 35s. Check the original terminal.")
@@ -140,6 +146,14 @@ def worktree_prefix(root: Path) -> str | None:
 
 
 def launch_proxy() -> Never:
+    session = Session(uuid4().hex)
+    with worktree_lock(session) as acquired:
+        if not acquired:
+            sys.exit(control(stop=False))
+        exec_portless(session.run_id)
+
+
+def exec_portless(run_id: str) -> Never:
     cli = ROOT / "node_modules/.bin/portless"
     if not cli.is_file():
         sys.exit("Run bun install --frozen-lockfile at the repository root first.")
@@ -147,8 +161,7 @@ def launch_proxy() -> Never:
         prefix = worktree_prefix(ROOT)
         if prefix:
             os.environ["PORTLESS_PREFIX"] = prefix
-    command = [sys.executable, "-m", "scripts.portless_dev", "--serve"]
-    os.environ["MOLDY_PORTLESS_PID"] = str(os.getpid())
+    command = ["uv", "run", "--frozen", "python", "-m", "scripts.portless_dev", "--serve", run_id]
     os.execv(cli, [str(cli), "run", "--name", "moldy", *command])  # noqa: S606
 
 
@@ -191,18 +204,17 @@ def stop_services(services: dict[str, subprocess.Popen[bytes]]) -> None:
                 process.wait(timeout=max(0, deadline - time.monotonic()))
 
 
-def serve() -> int:
+def serve(run_id: str) -> int:
     origin = os.environ.get("PORTLESS_URL", "")
     url = urlsplit(origin)
     if url.scheme != "https" or not (url.hostname or "").endswith(".localhost"):
         sys.exit("Moldy dev requires a Portless HTTPS proxy with the default .localhost TLD.")
-    session = Session(
-        uuid4().hex,
-        origin,
-        int(os.environ["PORT"]),
-        ca_file=os.environ.get("NODE_EXTRA_CA_CERTS"),
-        launcher_pid=int(os.environ.pop("MOLDY_PORTLESS_PID", "0")),
-    )
+    session = current_session()
+    if not session or session.run_id != run_id:
+        sys.exit("Moldy launcher is no longer running.")
+    session.origin = origin
+    session.gateway_port = int(os.environ["PORT"])
+    session.ca_file = os.environ.get("NODE_EXTRA_CA_CERTS")
     os.environ.update(
         ACCOUNT_PUBLIC_ORIGIN=origin,
         CORS_ALLOWED_ORIGINS=origin,
@@ -217,35 +229,31 @@ def serve() -> int:
         stopping = True
 
     def should_stop() -> bool:
-        return stopping or session.stop_requested()
+        owner = current_session()
+        return stopping or not owner or owner.run_id != run_id or owner.stop_requested()
 
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, stop)
-    with worktree_lock() as acquired:
-        if not acquired:
-            sys.exit("Moldy is already running here. Use bun run dev:status.")
+    session.publish("starting")
+    for attempt in range(3):
+        if should_stop():
+            return 0
         try:
-            session.publish("starting")
-            for attempt in range(3):
-                if should_stop():
-                    return 0
-                try:
-                    return run_stack(session, should_stop)
-                except OSError as exc:
-                    if exc.errno != errno.EADDRINUSE:
-                        raise
-                    if attempt == 2 or port_in_use(session.gateway_port):
-                        sys.exit("Port in use. Run bun run dev again to get new ports.")
-                    print("Port in use. Retrying with new local ports.", file=sys.stderr)
-            return 1
-        finally:
-            (STATE / "session.json").unlink(missing_ok=True)
-            (STATE / "stop").unlink(missing_ok=True)
+            return run_stack(session, should_stop)
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+            if attempt == 2 or port_in_use(session.gateway_port):
+                sys.exit("Port in use. Run bun run dev again to get new ports.")
+            print("Port in use. Retrying with new local ports.", file=sys.stderr)
+    return 1
 
 
 def run_stack(session: Session, should_stop: Callable[[], bool]) -> int:
     from app.conversation_runs.site import RUN_JOBS
 
+    if should_stop():
+        return 0
     gateway_port = session.gateway_port
     web_port, api_port = local_ports(gateway_port)
     os.environ.update(
@@ -330,14 +338,16 @@ def monitor(
                 session.phase != "starting" or responds(api_port, "/api/health")
             ) and responds(session.gateway_port, "/api/health")
             if session.phase == "starting":
-                if healthy and responds(session.gateway_port, "/login", timeout=15):
+                if healthy and session.public_ready(login_timeout=15):
+                    if should_stop():
+                        return 0
                     session.publish("ready")
                     print(
                         f"Moldy ready: {session.origin}  |  Office: {session.origin}/office/",
                         flush=True,
                     )
                 elif now >= deadline:
-                    sys.exit("Moldy failed to start within 120s. Check the database and logs.")
+                    sys.exit("Moldy failed to start within 120s. Check HTTPS, database and logs.")
             elif not healthy and session.phase == "ready":
                 session.publish("unhealthy")
                 deadline = now + RELOAD_GRACE
@@ -356,12 +366,10 @@ def monitor(
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--serve"]:
-        sys.exit(serve())
+    if len(sys.argv) == 3 and sys.argv[1] == "--serve":
+        sys.exit(serve(sys.argv[2]))
     if sys.argv[1:] in (["--status"], ["--stop"]):
         sys.exit(control(stop=sys.argv[1] == "--stop"))
     if len(sys.argv) != 1:
         sys.exit("Usage: bun run dev (set PORTLESS_PREFIX to override the worktree name)")
-    if current_session():
-        sys.exit(control(stop=False))
     launch_proxy()

@@ -40,7 +40,7 @@ export default defineConfig(({ mode }) => {
     ],
     server: {
       proxy: {
-        "^/(api|auth/callback|\\.well-known|v1)(/|$)": {
+        "^/(api|auth/callback|\\.well-known|v1)([/?]|$)": {
           target: backend,
           changeOrigin: !env.PORTLESS_URL,
         },
