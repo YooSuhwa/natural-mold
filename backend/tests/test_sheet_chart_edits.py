@@ -85,6 +85,7 @@ def test_refresh_only_unchanged_chart_parts_and_recheck_all_series():
         package(130, 900, 251000),
         package(130, 900, 242500, category="부산"),
     ],
+    ids=["title", "cache", "formula", "category"],
 )
 def test_refuses_unrelated_chart_changes_and_invalid_formula(proposed):
     with pytest.raises(ValueError, match="Stale|changed"):
