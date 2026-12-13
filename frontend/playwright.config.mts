@@ -33,6 +33,9 @@ if (configuredE2eLane && e2eLane !== 'scripted' && e2eLane !== 'live') {
 }
 const e2eProject = resolveConfiguredE2EProject(e2eLane, process.env, process.argv.slice(2))
 const independentJobEnv = independentJobBackendEnvironment(e2eProject, process.argv.slice(2))
+const documentEditorEnv = e2eLane === 'scripted' && e2eProject === 'scripted-full'
+  ? { ARTIFACT_REVISIONS: 'true', DOCUMENT_EDITOR_ENABLED: 'true' }
+  : undefined
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
 Object.assign(process.env, workerEnvironment)
@@ -96,7 +99,7 @@ const runtimeWebServers = [
           ),
           cwd: backendSourceRoot,
           env: e2eLane === 'scripted' && e2eProject === 'scripted-full'
-            ? { ...independentJobEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
+            ? { ...independentJobEnv, ...documentEditorEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
             : independentJobEnv,
           port: backendPort,
           reuseExistingServer: false,
@@ -105,7 +108,7 @@ const runtimeWebServers = [
         ...[false, true].map((runWorker) => ({
           command: buildJobWorkerCommand(e2eLane, runWorker),
           cwd: backendSourceRoot,
-          env: independentJobEnv,
+          env: { ...independentJobEnv, ...documentEditorEnv },
           wait: { stderr: JOB_WORKER_READY },
           timeout: webServerTimeout,
         })),

@@ -1,4 +1,5 @@
 import { isSeededScriptedModel } from './helpers/scripted-model'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {
@@ -499,6 +500,38 @@ test.describe('Document artifact viewers', () => {
 
     expect(errors.console).toEqual([])
     expect(errors.network).toEqual([])
+  })
+
+  test('concurrent copy requests produce one working file and keep its source', async ({ page }) => {
+    const name = 'working-copy.md'
+    const bytes = Buffer.from('# 원본 보존 확인\r\n\r\n담당자 이서준\r\n')
+    const upload = await api.post(API_BASE + '/api/uploads', {
+      headers: setup.csrfHeaders,
+      multipart: { file: { name, mimeType: 'text/markdown', buffer: bytes } },
+    })
+    expect(upload.status()).toBe(201)
+    const source = await upload.json()
+    const copy = () =>
+      api.post(API_BASE + '/api/documents/working-copies', {
+        headers: setup.csrfHeaders,
+        data: {
+          source_attachment_id: source.id,
+          expected_sha256: createHash('sha256').update(bytes).digest('hex'),
+          request_id: randomUUID(),
+          target_conversation_id: setup.conversationId,
+          intent: 'resume',
+        },
+      })
+    const responses = await Promise.all([copy(), copy()])
+    expect(responses.map((r) => r.status()).sort()).toEqual([200, 201])
+    const [left, right] = await Promise.all(responses.map((r) => r.json()))
+    expect(left).toEqual(right)
+    expect(left.version_number).toBe(1)
+    await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
+    await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
+    await openArtifactViewer(page, name)
+    await expect(artifactViewerPanel(page, name).getByText('원본 보존 확인')).toBeVisible()
+    expect(await (await api.get(API_BASE + source.url)).body()).toEqual(bytes)
   })
 
   test('marks generated artifacts failed when the run is canceled before final answer', async ({

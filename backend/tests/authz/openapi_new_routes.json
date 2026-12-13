@@ -10491,6 +10491,49 @@
         ]
       }
     },
+    "/api/documents/working-copies": {
+      "post": {
+        "operationId": "working_copies_api_documents_working_copies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkingCopyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Working Copies Api Documents Working Copies Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Working Copies",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
     "/api/emergency-stops": {
       "get": {
         "operationId": "list_stops_api_emergency_stops_get",
@@ -77809,6 +77852,48 @@
         "status"
       ],
       "title": "WorkflowWebhookUpdate",
+      "type": "object"
+    },
+    "WorkingCopyRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Expected Sha256",
+          "type": "string"
+        },
+        "intent": {
+          "enum": [
+            "resume",
+            "new"
+          ],
+          "title": "Intent",
+          "type": "string"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "source_attachment_id": {
+          "format": "uuid",
+          "title": "Source Attachment Id",
+          "type": "string"
+        },
+        "target_conversation_id": {
+          "format": "uuid",
+          "title": "Target Conversation Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_attachment_id",
+        "expected_sha256",
+        "target_conversation_id",
+        "request_id",
+        "intent"
+      ],
+      "title": "WorkingCopyRequest",
       "type": "object"
     },
     "WorkspaceReadiness": {

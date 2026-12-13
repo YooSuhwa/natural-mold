@@ -55,6 +55,15 @@ CHILDREN: Final = MappingProxyType(
         ),
         "agent_api_threads": _rule(_CONVERSATION, Parent("agent_deployments", "deployment_id")),
         "agent_purge_cleanup_items": _rule(Parent("agent_purge_receipts", "receipt_id")),
+        "document_working_copies": _rule(
+            Parent("conversation_artifacts", "artifact_id"),
+            Parent("message_attachments", "source_attachment_id"),
+        ),
+        "document_copy_requests": _rule(
+            Parent("conversations", "target_id"),
+            Parent("conversation_artifacts", "artifact_id"),
+            Parent("artifact_versions", "version_id"),
+        ),
         "document_generation_outputs": _rule(
             Parent("conversation_artifacts", "artifact_id"),
             Parent("artifact_versions", "version_id"),
