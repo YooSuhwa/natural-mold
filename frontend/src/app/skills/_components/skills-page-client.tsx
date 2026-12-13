@@ -13,6 +13,8 @@ import { ApiErrorState } from '@/components/shared/api-error-state'
 import { useSkillListState } from './use-skill-list-state'
 import { ResourcePage, ResourcePanel } from '@/components/shared/resource-layout'
 import { useBuilderSessionLauncher } from '@/lib/hooks/use-skill-builder'
+import { useSession } from '@/lib/auth/session'
+import { useActiveOrganization } from '@/lib/hooks/use-organizations'
 import { useSkills } from '@/lib/hooks/use-skills'
 import { useCapability } from '@/lib/hooks/use-resource-permissions'
 import { useResourceAccess } from '@/lib/authz/use-resource-access'
@@ -34,12 +36,37 @@ type SkillTab = SkillKindFilter
 const SKILL_TABS: readonly SkillTab[] = [ALL_SKILL_FILTER, 'text', 'package']
 
 export function SkillsPageClient() {
+  const session = useSession()
+  const organization = useActiveOrganization()
+  const userId = session.isSuccess ? (session.data?.id ?? null) : null
+  const organizationId = organization.isSuccess
+    ? (organization.activeOrganization?.id ?? null)
+    : null
+  return (
+    <SkillList
+      key={userId && organizationId ? JSON.stringify([userId, organizationId]) : null}
+      userId={userId}
+      organizationId={organizationId}
+    />
+  )
+}
+
+function SkillList({
+  userId,
+  organizationId,
+}: {
+  userId: string | null
+  organizationId: string | null
+}) {
   const t = useTranslations('skill')
   const router = useRouter()
   const launcher = useBuilderSessionLauncher()
   const [createOpen, setCreateOpen] = useState(false)
   const [createTab, setCreateTab] = useState<CreateTab>('chat')
-  const { view, update, input, setInput, setComposing, remember, reset } = useSkillListState()
+  const { view, update, input, setInput, setComposing, remember, reset } = useSkillListState(
+    userId,
+    organizationId,
+  )
   const { kind: activeTab, state: stateFilter } = view
   const normalizedSearch = view.search.trim().toLowerCase()
   const { data: skills, isLoading, isError, error, refetch, isFetching } = useSkills()

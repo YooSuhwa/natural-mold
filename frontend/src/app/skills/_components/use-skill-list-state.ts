@@ -16,11 +16,14 @@ type View = {
 }
 const initial: View = { kind: 'all', state: 'all', search: '', focusId: null, page: 0 }
 
-function savedView(): View {
+function savedView(userId: string | null, organizationId: string | null): View {
   if (typeof window === 'undefined') return initial
   const saved = window.history.state?.skillList
   if (
-    !saved ||
+    !userId ||
+    !organizationId ||
+    saved?.userId !== userId ||
+    saved?.organizationId !== organizationId ||
     typeof saved.search !== 'string' ||
     !['all', 'text', 'package'].includes(saved.kind) ||
     !SKILL_STATE_FILTERS.includes(saved.state) ||
@@ -29,11 +32,12 @@ function savedView(): View {
     saved.page < 0
   )
     return initial
-  return saved
+  const { kind, state, search, focusId, page } = saved
+  return { kind, state, search, focusId, page }
 }
 
-export function useSkillListState() {
-  const [view, set] = useState(savedView)
+export function useSkillListState(userId: string | null, organizationId: string | null) {
+  const [view, set] = useState(() => savedView(userId, organizationId))
   const [input, setInput] = useState(view.search)
   const [composing, setComposing] = useState(false)
   const update = (delta: Partial<View>) =>
@@ -49,7 +53,11 @@ export function useSkillListState() {
 
   function remember(focusId: string, page: number) {
     window.history.replaceState(
-      { ...window.history.state, skillList: { ...view, focusId, page } },
+      {
+        ...window.history.state,
+        skillList:
+          userId && organizationId ? { ...view, focusId, page, userId, organizationId } : null,
+      },
       '',
     )
   }
