@@ -285,6 +285,12 @@ test.describe('LangGraph v3 regression coverage', () => {
       await expectPersistedRunSummary(page, resumedRunId)
       await waitRunIdle(request, setup.conversationId)
 
+      await page.reload()
+      await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
+      await expectPersistedRunSummary(page, resumedRunId)
+      await expect(page.getByText(/승인이 필요합니다|Approval Required/)).toHaveCount(0)
+      await expect(page.locator('body')).not.toContainText(SECRET_TOOL_ARG_VALUE)
+
       const traces = await apiGetJson(
         request,
         `${API_BASE}/api/conversations/${setup.conversationId}/traces`,
