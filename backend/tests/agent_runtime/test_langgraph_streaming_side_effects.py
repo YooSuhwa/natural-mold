@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+from contextlib import ExitStack
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
 from app.agent_runtime.langgraph_streaming import stream_agent_response_langgraph
+from app.agent_runtime.recovery_stream import RecoveryStreamCursor, continue_protocol_delivery
 from tests.agent_runtime.langgraph_streaming_fixtures import (
     FakeArtifactRecorder,
     ProtocolAgent,
@@ -110,7 +113,8 @@ async def test_artifacts_use_the_exact_start_when_the_finish_omits_its_name(reve
 
 
 @pytest.mark.asyncio
-async def test_late_text_completes_a_result_without_registering_the_file_twice() -> None:
+@pytest.mark.parametrize("mode", ["normal", "fenced", "resumed", "already_finished"])
+async def test_late_text_completes_a_result_without_registering_the_file_twice(mode: str) -> None:
     def event(seq: int, **data: Any) -> dict[str, Any]:
         return {
             "type": "event",
@@ -128,16 +132,42 @@ async def test_late_text_completes_a_result_without_registering_the_file_twice()
         event(4, event="tool-finished", name="execute_in_skill", content="document created"),
         event(5, event="tool-finished", name="execute_in_skill", content="replayed"),
     ]
-    chunks = [
-        chunk
-        async for chunk in stream_agent_response_langgraph(
-            ProtocolAgent(events),
-            {"messages": []},
-            {"configurable": {"thread_id": "thread-artifacts"}},
-            artifact_recorder=recorder,
-            run_id="run-artifacts",
-        )
-    ]
+    with ExitStack() as stack:
+        if mode == "fenced":
+            stack.enter_context(patch("app.agent_runtime.langgraph_streaming.current_run_fence"))
+        elif mode in {"resumed", "already_finished"}:
+            phases = (
+                frozenset({("start", "a"), ("finish", "a")})
+                if mode == "already_finished"
+                else frozenset()
+            )
+            cursor = RecoveryStreamCursor(
+                "run-artifacts",
+                "thread-artifacts",
+                1,
+                frozenset(),
+                phases,
+                frozenset(),
+                None,
+                frozenset(),
+            )
+            stack.enter_context(continue_protocol_delivery(cursor))
+        chunks = [
+            chunk
+            async for chunk in stream_agent_response_langgraph(
+                ProtocolAgent(events),
+                {"messages": []},
+                {"configurable": {"thread_id": "thread-artifacts"}},
+                artifact_recorder=recorder,
+                run_id="run-artifacts",
+            )
+        ]
+    if mode == "already_finished":
+        assert not recorder.calls
+        assert not any("ui_data" in chunk or "file_event" in chunk for chunk in chunks)
+        return
+    if mode != "normal":
+        assert sum(sse_payload(chunk)["method"] == "tools" for chunk in chunks) == 2
     assert recorder.calls == [("execute_in_skill", "a")]
     assert sum("file_event" in chunk for chunk in chunks) == 1
     rows = [sse_payload(chunk)["params"]["data"] for chunk in chunks if "ui_data" in chunk]
