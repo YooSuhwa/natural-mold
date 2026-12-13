@@ -6891,6 +6891,9 @@
       "madeWith": "Made With"
     },
     "error": {
+      "unavailable": "Could not load the shared conversation",
+      "tryLater": "Check your connection and try again.",
+      "retry": "Try again",
       "title": "Error",
       "description": "The link may have expired or sharing may have been disabled. Ask the author for a new link.",
       "home": "Home"

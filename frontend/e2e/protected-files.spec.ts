@@ -66,12 +66,22 @@ test('F1 F2 logout and account change invalidate an upload in both tabs', async 
       await tab.goto(API_BASE + '/')
       await expect(tab.getByRole('button', { name: E2E_USER_NAME }).first()).toBeVisible()
     }
+    for (const tab of [page, other]) {
+      await tab.evaluate(() => {
+        sessionStorage.setItem('document:' + crypto.randomUUID(), 'pending')
+        sessionStorage.setItem('display-pref', 'wide')
+      })
+    }
     const before = await read(other, path, 200)
     expect(before.hash).toBe(createHash('sha256').update(bytes).digest('hex'))
     await page.getByRole('button', { name: E2E_USER_NAME }).first().click()
     await page.getByRole('menuitem', { name: '로그아웃' }).click()
     for (const tab of [page, other])
       await expect(tab.locator('#login-email')).toBeVisible({ timeout: 15000 })
+    for (const tab of [page, other]) {
+      expect(await tab.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith('document:')))).toEqual([])
+      expect(await tab.evaluate(() => sessionStorage.getItem('display-pref'))).toBe('wide')
+    }
     const denied = await read(other, path, 401, before.id ?? '')
     const registration = await context.request.post(API_BASE + '/api/auth/register', {
       data: { name: '준호', email: randomUUID() + '@example.com', password: randomUUID() },
@@ -123,6 +133,16 @@ for (const action of ['preview', 'download'] as const) {
       })
       await visitor.goto(API_BASE + '/shared/' + token)
       await expect(visitor.locator('[data-slot="moldy-shared-transcript"]')).toBeVisible()
+      if (action === 'preview') {
+        await guest.setOffline(true)
+        await visitor.evaluate(() => window.dispatchEvent(new Event('focus')))
+        const retry = visitor.getByRole('button', { name: '다시 시도', exact: true })
+        await expect(retry).toBeVisible()
+        await expect(visitor.locator('[data-slot="moldy-shared-transcript"]')).toHaveCount(0)
+        await guest.setOffline(false)
+        await retry.click()
+        await expect(visitor.locator('[data-slot="moldy-shared-transcript"]')).toBeVisible()
+      }
       const list = await guest.request.get(API_BASE + root + '/artifacts')
       expect(list.status()).toBe(200)
       const item = records(await list.json(), 'shared files').find(
@@ -202,6 +222,10 @@ for (const action of ['preview', 'download'] as const) {
       )
       await page.getByRole('button', { name: '공유 해제', exact: true }).click()
       expect((await revoked).status()).toBe(204)
+      await visitor.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await expect(visitor.getByText('공유된 대화를 찾을 수 없어요')).toBeVisible()
+      await expect(visitor.locator('[data-slot="moldy-shared-transcript"]')).toHaveCount(0)
+      await expect(visitor.getByRole('button', { name: '다시 시도', exact: true })).toHaveCount(0)
       for (const [i, path] of paths.entries()) await read(visitor, path, 404, ids[i])
       expect((await read(page, download, 200, original.id ?? '')).hash).toBe(ownerHash)
       if (action === 'preview') {
@@ -339,7 +363,10 @@ test('F3 F8 S4 resume after logout and isolate a pending document edit across co
     expect(await (await switched).json()).toMatchObject({ org_id: org, tenant_id: tenantId })
     await expect(trigger).toContainText(name)
   }
+  const pending = 'document:' + randomUUID()
+  await page.evaluate((key) => sessionStorage.setItem(key, 'pending'), pending)
   await switchTo(peer.name, peer.id, tenant.id)
+  expect(await page.evaluate((key) => sessionStorage.getItem(key), pending)).toBeNull()
   const blocked = await read(page, path, 404, before.id ?? '')
   await expect(page.getByText(REPORT_FILE, { exact: true })).toHaveCount(0)
   await expect(page.getByText('주간 보고서 작성', { exact: true })).toHaveCount(0)
@@ -387,6 +414,10 @@ test('F3 F8 S4 resume after logout and isolate a pending document edit across co
   expect((await read(page, oldFile, 200)).hash).toBe(previous[0].hash)
   const versions = await api.get(API_BASE + asset + '/versions?cv=2')
   expect((await versions.json()).items).toHaveLength(2)
+  await page.getByRole('button', { name: E2E_USER_NAME }).first().click()
+  await page.getByRole('menuitem', { name: '로그아웃' }).click()
+  await expect(page.locator('#login-email')).toBeVisible({ timeout: 15000 })
+  await read(page, oldFile, 401)
 })
 
 test('S1 S3 @protected-webkit expired access renews once and ends only the starting session', async ({
