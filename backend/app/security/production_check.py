@@ -41,6 +41,9 @@ def collect_production_warnings(settings: Settings) -> list[str]:
 
     issues: list[str] = []
 
+    if settings.e2e_test_helpers_enabled:
+        issues.append("E2E_TEST_HELPERS_ENABLED must be false in production.")
+
     if len(settings.jwt_secret) < MIN_JWT_SECRET_LEN:
         issues.append(
             "JWT_SECRET is empty or shorter than 32 chars. Generate with "

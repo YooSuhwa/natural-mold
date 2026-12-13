@@ -195,6 +195,9 @@ def create_app() -> FastAPI:
         description="AI Agent Builder API",
         version="0.1.2",
         lifespan=lifespan,
+        docs_url=None if settings.app_env == "production" else "/docs",
+        redoc_url=None if settings.app_env == "production" else "/redoc",
+        openapi_url=None if settings.app_env == "production" else "/openapi.json",
     )
 
     from app.services.room_timeline_transport import install_room_timeline
