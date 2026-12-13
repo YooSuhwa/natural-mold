@@ -55,3 +55,55 @@ async def test_disconnect_during_poll_releases_the_connection_before_cancellatio
             assert await db.scalar(select(func.pg_backend_pid())) == pid
     finally:
         await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_disconnect_during_session_check_does_not_send_or_discard_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from starlette.types import Message, Receive, Scope, Send
+
+    from app.dependencies import CurrentUser
+    from app.security import stream_session
+
+    _, engine = _postgres_session_factory()
+    sessions = async_sessionmaker(engine, class_=ShieldedAsyncSession, expire_on_commit=False)
+    actor = CurrentUser(id=uuid4(), name="Reader", email="reader@example.com")
+    disconnect = anyio.CancelScope()
+    sent: list[str] = []
+    pid = None
+
+    async def validate(request: Request, current: CurrentUser) -> bool:
+        nonlocal pid
+        assert current == actor
+        async with sessions() as db:
+            pid = await db.scalar(select(func.pg_backend_pid()))
+            disconnect.cancel()
+            return await db.scalar(select(1)) == 1
+
+    async def stream(scope: Scope, receive: Receive, send: Send) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-type", b"text/event-stream")],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"data: private\n\n"})
+
+    async def capture(message: Message) -> None:
+        sent.append(message["type"])
+
+    monkeypatch.setattr(stream_session, "stream_session_is_current", validate)
+    try:
+        with disconnect:
+            await stream_session.StreamSessionMiddleware(stream)(
+                {"type": "http", "state": {"current_user": actor}}, Mock(), capture
+            )
+        assert disconnect.cancelled_caught
+        assert sent == ["http.response.start"]
+        async with sessions() as db:
+            assert await db.scalar(select(func.pg_backend_pid())) == pid
+    finally:
+        await engine.dispose()

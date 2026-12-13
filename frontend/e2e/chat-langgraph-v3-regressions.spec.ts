@@ -16,7 +16,6 @@ import {
 import {
   FINAL_TEXT,
   approveExecuteInSkill,
-  expectFinalTextVisible,
   expectPlainReplyForRun,
   records,
   sendMessage,
@@ -275,9 +274,15 @@ test.describe('LangGraph v3 regression coverage', () => {
       })
       await expect(page.locator('body')).not.toContainText(SECRET_TOOL_ARG_VALUE)
 
+      const continuation = page.waitForResponse((response) =>
+        Boolean(readAgUiRunInput(response.request(), setup.conversationId)?.resume?.length),
+      )
       await approveExecuteInSkill(page)
+      const resumedRunId = await acceptedPhysicalRun(request, await continuation)
+      await waitForRunStatus(request, setup.conversationId, resumedRunId, 'completed')
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
-      await expectFinalTextVisible(page)
+      await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
+      await expectPersistedRunSummary(page, resumedRunId)
       await waitRunIdle(request, setup.conversationId)
 
       const traces = await apiGetJson(
@@ -318,6 +323,7 @@ test.describe('LangGraph v3 regression coverage', () => {
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {
+      await page.close()
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)
     }
