@@ -363,7 +363,8 @@ async def test_simple_form_word_copy(upload, client, monkeypatch):
     assert source["artifact_id"] != result.json()["artifact_id"]
     assert base == (await client.get(download(source))).content
     data = (await client.get(download(result.json()))).content
-    root = hangul_word.form(base)
+    root, pictures = hangul_word.form(base)
+    assert not pictures
     hangul_word.compare(root, data)
     cells = root.findall(".//{*}tc")
     assert len(cells) == 6
@@ -706,3 +707,160 @@ async def test_chain_conversions_preserve_fields_without_intermediate_artifacts(
     word = await download(doc.json())
     hangul_word.compare(root, word)
     assert (await client.get("/api/uploads/" + legacy.json()["id"])).content == hwp
+
+
+def report_package(data, part, change):
+    out = io.BytesIO()
+    with ZipFile(io.BytesIO(data)) as original, ZipFile(out, "w") as result:
+        for name in original.namelist():
+            raw = original.read(name)
+            if name == part:
+                before = raw
+                raw = change(raw)
+                assert before != raw
+            result.writestr(name, raw)
+    return out.getvalue()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not (os.getenv("TEST_DOCUMENT_ENGINE_IMAGE") and os.getenv("TEST_HANGUL_IMAGE"))
+    or os.getenv("TEST_HANGUL_IMPORT") == "disabled",
+    reason="Requires both importers",
+)
+async def test_report_keeps_pictures_in_order_through_both_importers(upload, client, monkeypatch):
+    import base64
+    import re
+
+    from PIL import Image
+
+    from app.services.artifacts import hangul_word, word_hangul
+
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    monkeypatch.setattr(settings, "document_word_import_enabled", True)
+    monkeypatch.setattr(settings, "document_hangul_import_enabled", True)
+    resources = {}
+    md = "# 지역별 집계\n\n"
+    for n, region in enumerate(["서울", "대전"], 1):
+        img = io.BytesIO()
+        Image.new("RGB", (320, 55), "blue" if n == 1 else "green").save(img, "PNG")
+        resources[f"assets/{n}.png"] = (
+            "data:image/png;base64," + base64.b64encode(img.getvalue()).decode()
+        )
+        md += (
+            f"## {region}\n\n|지역|담당|\n|---|---|\n|{region}|김하늘|\n\n"
+            f"![확인](assets/{n}.png)\n\n확인 {n}\n\n"
+        )
+    doc = await conversions.build("md", md.encode(), resources)
+
+    def swap_refs(raw):
+        a, b = re.findall(rb'r:embed="(\w+)"', raw)
+        return raw.replace(a, b"TEMP").replace(b, a).replace(b"TEMP", b)
+
+    _, assets, words, tables = conversions.markdown(md.encode(), resources)
+    with pytest.raises(ValueError, match="Image changed"):
+        conversions.check_word(
+            report_package(doc, "word/document.xml", swap_refs), assets, words, tables
+        )
+    data = await conversions.build_with_deadline("docx", doc, {}, "hwpx")
+    with ZipFile(io.BytesIO(data)) as z:
+        part = "Contents/section0.xml"
+        xml = z.read(part)
+        assert xml.count(b"<hp:tbl ") == xml.count(b"<hp:pic ") == 2
+        assert (
+            xml.index("서울".encode())
+            < xml.index(b"image1")
+            < xml.index("대전".encode())
+            < xml.index(b"image2")
+        )
+        for i, value in enumerate(resources.values(), 1):
+            assert z.read(f"BinData/image{i}.png") == base64.b64decode(value.split(",")[1])
+    _, root, images = word_hangul.fragment(doc)
+    for before, after in [
+        (b"image1", b"image2"),
+        (b'right="24000"', b'right="17000"'),
+        (b'width="24000"', b'width="12345"'),
+    ]:
+        with pytest.raises(ValueError, match="picture|image|Content"):
+            word_hangul.verify(
+                root,
+                images,
+                report_package(data, part, lambda raw, a=before, b=after: raw.replace(a, b)),
+            )
+
+    with pytest.raises(ValueError, match="content changed at table cell"):
+        word_hangul.verify(
+            root,
+            images,
+            report_package(data, part, lambda raw: raw.replace(b'colAddr="0"', b'colAddr="1"', 1)),
+        )
+
+    def swap(raw):
+        return (
+            raw.replace(b"image1", b"tmp").replace(b"image2", b"image1").replace(b"tmp", b"image2")
+        )
+
+    with pytest.raises(ValueError, match="picture|Content"):
+        word_hangul.verify(root, images, report_package(data, part, swap))
+    legacy = await conversions.build("hwpx", data, {})
+    for ext, content in [("hwpx", data), ("hwp", legacy)]:
+        output = await conversions.build_with_deadline(ext, content, {}, "docx")
+        _, new_root, restored = word_hangul.fragment(output)
+        assert images == restored
+        word_hangul.verify(new_root, restored, data)
+
+        changed = report_package(output, "word/document.xml", swap_refs)
+        with pytest.raises(ValueError, match="picture|content changed"):
+            hangul_word.compare(hangul_word.form(data)[0], changed, images)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not (os.getenv("TEST_DOCUMENT_ENGINE_IMAGE") and os.getenv("TEST_HANGUL_IMAGE")),
+    reason="Requires both engines",
+)
+async def test_centered_page_number_survives_form_conversion(upload, client, monkeypatch):
+    from app.services.artifacts import hangul_word, office_checks
+
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    monkeypatch.setattr(settings, "document_word_import_enabled", True)
+    created = await client.post(
+        "/api/documents/generate-hwpx",
+        json={
+            "target_conversation_id": upload["target_conversation_id"],
+            "title": "신청서",
+            "paragraphs": ["담당자 김하늘", "지역 서울", "확인일 12월 21일", "검토자 서명란 (인)"],
+            "request_id": str(uuid.uuid4()),
+        },
+    )
+    assert created.status_code == 201
+    doc = (
+        await client.get("/api/artifacts/" + created.json()["artifact_id"] + "/download")
+    ).content
+    marker = b'<hp:ctrl><hp:pageNum pos="BOTTOM_CENTER" formatType="DIGIT" sideChar="-"/></hp:ctrl>'
+    part = "Contents/section0.xml"
+    numbered = report_package(
+        doc, part, lambda source: source.replace(b"</hp:secPr>", b"</hp:secPr>" + marker, 1)
+    )
+    src, images = hangul_word.form(numbered)
+    result = await conversions.build_with_deadline("hwpx", numbered, {}, "docx")
+    parts = office_checks.check_office(result, "docx")
+    assert b" PAGE " in parts["word/footer1.xml"]
+    for key, before, after in [
+        ("word/footer1.xml", b" PAGE ", b" NUMPAGES "),
+        ("word/footer1.xml", b'w:val="center"', b'w:val="left"'),
+        ("word/footer1.xml", b'fldCharType="end"', b'fldCharType="begin"'),
+        ("word/document.xml", b"footerReference", b"headerReference"),
+    ]:
+        changed = report_package(result, key, lambda raw, a=before, b=after: raw.replace(a, b))
+        with pytest.raises(ValueError, match="page number"):
+            hangul_word.compare(src, changed, images)
+    for wrong in [
+        marker + marker,
+        marker.replace(b"DIGIT", b"ROMAN_SMALL"),
+        marker.replace(b"BOTTOM_CENTER", b"TOP_LEFT"),
+    ]:
+        with pytest.raises(ValueError, match="Unsupported form"):
+            hangul_word.form(
+                report_package(numbered, part, lambda raw, v=wrong: raw.replace(marker, v))
+            )

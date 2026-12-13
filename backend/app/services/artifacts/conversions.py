@@ -32,6 +32,7 @@ from app.services.artifacts import (
     hangul,
     office_checks,
     proposals,
+    report_layout,
     working_copies,
 )
 from app.services.document_jobs import DOCUMENT_MIMES, document_mime
@@ -205,9 +206,14 @@ def check_word(result: bytes, assets: dict[str, str], expected: str, tables: lis
     office_checks.check_word_tables(root, tables)
     if "".join(text.split()) != "".join(expected.split()):
         raise ValueError("Lost content")
-    if len(root.findall(".//{*}drawing")) != len(assets) or sorted(
-        b for k, b in parts.items() if k.startswith("word/media/")
-    ) != sorted(base64.b64decode(s) for s in assets.values()):
+    drawings = root.findall(".//{*}drawing")
+    expected_images = [base64.b64decode(s, validate=True) for s in assets.values()]
+    if (
+        len(drawings) != len(expected_images)
+        or [report_layout.word_image(node, parts) for node in drawings] != expected_images
+        or sorted(b for k, b in parts.items() if k.startswith("word/media/"))
+        != sorted(expected_images)
+    ):
         raise ValueError("Image changed")
 
 

@@ -1101,6 +1101,189 @@ test.describe('Document artifact viewers', () => {
     return part
   }
 
+  test('preserves two ordered tables and pictures from Word through Hangul and back', async ({
+    page,
+  }) => {
+    test.setTimeout(95000)
+    const url = API_BASE + '/api/documents/generate-office'
+    const source = await api.post(url, {
+      headers: setup.csrfHeaders,
+      data: {
+        target_conversation_id: setup.conversationId,
+        request_id: randomUUID(),
+        title: '거래 명세',
+        document: {
+          kind: 'docx',
+          paragraphs: ['집계 결과'],
+          table: { headers: ['지역', '담당자'], rows: [['서울', '김하늘']] },
+        },
+      },
+    })
+    const config = test.info().config.metadata
+    if (!config.requireEngines) {
+      expect(source.status()).toBe(503)
+      return
+    }
+    expect(source.status(), await source.text()).toBe(201)
+    if (!config.hangulImport) return
+    const getFile = async (id: string) => {
+      const res = await api.get(API_BASE + '/api/artifacts/' + id + '/download')
+      expect(res.status()).toBe(200)
+      return res.body()
+    }
+    const zip = await JSZip.loadAsync(await getFile((await source.json()).artifact_id))
+    await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
+    const pictures = await page.evaluate(() => {
+      const c = document.createElement('canvas')
+      c.width = 160
+      c.height = 42
+      const ctx = c.getContext('2d')
+      if (!ctx) throw Error('No canvas')
+      return ['blue', 'green'].map((fill) => {
+        ctx.fillStyle = fill
+        ctx.fillRect(0, 0, 160, 42)
+        return c.toDataURL('image/png').split(',')[1]
+      })
+    })
+    const xml = 'word/document.xml',
+      rel = 'word/_rels/document.xml.rels',
+      types = '[Content_Types].xml'
+    const body = await requiredPart(zip, xml).async('string')
+    const table = body.match(/<w:tbl[ >][\s\S]+?<\/w:tbl>/)?.[0]
+    if (!table) throw Error('Missing table')
+    let links = await requiredPart(zip, rel).async('string')
+    const ct = await requiredPart(zip, types).async('string')
+    if (!ct.includes('Extension="png"'))
+      zip.file(
+        types,
+        ct.replace('</Types>', '<Default Extension="png" ContentType="image/png"/></Types>'),
+      )
+    const items = pictures.map((base64, i) => {
+      zip.file('word/media/mark' + i + '.png', Buffer.from(base64, 'base64'))
+      links = links.replace(
+        '</Relationships>',
+        `<Relationship Id="rPic${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/mark${i}.png"/></Relationships>`,
+      )
+      return (
+        table.replace('서울', i ? '대전' : '서울') +
+        `<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><wp:extent cx="1524000" cy="400050"/><wp:docPr id="${99 + i}" name="Mark"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${99 + i}" name="Mark"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rPic${i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1524000" cy="400050"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+      )
+    })
+    zip.file(xml, body.replace(table, items.join('')))
+    zip.file(rel, links)
+    const buffer = await zip.generateAsync({ type: 'nodebuffer' })
+    const name = '지역별 보고서.docx'
+    const attach = async (name: string, buffer: Buffer, mimeType: string) => {
+      const file = await api.post(API_BASE + '/api/uploads', {
+        headers: setup.csrfHeaders,
+        multipart: {
+          file: {
+            name,
+            mimeType,
+            buffer,
+          },
+        },
+      })
+      expect(file.status(), await file.text()).toBe(201)
+      const original = (await file.json()).id
+      const copy = await postJson<{ artifact_id: string }>(
+        api,
+        API_BASE + '/api/documents/working-copies',
+        setup.csrfHeaders,
+        {
+          source_attachment_id: original,
+          expected_sha256: createHash('sha256').update(buffer).digest('hex'),
+          request_id: randomUUID(),
+          target_conversation_id: setup.conversationId,
+          intent: 'new',
+        },
+      )
+      return { copy, original }
+    }
+    const { copy, original } = await attach(
+      name,
+      buffer,
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    )
+    const convert = async (from: string, to: string) => {
+      await page.reload()
+      await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
+      await openArtifactViewer(page, from)
+      const panel = artifactViewerPanel(page, from)
+      await panel.getByRole('button', { name: '변환 · ' + to, exact: true }).click()
+      const dialog = page.getByRole('dialog').last()
+      await expect(dialog.getByText(/표와 그림을 각각 8개/)).toBeVisible()
+      if (to === 'DOCX') await expect(dialog.getByText(/아래 가운데/)).toBeVisible()
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.url().endsWith('/api/documents/convert') && r.request().method() === 'POST',
+        ),
+        dialog.getByRole('button', { name: '변환본 만들기' }).click(),
+      ])
+      expect(response.status(), await response.text()).toBe(201)
+      const receipt: { artifact_id: string; version_number: number } = await response.json()
+      expect(receipt.version_number).toBe(1)
+      const files = await getJson<ArtifactRow[]>(
+        api,
+        API_BASE + '/api/conversations/' + setup.conversationId + '/artifacts',
+      )
+      const published = files.find((row) => row.id === receipt.artifact_id)
+      if (!published) throw Error('Missing converted file')
+      const meta = { ...receipt, display_name: published.display_name }
+      expect(meta.display_name.endsWith('.' + to.toLowerCase())).toBe(true)
+      if (to === 'HWPX') {
+        await expect(dialog.getByRole('img', { name: meta.display_name })).toBeVisible({
+          timeout: 15000,
+        })
+      } else {
+        await expect(wordText(dialog, '대전')).toBeVisible({ timeout: 15000 })
+        if (config.word) {
+          const frame = dialog.getByTestId('word-body').contentFrame()
+          await expect(frame.locator('table')).toHaveCount(2)
+          await expect(frame.locator('img')).toHaveCount(2)
+          for (let i = 0; i < 2; i++)
+            await expect(frame.locator('img').nth(i)).toHaveAttribute(
+              'src',
+              'data:image/png;base64,' + pictures[i],
+            )
+        }
+      }
+      await screenshot(page, captureDir, 'ordered-report-' + to + '.png')
+      return meta
+    }
+    const hwpx = await convert(name, 'HWPX')
+    const middle = await JSZip.loadAsync(await getFile(hwpx.artifact_id))
+    const section = await requiredPart(middle, 'Contents/section0.xml').async('string')
+    expect(section.match(/<hp:tbl /g)).toHaveLength(2)
+    expect(section).toMatch(
+      /서울[\s\S]*binaryItemIDRef="image1"[\s\S]*대전[\s\S]*binaryItemIDRef="image2"/,
+    )
+    for (let i = 0; i < 2; i++)
+      expect(await requiredPart(middle, 'BinData/image' + (i + 1) + '.png').async('base64')).toBe(
+        pictures[i],
+      )
+    const word = await convert(hwpx.display_name, 'DOCX')
+    expect(new Set([copy.artifact_id, hwpx.artifact_id, word.artifact_id]).size).toBe(3)
+    const reopened = await JSZip.loadAsync(await getFile(word.artifact_id))
+    const out = await requiredPart(reopened, xml).async('string')
+    expect(out).toMatch(/서울[\s\S]*<w:drawing>[\s\S]*대전[\s\S]*<w:drawing>/)
+    const counted = '쪽 번호 보고서.hwpx'
+    const withNumbers = section.replace(
+      '</hp:secPr>',
+      '</hp:secPr><hp:ctrl><hp:pageNum pos="BOTTOM_CENTER" formatType="DIGIT" sideChar="-"/></hp:ctrl>',
+    )
+    expect(withNumbers).not.toBe(section)
+    middle.file('Contents/section0.xml', withNumbers)
+    const annotated = await middle.generateAsync({ type: 'nodebuffer' })
+    const uploaded = await attach(counted, annotated, 'application/x-hwpx')
+    const numbered = await convert(counted, 'DOCX')
+    const numberedFile = await JSZip.loadAsync(await getFile(numbered.artifact_id))
+    expect(await requiredPart(numberedFile, 'word/footer1.xml').async('string')).toContain(' PAGE ')
+    expect(await getFile(uploaded.copy.artifact_id)).toEqual(annotated)
+    expect(await getFile(copy.artifact_id)).toEqual(buffer)
+    expect(await (await api.get(API_BASE + '/api/uploads/' + original)).body()).toEqual(buffer)
+  })
+
   for (const shared of [false, true])
     test(
       'replaces one ' +
