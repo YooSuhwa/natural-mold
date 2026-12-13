@@ -1273,10 +1273,12 @@
 
   .moldy-status-success {
     --moldy-status-color: var(--status-success);
+    --moldy-action-color: var(--status-success-text);
   }
 
   .moldy-status-info {
     --moldy-status-color: var(--status-info);
+    --moldy-action-color: var(--status-info-text);
   }
 
   .moldy-status-warn {
@@ -1285,6 +1287,7 @@
 
   .moldy-status-danger {
     --moldy-status-color: var(--status-danger);
+    --moldy-action-color: var(--status-danger-text);
   }
 
   .moldy-status-accent {
@@ -1425,12 +1428,16 @@
 
   .moldy-action-pill[data-variant='solid'] {
     border: 1px solid color-mix(in oklch, var(--moldy-status-color) 72%, transparent);
-    background: var(--moldy-status-color);
-    color: white;
+    background: var(--moldy-action-color, var(--moldy-status-color));
+    color: var(--background);
   }
 
   .moldy-action-pill[data-variant='solid']:hover {
-    background: color-mix(in oklch, var(--moldy-status-color) 86%, black 14%);
+    background: color-mix(
+      in oklch,
+      var(--moldy-action-color, var(--moldy-status-color)) 86%,
+      var(--foreground)
+    );
   }
 
   .moldy-action-pill[data-variant='outline'] {

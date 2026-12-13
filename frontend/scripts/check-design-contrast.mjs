@@ -12,7 +12,10 @@ const pilot = await readFile(
   'utf8',
 )
 const css =
-  base + pilot + [...app.matchAll(/^(?::root|\.dark) \{[^}]+\}/gm)].map((m) => m[0]).join('\n')
+  base +
+  pilot +
+  app.slice(app.indexOf('  .moldy-status-success {'), app.indexOf('  .moldy-field-status {')) +
+  [...app.matchAll(/^(?::root|\.dark) \{[^}]+\}/gm)].map((m) => m[0]).join('\n')
 const browser = await chromium.launch()
 try {
   await checkDesignFixtures(browser)
@@ -65,6 +68,18 @@ try {
         test('status-danger-text', bg, 4.5)
       for (const bg of ['sidebar', 'sidebar-primary', 'sidebar-accent']) test('sidebar-ring', bg, 3)
       test('primary-strong-foreground', 'primary-strong', 4.5)
+      const action = document.createElement('button')
+      sample.append(action)
+      action.dataset.variant = 'solid'
+      action.style.transition = 'none'
+      for (const role of ['success', 'danger', 'info']) {
+        action.className = 'moldy-action-pill moldy-status-' + role
+        const style = getComputedStyle(action)
+        sample.style.setProperty('--action-label', style.color)
+        sample.style.setProperty('--action-' + role, style.backgroundColor)
+        test('action-label', 'action-' + role, 4.5)
+      }
+      action.remove()
       for (const role of ['success', 'warn', 'danger', 'accent', 'info']) {
         test('status-' + role + '-text', 'status-' + role + '-bg', 4.5)
       }
