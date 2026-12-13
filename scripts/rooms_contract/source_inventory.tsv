@@ -1469,6 +1469,7 @@ services/agent_invocation_service.py	build_agent_config_for_conversation	source=
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	run_path=source	origin
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source == 'api' and agent.identity_mode != AGENT_IDENTITY_FIXED	origin
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source in ('trigger', 'workflow')	origin
+services/artifacts/library.py	list_conversation_artifacts	Conversation.source == 'ui'	private-only
 services/artifacts/proposals.py	destination	Conversation.source == 'ui'	private-only
 services/assistant_conversation.py	_create_conversation	source=ASSISTANT_EDIT_SOURCE	panel
 services/assistant_conversation.py	require_assistant_conversation	conversation.source != ASSISTANT_EDIT_SOURCE or conversation.agent_id != carrier_id(context, 'assistant-edit') or target is None or (panel not in ('settings', 'global')) or (conversation.id != _conversation_id(context, target, panel))	panel
@@ -1765,6 +1766,7 @@ services/prepared_run_adapter.py	PreparedRunResolver.__call__	(room or cfg.room_
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	await child_instructions_allowed(db, request.context) or (run.source == 'resume' and run.parent_run_id is not None and await has_open_child_tasks(db, context=request.context, conversation_id=run.conversation_id))	no-child
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	bind_configured_room_news(db, run, room_context, news)	room-runtime
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	bind_run_clock(run, selected_clock_id(cfg.tools_config))	room-runtime
+services/prepared_run_adapter.py	PreparedRunResolver.__call__	cfg.attachment_inputs is not None and cfg.attachment_inputs.files or (not room and await previous_documents(db, request.context, run.conversation_id))	private-only
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	cfg.room_controls_enabled and (room_context := cfg.room_execution) is not None	room-runtime
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	cfg.run_path in {'chat', 'channel'}	privacy
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	configure_room_news(db, cfg)	room-runtime
