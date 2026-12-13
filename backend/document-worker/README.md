@@ -1,6 +1,6 @@
 # Document reader
 
-The chat backend sends a validated document to an isolated reader. Kordoc 4.25.82 returns Markdown for HWP, HWPX, DOCX, PPTX and XLSX. For PDF it returns native Markdown by original page number. Poppler (pdfimages) identifies image-only pages, including repeated scans. Kordoc’s built-in Korean PP-OCRv5 reads up to eight such pages per request, with a requested page first. pdftoppm only renders a visual preview. Compare OCR figures with the original. Embedded figures on pages with native text are outside this pass. The parser stores no document cache on disk.
+The chat backend sends a validated document to an isolated reader. The isolated Python launcher calls the pinned Kordoc npm package directly. Kordoc returns Markdown for HWP, HWPX, DOCX, PPTX and XLSX. For PDF it returns native Markdown by original page number. Poppler (pdfimages) identifies image-only pages, including repeated scans. Kordoc’s built-in Korean PP-OCRv5 reads up to eight such pages per request, with a requested page first. pdftoppm only renders a visual preview. Compare OCR figures with the original. Embedded figures on pages with native text are outside this pass. The parser stores no document cache on disk.
 
 The image checks the detector, recognizer and dictionary against ocr.sha256. On a connected build machine it downloads the pinned models if missing. For a build without access to the model host, run the commands below in advance and keep the verified files in ocr-models/ppocr/. The reader runs with KORDOC_OFFLINE=1 and a read-only model cache. A configured reader failure blocks the affected content. Without a configured or installed reader the legacy PDF text path remains available, without OCR.
 
@@ -8,7 +8,6 @@ For local development install Poppler and Node 22 on PATH and run these commands
 
 ```sh
 uv venv --python 3.12
-uv pip install --require-hashes -r requirements.txt
 npm ci --ignore-scripts --no-audit
 KORDOC_MODEL_CACHE="$PWD/ocr-models" node node_modules/kordoc/dist/cli.js check-ocr-models
 sed 's@/models/@ocr-models/@' ocr.sha256 | shasum -a 256 -c -
@@ -16,9 +15,13 @@ sed 's@/models/@ocr-models/@' ocr.sha256 | shasum -a 256 -c -
 
 For a separate reader on Compose, run `docker compose -f docker-compose.yml -f docker-compose.documents.yml up -d --build` from the repository root. This overlay enables Office, Hangul and OCR. Set the other flags independently. It starts an unprivileged reader without network access. Only a Unix socket volume is shared with the backend and workers. Each request carries the bytes, suffix and optional page numbers. The reader runs one isolated child at a time. A child has 56 seconds, the reader allows 65 seconds including queue time and the backend allows 70 seconds. A disconnected worker fails the read. A configured socket takes precedence over the CLI and local parser. The volume contains no documents. Remove the overlay and recreate the client services to disable the reader.
 
-For a network-isolated parser, build the container with `docker build -t moldy-document-reader:4.25.82 .` and set `DOCUMENT_WORKER_IMAGE=moldy-document-reader:4.25.82` on a backend with an available container runtime. Production does not use the local Python environment. The Docker CLI and the built image must be available to the service account. Do not mount a privileged runtime socket in a web container.
+For a network-isolated parser, build the container with `docker build -t moldy-document-reader:4.25.85 .` and set `DOCUMENT_WORKER_IMAGE=moldy-document-reader:4.25.85` on a backend with an available container runtime. Production does not use the local Python environment. The Docker CLI and the built image must be available to the service account. Do not mount a privileged runtime socket in a web container.
 
 The upload form reads `/api/documents/capabilities`. The service limits concurrency to two per backend process and records transitions in run metadata. The conversation run owns each parse. A PostgreSQL row lock protects claims. The lease lasts 60 seconds and renews every 15 seconds. A timeout or worker process exit with code 137 or 143 triggers one fresh attempt. A recovered chat run can replace an expired attempt, and late results are discarded. One process can reuse the same in-flight parse or a successful result for an authorized user with matching source, digest, worker, format and page selection. The process holds up to 32 results of at most 1 MiB each for 60 seconds. The cache and queue are local to the process. Disabling the image in production removes Office and Hangul from the upload list without rewriting saved files.
+
+## Engine updates
+
+Dependabot checks the document worker for Kordoc updates daily once the configuration reaches the default branch. Review the exact dependency and lockfile changes together. The reader workflow builds with the pinned model hashes and runs offline tests. For a manual update use `npm install --ignore-scripts --save-exact kordoc@VERSION` here. Compare native and scanned pages, Korean tables and previously approved excerpts before merging. An OCR model change requires an independent check of the new files and hashes. Rebuild the worker image after changing the lockfile.
 
 ## Rollout
 

@@ -1,4 +1,3 @@
-import asyncio
 import base64
 import io
 import json
@@ -9,8 +8,6 @@ import sys
 import zipfile
 from pathlib import Path
 from xml.sax.saxutils import unescape
-
-from kordoc import AsyncKordocClient, KordocConfig
 
 
 def raster_pages(data: bytes) -> set[int]:
@@ -26,32 +23,6 @@ def raster_pages(data: bytes) -> set[int]:
         for row in report.stdout.splitlines()
         if (fields := row.split()) and fields[0].isdigit()
     }
-
-
-async def pdf_content(client: AsyncKordocClient, data: bytes, pages: list[int]) -> str:
-    if len(pages) > 8 or any(page < 1 or page > 100000 for page in pages):
-        raise ValueError("Invalid page selection")
-    options = {"pages": ",".join(map(str, pages))} if pages else {}
-    result = await client.parse_bytes(data, suffix=".pdf", images=False, ocr=bool(pages), **options)
-    if not result.success or not result.pages:
-        raise ValueError("Unable to read PDF")
-    if pages and any(w.get("code") == "OCR_FAILED" for w in result.warnings):
-        raise SystemExit(78)
-    native = {}
-    for item in result.pages:
-        number = item["pageNumber"]
-        if pages and number not in pages:
-            continue
-        text = re.sub(r"!\[image\]\(image_\d+\.\w+\)", "", item["markdown"]).strip()
-        if text:
-            native[number] = text
-    if pages:
-        return json.dumps(native, ensure_ascii=False)
-    images = await asyncio.to_thread(raster_pages, data)
-    scans = sorted(images - native.keys())
-    if not native and not scans:
-        raise ValueError("Empty PDF")
-    return json.dumps({"native": native, "scans": scans}, ensure_ascii=False)
 
 
 def render_page(data: bytes) -> None:
@@ -92,35 +63,43 @@ def document_title(data: bytes, markdown: str) -> str:
     return markdown
 
 
-async def parse() -> None:
-    root = Path(__file__).parent
-    config = KordocConfig(
-        cli=root / "node_modules/kordoc/dist/cli.js",
-        env={
-            "KORDOC_OFFLINE": "1",
-            "KORDOC_MODEL_CACHE": os.getenv("KORDOC_MODEL_CACHE", "/models"),
-        },
-        max_worker_rss_bytes=1024**3,
-        max_response_bytes=32 * 1024**2,
-        request_timeout=55,
-    )
+def parse() -> None:
     data = sys.stdin.buffer.read(20 * 1024**2 + 1)
     if len(data) > 20 * 1024**2:
         raise ValueError("Input too large")
-    if sys.argv[1] == ".preview":
-        await asyncio.to_thread(render_page, data)
+    suffix = sys.argv[1]
+    if suffix == ".preview":
+        render_page(data)
         return
-    async with AsyncKordocClient(config) as client:
-        if sys.argv[1] == ".pdf":
-            text = await pdf_content(client, data, [int(n) for n in sys.argv[2:]])
-            print(json.dumps({"text": text, "warnings": 0}, ensure_ascii=False))
-            return
-        result = await client.parse_bytes(data, suffix=sys.argv[1], ocr=False)
-        text = result.markdown
-        if sys.argv[1] == ".docx":
-            text = document_title(data, text)
-        print(json.dumps({"text": text[:2000000], "warnings": len(result.warnings)}))
+    child = subprocess.run(  # noqa: S603
+        [  # noqa: S607
+            "node",
+            "--max-old-space-size=512",
+            str(Path(__file__).with_name("engine.mjs")),
+            *sys.argv[1:],
+        ],
+        input=data,
+        stdout=subprocess.PIPE,
+        env={
+            "PATH": os.environ["PATH"],
+            "KORDOC_OFFLINE": "1",
+            "KORDOC_MODEL_CACHE": os.getenv("KORDOC_MODEL_CACHE", "/models"),
+        },
+        timeout=55,
+    )
+    if child.returncode:
+        raise SystemExit(137 if child.returncode < 0 else child.returncode)
+    result = json.loads(child.stdout)
+    if suffix == ".pdf" and len(sys.argv) == 2:
+        native = json.loads(result["text"])
+        scans = sorted(raster_pages(data) - {int(key) for key in native})
+        if not native and not scans:
+            raise ValueError("Empty PDF")
+        result["text"] = json.dumps({"native": native, "scans": scans}, ensure_ascii=False)
+    if suffix == ".docx":
+        result["text"] = document_title(data, result["text"])
+    print(json.dumps(result, ensure_ascii=False))
 
 
 if __name__ == "__main__":
-    asyncio.run(parse())
+    parse()

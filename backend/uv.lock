@@ -1126,15 +1126,6 @@ wheels = [
 ]
 
 [[package]]
-name = "kordoc"
-version = "0.2.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/48/46/e59c190fc3d3fa7ef01b9ed45b8db8b47baabf712cc097d5752391e09333/kordoc-0.2.1.tar.gz", hash = "sha256:54d825986c85e60f18fa1d45ead1a72ac5295d5da804c0904cd98a13374e181f", size = 45120, upload-time = "2026-10-21T14:57:32.8Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/f8/14/0881cea290b6838199af3f74a6bca76cc1140e1623712c136a4d23253d53/kordoc-0.2.1-py3-none-any.whl", hash = "sha256:249888861e46eea35f7216da6b2791b801583bb171e9442bf7c6c6a5fbeacb47", size = 29124, upload-time = "2026-10-21T14:57:31.468Z" },
-]
-
-[[package]]
 name = "langchain"
 version = "1.5.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1605,7 +1596,6 @@ dev = [
 dev = [
     { name = "aiosqlite" },
     { name = "coverage" },
-    { name = "kordoc" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -1673,7 +1663,6 @@ provides-extras = ["dev"]
 dev = [
     { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "coverage", specifier = ">=7.13.5" },
-    { name = "kordoc", specifier = "==0.2.1" },
     { name = "pyright", specifier = ">=1.1" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-asyncio", specifier = ">=0.23" },
