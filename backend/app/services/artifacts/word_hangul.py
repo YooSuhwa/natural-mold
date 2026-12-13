@@ -119,7 +119,7 @@ def fragment(data: bytes) -> tuple[bytes, Element, bytes | None]:
             drawing = node.find(_WORD + "r/" + _WORD + "drawing")
             if drawing is not None:
                 if text(node):
-                    raise ValueError("Inline caption")
+                    raise ValueError("Unsupported inline caption")
                 content, image = picture(drawing, parts)
             else:
                 content = html.escape(text(node))
