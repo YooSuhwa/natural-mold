@@ -350,7 +350,13 @@ async def test_equal_pdfs_share_a_complete_requested_page(tmp_path, window, padd
     )
     await mid.awrap_model_call(request, handler)
     assert handler.await_args
-    assert str(handler.await_args.args[0].messages[0].content).count("complete result") == 1
+    sent = handler.await_args.args[0]
+    assert str(sent.messages[0].content).count("complete result") == 1
+    assert sent.system_message and "[doc1:p2]" in sent.system_message.text
+    assert "[doc2:p2]" not in sent.system_message.text
+    assert "complete result" not in sent.system_message.text
+    assert "scan.pdf" not in sent.system_message.text
+    assert request.system_message is None
     assert receipt.await_args and len(receipt.await_args.args[0]) == 1
     assert receipt.await_args.args[0][0]["cited"]
 
@@ -408,3 +414,84 @@ async def test_long_form_delivers_requested_table_units_and_exact_range(tmp_path
     item = receipt.await_args.args[0][0]
     assert item["selection"].endswith("–301")
     assert item["range_sha256"]
+
+
+@pytest.mark.asyncio
+async def test_kordoc_pdf_page_text_used_for_prompt_and_range(tmp_path, monkeypatch):
+    import json
+    import uuid
+
+    from app.services import document_jobs
+
+    f = _file(tmp_path, "table.pdf", "application/pdf", _pdf("legacy", ""))
+    f = replace(f, digest=hashlib.sha256(f.path.read_bytes()).hexdigest())
+    jobs = document_jobs.DocumentJobs(AsyncMock(), uuid.uuid4(), uuid.uuid4())
+    monkeypatch.setattr(jobs, "record", AsyncMock())
+    monkeypatch.setattr(document_jobs, "worker_available", lambda: True)
+    monkeypatch.setattr(document_jobs, "ocr_available", lambda: True)
+    parser = AsyncMock(
+        side_effect=[
+            (json.dumps({"native": {"1": "| 사업 | 지원 |"}, "scans": [2]}), 0),
+            ('{"2":"74352"}', 0),
+        ]
+    )
+    monkeypatch.setattr(document_jobs, "parse_document", parser)
+    handler, _ = await call(f, "pdf", question="1쪽을 읽어 줘", recognize=jobs.recognize)
+    assert handler.await_args and "| 사업 | 지원 |" in str(handler.await_args.args[0].messages)
+    assert "legacy" not in str(handler.await_args.args[0].messages)
+    assert parser.await_count == 2
+
+    from app.agent_runtime.document_tools import pdf_range
+
+    pages = await jobs.recognize(f.id, f.path, f.digest)
+    excerpt = pdf_range(f.path, 1, 2, pages)
+    assert "legacy" not in excerpt
+    assert "[1쪽] | 사업 | 지원 |" in excerpt and "[2쪽] [OCR" in excerpt and "74352" in excerpt
+    assert parser.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_pdf_worker_failure_does_not_change_reader_or_publish_text(tmp_path, monkeypatch):
+    import uuid
+
+    from app.services import document_jobs
+
+    f = _file(tmp_path, "unread.pdf", "application/pdf", _pdf("legacy should stay hidden"))
+    f = replace(f, digest=hashlib.sha256(f.path.read_bytes()).hexdigest())
+    jobs = document_jobs.DocumentJobs(AsyncMock(), uuid.uuid4(), uuid.uuid4())
+    record = AsyncMock()
+    monkeypatch.setattr(jobs, "record", record)
+    monkeypatch.setattr(document_jobs, "worker_available", lambda: True)
+    monkeypatch.setattr(document_jobs, "parse_document", AsyncMock(return_value=("{}", 0)))
+    handler, receipt = await call(f, "pdf", recognize=jobs.recognize)
+    handler.assert_not_awaited()
+    receipt.assert_not_awaited()
+    assert record.await_args and record.await_args.args[1] == "failed"
+
+
+def test_table_headers_outweigh_incidental_korean_suffix():
+    from app.agent_runtime.document_tools import matching_lines
+
+    text = (
+        "지원과제수 | 지원기간 | 지원한도 | 지원비율\n"
+        "스마트공장 | 30개사 | 21개월 | 6억원 | 50%\n"
+        + "지원기간과 지원한도는 변경 가능\n" * 196
+        + "비수도권은 자부담비율을 차등 적용"
+    )
+    result = matching_lines(
+        text, "스마트공장의 지원 과제수와 지원기간, 지원한도, 비율을 알려 주세요.", 4096
+    )
+    assert result and "30개사" in result[0] and result[1].startswith("L1–")
+
+
+@pytest.mark.asyncio
+async def test_tool_cannot_expand_an_incomplete_copy_and_keeps_chat_alive():
+    loader = AsyncMock()
+    tools = DocumentTools(AttachmentInputs({}, False, load=loader))
+    alias = tools.alias("copy")
+    tools.restricted.add("copy")
+    for name in (alias, "doc99"):
+        reply = await tools.tools()[1].ainvoke({"alias": name, "first": 101, "last": 101})
+        assert "unavailable" in reply
+    loader.assert_not_awaited()
+    assert not tools.handles

@@ -63,8 +63,10 @@ async def test_document_tools_only_expand_an_authorized_alias(tmp_path):
     read = tools.tools()[1]
     alias = tools.alias(file.id)
     args = {"alias": alias, "first": 3, "last": 3}
+    denied = await read.ainvoke({**args, "alias": "../file.pdf"})
+    assert "unavailable" in denied and not tools.handles
     with pytest.raises(ValueError, match="Unknown document"):
-        await read.ainvoke({**args, "alias": "../file.pdf"})
+        await tools.file("../file.pdf")
     handle = await read.ainvoke(args)
     assert "last" not in handle
     request = SimpleNamespace(
@@ -120,7 +122,9 @@ async def test_missing_ocr_model_does_not_fabricate_text(tmp_path, monkeypatch):
     data = b"sample"
     path = tmp_path / "test.pdf"
     path.write_bytes(data)
-    monkeypatch.setattr(document_jobs, "scan_pages", lambda _: [3])
+    monkeypatch.setattr(document_jobs, "worker_available", lambda: True)
+    native = AsyncMock(return_value=('{"native":{},"scans":[3]}', 0))
+    monkeypatch.setattr(document_jobs, "parse_document", native)
     monkeypatch.setattr(document_jobs, "ocr_available", lambda: False)
     jobs = document_jobs.DocumentJobs(AsyncMock(), uuid.uuid4(), uuid.uuid4())
     record = AsyncMock()
@@ -128,7 +132,8 @@ async def test_missing_ocr_model_does_not_fabricate_text(tmp_path, monkeypatch):
     assert await jobs.recognize("id", path, hashlib.sha256(data).hexdigest()) == {
         3: "OCR unavailable"
     }
-    record.assert_awaited_once_with("id", "ocr_unavailable", 1)
+    record.assert_awaited_with("id", "ocr_unavailable", 1)
+    native.assert_awaited_once_with(data, ".pdf", None)
     monkeypatch.setattr(document_jobs, "ocr_available", lambda: True)
     monkeypatch.setattr(
         document_jobs, "parse_document", AsyncMock(side_effect=document_jobs.OcrUnavailableError)
@@ -138,10 +143,15 @@ async def test_missing_ocr_model_does_not_fabricate_text(tmp_path, monkeypatch):
     }
     assert record.await_args is not None
     assert record.await_args.args == ("id", "ocr_unavailable", 1)
-    monkeypatch.setattr(document_jobs, "scan_pages", lambda _: [*range(1, 9), 101])
+    data = b"long"
+    path.write_bytes(data)
     parser = AsyncMock()
     monkeypatch.setattr(document_jobs, "parse_document", parser)
-    parser.side_effect = [("{}", 0), ('{"101":"last","1":"first"}', 0)]
+    parser.side_effect = [
+        ('{"native":{},"scans":[1,2,3,4,5,6,7,8,101]}', 0),
+        ("{}", 0),
+        ('{"101":"last","1":"first"}', 0),
+    ]
     failed = await jobs.recognize("id", path, hashlib.sha256(data).hexdigest())
     assert failed[1] == "OCR failed" and failed[101] == "OCR limit reached"
     parser.reset_mock()

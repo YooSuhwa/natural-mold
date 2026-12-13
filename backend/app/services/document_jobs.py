@@ -23,7 +23,7 @@ from app.config import settings
 from app.database import tenant_sessions
 from app.models.conversation_run import ConversationRun
 from app.services.document_cache import ParseKey, cache
-from app.storage.document_formats import DOCUMENT_MIMES
+from app.storage.document_formats import DOCUMENT_MIMES, PdfPages
 from app.storage.document_formats import enabled_formats as enabled_formats
 
 MAX_WORKER_BYTES = 20 * 1024**2
@@ -128,11 +128,36 @@ def ocr_available() -> bool:
         return False
     if settings.document_worker_image or settings.document_worker_socket:
         return settings.document_ocr_enabled
-    return bool(
-        shutil.which("pdftoppm")
-        and shutil.which("tesseract")
-        and all((ROOT / f".venv/models/{lang}.traineddata").is_file() for lang in ("kor", "eng"))
+    return all(
+        (ROOT / "ocr-models" / "ppocr" / name).is_file()
+        for name in ("det.onnx", "rec_korean.onnx", "rec_korean.yml")
     )
+
+
+def decode_pdf(text: str) -> tuple[dict[int, str], list[int]]:
+    result = json.loads(text)
+    if (
+        not isinstance(result, dict)
+        or not isinstance(result.get("native"), dict)
+        or not isinstance(result.get("scans"), list)
+    ):
+        raise ValueError("Invalid PDF result")
+    native = {}
+    for key, body in result["native"].items():
+        if (
+            not key.isdecimal()
+            or not 1 <= int(key) <= 100000
+            or not isinstance(body, str)
+            or not body.strip()
+        ):
+            raise ValueError("Invalid PDF text")
+        native[int(key)] = body
+    pages = result["scans"]
+    if (not pages and not native) or any(
+        type(n) is not int or not 1 <= n <= 100000 or n in native for n in pages
+    ):
+        raise ValueError("Invalid PDF pages")
+    return native, pages
 
 
 def scan_pages(data: bytes) -> list[int]:
@@ -178,8 +203,10 @@ async def parse_document(
         ):
             raise ValueError("Page rendering unavailable")
     elif suffix == ".pdf":
-        if not pages or len(pages) > 8 or not await asyncio.to_thread(ocr_available):
-            raise ValueError("OCR unavailable")
+        if not await asyncio.to_thread(worker_available):
+            raise ValueError("PDF worker unavailable")
+        if pages and (len(pages) > OCR_PAGE_LIMIT or not await asyncio.to_thread(ocr_available)):
+            raise OcrUnavailableError
     elif suffix.lstrip(".") not in DOCUMENT_MIMES or not await asyncio.to_thread(worker_available):
         raise ValueError("worker unavailable")
     if path := settings.document_worker_socket:
@@ -210,9 +237,8 @@ async def parse_document(
     env = {"PATH": os.environ["PATH"], "KORDOC_OFFLINE": "1"}
     if pages:
         command.extend(map(str, pages))
-        if not settings.document_worker_image:
-            env["TESSDATA_PREFIX"] = str(ROOT / ".venv/models")
-            env["OMP_THREAD_LIMIT"] = "1"
+    if not settings.document_worker_image:
+        env["KORDOC_MODEL_CACHE"] = str(ROOT / "ocr-models")
     async with LIMIT:
         proc = await asyncio.create_subprocess_exec(
             *command,
@@ -485,6 +511,8 @@ class DocumentJobs:
                 while not (await asyncio.wait({task}, timeout=15))[0]:
                     await self.record(key, status, lease=lease)
                 text, warnings = task.result()
+                if suffix == ".pdf" and not pages:
+                    decode_pdf(text)
                 if pages:
                     values = json.loads(text)
                     warnings = sum(not (values.get(str(page)) or "").strip() for page in pages)
@@ -518,14 +546,31 @@ class DocumentJobs:
         data = await asyncio.to_thread(path.read_bytes)
         if not digest or hashlib.sha256(data).hexdigest() != digest:
             raise ValueError("Document changed")
+        if not (
+            settings.document_worker_socket
+            or settings.document_worker_image
+            or await asyncio.to_thread(worker_available)
+        ):
+            try:
+                pages = await asyncio.to_thread(scan_pages, data)
+            except Exception:
+                await self.record(key, "failed")
+                return {}
+            await self.record(key, "ocr_unavailable" if pages else "ready", len(pages))
+            return dict.fromkeys(pages, "OCR unavailable")
         try:
-            pages = await asyncio.to_thread(scan_pages, data)
-        except Exception:
-            await self.record(key, "failed")
-            return {}
+            text, _ = await self.consume(key, data, ".pdf")
+            native, pages = decode_pdf(text)
+        except (ValueError, OSError, TimeoutError):
+            return PdfPages({}, {})
         if not pages:
-            await self.record(key, "ready")
-            return {}
+            return PdfPages(native, {})
+        scans = await self._ocr(key, data, pages, requested)
+        return PdfPages(native, scans)
+
+    async def _ocr(
+        self, key: str, data: bytes, pages: list[int], requested: int | None
+    ) -> dict[int, str]:
         if requested is not None and requested in pages:
             pages = [requested, *(number for number in pages if number != requested)]
         if not await asyncio.to_thread(ocr_available):

@@ -6,7 +6,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import zipfile
 from pathlib import Path
 from xml.sax.saxutils import unescape
@@ -14,47 +13,45 @@ from xml.sax.saxutils import unescape
 from kordoc import AsyncKordocClient, KordocConfig
 
 
-def recognize(data: bytes, pages: list[int]) -> None:
-    if not pages or len(pages) > 8 or min(pages) < 1 or max(pages) > 100000:
-        raise ValueError("Invalid page selection")
-    languages = subprocess.run(  # noqa: S603
-        ["tesseract", "--list-langs"],  # noqa: S607
+def raster_pages(data: bytes) -> set[int]:
+    report = subprocess.run(  # noqa: S603
+        ["pdfimages", "-list", "-"],  # noqa: S607
+        input=data,
         capture_output=True,
-        timeout=5,
+        timeout=10,
+        check=True,
     )
-    if languages.returncode or not {b"kor", b"eng"}.issubset(languages.stdout.splitlines()):
+    return {
+        int(fields[0])
+        for row in report.stdout.splitlines()
+        if (fields := row.split()) and fields[0].isdigit()
+    }
+
+
+async def pdf_content(client: AsyncKordocClient, data: bytes, pages: list[int]) -> str:
+    if len(pages) > 8 or any(page < 1 or page > 100000 for page in pages):
+        raise ValueError("Invalid page selection")
+    options = {"pages": ",".join(map(str, pages))} if pages else {}
+    result = await client.parse_bytes(data, suffix=".pdf", images=False, ocr=bool(pages), **options)
+    if not result.success or not result.pages:
+        raise ValueError("Unable to read PDF")
+    if pages and any(w.get("code") == "OCR_FAILED" for w in result.warnings):
         raise SystemExit(78)
-    results = {}
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "source.pdf"
-        path.write_bytes(data)
-        for page in pages:
-            image = subprocess.run(  # noqa: S603
-                [  # noqa: S607
-                    "pdftoppm",
-                    "-singlefile",
-                    "-scale-to",
-                    "3000",
-                    "-gray",
-                    "-f",
-                    str(page),
-                    "-l",
-                    str(page),
-                    str(path),
-                ],  # noqa: S607
-                capture_output=True,
-                timeout=10,
-                check=True,
-            ).stdout
-            result = subprocess.run(  # noqa: S603
-                ["tesseract", "stdin", "stdout", "-l", "eng+kor"],  # noqa: S607
-                input=image,
-                capture_output=True,
-                timeout=15,
-                check=True,
-            )
-            results[page] = result.stdout.decode().strip()[:50000]
-    print(json.dumps({"text": json.dumps(results, ensure_ascii=False), "warnings": 0}))
+    native = {}
+    for item in result.pages:
+        number = item["pageNumber"]
+        if pages and number not in pages:
+            continue
+        text = re.sub(r"!\[image\]\(image_\d+\.\w+\)", "", item["markdown"]).strip()
+        if text:
+            native[number] = text
+    if pages:
+        return json.dumps(native, ensure_ascii=False)
+    images = await asyncio.to_thread(raster_pages, data)
+    scans = sorted(images - native.keys())
+    if not native and not scans:
+        raise ValueError("Empty PDF")
+    return json.dumps({"native": native, "scans": scans}, ensure_ascii=False)
 
 
 def render_page(data: bytes) -> None:
@@ -113,10 +110,11 @@ async def parse() -> None:
     if sys.argv[1] == ".preview":
         await asyncio.to_thread(render_page, data)
         return
-    if sys.argv[1] == ".pdf":
-        recognize(data, [int(n) for n in sys.argv[2:]])
-        return
     async with AsyncKordocClient(config) as client:
+        if sys.argv[1] == ".pdf":
+            text = await pdf_content(client, data, [int(n) for n in sys.argv[2:]])
+            print(json.dumps({"text": text, "warnings": 0}, ensure_ascii=False))
+            return
         result = await client.parse_bytes(data, suffix=sys.argv[1], ocr=False)
         text = result.markdown
         if sys.argv[1] == ".docx":

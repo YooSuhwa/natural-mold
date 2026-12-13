@@ -1,3 +1,10 @@
 node_modules
 .venv
 __pycache__
+ocr-models/*
+!ocr-models/.gitignore
+!ocr-models/ppocr
+ocr-models/ppocr/*
+!ocr-models/ppocr/det.onnx
+!ocr-models/ppocr/rec_korean.onnx
+!ocr-models/ppocr/rec_korean.yml

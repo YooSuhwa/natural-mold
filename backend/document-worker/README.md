@@ -1,13 +1,17 @@
 # Document reader
 
-The chat backend sends a single, validated document on standard input. The child process returns Markdown and a warning count over stdout. It receives no service credentials. Models use the existing PDF text reader. OCR is optional. Install Poppler (pdftoppm), Tesseract and place eng.traineddata and kor.traineddata under .venv/models to enable it locally. For the container image set DOCUMENT_OCR_ENABLED=true. All PDF pages are checked for raster image objects without extractable text. At most eight scanned pages are processed per document. Embedded figures on pages with text and inline images are outside this pass. OCR output always requires checking figures against the original. No image or text cache is persisted by the parser.
+The chat backend sends a validated document to an isolated reader. Kordoc 4.25.82 returns Markdown for HWP, HWPX, DOCX, PPTX and XLSX. For PDF it returns native Markdown by original page number. Poppler (pdfimages) identifies image-only pages, including repeated scans. Kordoc’s built-in Korean PP-OCRv5 reads up to eight such pages per request, with a requested page first. pdftoppm only renders a visual preview. Compare OCR figures with the original. Embedded figures on pages with native text are outside this pass. The parser stores no document cache on disk.
 
-For local development use Node 22 on PATH and run these commands in this directory.
+The image checks the detector, recognizer and dictionary against ocr.sha256. On a connected build machine it downloads the pinned models if missing. For a build without access to the model host, run the commands below in advance and keep the verified files in ocr-models/ppocr/. The reader runs with KORDOC_OFFLINE=1 and a read-only model cache. A configured reader failure blocks the affected content. Without a configured or installed reader the legacy PDF text path remains available, without OCR.
+
+For local development install Poppler and Node 22 on PATH and run these commands in this directory.
 
 ```sh
 uv venv --python 3.12
 uv pip install --require-hashes -r requirements.txt
 npm ci --ignore-scripts --no-audit
+KORDOC_MODEL_CACHE="$PWD/ocr-models" node node_modules/kordoc/dist/cli.js check-ocr-models
+sed 's@/models/@ocr-models/@' ocr.sha256 | shasum -a 256 -c -
 ```
 
 For a separate reader on Compose, run `docker compose -f docker-compose.yml -f docker-compose.documents.yml up -d --build` from the repository root. This overlay enables Office, Hangul and OCR. Set the other flags independently. It starts an unprivileged reader without network access. Only a Unix socket volume is shared with the backend and workers. Each request carries the bytes, suffix and optional page numbers. The reader runs one isolated child at a time. A child has 56 seconds, the reader allows 65 seconds including queue time and the backend allows 70 seconds. A disconnected worker fails the read. A configured socket takes precedence over the CLI and local parser. The volume contains no documents. Remove the overlay and recreate the client services to disable the reader.

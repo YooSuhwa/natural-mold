@@ -54,6 +54,7 @@ async def test_mixed_batch_preserves_good_result_and_retries_only_the_failure(
     ):
         with pytest.raises((ValueError, OSError)):
             await read(key, data)
+    monkeypatch.setattr(document_jobs, "worker_available", lambda: False)
     for key, data in (
         ("encrypted", _pdf("private", password="locked")),
         ("corrupt", b"%PDF-invalid"),

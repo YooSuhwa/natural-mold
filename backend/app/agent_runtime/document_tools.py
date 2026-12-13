@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from langchain_core.tools import BaseTool, tool
 
 from app.config import settings
+from app.storage.document_formats import PdfPages
 
 if TYPE_CHECKING:
     from app.agent_runtime.attachment_contract import AttachmentFile, AttachmentInputs
@@ -39,12 +40,22 @@ def bounded_excerpt(
 def pdf_range(path: Path, first: int, last: int, scans: dict[int, str] | None = None) -> str:
     from pypdf import PdfReader
 
-    reader = PdfReader(path)
-    if first < 1 or last < first or last - first >= 10 or last > len(reader.pages):
+    reader = None if isinstance(scans, PdfPages) else PdfReader(path)
+    if (
+        first < 1
+        or last < first
+        or last - first >= 10
+        or (reader is not None and last > len(reader.pages))
+    ):
         raise ValueError("Invalid page range")
     results = []
     for n in range(first, last + 1):
-        text = (reader.pages[n - 1].extract_text() or "").strip()
+        if isinstance(scans, PdfPages):
+            text = scans.native.get(n, "").strip()
+        elif reader is not None:
+            text = (reader.pages[n - 1].extract_text() or "").strip()
+        else:
+            raise ValueError("No PDF source")
         if not text and scans and n in scans:
             if scans[n] in OCR_FAILURES or not scans[n].strip():
                 raise ValueError("No readable OCR result")
@@ -86,7 +97,10 @@ def matching_lines(source: str, question: str, limit: int) -> tuple[str, str] | 
     if len(source.encode()) <= limit or not question:
         return None
     terms = sorted(
-        set(re.findall(r"[가-힣A-Za-z0-9]{3,}", question[:2000].casefold())),
+        {
+            re.sub(r"(?<=[가-힣])(?:에서|으로|[의을를은는와과])$", "", word)
+            for word in re.findall(r"[가-힣A-Za-z0-9]{3,}", question[:2000].casefold())
+        },
         key=lambda s: (-len(s), s),
     )[:12]
     if not terms:
@@ -94,13 +108,14 @@ def matching_lines(source: str, question: str, limit: int) -> tuple[str, str] | 
     lines = source.splitlines()
     normalized = source.casefold()
     weights = {term: len(term) / max(1, normalized.count(term)) for term in terms}
-    best, position = 0.0, 0
+    best, position = (0, 0.0), 0
     for index, line in enumerate(lines):
         folded = line.casefold()
-        score = sum(weights[term] for term in terms if term in folded)
+        matched = [weights[term] for term in terms if term in folded]
+        score = (len(matched), sum(matched))
         if score > best:
             best, position = score, index
-    if not best or not lines[position].strip():
+    if not best[0]:
         return None
     start = end = position
     if len(lines[start].encode()) > limit:
@@ -574,10 +589,18 @@ class DocumentTools:
             )
 
     def tools(self) -> list[BaseTool]:
+        async def resolve(alias: str) -> AttachmentFile | None:
+            try:
+                return await self.file(alias)
+            except (OSError, ValueError):
+                return None
+
         @tool
         async def inspect_document(alias: str) -> str:
             """Inspect a document alias from the current chat. Returns its format and name."""
-            file = await self.file(alias)
+            file = await resolve(alias)
+            if file is None:
+                return "Document unavailable. Use only the excerpts already supplied."
             return self.handle(
                 file,
                 json.dumps({"name": file.filename, "type": file.mime_type}, ensure_ascii=False),
@@ -586,7 +609,9 @@ class DocumentTools:
         @tool
         async def read_document(alias: str, first: int, last: int) -> str:
             """Read up to 10 PDF pages or 200 text lines. 1-based, inclusive."""
-            file = await self.file(alias)
+            file = await resolve(alias)
+            if file is None:
+                return "Document unavailable. Use only the excerpts already supplied."
             if file.mime_type == "application/pdf":
                 try:
                     text = await asyncio.to_thread(
@@ -623,7 +648,9 @@ class DocumentTools:
             """Read XLSX A1:C120 incl. hidden rows. Null sum is unverified."""
             from app.storage.document_formats import enabled_formats
 
-            file = await self.file(alias)
+            file = await resolve(alias)
+            if file is None:
+                return "Document unavailable. Use only the excerpts already supplied."
 
             if "xlsx" not in enabled_formats() or not file.filename.lower().endswith(".xlsx"):
                 raise ValueError("Expected XLSX")
@@ -643,7 +670,9 @@ class DocumentTools:
                 or not 1 <= page <= 100000
             ):
                 raise ValueError("Page rendering unavailable")
-            file = await self.file(alias)
+            file = await resolve(alias)
+            if file is None:
+                return "Document unavailable. Use only the excerpts already supplied."
             if file.mime_type != "application/pdf" or not file.digest:
                 raise ValueError("Expected a pinned PDF")
             data = await asyncio.to_thread(file.path.read_bytes)

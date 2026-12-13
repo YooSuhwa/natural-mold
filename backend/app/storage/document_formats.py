@@ -12,3 +12,11 @@ DOCUMENT_MIMES = {
 def enabled_formats() -> dict[str, str]:
     allowed = {s.strip().lower() for s in settings.document_parse_formats.split(",")}
     return {k: v for k, v in DOCUMENT_MIMES.items() if k in allowed}
+
+
+class PdfPages(dict[int, str]):
+    """OCR results by page, with the native text from the same verified PDF."""
+
+    def __init__(self, native: dict[int, str], scans: dict[int, str]):
+        super().__init__(scans)
+        self.native = native
