@@ -25,8 +25,7 @@ import base64
 import hashlib
 import io
 import logging
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -34,14 +33,31 @@ from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_core.messages import AnyMessage, BaseMessage, HumanMessage
 from langgraph.types import Overwrite
 
+from app.agent_runtime.attachment_contract import (
+    ATTACHMENT_REFS_KEY as ATTACHMENT_REFS_KEY,
+)
+from app.agent_runtime.attachment_contract import (
+    MAX_IMAGES_PER_CALL as MAX_IMAGES_PER_CALL,
+)
+from app.agent_runtime.attachment_contract import (
+    AttachmentFile as AttachmentFile,
+)
+from app.agent_runtime.attachment_contract import (
+    AttachmentInputs as AttachmentInputs,
+)
+from app.agent_runtime.attachment_contract import (
+    _refs_of,
+)
+from app.agent_runtime.attachment_contract import (
+    attachment_question as attachment_question,
+)
 from app.agent_runtime.document_tools import DocumentTools
 from app.agent_runtime.model_input_receipt import content_digest
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
-from app.services.artifact_paths import DOCUMENT_MIMES
+from app.storage.document_formats import DOCUMENT_MIMES
 
 logger = logging.getLogger(__name__)
 
-ATTACHMENT_REFS_KEY = "moldy_attachments"
 STEER_ATTACHMENT_PROJECTION = "moldy_steer_attachment_projection"
 FORK_APPEND_COUNT = "_moldy_attachment_append_count"
 MAX_DESCRIPTION_INPUT_CHARS = 8000
@@ -52,34 +68,8 @@ AttachmentForm = Literal[
 
 MAX_IMAGE_BYTES = 3_750_000
 MAX_IMAGE_SIDE = 1568
-MAX_IMAGES_PER_CALL = 8
 MAX_TEXT_CHARS = 50_000
 _PROVIDER_IMAGE_MIMES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
-
-
-@dataclass(frozen=True, slots=True)
-class AttachmentFile:
-    """A conversation attachment the run may read, resolved before the graph runs."""
-
-    id: str
-    filename: str
-    mime_type: str
-    path: Path
-    digest: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class AttachmentInputs:
-    """What the attachment middleware of one run may read."""
-
-    files: Mapping[str, AttachmentFile]
-    supports_vision: bool | None
-    describe_image: Callable[[Mapping[str, Any], str], Awaitable[str]] | None = None
-    load: Callable[[Collection[str]], Awaitable[Mapping[str, AttachmentFile]]] | None = None
-
-    receipt: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None
-    recognize: Callable[[str, Path, str | None], Awaitable[dict[int, str]]] | None = None
-    parse: Callable[[str, Path, str, str, str | None], Awaitable[str]] | None = None
 
 
 def _base_mime(mime: str) -> str:
@@ -270,30 +260,6 @@ def _read_image(path: Path, mime_type: str) -> tuple[bytes, str] | None:
     if len(encoded) > MAX_IMAGE_BYTES:
         return None
     return encoded, "image/png" if keeps_alpha else "image/jpeg"
-
-
-def _refs_of(message: BaseMessage) -> list[Mapping[str, Any]]:
-    if message.type != "human":
-        return []
-    refs = message.additional_kwargs.get(ATTACHMENT_REFS_KEY)
-    if not isinstance(refs, list):
-        return []
-    return [ref for ref in refs if isinstance(ref, Mapping) and isinstance(ref.get("id"), str)]
-
-
-def attachment_question(content: Any) -> str:
-    """Only the text submitted with this attachment can reach its auxiliary model."""
-    if isinstance(content, str):
-        return content.strip()
-    if isinstance(content, list):
-        return "\n".join(
-            block["text"]
-            for block in content
-            if isinstance(block, dict)
-            and block.get("type") == "text"
-            and isinstance(block.get("text"), str)
-        ).strip()
-    return ""
 
 
 def last_attachment_question(payload: Any) -> str:

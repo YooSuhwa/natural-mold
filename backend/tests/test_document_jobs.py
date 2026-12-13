@@ -153,7 +153,9 @@ async def test_vision_page_is_expanded_only_for_the_authorized_model(monkeypatch
 
     parser = AsyncMock(return_value=("encoded-jpeg", 0))
     monkeypatch.setattr(document_jobs, "parse_document", parser)
-    tools = DocumentTools(AttachmentInputs({}, True, load=load))
+    tools = DocumentTools(
+        AttachmentInputs({}, True, load=load, render=document_jobs.render_pdf_page)
+    )
     render = next(t for t in tools.tools() if t.name == "render_page")
     assert not any(
         t.name == "render_page"

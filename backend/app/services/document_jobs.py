@@ -21,7 +21,7 @@ from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import tenant_sessions
 from app.models.conversation_run import ConversationRun
-from app.services.artifact_paths import DOCUMENT_MIMES
+from app.storage.document_formats import DOCUMENT_MIMES
 
 ROOT = Path(__file__).resolve().parents[2] / "document-worker"
 PYTHON = ROOT / ".venv/bin/python"
@@ -224,6 +224,11 @@ async def parse_document(
     if not result["text"].strip():
         raise ValueError("empty document")
     return result["text"], result["warnings"]
+
+
+async def render_pdf_page(data: bytes, page: int) -> str:
+    image, _ = await parse_document(data, ".preview", [page])
+    return image
 
 
 @dataclass(frozen=True)

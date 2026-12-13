@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Collection, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from langchain_core.messages import BaseMessage
+
+ATTACHMENT_REFS_KEY = "moldy_attachments"
+
+MAX_IMAGES_PER_CALL = 8
+
+
+@dataclass(frozen=True, slots=True)
+class AttachmentFile:
+    """A conversation attachment the run may read, resolved before the graph runs."""
+
+    id: str
+    filename: str
+    mime_type: str
+    path: Path
+    digest: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AttachmentInputs:
+    """What the attachment middleware of one run may read."""
+
+    files: Mapping[str, AttachmentFile]
+    supports_vision: bool | None
+    describe_image: Callable[[Mapping[str, Any], str], Awaitable[str]] | None = None
+    load: Callable[[Collection[str]], Awaitable[Mapping[str, AttachmentFile]]] | None = None
+
+    receipt: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None
+    render: Callable[[bytes, int], Awaitable[str]] | None = None
+    recognize: Callable[[str, Path, str | None], Awaitable[dict[int, str]]] | None = None
+    parse: Callable[[str, Path, str, str, str | None], Awaitable[str]] | None = None
+
+
+def _refs_of(message: BaseMessage) -> list[Mapping[str, Any]]:
+    if message.type != "human":
+        return []
+    refs = message.additional_kwargs.get(ATTACHMENT_REFS_KEY)
+    if not isinstance(refs, list):
+        return []
+    return [ref for ref in refs if isinstance(ref, Mapping) and isinstance(ref.get("id"), str)]
+
+
+def attachment_question(content: Any) -> str:
+    """Only the text submitted with this attachment can reach its auxiliary model."""
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        return "\n".join(
+            block["text"]
+            for block in content
+            if isinstance(block, dict)
+            and block.get("type") == "text"
+            and isinstance(block.get("text"), str)
+        ).strip()
+    return ""

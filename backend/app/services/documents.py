@@ -95,3 +95,67 @@ async def list_versions(
         ],
         "next_cursor": str(rows[limit - 1].version_number) if len(rows) > limit else None,
     }
+
+
+async def run_documents(
+    db: AsyncSession, context: OrgContext, conversation_id: UUID, run_id: UUID
+) -> dict:
+    from app.authz.conversation_run_scope import private_run_predicate
+    from app.models.conversation_run import ConversationRun
+
+    run = await db.scalar(
+        select(ConversationRun).where(
+            ConversationRun.id == run_id,
+            ConversationRun.conversation_id == conversation_id,
+            private_run_predicate(context),
+        )
+    )
+    if not run:
+        raise file_not_found()
+    fields = {"job_id", "ref_key", "revision", "attempt", "status", "warnings", "retryable"}
+    return {
+        "items": [
+            {k: v for k, v in job.items() if k in fields}
+            for job in (run.metadata_json or {}).get("document_jobs", {}).values()
+        ]
+    }
+
+
+async def message_evidence(
+    db: AsyncSession, context: OrgContext, conversation_id: UUID, message_id: UUID
+) -> dict:
+    from app.authz.conversation_run_scope import private_run_predicate
+    from app.models.conversation_run import ConversationRun
+    from app.models.message_event import MessageEvent
+    from app.services.chat.document_inputs import evidence_for_run
+
+    run = await db.scalar(
+        select(ConversationRun).where(
+            ConversationRun.id == message_id,
+            ConversationRun.conversation_id == conversation_id,
+            private_run_predicate(context),
+        )
+    )
+    if not run:
+        rows = await db.execute(
+            select(MessageEvent.assistant_msg_id, MessageEvent.linked_message_ids).where(
+                MessageEvent.conversation_id == conversation_id
+            )
+        )
+        matches = [rid for rid, ids in rows if str(message_id) in (ids or [])]
+        if len(matches) != 1:
+            raise file_not_found()
+        try:
+            rid = UUID(matches[0])
+        except ValueError as exc:
+            raise file_not_found() from exc
+        run = await db.scalar(
+            select(ConversationRun).where(
+                ConversationRun.id == rid,
+                ConversationRun.conversation_id == conversation_id,
+                private_run_predicate(context),
+            )
+        )
+    if not run:
+        raise file_not_found()
+    return {"items": await evidence_for_run(db, context, run)}

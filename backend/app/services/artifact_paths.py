@@ -6,15 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.storage.artifact_paths import ArtifactPathError, validate_artifact_relative_path
+from app.storage.document_formats import DOCUMENT_MIMES
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
-DOCUMENT_MIMES = {
-    "hwp": "application/x-hwp",
-    "hwpx": "application/x-hwpx",
-    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-}
 
 
 @dataclass(frozen=True)

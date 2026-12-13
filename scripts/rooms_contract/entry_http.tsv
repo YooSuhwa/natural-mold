@@ -27,6 +27,12 @@ PATCH	/api/artifacts/{artifact_id}	related	deny-related-row
 GET	/api/artifacts/{artifact_id}/content	related	deny-related-row
 GET	/api/artifacts/{artifact_id}/download	related	deny-related-row
 POST	/api/artifacts/{artifact_id}/opened	related	deny-related-row
+POST	/api/artifacts/{artifact_id}/proposals	body.target_conversation_id,related	deny-room-id
+DELETE	/api/artifacts/{artifact_id}/proposals/{proposal_id}	related	deny-related-row
+GET	/api/artifacts/{artifact_id}/proposals/{proposal_id}	related	deny-related-row
+POST	/api/artifacts/{artifact_id}/proposals/{proposal_id}/commit	related	deny-related-row
+GET	/api/artifacts/{artifact_id}/proposals/{proposal_id}/preview	related	deny-related-row
+GET	/api/artifacts/{artifact_id}/versions	related	deny-related-row
 GET	/api/audit-events	query.run_id,related	safe-room-audit
 POST	/api/builder	related	separate-resource
 GET	/api/builder/{session_id}	related	separate-resource
@@ -69,6 +75,7 @@ POST	/api/conversations/{conversation_id}/independent-jobs/{job_id}/cancel	path.
 GET	/api/conversations/{conversation_id}/independent-jobs/{job_id}/progress	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/messages	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/messages/switch-branch	path.conversation_id	deny-room-id
+GET	/api/conversations/{conversation_id}/messages/{message_id}/evidence	path.conversation_id	deny-room-id
 DELETE	/api/conversations/{conversation_id}/pinned-summary	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/pinned-summary	path.conversation_id	deny-room-id
 PUT	/api/conversations/{conversation_id}/pinned-summary	path.conversation_id	deny-room-id
@@ -83,6 +90,7 @@ GET	/api/conversations/{conversation_id}/run-message-links	path.conversation_id	
 GET	/api/conversations/{conversation_id}/runs/active	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/runs/{run_id}	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/runs/{run_id}/cancel	path.conversation_id	deny-room-id
+GET	/api/conversations/{conversation_id}/runs/{run_id}/documents	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/runs/{run_id}/independent-jobs	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/runs/{run_id}/mcp-apps/{tool_call_id}	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/runs/{run_id}/mcp-apps/{tool_call_id}	path.conversation_id	deny-room-id

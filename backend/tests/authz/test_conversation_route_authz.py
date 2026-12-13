@@ -77,10 +77,36 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
         if isinstance(route, APIRoute) and route.endpoint.__module__ in DOMAIN_MODULES
         for method in route.methods
     ]
-    assert len(routes) == 107
+    artifact = "/api/artifacts/{artifact_id}"
+    proposal = artifact + "/proposals/{proposal_id}"
+    private_artifacts = {
+        ("GET", artifact + "/versions"),
+        ("POST", artifact + "/proposals"),
+        ("GET", proposal),
+        ("DELETE", proposal),
+        ("GET", proposal + "/preview"),
+        ("POST", proposal + "/commit"),
+    }
+    documents = {
+        ("GET", "/api/documents/capabilities"),
+        ("GET", "/api/documents/attachments"),
+    }
+    policies = {
+        (method, r.path): policy_of(r.endpoint)
+        for r in app.routes
+        if isinstance(r, APIRoute)
+        for method in r.methods
+    }
+    for operation in private_artifacts:
+        assert policies[operation] == PRIVATE("conversation_artifacts", param="artifact_id")
+    for operation in documents:
+        assert policies[operation] == PRIVATE("message_attachments")
+    assert len(routes) == 117
     conversation = "/api/conversations/{conversation_id}"
     protocol = conversation + "/ag-ui"
     scoped_routes = {
+        ("GET", conversation + "/messages/{message_id}/evidence"),
+        ("GET", conversation + "/runs/{run_id}/documents"),
         ("POST", protocol + "/runs"),
         ("GET", protocol + "/snapshot"),
         ("GET", protocol + "/stream"),

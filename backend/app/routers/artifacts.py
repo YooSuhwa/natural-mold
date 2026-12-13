@@ -16,7 +16,7 @@ from app.schemas.artifact import (
     ArtifactLibraryStats,
     ArtifactSummary,
 )
-from app.services import artifact_service
+from app.services import artifact_service, documents
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
 from app.services.artifacts import proposals
 from app.services.artifacts.library import _get_owned_artifact_with_version
@@ -375,27 +375,7 @@ async def run_documents(
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ) -> dict:
-    from sqlalchemy import select
-
-    from app.authz.conversation_run_scope import private_run_predicate
-    from app.models.conversation_run import ConversationRun
-
-    run = await db.scalar(
-        select(ConversationRun).where(
-            ConversationRun.id == run_id,
-            ConversationRun.conversation_id == conversation_id,
-            private_run_predicate(context),
-        )
-    )
-    if not run:
-        raise file_not_found()
-    fields = {"job_id", "ref_key", "revision", "attempt", "status", "warnings", "retryable"}
-    return {
-        "items": [
-            {k: v for k, v in job.items() if k in fields}
-            for job in (run.metadata_json or {}).get("document_jobs", {}).values()
-        ]
-    }
+    return await documents.run_documents(db, context, conversation_id, run_id)
 
 
 @router.get(
@@ -409,43 +389,7 @@ async def message_evidence(
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ) -> dict:
-    from sqlalchemy import select
-
-    from app.authz.conversation_run_scope import private_run_predicate
-    from app.models.conversation_run import ConversationRun
-    from app.models.message_event import MessageEvent
-    from app.services.chat.document_inputs import evidence_for_run
-
-    run = await db.scalar(
-        select(ConversationRun).where(
-            ConversationRun.id == message_id,
-            ConversationRun.conversation_id == conversation_id,
-            private_run_predicate(context),
-        )
-    )
-    if not run:
-        rows = await db.execute(
-            select(MessageEvent.assistant_msg_id, MessageEvent.linked_message_ids).where(
-                MessageEvent.conversation_id == conversation_id
-            )
-        )
-        matches = [rid for rid, ids in rows if str(message_id) in (ids or [])]
-        if len(matches) != 1:
-            raise file_not_found()
-        try:
-            rid = uuid.UUID(matches[0])
-        except ValueError as exc:
-            raise file_not_found() from exc
-        run = await db.scalar(
-            select(ConversationRun).where(
-                ConversationRun.id == rid,
-                ConversationRun.conversation_id == conversation_id,
-                private_run_predicate(context),
-            )
-        )
-    if not run:
-        raise file_not_found()
-    return {"items": await evidence_for_run(db, context, run)}
+    return await documents.message_evidence(db, context, conversation_id, message_id)
 
 
 @router.post("/api/artifacts/{artifact_id}/proposals", status_code=202)

@@ -15,7 +15,7 @@ from langchain_core.tools import BaseTool, tool
 from app.config import settings
 
 if TYPE_CHECKING:
-    from app.agent_runtime.attachment_inputs import AttachmentFile, AttachmentInputs
+    from app.agent_runtime.attachment_contract import AttachmentFile, AttachmentInputs
 
 
 def pdf_range(path: Path, first: int, last: int, scans: dict[int, str] | None = None) -> str:
@@ -85,9 +85,12 @@ class DocumentTools:
         if not file:
             raise ValueError("Document unavailable")
         if file.digest:
-            from app.services.artifacts.content import _sha256_file
 
-            if await _sha256_file(file.path) != file.digest:
+            def verify() -> str:
+                with file.path.open("rb") as stream:
+                    return hashlib.file_digest(stream, "sha256").hexdigest()
+
+            if await asyncio.to_thread(verify) != file.digest:
                 raise ValueError("Document changed")
         return file
 
@@ -122,7 +125,7 @@ class DocumentTools:
         files: dict[str, AttachmentFile],
         window: int | None,
     ) -> list[dict[str, Any]]:
-        from app.agent_runtime.attachment_inputs import (
+        from app.agent_runtime.attachment_contract import (
             MAX_IMAGES_PER_CALL,
             _refs_of,
             attachment_question,
@@ -322,9 +325,11 @@ class DocumentTools:
         @tool
         async def render_page(alias: str, page: int) -> str:
             """Render one PDF page for visual inspection. Page numbering starts at 1."""
-            from app.services.document_jobs import parse_document
-
-            if self.inputs.supports_vision is not True or not 1 <= page <= 100000:
+            if (
+                self.inputs.render is None
+                or self.inputs.supports_vision is not True
+                or not 1 <= page <= 100000
+            ):
                 raise ValueError("Page rendering unavailable")
             file = await self.file(alias)
             if file.mime_type != "application/pdf" or not file.digest:
@@ -332,10 +337,10 @@ class DocumentTools:
             data = await asyncio.to_thread(file.path.read_bytes)
             if hashlib.sha256(data).hexdigest() != file.digest:
                 raise ValueError("Document changed")
-            rendered, _ = await parse_document(data, ".preview", [page])
+            rendered = await self.inputs.render(data, page)
             return self.handle(file, rendered, page, image=True)
 
         tools: list[BaseTool] = [inspect_document, read_document, read_sheet]
-        if self.inputs.supports_vision is True:
+        if self.inputs.supports_vision is True and self.inputs.render:
             tools.append(render_page)
         return tools

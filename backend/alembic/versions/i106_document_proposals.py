@@ -3,6 +3,8 @@
 import sqlalchemy as sa
 
 from alembic import op
+from app.config import settings
+from app.migrations.org_authz_v1.rls_policies import create_policy_sql, enable_sql, table_policy
 
 revision = "i106_document_proposals"
 down_revision = "i105_email_verify_attempts"
@@ -37,6 +39,15 @@ def upgrade() -> None:
         sa.UniqueConstraint("target_id", "request_id", name="uq_artifact_proposal_request"),
     )
     op.create_index("ix_artifact_proposal_parent", "artifact_proposals", ["artifact_id"])
+
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        quote = bind.dialect.identifier_preparer.quote
+        for statement in create_policy_sql(quote, table_policy(quote, "artifact_proposals")):
+            op.execute(sa.text(statement))
+        if settings.db_rls_enabled:
+            for statement in enable_sql(quote, ["artifact_proposals"]):
+                op.execute(sa.text(statement))
 
 
 def downgrade() -> None:
