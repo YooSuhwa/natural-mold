@@ -17,9 +17,10 @@ from dataclasses import dataclass, field
 from datetime import date as date_type
 from decimal import Decimal
 
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.spend_events import pending, pending_tenants, stage
+from app.services.spend_events import pending, pending_tenants, record_failure, stage
 from app.services.spend_flush import flush_by_tenant
 
 logger = logging.getLogger(__name__)
@@ -97,7 +98,16 @@ class DailySpendUpdateQueue:
             collector[1].append(entry)
             return
 
-        await stage(entry, self._session_factory)
+        try:
+            await stage(entry, self._session_factory)
+        except (ConnectionError, DBAPIError) as exc:
+            if isinstance(exc, DBAPIError) and not exc.connection_invalidated:
+                raise
+            # The server may have committed before the disconnect. A fresh
+            # transaction can safely present the same event, even for a
+            # prepared invocation with no subsequent terminal callback.
+            logger.warning("spend connection lost event_id=%s", entry.event_id)
+            await stage(entry, self._session_factory)
         try:
             self._ensure_queue().put_nowait(entry)
         except asyncio.QueueFull:
@@ -108,7 +118,17 @@ class DailySpendUpdateQueue:
         for tenant in await pending_tenants(self._session_factory):
             try:
                 entries = await pending(tenant, self._session_factory, self._batch_size)
-                await self._flush_batch(entries)
+                if not entries:
+                    continue
+                try:
+                    await self._flush_batch(entries)
+                except Exception:
+                    for entry in entries:
+                        if len(entries) > 1:
+                            with contextlib.suppress(Exception):
+                                await self._flush_batch([entry])
+                                continue
+                        await record_failure(entry, self._session_factory)
             except Exception as exc:
                 logger.warning(
                     "spend recovery pending tenant_id=%s error=%s", tenant, type(exc).__name__

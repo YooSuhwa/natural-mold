@@ -182,9 +182,9 @@ async def _invoke_built_agent(
         source=moldy_source,
     )
     usage_sink = {} if usage_sink is None else usage_sink
-    config = capture_spend(langfuse_ctx.configure_config(config), cfg, usage_sink)
-
     ctx = stream_attr("_hook_ctx_for_agent")(cfg) if hooks_enabled else None
+    config = capture_spend(langfuse_ctx.configure_config(config), cfg, usage_sink, ctx=ctx)
+
     if ctx is not None:
         await stream_attr("hooks").run_pre(ctx)
     started = time.monotonic()

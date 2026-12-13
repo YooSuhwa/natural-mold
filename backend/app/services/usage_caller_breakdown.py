@@ -1,11 +1,9 @@
 """A user's own spend broken down by agent / model (F-14, plan 8.7 Q8, 9.6).
 
-The per-user total comes from ``daily_spend_user`` (the billed requester). Breakdowns
-must add up to that and must not show other people's cost on the user's agents, so they
-are read from ``token_usages`` rows the user was billed for (``caller_user_id``) — the
-``daily_spend_agent``/``daily_spend_model`` aggregates have no user dimension. Agent-wide
-totals (every caller) stay on ``GET /api/agents/{id}/usage`` (``can_view_config``).
-Hidden runtime agents (``runtime_profile != 'standard'``) are left out, as before.
+New receipts retain the model actually billed. Linked terminal token rows
+are summaries and must not be added to those receipts. Older and unlinked
+usage keeps the legacy read path. Both sources enforce the caller, organization
+and visible agent boundary before aggregation.
 """
 
 from __future__ import annotations
@@ -16,34 +14,91 @@ from datetime import datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import Row, Select, func, select
+from sqlalchemy import Row, func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.selectable import Subquery
 
 from app.authz.org_context import OrgContext
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
+from app.models.spend_event import SpendEvent
 from app.models.token_usage import TokenUsage
 
 Axis = Literal["agent", "model"]
 
 
-def _own_usage[*T](query: Select[tuple[*T]], user_id: uuid.UUID) -> Select[tuple[*T]]:
-    return query.join(Agent, Agent.id == TokenUsage.agent_id).where(
-        TokenUsage.caller_user_id == user_id,
-        Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+def _calls(
+    user_id: uuid.UUID | None,
+    *,
+    authorized_agent: uuid.UUID | None = None,
+    context: OrgContext | None = None,
+    from_date: date_type | None = None,
+    to_date: date_type | None = None,
+) -> Subquery:
+    if user_id is None and authorized_agent is None:
+        raise ValueError("usage requires a caller or an authorized agent")
+    e, u = SpendEvent, TokenUsage
+    billed = select(
+        e.spent_on.label("day"),
+        e.agent_id,
+        e.model_id,
+        e.tokens_in,
+        e.tokens_out,
+        e.cost_usd,
+        e.request_count,
+    ).where(e.spent_on.is_not(None), e.settled_at.is_not(None))
+    linked = select(e.event_id).where(e.usage_id == u.id, e.tenant_id == u.tenant_id).exists()
+    legacy = (
+        select(
+            func.date(u.created_at),
+            u.agent_id,
+            Agent.model_id,
+            u.prompt_tokens,
+            u.completion_tokens,
+            u.estimated_cost,
+            literal(1),
+        )
+        .join(Agent, Agent.id == u.agent_id)
+        .where(~linked)
+    )
+    if user_id is not None:
+        billed = billed.where(e.user_id == user_id)
+        legacy = legacy.where(u.caller_user_id == user_id)
+    if authorized_agent is not None:
+        billed = billed.where(e.agent_id == authorized_agent)
+        legacy = legacy.where(u.agent_id == authorized_agent)
+    if context is not None:
+        billed = billed.where(e.org_id == context.org_id, e.tenant_id == context.tenant_id)
+        legacy = legacy.where(u.org_id == context.org_id, u.tenant_id == context.tenant_id)
+    if from_date is not None and to_date is not None:
+        billed = billed.where(e.spent_on.between(from_date, to_date))
+        legacy = legacy.where(
+            u.created_at >= datetime.combine(from_date, time.min),
+            u.created_at < datetime.combine(to_date + timedelta(days=1), time.min),
+        )
+    calls = union_all(billed, legacy).subquery()
+    if authorized_agent is not None:
+        return calls
+    return (
+        select(calls, Agent.name.label("agent_name"))
+        .join(Agent, Agent.id == calls.c.agent_id)
+        .where(Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD)
+        .subquery()
     )
 
 
+def agent_calls(agent_id: uuid.UUID, caller_user_id: uuid.UUID | None) -> Subquery:
+    """The agent usage gate grants either the full agent or just the caller's share."""
+    return _calls(caller_user_id, authorized_agent=agent_id)
+
+
 async def own_usage_by_agent(db: AsyncSession, user_id: uuid.UUID) -> list[dict[str, Any]]:
-    """``/usage/summary`` ``by_agent``: the user's own usage per agent (owned or shared)."""
-    query = _own_usage(
-        select(
-            TokenUsage.agent_id,
-            Agent.name.label("agent_name"),
-            func.coalesce(func.sum(TokenUsage.total_tokens), 0).label("total_tokens"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost), Decimal("0")).label("cost"),
-        ),
-        user_id,
-    ).group_by(TokenUsage.agent_id, Agent.name)
+    calls = _calls(user_id).c
+    query = select(
+        calls.agent_id,
+        calls.agent_name,
+        func.coalesce(func.sum(calls.tokens_in + calls.tokens_out), 0).label("total_tokens"),
+        func.coalesce(func.sum(calls.cost_usd), Decimal("0")).label("cost"),
+    ).group_by(calls.agent_id, calls.agent_name)
     return [
         {
             "agent_id": str(row.agent_id),
@@ -67,31 +122,25 @@ async def own_daily_rows(
     context: OrgContext | None = None,
 ) -> list[Row[Any]]:
     """``/usage/daily`` agent/model axes: rows labelled like the aggregate tables'."""
-    day = func.date(TokenUsage.created_at)
-    target = TokenUsage.agent_id if axis == "agent" else Agent.model_id
+    calls = _calls(user_id, context=context, from_date=from_date, to_date=to_date).c
+    day = calls.day
+    target = calls.agent_id if axis == "agent" else calls.model_id
     columns: list[Any] = [
         day.label("date"),
-        func.sum(TokenUsage.prompt_tokens).label("total_tokens_in"),
-        func.sum(TokenUsage.completion_tokens).label("total_tokens_out"),
-        func.sum(TokenUsage.estimated_cost).label("total_cost_usd"),
-        func.count(TokenUsage.id).label("request_count"),
+        func.sum(calls.tokens_in).label("total_tokens_in"),
+        func.sum(calls.tokens_out).label("total_tokens_out"),
+        func.sum(calls.cost_usd).label("total_cost_usd"),
+        func.sum(calls.request_count).label("request_count"),
     ]
     groups: list[Any] = [day]
     if by_target:
         columns.append(target.label("target_id"))
         groups.append(target)
-    query = _own_usage(select(*columns), user_id).where(
-        TokenUsage.created_at >= datetime.combine(from_date, time.min),
-        TokenUsage.created_at < datetime.combine(to_date + timedelta(days=1), time.min),
-    )
-    if context is not None:
-        query = query.where(
-            TokenUsage.org_id == context.org_id, TokenUsage.tenant_id == context.tenant_id
-        )
+    query = select(*columns)
     if target_id is not None:
         query = query.where(target == target_id)
     query = query.group_by(*groups).order_by(*(group.asc() for group in groups))
     return list((await db.execute(query)).all())
 
 
-__all__ = ["own_daily_rows", "own_usage_by_agent"]
+__all__ = ["agent_calls", "own_daily_rows", "own_usage_by_agent"]

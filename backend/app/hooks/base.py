@@ -14,6 +14,7 @@ wire format are Moldy-native and we do not import or copy any external code.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Literal
@@ -44,6 +45,10 @@ class HookContext:
     tenant_id: uuid.UUID = field(kw_only=True)
     org_id: uuid.UUID | None = field(default=None, kw_only=True)
     billing_user_id: uuid.UUID | None = field(default=None, kw_only=True)
+    record_charge: Callable[[ModelCharge], Awaitable[None]] | None = field(
+        default=None, kw_only=True, repr=False
+    )
+    accepted_charges: set[uuid.UUID] = field(default_factory=set, kw_only=True, repr=False)
     completed_charges: tuple[ModelCharge, ...] = field(default=(), kw_only=True)
 
 

@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -99,7 +99,18 @@ async def claim(db: AsyncSession, entries: Sequence[SpendEntry]) -> list[SpendEn
     )
     claimed = []
     for row in rows:
-        claimed.append(_entry(row))
+        entry = _entry(row)
+        claimed.append(entry)
+        if entry.user_id and entry.agent_id:
+            row.user_id = entry.user_id
+            row.org_id = entry.org_id
+            row.agent_id = entry.agent_id
+            row.model_id = entry.model_id
+            row.spent_on = entry.date
+            row.cost_usd = entry.cost_usd
+            row.tokens_in = entry.tokens_in
+            row.tokens_out = entry.tokens_out
+            row.request_count = entry.request_count
         row.settled_at = datetime.now(UTC)
         row.payload = None
     await db.flush()
@@ -120,7 +131,38 @@ async def pending(tenant: UUID, maker: Maker, size: int) -> list[SpendEntry]:
         rows = await db.scalars(
             select(SpendEvent)
             .where(SpendEvent.tenant_id == tenant, SpendEvent.settled_at.is_(None))
-            .order_by(SpendEvent.created_at, SpendEvent.event_id)
+            .order_by(SpendEvent.attempts, SpendEvent.created_at, SpendEvent.event_id)
             .limit(size)
         )
         return [_entry(row) for row in rows]
+
+
+async def record_failure(entry: SpendEntry, maker: Maker) -> None:
+    """Give later calls in this company a turn while retaining the failed payload."""
+    async with (
+        tenant_session(SessionTenant(entry.tenant_id), maker=maker or async_session) as db,
+        db.begin(),
+    ):
+        await db.execute(
+            update(SpendEvent)
+            .where(
+                SpendEvent.tenant_id == entry.tenant_id,
+                SpendEvent.event_id == entry.event_id,
+                SpendEvent.settled_at.is_(None),
+            )
+            .values(attempts=SpendEvent.attempts + 1)
+        )
+
+
+async def link_usage(
+    db: AsyncSession, tenant: UUID, events: Sequence[UUID], usage_id: UUID
+) -> None:
+    await db.execute(
+        update(SpendEvent)
+        .where(
+            SpendEvent.tenant_id == tenant,
+            SpendEvent.event_id.in_(events),
+            SpendEvent.usage_id.is_(None),
+        )
+        .values(usage_id=usage_id)
+    )

@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -12,7 +13,9 @@ from app.hooks.builtin import spend_hook
 from app.models.daily_spend_model import DailySpendModel
 from app.models.daily_spend_user import DailySpendUser
 from app.models.model import Model
-from app.services.spend_writer import DailySpendUpdateQueue
+from app.services import spend_events, spend_writer
+from app.services.spend_writer import DailySpendUpdateQueue, SpendEntry
+from app.services.usage_aggregate import get_daily_spend
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_agent_api_testkit as api
 from tests.authz import prepared_materialization_testkit as kit
@@ -33,14 +36,29 @@ async def price(db: AsyncSession, name: str, value: str) -> Model:
     return model
 
 
-@pytest.mark.parametrize("mode", ["wait", "stream", "trigger"])
+@pytest.mark.parametrize(
+    "mode", ["wait", "stream", "trigger", "trigger_disconnect", "trigger_lost_ack"]
+)
 async def test_prepared_priced_dispatch(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     writer = DailySpendUpdateQueue()
     writer._session_factory = TestSession
     monkeypatch.setattr(spend_hook, "spend_queue", writer)
-    if mode == "trigger":
+    attempts: list[UUID] = []
+    if mode in ("trigger_disconnect", "trigger_lost_ack"):
+        original = spend_writer.stage
+
+        async def interrupt(entry: SpendEntry, maker: spend_events.Maker) -> None:
+            attempts.append(entry.event_id)
+            if len(attempts) == 1:
+                if mode == "trigger_lost_ack":
+                    await original(entry, maker)
+                raise ConnectionError("lost database connection")
+            await original(entry, maker)
+
+        monkeypatch.setattr(spend_writer, "stage", interrupt)
+    if mode.startswith("trigger"):
         scheduled = await trigger.seed_trigger(db)
         root = await price(db, scheduled.root_model, "0.05")
         trigger.install(
@@ -48,6 +66,9 @@ async def test_prepared_priced_dispatch(
         )
         run = await trigger.execute(scheduled)
         assert run is not None and run.status == "success"
+        if mode != "trigger":
+            assert len(attempts) == 2 and attempts[0] == attempts[1]
+            assert [root.model_name] == kit.SENDS
         user = scheduled.graph.context.user_id
         expected = {root.id: (1, Decimal("0.25"))}
     else:
@@ -80,3 +101,14 @@ async def test_prepared_priced_dispatch(
         [member] = list(await check.scalars(select(DailySpendUser)))
         assert member.user_id == user
         assert member.total_cost_usd == sum(cost for _, cost in expected.values())
+        rows = await get_daily_spend(
+            check,
+            user_id=user,
+            target_kind="model",
+            group_by="target",
+            from_date=member.date,
+            to_date=member.date,
+        )
+        assert {
+            r["target_id"]: (r["request_count"], Decimal(str(r["total_cost_usd"]))) for r in rows
+        } == {str(k): v for k, v in expected.items()}

@@ -1,16 +1,8 @@
-"""Spend hook — enqueues a :class:`SpendEntry` after every successful
-``agent_invoke`` call so the daily aggregate tables stay current.
+"""Book completed model calls and retry unacknowledged calls at run termination.
 
-The hook only fires when:
-
-* ``ctx.kind == "agent_invoke"`` (we don't roll up tool-call costs or MCP
-  probes — those don't contribute to LLM spend).
-* The call has at least one of ``tokens_in`` / ``tokens_out`` / ``cost_usd``
-  on the :class:`HookResult` (otherwise we'd insert blank rows).
-
-Failure isolation is provided by :class:`HookRegistry` (it logs and
-continues), but we add a defensive ``try/except`` here too because dropping a
-spend record must never fail an agent run.
+The pre-call hook grants the ordinary runner a per-call writer. Prepared
+leases defer booking until their owner exits. A terminal collector retains
+its existing transaction boundary in both modes.
 """
 
 from __future__ import annotations
@@ -30,6 +22,15 @@ class SpendHook(CustomHook):
     name = "spend_hook"
     enabled = True
 
+    async def async_pre_call_hook(self, ctx: HookContext) -> None:
+        if ctx.kind != "agent_invoke":
+            return
+
+        async def record(charge: ModelCharge) -> None:
+            await self.async_post_call_hook(ctx, HookResult(0, model_charges=(charge,)))
+
+        ctx.record_charge = record
+
     async def async_failure_hook(self, ctx: HookContext, error: Exception) -> None:
         """A later tool or model failure cannot undo earlier completed calls."""
         if ctx.completed_charges:
@@ -47,6 +48,8 @@ class SpendHook(CustomHook):
             ),
         )
         for call in calls:
+            if call.event_id in ctx.accepted_charges:
+                continue
             if not (call.tokens_in or call.tokens_out or call.cost_usd):
                 continue
             try:
@@ -64,6 +67,7 @@ class SpendHook(CustomHook):
                         cost_usd=Decimal(str(call.cost_usd or 0)),
                     )
                 )
+                ctx.accepted_charges.add(call.event_id)
             except Exception as exc:
                 logger.error(
                     "spend staging failed event_id=%s error=%s", call.event_id, type(exc).__name__

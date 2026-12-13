@@ -14,20 +14,28 @@ import pytest
 from alembic.config import Config
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage
-from sqlalchemy import select, text
+from langchain_core.tools import tool
+from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from alembic import command
+from app.agent_runtime import agent_stream_runner
 from app.agent_runtime.runtime.usage_guard import UsageLimitGuardMiddleware
+from app.agent_runtime.runtime_config import AgentConfig
+from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import SessionTenant, session_tenant, tenant_session
 from app.exceptions import AppError
+from app.hooks import HookRegistry, SpendHook
+from app.hooks.builtin import spend_hook
 from app.models.organization import Organization, OrganizationMember, TenantMember
 from app.models.spend_event import SpendEvent
 from app.models.user import User
 from app.services import spend_flush
 from app.services.spend_upsert import AXES
 from app.services.spend_writer import DailySpendUpdateQueue, SpendEntry
+from app.services.usage_aggregate import get_daily_spend
+from app.services.usage_service import get_agent_usage
 from app.tenancy import limit_alerts, limits
 from app.tenancy.attribution import RunAttribution
 from tests.authz.i06_rls_lab import BACKEND, RlsLab, async_url, rls_lab
@@ -98,6 +106,29 @@ async def _verify(
                 sum(e.tokens_out for e in expected),
                 sum(e.cost_usd for e in expected),
             )
+        assert who.user_id and who.org_id and who.agent_id
+        for caller in (None, who.user_id, uuid4()):
+            summary = await get_agent_usage(db, who.agent_id, caller_user_id=caller)
+            visible = expected if caller in (None, who.user_id) else []
+            assert summary["total_tokens"] == sum(e.tokens_in + e.tokens_out for e in visible)
+            assert Decimal(str(summary["estimated_cost_usd"])) == sum(e.cost_usd for e in visible)
+        for kind in ("agent", "model"):
+            records = await get_daily_spend(
+                db,
+                user_id=who.user_id,
+                context=OrgContext(tenant_id=who.tenant_id, user_id=who.user_id, org_id=who.org_id),
+                target_kind=kind,
+                group_by="target",
+                from_date=who.date,
+                to_date=who.date,
+            )
+            if expected:
+                [record] = records
+                assert record["target_id"] == str(getattr(who, f"{kind}_id"))
+                assert record["request_count"] == len(expected)
+                assert Decimal(str(record["total_cost_usd"])) == sum(e.cost_usd for e in expected)
+            else:
+                assert records == []
         events = list(await db.scalars(select(SpendEvent)))
         assert events and {e.tenant_id for e in events} == {who.tenant_id}
         assert {e.event_id for e in events if e.settled_at} == {e.event_id for e in expected}
@@ -235,16 +266,115 @@ async def test_spend_delivery_across_processes(monkeypatch: pytest.MonkeyPatch) 
             monkeypatch.setattr(limit_alerts, "async_session", sessions)
             await _admission(sessions, a, "1.87500002", True)
             await _admission(sessions, b, "4", False)
+            async with AsyncSession(admin) as db:
+                rows = await db.execute(select(SpendEvent.__table__))
+                backup = [dict(row) for row in rows.mappings()]
+                assert len(backup) == 6
+            await admin.dispose()
             await app.dispose()
             _migrate(lab, "i109_oidc_logout")
             _migrate(lab, "head")
             async with AsyncSession(admin) as db:
                 assert await db.scalar(text("SELECT sum(request_count) FROM daily_spend_user")) == 6
                 assert await db.scalar(text("SELECT count(*) FROM spend_events")) == 0
+                await db.execute(insert(SpendEvent).execution_options(render_nulls=True), backup)
+                await db.commit()
+            await q._flush_batch([*calls, third, fourth, extra])
+            await _verify(sessions, a, [a, calls[2], third, extra])
+            await _verify(sessions, b, [b, fourth])
         finally:
             for proc in children:
                 if proc.is_alive():
                     proc.terminate()
                 proc.join()
+            await app.dispose()
+            await admin.dispose()
+
+
+def _exit_inside_tool(url: str, entry: SpendEntry) -> None:
+    async def run() -> None:
+        settings.db_rls_enabled = True
+        engine = create_async_engine(url)
+        writer = DailySpendUpdateQueue()
+        writer._session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        registry = HookRegistry()
+        registry.register(SpendHook())
+
+        @tool
+        async def terminate() -> str:
+            """Simulate losing the worker before its terminal hook."""
+            os._exit(31)
+
+        model = FakeToolBindingChatModel(
+            responses=[
+                AIMessage(
+                    content="",
+                    tool_calls=[{"name": "terminate", "args": {}, "id": "exit"}],
+                    usage_metadata={"input_tokens": 3, "output_tokens": 2, "total_tokens": 5},
+                )
+            ]
+        )
+
+        async def prepare(*args: Any, **kwargs: Any) -> tuple[Any, list[Any], dict[str, Any]]:
+            return create_agent(model, tools=[terminate]), [HumanMessage("run")], {}
+
+        assert entry.user_id and entry.org_id
+        config = AgentConfig(
+            "test",
+            "metered",
+            None,
+            None,
+            "",
+            [],
+            "interrupted",
+            org_context=OrgContext(
+                tenant_id=entry.tenant_id, org_id=entry.org_id, user_id=entry.user_id
+            ),
+            agent_id=str(entry.agent_id),
+            user_id=str(entry.user_id),
+            model_id=str(entry.model_id),
+            cost_per_input_token=0.05,
+            cost_per_output_token=0.05,
+        )
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(spend_hook, "spend_queue", writer)
+            patch.setattr(agent_stream_runner, "hooks", registry)
+            patch.setattr(agent_stream_runner, "_prepare_agent", prepare)
+            await agent_stream_runner.execute_agent_invoke(config, [])
+
+    asyncio.run(run())
+
+
+async def test_worker_dies_inside_first_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    with rls_lab() as lab:
+        monkeypatch.setattr(settings, "db_rls_enabled", True)
+        admin = create_async_engine(async_url(lab.admin_url))
+        app = create_async_engine(async_url(lab.app_url))
+        sessions = async_sessionmaker(app, expire_on_commit=False)
+        try:
+            async with AsyncSession(admin) as db:
+                call = await _company(db, lab.tenant_a)
+                await db.commit()
+            proc = multiprocessing.get_context("spawn").Process(
+                target=_exit_inside_tool, args=(async_url(lab.app_url), call)
+            )
+            proc.start()
+            try:
+                await asyncio.to_thread(proc.join, 45)
+                assert proc.exitcode == 31
+            finally:
+                if proc.is_alive():
+                    proc.terminate()
+                proc.join()
+            async with tenant_session(SessionTenant(call.tenant_id), maker=sessions) as db:
+                [event] = list(await db.scalars(select(SpendEvent)))
+                assert event.settled_at is None
+                expected = replace(call, event_id=event.event_id, cost_usd=Decimal("0.25"))
+            q = DailySpendUpdateQueue()
+            q._session_factory = sessions
+            await q.recover()
+            await q.recover()
+            await _verify(sessions, call, [expected])
+        finally:
             await app.dispose()
             await admin.dispose()

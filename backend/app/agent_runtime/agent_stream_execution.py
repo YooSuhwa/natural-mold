@@ -143,7 +143,7 @@ async def _stream_with_secrets(
         await stream_attr("hooks").run_pre(ctx)
     started = time.monotonic()
     usage_sink = {} if usage_sink is None else usage_sink
-    config = capture_spend(config, cfg, usage_sink)
+    config = capture_spend(config, cfg, usage_sink, ctx=ctx)
     stream_errors = error_sink if error_sink is not None else []
 
     activate = getattr(langfuse_ctx, "activate", None)

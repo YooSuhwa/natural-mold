@@ -114,9 +114,14 @@ async def test_two_calls_same_run(
         cost_per_output_token=0.05,
     )
 
+    before_tool = []
+
     @tool
     async def again() -> str:
         """Continue."""
+        # A second worker can recover the completed model even if this task dies here.
+        await writer().recover()
+        before_tool.append(await totals())
         if fail_after_first:
             raise RuntimeError("tool down")
         return "ok"
@@ -158,6 +163,7 @@ async def test_two_calls_same_run(
         assert await agent_stream_runner.execute_agent_invoke(cfg, []) == "done"
     else:
         assert [s async for s in agent_stream_runner.execute_agent_stream(cfg, [])]
+    assert before_tool == [{user: (1, 3, 2, Decimal("0.25"))}]
     assert model.calls == 2
     await q.stop()
     assert await totals() == {user: (2, 6, 4, Decimal("0.50"))}
@@ -219,3 +225,102 @@ async def test_terminal_receipts_recover_missing_hook_without_rebilling(hook_fir
             await writer().recover()
         assert await totals() == {TEST_USER_ID: (2, 6, 4, Decimal("0.5"))}
         assert len(list(await db.scalars(select(SpendEvent)))) == 2
+        from app.services.usage_aggregate import get_daily_spend
+        from app.services.usage_service import get_agent_usage
+
+        day = datetime.now(UTC).date()
+        rows = await get_daily_spend(
+            db,
+            user_id=TEST_USER_ID,
+            target_kind="agent",
+            context=unit_context(TEST_USER_ID),
+            from_date=day,
+            to_date=day,
+        )
+        assert [(r["request_count"], r["total_cost_usd"]) for r in rows] == [(2, 0.5)]
+        assert run.agent_id is not None
+        for caller in (None, TEST_USER_ID, uuid.uuid4()):
+            result = await get_agent_usage(db, run.agent_id, caller_user_id=caller)
+            expected = (10, 0.5) if caller in (None, TEST_USER_ID) else (0, 0)
+            assert (result["total_tokens"], result["estimated_cost_usd"]) == expected
+
+
+async def test_recovery_bypasses_a_broken_first_posting(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    q = writer()
+    q._batch_size = 1
+    a = charge()
+    b = replace(a, event_id=uuid.UUID(int=(1 << 128) - 1), user_id=uuid.uuid4())
+    await q.add(a)
+    await q.add(b)
+    original = spend_flush.upsert_axis
+
+    async def fail_a(db: AsyncSession, table: Any, column: str, buckets: Any) -> None:
+        if any(key[-1] == a.user_id for key in buckets):
+            raise RuntimeError("first item unavailable")
+        await original(db, table, column, buckets)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(spend_flush, "upsert_axis", fail_a)
+        for _ in range(2):
+            await q.recover()
+        assert await totals() == {b.user_id: (1, 3, 2, Decimal("0.25"))}
+    await q.stop()
+    assert await totals() == {e.user_id: (1, 3, 2, Decimal("0.25")) for e in (a, b)}
+
+
+async def test_provider_token_usage_survives_first_stage_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import spend_writer
+
+    q = writer()
+    registry = HookRegistry()
+    registry.register(SpendHook())
+    monkeypatch.setattr(spend_hook, "spend_queue", q)
+    monkeypatch.setattr(agent_stream_runner, "hooks", registry)
+    attempts = []
+    stage = spend_writer.stage
+
+    async def fail_first(entry: SpendEntry, maker: Any) -> None:
+        attempts.append(entry.event_id)
+        if len(attempts) == 1:
+            raise ConnectionError("unavailable before commit")
+        await stage(entry, maker)
+
+    monkeypatch.setattr(spend_writer, "stage", fail_first)
+    user = uuid.uuid4()
+    cfg = AgentConfig(
+        "test",
+        "reported",
+        None,
+        None,
+        "",
+        [],
+        "billing",
+        org_context=unit_context(user),
+        user_id=str(user),
+        cost_per_input_token=0.05,
+        cost_per_output_token=0.05,
+    )
+    model = FakeToolBindingChatModel(
+        responses=[
+            AIMessage(
+                "done",
+                response_metadata={
+                    "token_usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+                },
+            )
+        ]
+    )
+
+    async def prepare(*args: Any, **kwargs: Any) -> tuple[Any, list[Any], dict[str, Any]]:
+        return create_agent(model), [HumanMessage("run")], {}
+
+    monkeypatch.setattr(agent_stream_runner, "_prepare_agent", prepare)
+    assert await agent_stream_runner.execute_agent_invoke(cfg, []) == "done"
+    await q.stop()
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert model.calls == 1
+    assert await totals() == {user: (1, 3, 2, Decimal("0.25"))}

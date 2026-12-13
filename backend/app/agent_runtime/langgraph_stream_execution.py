@@ -198,13 +198,13 @@ async def _stream_langgraph_body(
     )
     config = langfuse_ctx.configure_config(config)
     usage_sink = {} if usage_sink is None else usage_sink
-    config = capture_spend(config, cfg, usage_sink, run_metrics)
+    ctx = langgraph_attr("_hook_ctx_for_agent")(cfg) if hooks_enabled else None
+    config = capture_spend(config, cfg, usage_sink, run_metrics, ctx=ctx)
     if run_metrics is not None:
         config = langgraph_attr("configure_run_metrics_callback")(config, run_metrics)
     if langfuse_sink is not None and langfuse_ctx.trace is not None:
         langfuse_sink.append(langfuse_ctx.trace)
 
-    ctx = langgraph_attr("_hook_ctx_for_agent")(cfg) if hooks_enabled else None
     if ctx is not None:
         await langgraph_attr("hooks").run_pre(ctx)
     started = time.monotonic()

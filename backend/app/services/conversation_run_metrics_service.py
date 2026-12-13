@@ -12,7 +12,7 @@ from app.agent_runtime.run_metrics import RunMetricsSnapshot
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_metrics import ConversationRunMetrics
 from app.services.chat.usage import save_token_usage
-from app.services.spend_events import stage_in_transaction
+from app.services.spend_events import link_usage, stage_in_transaction
 from app.services.spend_writer import SpendEntry
 from app.tenancy.attribution import run_usage_columns
 
@@ -76,8 +76,9 @@ async def persist_run_metrics_and_usage(
 ) -> ConversationRunMetrics:
     """Persist the frozen snapshot and its deduplicated usage in caller transaction."""
     metrics = await persist_run_metrics(db, run_id=run.id, snapshot=snapshot)
+    usage = None
     if metrics.prompt_tokens is not None and metrics.completion_tokens is not None:
-        await save_token_usage(
+        usage = await save_token_usage(
             db,
             conversation_id=run.conversation_id,
             agent_id=run.agent_id,
@@ -117,4 +118,8 @@ async def persist_run_metrics_and_usage(
                 for call in snapshot.model_charges
             ],
         )
+        if usage is not None:
+            await link_usage(
+                db, run.tenant_id, [c.event_id for c in snapshot.model_charges], usage.id
+            )
     return metrics

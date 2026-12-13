@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID, uuid5
 
-from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.callbacks import AsyncCallbackHandler
 from langchain_core.outputs import ChatGeneration, LLMResult
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import merge_configs
@@ -12,15 +12,21 @@ from langchain_core.runnables.config import merge_configs
 from app.agent_runtime.protocol_usage_normalization import usage_candidate_from_mapping
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.runtime_config import AgentConfig, SpendModel
-from app.hooks.base import ModelCharge
+from app.hooks.base import HookContext, ModelCharge
 
 
-class SpendCallback(BaseCallbackHandler):
+class SpendCallback(AsyncCallbackHandler):
     run_inline = True
 
     def __init__(
-        self, cfg: AgentConfig, sink: dict[str, Any], metrics: RunMetricsAccumulator | None = None
+        self,
+        cfg: AgentConfig,
+        sink: dict[str, Any],
+        metrics: RunMetricsAccumulator | None = None,
+        *,
+        ctx: HookContext | None = None,
     ) -> None:
+        self.ctx = ctx
         self.rates = cfg.stream_token_rates
         self.sink = sink
         self.metrics = metrics
@@ -32,7 +38,7 @@ class SpendCallback(BaseCallbackHandler):
         self.tasks: dict[str, SpendModel] = {}
         self.models: dict[UUID, SpendModel] = {}
 
-    def on_chat_model_start(
+    async def on_chat_model_start(
         self,
         serialized: dict[str, Any],
         messages: list[list[Any]],
@@ -48,7 +54,7 @@ class SpendCallback(BaseCallbackHandler):
         if child is not None:
             self.models[run_id] = child
 
-    def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
+    async def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
         child = self.models.pop(run_id, None)
         rates = (child.input_rate, child.output_rate) if child else self.rates
         for index, generations in enumerate(response.generations):
@@ -61,7 +67,10 @@ class SpendCallback(BaseCallbackHandler):
                     if isinstance(name, str) and name in self.children:
                         self.tasks[call["id"]] = self.children[name]
             usage = usage_candidate_from_mapping(
-                {"usage_metadata": getattr(generations[0].message, "usage_metadata", None)},
+                {
+                    "usage_metadata": getattr(generations[0].message, "usage_metadata", None),
+                    "response_metadata": generations[0].message.response_metadata,
+                },
                 bounded_usage=True,
                 cost_per_input_token=rates[0],
                 cost_per_output_token=rates[1],
@@ -80,6 +89,10 @@ class SpendCallback(BaseCallbackHandler):
                 self.sink.setdefault("_model_charges", {})[key] = charge
                 if self.metrics is not None:
                     self.metrics.record_charge(charge)
+                # Only a registered pre-call hook can grant a write path. A prepared
+                # lease has no hook here and books its measurements after exit.
+                if self.ctx is not None and self.ctx.record_charge is not None:
+                    await self.ctx.record_charge(charge)
 
 
 def capture_spend(
@@ -87,9 +100,11 @@ def capture_spend(
     cfg: AgentConfig,
     sink: dict[str, Any],
     metrics: RunMetricsAccumulator | None = None,
+    *,
+    ctx: HookContext | None = None,
 ) -> dict[str, Any]:
     callbacks = merge_configs(
         cast(RunnableConfig, {"callbacks": config.get("callbacks")}),
-        {"callbacks": [SpendCallback(cfg, sink, metrics)]},
+        {"callbacks": [SpendCallback(cfg, sink, metrics, ctx=ctx)]},
     ).get("callbacks")
     return {**config, "callbacks": callbacks}
