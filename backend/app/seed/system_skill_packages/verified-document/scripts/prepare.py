@@ -8,7 +8,12 @@ from pathlib import Path
 parser=argparse.ArgumentParser()
 parser.add_argument("--input",required=True)
 source=parser.parse_args().input
-if source in ("examples/report.json","examples/form.json"):
+if source in (
+    "examples/report.json",
+    "examples/form.json",
+    "examples/sheet.json",
+    "examples/slides.json",
+):
     path=Path(__file__).resolve().parents[1]/source
 elif re.fullmatch(r"\.moldy-work/[a-zA-Z0-9_-]{1,64}\.json",source):
     path=Path(os.environ["OUTPUTS_DIR"])/source

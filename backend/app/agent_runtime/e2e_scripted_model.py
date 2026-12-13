@@ -52,6 +52,14 @@ SCRIPTED_DOCUMENT_COMMANDS: dict[str, dict[str, str]] = {
         "skill_directory": "/skills/verified-document",
         "command": "python scripts/prepare.py --input examples/report.json",
     },
+    "E2E_CHECKED_SLIDES": {
+        "skill_directory": "/skills/verified-document",
+        "command": "python scripts/prepare.py --input examples/slides.json",
+    },
+    "E2E_CHECKED_SHEET": {
+        "skill_directory": "/skills/verified-document",
+        "command": "python scripts/prepare.py --input examples/sheet.json",
+    },
     "E2E_CHECKED_FORM": {
         "skill_directory": "/skills/verified-document",
         "command": "python scripts/prepare.py --input examples/form.json",

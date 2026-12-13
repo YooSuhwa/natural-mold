@@ -397,6 +397,7 @@ test.describe('Document artifact viewers', () => {
   })
 
   test('generates and previews DOCX, XLSX, PPTX, and HWPX artifacts', async ({ page, errors }) => {
+    if (test.info().config.metadata.requireEngines) test.setTimeout(120000)
     const cases: ViewerCase[] = [
       {
         marker: 'E2E_MARKDOWN_FILE',
@@ -515,6 +516,8 @@ test.describe('Document artifact viewers', () => {
     if (test.info().config.metadata.requireEngines) {
       for (const [marker, name] of [
         ['E2E_CHECKED_REPORT', '검수 보고서.docx'],
+        ['E2E_CHECKED_SHEET', '검수 집계표.xlsx'],
+        ['E2E_CHECKED_SLIDES', '검수 발표 자료.pptx'],
         ['E2E_CHECKED_FORM', '검수 내역.hwpx'],
       ] as const) {
         await waitForAcceptedRunStart(page, setup.conversationId, () =>
@@ -532,7 +535,17 @@ test.describe('Document artifact viewers', () => {
         const panel = artifactViewerPanel(page, name)
         if (name.endsWith('.docx'))
           await expect(panel.getByText('서울 120건').first()).toBeVisible()
-        else await expect(panel.getByRole('img', { name })).toBeVisible({ timeout: 30000 })
+        else if (name.endsWith('.xlsx'))
+          await expect(panel.getByText('241', { exact: true }).first()).toBeVisible({
+            timeout: 30000,
+          })
+        else if (name.endsWith('.pptx')) {
+          const canvas = panel.getByTestId('pptx-preview-canvas')
+          await expect(canvas).toBeVisible({ timeout: 30000 })
+          await expect
+            .poll(() => visibleCanvasPixelCount(canvas), { timeout: 30000 })
+            .toBeGreaterThan(100)
+        } else await expect(panel.getByRole('img', { name })).toBeVisible({ timeout: 30000 })
       }
     }
 
