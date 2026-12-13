@@ -12,6 +12,7 @@ it.each([
   const t = (key: string) => translate(key as Parameters<typeof translate>[0])
   const tool = (skill: string) =>
     displayAction('execute_in_skill', { skill_directory: '/isolated/' + skill }, t)
+  expect(tool('verified-document')).toEqual(describeTool('document', t))
   expect(tool('markdown-document')).toEqual(describeTool('document', t))
   const kinds = ['docx-document', 'xlsx-spreadsheet', 'pptx-presentation', 'patent-hwpx-generator']
   expect(new Set(kinds.map((slug) => tool(slug).display_name)).size).toBe(4)

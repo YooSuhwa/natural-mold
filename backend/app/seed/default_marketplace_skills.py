@@ -242,7 +242,25 @@ async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceI
             storage_root=_system_storage_root(),
         )
     )
-    for spec in DOCUMENT_SKILL_SPECS:
+    from app.services.artifacts import document_engine
+
+    specs = list(DOCUMENT_SKILL_SPECS)
+    if document_engine.enabled("docx") and document_engine.enabled("hwpx"):
+        specs.append(
+            {
+                "slug": "verified-document",
+                "name": "Verified Document",
+                "description": "Create and verify Word, Excel, PowerPoint or Hangul files.",
+                "skill_dir": _PACKAGE_ROOT / "verified-document",
+                "categories": ["document"],
+                "tags": ["docx", "xlsx", "pptx", "hwpx"],
+                "runtime": "python",
+                "artifact_extensions": ["docx", "xlsx", "pptx", "hwpx"],
+                "execution_profile": PYTHON_DOCUMENT_EXECUTION_PROFILE,
+                "release_notes": "Validate draft content before publishing a new file.",
+            }
+        )
+    for spec in specs:
         seeded.append(
             await _seed_document_skill(
                 db,

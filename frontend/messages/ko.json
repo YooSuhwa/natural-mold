@@ -6080,6 +6080,10 @@
         "disabled": "비활성화"
       },
       "builtins": {
+        "verified-document": {
+          "name": "검증 후 문서 만들기",
+          "description": "Word, Excel, PowerPoint, 한글 문서를 만들고 입력값과 대조해요."
+        },
         "markdown-document": {
           "name": "마크다운 문서 만들기",
           "description": "작성한 초안을 다운로드할 수 있는 마크다운 파일로 만들어요."

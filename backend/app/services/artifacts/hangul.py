@@ -117,29 +117,30 @@ def check_new(body: HangulRequest, data: bytes) -> None:
         raise ValueError("HWPX content mismatch")
 
 
-async def generate(db: AsyncSession, context: OrgContext, body: HangulRequest):
-    async def build():
-        blocks: list = [["para", text] for text in [body.title, *body.paragraphs]]
-        if body.headers:
-            blocks.append(
-                {
-                    "type": "table",
-                    "merge_labels": False,
-                    "header": body.headers,
-                    "rows": body.rows,
-                    "cols": [150 // len(body.headers)] * len(body.headers),
-                }
-            )
-        spec = json.dumps(
-            {"preset": "plain", "page_number": False, "blocks": blocks}, ensure_ascii=False
+async def build_document(body: HangulRequest) -> bytes:
+    blocks: list = [["para", text] for text in [body.title, *body.paragraphs]]
+    if body.headers:
+        blocks.append(
+            {
+                "type": "table",
+                "merge_labels": False,
+                "header": body.headers,
+                "rows": body.rows,
+                "cols": [150 // len(body.headers)] * len(body.headers),
+            }
         )
-        data = await document_engine.run("create", "json", "hwpx", spec.encode())
-        try:
-            await asyncio.to_thread(check_new, body, data)
-        except ValueError:
-            raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED") from None
-        return data
+    spec = json.dumps(
+        {"preset": "plain", "page_number": False, "blocks": blocks}, ensure_ascii=False
+    )
+    data = await document_engine.run("create", "json", "hwpx", spec.encode())
+    try:
+        await asyncio.to_thread(check_new, body, data)
+    except ValueError:
+        raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED") from None
+    return data
 
+
+async def generate(db: AsyncSession, context: OrgContext, body: HangulRequest):
     return await document_output.publish(
         db,
         context,
@@ -147,6 +148,6 @@ async def generate(db: AsyncSession, context: OrgContext, body: HangulRequest):
         operation="hangul_generation",
         name=body.title + ".hwpx",
         mime=DOCUMENT_MIMES["hwpx"],
-        build=build,
+        build=lambda: build_document(body),
         metadata={"engine": document_engine.image("hwpx"), "spec_revision": 1},
     )

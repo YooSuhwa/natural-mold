@@ -1,8 +1,9 @@
-"""Recover a managed Markdown publish independently of output directory deltas."""
+"""Recover a managed document publish independently of output directory deltas."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from uuid import UUID
 
@@ -17,7 +18,10 @@ def _marker(path: Path, run_id: str) -> Path:
 
 
 def _managed(state: ArtifactFileState, run_id: str) -> bool:
-    if state.normalized.extension != "md" or state.normalized.logical_path != state.path.name:
+    if (
+        state.normalized.extension not in ("md", "docx", "pptx", "xlsx", "hwpx")
+        or state.normalized.logical_path != state.path.name
+    ):
         return False
     marker = _marker(state.path, run_id)
     return not marker.parent.is_symlink() and not marker.is_symlink() and marker.is_file()
@@ -35,6 +39,24 @@ def validate_document_output(state: ArtifactFileState, run_id: str, digest: str)
     if not _managed(state, run_id):
         return False
     marker = _marker(state.path, run_id)
+    if state.normalized.extension != "md":
+        from app.services.verified_skill import check
+
+        if not 0 < state.size_bytes <= MAX_EDIT_BYTES or marker.stat().st_size > 131072:
+            raise ValueError("Invalid generated document")
+        meta = json.loads(marker.read_bytes())
+        if (
+            not isinstance(meta, dict)
+            or meta.get("sha256") != digest
+            or not isinstance(meta.get("draft"), str)
+        ):
+            raise ValueError("Invalid publication receipt")
+        with state.path.open("rb") as f:
+            data = f.read(MAX_EDIT_BYTES + 1)
+        if len(data) != state.size_bytes or hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("Invalid publication bytes")
+        check(data, state.path.name, meta["draft"])
+        return True
     if marker.stat().st_size != 64 or marker.read_bytes() != digest.encode("ascii"):
         raise ValueError("Generated document does not match its publication digest")
     if not 0 < state.size_bytes <= MAX_EDIT_BYTES:
@@ -56,14 +78,17 @@ def generation_receipt(
 ) -> DocumentGenerationOutput:
     # Include the owner conversation even for old clients with non-UUID message ids.
     key = hashlib.sha256(f"{conversation_id}\0{name}".encode()).hexdigest()
+    ext = Path(name).suffix.lower().lstrip(".")
     return DocumentGenerationOutput(
         artifact_id=artifact_id,
         version_id=version_id,
         run_id=run_id,
         output_id=key,
-        request_hash=hashlib.sha256(f"md-v1\0{key}\0{digest}".encode()).hexdigest(),
+        request_hash=hashlib.sha256(f"{ext}-v1\0{key}\0{digest}".encode()).hexdigest(),
         checked_sha256=digest,
-        generator_build="markdown-document/1.0.0",
+        generator_build="markdown-document/1.0.0" if ext == "md" else "verified-document/1.0.0",
         spec_revision=1,
-        validation={"utf8": True, "nonempty": True, "sha256": True},
+        validation={"utf8": True, "nonempty": True, "sha256": True}
+        if ext == "md"
+        else {"spec_checked": True, "sha256": True, "format": ext},
     )

@@ -6080,6 +6080,10 @@
         "disabled": "Disabled"
       },
       "builtins": {
+        "verified-document": {
+          "name": "Create a verified document",
+          "description": "Create a Word, Excel, PowerPoint or Hangul file and check it against the supplied data."
+        },
         "markdown-document": {
           "name": "Markdown Document",
           "description": "Create a downloadable Markdown document from a finished draft."

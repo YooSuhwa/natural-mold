@@ -144,17 +144,19 @@ def verify(req: OfficeRequest, data: bytes) -> None:
             raise ValueError("Cell mismatch")
 
 
+async def build_document(body: OfficeRequest) -> bytes:
+    ext = body.document.kind
+    source, payload = prepare(body)
+    result = await document_engine.run("create", source, ext, payload)
+    try:
+        await asyncio.to_thread(verify, body, result)
+    except ValueError:
+        raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED") from None
+    return result
+
+
 async def generate(db: AsyncSession, context: OrgContext, body: OfficeRequest):
     ext = body.document.kind
-
-    async def build():
-        source, payload = prepare(body)
-        result = await document_engine.run("create", source, ext, payload)
-        try:
-            await asyncio.to_thread(verify, body, result)
-        except ValueError:
-            raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED") from None
-        return result
 
     return await document_output.publish(
         db,
@@ -163,6 +165,6 @@ async def generate(db: AsyncSession, context: OrgContext, body: OfficeRequest):
         operation="office_generation",
         name=f"{body.title}.{ext}",
         mime=DOCUMENT_MIMES[ext],
-        build=build,
+        build=lambda: build_document(body),
         metadata={"engine": settings.document_engine_image, "spec_revision": 1},
     )

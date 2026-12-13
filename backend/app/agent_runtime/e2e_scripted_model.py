@@ -48,6 +48,14 @@ from app.seed.e2e_examples import EXAMPLES
 logger = logging.getLogger(__name__)
 
 SCRIPTED_DOCUMENT_COMMANDS: dict[str, dict[str, str]] = {
+    "E2E_CHECKED_REPORT": {
+        "skill_directory": "/skills/verified-document",
+        "command": "python scripts/prepare.py --input examples/report.json",
+    },
+    "E2E_CHECKED_FORM": {
+        "skill_directory": "/skills/verified-document",
+        "command": "python scripts/prepare.py --input examples/form.json",
+    },
     "E2E_MARKDOWN_FILE": {
         "skill_directory": "/skills/markdown-document",
         "command": "python scripts/generate.py --input examples/notice.json --output notice.md",

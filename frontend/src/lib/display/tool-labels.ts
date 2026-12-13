@@ -34,7 +34,8 @@ type Action = keyof typeof fields
 
 function actionKey(name?: string): Action | 'unknown' {
   if (name === 'builtin:current_datetime') return 'current_datetime'
-  if (name === 'docx-document' || name === 'markdown-document') return 'document'
+  if (name === 'docx-document' || name === 'markdown-document' || name === 'verified-document')
+    return 'document'
   return name && Object.hasOwn(fields, name) ? (name as Action) : 'unknown'
 }
 
@@ -63,6 +64,7 @@ export function displayAction(
   const skill = args?.skill_directory ?? args?.skill ?? args?.skill_name
   if (name === 'execute_in_skill' && typeof skill === 'string') {
     switch (skill.split('/').filter(Boolean).at(-1)) {
+      case 'verified-document':
       case 'markdown-document':
       case 'docx-document':
         return describeTool('document', t)

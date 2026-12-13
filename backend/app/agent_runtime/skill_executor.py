@@ -272,6 +272,25 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             timeout_seconds=timeout_seconds,
         )
 
+        verified = descriptor.slug == "verified-document"
+        if verified:
+            from app.services import verified_skill
+
+            if (
+                not ctx.goal_sandbox_run_id
+                or ctx.requires_sandbox
+                or not output_dir
+                or not ctx.user_id
+                or injected_env
+                or ctx.audit_kind != "execute_in_skill"
+                or not verified_skill.supported()
+                or len(args) != 4
+                or args[1:3] != ["scripts/prepare.py", "--input"]
+                or not (resolved / args[1]).is_file()
+                or (resolved / args[1]).read_bytes() != verified_skill.SCRIPT.read_bytes()
+            ):
+                return "Error: 이 채팅에서는 검증 후 문서 만들기를 사용할 수 없습니다."
+
         if output_dir is not None:
             await asyncio.to_thread(output_dir.mkdir, parents=True, exist_ok=True)
         if sandboxed:
@@ -293,6 +312,12 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             return f"Error: script execution timed out ({timeout_seconds:g}s)."
 
         result = run.stdout
+        if verified:
+            if run.returncode != 0 or not output_dir or not ctx.goal_sandbox_run_id:
+                return "Error: 문서 초안의 위치와 내용을 확인해 주세요."
+            result = await verified_skill.publish(output_dir, ctx.goal_sandbox_run_id, result)
+            if result.startswith("Error:"):
+                return result
         if run.returncode != 0:
             result += f"\nSTDERR: {run.stderr}"
         if sandboxed and output_dir is not None:

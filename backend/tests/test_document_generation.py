@@ -140,3 +140,62 @@ async def test_reject_invalid_or_canceled_publish(tmp_path, failure):
             await rec.collect_after_tool_result(tool_name="execute_in_skill", tool_call_id="late")
     async with TestSession() as db:
         assert await db.scalar(select(func.count()).select_from(ArtifactVersion)) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["docx", "pptx", "xlsx", "hwpx"])
+async def test_verified_skill_recovers_binary_once(tmp_path, client, monkeypatch, kind):
+    from app.config import settings
+    from app.models.document_generation_output import DocumentGenerationOutput
+    from app.services import verified_skill
+    from tests.test_office_generation import SPECS
+
+    office = os.getenv("TEST_DOCUMENT_ENGINE_IMAGE")
+    hangul = os.getenv("TEST_HANGUL_IMAGE")
+    if not office or not hangul:
+        pytest.skip("Two isolated images required")
+    for k, v in {
+        "document_engine_image": office,
+        "document_hangul_image": hangul,
+        "app_env": "dev",
+        "document_editor_enabled": True,
+        "artifact_revisions": True,
+        "artifact_storage_dir": str(tmp_path / "objects"),
+    }.items():
+        monkeypatch.setattr(settings, k, v)
+    cid, agent = await seed_artifact_conversation()
+    out = tmp_path / "outputs"
+    out.mkdir()
+    ctx = ArtifactRuntimeContext(
+        conversation_id=cid,
+        org_context=unit_context(TEST_USER_ID),
+        agent_id=agent,
+        assistant_msg_id="my-run",
+        output_dir=out,
+    )
+    document = next(
+        (d for d in SPECS if d["kind"] == kind), {"kind": "hwpx", "paragraphs": ["문서 확인"]}
+    )
+    draft = json.dumps({"title": "검수 문서", "document": document})
+    assert not (await verified_skill.publish(out, "my-run", draft)).startswith("Error")
+    target = out / ("검수 문서." + kind)
+    actual = target.read_bytes()
+    assert not (await verified_skill.publish(out, "my-run", draft)).startswith("Error")
+    assert (await verified_skill.publish(out, "my-run", draft + " ")).startswith("Error")
+    assert (await verified_skill.publish(out, "other-run", draft)).startswith("Error")
+    assert target.read_bytes() == actual
+    for i in range(2):
+        recorder = ArtifactDeltaRecorder(
+            session_factory=TestSession, context=ctx, storage=LocalArtifactStorageBackend()
+        )
+        await recorder.prepare()
+        events = await recorder.collect_after_tool_result(
+            tool_name="execute_in_skill", tool_call_id="publish"
+        )
+        assert len(events) == 1 - i
+    async with TestSession() as db:
+        receipt = (await db.scalars(select(DocumentGenerationOutput))).one()
+        assert receipt.validation["format"] == kind
+        assert (
+            await client.get(f"/api/artifacts/{receipt.artifact_id}/download")
+        ).content == actual

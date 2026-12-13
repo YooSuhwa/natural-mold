@@ -1,4 +1,8 @@
 const systemSkills: Record<string, { name: string; description: string }> = {
+  'verified-document': {
+    name: 'Verified Document',
+    description: 'Create and verify Word, Excel, PowerPoint or Hangul files.',
+  },
   'markdown-document': {
     name: 'Markdown Document',
     description: 'Create a downloadable Markdown document from a finished draft.',

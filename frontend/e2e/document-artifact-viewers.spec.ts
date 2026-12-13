@@ -156,7 +156,10 @@ async function setupDocumentAgent(request: APIRequestContext): Promise<E2ESetup>
   expect(missing, 'document marketplace skills should be seeded').toEqual([])
 
   const installedSkillIds: string[] = []
-  for (const slug of SKILL_SLUGS) {
+  const skills = test.info().config.metadata.requireEngines
+    ? [...SKILL_SLUGS, 'verified-document']
+    : SKILL_SLUGS
+  for (const slug of skills) {
     const item = itemBySlug.get(slug)
     if (!item) throw new Error(`Missing marketplace item: ${slug}`)
     const installation = await postJson<MarketplaceInstallation>(
@@ -496,8 +499,31 @@ test.describe('Document artifact viewers', () => {
       await screenshot(page, captureDir, `${item.extension}-viewer.png`)
     }
 
-    await verifyRightRailResize(page, cases[cases.length - 1].filename)
+    let lastName = cases[cases.length - 1].filename
+    if (test.info().config.metadata.requireEngines) {
+      for (const [marker, name] of [
+        ['E2E_CHECKED_REPORT', '검수 보고서.docx'],
+        ['E2E_CHECKED_FORM', '검수 내역.hwpx'],
+      ] as const) {
+        await waitForAcceptedRunStart(page, setup.conversationId, () =>
+          sendMessage(page, marker + ' 예제를 검증한 뒤 새 파일로 만들어 줘.'),
+        )
+        await approveExecuteInSkill(page, 'verified-document')
+        const created = await waitForArtifactByName(api, setup.conversationId, name)
+        expect(created.extension).toBe(name.split('.').pop())
+        await page
+          .getByRole('button', { name: name + ' 파일 열기', exact: true })
+          .first()
+          .click()
+        lastName = name
+        const panel = artifactViewerPanel(page, name)
+        if (name.endsWith('.docx'))
+          await expect(panel.getByText('서울 120건').first()).toBeVisible()
+        else await expect(panel.getByRole('img', { name })).toBeVisible({ timeout: 30000 })
+      }
+    }
 
+    await verifyRightRailResize(page, lastName)
     expect(errors.console).toEqual([])
     expect(errors.network).toEqual([])
   })

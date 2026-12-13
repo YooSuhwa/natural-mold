@@ -316,6 +316,7 @@ export async function normalizeArtifactList(page: Page, reportFile: string, note
 
 export async function approveExecuteInSkill(page: Page, skill?: string): Promise<string> {
   const labels = new Map([
+    ['verified-document', '문서 만들기'],
     ['markdown-document', '문서 만들기'],
     ['docx-document', '문서 만들기'],
     ['xlsx-spreadsheet', '스프레드시트 만들기'],
