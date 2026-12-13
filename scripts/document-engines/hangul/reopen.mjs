@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { imageEvidence } from './image-evidence.mjs'
 import { HwpDocument, initSync } from './rhwp/rhwp.js'
 initSync({ module: readFileSync(new URL('./rhwp/rhwp_bg.wasm', import.meta.url)) })
 
@@ -27,7 +28,8 @@ function inspect(path, exportHwp=false) {
       const svg=doc.renderPageSvg(i)
       if (!svg.includes('<svg')) throw Error('empty page')
       const text=JSON.parse(doc.getPageTextLayout(i)).runs.map(r=>r.text).join('').replace(/\s/g,'')
-      content.push({text,images:existsSync('input.html') ? checkPrintArea(svg) : svg.match(/<image\b/g)?.length??0})
+      const images = existsSync('input.html') ? checkPrintArea(svg) : imageEvidence(svg)
+      content.push({text,images})
     }
     if (exportHwp) writeFileSync('result.hwp',doc.exportHwp())
     return content

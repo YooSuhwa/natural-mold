@@ -25,7 +25,7 @@ fi
 mkdir "$stage/fonts"
 ar -p "$fonts" data.tar.xz | tar -xJf - -C "$stage" ./usr/share/fonts/truetype/nanum/NanumMyeongjo.ttf ./usr/share/doc/fonts-nanum/copyright
 cp "$stage/usr/share/fonts/truetype/nanum/NanumMyeongjo.ttf" "$stage/usr/share/doc/fonts-nanum/copyright" "$stage/fonts/"
-cp "$here"/{worker.py,pdf_fields.py,Dockerfile,reopen.mjs,import-word.mjs,export-pdf.mjs,hangul_pdf.py} "$stage/"
+cp "$here"/{worker.py,pdf_fields.py,Dockerfile,image-evidence.mjs,reopen.mjs,import-word.mjs,export-pdf.mjs,hangul_pdf.py} "$stage/"
 uv pip install --python-platform "${PYTHON_PLATFORM:-x86_64-unknown-linux-gnu}" --python-version 3.12 --only-binary :all: --target "$stage/deps" -r "$here/requirements.txt"
 docker build --network=none --build-arg BASE="$BASE" --tag "$IMAGE_TAG" "$stage"
 docker image inspect "$IMAGE_TAG" --format '{{.Id}}'
