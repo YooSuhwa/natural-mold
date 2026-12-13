@@ -298,7 +298,7 @@
       "later": "나중에",
       "register": "지금 등록",
       "superUserToast": "Super User로 등록되었습니다",
-      "superUserToastDesc": "시스템 자격증명을 관리할 수 있습니다."
+      "superUserToastDesc": "시스템 자격증명을 관리할 수 있어요."
     },
     "userMenu": {
       "settings": "설정",
@@ -2311,7 +2311,7 @@
         "asyncSubagents": {
           "title": "백그라운드 하위 에이전트",
           "description": "연결된 하위 에이전트를 대화와 별도로 실행하고, 끝나면 결과를 받습니다. 조직이 허용한 경우에만 동작합니다.",
-          "empty": "연결된 하위 에이전트가 없습니다.",
+          "empty": "연결된 하위 에이전트가 없어요.",
           "allow": "백그라운드 실행 허용",
           "allowLabel": "{name} 백그라운드 실행 허용",
           "notifyParent": "결과를 에이전트에게 전달",
@@ -2995,7 +2995,6 @@
       "submit": "작업 시작",
       "back": "돌아가기",
       "startFailed": "작업이 등록됐는지 확인할 수 없어요. 같은 내용으로 다시 시도해 주세요.",
-      "reference": "#{id}",
       "openApproval": "응답·승인 요청 열기",
       "openResult": "결과 열기",
       "openJob": "작업 열기",
@@ -3004,7 +3003,6 @@
       "openParent": "원래 대화 열기",
       "originAgent": "에이전트가 시작",
       "needsApproval": "승인이 필요한 작업",
-      "model": "모델 {name}",
       "showProgress": "진행·결과 보기",
       "hideProgress": "접기",
       "progressLoading": "진행 상황을 불러오고 있어요.",
@@ -3244,7 +3242,8 @@
       "respondPlaceholder": "답변을 입력하세요…",
       "allActionsCompleted": "모든 액션을 결정했습니다",
       "confirmAll": "전체 확정",
-      "actionN": "액션 {index}/{total}",
+      "actionN": "요청 {index}/{total}",
+      "recipientUnavailable": "받는 대화를 다시 확인해야 승인할 수 있어요.",
       "lockedSecretHint": "보안 값은 수정할 수 없습니다",
       "invalidFieldValue": "값 형식이 올바르지 않습니다",
       "pendingCount": "승인 대기 {count}건",
@@ -4342,7 +4341,7 @@
         },
         "document": {
           "name": "문서 만들기",
-          "description": "요청한 내용으로 문서 파일을 만들어요."
+          "description": "요청한 내용으로 Word 문서(.docx)를 만들어요. 실행 전에는 파일 이름을 확인할 수 없어요."
         },
         "naver_search_blog": {
           "name": "네이버 블로그 검색",
@@ -4435,7 +4434,7 @@
       "authNotSet": "인증 미설정",
       "menu": {
         "auth": "인증 설정",
-        "authNotSupported": "이 connection은 env_vars 템플릿이 없어 자격증명 연결이 적용되지 않습니다. 인증 MCP 등록 UI는 후속 업데이트에서 제공됩니다.",
+        "authNotSupported": "이 연결에는 인증 정보를 입력할 항목이 없어 자격증명을 적용할 수 없어요.",
         "delete": "삭제"
       },
       "delete": {
@@ -5096,7 +5095,7 @@
         "approval_relaxable": "기본 승인(에이전트가 풀 수 있음)"
       },
       "default": "기본값",
-      "triggerNote": "예약 실행에는 승인할 사람이 없어, 조회가 아닌 도구가 있으면 지금처럼 실행을 멈춥니다. 차단한 도구는 실행되지 않으므로 이 판단에서 빠집니다.",
+      "triggerNote": "예약 실행 중에는 승인을 받을 수 없어요. 조회 외의 작업을 할 수 있는 도구가 있으면 실행이 멈춰요. 차단한 도구는 검사에서 제외해요.",
       "save": "기본 조치 저장",
       "saved": "도구 위험 등급별 기본 조치를 저장했습니다.",
       "alwaysAsk": "항상 사람이 승인할 도구",

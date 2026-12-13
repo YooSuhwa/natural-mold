@@ -2995,7 +2995,6 @@
       "submit": "Start job",
       "back": "Go back",
       "startFailed": "The job could not be confirmed. Retry with the same instructions.",
-      "reference": "#{id}",
       "openApproval": "Open request",
       "openResult": "Open result",
       "openJob": "Open job",
@@ -3004,7 +3003,6 @@
       "openParent": "Open original chat",
       "originAgent": "Started by the agent",
       "needsApproval": "Needs your approval",
-      "model": "Model {name}",
       "showProgress": "Show progress and result",
       "hideProgress": "Hide",
       "progressLoading": "Loading progress.",
@@ -3244,7 +3242,8 @@
       "respondPlaceholder": "Enter your reply",
       "allActionsCompleted": "All Actions Completed",
       "confirmAll": "Confirm All",
-      "actionN": "Action {index} of {total}",
+      "actionN": "Request {index} of {total}",
+      "recipientUnavailable": "Verify the destination conversation again before approving.",
       "lockedSecretHint": "Secret values cannot be edited",
       "invalidFieldValue": "Invalid value format",
       "pendingCount": "{count} pending approvals",
@@ -4342,7 +4341,7 @@
         },
         "document": {
           "name": "Create a document",
-          "description": "Create a document from the requested content."
+          "description": "Create a Word document (.docx). The file name is unavailable before the skill runs."
         },
         "naver_search_blog": {
           "name": "Naver blogs search",
@@ -4435,7 +4434,7 @@
       "authNotSet": "Auth Not Set",
       "menu": {
         "auth": "Auth",
-        "authNotSupported": "This connection has no env_vars template, so linked credentials will not be applied.",
+        "authNotSupported": "This connection has no fields for authentication, so linked credentials cannot be applied.",
         "delete": "Delete"
       },
       "delete": {
@@ -5096,7 +5095,7 @@
         "approval_relaxable": "Approval (agents may lift)"
       },
       "default": "Default",
-      "triggerNote": "Scheduled runs have nobody to approve, so a run with non-read-only tools still stops. Blocked tools are not run, so they are left out of that check.",
+      "triggerNote": "Scheduled runs cannot request approval. A run stops if a tool can do more than read data. Blocked tools are excluded from this check.",
       "save": "Save default actions",
       "saved": "Default actions per tool risk level saved.",
       "alwaysAsk": "Tools a person always approves",

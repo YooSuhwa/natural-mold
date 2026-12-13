@@ -277,7 +277,7 @@ describe('RuntimePolicySettings', () => {
 
   it('says so when no subagent is connected, and keeps the choices locked under the recommended policy', () => {
     const { rerender } = render(<RuntimePolicySettings {...DEFAULT_PROPS} value={CUSTOM} />)
-    expect(screen.getByText('연결된 하위 에이전트가 없습니다.')).toBeInTheDocument()
+    expect(screen.getByText('연결된 하위 에이전트가 없어요.')).toBeInTheDocument()
 
     rerender(
       <RuntimePolicySettings
@@ -286,7 +286,7 @@ describe('RuntimePolicySettings', () => {
         subAgents={[{ id: '48cd7b2e-a918-403c-a796-471cd63640d5', name: '조사 담당' }]}
       />,
     )
-    expect(screen.queryByText('연결된 하위 에이전트가 없습니다.')).toBeNull()
+    expect(screen.queryByText('연결된 하위 에이전트가 없어요.')).toBeNull()
     expect(screen.getByRole('switch', { name: '조사 담당 백그라운드 실행 허용' })).toHaveAttribute(
       'aria-disabled',
       'true',
