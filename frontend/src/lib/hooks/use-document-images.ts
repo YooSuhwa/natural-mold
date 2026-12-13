@@ -1,5 +1,6 @@
 'use client'
 
+import { documentKeys } from '@/lib/api/document-keys'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api/client'
 import type { ArtifactSummary } from '@/lib/types'
@@ -8,7 +9,7 @@ const empty = new Map<string, string>()
 export function useDocumentImages(artifact: ArtifactSummary, needed: boolean) {
   const enabled = !!artifact.version_id && needed
   const result = useQuery({
-    queryKey: ['artifacts', 'image-resources', artifact.id, artifact.version_id],
+    queryKey: documentKeys.images(artifact.id, artifact.version_id),
     enabled,
     retry: false,
     gcTime: 0,

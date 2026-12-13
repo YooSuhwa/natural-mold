@@ -1,5 +1,7 @@
 'use client'
 
+import { apiFetch } from '@/lib/api/client'
+import type { MessageAttachmentBrief } from '@/lib/types'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -69,4 +71,15 @@ export function useChatDocument(
     queryFn: ({ signal }) => listArtifactVersions(opened?.id ?? '', signal),
   })
   return { failed: failedChat === conversationId, versions }
+}
+
+export function useUploadMetadata(file: string, selected: boolean) {
+  return useQuery({
+    queryKey: documentKeys.metadata(file),
+    enabled: !!file && selected,
+    gcTime: 0,
+    retry: false,
+    queryFn: ({ signal }) =>
+      apiFetch<MessageAttachmentBrief>('/api/uploads/' + file + '/metadata', { signal }),
+  })
 }

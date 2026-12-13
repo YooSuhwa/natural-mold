@@ -1,11 +1,9 @@
 'use client'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
-import { apiFetchBinary } from '@/lib/api/client'
-import { decodeSource, sha256 } from '@/lib/api/document-session'
+import { useDocumentDiff } from '@/lib/hooks/use-document-diff'
 import { useWorkingDocument } from '@/lib/hooks/use-working-document'
 
 export function WorkingDocumentBar({
@@ -18,36 +16,7 @@ export function WorkingDocumentBar({
   const { doc, action } = working
   const [open, setOpen] = useState(false)
   const t = useTranslations('chat.documentRevision')
-  const proposal = doc?.proposal
-  const converting = proposal?.validation?.operation === 'agent_convert'
-  const diff = useQuery({
-    queryKey: ['working-draft', doc?.id, proposal?.proposal_id],
-    gcTime: 0,
-    retry: false,
-    enabled: open && !!doc && !!proposal,
-    queryFn: async ({ signal }) => {
-      if (!doc || !proposal) throw Error('Missing proposal')
-      const before =
-        converting && proposal.validation?.target_format !== 'docx'
-          ? null
-          : await apiFetchBinary(
-              '/api/artifacts/' + doc.id + '/content?full_text=true&version_id=' + doc.version_id,
-              signal,
-            )
-      const after = await apiFetchBinary(proposal.preview_url, signal)
-      const bytes = await after.arrayBuffer()
-      if ((await sha256(bytes)) !== proposal.digest) throw Error('Unverified revision')
-      return {
-        before: before
-          ? decodeSource(await before.arrayBuffer()).text
-          : doc.name + ' v' + doc.version_number,
-        after:
-          converting && !['csv', 'md'].includes(proposal.validation?.target_format ?? '')
-            ? proposal.validation?.filename
-            : decodeSource(bytes).text,
-      }
-    },
-  })
+  const { proposal, converting, diff } = useDocumentDiff(doc, open)
   if (!doc) return null
   return (
     <div className="flex flex-wrap items-center gap-1 px-2 text-xs">

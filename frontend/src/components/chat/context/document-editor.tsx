@@ -1,13 +1,10 @@
 'use client'
-import { useQuery } from '@tanstack/react-query'
 import { AttachmentPreviewDialog } from '@/components/chat/message-attachments'
-import { apiFetch } from '@/lib/api/client'
-import type { MessageAttachmentBrief } from '@/lib/types'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
-import { useChatDocument, versionLabel } from '@/lib/hooks/use-chat-document'
+import { useUploadMetadata, useChatDocument, versionLabel } from '@/lib/hooks/use-chat-document'
 import { DocumentRevisions } from '@/components/artifacts/document-revisions'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
 
@@ -27,14 +24,10 @@ export function DocumentEditor({ conversationId, selected, add, update }: Props)
   const refs = selected.filter((r): r is DocumentRef => r.kind === 'artifact')
   const files = selected.filter((r) => r.kind === 'file')
   const [file, setFile] = useState('')
-  const meta = useQuery({
-    queryKey: ['upload-content', file, 'metadata'],
-    enabled: !!file && files.some((f) => f.id === file),
-    gcTime: 0,
-    retry: false,
-    queryFn: ({ signal }) =>
-      apiFetch<MessageAttachmentBrief>('/api/uploads/' + file + '/metadata', { signal }),
-  })
+  const meta = useUploadMetadata(
+    file,
+    files.some((f) => f.id === file),
+  )
   if (!refs.length && !files.length && !failed) return null
   return (
     <div className="flex flex-wrap gap-1">

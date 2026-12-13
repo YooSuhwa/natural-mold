@@ -50,7 +50,6 @@ const attributes = new Set([
 ])
 const image = /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i
 
-// Parse without a browsing context. In particular, parsing should never fetch an image.
 export function safeHtml(
   source: string,
   interactive = false,

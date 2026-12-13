@@ -59,7 +59,6 @@ const editorEvent = z.discriminatedUnion('type', [
 
 export type EditorEvent = z.infer<typeof editorEvent>
 
-// Use only on a dedicated port bound to the verified sandbox document.
 export function receiveEditorEvents(sessionId: string, onEvent: (event: EditorEvent) => void) {
   let next = 1
   let disposed = false
