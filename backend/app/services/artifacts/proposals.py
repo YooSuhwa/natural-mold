@@ -2,15 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import tempfile
 import uuid
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
@@ -21,6 +19,7 @@ from app.error_codes import file_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactProposal, ArtifactVersion, ConversationArtifact
 from app.services.artifact_storage import get_artifact_storage_backend
+from app.services.artifacts import proposal_objects
 from app.services.artifacts.docx_revision import edit_docx, read_spec
 from app.services.document_jobs import document_mime
 
@@ -170,24 +169,35 @@ def describe(row: ArtifactProposal) -> dict:
 
 async def expire_previews(db: AsyncSession) -> int:
     """Discard abandoned private previews while retaining request and replay information."""
-    cutoff = now()
-    expired = (
-        select(ArtifactProposal.id)
-        .where(ArtifactProposal.preview.is_not(None), ArtifactProposal.expires_at <= cutoff)
+    expired = await db.execute(
+        select(ArtifactProposal, ConversationArtifact, ArtifactVersion.version_number)
+        .join(ConversationArtifact, ArtifactProposal.artifact_id == ConversationArtifact.id)
+        .join(
+            ArtifactVersion,
+            (ArtifactVersion.id == ArtifactProposal.base_version_id)
+            & (ArtifactVersion.artifact_id == ConversationArtifact.id),
+        )
+        .where(
+            ArtifactProposal.preview.is_not(None),
+            ArtifactProposal.expires_at <= now(),
+            ArtifactProposal.result.is_(None),
+        )
         .order_by(ArtifactProposal.expires_at, ArtifactProposal.id)
         .limit(500)
-        .with_for_update(skip_locked=True)
+        .with_for_update(of=ArtifactProposal, skip_locked=True)
     )
-    rows = await db.scalars(
-        update(ArtifactProposal)
-        .where(ArtifactProposal.id.in_(expired))
-        .values(preview=None)
-        .returning(ArtifactProposal.id)
-        .execution_options(synchronize_session=False)
-    )
-    count = len(rows.all())
+    count = 0
+    for row, artifact, number in expired:
+        await proposal_objects.discard_preview(db, row, artifact, number)
+        count += 1
     await db.commit()
     return count
+
+
+async def cancel(db: AsyncSession, row: ArtifactProposal, artifact: ConversationArtifact) -> None:
+    base = await version(db, artifact, row.base_version_id)
+    await proposal_objects.discard_preview(db, row, artifact, base.version_number)
+    await db.commit()
 
 
 async def propose(
@@ -213,15 +223,6 @@ async def propose(
             raise HTTPException(409, "REQUEST_CONFLICT")
         check_active(existing)
         return describe(existing)
-    await db.execute(
-        update(ArtifactProposal)
-        .where(
-            ArtifactProposal.target_id == target.id,
-            ArtifactProposal.expires_at <= now(),
-            ArtifactProposal.preview.is_not(None),
-        )
-        .values(preview=None)
-    )
     base = await version(db, artifact, request.base_version_id)
     if request.mode != "copy" and base.id != artifact.current_version_id:
         raise HTTPException(409, "VERSION_CONFLICT")
@@ -312,7 +313,7 @@ async def confirm(
         raise HTTPException(409, "PROPOSAL_MISMATCH")
     if row.mode == "copy":
         artifact = ConversationArtifact(
-            id=uuid.uuid4(),
+            id=proposal_objects.copy_id(row),
             conversation_id=target.id,
             agent_id=target.agent_id,
             user_id=context.user_id,
@@ -335,19 +336,8 @@ async def confirm(
         if artifact.current_version_id != row.base_version_id:
             raise HTTPException(409, "VERSION_CONFLICT")
         number = (await version(db, artifact, row.base_version_id)).version_number + 1
-    vid = uuid.uuid4()
-    with tempfile.TemporaryDirectory() as private:
-        path = Path(private) / "result"
-        await asyncio.to_thread(path.write_bytes, row.preview)
-        stored = await get_artifact_storage_backend().put_file(
-            conversation_id=artifact.conversation_id,
-            artifact_id=artifact.id,
-            version_number=number,
-            display_name=artifact.display_name,
-            source_path=path,
-            tenant_id=context.tenant_id,
-            object_version_id=vid,
-        )
+    vid = proposal_objects.version_id(row)
+    stored = await proposal_objects.persist_preview(row, artifact, number, row.preview)
     db.add(
         ArtifactVersion(
             id=vid,

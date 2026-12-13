@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -474,9 +474,6 @@ async def cancel_proposal(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
 ) -> Response:
-    row, _, _ = await proposals.lookup(db, context, artifact_id, proposal_id, lock=True)
-    if row.result:
-        raise HTTPException(409, "Proposal committed")
-    row.preview = None
-    await db.commit()
+    row, artifact, _ = await proposals.lookup(db, context, artifact_id, proposal_id, lock=True)
+    await proposals.cancel(db, row, artifact)
     return Response(status_code=204)

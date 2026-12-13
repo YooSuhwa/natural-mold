@@ -156,3 +156,71 @@ def test_docx_structured_changes_preserve_duplicate_cells_and_reject_template_dr
     with pytest.raises(HTTPException) as mismatch:
         docx_revision.edit_docx(fixture(style="other"), selection)
     assert mismatch.value.status_code == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resolution", ["retry", "cancel", "expire", "corrupt"])
+async def test_interrupted_proposal_object(
+    client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resolution: str
+) -> None:
+    from datetime import timedelta
+
+    from fastapi import HTTPException
+
+    from app.services.artifacts import proposal_objects, proposals
+    from tests.conftest import TestSession
+
+    root = tmp_path / "storage"
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(root))
+    cid, aid = await _create_artifact(tmp_path)
+    url = f"/api/artifacts/{aid}"
+    source = (await client.get(url + "/download")).content
+    base = (await client.get(url + "/versions")).json()["items"][0]["version_id"]
+    proposal = (
+        await client.post(
+            url + "/proposals",
+            json={
+                "target_conversation_id": cid,
+                "mode": "copy",
+                "request_id": str(uuid.uuid4()),
+                "base_version_id": base,
+            },
+        )
+    ).json()
+    link = url + "/proposals/" + proposal["proposal_id"]
+    confirm = {k: proposal[k] for k in ("request_id", "base_version_id", "digest")}
+    original = proposal_objects.persist_preview
+    written = []
+
+    async def interrupt(*args):
+        stored = await original(*args)
+        written.append(stored.path)
+        raise HTTPException(503, "interrupted after object creation")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(proposal_objects, "persist_preview", interrupt)
+        assert (await client.post(link + "/commit", json=confirm)).status_code == 503
+    path = written[0]
+    assert path.read_bytes() == source
+    if resolution == "retry":
+        result = await client.post(link + "/commit", json=confirm)
+        assert result.status_code == 201, result.text
+        assert (await client.post(link + "/commit", json=confirm)).status_code == 200
+        assert len(list(root.rglob("report.md"))) == 2
+        assert (await client.delete(link)).status_code == 409
+        assert path.read_bytes() == source
+    else:
+        if resolution == "expire":
+            later = proposals.now() + timedelta(days=2)
+            monkeypatch.setattr(proposals, "now", lambda: later)
+            async with TestSession() as session:
+                assert await proposals.expire_previews(session) == 1
+        else:
+            if resolution == "corrupt":
+                path.write_bytes(b"partial")
+                assert (await client.post(link + "/commit", json=confirm)).status_code == 409
+                assert path.read_bytes() == b"partial"
+            assert (await client.delete(link)).status_code == 204
+        assert not path.exists()
+        assert (await client.get(link)).status_code == 410
+    assert (await client.get(url + "/download")).content == source
