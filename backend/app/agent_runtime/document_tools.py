@@ -17,16 +17,19 @@ if TYPE_CHECKING:
     from app.agent_runtime.attachment_inputs import AttachmentFile, AttachmentInputs
 
 
-def pdf_range(path: Path, first: int, last: int) -> str:
+def pdf_range(path: Path, first: int, last: int, scans: dict[int, str] | None = None) -> str:
     from pypdf import PdfReader
 
     reader = PdfReader(path)
     if first < 1 or last < first or last - first >= 10 or last > len(reader.pages):
         raise ValueError("Invalid page range")
-    return "\n".join(
-        f"[{n}쪽] {(reader.pages[n - 1].extract_text() or '').strip()}"
-        for n in range(first, last + 1)
-    )
+    results = []
+    for n in range(first, last + 1):
+        text = (reader.pages[n - 1].extract_text() or "").strip()
+        if not text and scans and n in scans:
+            text = f"[OCR · verify figures against original] {scans[n]}"
+        results.append(f"[{n}쪽] {text}")
+    return "\n".join(results)
 
 
 def sheet_range(data: bytes, sheet: str, address: str) -> str:
@@ -67,6 +70,7 @@ class DocumentTools:
         self.inputs = inputs
         self.aliases: dict[str, str] = {}
         self.handles: dict[str, tuple[str, str]] = {}
+        self.scans: dict[str, dict[int, str]] = {}
         self.documents: dict[str, str] = {}
 
     def alias(self, key: str) -> str:
@@ -157,7 +161,9 @@ class DocumentTools:
                 locator = None
                 if page and file.mime_type == "application/pdf":
                     try:
-                        text = await asyncio.to_thread(pdf_range, file.path, page, page)
+                        text = await asyncio.to_thread(
+                            pdf_range, file.path, page, page, self.scans.get(file.id)
+                        )
                         locator = page
                     except ValueError:
                         text = "Requested page unavailable"
@@ -198,7 +204,9 @@ class DocumentTools:
             """Read up to 10 PDF pages or 200 text lines. 1-based, inclusive."""
             file = await self.file(alias)
             if file.mime_type == "application/pdf":
-                text = await asyncio.to_thread(pdf_range, file.path, first, last)
+                text = await asyncio.to_thread(
+                    pdf_range, file.path, first, last, self.scans.get(file.id)
+                )
             else:
                 if first < 1 or last < first or last - first >= 200:
                     raise ValueError("Invalid line range")

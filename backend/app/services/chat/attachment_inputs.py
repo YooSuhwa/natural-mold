@@ -249,6 +249,7 @@ def scoped_attachment_loader(
         resolver.model_note,
         load=_later_uploads(context, conversation_id, prior),
         receipt=DocumentJobs(context, conversation_id, run_id).receipt,
+        recognize=DocumentJobs(context, conversation_id, run_id).recognize,
         parse=DocumentJobs(context, conversation_id, run_id).read,
     )
 

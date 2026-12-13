@@ -1,6 +1,6 @@
 # Document reader
 
-The chat backend sends a single, validated document on standard input. The child process returns Markdown and a warning count over stdout. It receives no service credentials. Models use the existing PDF text reader. OCR is disabled.
+The chat backend sends a single, validated document on standard input. The child process returns Markdown and a warning count over stdout. It receives no service credentials. Models use the existing PDF text reader. OCR is optional. Install Poppler (pdftoppm), Tesseract and place eng.traineddata and kor.traineddata under .venv/models to enable it locally. For the container image set DOCUMENT_OCR_ENABLED=true. PDF pages 1–100 are checked for raster image objects without extractable text. At most eight scanned pages are processed per document. Embedded figures on pages with text and inline images are outside this pass. OCR output always requires checking figures against the original. No image or text cache is persisted by the parser.
 
 For local development use Node 22 on PATH and run these commands in this directory.
 

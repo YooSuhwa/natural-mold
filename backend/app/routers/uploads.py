@@ -33,7 +33,12 @@ from app.error_codes import file_not_found
 from app.models.message_attachment import MessageAttachment
 from app.schemas.artifact import ArtifactTextContent
 from app.schemas.upload import UploadResponse
-from app.services.document_jobs import DOCUMENT_MIMES, document_mime, worker_available
+from app.services.document_jobs import (
+    DOCUMENT_MIMES,
+    document_mime,
+    ocr_available,
+    worker_available,
+)
 from app.storage.paths import TENANTS_DIR, ForeignTenantPathError, upload_file_path
 
 logger = logging.getLogger(__name__)
@@ -240,4 +245,8 @@ async def get_upload_content(
 @authz_policy(PRIVATE("message_attachments"))
 async def document_capabilities(context: OrgContext = Depends(get_org_context)) -> dict:
     formats = DOCUMENT_MIMES if await asyncio.to_thread(worker_available) else {}
-    return {"formats": formats, "max_bytes": settings.upload_max_bytes, "ocr": False}
+    return {
+        "formats": formats,
+        "max_bytes": settings.upload_max_bytes,
+        "ocr": await asyncio.to_thread(ocr_available),
+    }

@@ -96,13 +96,22 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
   const uploadAdapter = useDocumentUploads(attachments && conversation && !readOnly)
   const tDocuments = useTranslations('chat.documentJobs')
   const jobs = useQuery({
-    queryKey: ['document-jobs', conversationId, runId],
+    queryKey: ['document-jobs', conversationId, runId, !!envelope?.active_run],
     enabled: conversation && !readOnly && !!runId,
     queryFn: () =>
       apiFetch<{
         items: Array<{
           job_id: string
-          status: 'ready' | 'failed' | 'partial' | 'canceled' | 'parsing'
+          status:
+            | 'ready'
+            | 'failed'
+            | 'partial'
+            | 'canceled'
+            | 'parsing'
+            | 'ocr'
+            | 'ocr_ready'
+            | 'ocr_unavailable'
+            | 'ocr_partial'
         }>
       }>(`/api/conversations/${conversationId}/runs/${runId}/documents`),
     refetchInterval: envelope?.active_run ? 2000 : false,

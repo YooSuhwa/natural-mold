@@ -1,10 +1,48 @@
 import asyncio
 import json
 import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from kordoc import AsyncKordocClient, KordocConfig
+
+
+def recognize(data: bytes, pages: list[int]) -> None:
+    if not pages or len(pages) > 8 or min(pages) < 1 or max(pages) > 100000:
+        raise ValueError("Invalid page selection")
+    results = {}
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "source.pdf"
+        path.write_bytes(data)
+        for page in pages:
+            image = subprocess.run(  # noqa: S603
+                [  # noqa: S607
+                    "pdftoppm",
+                    "-singlefile",
+                    "-scale-to",
+                    "2400",
+                    "-gray",
+                    "-f",
+                    str(page),
+                    "-l",
+                    str(page),
+                    str(path),
+                ],  # noqa: S607
+                capture_output=True,
+                timeout=10,
+                check=True,
+            ).stdout
+            result = subprocess.run(  # noqa: S603
+                ["tesseract", "stdin", "stdout", "-l", "kor+eng"],  # noqa: S607
+                input=image,
+                capture_output=True,
+                timeout=15,
+                check=True,
+            )
+            results[page] = result.stdout.decode().strip()[:50000]
+    print(json.dumps({"text": json.dumps(results, ensure_ascii=False), "warnings": 0}))
 
 
 async def parse() -> None:
@@ -22,6 +60,9 @@ async def parse() -> None:
     data = sys.stdin.buffer.read(20 * 1024**2 + 1)
     if len(data) > 20 * 1024**2:
         raise ValueError("Input too large")
+    if sys.argv[1] == ".pdf":
+        recognize(data, [int(n) for n in sys.argv[2:]])
+        return
     async with AsyncKordocClient(config) as client:
         result = await client.parse_bytes(data, suffix=sys.argv[1], ocr=False)
         print(json.dumps({"text": result.markdown[:2000000], "warnings": len(result.warnings)}))

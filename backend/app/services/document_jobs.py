@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import signal
 import uuid
 from contextlib import suppress
@@ -33,10 +34,14 @@ PARTS = {
 
 
 def worker_available() -> bool:
-    return bool(settings.document_worker_image) or (
-        settings.app_env == "dev"
-        and PYTHON.is_file()
-        and (ROOT / "node_modules/kordoc/dist/cli.js").is_file()
+    return (
+        bool(shutil.which("docker"))
+        if settings.document_worker_image
+        else (
+            settings.app_env == "dev"
+            and PYTHON.is_file()
+            and (ROOT / "node_modules/kordoc/dist/cli.js").is_file()
+        )
     )
 
 
@@ -103,8 +108,44 @@ def document_mime(filename: str, mime: str, data: bytes) -> str:
     return expected
 
 
-async def parse_document(data: bytes, suffix: str) -> tuple[str, int]:
-    if suffix.lstrip(".") not in DOCUMENT_MIMES or not await asyncio.to_thread(worker_available):
+def ocr_available() -> bool:
+    if not worker_available():
+        return False
+    if settings.document_worker_image:
+        return settings.document_ocr_enabled
+    return bool(
+        shutil.which("pdftoppm")
+        and shutil.which("tesseract")
+        and all((ROOT / f".venv/models/{lang}.traineddata").is_file() for lang in ("kor", "eng"))
+    )
+
+
+def scan_pages(data: bytes) -> list[int]:
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(data))
+    pages = []
+    for i, page in enumerate(reader.pages, 1):
+        if i > 100:
+            break
+        if (page.extract_text() or "").strip():
+            continue
+        resources = page.get("/Resources")
+        objects = resources.get_object().get("/XObject") if resources else None
+        if objects and any(
+            obj.get_object().get("/Subtype") == "/Image" for obj in objects.get_object().values()
+        ):
+            pages.append(i)
+    return pages
+
+
+async def parse_document(
+    data: bytes, suffix: str, pages: list[int] | None = None
+) -> tuple[str, int]:
+    if suffix == ".pdf":
+        if not pages or len(pages) > 8 or not await asyncio.to_thread(ocr_available):
+            raise ValueError("OCR unavailable")
+    elif suffix.lstrip(".") not in DOCUMENT_MIMES or not await asyncio.to_thread(worker_available):
         raise ValueError("worker unavailable")
     command = [str(PYTHON), "-I", str(ROOT / "parse.py"), suffix]
     if settings.document_worker_image:
@@ -123,6 +164,12 @@ async def parse_document(data: bytes, suffix: str) -> tuple[str, int]:
             settings.document_worker_image,
             suffix,
         ]
+    env = {"PATH": os.environ["PATH"], "KORDOC_OFFLINE": "1"}
+    if pages:
+        command.extend(map(str, pages))
+        if not settings.document_worker_image:
+            env["TESSDATA_PREFIX"] = str(ROOT / ".venv/models")
+            env["OMP_THREAD_LIMIT"] = "1"
     async with LIMIT:
         proc = await asyncio.create_subprocess_exec(
             *command,
@@ -130,7 +177,7 @@ async def parse_document(data: bytes, suffix: str) -> tuple[str, int]:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
             start_new_session=True,
-            env={"PATH": os.environ["PATH"], "KORDOC_OFFLINE": "1"},
+            env=env,
         )
         try:
             stdout, _ = await asyncio.wait_for(proc.communicate(data), timeout=60)
@@ -194,6 +241,39 @@ class DocumentJobs:
             }
             run.metadata_json = {**meta, "document_jobs": jobs}
             await db.commit()
+
+    async def recognize(self, key: str, path: Path, digest: str | None) -> dict[int, str]:
+        data = await asyncio.to_thread(path.read_bytes)
+        if not digest or hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("Document changed")
+        try:
+            pages = await asyncio.to_thread(scan_pages, data)
+        except Exception:
+            return {}
+        if not pages:
+            return {}
+        if not await asyncio.to_thread(ocr_available):
+            await self.record(key, "ocr_unavailable", len(pages))
+            return dict.fromkeys(pages, "OCR unavailable")
+        await self.record(key, "ocr")
+        try:
+            text, _ = await parse_document(data, ".pdf", pages[:8])
+            values = json.loads(text)
+            results = {
+                page: (values.get(str(page)) or "OCR empty")
+                if page in pages[:8]
+                else "OCR limit reached"
+                for page in pages
+            }
+            count = sum(not values.get(str(page)) for page in pages)
+            await self.record(key, "ocr_partial" if count else "ocr_ready", count)
+            return results
+        except asyncio.CancelledError:
+            await self.record(key, "canceled")
+            raise
+        except (ValueError, OSError, TimeoutError):
+            await self.record(key, "failed")
+            return dict.fromkeys(pages, "OCR failed")
 
     async def read(self, key: str, path: Path, filename: str, mime: str, digest: str | None) -> str:
         await self.record(key, "parsing")

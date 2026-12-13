@@ -2929,6 +2929,10 @@
       "failed": "문서 분석 실패",
       "partial": "일부 내용만 읽었습니다",
       "canceled": "분석 취소",
+      "ocr": "스캔한 쪽 읽는 중",
+      "ocr_ready": "OCR로 읽었습니다. 숫자는 원본과 대조하세요.",
+      "ocr_unavailable": "OCR을 사용할 수 없어 스캔한 쪽을 건너뛰었습니다.",
+      "ocr_partial": "스캔한 쪽 일부만 읽었습니다. 숫자는 원본과 대조하세요.",
       "parsing": "문서 분석 중"
     },
     "independentJobs": {

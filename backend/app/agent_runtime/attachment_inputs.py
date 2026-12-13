@@ -78,6 +78,7 @@ class AttachmentInputs:
     load: Callable[[Collection[str]], Awaitable[Mapping[str, AttachmentFile]]] | None = None
 
     receipt: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None
+    recognize: Callable[[str, Path, str | None], Awaitable[dict[int, str]]] | None = None
     parse: Callable[[str, Path, str, str, str | None], Awaitable[str]] | None = None
 
 
@@ -219,7 +220,7 @@ class _PdfEncryptedError(Exception):
     pass
 
 
-def _read_pdf(path: Path) -> tuple[str, bool]:
+def _read_pdf(path: Path, scans: dict[int, str] | None = None) -> tuple[str, bool]:
     from pypdf import PdfReader
 
     reader = PdfReader(path)
@@ -231,6 +232,8 @@ def _read_pdf(path: Path) -> tuple[str, bool]:
         if total > MAX_TEXT_CHARS:
             return "\n".join(pages)[:MAX_TEXT_CHARS], True
         text = (page.extract_text() or "").strip()
+        if not text and scans and number in scans:
+            text = f"[OCR · verify figures against original] {scans[number]}"
         if text:
             text = f"[{number}쪽] {text}"
             pages.append(text)
@@ -318,6 +321,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
         self._window = context_window
         self._receipt = inputs.receipt
         self.tools = self._documents.tools() if inputs.load and inputs.receipt else []
+        self._recognize = inputs.recognize
         self._parse = inputs.parse
         self._files = dict(inputs.files)
         self._supports_vision = inputs.supports_vision
@@ -336,6 +340,8 @@ class AttachmentInputMiddleware(AgentMiddleware):
             if found.get(key) != self._files.get(key):
                 self._files.pop(key, None)
                 self._blocks.pop(key, None)
+                self._documents.scans.pop(key, None)
+                self._documents.documents.pop(key, None)
         self._files.update({key: value for key, value in found.items() if key in wanted})
 
     def _block(self, ref: Mapping[str, Any], *, image_allowed: bool) -> dict[str, Any]:
@@ -349,9 +355,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
             return _note(ref, "현재 모델이 이미지를 지원하지 않아 내용을 전달하지 못했습니다")
         if form == "image" and not image_allowed:
             return _note(ref, f"이미지가 {MAX_IMAGES_PER_CALL}개를 넘어 이전 이미지는 생략했습니다")
-        if form == "document":
-            return self._blocks.get(attachment.id) or _note(ref, "문서를 분석하지 못했습니다")
-        if form not in {"image", "text", "pdf"}:
+        if form not in {"image", "text", "pdf", "document"}:
             return _note(ref, f"{attachment.mime_type} 형식은 아직 모델에 전달하지 않습니다")
         if not attachment.path.is_file():
             self._blocks.pop(attachment.id, None)
@@ -360,6 +364,8 @@ class AttachmentInputMiddleware(AgentMiddleware):
             with attachment.path.open("rb") as stream:
                 if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
                     raise ValueError("Document content changed")
+        if form == "document":
+            return self._blocks.get(attachment.id) or _note(ref, "문서를 분석하지 못했습니다")
         cached = self._blocks.get(attachment.id)
         if cached is not None:
             return cached
@@ -390,7 +396,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
     def _load_pdf(self, attachment: AttachmentFile) -> dict[str, Any]:
         ref = {"filename": attachment.filename}
         try:
-            text, truncated = _read_pdf(attachment.path)
+            text, truncated = _read_pdf(attachment.path, self._documents.scans.get(attachment.id))
         except _PdfEncryptedError:
             return _note(ref, "암호가 걸린 PDF라 내용을 전달하지 못했습니다")
         except Exception:
@@ -439,6 +445,18 @@ class AttachmentInputMiddleware(AgentMiddleware):
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
         await self._load_new_files(request.messages)
+        if self._recognize:
+            pdfs = {
+                str(r["id"])
+                for m in request.messages
+                for r in _refs_of(m)
+                if r.get("form") == "pdf"
+            }
+            for key in pdfs - self._documents.scans.keys():
+                if (pdf := self._files.get(key)) and pdf.digest:
+                    self._documents.scans[key] = await self._recognize(key, pdf.path, pdf.digest)
+            if pdfs:
+                await self._load_new_files(request.messages)
         if self._parse:
             pending = {
                 str(r["id"])

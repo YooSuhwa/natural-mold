@@ -77,3 +77,51 @@ async def test_document_tools_only_expand_an_authorized_alias(tmp_path):
     valid = False
     with pytest.raises(ValueError, match="Document unavailable"):
         await tools.fit(request, expanded, {file.id: file}, 16000)
+
+
+def test_mixed_pdf_skips_native_text_and_blank_pages(tmp_path):
+    from PIL import Image
+    from pypdf import PdfReader, PdfWriter
+
+    from app.agent_runtime.attachment_inputs import _read_pdf
+    from app.agent_runtime.document_tools import pdf_range
+    from app.services.document_jobs import scan_pages
+    from tests.test_attachment_inputs import _pdf
+
+    bitmap = BytesIO()
+    Image.new("RGB", (100, 100), "gray").save(bitmap, "PDF")
+    writer = PdfWriter()
+    writer.append(PdfReader(BytesIO(_pdf("native", ""))))
+    writer.append(PdfReader(bitmap))
+    path = tmp_path / "mixed.pdf"
+    writer.write(path)
+    assert scan_pages(path.read_bytes()) == [3]
+    scans = {3: "금액 1,234원"}
+    text, _ = _read_pdf(path, scans)
+    assert "native" in text and "[2쪽]" not in text
+    assert "[3쪽] [OCR" in text and "금액 1,234원" in text
+    assert pdf_range(path, 3, 3, scans) in text
+
+
+@pytest.mark.asyncio
+async def test_missing_ocr_model_does_not_fabricate_text(tmp_path, monkeypatch):
+    import hashlib
+    import uuid
+    from unittest.mock import AsyncMock
+
+    from app.services import document_jobs
+
+    data = b"sample"
+    path = tmp_path / "test.pdf"
+    path.write_bytes(data)
+    monkeypatch.setattr(document_jobs, "scan_pages", lambda _: [3])
+    monkeypatch.setattr(document_jobs, "ocr_available", lambda: False)
+    jobs = document_jobs.DocumentJobs(AsyncMock(), uuid.uuid4(), uuid.uuid4())
+    record = AsyncMock()
+    monkeypatch.setattr(jobs, "record", record)
+    assert await jobs.recognize("id", path, hashlib.sha256(data).hexdigest()) == {
+        3: "OCR unavailable"
+    }
+    record.assert_awaited_once_with("id", "ocr_unavailable", 1)
+    with pytest.raises(ValueError, match="changed"):
+        await jobs.recognize("id", path, "bad")
