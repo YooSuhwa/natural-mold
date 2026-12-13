@@ -155,6 +155,28 @@ def describe(row: ArtifactProposal) -> dict:
     }
 
 
+async def expire_previews(db: AsyncSession) -> int:
+    """Discard abandoned private previews while retaining request and replay information."""
+    cutoff = now()
+    expired = (
+        select(ArtifactProposal.id)
+        .where(ArtifactProposal.preview.is_not(None), ArtifactProposal.expires_at <= cutoff)
+        .order_by(ArtifactProposal.expires_at, ArtifactProposal.id)
+        .limit(500)
+        .with_for_update(skip_locked=True)
+    )
+    rows = await db.scalars(
+        update(ArtifactProposal)
+        .where(ArtifactProposal.id.in_(expired))
+        .values(preview=None)
+        .returning(ArtifactProposal.id)
+        .execution_options(synchronize_session=False)
+    )
+    count = len(rows.all())
+    await db.commit()
+    return count
+
+
 async def propose(
     db: AsyncSession, context: OrgContext, artifact_id: uuid.UUID, request: ProposalRequest
 ) -> dict:

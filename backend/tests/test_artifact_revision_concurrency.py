@@ -59,3 +59,51 @@ async def test_edit_conflict_replay_copy_restore_and_cancel(
     restored = (await client.post(restore + "/commit", json=params)).json()
     assert restored["version_number"] == 3
     assert (await client.get(url + "/download")).content == original
+
+
+@pytest.mark.asyncio
+async def test_expired_preview_gc_preserves_active_preview_and_source(
+    client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from app.models.conversation_artifact import ArtifactProposal
+    from app.services.artifacts import proposals
+    from tests.conftest import TestSession
+
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "artifacts"))
+    cid, aid = await _create_artifact(tmp_path)
+    url = f"/api/artifacts/{aid}"
+    v1 = (await client.get(url + "/versions")).json()["items"][0]["version_id"]
+    original = (await client.get(url + "/download")).content
+    links = []
+    clock = proposals.now()
+    for hour in [0, 12]:
+        current = clock + timedelta(hours=hour)
+        monkeypatch.setattr(proposals, "now", lambda when=current: when)
+        res = await client.post(
+            url + "/proposals",
+            json={
+                "request_id": str(uuid.uuid4()),
+                "target_conversation_id": cid,
+                "mode": "copy",
+                "base_version_id": v1,
+            },
+        )
+        assert res.status_code == 202
+        links.append(url + "/proposals/" + res.json()["proposal_id"] + "/preview")
+    monkeypatch.setattr(proposals, "now", lambda: clock + timedelta(hours=25))
+    async with TestSession() as session:
+        assert await proposals.expire_previews(session) == 1
+        assert await proposals.expire_previews(session) == 0
+        remaining = (
+            await session.scalars(
+                select(ArtifactProposal.preview).where(ArtifactProposal.preview.is_not(None))
+            )
+        ).all()
+        assert remaining == [original]
+    assert (await client.get(links[0])).status_code == 410
+    assert (await client.get(links[1])).content == original
+    assert (await client.get(url + "/download")).content == original
