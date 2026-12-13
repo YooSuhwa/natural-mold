@@ -164,7 +164,7 @@ def test_docx_structured_changes_preserve_duplicate_cells_and_reject_template_dr
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("resolution", ["retry", "cancel", "expire", "corrupt"])
+@pytest.mark.parametrize("resolution", ["retry", "cancel", "expire", "corrupt", "deleted"])
 async def test_interrupted_proposal_object(
     client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resolution: str
 ) -> None:
@@ -207,6 +207,33 @@ async def test_interrupted_proposal_object(
         assert (await client.post(link + "/commit", json=confirm)).status_code == 503
     path = written[0]
     assert path.read_bytes() == source
+    if resolution == "deleted":
+        from sqlalchemy import select
+
+        from app.models.conversation_artifact import ArtifactProposal
+
+        assert (await client.delete(f"/api/conversations/{cid}/artifacts/{aid}")).status_code == 204
+        assert (await client.get(url + "/download")).status_code == 404
+        unlink = Path.unlink
+
+        def fail_reserved(target, *args, **kwargs):
+            if target == path:
+                raise OSError("storage busy")
+            return unlink(target, *args, **kwargs)
+
+        async with TestSession() as session:
+            with monkeypatch.context() as fault:
+                fault.setattr(Path, "unlink", fail_reserved)
+                with pytest.raises(OSError, match="storage busy"):
+                    await proposals.expire_previews(session)
+                await session.rollback()
+            assert path.exists()
+            assert await proposals.expire_previews(session) == 1
+            assert await proposals.expire_previews(session) == 0
+            assert (await session.scalars(select(ArtifactProposal.preview))).all() == [None]
+        assert not path.exists()
+        assert [p.read_bytes() for p in root.rglob("*") if p.is_file()] == [source]
+        return
     if resolution == "retry":
         result = await client.post(link + "/commit", json=confirm)
         assert result.status_code == 201, result.text

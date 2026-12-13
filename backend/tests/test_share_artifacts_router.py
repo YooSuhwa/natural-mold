@@ -267,3 +267,69 @@ async def test_public_share_artifacts_respect_revoke(
 
     listed = await client.get(f"/api/shares/{token}/artifacts")
     assert listed.status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("leaving", ["creator", "recipient"])
+async def test_public_snapshot_and_file_recheck_creator_membership(
+    client, tmp_path, monkeypatch, leaving
+):
+    from app.authz.private_actor import require_private_actor
+    from app.dependencies import CurrentUser
+    from app.exceptions import AppError
+    from app.models.organization import OrganizationMember
+    from tests.authz.unit_scope_fixture import TEST_ORG_ID, ensure_unit_scope
+
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "artifacts"))
+    recipient = uuid.uuid4()
+    async with TestSession() as session:
+        viewer = await ensure_unit_scope(
+            session,
+            CurrentUser(
+                id=recipient, email="reader@example.org", name="Reader", is_super_user=False
+            ),
+        )
+        await session.commit()
+    message = str(uuid.uuid4())
+    cid, aid = await _create_artifact(
+        tmp_path,
+        assistant_msg_id="shared",
+        filename="report.md",
+        content="# Share",
+        linked_message_ids=[message],
+    )
+    await _stub_public_share_messages(
+        monkeypatch, conversation_id=cid, visible_message_ids=[message]
+    )
+    token = (await client.post(f"/api/conversations/{cid}/share")).json()["share_token"]
+    root = f"/api/shares/{token}"
+    file = root + f"/artifacts/{aid}"
+    paths = [
+        root,
+        root + "/messages",
+        root + "/artifacts",
+        file,
+        file + "/content",
+        file + "/download",
+    ]
+    for path in paths:
+        result = await client.get(path)
+        assert result.status_code == 200, path
+        assert "no-store" in result.headers.get("cache-control", ""), path
+    who = TEST_USER_ID if leaving == "creator" else recipient
+    async with TestSession() as session:
+        membership = await session.get(OrganizationMember, (TEST_ORG_ID, who))
+        assert membership
+        membership.status = "removed"
+        await session.commit()
+    async with TestSession() as session:
+        with pytest.raises(AppError):
+            await require_private_actor(
+                session, viewer if leaving == "recipient" else unit_context(TEST_USER_ID)
+            )
+    for path in paths:
+        assert (await client.get(path)).status_code == (404 if leaving == "creator" else 200), path
+    if leaving == "recipient":
+        assert (await client.delete(f"/api/conversations/{cid}/share")).status_code == 204
+        for path in paths:
+            assert (await client.get(path)).status_code == 404

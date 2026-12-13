@@ -209,13 +209,13 @@ async def public_artifact_file(
         return FileResponse(
             path,
             media_type=summary.mime_type,
-            headers={"Cache-Control": "public, max-age=300"},
+            headers={"Cache-Control": "private, no-store"},
         )
     return FileResponse(
         path,
         filename=artifact.display_name,
         media_type=artifact.mime_type,
-        headers={"Cache-Control": "public, max-age=300"},
+        headers={"Cache-Control": "private, no-store"},
     )
 
 

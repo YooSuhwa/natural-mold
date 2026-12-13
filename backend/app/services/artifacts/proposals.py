@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
@@ -179,7 +179,7 @@ async def expire_previews(db: AsyncSession) -> int:
         )
         .where(
             ArtifactProposal.preview.is_not(None),
-            ArtifactProposal.expires_at <= now(),
+            or_(ArtifactProposal.expires_at <= now(), ConversationArtifact.status == "deleted"),
             ArtifactProposal.result.is_(None),
         )
         .order_by(ArtifactProposal.expires_at, ArtifactProposal.id)
