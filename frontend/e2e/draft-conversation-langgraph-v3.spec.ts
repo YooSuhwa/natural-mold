@@ -973,6 +973,8 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
         timeout: 30_000,
       })
 
+      await waitRunIdle(request, promotedConversationId)
+      await waitForNoVisibleStopButton(page)
       await page.getByRole('button', { name: '새 채팅', exact: true }).first().click()
       await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/new`, {
         timeout: 10_000,
@@ -1122,6 +1124,8 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(wittyLoading.last()).toBeVisible({ timeout: 10_000 })
       await expectNoUserTextFlicker(page)
       await waitRunIdle(request, setup.conversationId)
+      await waitForNoVisibleStopButton(page)
+      await expect(page.getByText(/visual stream fixture complete\./).last()).toBeVisible()
       await expect(wittyLoading).toHaveCount(0, { timeout: 10_000 })
       await expect(userMessages.filter({ hasText: firstPrompt })).toHaveCount(1)
       await expect(userMessages.filter({ hasText: secondPrompt })).toHaveCount(1)
