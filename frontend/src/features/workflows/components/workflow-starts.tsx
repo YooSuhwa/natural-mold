@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { CalendarClockIcon, KeyRoundIcon, Trash2Icon, WebhookIcon } from 'lucide-react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -58,6 +59,8 @@ export function WorkflowSchedules({
   workflowId: string
   versionNo: number | null
 }) {
+  const locale = useLocale()
+
   const t = useTranslations('workflows.starts')
   const schedules = useWorkflowSchedules(workflowId)
   const actions = useWorkflowScheduleMutations(workflowId)
@@ -102,7 +105,7 @@ export function WorkflowSchedules({
             </span>
             {schedule.next_run_at ? (
               <span className="text-xs text-muted-foreground">
-                {t('nextRun', { at: formatDisplayDateTime(schedule.next_run_at) })}
+                {t('nextRun', { at: formatDisplayDateTime(schedule.next_run_at, { locale }) })}
               </span>
             ) : null}
             {schedule.last_error ? (

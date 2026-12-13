@@ -10,6 +10,8 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api/errors'
+import { completedChats } from '@/lib/chat/completions'
+import { conversationQueryKeys } from '@/lib/query-keys/conversations'
 import { conversationsApi } from '@/lib/api/conversations'
 import { conversationPagesContainActiveRun } from '@/lib/chat-runs/status'
 import { agentQueryKeys } from '@/lib/query-keys/agents'
@@ -69,6 +71,7 @@ export function invalidateConversationNavigators(
   if (conversationId) {
     queryClient.invalidateQueries({ queryKey: conversationKeys.detail(conversationId) })
   }
+  queryClient.invalidateQueries({ queryKey: conversationQueryKeys.completedRoot })
   queryClient.invalidateQueries({ queryKey: conversationKeys.globalPagesRoot })
   queryClient.invalidateQueries({ queryKey: agentQueryKeys.summary })
 }
@@ -171,6 +174,32 @@ export function useConversationPages(
     enabled: (options.enabled ?? true) && !!agentId,
     refetchInterval: (query) =>
       conversationPagesContainActiveRun(query.state.data?.pages) ? 1000 : false,
+  })
+}
+
+export function useUnreadChats(orgId?: string, userId?: string) {
+  return useQuery({
+    queryKey: conversationQueryKeys.completed(orgId, userId),
+    enabled: Boolean(orgId && userId),
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: 'always',
+    queryFn: async ({ signal }) => {
+      const pages: ConversationWithAgent[][] = []
+      let cursor: string | null = null
+      const cursors = new Set<string>()
+      do {
+        signal.throwIfAborted()
+        const page = await conversationsApi.globalPage({ limit: 100, unread_only: true, cursor })
+        pages.push(page.items)
+        cursor = page.next_cursor
+        if (cursor && cursors.has(cursor)) throw new Error('Repeated unread page')
+        if (cursor) cursors.add(cursor)
+      } while (cursor)
+      return completedChats(pages)
+    },
   })
 }
 

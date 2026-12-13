@@ -76,7 +76,7 @@ export function GuardrailPolicyForm({ tenantId, policy, readOnly }: GuardrailPol
           <p className="text-sm text-muted-foreground">{t('policy.notSaved')}</p>
         )}
         <fieldset className="space-y-2">
-          <legend className="moldy-ui-label text-foreground">{t('policy.mode.label')}</legend>
+          <legend className="text-xs text-foreground">{t('policy.mode.label')}</legend>
           <div className="flex flex-wrap gap-2">
             {MODES.map((option) => (
               <Button
@@ -121,7 +121,7 @@ export function GuardrailPolicyForm({ tenantId, policy, readOnly }: GuardrailPol
             </FormFieldShell>
             {template ? <GuardrailRuleList rules={template.rules} /> : null}
             <fieldset className="space-y-2">
-              <legend className="moldy-ui-label text-foreground">{t('policy.locked.label')}</legend>
+              <legend className="text-xs text-foreground">{t('policy.locked.label')}</legend>
               <p className="text-sm text-muted-foreground">{t('policy.locked.description')}</p>
               {template ? (
                 <ul className="space-y-2">

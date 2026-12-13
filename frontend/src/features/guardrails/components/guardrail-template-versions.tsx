@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -29,6 +30,8 @@ export function GuardrailTemplateVersions({
   template,
   onClose,
 }: GuardrailTemplateVersionsProps) {
+  const locale = useLocale()
+
   const t = useTranslations('guardrails.templates.versions')
   const tCommon = useTranslations('orgAdmin.common')
   const errorMessage = useGuardrailErrorMessage()
@@ -69,9 +72,9 @@ export function GuardrailTemplateVersions({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm text-foreground">v{item.version}</span>
                     {current ? <Badge variant="secondary">{t('current')}</Badge> : null}
-                    <span className="moldy-ui-caption min-w-0 flex-1 text-muted-foreground">
+                    <span className="text-xs min-w-0 flex-1 text-muted-foreground">
                       {t('meta', {
-                        date: formatDisplayDateTime(item.published_at),
+                        date: formatDisplayDateTime(item.published_at, { locale }),
                         count: item.rules.length,
                       })}
                     </span>
@@ -97,7 +100,7 @@ export function GuardrailTemplateVersions({
                   </div>
                   {open === item.version ? (
                     <>
-                      <p className="moldy-ui-caption text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {t(item.replace_warning_history ? 'warningsReplaced' : 'warningsKept')}
                       </p>
                       <GuardrailRuleList rules={item.rules} />

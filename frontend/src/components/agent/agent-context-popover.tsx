@@ -50,18 +50,18 @@ export function AgentContextPopover({ agent, agentId }: AgentContextPopoverProps
             </p>
             <div className="mt-2 grid grid-cols-3 gap-1 text-center">
               <div className="rounded-lg bg-muted px-1.5 py-1">
-                <p className="moldy-ui-caption text-muted-foreground">{t('model')}</p>
-                <p className="truncate moldy-ui-caption font-semibold">
+                <p className="text-xs text-muted-foreground">{t('model')}</p>
+                <p className="truncate text-xs font-semibold">
                   {agent?.model?.display_name ?? t('unknown')}
                 </p>
               </div>
               <div className="rounded-lg bg-muted px-1.5 py-1">
-                <p className="moldy-ui-caption text-muted-foreground">{t('tools')}</p>
-                <p className="moldy-ui-caption font-semibold">{toolCount}</p>
+                <p className="text-xs text-muted-foreground">{t('tools')}</p>
+                <p className="text-xs font-semibold">{toolCount}</p>
               </div>
               <div className="rounded-lg bg-muted px-1.5 py-1">
-                <p className="moldy-ui-caption text-muted-foreground">{t('skills')}</p>
-                <p className="moldy-ui-caption font-semibold">{skillCount}</p>
+                <p className="text-xs text-muted-foreground">{t('skills')}</p>
+                <p className="text-xs font-semibold">{skillCount}</p>
               </div>
             </div>
           </div>

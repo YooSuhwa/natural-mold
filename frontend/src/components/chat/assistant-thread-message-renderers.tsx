@@ -93,6 +93,16 @@ function VisibleUserMessage() {
   const quotedResources = quotedResourcesFromText(text)
   const inboxIds = useContext(AgUiInboxMessageContext)
   const fromInbox = useAuiState((s) => s.message.metadata?.custom?.isInboxInput === true)
+  const automatic = useAuiState((s) => s.message.metadata?.custom?.isGoalFollowup === true)
+  if (automatic)
+    return (
+      <p
+        className="py-2 text-center text-xs text-muted-foreground"
+        data-moldy-message-id={messageId}
+      >
+        {t('goalFollowup')}
+      </p>
+    )
   const isInboxMessage =
     fromInbox || (wireId && inboxIds.has(wireId)) || (messageId && inboxIds.has(messageId))
   if (isInboxMessage) {
@@ -264,6 +274,7 @@ function AssistantMessage() {
       />
       <div className="min-w-0 flex-1">
         <StreamingMessageLoadingIndicator
+          actor={agentName ?? tChat('defaultAgentName')}
           activities={activities}
           deepAgentsState={deepAgentsState}
         />

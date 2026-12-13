@@ -249,7 +249,11 @@ function FieldControl({
           disabled={disabled}
         >
           <SelectTrigger id={id} className="w-full">
-            <SelectValue placeholder={field.placeholder ?? 'Select...'} />
+            <SelectValue placeholder={field.placeholder ?? field.display_name}>
+              {field.options?.find((option) => String(option.value) === String(value))?.name ??
+                field.placeholder ??
+                field.display_name}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {(field.options ?? []).map((opt: FieldOption) => (

@@ -112,7 +112,7 @@ export function SpendLineChart({ data, metric, className, label }: SpendLineChar
                 x={PAD_X - 6}
                 y={y + 3}
                 textAnchor="end"
-                className="fill-muted-foreground moldy-ui-nano"
+                className="fill-muted-foreground text-xs"
               >
                 {formatMetric(tick, metric)}
               </text>
@@ -142,7 +142,7 @@ export function SpendLineChart({ data, metric, className, label }: SpendLineChar
         })}
       </svg>
       {sorted.length > 0 && (
-        <div className="mt-1 flex justify-between moldy-ui-micro text-muted-foreground">
+        <div className="mt-1 flex justify-between text-xs text-muted-foreground">
           <span>{sorted[0].date}</span>
           {sorted.length > 2 && <span>{sorted[Math.floor(sorted.length / 2)].date}</span>}
           {sorted.length > 1 && <span>{sorted[sorted.length - 1].date}</span>}

@@ -102,7 +102,7 @@ export function ModelKindFields({
           />
           <p
             id={`${dimensionsId}-hint`}
-            className={`moldy-ui-caption ${invalid ? 'text-destructive' : 'text-muted-foreground'}`}
+            className={`text-xs ${invalid ? 'text-destructive' : 'text-muted-foreground'}`}
           >
             {invalid
               ? t('dimensionsInvalid', { max: MAX_EMBEDDING_DIMENSIONS })

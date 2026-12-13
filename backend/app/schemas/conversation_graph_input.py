@@ -13,6 +13,7 @@ STEER_POSITION: Final = "moldy_steer_position"
 STEER_AUTHOR: Final = "moldy_steer"
 INBOX_INPUT_MARKER: Final = "moldy_inbox_input"
 INBOX_AUTHOR: Final = "moldy_inbox"
+GOAL_AUTHOR: Final = "moldy_goal_followup"
 INBOX_STEER_AUTHOR: Final = "moldy_inbox_steer"
 
 STEER_RECEIPTS_CHANNEL: Final = "moldy_run_steer_receipts"

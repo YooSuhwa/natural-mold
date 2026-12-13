@@ -66,12 +66,12 @@ function StreamSubagentPanel({ payload }: Props) {
   return (
     <div className="space-y-4">
       <section>
-        <h3 className="mb-2 moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {t('agent')}
         </h3>
         <p className="text-sm font-medium text-foreground">{agentName}</p>
         {subagent ? (
-          <p className="mt-1 font-mono moldy-ui-micro text-muted-foreground">
+          <p className="mt-1 font-mono text-xs text-muted-foreground">
             {subagent.namespace.join('/')}
           </p>
         ) : null}
@@ -79,7 +79,7 @@ function StreamSubagentPanel({ payload }: Props) {
 
       {hasInput ? (
         <section>
-          <h3 className="mb-2 moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('input')}
           </h3>
           <pre className="whitespace-pre-wrap break-words rounded-md border border-border/60 bg-card p-3 text-xs leading-relaxed text-foreground/90">
@@ -89,7 +89,7 @@ function StreamSubagentPanel({ payload }: Props) {
       ) : null}
 
       <section>
-        <h3 className="mb-2 moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {t('output')}
         </h3>
         {projected ? (
@@ -102,8 +102,6 @@ function StreamSubagentPanel({ payload }: Props) {
           </p>
         )}
       </section>
-
-      <p className="moldy-ui-micro text-muted-foreground/70">tool_call_id: {payload.toolCallId}</p>
     </div>
   )
 }
@@ -153,7 +151,7 @@ function ScopedSubagentDetails({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 moldy-ui-micro text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>{t('messageCount', { count: messages.length })}</span>
         <span aria-hidden>·</span>
         <span>{t('toolCount', { count: toolCalls.length })}</span>
@@ -180,7 +178,7 @@ function ScopedSubagentDetails({
           {toolCalls.map((toolCall) => (
             <span
               key={toolCall.callId}
-              className="rounded-md border border-border/60 bg-background px-2 py-1 font-mono moldy-ui-micro text-muted-foreground"
+              className="rounded-md border border-border/60 bg-background px-2 py-1 font-mono text-xs text-muted-foreground"
             >
               {toolCall.name}
             </span>

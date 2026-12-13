@@ -236,7 +236,7 @@ export function BreadcrumbNav() {
       <Link
         href="/"
         aria-label={t('sidebar.nav.home')}
-        className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
+        className="inline-flex size-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground pointer-coarse:size-11"
       >
         <HomeIcon className="size-4" />
       </Link>
@@ -257,7 +257,7 @@ export function BreadcrumbNav() {
             ) : (
               <Link
                 href={crumb.href}
-                className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
+                className="min-h-6 min-w-6 truncate text-muted-foreground transition-colors hover:text-foreground content-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               >
                 {crumbContent}
               </Link>

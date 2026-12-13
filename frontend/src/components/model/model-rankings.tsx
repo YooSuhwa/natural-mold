@@ -72,15 +72,15 @@ export function RankingHeader({ rankingKey }: RankingHeaderProps) {
       <Tooltip>
         <TooltipTrigger
           render={(triggerProps) => (
-            <span
+            <button
               {...triggerProps}
-              role="img"
+              type="button"
               aria-label={t('info', { label: t(meta.labelKey) })}
               className="inline-flex cursor-help items-center text-muted-foreground"
               onClick={(e) => e.stopPropagation()}
             >
               <Info className="size-3" />
-            </span>
+            </button>
           )}
         />
         <TooltipContent>{t(meta.tooltipKey)}</TooltipContent>
@@ -137,7 +137,7 @@ export function RankingsSection({ rankings, className, emptyHint }: RankingsSect
               data-ranking={key}
               className="flex flex-col gap-0.5 rounded-md border bg-background px-3 py-2"
             >
-              <span className="moldy-ui-micro font-medium uppercase tracking-wide text-muted-foreground">
+              <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 {t(meta.labelKey)}
               </span>
               {formatted ? (
@@ -151,7 +151,7 @@ export function RankingsSection({ rankings, className, emptyHint }: RankingsSect
       </div>
 
       {!hasAny && (
-        <p className="mt-2 moldy-ui-caption text-muted-foreground">{emptyHint ?? t('emptyHint')}</p>
+        <p className="mt-2 text-xs text-muted-foreground">{emptyHint ?? t('emptyHint')}</p>
       )}
     </section>
   )
@@ -173,7 +173,7 @@ export function RankingBadge({ rankingKey, value, className }: RankingBadgeProps
     <span
       data-ranking-badge={rankingKey}
       className={cn(
-        'inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 font-mono moldy-ui-micro tabular-nums text-foreground/80 ring-1 ring-inset ring-border',
+        'inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 font-mono text-xs tabular-nums text-foreground/80 ring-1 ring-inset ring-border',
         className,
       )}
       title={t('badgeTitle', { label, value: formatted })}

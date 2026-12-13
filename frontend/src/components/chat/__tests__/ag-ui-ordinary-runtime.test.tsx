@@ -35,14 +35,23 @@ function openChat() {
   )
 }
 
-async function expectIssuerDecision(label: '거부됨' | '승인됨') {
-  const badge = await screen.findByText(label)
+async function expectIssuerDecision(label: '거절됨' | '승인됨', replay = false) {
+  const badge = await screen.findByText(label, { selector: '[data-moldy-message-role] *' })
+  await waitFor(() => {
+    const notices = screen.queryAllByText(label, { selector: '[role="status"]' })
+    expect(notices).toHaveLength(replay ? 0 : 1)
+    expect(screen.getAllByText(label)).toHaveLength(replay ? 1 : 2)
+  })
+  if (label === '거절됨') {
+    expect(await screen.findByText('실행 안 함')).toBeVisible()
+    expect(document.querySelector('[data-moldy-skill-execution]')).toBeNull()
+  }
   expect(badge).toBeVisible()
   expect(badge.closest('[data-moldy-message-role="assistant"]')).toHaveAttribute(
     'data-moldy-wire-message-id',
     docxIssuerId,
   )
-  expect(screen.queryByRole('button', { name: '거부' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '거절' })).not.toBeInTheDocument()
 }
 
 afterEach(() => {
@@ -151,6 +160,50 @@ it.each([
     await user.keyboard('{Enter}')
     expect(await screen.findByText(answer)).toBeVisible()
     expect(screen.queryByText(notice)).toBeNull()
+  },
+)
+
+it.each(['llm_credential_required', 'SERVICE_UNAVAILABLE'])(
+  'keeps an unaccepted message local on %s and retries that command only',
+  async (code) => {
+    csrfStore.set('synthetic-csrf')
+    installChatApi({ textOnly: true })
+    const fetchFixture = globalThis.fetch
+    const commands: string[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+      if (url.pathname.endsWith('/ag-ui/runs') && init?.method === 'POST') {
+        commands.push(String(init.body))
+        if (commands.length === 1)
+          return Response.json(
+            { error: { code, message: 'synthetic-private-marker' } },
+            { status: code === 'llm_credential_required' ? 422 : 503 },
+          )
+      }
+      return fetchFixture(input, init)
+    })
+    const user = userEvent.setup()
+    openChat()
+    const composer = await screen.findByRole('textbox')
+    await waitFor(() => expect(composer).toBeEnabled())
+    await user.type(composer, question + '{Enter}')
+    const retry = await screen.findByRole('button', { name: '이 메시지 다시 보내기' })
+    const problem = retry.closest('section')
+    expect(problem).toHaveTextContent(question)
+    expect(document.body).not.toHaveTextContent('synthetic-private-marker')
+    const key = screen.queryByRole('link', { name: 'API 키 등록' })
+    if (code === 'llm_credential_required') {
+      expect(key).toHaveAttribute('href', '/settings/credentials')
+      expect(key).toHaveAttribute('target', '_blank')
+    } else expect(key).toBeNull()
+    await user.type(composer, '다음 질문')
+    expect(commands).toHaveLength(1)
+    await user.dblClick(retry)
+    expect(await screen.findByText(answer)).toBeVisible()
+    expect(commands).toEqual([commands[0], commands[0]])
+    expect(screen.getAllByText(question)).toHaveLength(1)
+    expect(composer).toHaveValue('다음 질문')
+    expect(screen.queryByRole('button', { name: '이 메시지 다시 보내기' })).toBeNull()
   },
 )
 
@@ -430,10 +483,10 @@ it('rejects the captured execute_in_skill request only after confirmation', asyn
   await user.type(await screen.findByRole('textbox'), question + '{Enter}')
   expect(await screen.findByText(/승인이 필요합니다/)).toBeVisible()
   const reason = '합성 문서를 생성할 필요가 없습니다.'
-  await user.click(await screen.findByRole('button', { name: '거부' }))
-  await user.type(screen.getByRole('textbox', { name: '거부 사유' }), reason)
+  await user.click(await screen.findByRole('button', { name: '거절' }))
+  await user.type(screen.getByRole('textbox', { name: '거절 사유' }), reason)
   expect(api.commands).toHaveLength(1)
-  await user.click(screen.getByRole('button', { name: '거부 확인' }))
+  await user.click(screen.getByRole('button', { name: '거절 확인' }))
   await waitFor(() => expect(api.commands).toHaveLength(2))
   expect(api.commands[1].resume).toEqual([
     {
@@ -444,18 +497,18 @@ it('rejects the captured execute_in_skill request only after confirmation', asyn
   ])
   await waitFor(() => expect(api.observedCompletedSnapshot).toHaveBeenCalled())
   expect(await screen.findByText(answer)).toBeVisible()
-  await expectIssuerDecision('거부됨')
+  await expectIssuerDecision('거절됨')
   original.unmount()
   const before = api.snapshotReads.mock.calls.length
   const reopened = openChat()
   await waitFor(() => expect(api.snapshotReads.mock.calls.length).toBeGreaterThan(before))
-  await expectIssuerDecision('거부됨')
+  await expectIssuerDecision('거절됨', true)
   reopened.unmount()
 
   api.withholdDecisionEvidence()
   openChat()
   expect(await screen.findByText(answer)).toBeVisible()
-  expect(screen.queryByText('거부됨')).not.toBeInTheDocument()
+  expect(screen.queryByText('거절됨')).not.toBeInTheDocument()
   expect(api.commands).toHaveLength(2)
 })
 
@@ -511,7 +564,7 @@ it('grants later calls only on explicit request and approves the current tool ca
   expect(requests).toHaveLength(0)
   await user.click(grant)
   expect(await screen.findByRole('region', { name: '이 대화에서 허용한 도구' })).toHaveTextContent(
-    'execute_in_skill',
+    '스킬 실행',
   )
   expect(requests).toEqual([{ tool }])
   expect(api.commands).toHaveLength(1)

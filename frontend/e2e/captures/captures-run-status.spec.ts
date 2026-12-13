@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { API_BASE, apiGetJson, isRecord, loginApi, test, type CsrfHeaders } from '../fixtures'
 import { sendMessage, setupLangGraphV3Agent, waitForActiveRun } from '../langgraph-v3-helpers'
@@ -43,7 +44,7 @@ test.describe('Wave 9 — background run status captures', () => {
     const modelId = await scriptedModelId(request)
     const created = await request.post(`${API_BASE}/api/agents`, {
       headers: csrf,
-      data: { name: '백그라운드 실행 데모', system_prompt: '천천히 응답.', model_id: modelId },
+      data: { name: '프로젝트 기획 도우미', system_prompt: '천천히 응답.', model_id: modelId },
     })
     const agent = (await created.json()) as { id: string }
     try {
@@ -51,7 +52,7 @@ test.describe('Wave 9 — background run status captures', () => {
       const other = await createConversation(request, csrf, agent.id, '다른 대화')
 
       await gotoCommit(page, `/agents/${agent.id}/conversations/${running}`)
-      await sendMessage(page, 'E2E_VISUAL_SLOW_STREAM')
+      await sendMessage(page, examples.ko.tour.VISUAL_SLOW_STREAM)
       const runId = await waitForActiveRun(request, running)
 
       await gotoCommit(page, `/agents/${agent.id}/conversations/${other}`)
@@ -89,7 +90,7 @@ test.describe('Wave 9 — background run status captures', () => {
       await gotoCommit(page, `/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
       await sendMessage(
         page,
-        `E2E_LANGGRAPH_V3 slow_subagent=true subagent=${setup.childRuntimeName}`,
+        examples.ko.tour.LANGGRAPH_V3_SLOW,
       )
       await waitForActiveRun(request, setup.conversationId)
       await gotoCommit(page, `/agents/${setup.parentAgentId}/conversations/${other}`)

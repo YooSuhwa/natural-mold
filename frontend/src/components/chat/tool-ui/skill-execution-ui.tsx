@@ -6,6 +6,7 @@ import { BookOpenIcon, FileIcon } from 'lucide-react'
 import { CollapsiblePill, pillStatusFromAssistantUi } from './collapsible-pill'
 import { useIsToolGroupChild } from './tool-group-child-context'
 import { useChatConversationId } from '@/components/chat/conversation-context'
+import { displayAction } from '@/lib/display/tool-labels'
 import { API_BASE } from '@/lib/api/client'
 
 interface SkillExecutionArgs {
@@ -47,32 +48,22 @@ function SkillExecutionRender({
   const conversationId = useChatConversationId()
   const isRunning = status.type === 'running'
   const skillName = skillNameFromDirectory(args?.skill_directory)
-  const command = typeof args?.command === 'string' ? args.command : ''
+  const catalog = useTranslations('tool.catalog')
   const files = isRunning ? [] : outputFilesFromResult(result)
 
-  const title = skillName ?? t('fallbackTitle')
+  const title = displayAction('execute_in_skill', args, catalog).display_name
   const meta = isRunning
     ? t('running')
     : files.length > 0
       ? t('files', { count: files.length })
       : t('completed')
 
-  const hasBody = Boolean(command) || files.length > 0
+  const hasBody = files.length > 0
   const body = hasBody ? (
     <div className="space-y-2 border-t border-border/60 px-3 py-2">
-      {command ? (
-        <div>
-          <div className="mb-1 moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
-            {t('command')}
-          </div>
-          <pre className="whitespace-pre-wrap break-all rounded-md bg-muted/45 px-2 py-1.5 font-mono moldy-ui-caption text-foreground/85">
-            {command}
-          </pre>
-        </div>
-      ) : null}
       {files.length > 0 ? (
         <div>
-          <div className="mb-1 moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('outputFiles')}
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -87,7 +78,7 @@ function SkillExecutionRender({
                 target="_blank"
                 rel="noopener noreferrer"
                 data-moldy-skill-file={name}
-                className="inline-flex max-w-56 items-center gap-1 rounded-md border border-border/60 bg-background px-2 py-1 moldy-ui-caption text-foreground/85 transition-colors hover:bg-accent hover:text-foreground"
+                className="inline-flex max-w-56 items-center gap-1 rounded-md border border-border/60 bg-background px-2 py-1 text-xs text-foreground/85 transition-colors hover:bg-accent hover:text-foreground"
               >
                 <FileIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
                 <span className="truncate">{name}</span>

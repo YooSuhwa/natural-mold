@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from ag_ui.core import BaseEvent, RunErrorEvent, RunStartedEvent
@@ -191,6 +192,23 @@ class AgUiV1Projector:
         self._pending.discard(interrupt_id)
 
     def project(self, event: StoredProtocolEvent) -> list[BaseEvent]:
+        frames = self._project(event)
+        stamp = event.get("timestamp")
+        if not frames or not isinstance(stamp, str):
+            return frames
+        try:
+            instant = datetime.fromisoformat(stamp)
+            if instant.tzinfo is None:
+                return frames
+            millis = int(instant.timestamp() * 1000)
+        except (ValueError, OverflowError, OSError):
+            return frames
+        return [
+            frame if frame.timestamp is not None else frame.model_copy(update={"timestamp": millis})
+            for frame in frames
+        ]
+
+    def _project(self, event: StoredProtocolEvent) -> list[BaseEvent]:
         if self.closed:
             return []
         if event["thread_id"] != self.thread_id or event["run_id"] != self.source_run_id:

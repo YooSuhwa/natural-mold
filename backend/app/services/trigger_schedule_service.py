@@ -121,6 +121,20 @@ def normalize_schedule_config(
     return {"scheduled_at": scheduled_at.isoformat() + "Z"}, tz
 
 
+def preview_cron(expression: str, timezone: str, *, now: datetime | None = None) -> list[datetime]:
+    """Preview only the recurrence, before run-count and end-date limits."""
+    config, zone = normalize_schedule_config("cron", {"cron_expression": expression}, timezone)
+    trigger = CronTrigger.from_crontab(config["cron_expression"], timezone=ZoneInfo(zone))
+    current = trigger.get_next_fire_time(None, now or datetime.now(trigger.timezone))
+    runs: list[datetime] = []
+    while current is not None and len(runs) < 3:
+        runs.append(current)
+        current = trigger.get_next_fire_time(current, current + timedelta(microseconds=1))
+    if not runs:
+        raise ValueError("schedule has no future run")
+    return runs
+
+
 def _default_name(trigger_type: str, schedule_config: dict[str, Any]) -> str:
     if trigger_type == "interval":
         return f"매 {schedule_config.get('interval_minutes', 10)}분마다"

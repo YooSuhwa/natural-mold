@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useLocale } from 'next-intl'
 import { useFormatter, useTranslations } from 'next-intl'
 
 import { ApiErrorState } from '@/components/shared/api-error-state'
@@ -77,6 +78,8 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 function TenantOverview({ tenant }: { tenant: PlatformTenant }) {
+  const locale = useLocale()
+
   const t = useTranslations('appSettings.platformTenants.detail')
   const tStatus = useTranslations('appSettings.platformTenants.status')
   const format = useFormatter()
@@ -89,7 +92,7 @@ function TenantOverview({ tenant }: { tenant: PlatformTenant }) {
     <SettingsSectionCard title={t('overview')} description={t('overviewHint')}>
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <Stat label={t('status')} value={tStatus(tenant.status)} />
-        <Stat label={t('createdAt')} value={formatDisplayDateTime(tenant.created_at)} />
+        <Stat label={t('createdAt')} value={formatDisplayDateTime(tenant.created_at, { locale })} />
         <Stat label={t('organizations')} value={format.number(tenant.organization_count)} />
         <Stat
           label={t('members')}
@@ -111,7 +114,11 @@ function TenantOverview({ tenant }: { tenant: PlatformTenant }) {
                   })
                 : t('usageLoading')
             }
-            hint={data ? t('resetsAt', { date: formatDisplayDateTime(data.resets_at) }) : undefined}
+            hint={
+              data
+                ? t('resetsAt', { date: formatDisplayDateTime(data.resets_at, { locale }) })
+                : undefined
+            }
           />
         )}
         <Stat

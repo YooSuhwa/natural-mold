@@ -52,7 +52,14 @@ export type { MoldyAgUiAcceptance }
 const gateUsage = TokenUsageSchema.omit({ model: true, provider: true }).strip().array()
 const interruptedRead = z.object({ moldy: z.object({ readInterrupted: z.literal(true) }) })
 
+export interface LocalSendFailure {
+  readonly id: string
+  readonly reason: 'credential' | 'connection'
+  readonly text: string
+  readonly retry: () => Promise<void>
+}
 export interface MoldyAgUiAgentOptions {
+  readonly onSendFailure?: (failure: LocalSendFailure) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
   readonly workflowDraftRevision?: () => number | undefined
   readonly conversationId: string
@@ -341,6 +348,51 @@ export class MoldyAgUiAgent extends HttpAgent {
       }
       if (localInputId && error instanceof ApiError && conversationGateFailure(error.code))
         display?.replace(localInputId, '')
+      const credential = error instanceof ApiError && error.code === 'llm_credential_required'
+      const disconnected =
+        error instanceof TypeError ||
+        (error instanceof ApiError && error.status >= 500 && !conversationGateFailure(error.code))
+      if (
+        localInputId &&
+        command.runId === this.webCommandId &&
+        !signal.aborted &&
+        (credential || disconnected) &&
+        session.options.onSendFailure
+      ) {
+        const message = command.messages[0]
+        if (message?.role === 'user') {
+          const text =
+            typeof message.content === 'string'
+              ? message.content
+              : message.content
+                  .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+                  .join('\n')
+          let busy = false
+          session.options.onSendFailure({
+            id: command.runId,
+            reason: credential ? 'credential' : 'connection',
+            text,
+            retry: async () => {
+              if (busy || this.isRunning || session.localInput !== display)
+                throw new Error('Conversation changed')
+              busy = true
+              try {
+                const result = await this.submit(command, session.lifetime.signal, false)
+                void result.response.body?.cancel().catch(() => {})
+                session.options.onAccepted?.(result.receipt)
+              } catch (retryError) {
+                busy = false
+                throw retryError
+              }
+            },
+          })
+          throw new ApiError(
+            error instanceof ApiError ? error.status : 503,
+            credential ? 'llm_credential_required' : 'submission_failed',
+            'Message was not confirmed',
+          )
+        }
+      }
       throw error
     }
     try {

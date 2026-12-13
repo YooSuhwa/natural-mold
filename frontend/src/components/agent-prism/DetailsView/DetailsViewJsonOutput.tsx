@@ -1,20 +1,16 @@
-import { type FC } from "react";
-import JSONPretty from "react-json-pretty";
-import colors from "tailwindcss/colors";
+import { type FC } from 'react'
+import JSONPretty from 'react-json-pretty'
+import colors from 'tailwindcss/colors'
 
-import { agentPrismPrefix } from "../theme";
+import { agentPrismPrefix } from '../theme'
 
 export interface JsonViewerProps {
-  content: string;
-  id: string;
-  className?: string;
+  content: string
+  id: string
+  className?: string
 }
 
-export const DetailsViewJsonOutput: FC<JsonViewerProps> = ({
-  content,
-  id,
-  className = "",
-}) => {
+export const DetailsViewJsonOutput: FC<JsonViewerProps> = ({ content, id, className = '' }) => {
   return (
     <JSONPretty
       booleanStyle={`color: ${colors.blue[800]};`}
@@ -22,9 +18,9 @@ export const DetailsViewJsonOutput: FC<JsonViewerProps> = ({
       data={content}
       id={`json-pretty-${id}`}
       keyStyle={`color: oklch(var(--${agentPrismPrefix}-code-key));`}
-      mainStyle={`color: oklch(var(--${agentPrismPrefix}-code-base)); font-size: 12px; white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;`}
+      mainStyle={`color: oklch(var(--${agentPrismPrefix}-code-base)); font-size: var(--text-caption); white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;`}
       stringStyle={`color: oklch(var(--${agentPrismPrefix}-code-string));`}
       valueStyle={`color: oklch(var(--${agentPrismPrefix}-code-number));`}
     />
-  );
-};
+  )
+}

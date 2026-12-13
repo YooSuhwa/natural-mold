@@ -209,6 +209,7 @@ function MiddlewaresBox({
         </div>
         <EditOnlyAddButton label={tc('add')} onClick={() => setOpen(true)} />
       </div>
+      <p className="px-4 pt-3 text-xs text-muted-foreground">{t('middlewaresHelp')}</p>
       {!middlewares ? (
         <div className="p-3">
           {isError ? (

@@ -6,6 +6,7 @@ import { render, screen } from '../../test-utils'
 import messages from '../../../messages/ko.json'
 
 function RootAssistantTranslationProbe() {
+  const catalog = useTranslations('tool.catalog')
   const assistant = useTranslations('agent.assistant')
   const input = useTranslations('chat.input')
   const message = useTranslations('chat.message')
@@ -16,6 +17,7 @@ function RootAssistantTranslationProbe() {
     'div',
     null,
     assistant('title'),
+    catalog('builtins.document.name'),
     input('sendButton'),
     message('attach'),
     files('openPanel'),
@@ -54,6 +56,7 @@ describe('root message scope', () => {
       ),
     )
 
+    expect(screen.getByText(/문서 만들기/)).toBeInTheDocument()
     expect(screen.getByText(/AI Assistant/)).toBeInTheDocument()
   })
 })

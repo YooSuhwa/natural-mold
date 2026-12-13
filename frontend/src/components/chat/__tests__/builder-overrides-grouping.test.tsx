@@ -83,7 +83,7 @@ describe('renderBuilderGroupedPart (leaf part)', () => {
     expect(screen.getByTestId('registered')).toBeInTheDocument()
   })
 
-  it('tool-call leaf: 미등록 도구는 BuilderToolFallback로 toolName을 안전망 표시', () => {
+  it('tool-call leaf: 미등록 도구의 내부 이름을 가리고 실행 항목을 표시한다', () => {
     const leaf = {
       type: 'tool-call',
       toolName: 'unknown_tool',
@@ -92,7 +92,8 @@ describe('renderBuilderGroupedPart (leaf part)', () => {
       status: { type: 'complete' },
     } as unknown as EnrichedPartState
     render(<>{renderBuilderGroupedPart({ part: leaf, children: null })}</>)
-    expect(screen.getByText('unknown_tool')).toBeInTheDocument()
+    expect(screen.getByText('도구 실행')).toBeInTheDocument()
+    expect(screen.queryByText('unknown_tool')).toBeNull()
   })
 
   it('indicator part는 null (별도 로딩 인디케이터가 따로 렌더됨)', () => {

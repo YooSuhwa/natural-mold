@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -55,7 +56,7 @@ export function CompanyInviteDialog({
             />
           </FormFieldShell>
           <fieldset className="space-y-2">
-            <legend className="moldy-ui-label text-foreground">{t('roleLabel')}</legend>
+            <legend className="text-xs text-foreground">{t('roleLabel')}</legend>
             <div className="flex flex-wrap gap-2">
               {INVITE_ROLES.map((option) => (
                 <Button
@@ -113,6 +114,8 @@ export function InvitationTokenResult({
   invitation: TenantInvitationCreated
   onClose: () => void
 }) {
+  const locale = useLocale()
+
   const t = useTranslations('orgAdmin.companySettings.invitations')
   const tCommon = useTranslations('orgAdmin.common')
   const token = invitation.token
@@ -130,7 +133,7 @@ export function InvitationTokenResult({
       <DialogShell.Body>
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
-            {t('expires', { date: formatDisplayDateTime(invitation.expires_at) })}
+            {t('expires', { date: formatDisplayDateTime(invitation.expires_at, { locale }) })}
           </p>
           {token ? (
             <>

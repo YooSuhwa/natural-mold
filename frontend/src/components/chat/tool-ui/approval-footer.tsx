@@ -9,7 +9,7 @@ type Accent = 'neutral' | 'violet'
 
 const APPROVE_BUTTON_BY_ACCENT: Record<Accent, string> = {
   neutral: 'bg-foreground text-background hover:bg-foreground/90',
-  violet: 'bg-status-accent text-white hover:bg-status-accent/90',
+  violet: 'bg-status-accent-text text-status-accent-bg hover:underline',
 }
 
 const CONTAINER_BY_ACCENT: Record<Accent, string> = {
@@ -45,6 +45,7 @@ export function ApprovalFooter({
   return (
     <div className={CONTAINER_BY_ACCENT[accent]}>
       <textarea
+        aria-label={resolvedPlaceholder}
         value={revision}
         onChange={(e) => setRevision(e.target.value)}
         placeholder={resolvedPlaceholder}

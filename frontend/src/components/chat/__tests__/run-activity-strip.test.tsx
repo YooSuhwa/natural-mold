@@ -43,12 +43,13 @@ describe('RunActivityStrip', () => {
     )
 
     expect(screen.getByText('도구 총 1')).toBeInTheDocument()
-    expect(screen.getByText('서브 에이전트 총 1')).toBeInTheDocument()
+    expect(screen.getByText('하위 에이전트 총 1')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '활동 보기' }))
 
     expect(screen.getAllByRole('listitem')).toHaveLength(4)
-    expect(screen.getByText('web_search')).toBeInTheDocument()
+    expect(screen.queryByText('web_search')).not.toBeInTheDocument()
+    expect(screen.getByText('웹 검색')).toBeInTheDocument()
     expect(screen.getByText('researcher')).toBeInTheDocument()
     expect(screen.getByText('Artifact')).toBeInTheDocument()
   })
@@ -60,7 +61,7 @@ describe('RunActivityStrip', () => {
       />,
     )
 
-    expect(screen.getByText('시간 정보 없음')).toBeInTheDocument()
+    expect(screen.queryByText('시간 정보 없음')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: '활동 보기' }))
     expect(screen.getByText('Error')).toBeInTheDocument()
   })
@@ -76,11 +77,15 @@ describe('RunActivityStrip', () => {
     })
     const { rerender } = render(<RunActivityStrip activities={[running]} />)
 
-    expect(screen.getByText('2초')).toBeInTheDocument()
+    expect(screen.queryByText('2초')).toBeNull()
+    const status = screen.getByRole('status')
+    const speech = status.textContent
+    expect(speech).not.toContain('search')
     act(() => {
-      vi.advanceTimersByTime(1_000)
+      vi.advanceTimersByTime(28_000)
     })
-    expect(screen.getByText('3초')).toBeInTheDocument()
+    expect(screen.getByText('30초')).toBeInTheDocument()
+    expect(status.textContent).toBe(speech)
 
     rerender(
       <RunActivityStrip

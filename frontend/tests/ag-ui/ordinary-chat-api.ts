@@ -90,7 +90,7 @@ export function installChatApi({
             },
           },
         }
-      : { ...docxApproval.interrupt, id: pendingId }
+      : { ...docxApproval.interrupt, id: pendingId, expiresAt: '2099-01-01T00:00:00Z' }
   const observedRunningCheckpoint = vi.fn()
   const observedInterruption = vi.fn()
   const observedCompletedSnapshot = vi.fn()

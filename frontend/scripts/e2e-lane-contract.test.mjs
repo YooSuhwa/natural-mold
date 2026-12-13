@@ -89,6 +89,7 @@ describe('E2E lane contract', () => {
   it('grants loopback to the independent model fixture only in its dedicated scripted selection', () => {
     const spec = INDEPENDENT_JOB_SPEC
     expect(independentJobBackendEnvironment('scripted-full', [spec])).toEqual({
+      E2E_INDEPENDENT_JOBS_ENABLED: 'true',
       INDEPENDENT_CHAT_JOBS_ENABLED: 'true',
       CHAT_WORK_NOTIFICATIONS_ENABLED: 'true',
       CREDENTIAL_HTTP_ALLOWED_HOSTS: '127.0.0.1',

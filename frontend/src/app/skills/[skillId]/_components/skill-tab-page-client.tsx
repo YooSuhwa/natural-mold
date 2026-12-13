@@ -69,7 +69,7 @@ export function SkillTabPageClient({
     return (
       <div className="moldy-app-surface flex min-h-0 flex-1 items-center justify-center p-3">
         <div className="moldy-panel max-w-md space-y-3 p-6 text-center">
-          <h2 className="text-base font-semibold">{t('skillUnavailableTitle')}</h2>
+          <h1 className="text-heading">{t('skillUnavailableTitle')}</h1>
           <p className="text-sm text-muted-foreground">{t('skillUnavailableHint')}</p>
           {backLink}
         </div>
@@ -80,6 +80,7 @@ export function SkillTabPageClient({
   return (
     <div className="moldy-app-surface flex min-h-0 flex-1 overflow-hidden p-3">
       <div className="moldy-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <h1 className="sr-only">{skill.name}</h1>
         <SkillTabBody skill={skill} tab={tab} revisionId={revisionId} />
       </div>
     </div>

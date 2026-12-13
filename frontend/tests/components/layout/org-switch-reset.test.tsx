@@ -104,8 +104,7 @@ function snapshotJotai(store: JotaiStore): string {
       if (!isAtom(value)) continue
       try {
         values.push([name, store.get(value)])
-      } catch {
-      }
+      } catch {}
     }
   }
   return JSON.stringify(values)
@@ -341,13 +340,19 @@ describe('organization switch reset (B-09)', () => {
   })
 
   it('keeps everything when the user declines to discard an unsaved draft', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     setup()
     await screen.findByText(PREV_ORG)
     await userEvent.click(screen.getByRole('button', { name: 'edit' }))
     await userEvent.click(screen.getByRole('button', { name: 'switch' }))
 
-    expect(confirmSpy).toHaveBeenCalled()
+    expect(await screen.findByRole('alertdialog')).toHaveAccessibleName(
+      messages.sidebar.orgSwitcher.discardDraftsConfirm,
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: messages.common.cancel })).toHaveFocus(),
+    )
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'switch' })).toHaveFocus())
     expect(meOrganizationsApi.setActive).not.toHaveBeenCalled()
     expect(screen.getByTestId('draft')).toHaveTextContent(PREV_ORG)
   })

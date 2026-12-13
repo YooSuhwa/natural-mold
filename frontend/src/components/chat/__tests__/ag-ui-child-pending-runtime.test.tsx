@@ -91,6 +91,7 @@ function pausedHistory() {
         id: currentSlot,
         subagentRunId: 'review-run',
         reason: 'moldy.tool_approval',
+        expiresAt: '2099-01-01T00:00:00Z',
         metadata: {
           moldy: {
             action_requests: [{ name: 'save_notes', args: { file: 'notes.txt' } }],

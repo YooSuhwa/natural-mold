@@ -199,8 +199,12 @@ export function MemberBudgetForm({
           </Button>
         )}
         {editable && (
-          <Button type="submit" disabled={!!cannotSave || review}>
-            {t('save')}
+          <Button
+            type="submit"
+            variant={defaults ? 'outline' : 'default'}
+            disabled={!!cannotSave || review}
+          >
+            {defaults ? t('saveDefaults') : t('save')}
           </Button>
         )}
       </div>

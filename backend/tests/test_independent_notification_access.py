@@ -281,6 +281,13 @@ async def test_authz_outage_retries_pending_delivery_and_masks_existing_result(
     downloaded = await client.get(f"{path}/result")
     assert downloaded.status_code == 200 and downloaded.content == content
 
+    child = await db.get(Conversation, job.child_conversation_id)
+    assert child
+    child.title = "분기별 작업"
+    agent_name = child.agent_name_snapshot
+    await db.commit()
+    (visible,) = (await client.get("/api/notifications")).json()["items"]
+    assert visible["target"]["name"] == f"분기별 작업 · {agent_name}"
     monkeypatch.setattr(runtime, "_current", offline)
     response = await client.get("/api/notifications")
     assert response.status_code == 200

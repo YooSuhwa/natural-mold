@@ -113,7 +113,7 @@ function ImageDescription({ description }: { description: ChatImageDescription }
   const reason = Object.hasOwn(descriptionReasons, description.reason)
     ? descriptionReasons[description.reason as keyof typeof descriptionReasons]
     : 'failed'
-  return <p className="moldy-ui-caption max-w-prose text-left text-muted-foreground">{t(reason)}</p>
+  return <p className="text-xs max-w-prose text-left text-muted-foreground">{t(reason)}</p>
 }
 
 const NOT_SENT_REASONS = {
@@ -129,10 +129,7 @@ export function AttachmentModelInputNote({ modelInput }: { modelInput?: string |
       : null
   if (!reason) return null
   return (
-    <span
-      title={t(reason)}
-      className="moldy-ui-caption inline-flex items-center gap-1 text-status-warn"
-    >
+    <span title={t(reason)} className="text-xs inline-flex items-center gap-1 text-status-warn">
       <EyeOffIcon className="size-3" aria-hidden />
       {t('notSent')}
       <span className="sr-only">: {t(reason)}</span>

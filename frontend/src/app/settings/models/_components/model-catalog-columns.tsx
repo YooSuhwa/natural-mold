@@ -13,7 +13,7 @@ import { formatTokenPrice } from '@/components/model/model-format'
 import { RankingBadge } from '@/components/model/model-rankings'
 import { formatDisplayNumber } from '@/lib/utils/display-format'
 import type { Model } from '@/lib/types/model'
-import type { HealthCheckEntry } from '@/lib/types/health'
+import type { HealthSummaryEntry } from '@/lib/types/health'
 
 import {
   CapabilityIcons,
@@ -23,7 +23,7 @@ import {
 } from './model-catalog-cells'
 
 interface ColumnOptions {
-  healthByModel: Map<string, HealthCheckEntry>
+  healthByModel: Map<string, HealthSummaryEntry>
   checkPending: boolean
   onCheckNow: (model: Model) => void
   onTest: (model: Model) => void
@@ -44,28 +44,28 @@ export function useModelCatalogColumns({
         header: t('catalog.columns.model'),
         cell: ({ row }) => (
           <div
-            className={`flex min-w-56 items-center gap-2 ${
+            className={`flex min-w-0 @4xl:min-w-56 items-center gap-2 ${
               row.original.is_visible ? '' : 'opacity-60'
             }`}
           >
             <DomainIcon iconId={row.original.provider} className="size-4" />
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium">
+              <p className="[overflow-wrap:anywhere] text-sm font-medium">
                 {row.original.display_name}
                 {row.original.is_default && (
-                  <span className="moldy-status-surface moldy-status-success ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 moldy-ui-micro font-medium">
+                  <span className="moldy-status-surface moldy-status-success ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium">
                     {t('defaultBadge')}
                   </span>
                 )}
                 {!row.original.is_visible && (
-                  <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 moldy-ui-micro font-medium text-muted-foreground ring-1 ring-border">
+                  <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-border">
                     <EyeOff className="size-3" />
                     {t('catalog.hiddenBadge')}
                   </span>
                 )}
               </p>
               <div className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate font-mono moldy-ui-caption text-muted-foreground">
+                <span className="[overflow-wrap:anywhere] font-mono text-xs text-muted-foreground">
                   {row.original.provider} · {row.original.model_name}
                 </span>
                 <ModelKindBadge
@@ -84,7 +84,7 @@ export function useModelCatalogColumns({
         accessorFn: (row) => row.cost_per_input_token ?? 0,
         header: t('catalog.columns.price'),
         cell: ({ row }) => (
-          <div className="flex min-w-32 flex-col gap-0.5 font-mono moldy-ui-caption tabular-nums">
+          <div className="flex min-w-32 flex-col gap-0.5 font-mono text-xs tabular-nums">
             <span>
               <span className="mr-1 font-sans text-muted-foreground">{t('inputModalities')}</span>
               {formatTokenPrice(row.original.cost_per_input_token)}
@@ -197,7 +197,6 @@ export function useModelCatalogColumns({
         enableSorting: false,
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [healthByModel, checkPending, t],
+    [healthByModel, checkPending, onCheckNow, onTest, t],
   )
 }

@@ -1,27 +1,22 @@
-import * as React from 'react'
+import { useSyncExternalStore } from 'react'
 
-const MOBILE_BREAKPOINT = 768
-const MOBILE_MEDIA_QUERY = `(max-width: ${MOBILE_BREAKPOINT - 1}px)`
-
-function subscribeToMobileChanges(onStoreChange: () => void): () => void {
-  const mediaQueryList = window.matchMedia(MOBILE_MEDIA_QUERY)
-  mediaQueryList.addEventListener('change', onStoreChange)
-
-  return () => mediaQueryList.removeEventListener('change', onStoreChange)
+function matchBelow(breakpoint: number) {
+  const query = `(max-width: ${breakpoint - 1}px)`
+  return {
+    subscribe(notify: () => void) {
+      const media = window.matchMedia(query)
+      media.addEventListener('change', notify)
+      return () => media.removeEventListener('change', notify)
+    },
+    snapshot: () => window.matchMedia(query).matches,
+  }
 }
 
-function getIsMobileSnapshot(): boolean {
-  return window.matchMedia(MOBILE_MEDIA_QUERY).matches
-}
+const mobile = matchBelow(768)
+const compactNavigation = matchBelow(1024)
+const serverSnapshot = () => false
 
-function getServerIsMobileSnapshot(): boolean {
-  return false
-}
-
-export function useIsMobile(): boolean {
-  return React.useSyncExternalStore(
-    subscribeToMobileChanges,
-    getIsMobileSnapshot,
-    getServerIsMobileSnapshot,
-  )
+export function useIsMobile(layout: 'content' | 'navigation' = 'content'): boolean {
+  const media = layout === 'navigation' ? compactNavigation : mobile
+  return useSyncExternalStore(media.subscribe, media.snapshot, serverSnapshot)
 }

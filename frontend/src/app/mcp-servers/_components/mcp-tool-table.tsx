@@ -1,6 +1,7 @@
 'use client'
 
 import { Fragment, useState } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { Ban, ChevronDown, ChevronRight } from 'lucide-react'
 
@@ -55,7 +56,7 @@ function ReviewBadge({ tool }: { tool: McpToolLike }) {
   if (tool.review_state === 'pending') {
     return (
       <span
-        className="moldy-status-warn moldy-status-soft rounded-full px-1.5 py-0.5 moldy-ui-micro font-medium"
+        className="moldy-status-warn moldy-status-soft rounded-full px-1.5 py-0.5 text-xs font-medium"
         data-review="pending"
       >
         {t('pending')}
@@ -65,7 +66,7 @@ function ReviewBadge({ tool }: { tool: McpToolLike }) {
   if (tool.review_state === 'rejected') {
     return (
       <span
-        className="rounded-full bg-muted px-1.5 py-0.5 moldy-ui-micro font-medium text-muted-foreground"
+        className="rounded-full bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
         data-review="rejected"
       >
         {t('rejected')}
@@ -75,7 +76,7 @@ function ReviewBadge({ tool }: { tool: McpToolLike }) {
   if (tool.pending_version) {
     return (
       <span
-        className="moldy-status-warn moldy-status-soft rounded-full px-1.5 py-0.5 moldy-ui-micro font-medium"
+        className="moldy-status-warn moldy-status-soft rounded-full px-1.5 py-0.5 text-xs font-medium"
         data-review="changed"
       >
         {t('changed')}
@@ -112,7 +113,7 @@ function ReviewRow({
               <p className="whitespace-pre-wrap break-words">{pending.description || '—'}</p>
             </div>
           ) : null}
-          <pre className="max-h-48 overflow-auto rounded border bg-background p-2 font-mono moldy-ui-caption">
+          <pre className="max-h-48 overflow-auto rounded border bg-background p-2 font-mono text-xs">
             {JSON.stringify(
               { input_schema: pending.input_schema, annotations: pending.annotations },
               null,
@@ -189,6 +190,8 @@ export function McpToolTable({
   blocksServerId,
   administratorsReview = false,
 }: McpToolTableProps) {
+  const locale = useLocale()
+
   const t = useTranslations('mcp.toolTable')
   const ta = useTranslations('toolApproval.default')
   const columns = 3 + (onToggle ? 1 : 0) + (onApprovalDefault ? 1 : 0)
@@ -250,17 +253,17 @@ export function McpToolTable({
                       <span>{tool.name}</span>
                       {persisted ? <ReviewBadge tool={tool} /> : null}
                       {disabled ? (
-                        <span className="rounded-full bg-muted px-1.5 py-0.5 moldy-ui-micro font-medium text-muted-foreground">
+                        <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                           {t('disabled')}
                         </span>
                       ) : null}
                       {stale ? (
                         <span
-                          className="rounded-full bg-status-warn/15 px-1.5 py-0.5 moldy-ui-micro font-medium text-status-warn"
+                          className="rounded-full bg-status-warn/15 px-1.5 py-0.5 text-xs font-medium text-status-warn"
                           title={
                             tool.last_seen_at
                               ? t('lastSeen', {
-                                  date: formatDisplayDateTime(tool.last_seen_at),
+                                  date: formatDisplayDateTime(tool.last_seen_at, { locale }),
                                 })
                               : t('neverSeen')
                           }
@@ -318,7 +321,7 @@ export function McpToolTable({
                         {t('columns.schema')}
                       </Button>
                     ) : blocksServerId && tool.id ? null : (
-                      <span className="moldy-ui-micro text-muted-foreground">—</span>
+                      <span className="text-xs text-muted-foreground">—</span>
                     )}
                   </TableCell>
                 </TableRow>
@@ -345,7 +348,7 @@ export function McpToolTable({
                 {showSchema && hasSchema ? (
                   <TableRow>
                     <TableCell colSpan={columns} className="bg-muted/30 p-0">
-                      <pre className="max-h-64 overflow-auto p-3 font-mono moldy-ui-caption leading-relaxed text-foreground/80">
+                      <pre className="max-h-64 overflow-auto p-3 font-mono text-xs leading-relaxed text-foreground/80">
                         {JSON.stringify(tool.input_schema, null, 2)}
                       </pre>
                     </TableCell>

@@ -40,7 +40,9 @@ export function ShareDialog({ open, onOpenChange, conversationId }: ShareDialogP
 
 function ShareDialogBody({ conversationId }: { conversationId: string }) {
   const t = useTranslations('share')
-  const { data: link, isLoading } = useActiveShare(conversationId)
+  const active = useActiveShare(conversationId)
+  const { isLoading, isFetching, isError } = active
+  const link = isError || isFetching ? null : active.data
   const create = useCreateShare(conversationId)
   const revoke = useRevokeShare(conversationId)
   const errorMessage = useApiErrorMessage()
@@ -56,6 +58,12 @@ function ShareDialogBody({ conversationId }: { conversationId: string }) {
     [],
   )
 
+  if (isError || isFetching || isLoading)
+    return (
+      <DialogShell.Body>
+        <p role="status">{isError ? t('accessLost') : t('loading')}</p>
+      </DialogShell.Body>
+    )
   const isShared = link != null
   const url = isShared ? buildShareUrl(link.share_token) : ''
 

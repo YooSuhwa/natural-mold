@@ -56,7 +56,14 @@ export async function submitSteer(
   await composer.fill(text)
   const apply = page.locator('[data-moldy-queue-steer-new]')
   await expect(apply).toBeEnabled({ timeout: 15_000 })
-  await apply.click()
+  if (status === 'held') {
+    await expect(apply).toHaveAccessibleName('승인 후 반영')
+    await expect(page.getByText('승인 요청을 처리할 때까지 보충 지시를 보류해요.', { exact: true })).toBeVisible()
+    await expect(page.locator('[data-moldy-queue-send-now-new]')).toHaveCount(0)
+  } else {
+    await apply.click()
+  }
+  const send = status === 'held' ? apply : page.locator('[data-moldy-run-steer-send]')
   const controlUrl = runUrl.replace(/\/runs\/[^/]+\/steers$/, '/ag-ui/runs')
   const [response] = await Promise.all([
     page.waitForResponse(
@@ -64,7 +71,7 @@ export async function submitSteer(
         res.request().method() === 'POST' && res.url() === controlUrl && !!steerControls(res.request()),
       { timeout: 15_000 },
     ),
-    page.locator('[data-moldy-run-steer-send]').click({ timeout: 15_000 }),
+    send.click({ timeout: 15_000 }),
   ])
   const controls = steerControls(response.request())
   if (!controls || typeof controls.requestId !== 'string') throw new Error('Missing steer command')
@@ -135,10 +142,9 @@ export async function setupLangGraphV3Agent(request: APIRequestContext): Promise
   const csrfHeaders = await loginApi(request)
   const modelId = await scriptedModelId(request)
   const skillId = await installDocxSkill(request, csrfHeaders)
-  const unique = Date.now()
   const child = await createAgent(request, csrfHeaders, {
-    name: `E2E LangGraph v3 Child ${unique}`,
-    description: 'Deterministic delegated subagent for LangGraph v3 E2E.',
+    name: '자료 조사원',
+    description: '보고서에 필요한 자료를 조사하고 출처를 정리합니다.',
     system_prompt: 'Return the deterministic E2E_SUBAGENT response.',
     model_id: modelId,
     tool_ids: [],
@@ -148,9 +154,11 @@ export async function setupLangGraphV3Agent(request: APIRequestContext): Promise
     middleware_configs: [],
   })
   const parent = await createAgent(request, csrfHeaders, {
-    name: `E2E LangGraph v3 Agent ${unique}`,
-    description: 'Deterministic LangGraph v3 runtime E2E fixture.',
-    system_prompt: 'Use write_todos, the delegated child subagent, and execute_in_skill.',
+    name: '보고서 작성 도우미',
+    description: '조사한 내용을 바탕으로 주간 보고서를 작성합니다.',
+    system_prompt: process.env.E2E_CAPTURE_TOUR === '1'
+      ? '자료 조사는 ' + stringField(child, 'runtime_name', 'child agent') + '에게 맡기세요.'
+      : 'Use write_todos, the delegated child subagent, and execute_in_skill.',
     model_id: modelId,
     tool_ids: [],
     mcp_tool_ids: [],
@@ -162,7 +170,7 @@ export async function setupLangGraphV3Agent(request: APIRequestContext): Promise
     request,
     `${API_BASE}/api/agents/${stringField(parent, 'id', 'parent agent')}/conversations`,
     csrfHeaders,
-    { title: 'LangGraph v3 E2E conversation' },
+    { title: '주간 보고서 작성' },
   )
   if (!isRecord(conversation)) throw new Error('conversation create did not return an object')
   return {
@@ -270,7 +278,7 @@ export async function waitForArtifact(
 }
 
 export async function normalizeArtifactList(page: Page, reportFile: string, notesFile: string) {
-  const artifactRail = page.getByRole('complementary')
+  const artifactRail = page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
   const reportArtifactButton = artifactRail
     .getByRole('button', { name: new RegExp(reportFile) })
     .last()
@@ -307,9 +315,19 @@ export async function normalizeArtifactList(page: Page, reportFile: string, note
 }
 
 export async function approveExecuteInSkill(page: Page, skill?: string): Promise<string> {
-  const target = skill
-    ? page.getByTestId('approval-action-0').filter({ has: page.getByText(skill, { exact: true }) })
-    : page
+  const labels = new Map([
+    ['docx-document', '문서 만들기'],
+    ['xlsx-spreadsheet', '스프레드시트 만들기'],
+    ['pptx-presentation', '발표 자료 만들기'],
+    ['patent-hwpx-generator', '특허 문서 만들기'],
+  ])
+  const target = skill ? page.getByTestId('approval-action-0') : page.locator('body')
+  if (skill) {
+    const label = labels.get(skill)
+    if (!label) throw new Error('Missing document action label')
+    await expect(target.getByText(label, { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(target).not.toContainText(skill)
+  }
   const approve = target.locator('[data-testid="approval-approve-button"]:visible:enabled').last()
   await expect(approve).toBeVisible({ timeout: 30_000 })
   const threadId = await approve.evaluate(

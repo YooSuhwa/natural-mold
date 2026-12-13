@@ -1,4 +1,5 @@
 'use client'
+import buildStyle from '@/components/chat/builder.module.css'
 
 import { CheckIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -25,15 +26,13 @@ function IntentSummaryHeader({
   const t = useTranslations('chat.intentSummary')
   return (
     <PhaseCardHeader variant="gradient">
-      <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--builder-primary)] text-white">
+      <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--builder-primary)] text-primary-strong-foreground">
         <CheckIcon className="size-2.5" strokeWidth={3.5} />
       </span>
-      <span className="moldy-ui-compact font-semibold moldy-builder-color-primary-ink">
-        {t('title')}
-      </span>
-      <BuilderMuted className="moldy-ui-caption-plus">· {phaseLabel}</BuilderMuted>
+      <span className={`text-xs font-semibold ${buildStyle.colorPrimaryInk}`}>{t('title')}</span>
+      <BuilderMuted className="text-xs">· {phaseLabel}</BuilderMuted>
       <div className="flex-1" />
-      <span className="moldy-ui-meta font-semibold uppercase tabular-nums moldy-builder-color-muted">
+      <span className={`text-xs font-semibold uppercase tabular-nums ${buildStyle.colorMuted}`}>
         {t(`confidence.${confidence}`)}
       </span>
     </PhaseCardHeader>
@@ -41,9 +40,7 @@ function IntentSummaryHeader({
 }
 
 function IntentLabel({ text }: { text: string }) {
-  return (
-    <div className="mb-1 moldy-ui-caption-plus font-semibold moldy-builder-color-muted">{text}</div>
-  )
+  return <div className={`mb-1 text-xs font-semibold ${buildStyle.colorMuted}`}>{text}</div>
 }
 
 export function IntentSummaryCard({
@@ -58,12 +55,10 @@ export function IntentSummaryCard({
     <PhaseCard header={<IntentSummaryHeader confidence={confidence} phaseLabel={phaseLabel} />}>
       <BuilderBody loose>
         <IntentLabel text={t('agentName')} />
-        <div className="mb-3.5 moldy-ui-display-compact font-bold moldy-builder-color-ink">
-          {name}
-        </div>
+        <div className={`mb-3.5 text-lg font-bold ${buildStyle.colorInk}`}>{name}</div>
 
         <IntentLabel text={t('description')} />
-        <p className="mb-3.5 text-sm leading-relaxed moldy-builder-color-ink-2 [text-wrap:pretty]">
+        <p className={`mb-3.5 text-sm leading-relaxed ${buildStyle.colorInk2} [text-wrap:pretty]`}>
           {description}
         </p>
 

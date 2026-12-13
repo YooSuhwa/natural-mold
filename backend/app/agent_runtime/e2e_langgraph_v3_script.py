@@ -6,6 +6,9 @@ from typing import Final
 
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
+from app.config import settings
+from app.seed.e2e_examples import EXAMPLES
+
 LANGGRAPH_V3_MARKER: Final = "E2E_LANGGRAPH_V3"
 LANGGRAPH_V3_SUBAGENT_MARKER: Final = "E2E_SUBAGENT"
 LANGGRAPH_V3_SLOW_SUBAGENT_REQUEST: Final = "slow_subagent=true"
@@ -75,6 +78,10 @@ def is_langgraph_v3_subagent_prompt(human_text: str) -> bool:
 
 
 def langgraph_v3_subagent_parts(human_text: str) -> tuple[str, ...]:
+    if settings.e2e_capture_tour:
+        if LANGGRAPH_V3_SLOW_SUBAGENT_MARKER in human_text:
+            return tuple("일정과 참여자 의견을 확인했습니다. 자료 조사를 마쳤어요.")
+        return ("자료 조사를 마쳤어요.", " 주간 보고서에 반영할 내용을 정리했습니다.")
     if LANGGRAPH_V3_SLOW_SUBAGENT_MARKER in human_text:
         return LANGGRAPH_V3_SLOW_SUBAGENT_PARTS
     return LANGGRAPH_V3_SUBAGENT_PARTS
@@ -91,6 +98,13 @@ def langgraph_v3_message(
     bound_tool_names: Sequence[str],
     docx_tool_args: Mapping[str, str],
 ) -> AIMessage:
+    todos = LANGGRAPH_V3_TODOS
+    if settings.e2e_capture_tour:
+        todos = (
+            {"content": "이번 주 자료 수집", "status": "completed"},
+            {"content": "진행 상황 검토", "status": "in_progress"},
+            {"content": "보고서 작성 및 공유", "status": "pending"},
+        )
     seen = _tool_message_ids(messages)
     if LANGGRAPH_V3_TODOS_TOOL_CALL_ID not in seen and _has_tool(bound_tool_names, "write_todos"):
         return AIMessage(
@@ -99,7 +113,7 @@ def langgraph_v3_message(
                 {
                     "id": LANGGRAPH_V3_TODOS_TOOL_CALL_ID,
                     "name": "write_todos",
-                    "args": {"todos": [dict(todo) for todo in LANGGRAPH_V3_TODOS]},
+                    "args": {"todos": [dict(todo) for todo in todos]},
                 }
             ],
         )
@@ -110,6 +124,9 @@ def langgraph_v3_message(
             if LANGGRAPH_V3_SLOW_SUBAGENT_REQUEST in human_text
             else LANGGRAPH_V3_SUBAGENT_MARKER
         )
+        description = f"{marker} summarize scoped LangGraph v3 work."
+        if settings.e2e_capture_tour:
+            description = EXAMPLES["ko"]["tour"][marker.removeprefix("E2E_")]
         return AIMessage(
             content="",
             tool_calls=[
@@ -118,7 +135,7 @@ def langgraph_v3_message(
                     "name": "task",
                     "args": {
                         "subagent_type": _subagent_type(human_text),
-                        "description": f"{marker} summarize scoped LangGraph v3 work.",
+                        "description": description,
                     },
                 }
             ],
@@ -166,7 +183,9 @@ def langgraph_v3_message(
         )
 
     return AIMessage(
-        content=LANGGRAPH_V3_FINAL_MESSAGE,
+        content="주간 보고서 작성을 마쳤어요."
+        if settings.e2e_capture_tour
+        else LANGGRAPH_V3_FINAL_MESSAGE,
         usage_metadata=dict(LANGGRAPH_V3_USAGE),
     )
 

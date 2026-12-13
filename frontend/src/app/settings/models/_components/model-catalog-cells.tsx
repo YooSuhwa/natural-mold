@@ -5,22 +5,24 @@ import { Eye, Lightbulb, Wrench } from 'lucide-react'
 
 import { StatusChip } from '@/components/shared/status-chip'
 import type { Model } from '@/lib/types/model'
-import type { HealthCheckEntry } from '@/lib/types/health'
+import type { HealthSummaryEntry } from '@/lib/types/health'
 
 export function HealthCell({
   entry,
   format,
 }: {
-  entry: HealthCheckEntry | undefined
+  entry: HealthSummaryEntry | undefined
   format: (iso: string) => string
 }) {
-  if (!entry) {
+  if (!entry?.status) {
     return <StatusChip variant="unknown" />
   }
   return (
     <div className="flex flex-col items-start gap-0.5">
       <StatusChip variant={entry.status} />
-      <span className="moldy-ui-micro text-muted-foreground">{format(entry.checked_at)}</span>
+      {entry.checked_at && (
+        <span className="text-xs text-muted-foreground">{format(entry.checked_at)}</span>
+      )}
     </div>
   )
 }

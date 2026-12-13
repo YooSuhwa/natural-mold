@@ -12,8 +12,7 @@ import {
 } from '@tanstack/react-query'
 import { DeleteConfirmDialog } from '@/components/shared/delete-confirm-dialog'
 import { DialogShell } from '@/components/shared/dialog-shell'
-import { ExportDialog } from '@/components/chat/export-dialog'
-import { ShareDialog } from '@/components/chat/share-dialog'
+import { useConversationTransfers } from './conversation-transfers'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { conversationsApi } from '@/lib/api/conversations'
@@ -116,8 +115,7 @@ export function useConversationRowActions({
   const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null)
   const [renameTarget, setRenameTarget] = useState<Conversation | null>(null)
   const [renameValue, setRenameValue] = useState('')
-  const [shareTarget, setShareTarget] = useState<string | null>(null)
-  const [exportTarget, setExportTarget] = useState<Conversation | null>(null)
+  const transfers = useConversationTransfers()
 
   function togglePin(conversation: Conversation) {
     updateConversation.mutate({
@@ -154,8 +152,8 @@ export function useConversationRowActions({
   return {
     isDeleting: deleteConversation.isPending,
     openRenameDialog,
-    openExportDialog: setExportTarget,
-    openShareDialog: setShareTarget,
+    openExportDialog: transfers.openExportDialog,
+    openShareDialog: transfers.openShareDialog,
     requestDelete: setDeleteTarget,
     togglePin,
     dialogs: (
@@ -196,21 +194,7 @@ export function useConversationRowActions({
           </DialogShell.Footer>
         </DialogShell>
 
-        {shareTarget ? (
-          <ShareDialog
-            open={!!shareTarget}
-            onOpenChange={(open) => !open && setShareTarget(null)}
-            conversationId={shareTarget}
-          />
-        ) : null}
-
-        {exportTarget ? (
-          <ExportDialog
-            open={!!exportTarget}
-            onOpenChange={(open) => !open && setExportTarget(null)}
-            conversationId={exportTarget.id}
-          />
-        ) : null}
+        {transfers.dialogs}
       </>
     ),
   }

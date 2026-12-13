@@ -80,7 +80,7 @@ async def phase8_propose(state: BuilderState) -> dict:
             "image_url": image_url,
             "summary": "이 설정으로 에이전트를 생성하시겠습니까?",
         },
-        intro_text="아래 설정을 확인하고 '승인' 또는 '수정요청'을 선택해주세요.",
+        intro_text="설정을 확인한 뒤 ‘최종 승인’ 또는 ‘수정 요청’을 선택해 주세요.",
     )
 
     return {"messages": msgs, "pending_tool_call_id": tool_call_id}

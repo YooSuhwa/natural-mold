@@ -83,15 +83,13 @@ export function GuardrailTemplatesCard({ tenantId, choices }: GuardrailTemplates
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm text-foreground">{template.name}</p>
                 {template.description ? (
-                  <p className="moldy-ui-caption truncate text-muted-foreground">
-                    {template.description}
-                  </p>
+                  <p className="text-xs truncate text-muted-foreground">{template.description}</p>
                 ) : null}
               </div>
               <Badge variant={template.status === 'published' ? 'secondary' : 'outline'}>
                 {t(`status.${template.status}`)}
               </Badge>
-              <span className="moldy-ui-caption text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {template.published_version === null
                   ? t('unpublished')
                   : t('version', { version: template.published_version })}

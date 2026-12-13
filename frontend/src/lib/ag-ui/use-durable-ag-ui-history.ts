@@ -19,6 +19,7 @@ interface HistoryOptions {
   readonly agent: MoldyAgUiAgent
   readonly waitForInputReceipt?: boolean
   readonly readOnly?: boolean
+  readonly refreshRevision?: number
   readonly serverActiveRunId?: string | null
   readonly onSettled?: () => void
 }
@@ -31,6 +32,7 @@ export function useDurableAgUiHistory({
   waitForInputReceipt = true,
   readOnly = false,
   serverActiveRunId,
+  refreshRevision,
   onSettled,
 }: HistoryOptions): boolean {
   const thread = runtime.thread
@@ -48,6 +50,7 @@ export function useDurableAgUiHistory({
   const currentReadOnly = useRef(readOnly)
   const readOnlyChanged = useRef<(() => void) | null>(null)
   const refresh = useRef<(() => void) | null>(null)
+  const previousRevision = useRef(refreshRevision)
   const previousServerRun = useRef(serverActiveRunId)
   useEffect(() => {
     settled.current = onSettled
@@ -415,9 +418,14 @@ export function useDurableAgUiHistory({
   }, [session, thread, agent, conversationId, waitForInputReceipt])
 
   useEffect(() => {
-    if (serverActiveRunId === previousServerRun.current) return
+    if (
+      serverActiveRunId === previousServerRun.current &&
+      previousRevision.current === refreshRevision
+    )
+      return
+    previousRevision.current = refreshRevision
     previousServerRun.current = serverActiveRunId
     refresh.current?.()
-  }, [serverActiveRunId])
+  }, [serverActiveRunId, refreshRevision])
   return isRunning || (!readOnly && hasActiveRun)
 }

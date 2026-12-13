@@ -128,7 +128,7 @@ export function ChatNavigatorAgentGroup({
           </span>
         </Link>
         {agent.unread_count > 0 ? (
-          <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-status-warn px-1 moldy-ui-caption font-semibold text-white group-data-[collapsible=icon]:hidden">
+          <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-status-warn-bg px-1 text-xs font-semibold text-status-warn-text group-data-[collapsible=icon]:hidden">
             {agent.unread_count > 99 ? '99+' : agent.unread_count}
           </span>
         ) : null}
@@ -154,9 +154,7 @@ export function ChatNavigatorAgentGroup({
         </div>
       </div>
       {shouldExpand && agent.description ? (
-        <p className="line-clamp-1 px-9 moldy-ui-caption text-muted-foreground">
-          {agent.description}
-        </p>
+        <p className="line-clamp-1 px-9 text-xs text-muted-foreground">{agent.description}</p>
       ) : null}
       {shouldExpand ? (
         <div className="space-y-0.5 pl-4">
@@ -191,7 +189,7 @@ export function ChatNavigatorAgentGroup({
                 />
               ))}
               {conversations.length === 0 && !showDraft ? (
-                <p className="px-2 py-2 text-center moldy-ui-caption text-muted-foreground">
+                <p className="px-2 py-2 text-center text-xs text-muted-foreground">
                   {search ? t('empty.search') : t('empty.sessions')}
                 </p>
               ) : null}

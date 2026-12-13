@@ -36,14 +36,14 @@ test.describe('Public share link', () => {
     const agent = (await (
       await request.post(`${API}/api/agents`, {
         headers: csrf,
-        data: { name: 'E2E Share Agent', system_prompt: 'x', model_id: scripted.id },
+        data: { name: '회의 기록 도우미', system_prompt: 'x', model_id: scripted.id },
       })
     ).json()) as { id: string }
     agentId = agent.id
     const conv = (await (
       await request.post(`${API}/api/agents/${agentId}/conversations`, {
         headers: csrf,
-        data: { title: 'E2E Share Conversation' },
+        data: { title: '제품 기획 회의' },
       })
     ).json()) as { id: string }
     conversationId = conv.id

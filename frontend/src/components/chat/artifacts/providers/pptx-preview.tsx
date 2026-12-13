@@ -105,9 +105,11 @@ export function PptxPreview({ artifact }: ArtifactPreviewProps) {
       }
     >
       <div className="bg-background p-3">
-        <div className="mx-auto h-52 w-full overflow-hidden border border-border bg-white sm:h-56">
+        <div className="mx-auto h-52 w-full overflow-hidden border border-border bg-paper sm:h-56">
           <canvas
             ref={canvasRef}
+            role="img"
+            aria-label={artifact.display_name}
             data-testid="pptx-preview-canvas"
             width={1280}
             height={720}

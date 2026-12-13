@@ -104,7 +104,7 @@ export function LoginForm({
               </label>
               <a
                 href="/forgot-password"
-                className="text-xs text-primary-strong hover:underline"
+                className="text-xs text-primary-strong-text hover:underline"
                 onClick={() => rememberRecoveryEmail(email)}
               >
                 {t('auth.login.forgotPassword')}
@@ -120,7 +120,7 @@ export function LoginForm({
                 onChange={(e) => setPassword(e.target.value)}
                 onBlur={() => setTouched((prev) => ({ ...prev, password: true }))}
                 aria-invalid={passwordError || undefined}
-                className="pr-9"
+                className="pr-12"
               />
               <button
                 type="button"
@@ -135,7 +135,7 @@ export function LoginForm({
                   setShowPassword(!showPassword)
                   sprout?.cover(!showPassword)
                 }}
-                className="absolute inset-y-0 right-2 flex items-center text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring rounded"
+                className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring rounded"
               >
                 {showPassword ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
               </button>
@@ -157,7 +157,7 @@ export function LoginForm({
           </Button>
           <a
             href="mailto:support@moldyai.com"
-            className="text-xs text-primary-strong hover:underline"
+            className="text-xs text-primary-strong-text hover:underline"
           >
             {t('auth.recovery.support')}
           </a>

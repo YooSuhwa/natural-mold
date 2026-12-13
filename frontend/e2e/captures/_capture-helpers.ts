@@ -1,10 +1,10 @@
+import { checkCapture } from './shareable.cjs'
 import { scriptedModelId } from '../helpers/scripted-model'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test'
 import { getE2EAuthStatePath } from '../../scripts/e2e-lane-contract.mjs'
-import { API_BASE, apiGetJson, apiPostJson, isRecord, type CsrfHeaders } from '../fixtures'
-
+import { expect, API_BASE, apiGetJson, apiPostJson, isRecord, type CsrfHeaders } from '../fixtures'
 
 export const CAPTURE_ROOT = path.join('..', 'output', 'captures')
 export const DESKTOP_VIEWPORT = { width: 1440, height: 960 } as const
@@ -33,15 +33,26 @@ export async function warmUpChatRoute(browser: Browser): Promise<void> {
   }
 }
 
+async function requireCleanCapture(locator: Locator) {
+  try {
+    await checkCapture(locator)
+  } catch (error) {
+    expect.soft(error).toBeUndefined()
+    throw error
+  }
+}
+
 export async function capture(page: Page, wave: string, filename: string): Promise<void> {
   const dir = path.join(CAPTURE_ROOT, wave)
   await fs.mkdir(dir, { recursive: true })
+  await requireCleanCapture(page.locator('body'))
   await page.screenshot({ path: path.join(dir, filename), fullPage: true })
 }
 
 export async function captureViewport(page: Page, wave: string, filename: string): Promise<void> {
   const dir = path.join(CAPTURE_ROOT, wave)
   await fs.mkdir(dir, { recursive: true })
+  await requireCleanCapture(page.locator('body'))
   await page.screenshot({ path: path.join(dir, filename) })
 }
 
@@ -52,6 +63,7 @@ export async function captureLocator(
 ): Promise<void> {
   const dir = path.join(CAPTURE_ROOT, wave)
   await fs.mkdir(dir, { recursive: true })
+  await requireCleanCapture(locator)
   await locator.screenshot({ path: path.join(dir, filename) })
 }
 
@@ -125,7 +137,6 @@ export async function settle(page: Page, ms = 800): Promise<void> {
   await page.waitForTimeout(ms)
 }
 
-
 export async function installDocxSkill(
   request: APIRequestContext,
   csrfHeaders: CsrfHeaders,
@@ -166,7 +177,7 @@ export async function createRichAgent(
   const toolIds = await systemToolIds(request, 3)
   const child = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
     name: '예약 처리 보조',
-    description: '수업 예약/취소 전용 서브에이전트',
+    description: '수업 예약/취소 전용 하위 에이전트',
     system_prompt: '예약과 취소만 전담합니다.',
     model_id: modelId,
   })
@@ -201,7 +212,7 @@ export async function createConfiguredAgent(
   const toolIds = await systemToolIds(request, 3)
   const child = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
     name: '예약 처리 보조',
-    description: '수업 예약/취소 전용 서브에이전트',
+    description: '수업 예약/취소 전용 하위 에이전트',
     system_prompt: '예약과 취소만 전담합니다.',
     model_id: modelId,
   })

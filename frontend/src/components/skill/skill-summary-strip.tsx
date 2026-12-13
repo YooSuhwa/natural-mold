@@ -12,7 +12,7 @@ export function SkillSummaryStrip({ skill }: { readonly skill: Skill }) {
       <SkillHealthBadge health={skill.health} />
       <SkillEvaluationSummaryBadge summary={skill.latest_evaluation_summary} />
       {skill.version ? (
-        <Badge variant="secondary" className="moldy-ui-micro">
+        <Badge variant="secondary" className="text-xs">
           v{skill.version}
         </Badge>
       ) : null}

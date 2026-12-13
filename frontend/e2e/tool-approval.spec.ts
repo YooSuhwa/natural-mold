@@ -119,7 +119,7 @@ test.describe('tool approval modes', () => {
       await request.post(`${API}/api/agents`, {
         headers: csrf,
         data: {
-          name: `E2E 도구 승인 ${Date.now()}`,
+          name: '문서 처리 도우미',
           system_prompt: 'Use execute_in_skill exactly when the scripted model requests it.',
           model_id: scripted.id,
           skill_ids: [skillId],
@@ -175,7 +175,8 @@ test.describe('tool approval modes', () => {
     }
     await grant.click()
     const chips = page.getByRole('region', { name: '이 대화에서 허용한 도구' })
-    await expect(chips).toContainText('execute_in_skill', SLOW)
+    await expect(chips).toContainText('스킬 실행', SLOW)
+    await expect(chips).not.toContainText('execute_in_skill')
     await page.getByTestId('approval-approve-button').last().click()
     await expect(page.getByText('승인됨').last()).toBeVisible(SLOW)
     await expect.poll(() => toolResults(request, conversation.id), SLOW).toBe(1)
@@ -193,7 +194,7 @@ test.describe('tool approval modes', () => {
     expect(pending.items.filter((item) => item.conversation_id === conversation.id)).toEqual([])
     await expect(page.getByTestId('approval-approve-button')).toHaveCount(0)
 
-    await chips.getByRole('button', { name: 'execute_in_skill 허용 철회' }).click()
+    await chips.getByRole('button', { name: '스킬 실행 허용 철회' }).click()
     await expect(chips).toHaveCount(0, SLOW)
   })
 
@@ -205,7 +206,7 @@ test.describe('tool approval modes', () => {
     await page.getByRole('tab', { name: '설정', exact: true }).click()
     const panel = page.locator('section[aria-labelledby="tool-approval-title"]')
     await expect(panel).toBeVisible(SLOW)
-    const effective = panel.getByRole('list', { name: 'execute_in_skill 실제 적용' })
+    const effective = panel.getByRole('list', { name: '스킬 실행 실제 적용' })
     await expect(effective).toContainText('채팅 · 묻기', SLOW)
     await panel.getByLabel('채팅').selectOption('auto')
     await page.getByRole('button', { name: '저장', exact: true }).first().click()

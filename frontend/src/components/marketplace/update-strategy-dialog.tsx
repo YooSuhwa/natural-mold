@@ -103,7 +103,7 @@ function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyD
 
       <DialogShell.Body>
         {errorMessage ? (
-          <div className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <div className="mb-3 rounded-md border border-destructive/40 bg-status-danger-bg p-3 text-sm text-status-danger-text">
             {errorMessage}
           </div>
         ) : null}
@@ -124,6 +124,7 @@ function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyD
               >
                 <input
                   type="radio"
+                  aria-label={t(opt.labelKey)}
                   name="update-strategy"
                   value={opt.value}
                   checked={selected}

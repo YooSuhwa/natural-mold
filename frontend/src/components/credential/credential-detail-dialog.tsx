@@ -2,6 +2,7 @@
 
 import { PermissionsLoadError } from '@/components/shared/permissions-load-error'
 import { useState } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { KeyRound, Power, Trash2 } from 'lucide-react'
@@ -39,6 +40,8 @@ export function CredentialDetailDialog(props: Props) {
 }
 
 function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props) {
+  const locale = useLocale()
+
   const t = useTranslations('credentials.detail')
   const tc = useTranslations('common')
   const { data: credential, isLoading } = useCredential(credentialId)
@@ -151,17 +154,24 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
             <div className="space-y-2 text-xs">
               <Row label={t('rows.id')} value={credential.id} mono />
               <Row label={t('rows.keyId')} value={credential.key_id} mono />
-              <Row label={t('rows.created')} value={formatDisplayDateTime(credential.created_at)} />
+              <Row
+                label={t('rows.created')}
+                value={formatDisplayDateTime(credential.created_at, { locale })}
+              />
               <Row
                 label={t('rows.lastUsed')}
                 value={
-                  credential.last_used_at ? formatDisplayDateTime(credential.last_used_at) : '—'
+                  credential.last_used_at
+                    ? formatDisplayDateTime(credential.last_used_at, { locale })
+                    : '—'
                 }
               />
               <Row
                 label={t('rows.lastTested')}
                 value={
-                  credential.last_tested_at ? formatDisplayDateTime(credential.last_tested_at) : '—'
+                  credential.last_tested_at
+                    ? formatDisplayDateTime(credential.last_tested_at, { locale })
+                    : '—'
                 }
               />
               <Row
@@ -189,7 +199,7 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
               <Button
                 variant="ghost"
                 size="sm"
-                className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+                className="mr-auto text-status-danger-text hover:bg-status-danger-bg hover:text-status-danger-text"
                 onClick={() => setConfirming(true)}
               >
                 <Trash2 className="size-3.5" />
@@ -219,7 +229,7 @@ function Row({ label, value, mono }: { label: string; value: string; mono?: bool
   return (
     <div className="flex items-start justify-between gap-2">
       <span className="text-muted-foreground">{label}</span>
-      <span className={mono ? 'text-right font-mono moldy-ui-caption break-all' : 'text-right'}>
+      <span className={mono ? 'text-right font-mono text-xs break-all' : 'text-right'}>
         {value}
       </span>
     </div>

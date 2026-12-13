@@ -41,6 +41,9 @@ from app.agent_runtime.e2e_runtime_filesystem_policy_script import (
     runtime_filesystem_policy_message,
 )
 from app.agent_runtime.e2e_runtime_todo_policy_script import runtime_todo_policy_message
+from app.agent_runtime.ui_data_projection import DEMO_UI_DATA_TOOL_NAME, demo_ui_data_tool_name
+from app.config import settings
+from app.seed.e2e_examples import EXAMPLES
 
 logger = logging.getLogger(__name__)
 
@@ -349,18 +352,27 @@ def _skill_eval_arm_response(messages: list[BaseMessage]) -> AIMessage | None:
 
 
 def _skill_builder_write_tool_calls(workspace: str) -> list[dict[str, Any]]:
+    skill = SKILL_BUILDER_SKILL_MD
+    script = SKILL_BUILDER_SCRIPT
+    if settings.e2e_capture_tour:
+        skill = (
+            "---\nname: meeting-notes\n"
+            "description: 회의록에서 담당자와 할 일, 마감일을 정리합니다.\n"
+            "---\n\n회의 내용을 표로 정리하세요.\n"
+        )
+        script = "print('담당자 | 할 일 | 마감일')\n"
     return [
         {
             "id": "call_e2e_sb_write_skill_md",
             "name": "write_file",
-            "args": {"file_path": f"{workspace}/SKILL.md", "content": SKILL_BUILDER_SKILL_MD},
+            "args": {"file_path": f"{workspace}/SKILL.md", "content": skill},
         },
         {
             "id": "call_e2e_sb_write_script",
             "name": "write_file",
             "args": {
                 "file_path": f"{workspace}/scripts/hello.py",
-                "content": SKILL_BUILDER_SCRIPT,
+                "content": script,
             },
         },
     ]
@@ -492,7 +504,7 @@ def _single_search_tool_call(marker: str, query: str) -> list[dict[str, Any]]:
 
 
 UI_DATA_DEMO_MARKER = "E2E_UI_DATA_DEMO"
-UI_DATA_TOOL_NAME = "e2e_ui_data_demo"
+UI_DATA_TOOL_NAME = DEMO_UI_DATA_TOOL_NAME
 UI_DATA_TOOL_CALL_ID = "call_e2e_ui_data_demo"
 UI_DATA_DEMO_FINAL_CONTENT = "E2E generative UI demo rendered."
 UI_DATA_KIND_BY_MARKER = {
@@ -622,6 +634,24 @@ def _is_ask_user_fruit_request(human_text: str) -> bool:
     asks_user = "ask user" in lowered or "ask_user" in lowered
     mentions_fruit_options = all(option in human_text for option in ("사과", "포도", "배"))
     return asks_user and mentions_fruit_options
+
+
+def _report_language(prompt: str) -> str | None:
+    if not _is_hitl_approval_request(prompt):
+        return None
+    if re.search(r"주간\s*보고서", prompt):
+        return "ko"
+    if re.search(r"\bweekly\s+(?:product\s+)?report\b", prompt, re.IGNORECASE):
+        return "en"
+    return None
+
+
+def _report_args(language: str, output: str = "weekly-report.docx") -> dict[str, str]:
+    filename = EXAMPLES[language]["reportInput"]
+    return {
+        "skill_directory": "/skills/docx-document",
+        "command": f"node scripts/create_docx.cjs --input examples/{filename} --output {output}",
+    }
 
 
 def _is_hitl_approval_request(human_text: str) -> bool:
@@ -854,10 +884,59 @@ def workflow_edit_args(payload_text: str) -> dict[str, Any]:
     }
 
 
+def _slow_stream_parts() -> tuple[str, ...]:
+    if settings.e2e_capture_tour:
+        return ("회의 안건을 ", "먼저 정리하고 ", "참석자에게 ", "자료를 공유하세요.")
+    return SLOW_STREAM_PARTS
+
+
+def _visual_stream_parts() -> tuple[str, ...]:
+    if settings.e2e_capture_tour:
+        return tuple("다음 분기에는 사용자 의견을 분류하고 우선순위를 정해 개선안을 검토합니다.")
+    return VISUAL_SLOW_STREAM_PARTS
+
+
 def _conversation_gate_parts(prompt: str) -> tuple[str, ...]:
     if "E2E_CONVERSATION_GATE_MARKDOWN" in prompt:
         return CONVERSATION_GATE_MARKDOWN_PARTS
     return CONVERSATION_GATE_PARTS
+
+
+_TOUR_REPLIES = {
+    **dict.fromkeys(UI_DATA_KIND_BY_MARKER, "요청하신 자료를 정리했어요."),
+    **dict.fromkeys(ASK_USER_VARIANTS, "선택하신 내용을 반영할게요."),
+    ASK_USER_FRUIT_MARKER: "선택한 과일로 간식을 준비할게요.",
+    TOOL_GROUP_MARKER: "오늘 날짜와 시각을 확인했어요.",
+    SEARCH_GROUP_MARKER: "주제별로 참고할 자료를 모았어요.",
+    SEARCH_RICH_MARKER: "에이전트 실행 환경에 관한 주요 자료를 정리했어요.",
+    SEARCH_SHOP_MARKER: "무선 키보드 가격을 비교했어요.",
+    MEMORY_SAVE_MARKER: "기억할 내용을 정리했어요.",
+    MEMORY_PROPOSE_MARKER: "기억할 내용을 정리했어요.",
+}
+_TOUR_MARKERS = {prompt: f"E2E_{key}" for key, prompt in EXAMPLES["ko"]["tour"].items()}
+
+
+def _tour_request(prompt: str, messages: list[BaseMessage]) -> str:
+    """Resolve capture-only instructions without putting control tokens in chat history."""
+    marker = _TOUR_MARKERS.get(prompt.strip())
+    if not marker:
+        return prompt
+    if marker.startswith(LANGGRAPH_V3_MARKER) or marker == SKILL_BUILDER_WRITE_MARKER:
+        system = "\n".join(_message_text(m) for m in messages if m.type == "system")
+        if marker == SKILL_BUILDER_WRITE_MARKER:
+            draft = _SKILL_DRAFT_PATH_RE.search(system)
+            if not draft:
+                raise ValueError("Missing skill draft workspace")
+            return f"{marker} {draft.group()}"
+        child = re.search(r"자료 조사는 (agent_[0-9a-f]{8})", system)
+        if not child:
+            raise ValueError("Missing report researcher")
+        options = {
+            "E2E_LANGGRAPH_V3_CODE": "code_artifact=true",
+            "E2E_LANGGRAPH_V3_SLOW": "slow_subagent=true",
+        }
+        return f"{LANGGRAPH_V3_MARKER} subagent={child[1]} {options.get(marker, '')}"
+    return marker
 
 
 class E2EScriptedChatModel(BaseChatModel):
@@ -1078,7 +1157,11 @@ class E2EScriptedChatModel(BaseChatModel):
             message = AIMessage(content="", tool_calls=[call])
             return ChatResult(generations=[ChatGeneration(message=message)])
         if ERROR_MARKER in human_text:
-            raise RuntimeError("RateLimitError: E2E scripted model error simulation")
+            raise RuntimeError(
+                "RateLimitError: 잠시 후 다시 시도해 주세요."
+                if settings.e2e_capture_tour
+                else "RateLimitError: E2E scripted model error simulation"
+            )
         if is_langgraph_v3_subagent_prompt(human_text):
             return ChatResult(
                 generations=[ChatGeneration(message=langgraph_v3_subagent_response(human_text))]
@@ -1089,7 +1172,9 @@ class E2EScriptedChatModel(BaseChatModel):
                 messages,
                 human_text,
                 bound_tool_names=self._bound_tool_names,
-                docx_tool_args=LANGGRAPH_V3_ARTIFACT_COMMAND,
+                docx_tool_args=_report_args("ko")
+                if settings.e2e_capture_tour
+                else LANGGRAPH_V3_ARTIFACT_COMMAND,
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
@@ -1107,11 +1192,19 @@ class E2EScriptedChatModel(BaseChatModel):
 
         if messages and isinstance(messages[-1], ToolMessage):
             if _is_rejected_tool_message(messages[-1]):
-                message = AIMessage(content=HITL_REJECTED_ACK_CONTENT)
+                content = HITL_REJECTED_ACK_CONTENT
+                if settings.e2e_fixture_locale == "en":
+                    content = (
+                        "I won't run the tool. Let me know if you'd like to try something else."
+                    )
+                message = AIMessage(content=content)
                 return ChatResult(generations=[ChatGeneration(message=message)])
             skill_builder_final = _skill_builder_final_content(human_text)
             if skill_builder_final is not None:
                 message = AIMessage(content=skill_builder_final)
+                return ChatResult(generations=[ChatGeneration(message=message)])
+            if settings.e2e_capture_tour and human_text in _TOUR_REPLIES:
+                message = AIMessage(content=_TOUR_REPLIES[human_text])
                 return ChatResult(generations=[ChatGeneration(message=message)])
             if _ui_data_marker_kind(human_text) is not None:
                 message = AIMessage(content=UI_DATA_DEMO_FINAL_CONTENT)
@@ -1141,6 +1234,13 @@ class E2EScriptedChatModel(BaseChatModel):
             if ARTIFACT_SLOW_FINAL_MARKER in human_text:
                 message = AIMessage(content="".join(ARTIFACT_SLOW_FINAL_PARTS))
                 return ChatResult(generations=[ChatGeneration(message=message)])
+            language = _report_language(human_text)
+            if settings.e2e_capture_tour and human_text == HITL_MULTI_MARKER:
+                language = "ko"
+            if language:
+                key = "reportReady" if messages[-1].status == "success" else "reportError"
+                content = EXAMPLES[language][key]
+                return ChatResult(generations=[ChatGeneration(message=AIMessage(content=content))])
             message = AIMessage(
                 content="문서 파일 생성이 완료되었습니다. 오른쪽 파일 패널에서 확인하세요."
             )
@@ -1158,7 +1258,7 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
         if SLOW_STREAM_MARKER in human_text:
-            message = AIMessage(content="".join(SLOW_STREAM_PARTS))
+            message = AIMessage(content="".join(_slow_stream_parts()))
             return ChatResult(generations=[ChatGeneration(message=message)])
         if ROOM_PROGRESS_MARKER in human_text:
             message = AIMessage(
@@ -1167,7 +1267,7 @@ class E2EScriptedChatModel(BaseChatModel):
             return ChatResult(generations=[ChatGeneration(message=message)])
         if VISUAL_SLOW_STREAM_MARKER in human_text:
             message = AIMessage(
-                content="".join(VISUAL_SLOW_STREAM_PARTS),
+                content="".join(_visual_stream_parts()),
                 usage_metadata=TOKEN_USAGE_METADATA.copy(),
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
@@ -1187,12 +1287,17 @@ class E2EScriptedChatModel(BaseChatModel):
             return ChatResult(generations=[ChatGeneration(message=message)])
         if TOKEN_USAGE_MARKER in human_text or room_script == TOKEN_USAGE_MARKER:
             message = AIMessage(
-                content=TOKEN_USAGE_CONTENT,
+                content="이번 주에는 제품 회의와 고객 인터뷰가 예정되어 있어요."
+                if settings.e2e_capture_tour
+                else TOKEN_USAGE_CONTENT,
                 usage_metadata=TOKEN_USAGE_METADATA.copy(),
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
         if _is_rich_output_request(human_text):
-            message = AIMessage(content=CHAT_RICH_OUTPUT_CONTENT)
+            content = CHAT_RICH_OUTPUT_CONTENT
+            if settings.e2e_capture_tour:
+                content = EXAMPLES["ko"]["workout"]
+            message = AIMessage(content=content)
             return ChatResult(generations=[ChatGeneration(message=message)])
         if _is_ask_user_fruit_request(human_text) or room_script == ASK_USER_FRUIT_MARKER:
             message = AIMessage(
@@ -1230,7 +1335,19 @@ class E2EScriptedChatModel(BaseChatModel):
         if _is_hitl_multi_request(human_text):
             message = AIMessage(
                 content="",
-                tool_calls=[{**call, "args": dict(call["args"])} for call in HITL_MULTI_TOOL_CALLS],
+                tool_calls=[
+                    {
+                        **call,
+                        "args": _report_args("ko", output)
+                        if settings.e2e_capture_tour
+                        else dict(call["args"]),
+                    }
+                    for call, output in zip(
+                        HITL_MULTI_TOOL_CALLS,
+                        ("weekly-report.docx", "weekly-report-archive.docx"),
+                        strict=True,
+                    )
+                ],
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
@@ -1249,7 +1366,7 @@ class E2EScriptedChatModel(BaseChatModel):
                 tool_calls=[
                     {
                         "id": f"call_e2e_ui_data_{ui_data_kind}",
-                        "name": UI_DATA_TOOL_NAME,
+                        "name": demo_ui_data_tool_name(),
                         "args": args,
                     }
                 ],
@@ -1312,12 +1429,12 @@ class E2EScriptedChatModel(BaseChatModel):
             return ChatResult(generations=[ChatGeneration(message=message)])
 
         if _is_hitl_approval_request(human_text):
-            message = AIMessage(
-                content="",
-                tool_calls=[
-                    _document_tool_call("E2E_DOCX", SCRIPTED_DOCUMENT_COMMANDS["E2E_DOCX"]),
-                ],
+            tool_call = (
+                _document_tool_call("weekly_report", _report_args(language))
+                if (language := _report_language(human_text))
+                else _document_tool_call("E2E_DOCX", SCRIPTED_DOCUMENT_COMMANDS["E2E_DOCX"])
             )
+            message = AIMessage(content="", tool_calls=[tool_call])
             return ChatResult(generations=[ChatGeneration(message=message)])
 
         for marker, tool_args in SCRIPTED_DOCUMENT_COMMANDS.items():
@@ -1335,7 +1452,19 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
-        message = AIMessage(content="E2E scripted document model is ready.")
+        content = "E2E scripted document model is ready."
+        if settings.e2e_capture_tour:
+            content = {
+                "제품 회의 내용을 요약해줘": "다음 주에 새 안내 화면을 검토하기로 했어요.",
+                "제품 회의 안건도 정리해줘": "안내 문구와 출시 일정을 검토할 예정이에요.",
+                "다음 제품 회의 일정을 알려줘": "다음 제품 회의는 월요일 오전 10시입니다.",
+            }.get(human_text, "요청하신 내용을 확인했어요.")
+        for example in EXAMPLES.values():
+            if human_text.strip().rstrip(".!?") == example["meetingPrompt"].rstrip(".!?"):
+                items = [f"{i}. {item}" for i, item in enumerate(example["agendaItems"], 1)]
+                content = example["agenda"] + "\n\n" + "\n".join(items)
+                break
+        message = AIMessage(content=content)
         return ChatResult(generations=[ChatGeneration(message=message)])
 
     def _stream(
@@ -1362,7 +1491,11 @@ class E2EScriptedChatModel(BaseChatModel):
                 )
             return
         if ERROR_MARKER in human_text:
-            raise RuntimeError("RateLimitError: E2E scripted model error simulation")
+            raise RuntimeError(
+                "RateLimitError: 잠시 후 다시 시도해 주세요."
+                if settings.e2e_capture_tour
+                else "RateLimitError: E2E scripted model error simulation"
+            )
         if is_langgraph_v3_subagent_prompt(human_text):
             for part in langgraph_v3_subagent_parts(human_text):
                 if self.slow_stream_delay_seconds > 0:
@@ -1381,7 +1514,7 @@ class E2EScriptedChatModel(BaseChatModel):
                 yield ChatGenerationChunk(message=AIMessageChunk(content=part))
             return
         if SLOW_STREAM_MARKER in human_text:
-            for part in SLOW_STREAM_PARTS:
+            for part in _slow_stream_parts():
                 if self.slow_stream_delay_seconds > 0:
                     time.sleep(self.slow_stream_delay_seconds)
                 yield ChatGenerationChunk(message=AIMessageChunk(content=part))
@@ -1390,7 +1523,7 @@ class E2EScriptedChatModel(BaseChatModel):
             parts = (
                 ROOM_PROGRESS_PARTS
                 if ROOM_PROGRESS_MARKER in human_text
-                else VISUAL_SLOW_STREAM_PARTS
+                else _visual_stream_parts()
             )
             for part in parts:
                 if self.slow_stream_delay_seconds > 0:
@@ -1429,7 +1562,8 @@ class E2EScriptedChatModel(BaseChatModel):
             (message for message in reversed(messages) if isinstance(message, HumanMessage)),
             None,
         )
-        return _message_text(latest_human) if latest_human is not None else ""
+        prompt = _message_text(latest_human) if latest_human is not None else ""
+        return _tour_request(prompt, messages) if settings.e2e_capture_tour else prompt
 
 
 __all__ = [

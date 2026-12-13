@@ -5,7 +5,7 @@ import { AuiIf, ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/rea
 import { CoinsIcon, FolderOpenIcon, PaperclipIcon, SendIcon, WandSparklesIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/shared/icon-button'
 import {
   ChatSteerTargetContext,
   useRunSteerSubmission,
@@ -18,6 +18,7 @@ import {
 } from '@/lib/hooks/use-feature-settings'
 import { cn } from '@/lib/utils'
 import { ContextWindowGauge } from '@/components/chat/context-window-gauge'
+import { ApprovalShortcut } from './approval-navigation'
 import { ImeSafeComposerInput } from '@/components/chat/ime-safe-composer-input'
 import { ComposerGhostSuggestion } from '@/components/chat/composer-ghost-suggestion'
 import { useComposerHistory } from '@/components/chat/use-composer-history'
@@ -341,6 +342,7 @@ export function ThreadComposer({
               ref={composerTextareaRef}
               autoFocus
               autoFocusKey={focusKey}
+              aria-label={t('placeholder')}
               placeholder={ghostVisible ? '' : t('placeholder')}
               submitMode="enter"
               enableRuntimeQueue={enableMessageQueue}
@@ -387,26 +389,30 @@ export function ThreadComposer({
               )}
               rows={1}
             />
+            <ApprovalShortcut />
             {ghostVisible && ghostText ? (
               <ComposerGhostSuggestion text={ghostText} onAccept={acceptGhost} />
             ) : null}
           </div>
         </ChatComposerTriggers>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5">
+      <div
+        data-composer-actions
+        className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5"
+      >
         <div className="flex min-w-0 flex-wrap items-center gap-1">
           {enableAttachments && (
             <ComposerPrimitive.AddAttachment asChild>
-              <Button
+              <IconButton
                 ref={setAttachmentButton}
                 type="button"
                 size="icon-sm"
                 variant="ghost"
                 className="text-muted-foreground"
-                aria-label={tMsg('attach')}
+                label={tMsg('attach')}
               >
                 <PaperclipIcon className="size-4" />
-              </Button>
+              </IconButton>
             </ComposerPrimitive.AddAttachment>
           )}
           <ComposerDictationControl
@@ -415,32 +421,30 @@ export function ThreadComposer({
             onStart={onDictationStart}
           />
           {resourceConversationId && (
-            <Button
+            <IconButton
               type="button"
               size="icon-sm"
               variant="ghost"
               className="text-muted-foreground"
-              aria-label={tFiles('openPanel')}
-              title={tFiles('openPanel')}
+              label={tFiles('openPanel')}
               onClick={openFilesPanel}
             >
               <FolderOpenIcon className="size-4" />
-            </Button>
+            </IconButton>
           )}
           {resourceConversationId && (
-            <Button
+            <IconButton
               type="button"
               size="icon-sm"
               variant="ghost"
               aria-pressed={followupEnabled}
               data-moldy-followup-toggle={followupEnabled ? 'on' : 'off'}
-              className={followupEnabled ? 'text-primary-strong' : 'text-muted-foreground'}
-              aria-label={followupEnabled ? tFollowup('toggleOff') : tFollowup('toggleOn')}
-              title={followupEnabled ? tFollowup('toggleOff') : tFollowup('toggleOn')}
+              className={followupEnabled ? 'text-primary-strong-text' : 'text-muted-foreground'}
+              label={followupEnabled ? tFollowup('toggleOff') : tFollowup('toggleOn')}
               onClick={() => setFollowupEnabled((value) => !value)}
             >
               <WandSparklesIcon className="size-4" />
-            </Button>
+            </IconButton>
           )}
         </div>
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
@@ -453,7 +457,7 @@ export function ThreadComposer({
           )}
           {showContextGauge && hasCost && (
             <span
-              className="flex shrink-0 items-center gap-1 moldy-ui-micro tabular-nums text-muted-foreground"
+              className="flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted-foreground"
               title={t('sessionCost')}
             >
               <CoinsIcon className="size-3" aria-hidden />
@@ -462,10 +466,15 @@ export function ThreadComposer({
           )}
           <AuiIf condition={(s) => !s.thread.isRunning && !serverQueueSend && !approvalRunId}>
             <ComposerPrimitive.Send asChild>
-              <Button type="submit" size="icon-sm" className="rounded-full">
+              <IconButton
+                type="submit"
+                variant="default"
+                label={t('sendButton')}
+                size="icon-sm"
+                className="rounded-full"
+              >
                 <SendIcon className="size-4" />
-                <span className="sr-only">{t('sendButton')}</span>
-              </Button>
+              </IconButton>
             </ComposerPrimitive.Send>
           </AuiIf>
           {(approvalRunId || steerOnly || serverQueueSend || runtimeQueue) && (
@@ -508,17 +517,17 @@ function QueueSendButton({
 }: QueueButtonAction & { readonly label: string }) {
   const isEmpty = useAuiState((state) => state.composer.isEmpty)
   return (
-    <Button
+    <IconButton
       type="button"
+      variant="default"
+      label={label}
       size="icon-sm"
       className="rounded-full"
       disabled={isEmpty || pending}
-      title={label}
       onClick={() => onSend(false)}
     >
       <SendIcon className="size-4" />
-      <span className="sr-only">{label}</span>
-    </Button>
+    </IconButton>
   )
 }
 
@@ -534,7 +543,7 @@ function StopButton({ onStop }: { readonly onStop: () => Promise<void> }) {
       disabled={isCanceling}
       aria-label={tMsg('stop')}
       data-moldy-stop-button="true"
-      className="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-input bg-background px-3 moldy-ui-compact font-medium text-foreground/80 transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium text-foreground/80 transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
     >
       <span aria-hidden className="block size-2.5 rounded-sm bg-foreground/80" />
       {tMsg('stop')}

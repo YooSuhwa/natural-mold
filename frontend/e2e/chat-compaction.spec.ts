@@ -23,7 +23,7 @@ const COMPACTION_CONTEXT_WINDOW = 24_000
 const SLOW_STREAM_MARKER = 'E2E_SLOW_STREAM'
 const CONTEXT_PADDING = '이것은 컨텍스트를 채우기 위한 아주 긴 질문입니다 '.repeat(1_600)
 const COMPACTION_RUNNING_TEXT = '이전 대화를 압축하는 중'
-const COMPACTION_SUMMARY_TEXT = '이전 대화를 요약해 컨텍스트를 정리했어요'
+const COMPACTION_SUMMARY_TEXT = '이 지점 앞의 대화 일부를 요약해 다음 답변에 참고해요.'
 const SCRIPTED_GENERIC_REPLY = 'E2E scripted document model is ready.'
 const SCRIPTED_SLOW_REPLY = 'E2E slow stream completed after detached navigation.'
 const RUNTIME_POLICY_CAPTURE_VIEWPORTS = [375, 768, 1280] as const
@@ -96,9 +96,8 @@ async function setupCompactionAgent(
 ): Promise<CompactionSetup> {
   const csrfHeaders = await loginApi(request)
   const modelId = await createSmallContextScriptedModel(request, csrfHeaders)
-  const unique = Date.now()
   const agent = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
-    name: `E2E Compaction Agent ${unique}`,
+    name: '장기 프로젝트 비서',
     description: 'Auto-compaction marker E2E fixture (tiny context window).',
     system_prompt: 'You are a helpful assistant. Answer concisely.',
     model_id: modelId,

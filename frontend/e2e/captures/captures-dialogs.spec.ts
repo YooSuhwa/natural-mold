@@ -9,7 +9,6 @@ import {
   settle,
 } from './_capture-helpers'
 
-
 const WAVE = 'wave3-dialogs'
 
 type DialogCase = {
@@ -19,13 +18,28 @@ type DialogCase = {
 }
 
 const DIALOGS: ReadonlyArray<DialogCase> = [
-  { url: '/settings/credentials', file: '01-credential-create.png', open: [/자격증명 추가|추가|새 자격증명|등록/] },
-  { url: '/skills', file: '03-skill-create.png', open: [/새 스킬|스킬 추가|스킬 만들기|첫 스킬|추가|만들기|업로드/] },
-  { url: '/mcp-servers', file: '04-mcp-add.png', open: [/새 서버|서버 추가|MCP 추가|추가|가져오기|연결|등록/] },
+  {
+    url: '/settings/credentials',
+    file: '01-credential-create.png',
+    open: [/자격증명 추가|추가|새 자격증명|등록/],
+  },
+  {
+    url: '/skills',
+    file: '03-skill-create.png',
+    open: [/새 스킬|스킬 추가|스킬 만들기|첫 스킬|추가|만들기|업로드/],
+  },
+  {
+    url: '/mcp-servers',
+    file: '04-mcp-add.png',
+    open: [/새 서버|서버 추가|MCP 추가|추가|가져오기|연결|등록/],
+  },
   { url: '/settings/models', file: '06-model-add.png', open: [/새 모델|모델 추가|추가|등록/] },
 ]
 
-async function clickFirstVisible(page: Page, candidates: ReadonlyArray<string | RegExp>): Promise<boolean> {
+async function clickFirstVisible(
+  page: Page,
+  candidates: ReadonlyArray<string | RegExp>,
+): Promise<boolean> {
   for (const name of candidates) {
     for (const role of ['button', 'link'] as const) {
       const el = page.getByRole(role, { name }).first()
@@ -143,7 +157,7 @@ test.describe('Wave 3 — dialog captures', () => {
         timeout: 120_000,
       })
       await settle(page)
-      await clickTab(page, /스케줄/)
+      await clickTab(page, /예약 실행/)
       await page.getByTestId('trigger-add-button').click()
       await waitDialog(page)
       await capture(page, WAVE, '05-schedule-create.png')

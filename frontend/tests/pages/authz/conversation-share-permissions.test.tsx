@@ -26,6 +26,13 @@ function orgAllows(allow: boolean | undefined) {
 }
 
 describe('conversation share link', () => {
+  it('suppresses the previously fetched link after a denied refresh', () => {
+    orgAllows(true)
+    mocks.active.mockReturnValue({ data: { share_token: 'old' }, isError: true })
+    render(<ShareDialog open onOpenChange={vi.fn()} conversationId="c-1" />)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: '공유 링크 만들기' })).toBeNull()
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.active.mockReturnValue({ data: null, isLoading: false })

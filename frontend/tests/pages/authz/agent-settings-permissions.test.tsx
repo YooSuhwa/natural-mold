@@ -98,7 +98,7 @@ function renderAs(data: unknown, error: unknown = null) {
 
 function expectEditor({ share, deploy }: { share: boolean; deploy: boolean }) {
   expect(screen.getByRole('button', { name: '저장' })).toBeInTheDocument()
-  expect(screen.getByRole('tab', { name: /Fix 에이전트/ })).toBeInTheDocument()
+  expect(screen.getByRole('tab', { name: /대화로 수정하기/ })).toBeInTheDocument()
   expect(screen.getByTestId('agent-settings-form')).not.toBeDisabled()
   expect(screen.getByDisplayValue('Test Agent')).not.toHaveAttribute('readonly')
   expect(!!screen.queryByRole('button', { name: '에이전트 공유' })).toBe(share)
@@ -107,26 +107,26 @@ function expectEditor({ share, deploy }: { share: boolean; deploy: boolean }) {
   const form = screen.getByTestId('agent-settings-form')
   expect(within(form).getAllByRole('button', { name: '추가' })).toHaveLength(2)
   expect(screen.getByRole('button', { name: '모델 설정' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '서브에이전트 관리' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '하위 에이전트 관리' })).toBeInTheDocument()
 }
 
 describe('agent settings per permission level (plan 13.9)', () => {
   it('owner, legacy body without my_permissions: everything', () => {
     renderAs(agent)
     expectEditor({ share: true, deploy: true })
-    expect(screen.getByLabelText('에이전트 삭제')).toBeInTheDocument()
+    expect(screen.getByLabelText('에이전트 더 보기')).toBeInTheDocument()
   })
 
   it('owner with every permission: everything', () => {
     renderAs({ ...agent, my_permissions: ALL })
     expectEditor({ share: true, deploy: true })
-    expect(screen.getByLabelText('에이전트 삭제')).toBeInTheDocument()
+    expect(screen.getByLabelText('에이전트 더 보기')).toBeInTheDocument()
   })
 
   it('editor: edits, but no share, API panel or delete', () => {
     renderAs({ ...agent, my_permissions: EDITOR })
     expectEditor({ share: false, deploy: false })
-    expect(screen.queryByLabelText('에이전트 삭제')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('에이전트 더 보기')).not.toBeInTheDocument()
   })
 
   it('viewer: read-only screen', () => {
@@ -135,16 +135,16 @@ describe('agent settings per permission level (plan 13.9)', () => {
       screen.getByText('보기 전용이에요. 수정하려면 편집 권한이 필요해요.'),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '저장' })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('에이전트 삭제')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('에이전트 더 보기')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '에이전트 공유' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('tab', { name: /Fix 에이전트/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /대화로 수정하기/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: /API/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: /테스트/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /오프너/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: /시작 질문/ })).toHaveAttribute('aria-selected', 'true')
     const form = screen.getByTestId('agent-settings-form')
     expect(within(form).queryByRole('button', { name: /추가/ })).not.toBeInTheDocument()
     expect(screen.getByText('첫 질문')).toBeInTheDocument()
-    for (const name of ['추가', '편집', '삭제', '모델 설정', '서브에이전트 관리']) {
+    for (const name of ['추가', '편집', '삭제', '모델 설정', '하위 에이전트 관리']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
     expect(screen.getByTestId('agent-settings-form')).toBeDisabled()

@@ -39,13 +39,14 @@ describe('ToolGroupContainer', () => {
     expect(screen.getByText('10회')).toBeInTheDocument()
   })
 
-  it('라벨 매핑이 없는 도구는 toolName 자체를 라벨로 쓴다', () => {
+  it('등록되지 않은 도구는 일반 이름으로 표시한다', () => {
     render(
       <ToolGroupContainer toolName="some_custom_tool" count={3} running={false} indices={[]}>
         <div>leaf</div>
       </ToolGroupContainer>,
     )
-    expect(screen.getByText('some_custom_tool')).toBeInTheDocument()
+    expect(screen.getByText('도구 실행')).toBeInTheDocument()
+    expect(screen.queryByText('some_custom_tool')).toBeNull()
     expect(screen.getByText('3회')).toBeInTheDocument()
   })
 

@@ -1,6 +1,8 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { AssistantThreadDynamicContext } from '../assistant-thread-context'
+import { useChatConversationId } from '../conversation-context'
+import { useContext, useRef, useMemo, useState } from 'react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { BrainIcon, CheckIcon, Loader2Icon, PencilIcon, SaveIcon, XIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -125,7 +127,11 @@ function MemoryToolCard({
   const editAndApprove = useEditAndApproveMemoryProposal()
   const parsed = useMemo(() => parseMemoryResult(result), [result])
   const proposalId = parsed?.memory_event === 'memory_proposed' && parsed.id ? parsed.id : undefined
-  const proposal = useMemoryProposal(proposalId)
+  const thread = useContext(AssistantThreadDynamicContext)
+  const conversation = useChatConversationId()
+  const owner = !thread?.readOnlyConversation && thread?.user?.id
+  const lock = useRef(false)
+  const proposal = useMemoryProposal(owner && conversation ? proposalId : undefined)
   const initial = parsed ?? memoryResultFromArgs(args)
   const serverResolved = useMemo(
     () => (proposal.data ? memoryResultFromProposal(proposal.data) : null),
@@ -143,10 +149,43 @@ function MemoryToolCard({
   const pending = approve.isPending || reject.isPending || editAndApprove.isPending
   const isRunning = statusType === 'running' && !parsed
   const isProposal = event === 'memory_proposed'
-  const canAct = isProposal && Boolean(view.id) && !pending
+  const server = proposal.data
+  const verified =
+    !!owner &&
+    !!conversation &&
+    !!proposalId &&
+    server?.id === proposalId &&
+    server.user_id === owner &&
+    server.conversation_id === conversation &&
+    server.scope === parsed?.scope &&
+    (!parsed.source_run_id || parsed.source_run_id === server.source_run_id) &&
+    server.status !== 'expired' &&
+    proposal.isFetchedAfterMount &&
+    !proposal.isFetching &&
+    !proposal.isError
+  const canAct =
+    verified && server?.status === 'pending' && server.action === 'create' && isProposal && !pending
+  if (
+    (parsed?.memory_event === 'memory_proposed' && (!verified || server?.action !== 'create')) ||
+    /<redacted>/i.test(view.content ?? '') ||
+    /<redacted>/i.test(view.reason ?? '')
+  ) {
+    return (
+      <div data-testid="memory-tool-card">
+        <p>{proposal.isFetching ? t('running') : t('missingProposal')}</p>
+        {owner && conversation && (
+          <a className="underline" href="/settings/memory">
+            {t('reviewInSettings')}
+          </a>
+        )}
+      </div>
+    )
+  }
 
   async function handleApprove() {
-    if (!view.id) return
+    if (!view.id || !canAct || lock.current || (draft.sourceContent !== view.content && editing))
+      return
+    lock.current = true
     try {
       const response =
         content.trim() && content.trim() !== view.content
@@ -175,13 +214,17 @@ function MemoryToolCard({
       setEditing(false)
       addMemoryToolResultIfSupported(addResult, next)
       toast.success(t('approveToast'))
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('actionFailed'))
+    } catch {
+      toast.error(t('actionFailed'))
+      await proposal.refetch()
+      lock.current = false
     }
   }
 
   async function handleReject() {
-    if (!view.id) return
+    if (!view.id || !canAct || lock.current || (draft.sourceContent !== view.content && editing))
+      return
+    lock.current = true
     try {
       await reject.mutateAsync(view.id)
       const next: MemoryToolResult = {
@@ -193,8 +236,10 @@ function MemoryToolCard({
       setEditing(false)
       addMemoryToolResultIfSupported(addResult, next)
       toast.success(t('rejectToast'))
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('actionFailed'))
+    } catch {
+      toast.error(t('actionFailed'))
+      await proposal.refetch()
+      lock.current = false
     }
   }
 

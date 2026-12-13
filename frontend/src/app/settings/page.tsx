@@ -57,7 +57,7 @@ export default function SettingsPage() {
     <SettingsShell>
       <div className="space-y-4 break-keep">
         <section className="space-y-1">
-          <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
+          <h1 className="text-heading text-foreground">{t('title')}</h1>
           <p className="text-sm leading-6 text-muted-foreground">{t('description')}</p>
         </section>
 
@@ -368,7 +368,7 @@ function ProfileField({
   return (
     <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
       <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-        <span className="text-primary-strong" aria-hidden>
+        <span className="text-primary-strong-text" aria-hidden>
           {icon}
         </span>
         {label}

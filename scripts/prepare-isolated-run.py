@@ -197,7 +197,7 @@ def prepare_run_root(run_root: Path, repo_root: Path) -> None:
                 package_fd = _open_directory(name, dir_fd=packages_fd)
                 try:
                     if name == "design-tokens":
-                        for filename in ("package.json", "tokens.css"):
+                        for filename in ("package.json", "tokens.css", "scoped.css"):
                             _copy_file(source / filename, package_fd, filename)
                     else:
                         _copy_tree(source, package_fd)

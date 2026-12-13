@@ -66,7 +66,7 @@ test.describe('Chat attachments display', () => {
         await request.post(`${API}/api/agents`, {
           headers: csrf,
           data: {
-            name: `E2E Attach Display ${Date.now()}`,
+            name: '사진 정리 도우미',
             system_prompt: 'x',
             model_id: scripted.id,
           },

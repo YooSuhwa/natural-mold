@@ -40,7 +40,7 @@ test('tests the saved agent in a private AG-UI conversation and resumes approval
     await page.getByRole('button', { name: '파일 목록', exact: true }).click()
     const rail = page.locator('[data-slot="chat-right-rail-frame"]:visible')
     await expect(rail).toBeVisible()
-    await rail.getByRole('button', { name: 'Close panel', exact: true }).click()
+    await rail.getByRole('button', { name: '패널 닫기', exact: true }).click()
     await expect(rail).toHaveCount(0)
 
     const prompt = 'E2E_HITL_APPROVAL'

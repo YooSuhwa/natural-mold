@@ -225,7 +225,7 @@ test.describe('stored runtime filesystem policy E2E', () => {
       const setup = await createRuntimePolicyAgent(
         request,
         csrfHeaders,
-        `E2E Runtime Inspect Agent ${unique}`,
+        '파일 검토 도우미',
         'inspect',
         [skillId],
         (createdAgentId) => {
@@ -299,7 +299,7 @@ test.describe('stored runtime filesystem policy E2E', () => {
       const setup = await createRuntimePolicyAgent(
         request,
         csrfHeaders,
-        `E2E Runtime Artifact Agent ${unique}`,
+        '파일 작성 도우미',
         'artifact_write',
         [],
         (createdAgentId) => {
@@ -328,7 +328,7 @@ test.describe('stored runtime filesystem policy E2E', () => {
         conversationId,
         'call_e2e_runtime_artifact_edit_escape',
       )
-      const closeArtifactPreview = page.getByRole('button', { name: 'Close panel' })
+      const closeArtifactPreview = page.getByRole('button', { name: '패널 닫기' })
       await expect(
         page.locator(`[data-testid="run-summary"][data-run-id="${runId}"]`).first(),
       ).toBeVisible()

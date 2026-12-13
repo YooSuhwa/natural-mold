@@ -170,6 +170,10 @@ function RoomTriggers({ roomId }: { roomId: string }) {
                 <input
                   type="checkbox"
                   required={c.required}
+                  aria-label={
+                    (c.name ?? t('connectionId', { id: c.id.slice(0, 8) })) +
+                    (c.required ? t('required') : '')
+                  }
                   checked={selected.includes(c.id)}
                   onChange={(e) =>
                     setSelected(

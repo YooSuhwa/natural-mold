@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { APIRequestContext, Page } from '@playwright/test'
 
 import {
@@ -56,7 +57,7 @@ async function captureAskUser(
   expectedText: RegExp,
   filename: string,
 ): Promise<void> {
-  const conversationId = await freshConversation(request, csrfHeaders, agentId, filename)
+  const conversationId = await freshConversation(request, csrfHeaders, agentId, marker)
   await gotoChat(page, agentId, conversationId)
   await sendMessage(page, marker)
   await expect(page.getByText(expectedText).last()).toBeVisible({ timeout: 30_000 })
@@ -95,7 +96,7 @@ test.describe('Chat interaction UI comparison captures', () => {
     test.setTimeout(600_000)
     await page.setViewportSize(DESKTOP)
     const setup = await setupLangGraphV3Agent(request)
-    const { parentAgentId: agentId, childAgentId, childRuntimeName, csrfHeaders } = setup
+    const { parentAgentId: agentId, childAgentId, csrfHeaders } = setup
 
     try {
       await runCapture('ask_user single', async () => {
@@ -104,7 +105,7 @@ test.describe('Chat interaction UI comparison captures', () => {
           request,
           csrfHeaders,
           agentId,
-          'E2E_ASK_USER_FRUIT',
+          examples.ko.tour.ASK_USER_FRUIT,
           /어떤 과일이 좋아요|🍎 사과/,
           '01-ask-user-single.png',
         )
@@ -119,7 +120,7 @@ test.describe('Chat interaction UI comparison captures', () => {
           request,
           csrfHeaders,
           agentId,
-          'E2E_ASK_USER_MULTI',
+          examples.ko.tour.ASK_USER_MULTI,
           /복수 선택|러닝|클라이밍/,
           '02-ask-user-multi.png',
         ),
@@ -130,7 +131,7 @@ test.describe('Chat interaction UI comparison captures', () => {
           request,
           csrfHeaders,
           agentId,
-          'E2E_ASK_USER_TEXT',
+          examples.ko.tour.ASK_USER_TEXT,
           /톤을 자유롭게|어떤 톤으로/,
           '03-ask-user-text.png',
         ),
@@ -141,7 +142,7 @@ test.describe('Chat interaction UI comparison captures', () => {
           request,
           csrfHeaders,
           agentId,
-          'E2E_ASK_USER_FLOW',
+          examples.ko.tour.ASK_USER_FLOW,
           /여행 선호 조사|어디로 떠나/,
           '04-ask-user-question-flow.png',
         ),
@@ -152,10 +153,10 @@ test.describe('Chat interaction UI comparison captures', () => {
           request,
           csrfHeaders,
           agentId,
-          'HITL single after',
+          '제품팀 보고서',
         )
         await gotoChat(page, agentId, conversationId)
-        await sendMessage(page, '문서 생성 도구를 사용해 승인 후 실행해줘')
+        await sendMessage(page, examples.ko.reportPrompt)
         const approval = page.locator('[data-testid^="approval-action-"]').last()
         await expect(approval).toBeVisible({ timeout: 40_000 })
         await captureLocator(approval, WAVE, '07-hitl-single.png')
@@ -166,10 +167,10 @@ test.describe('Chat interaction UI comparison captures', () => {
           request,
           csrfHeaders,
           agentId,
-          'HITL multi after',
+          '보고서 사본 준비',
         )
         await gotoChat(page, agentId, conversationId)
-        await sendMessage(page, 'E2E_HITL_MULTI')
+        await sendMessage(page, examples.ko.tour.HITL_MULTI)
         const group = page.getByTestId('approval-group')
         await expect(group).toBeVisible({ timeout: 40_000 })
         await expect(page.locator('[data-testid^="approval-action-"]')).toHaveCount(2)
@@ -227,7 +228,7 @@ test.describe('Chat interaction UI comparison captures', () => {
           'Planning after',
         )
         await gotoChat(page, agentId, conversationId)
-        await sendMessage(page, `E2E_LANGGRAPH_V3 slow_subagent=true subagent=${childRuntimeName}`)
+        await sendMessage(page, examples.ko.tour.LANGGRAPH_V3_SLOW)
         const runId = await waitForActiveRun(request, conversationId)
         await expect(page.locator('[data-moldy-mission-control="true"]')).toBeVisible({
           timeout: 30_000,

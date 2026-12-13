@@ -11,7 +11,7 @@ export type GoalCriterion =
     }
   | { kind: 'manual'; description: string }
 
-export type GoalAction = 'pause' | 'resume' | 'cancel'
+export type GoalAction = 'pause' | 'resume' | 'cancel' | 'confirm'
 export type GoalStatus = 'active' | 'paused' | 'blocked' | 'completed' | 'canceled'
 
 export interface GoalEvidenceCheck {
@@ -35,6 +35,8 @@ export interface ConversationGoal {
   status: GoalStatus
   auto_followups: number
   blocked_reason: string | null
+  candidate_paths?: string[]
+  can_confirm?: boolean
   last_evidence: { all_passed: boolean; progress: number; checks: GoalEvidenceCheck[] } | null
 }
 

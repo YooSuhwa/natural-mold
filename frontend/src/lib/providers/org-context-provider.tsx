@@ -1,5 +1,6 @@
 'use client'
 
+import { useConfirmDialog } from '@/components/shared/confirm-dialog'
 import { useQueryClient } from '@tanstack/react-query'
 import { createStore, Provider as JotaiProvider } from 'jotai'
 import { useTranslations } from 'next-intl'
@@ -52,6 +53,7 @@ export function OrgContextProvider({ children }: { readonly children: ReactNode 
   const t = useTranslations('sidebar.orgSwitcher')
   const router = useRouter()
   const pathname = usePathname()
+  const { ask, dialog } = useConfirmDialog(pathname)
   const queryClient = useQueryClient()
   const { mutateAsync, isPending } = useSwitchActiveOrganization()
   const [store, setStore] = useState(() => createStore())
@@ -62,7 +64,7 @@ export function OrgContextProvider({ children }: { readonly children: ReactNode 
   const switchOrganization = useCallback(
     async (orgId: string): Promise<OrgSwitchResult> => {
       if (isSwitching) return 'cancelled'
-      if (hasUnsavedOrgDrafts() && !window.confirm(t('discardDraftsConfirm'))) {
+      if (hasUnsavedOrgDrafts() && !(await ask(t('discardDraftsConfirm'), t('discardAndSwitch')))) {
         return 'cancelled'
       }
       const result = await mutateAsync(orgId)
@@ -78,7 +80,7 @@ export function OrgContextProvider({ children }: { readonly children: ReactNode 
       setPhase({ kind: 'landing', path: landing })
       return 'switched'
     },
-    [isSwitching, mutateAsync, pathname, queryClient, router, t],
+    [ask, isSwitching, mutateAsync, pathname, queryClient, router, t],
   )
 
   const landed = phase.kind === 'landing' && pathname === phase.path
@@ -111,6 +113,7 @@ export function OrgContextProvider({ children }: { readonly children: ReactNode 
 
   return (
     <OrgContext.Provider value={value}>
+      {dialog}
       {phase.kind === 'idle' ? (
         <JotaiProvider store={store}>{children}</JotaiProvider>
       ) : (

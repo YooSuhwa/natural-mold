@@ -1,0 +1,218 @@
+[
+  {
+    "name": "PageHeader",
+    "module": "@/components/shared/page-header",
+    "purpose": "페이지 제목과 설명, 대표 행동",
+    "guide": "제목은 text-heading, 설명은 text-prose. 모바일에서 행동을 다음 행으로 이동",
+    "states": "빈 목록에서 동일한 만들기 버튼을 숨김. 설명이 없어도 상단 위치 유지",
+    "access": "유일한 h1. 돌아오면 제목에 초점을 줄 수 있게 함",
+    "avoid": "ResourcePage 내부에 PageHeader를 한 번 더 넣지 않음"
+  },
+  {
+    "name": "ResourcePage",
+    "module": "@/components/shared/resource-layout",
+    "purpose": "목록·리소스 페이지의 제목과 본문",
+    "guide": "default 또는 embedded. content-max, 좌우 24/16. embedded에도 PageHeader가 있음",
+    "states": "필터와 제목을 유지한 채 본문만 로딩·오류·빈 상태로 전환",
+    "access": "앱 main 하나 유지. 표 안에서 본문 전체를 스크롤하지 않음",
+    "avoid": "embedded가 제목을 숨긴다고 가정하지 않음"
+  },
+  {
+    "name": "PageShell",
+    "module": "@/components/shared/page-shell",
+    "purpose": "기존 일반 페이지 틀",
+    "guide": "PageHeader와 오류 또는 children. 새 목록은 ResourcePage 우선",
+    "states": "isError이면 ErrorState와 재시도. 기존 errorTitle, errorDescription 전달 유지",
+    "access": "본문 건너뛰기 목적지를 상위 main과 연결",
+    "avoid": "동일 페이지에 ResourcePage와 중첩하지 않음"
+  },
+  {
+    "name": "CountedLineTabs",
+    "module": "@/components/shared/resource-layout",
+    "purpose": "패널을 바꾸는 종류 탭",
+    "guide": "활성 탭만 밑줄과 개수. 집계할 때 해당 축 제외. 긴 제목은 잘라 의미를 잃지 않게 함",
+    "states": "권한 밖 탭은 제외. 선택할 수 없는 탭에 이동 이유 안내",
+    "access": "tablist, tabpanel 연결과 좌우·Home·End 이동을 추가. 단순 필터는 버튼 그룹과 aria-pressed 사용",
+    "avoid": "서버의 필터된 한 페이지를 전체 수로 쓰지 않음"
+  },
+  {
+    "name": "SearchFilterBar",
+    "module": "@/components/shared/search-filter-bar",
+    "purpose": "조건을 동시에 바꾸는 목록",
+    "guide": "검색 1개, 종류·상태 명시. 모바일은 검색 한 줄과 상태 선택 한 줄",
+    "states": "쿼리와 필터를 지울 때 첫 페이지 복귀. 실패·결과 없음에도 검색어 유지",
+    "access": "검색 이름은 항상 제공. 한글 조합 중 조회 보류. 결과 수는 확정 후 한 번만 안내",
+    "avoid": "placeholder를 접근성 이름으로 대체하지 않음"
+  },
+  {
+    "name": "EmptyState",
+    "module": "@/components/shared/empty-state",
+    "purpose": "요청 성공 뒤 내용이 비었거나 권한 없음이 확정된 경우",
+    "guide": "kind는 first-use, no-results, forbidden 중에서 선택합니다. 기존 사용처는 생략할 수 있습니다.",
+    "states": "기존 호출은 kind 생략 가능. first-use는 권한 안에서 만들기, no-results는 초기화, forbidden은 돌아가기",
+    "access": "제목과 설명으로 상태를 설명합니다. 그림이나 색에만 의존하지 않습니다.",
+    "avoid": "로딩·통신 실패에는 Skeleton 또는 ApiErrorState"
+  },
+  {
+    "name": "ApiErrorState",
+    "module": "@/components/shared/api-error-state",
+    "purpose": "실패 원인과 복구 행동",
+    "guide": "원인 한 문장, 다음 행동, 선택적 상세. 대상 공개가 허용돼야 resource 사용",
+    "states": "401·403·404·연결 끊김 분리. 재시도 중 중복 요청 차단. 권한 요청은 기존 허가 조건에서만",
+    "access": "새 오류를 한 번 안내. 실패한 값과 초점을 유지",
+    "avoid": "권한으로 숨겨진 리소스의 존재나 원문 예외를 표시하지 않음"
+  },
+  {
+    "name": "FormFieldShell",
+    "module": "@/components/shared/form-field-shell",
+    "purpose": "입력 한 개와 이름·도움말·오류",
+    "guide": "stacked, inline. 라벨 text-label, 설명 text-body, 오류 status-danger-text",
+    "states": "필수·검증 오류·잠금과 이유. 기존 children의 id와 설명을 합침",
+    "access": "label과 id 연결. 오류 시 aria-invalid와 aria-describedby. 첫 오류로 이동",
+    "avoid": "필드 외부의 토스트만으로 오류 안내를 끝내지 않음"
+  },
+  {
+    "name": "SettingsSectionCard",
+    "module": "@/components/shared/settings-section-card",
+    "purpose": "독립 저장 단위와 정책 설명",
+    "guide": "radius-xl, 안쪽 16, 구역 간 24. 제목 text-title-sm. 너비가 좁으면 값 아래로 이동",
+    "states": "읽기 전용은 저장 제거와 설명. 변경 전, 변경됨, 저장 중, 저장 실패, 충돌을 구별",
+    "access": "구역 제목과 저장 행동의 이름을 연결. 저장 성공을 status로 알림",
+    "avoid": "한 섹션 저장으로 다른 구역 초안을 지우지 않음"
+  },
+  {
+    "name": "StatusChip",
+    "module": "@/components/shared/status-chip",
+    "purpose": "상태의 읽기 전용 표기",
+    "guide": "기존 variant와 label을 사용. 배경·글자·테두리 동시 매핑. 새 라벨은 번역 키",
+    "states": "알 수 없는 값은 기본 중립 상태. 만료·취소·거절·실패를 각각 번역",
+    "access": "색 외에 텍스트 필수. 장식 아이콘 숨김. 반복 안내 금지",
+    "avoid": "버튼처럼 클릭할 수 있게 만들지 않음"
+  },
+  {
+    "name": "DataTable",
+    "module": "@/components/ui/data-table",
+    "purpose": "표 형식 비교·정렬·선택",
+    "guide": "열 이름, 행 키, 정렬, 선택, 페이지 크기 유지. 모바일은 동일 레코드의 이름·값·작업 목록",
+    "states": "0건, 로딩, 실패, 필터 결과 없음 구분. 필터 변경 시 선택 범위를 재검사",
+    "access": "열 머리, 정렬 방향, 행 선택 이름, 키보드 상세 진입. 숨은 표의 조작은 탭 순서 제외",
+    "avoid": "행 누르기와 내부 메뉴 실행을 동시에 발생시키지 않음"
+  },
+  {
+    "name": "DialogShell",
+    "module": "@/components/shared/dialog-shell",
+    "purpose": "폼·선택·상세 시트",
+    "guide": "sm 400, md 560, lg 720, xl 920, console 1080. 양쪽 최소 16 여백. 신규는 sm/md/xl 우선",
+    "states": "좁은 폭에서 1열. 고정 머리·본문 스크롤·하단 행동. 진행 중 닫기 정책 명시",
+    "access": "대화상자 이름·설명, 초점 가두기, Escape, 호출 위치 복원. 중첩 메뉴 z-overlay-menu",
+    "avoid": "단순 예/아니오에 대형 폼 사용 금지"
+  },
+  {
+    "name": "DeleteConfirmDialog",
+    "module": "@/components/shared/delete-confirm-dialog",
+    "purpose": "기존 삭제·확인 문자열 요구",
+    "guide": "대상 이름, 영향, 남는 것, 복구 가능 여부. destructive는 실제 삭제에만 사용",
+    "states": "confirmText가 있으면 일치 전 비활성. pending 중 재전송 금지. 오류 시 열린 채 복구",
+    "access": "취소에 첫 초점. 삭제 뒤에는 다음 행이나 목록 제목으로 이동",
+    "avoid": "문자열 확인 조건을 공통화하면서 완화하지 않음"
+  },
+  {
+    "name": "useConfirmDialog",
+    "module": "@/components/shared/confirm-dialog",
+    "purpose": "탐색 이탈·폐기·중단의 공통 확인",
+    "guide": "렌더 트리에 dialog를 한 번 넣고 await ask(title, confirmLabel) 결과로 분기합니다.",
+    "states": "취소, Escape와 범위 변경 시 false. 저장 실패는 호출 화면에서 처리합니다.",
+    "access": "취소 우선, 제목·설명 연결, Escape와 복귀. beforeunload는 기존 브라우저 처리 유지",
+    "avoid": "native confirm을 Promise로 바꾼 뒤 await 없이 분기하지 않음"
+  },
+  {
+    "name": "Button",
+    "module": "@/components/ui/button",
+    "purpose": "텍스트 행동과 이동 링크",
+    "guide": "default, soft, outline, secondary, ghost, destructive, link. size xs/sm/default/lg 24/28/32/36. icon 계열 동일. 터치 영역 44",
+    "states": "버튼 글자 14/20 500. 진행 중 폭 고정·중복 방지. 비활성은 control-disabled와 전용 글자색",
+    "access": "버튼은 Space·Enter. 링크는 Enter와 실제 href. 포커스 2px 간격 2px",
+    "avoid": "주 버튼에 흰 글자 강제, 마우스만 동작하는 div 사용 금지"
+  },
+  {
+    "name": "IconButton",
+    "module": "@/components/shared/icon-button",
+    "purpose": "공간이 좁고 이름을 아이콘 옆에 둘 수 없는 행동",
+    "guide": "Button size icon-sm/icon/icon-lg와 Tooltip, 아이콘 14/16/20. type 기본 button",
+    "states": "선택형 aria-pressed, 진행 중 aria-busy와 재진입 차단. disabled 사유는 옆에도 표기",
+    "access": "label로 aria-label과 툴팁을 함께 제공. 포커스와 호버로 열고 Escape로 닫음",
+    "avoid": "title만 사용하지 않음. agent-prism 내부 전용과 분리"
+  },
+  {
+    "name": "Input",
+    "module": "@/components/ui/input",
+    "purpose": "한 줄 문자열 편집",
+    "guide": "기본 높이 32, 모바일 44와 16px. 필드명은 FormFieldShell",
+    "states": "빈값·오류·읽기 전용·비활성 구분. 입력 실패 시 초안 유지",
+    "access": "한글 조합 중 Enter 제출 보류. 오류 포커스는 focus-error",
+    "avoid": "보이는 값으로 원래 저장 키를 치환하지 않음"
+  },
+  {
+    "name": "Switch",
+    "module": "@/components/ui/switch",
+    "purpose": "두 상태로 바뀌는 정책",
+    "guide": "checked, onCheckedChange, disabled. 손잡이 위치와 글자로도 구분. 실제 누를 곳 44",
+    "states": "다음 저장 시 적용되는 값인지 즉시 적용인지 명시. 실패 시 초안 보존",
+    "access": "접근성 이름 고정, Space로 변경, aria-checked 일치. label 클릭 가능",
+    "avoid": "이미 적용된 서버 상태로 오인시키지 않음"
+  },
+  {
+    "name": "ApprovalSummary",
+    "module": "@/components/shared/approval-summary",
+    "purpose": "승인 경로가 공통으로 쓰는 읽기 전용 표시",
+    "guide": "허용한 필드만 표시합니다. 편집 값과 결정은 부모에서 검증합니다.",
+    "states": "조회 중·대기·수정·거절 확인·처리 중·종료·충돌. 기한이 없으면 조회 전 결정 막음",
+    "access": "도착·1분 전·만료 알림 각 한 번. 작업 단위 제목과 바로가기. 초점 강탈 금지",
+    "avoid": "원시 args, 민감한 이유, callback 전송 로직을 공유 레이어로 보내지 않음"
+  },
+  {
+    "name": "ApprovalCard",
+    "module": "@/components/chat/tool-ui/approval-card",
+    "purpose": "채팅 개별 요청",
+    "guide": "기존 Tool UI와 HiTL 컨텍스트 안에서 ApprovalSummary 사용",
+    "states": "수정·거절 확인·취소 분리. 세션 허가 가능 여부 존중. 그룹 소속일 때 개별 만료 처리 금지",
+    "access": "읽기 순서와 버튼 순서 일치. 복원한 대화에서 완료 버튼 재활성화 금지",
+    "avoid": "로컬 시계로 승인·거절·건너뛰기를 전송하지 않음"
+  },
+  {
+    "name": "GroupedApprovalCard",
+    "module": "@/components/chat/tool-ui/grouped-approval-card",
+    "purpose": "같은 중단 지점의 여러 행동",
+    "guide": "한 번에 한 작업, 현재 번호와 전체 수, 마지막에 선택 요약",
+    "states": "모두 명시적으로 고른 뒤 원래 순서로 한 번 전송. 이전 단계 복귀 지원",
+    "access": "단계 변경 시 제목에 초점. 중간 단계가 실제 승인으로 들리지 않게 안내",
+    "avoid": "각 작업마다 재개하지 않음"
+  },
+  {
+    "name": "ApprovalRequestCard",
+    "module": "@/components/approvals/approval-request-card",
+    "purpose": "승인함 요청",
+    "guide": "ApprovalView 기반으로 room, tool, registration 분기 보존. action별 allowed_decisions 교집합",
+    "states": "승인·거절·편집은 InboxDecision[]로 전달. checkingAccess 동안 숨김. 충돌·만료 시 재조회",
+    "access": "묶음은 선택 후 전송. 기한과 상태가 바뀌면 한 번 알림",
+    "avoid": "프로젝트 요청에 원시 인자·설명·수정 노출 금지"
+  },
+  {
+    "name": "RunApprovalCard",
+    "module": "@/features/workflows/components/run-approval-card",
+    "purpose": "워크플로 실행 중단·질문",
+    "guide": "워크플로 소유의 질문과 재시도. 공통 요약만 사용",
+    "states": "재시도·추가 질문·중단 사유에 맞는 기존 분기를 유지",
+    "access": "질문 라벨과 단계 번호. 다시 실행과 승인 구별",
+    "avoid": "워크플로 결정을 일반 채팅 승인으로 변환하지 않음"
+  },
+  {
+    "name": "MessageRunSummary",
+    "module": "@/components/chat/run-summary",
+    "purpose": "응답이 끝났을 때 실행 결과 표시",
+    "guide": "실행별 마지막 메시지에 한 번. 사용한 수치만 노출",
+    "states": "거절·건너뛰기 제외. 동일 이벤트 재생 중복 제거. 실행 중에는 진행 한 줄",
+    "access": "자세히는 펼침 상태를 전달. 스트리밍 전문 낭독 금지",
+    "avoid": "0개 요약, 서버 시각을 수신 시각으로 대체 금지"
+  }
+]

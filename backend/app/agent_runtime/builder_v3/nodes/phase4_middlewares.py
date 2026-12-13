@@ -56,21 +56,22 @@ async def phase4_recommend_middlewares(state: BuilderState) -> dict:
 
     mw_data = [m.model_dump(mode="json") for m in mw_objs]
     summary_text = (
-        f"{len(mw_data)}개의 미들웨어를 추천합니다. 검토 후 승인 또는 수정 요청해주세요."
+        f"실행 보조 기능 {len(mw_data)}개를 추천해요. "
+        "‘승인하고 진행’ 또는 ‘수정 요청’을 선택해 주세요."
         if mw_data
-        else "추천된 미들웨어가 없습니다. 그대로 승인하거나 수정 의견을 주세요."
+        else "추천할 실행 보조 기능이 없어요. 계속하려면 ‘승인하고 진행’을 선택해 주세요."
     )
 
     msgs, tool_call_id = make_pending_tool_card(
         ToolNames.RECOMMENDATION_APPROVAL,
         {
             "phase": 4,
-            "title": "미들웨어 추천",
+            "title": "실행 보조 기능 추천",
             "items": mw_data,
             "summary": summary_text,
             "item_kind": "middleware",
         },
-        intro_text="이제 미들웨어를 추천받겠습니다.",
+        intro_text="에이전트가 작업할 때 쓸 실행 보조 기능을 추천할게요.",
     )
 
     return {
@@ -88,7 +89,7 @@ async def phase4_approval(state: BuilderState) -> dict:
             "type": "approval",
             BUILDER_REVIEW: True,
             "phase": 4,
-            "title": "미들웨어 추천 승인",
+            "title": "실행 보조 기능 추천 승인",
         }
     )
 
@@ -102,9 +103,9 @@ async def phase4_approval(state: BuilderState) -> dict:
         phase_id=4,
         next_phase=5,
         completion_message=(
-            "[Phase 4 완료] 미들웨어 추천 승인됨. "
+            "[Phase 4 완료] 실행 보조 기능 추천 승인됨. "
             "이제 Phase 5: 시스템 프롬프트 작성을 시작하겠습니다."
         ),
-        revision_default="다른 미들웨어를 추천해주세요",
+        revision_default="다른 실행 보조 기능을 추천해 주세요",
         clear_field="middlewares",
     )

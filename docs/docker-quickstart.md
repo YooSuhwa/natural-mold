@@ -215,9 +215,9 @@ API 주소(`NEXT_PUBLIC_API_BASE_URL`)는 빌드할 때 브라우저 번들에 �
 접속한다고 가정합니다. 다른 호스트 이름으로 접속하면 `NEXT_PUBLIC_API_BASE_URL`과
 `CORS_ALLOWED_ORIGINS`를 함께 지정합니다.
 
-3D 로그인 배경을 사용하려면 루트 `.env`에 `NEXT_PUBLIC_MOLDY_LOGIN_3D=true`를 지정한 뒤
-`docker compose up -d --build frontend`로 웹 UI를 다시 빌드합니다. 3D를 표시할 수 없는 환경에서는
-기본 로그인 배경을 씁니다.
+로그인 화면에는 기본으로 3D 몰디가 나타납니다. 동작 줄이기를 켰거나 WebGL2를 쓸 수 없으면 기본 이미지를 표시합니다.
+3D를 끄려면 루트 `.env`에 `NEXT_PUBLIC_MOLDY_LOGIN_3D=false`를 지정한 뒤
+`docker compose up -d --build frontend`로 웹 UI를 다시 빌드합니다.
 
 ## 6. 설정 우선순위와 `backend/.env`
 

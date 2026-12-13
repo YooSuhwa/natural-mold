@@ -15,7 +15,12 @@ function FallbackPreview({ artifact }: ArtifactPreviewProps) {
       </div>
       <Button
         size="sm"
-        render={<a href={resolveImageUrl(artifact.download_url) ?? artifact.download_url} />}
+        render={
+          <a
+            aria-label={t('download')}
+            href={resolveImageUrl(artifact.download_url) ?? artifact.download_url}
+          />
+        }
       >
         <DownloadIcon className="size-4" />
         {t('download')}

@@ -25,7 +25,7 @@ export function ComposerGhostSuggestion({
         <span className="truncate text-sm leading-relaxed text-muted-foreground/70">{text}</span>
         <kbd
           aria-hidden
-          className="shrink-0 rounded border border-border/60 bg-muted px-1 py-0.5 font-sans moldy-ui-micro text-muted-foreground"
+          className="shrink-0 rounded border border-border/60 bg-muted px-1 py-0.5 font-sans text-xs text-muted-foreground"
         >
           {t('hint')}
         </kbd>

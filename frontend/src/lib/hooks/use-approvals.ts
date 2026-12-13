@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { notifyApprovals } from '@/lib/approval-attention'
 import { approvalsApi, emergencyStopsApi } from '@/lib/api/approvals'
 import { approvalQueryKeys } from '@/lib/query-keys/approvals'
 import type { InboxDecision, RunState, StopScope } from '@/lib/types/approval'
@@ -31,6 +32,8 @@ export function useWorkflowRunApproval(
       (await approvalsApi.list('pending')).items.find((item) => item.workflow_run_id === runId) ??
       null,
     enabled,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     refetchInterval: (query) => (query.state.data ? false : RUN_APPROVAL_POLL_MS),
   })
 }
@@ -46,11 +49,30 @@ export function useTaskApprovals(conversationId: string, enabled: boolean) {
   })
 }
 
+export function usePendingClocks(enabled: boolean) {
+  const query = useQuery({
+    queryKey: approvalQueryKeys.clocks,
+    queryFn: async () =>
+      (await approvalsApi.list('pending')).items
+        .filter((x) => x.status === 'pending')
+        .map(({ id, expires_at }) => ({ id, expires_at })),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: PENDING_POLL_MS,
+    refetchOnWindowFocus: 'always',
+  })
+  if (!enabled || query.isFetching) return undefined
+  return query.isError ? [] : query.data
+}
+
 export function usePendingApprovalCount(enabled = true) {
   return useQuery({
     queryKey: approvalQueryKeys.pendingCount,
     queryFn: () => approvalsApi.pendingCount(),
     refetchInterval: PENDING_POLL_MS,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     enabled,
   })
 }
@@ -58,9 +80,21 @@ export function usePendingApprovalCount(enabled = true) {
 export function useDecideApproval() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, decisions }: { id: string; decisions: InboxDecision[] }) =>
-      approvalsApi.decide(id, decisions),
-    onSettled: () => qc.invalidateQueries({ queryKey: approvalQueryKeys.all }),
+    mutationFn: async ({ id, decisions }: { id: string; decisions: InboxDecision[] }) => {
+      const result = await approvalsApi.decide(id, decisions)
+      const expected = decisions.every((d) => d.type === 'reject')
+        ? 'rejected'
+        : decisions.some((d) => d.type === 'edit')
+          ? 'edited'
+          : 'approved'
+      if (result.id !== id || result.status !== expected)
+        throw new Error('Unconfirmed approval decision')
+      return result
+    },
+    onSuccess: () => notifyApprovals('decision'),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: approvalQueryKeys.all })
+    },
   })
 }
 
@@ -84,6 +118,7 @@ export function useRoomApprovalDecision() {
         result.status !== (type === 'approve' ? 'approved' : 'rejected')
       )
         throw new Error('Mismatched room approval confirmation')
+      notifyApprovals('decision')
     } finally {
       if (!signal.aborted) void client.invalidateQueries({ queryKey: approvalQueryKeys.all })
     }

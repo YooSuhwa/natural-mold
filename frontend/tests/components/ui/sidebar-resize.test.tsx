@@ -66,8 +66,8 @@ describe('resizable sidebar rail', () => {
     const { container } = render(<SidebarResizeHarness initialSidebarWidth={null} />)
     const wrapper = container.querySelector('[data-slot="sidebar-wrapper"]')
 
-    expect(wrapper).toHaveStyle({ '--sidebar-width': '256px' })
-    expect(screen.getByTestId('sidebar-probe')).toHaveTextContent('256')
+    expect(wrapper).toHaveStyle({ '--sidebar-width': '248px' })
+    expect(screen.getByTestId('sidebar-probe')).toHaveTextContent('248')
   })
 
   it('commits expanded drag width to localStorage and the width cookie', () => {

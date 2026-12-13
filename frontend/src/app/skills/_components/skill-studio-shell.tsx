@@ -77,7 +77,10 @@ export function SkillStudioShell() {
     <div className="shrink-0 border-b border-border/60 bg-background">
       <Tabs value={context.activeTab} onValueChange={handleTabChange} className="gap-0">
         <div className="px-4">
-          <LineTabsList aria-label={t('tabsAria')} className="w-full justify-start overflow-x-auto">
+          <LineTabsList
+            aria-label={t('tabsAria')}
+            className="w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto"
+          >
             {SKILL_STUDIO_TABS.map((tab) => {
               const disabled =
                 isSkillScopedStudioTab(tab) && skillStudioTabHref(tab, contextSkillId) === null
@@ -86,6 +89,7 @@ export function SkillStudioShell() {
                   key={tab}
                   value={tab}
                   disabled={disabled}
+                  className="h-auto px-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                   data-testid={`studio-tab-${tab}`}
                 >
                   {t(`tabs.${tab}`)}
@@ -138,14 +142,14 @@ function SkillStudioContextBar({
       className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border/40 px-4 py-2"
     >
       <div className="flex min-w-0 items-center gap-2">
-        <span className="moldy-ui-micro shrink-0 text-muted-foreground">{t('currentSkill')}</span>
+        <span className="text-xs shrink-0 text-muted-foreground">{t('currentSkill')}</span>
         {skill ? (
           <SkillSwitcher skill={skill} onSwitchSkill={onSwitchSkill} />
         ) : (
           <span className="text-sm font-semibold">{t('newDraft')}</span>
         )}
         {skill ? (
-          <span className="moldy-ui-micro hidden truncate font-mono text-muted-foreground sm:inline">
+          <span className="text-xs hidden truncate font-mono text-muted-foreground sm:inline">
             {skill.slug}
           </span>
         ) : null}
@@ -153,10 +157,10 @@ function SkillStudioContextBar({
       {skill ? (
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
           <SkillSummaryStrip skill={skill} />
-          <span className="moldy-ui-micro text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {t('passRate')} <span className="font-semibold text-foreground">{passRateLabel}</span>
           </span>
-          <span className="moldy-ui-micro text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {t('connectedAgents')}{' '}
             <span className="font-semibold text-foreground">{skill.used_by_count}</span>
           </span>
@@ -194,10 +198,10 @@ function SkillSwitcher({
       <DropdownMenuTrigger
         data-testid="studio-skill-switcher"
         aria-label={t('switchSkill')}
-        className="flex min-w-0 items-center gap-1 text-sm font-semibold hover:text-primary-strong"
+        className="flex min-w-0 items-center gap-1 text-sm font-semibold hover:text-primary-strong-text"
       >
         <span className="truncate">{skill.name}</span>
-        <Badge variant="secondary" className="moldy-ui-micro shrink-0">
+        <Badge variant="secondary" className="text-xs shrink-0">
           {skillT(`typeFilter.${skill.kind}`)}
         </Badge>
         <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
@@ -228,9 +232,7 @@ function SkillSwitcherItems({
       {candidates.map((candidate) => (
         <DropdownMenuItem key={candidate.id} onClick={() => onSwitchSkill(candidate)}>
           <span className="truncate">{candidate.name}</span>
-          <span className="moldy-ui-micro ml-auto font-mono text-muted-foreground">
-            {candidate.slug}
-          </span>
+          <span className="text-xs ml-auto font-mono text-muted-foreground">{candidate.slug}</span>
         </DropdownMenuItem>
       ))}
     </>

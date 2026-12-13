@@ -51,10 +51,10 @@ export function SectionSubAgents({
   return (
     <>
       <div className="flex items-center justify-between rounded-lg border px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <UsersIcon className="size-4 text-muted-foreground" />
           <span className="text-sm font-medium">{t('title')}</span>
-          <span className="truncate text-sm text-muted-foreground">{summary}</span>
+          <span className="min-w-0 truncate text-sm text-muted-foreground">{summary}</span>
         </div>
         {canEdit ? (
           <Button

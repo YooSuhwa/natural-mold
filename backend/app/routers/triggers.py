@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import uuid
+from zoneinfo import ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import require_agent_run
@@ -10,6 +11,7 @@ from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
+from app.config import settings
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.error_codes import (
     agent_identity_requires_fixed,
@@ -24,6 +26,7 @@ from app.error_codes import (
 from app.models.agent_trigger import AgentTrigger
 from app.schemas.trigger import (
     TriggerCreate,
+    TriggerPreview,
     TriggerResponse,
     TriggerRunResponse,
     TriggerSummaryResponse,
@@ -34,6 +37,7 @@ from app.services.trigger_schedule_service import (
     LIMIT_MESSAGE,
     TOO_FREQUENT_MESSAGE,
     get_trigger_run,
+    preview_cron,
 )
 
 router = APIRouter(tags=["triggers"])
@@ -117,6 +121,24 @@ async def trigger_summary(
     context: OrgContext = Depends(get_org_context),
 ):
     return await trigger_service.schedule_summary(db, context)
+
+
+@router.get("/api/triggers/preview", response_model=TriggerPreview)
+@authz_policy(TRIGGERS)
+def trigger_preview(
+    expression: str | None = Query(None, max_length=256),
+    timezone: str = Query("Asia/Seoul", max_length=128),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+) -> TriggerPreview:
+    try:
+        runs = preview_cron(expression, timezone) if expression is not None else []
+    except (ZoneInfoNotFoundError, OverflowError) as exc:
+        raise invalid_schedule_config() from exc
+    except ValueError as exc:
+        _map_trigger_validation(exc)
+        raise
+    return TriggerPreview(minimum_minutes=settings.trigger_min_interval_minutes, next_runs=runs)
 
 
 @router.patch("/api/triggers/{trigger_id}", response_model=TriggerResponse)

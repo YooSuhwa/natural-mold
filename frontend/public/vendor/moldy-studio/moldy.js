@@ -2333,8 +2333,9 @@
   }
   Moldy.prototype.requestLoginFrames = function (milliseconds) {
     if (this.onDemandUntil === null || document.hidden) return;
-    this.onDemandUntil = performance.now() + milliseconds;
-    this.last = performance.now();
+    const now = performance.now();
+    if (now >= this.onDemandUntil) this.last = now;
+    this.onDemandUntil = now + milliseconds;
     this._kick();
   };
 
@@ -2527,6 +2528,10 @@
       var typingBeat = this.loginPosture.beat(now);
       aL = .12+.36*typingBeat; aR = .07;
       angL = -.085+.14*typingBeat; angR *= .20;
+      if (pose && this.gesture?.key === 'wave') {
+        angL += .13 * pose.weight;
+        pose.wristL *= .60;
+      }
     }
     if (mo === 'tilt') { aL = 0.64; aR = 0.06; angL = 0.045 * beat(act % 3.2, 0.6, 1.55); angR *= 0.32; }
     else if (mo === 'work') {
@@ -2727,7 +2732,7 @@
     }
     gl.uniform4fv(u.uOfficeCamera, framing);
     gl.uniform1f(u.uSharedScene, this.duoFrame && !this.officeOptions?.reaction ? 1 : 0);
-    gl.uniform1i(u.uHeroPortrait, room === 'hero' || room === 'stamp' || room === 'file' ? 1 : 0);
+    gl.uniform1i(u.uHeroPortrait, this.loginPosture || room === 'hero' || room === 'stamp' || room === 'file' ? 1 : 0);
     if (room === 'hero' && pose.indexPoint > 0) {
       var tip = Moldy.heroIndexOffset(pose.indexPoint);
       gl.uniform4f(u.uHeroIndex, tip[0], tip[1], tip[2], pose.indexPoint);

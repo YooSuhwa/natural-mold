@@ -34,7 +34,7 @@ export function UserMenu({ user, onLogout }: Props) {
         render={
           <SidebarMenuButton
             size="lg"
-            className="border border-transparent hover:border-sidebar-border/70 hover:bg-white/70 data-open:border-[var(--moldy-border-mint)] data-open:bg-white data-open:text-sidebar-accent-foreground dark:hover:bg-white/5 dark:data-open:bg-white/8"
+            className="border border-transparent hover:border-sidebar-border/70 hover:bg-sidebar-accent data-open:border-[var(--moldy-border-mint)] data-open:bg-sidebar-accent data-open:text-sidebar-accent-foreground"
           />
         }
       >
@@ -43,7 +43,7 @@ export function UserMenu({ user, onLogout }: Props) {
           <span className="flex items-center gap-1.5 truncate text-sm font-medium">
             <span className="truncate">{label}</span>
             {user.is_super_user ? (
-              <span className="moldy-status-accent moldy-status-surface inline-flex h-4 items-center rounded-full px-1.5 moldy-ui-micro font-medium uppercase tracking-wider">
+              <span className="moldy-status-accent moldy-status-surface inline-flex h-4 items-center rounded-full px-1.5 text-xs font-medium uppercase tracking-wider">
                 {t('adminBadge')}
               </span>
             ) : null}
@@ -68,7 +68,7 @@ export function UserMenu({ user, onLogout }: Props) {
             e.preventDefault()
             onLogout()
           }}
-          className="text-destructive focus:text-destructive focus:bg-destructive/10"
+          className="text-status-danger-text focus:text-status-danger-text focus:bg-status-danger-bg"
         >
           <LogOutIcon />
           {t('logout')}

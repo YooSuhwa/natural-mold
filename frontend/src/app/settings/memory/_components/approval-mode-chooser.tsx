@@ -105,7 +105,9 @@ function ApprovalModeChooserInner({ settings, policy, idPrefix }: ApprovalModeCh
                 <span className="text-sm font-medium text-foreground">
                   {t(`options.${option}.label`)}
                 </span>
-                {selected ? <CheckIcon className="size-4 text-primary-strong" aria-hidden /> : null}
+                {selected ? (
+                  <CheckIcon className="size-4 text-primary-strong-text" aria-hidden />
+                ) : null}
                 {policy.effective_mode === option ? (
                   <Badge variant="secondary">{t('current')}</Badge>
                 ) : null}

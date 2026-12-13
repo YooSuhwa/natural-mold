@@ -5,18 +5,17 @@ import { useAtomValue } from 'jotai'
 import {
   AlarmClockIcon,
   CircleAlertIcon,
-  DownloadIcon,
   LoaderCircleIcon,
   MessageSquareIcon,
   MoreVerticalIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
-  Share2Icon,
   Trash2Icon,
 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
+import { ConversationTransferItems } from '@/components/chat/conversation-transfers'
 import type { ConversationRowActions } from '@/components/chat/use-conversation-row-actions'
 import { isActiveRunStatus, isInterruptedRunStatus } from '@/lib/chat-runs/status'
 import { Button } from '@/components/ui/button'
@@ -34,7 +33,7 @@ import {
 } from '@/lib/stores/chat-navigator-store'
 import type { Conversation, ConversationAgentBrief } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { formatRelativeShort } from '@/lib/utils/format-relative-time'
+import { formatSessionTime } from '@/lib/utils/format-relative-time'
 import { formatShortcutLabel } from './use-chat-navigator-shortcuts'
 
 interface ChatNavigatorSessionRowProps {
@@ -56,9 +55,11 @@ export function ChatNavigatorSessionRow({
   isSidebarCollapsed = false,
   onExpandSidebar,
 }: ChatNavigatorSessionRowProps) {
+  const locale = useLocale()
+
   const t = useTranslations('sidebar.agents')
   const tActions = useTranslations('sidebar.agents.conversationActions')
-  const tCommon = useTranslations('common')
+  const time = formatSessionTime(conversation.updated_at, locale)
   const tRunStatus = useTranslations('sidebar.agents.session.status')
   const runtimeStatuses = useAtomValue(conversationRuntimeStatusAtom)
   const shortcutPreviewActive = useAtomValue(shortcutPreviewActiveAtom)
@@ -123,14 +124,14 @@ export function ChatNavigatorSessionRow({
         ) : null}
       </Link>
       {unreadCount > 0 ? (
-        <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-status-warn px-1 moldy-ui-caption font-semibold text-white group-data-[collapsible=icon]:hidden">
+        <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-status-warn-bg px-1 text-xs font-semibold text-status-warn-text group-data-[collapsible=icon]:hidden">
           {unreadCount > 99 ? '99+' : unreadCount}
         </span>
       ) : null}
-      <div className="flex h-7 w-14 shrink-0 items-center justify-end gap-1 group-data-[collapsible=icon]:hidden">
+      <div className="flex h-7 w-20 shrink-0 items-center justify-end gap-1 group-data-[collapsible=icon]:hidden">
         {isRunning ? (
           <LoaderCircleIcon
-            className="size-3.5 shrink-0 animate-spin text-primary-strong"
+            className="size-3.5 shrink-0 animate-spin text-primary-strong-text"
             aria-label={tRunStatus('running')}
             data-moldy-run-spinner={conversation.id}
           />
@@ -141,13 +142,24 @@ export function ChatNavigatorSessionRow({
             data-moldy-run-attention={conversation.id}
           />
         ) : shortcutPreviewActive && shortcutIndex && shortcutIndex <= 9 ? (
-          <span className="rounded-md border border-border px-1 py-0.5 moldy-ui-caption font-semibold">
+          <span className="rounded-md border border-border px-1 py-0.5 text-xs font-semibold">
             {formatShortcutLabel(shortcutIndex)}
           </span>
         ) : (
-          <span className="truncate text-right moldy-ui-caption text-muted-foreground group-hover/session:hidden group-focus-within/session:hidden">
-            {formatRelativeShort(conversation.updated_at, tCommon('yesterday'))}
-          </span>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <time
+                  dateTime={conversation.updated_at}
+                  aria-label={time.long}
+                  className="whitespace-nowrap text-right text-xs text-muted-foreground"
+                />
+              }
+            >
+              {time.short}
+            </TooltipTrigger>
+            <TooltipContent>{time.long}</TooltipContent>
+          </Tooltip>
         )}
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -165,14 +177,11 @@ export function ChatNavigatorSessionRow({
               <PencilIcon />
               {tActions('menu.rename')}
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => actions.openShareDialog(conversation.id)}>
-              <Share2Icon />
-              {tActions('menu.share')}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => actions.openExportDialog(conversation)}>
-              <DownloadIcon />
-              {tActions('menu.export')}
-            </DropdownMenuItem>
+            <ConversationTransferItems
+              id={conversation.id}
+              agentId={conversation.agent_id}
+              actions={actions}
+            />
             <DropdownMenuItem onClick={() => actions.togglePin(conversation)}>
               {conversation.is_pinned ? <PinOffIcon /> : <PinIcon />}
               {conversation.is_pinned ? tActions('menu.unpin') : tActions('menu.pin')}

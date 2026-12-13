@@ -67,6 +67,7 @@ export function HorizontalResizeHandle({
     onPreviewWidth,
     onCommitWidth,
     onCollapse,
+    onReset,
     onCancelPreview,
     onExpandFromCollapsed,
     onPreviewExpandFromCollapsed,
@@ -89,7 +90,7 @@ export function HorizontalResizeHandle({
       data-collapse-preview={resize.isCollapsePreview ? 'true' : undefined}
       data-resizing={resize.isDragging ? 'true' : undefined}
       data-side={side}
-      onDoubleClick={onReset}
+      aria-keyshortcuts={onReset ? '0' : undefined}
       role="separator"
       tabIndex={0}
       {...resize.handleProps}

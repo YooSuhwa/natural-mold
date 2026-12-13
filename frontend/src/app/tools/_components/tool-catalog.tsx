@@ -1,5 +1,7 @@
 'use client'
+import resourceStyle from '@/components/shared/resource-card.module.css'
 
+import { toolCategory } from '@/lib/display/tool-labels'
 import { useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -60,20 +62,6 @@ export function ToolCatalog({
     })
   }, [definitions, category, search])
 
-  function formatCategoryLabel(category: string): string {
-    if (
-      category === 'all' ||
-      category === 'general' ||
-      category === 'search' ||
-      category === 'productivity' ||
-      category === 'communication' ||
-      category === 'automation'
-    ) {
-      return t(`categories.${category}`)
-    }
-    return category
-  }
-
   return (
     <div className="min-h-0">
       {isLoading ? (
@@ -94,7 +82,7 @@ export function ToolCatalog({
             <ToolDefinitionCard
               key={definition.key}
               definition={definition}
-              categoryLabel={formatCategoryLabel(definition.category || 'general')}
+              categoryLabel={toolCategory(definition.category || 'general', t)}
               requiresCredentialLabel={t('requiresCredential')}
               actionLabel={t('selectAction')}
               onPick={onPick}
@@ -121,20 +109,6 @@ export function InstalledToolCatalog({
     return map
   }, [definitions])
 
-  function formatCategoryLabel(category: string): string {
-    if (
-      category === 'all' ||
-      category === 'general' ||
-      category === 'search' ||
-      category === 'productivity' ||
-      category === 'communication' ||
-      category === 'automation'
-    ) {
-      return t(`categories.${category}`)
-    }
-    return category
-  }
-
   if (isLoading) {
     return (
       <ResourceGrid minColumnWidth={252}>
@@ -155,7 +129,7 @@ export function InstalledToolCatalog({
             key={tool.id}
             tool={tool}
             definition={definition}
-            categoryLabel={formatCategoryLabel(category)}
+            categoryLabel={toolCategory(category, t)}
             requiresCredentialLabel={t('requiresCredential')}
             actionLabel={t('manageAction')}
             credentialStatus={
@@ -193,7 +167,7 @@ function ToolDefinitionCard({
       onClick={() => onPick(definition)}
     >
       <ResourceListCard.Header>
-        <span className={cn('moldy-resource-icon', tone.icon)}>
+        <span className={cn(resourceStyle.icon, tone.icon)}>
           <DomainIcon iconId={definition.icon_id ?? definition.key} className="size-4.5" />
         </span>
         <ResourceBadge tone={tone}>{categoryLabel}</ResourceBadge>
@@ -241,7 +215,7 @@ function InstalledToolCard({
   return (
     <ResourceListCard as="button" tone={tone} density="standard" onClick={() => onOpen(tool)}>
       <ResourceListCard.Header>
-        <span className={cn('moldy-resource-icon', tone.icon)}>
+        <span className={cn(resourceStyle.icon, tone.icon)}>
           <DomainIcon iconId={definition?.icon_id ?? tool.definition_key} className="size-4.5" />
         </span>
         <ResourceBadge tone={tone}>{categoryLabel}</ResourceBadge>

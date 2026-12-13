@@ -1,0 +1,20 @@
+{
+  "section-as-card:src/app/agents/[agentId]/conversations/[conversationId]/page.tsx": 1,
+  "section-as-card:src/app/agents/[agentId]/settings/page.tsx": 2,
+  "section-as-card:src/app/agents/new/manual/page.tsx": 1,
+  "section-as-card:src/app/settings/_components/audit-events-content.tsx": 3,
+  "section-as-card:src/app/settings/agent-api/_components/deployment-candidates-section.tsx": 1,
+  "section-as-card:src/app/settings/agent-api/page.tsx": 2,
+  "section-as-card:src/app/settings/system-credentials/account-mail-panel.tsx": 1,
+  "section-as-card:src/app/settings/usage/page.tsx": 1,
+  "section-as-card:src/app/skills/builder/[sessionId]/_components/skill-builder-chat-client.tsx": 2,
+  "section-as-card:src/app/skills/builder/[sessionId]/_components/skill-builder-rail.tsx": 1,
+  "section-as-card:src/app/workflows/[workflowId]/runs/[runId]/_components/run-detail-client.tsx": 4,
+  "section-as-card:src/components/artifacts/artifact-library-content.tsx": 3,
+  "section-as-card:src/components/chat/room/room-thread-panel.tsx": 1,
+  "section-as-card:src/components/chat/trace-debugger-view.tsx": 2,
+  "section-as-card:src/components/shared/settings-section-card.tsx": 1,
+  "section-as-card:src/features/rooms/components/room-automations.tsx": 1,
+  "section-as-card:src/features/tool-approval/components/tool-approval-settings.tsx": 1,
+  "section-as-card:src/features/workflows/components/workflow-starts.tsx": 2
+}

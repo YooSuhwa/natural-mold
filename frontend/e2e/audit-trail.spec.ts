@@ -21,7 +21,7 @@ test.describe('Audit trail', () => {
 
   let csrf: Record<string, string>
   let agentId: string
-  const agentName = `E2E Audit Agent ${Date.now()}`
+  const agentName = '업무 기록 도우미'
 
   test.beforeAll(async ({ request }) => {
     csrf = await login(request)

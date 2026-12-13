@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { healthApi } from '@/lib/api/health'
 import { healthQueryKeys } from '@/lib/query-keys/health'
-import type { HealthCheckEntry, HealthTargetKind, RunHealthCheckInput } from '@/lib/types/health'
+import type { HealthSummaryEntry, HealthTargetKind, RunHealthCheckInput } from '@/lib/types/health'
 import { requiredQueryValue } from './required-query-value'
 
 const DEFAULT_HISTORY_LIMIT = 30
@@ -45,7 +45,7 @@ export function useRunHealthCheck() {
     onSuccess: (data, input) => {
       const listKey =
         input.targetKind === 'model' ? healthQueryKeys.models : healthQueryKeys.mcpServers
-      qc.setQueryData<HealthCheckEntry[] | undefined>(listKey, (prev) => {
+      qc.setQueryData<HealthSummaryEntry[] | undefined>(listKey, (prev) => {
         if (!prev) return prev
         const idx = prev.findIndex((row) => row.target_id === data.target_id)
         const fresh = { ...data, name: idx >= 0 ? prev[idx].name : data.name }

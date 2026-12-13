@@ -154,8 +154,8 @@ test.describe('Chat navigator live integration', () => {
     csrfHeaders = await loginApi(request)
     const modelId = await firstModelId(request)
     const headers = csrfHeaders
-    alphaAgent = await createAgent(request, headers, modelId, 'E2E Navigator Alpha')
-    betaAgent = await createAgent(request, headers, modelId, 'E2E Navigator Beta')
+    alphaAgent = await createAgent(request, headers, modelId, '프로젝트 기획 도우미')
+    betaAgent = await createAgent(request, headers, modelId, '문서 작성 도우미')
     alphaConversation = await createConversation(
       request,
       headers,
@@ -221,7 +221,7 @@ test.describe('Chat navigator live integration', () => {
     test.setTimeout(120_000)
     const headers = await loginApi(request)
     const modelId = await firstModelId(request)
-    const agent = await createAgent(request, headers, modelId, `E2E Navigator Mgmt ${Date.now()}`)
+    const agent = await createAgent(request, headers, modelId, '업무 기록 비서')
 
     try {
       const target = await createConversation(request, headers, agent.id, 'Mgmt target session')
@@ -298,7 +298,7 @@ test.describe('Chat navigator live integration', () => {
     test.setTimeout(180_000)
     const headers = await loginApi(request)
     const modelId = await firstModelId(request)
-    const agentName = `E2E Navigator Paging ${Date.now()}`
+    const agentName = '프로젝트 기록 도우미'
     const agent = await createAgent(request, headers, modelId, agentName)
 
     try {
@@ -358,7 +358,7 @@ test.describe('Chat navigator live integration', () => {
     test.setTimeout(180_000)
     const headers = await loginApi(request)
     const modelId = await firstModelId(request)
-    const agentName = `E2E Navigator Share ${Date.now()}`
+    const agentName = '자료 공유 도우미'
     const agent = await createAgent(request, headers, modelId, agentName)
 
     try {

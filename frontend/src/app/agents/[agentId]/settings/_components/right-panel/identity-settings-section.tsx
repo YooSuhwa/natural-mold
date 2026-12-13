@@ -43,7 +43,7 @@ export function IdentitySettingsSection({
           <div className="text-sm font-medium">{t('title')}</div>
           <div className="mt-0.5 text-xs text-muted-foreground">{t('description')}</div>
         </div>
-        <span className="moldy-status-surface rounded-md px-1.5 py-0.5 moldy-ui-micro font-medium">
+        <span className="moldy-status-surface rounded-md px-1.5 py-0.5 text-xs font-medium">
           {identityMode}
         </span>
       </div>

@@ -72,7 +72,7 @@ export function GuardrailToolRiskForm({ tenantId, policy, readOnly }: GuardrailT
             <li key={level} className="flex flex-wrap items-center gap-3 py-3">
               <div className="min-w-0 flex-1">
                 <p className="text-sm text-foreground">{t(`level.${level}`)}</p>
-                <p className="moldy-ui-caption text-muted-foreground">{t(`levelHint.${level}`)}</p>
+                <p className="text-xs text-muted-foreground">{t(`levelHint.${level}`)}</p>
               </div>
               <fieldset className="flex flex-wrap gap-1.5" aria-label={t(`level.${level}`)}>
                 {TOOL_RISK_ACTIONS.map((action) => (
@@ -102,7 +102,7 @@ export function GuardrailToolRiskForm({ tenantId, policy, readOnly }: GuardrailT
             placeholder={t('alwaysAskPlaceholder')}
             onChange={(event) => setAlwaysAsk(event.target.value)}
           />
-          <span className="moldy-ui-caption text-muted-foreground">{t('alwaysAskHint')}</span>
+          <span className="text-xs text-muted-foreground">{t('alwaysAskHint')}</span>
         </label>
         <p className="text-sm text-muted-foreground">{t('triggerNote')}</p>
         {readOnly ? null : (

@@ -19,14 +19,14 @@ export function FixHero({
   imageSrc,
 }: FixHeroProps) {
   return (
-    <div className="flex flex-col items-center gap-4 px-4 py-8 text-center">
+    <div className="flex shrink-0 flex-col items-center gap-3 px-2 py-3 text-center">
       {imageSrc ? (
         <Image
           src={imageSrc}
           alt=""
           width={208}
           height={208}
-          className="size-44 sm:size-52"
+          className="size-28 sm:size-44"
           priority
         />
       ) : (
@@ -35,7 +35,7 @@ export function FixHero({
         </div>
       )}
       <div className="space-y-1.5">
-        <h3 className="text-2xl font-bold text-foreground">{title}</h3>
+        <h3 className="text-xl font-bold break-keep text-foreground sm:text-2xl">{title}</h3>
         <p className="text-sm text-muted-foreground">{subtitle}</p>
       </div>
       <div className="mt-2 flex flex-col items-center gap-2">
@@ -44,7 +44,7 @@ export function FixHero({
             key={suggestion}
             type="button"
             disabled={!onSuggestionClick}
-            className="text-sm text-muted-foreground transition-colors enabled:cursor-pointer enabled:hover:text-foreground disabled:cursor-default"
+            className="min-h-6 text-sm break-keep text-muted-foreground transition-colors enabled:cursor-pointer enabled:hover:text-foreground disabled:cursor-default"
             onClick={() => onSuggestionClick?.(suggestion)}
           >
             &quot;{suggestion}&quot;

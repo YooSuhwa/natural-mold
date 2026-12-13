@@ -53,11 +53,9 @@ export function FileEditorPane({
   return (
     <>
       <div className="flex items-center gap-2">
-        <code className="rounded bg-muted/50 px-2 py-0.5 font-mono moldy-ui-caption">
-          {selectedPath}
-        </code>
+        <code className="rounded bg-muted/50 px-2 py-0.5 font-mono text-xs">{selectedPath}</code>
         {currentDirty ? (
-          <Badge variant="secondary" className="bg-status-warn/15 moldy-ui-micro text-status-warn">
+          <Badge variant="secondary" className="bg-status-warn/15 text-xs text-status-warn">
             {t('unsaved')}
           </Badge>
         ) : null}
@@ -65,14 +63,14 @@ export function FileEditorPane({
           <Button
             size="sm"
             variant="ghost"
-            className="ml-auto h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="ml-auto h-7 px-2 text-xs text-status-danger-text hover:bg-status-danger-bg hover:text-status-danger-text"
             onClick={onAskDelete}
           >
             <Trash2 className="size-3.5" />
             {t('deleteFile')}
           </Button>
         ) : (
-          <Badge variant="secondary" className="ml-auto moldy-ui-micro text-muted-foreground">
+          <Badge variant="secondary" className="ml-auto text-xs text-muted-foreground">
             {t('protected')}
           </Badge>
         )}
@@ -125,7 +123,7 @@ function FileContentArea({
           href={skillsApi.fileUrl(skillId, path)}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-xs text-primary-strong hover:underline"
+          className="inline-flex items-center gap-1 text-xs text-primary-strong-text hover:underline"
         >
           <Download className="size-3" /> {t('openOriginal')}
         </a>
@@ -172,6 +170,7 @@ function FileContentArea({
 
   return (
     <Textarea
+      aria-label={t('fileLabel', { path })}
       value={content}
       onChange={(event) => onEdit(event.target.value)}
       className="h-full min-h-72 flex-1 resize-none font-mono text-xs"

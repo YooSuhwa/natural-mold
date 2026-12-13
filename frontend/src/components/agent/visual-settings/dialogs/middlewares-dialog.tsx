@@ -171,7 +171,7 @@ function AvailableColumn({
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder={tc('searchPlaceholder')}
-          className="pl-9 focus-visible:border-input focus-visible:ring-0"
+          className="pl-9 focus-visible:border-input"
         />
       </div>
       <div className="mb-3 flex flex-wrap gap-1">
@@ -180,7 +180,7 @@ function AvailableColumn({
             key={cat}
             type="button"
             onClick={() => onCategoryChange(cat)}
-            className={`rounded-full px-2.5 py-0.5 moldy-ui-caption font-medium transition-colors ${
+            className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors ${
               category === cat
                 ? 'bg-primary text-primary-foreground'
                 : 'bg-muted text-muted-foreground hover:bg-muted/80'
@@ -213,15 +213,15 @@ function SelectedCard({ item, onRemove }: { item: MiddlewareRegistryItem; onRemo
       align="center"
       subtitle={
         <>
-          <p className="truncate font-mono moldy-ui-caption text-muted-foreground">{item.type}</p>
+          <p className="truncate font-mono text-xs text-muted-foreground">{item.type}</p>
           {item.disabled_reason ? (
-            <p className="moldy-ui-caption text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t.has(`disabledReason.${item.disabled_reason}`)
                 ? t(`disabledReason.${item.disabled_reason}`)
                 : t('disabled')}
             </p>
           ) : item.superseded_by ? (
-            <p className="moldy-ui-caption text-muted-foreground">{t('superseded')}</p>
+            <p className="text-xs text-muted-foreground">{t('superseded')}</p>
           ) : null}
         </>
       }
@@ -240,7 +240,7 @@ function MissingCard({ type, onRemove }: { type: string; onRemove: () => void })
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate font-mono text-sm font-medium">{type}</p>
-        <p className="moldy-ui-caption text-muted-foreground">{t('missing')}</p>
+        <p className="text-xs text-muted-foreground">{t('missing')}</p>
       </div>
       <RemoveButton name={type} onRemove={onRemove} />
     </div>
@@ -277,13 +277,11 @@ function AvailableCard({
     <MiddlewareCard
       item={item}
       align="start"
-      subtitle={
-        <p className="line-clamp-2 moldy-ui-caption text-muted-foreground">{item.description}</p>
-      }
+      subtitle={<p className="line-clamp-2 text-xs text-muted-foreground">{item.description}</p>}
       categoryBadgeVariant="outline"
       extraBadge={
         item.provider_specific ? (
-          <Badge variant="secondary" className="shrink-0 moldy-ui-micro">
+          <Badge variant="secondary" className="shrink-0 text-xs">
             {item.provider_specific}
           </Badge>
         ) : null
@@ -331,7 +329,7 @@ function MiddlewareCard({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="truncate text-sm font-medium">{item.display_name}</p>
-          <Badge variant={categoryBadgeVariant} className="shrink-0 moldy-ui-micro">
+          <Badge variant={categoryBadgeVariant} className="shrink-0 text-xs">
             {item.category}
           </Badge>
           {extraBadge}

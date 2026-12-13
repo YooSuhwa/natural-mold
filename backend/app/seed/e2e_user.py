@@ -9,10 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.password import hash_password, verify_password
 from app.config import settings
 from app.models.user import User
+from app.seed.e2e_examples import EXAMPLES
 from app.seed.e2e_scope import lock_e2e_seed, seed_e2e_scope
 from app.services import user_service
 
 logger = logging.getLogger(__name__)
+LEGACY_E2E_USER_NAMES = frozenset(
+    {"E2E User", "Isolated E2E User", "Verify User", "E2E Research", "Rooms baseline"}
+)
 
 
 async def seed_e2e_user(db: AsyncSession) -> User | None:
@@ -25,7 +29,9 @@ async def seed_e2e_user(db: AsyncSession) -> User | None:
 
     email = settings.e2e_user_email.strip().lower()
     password = settings.e2e_user_password
-    name = settings.e2e_user_name.strip() or "E2E User"
+    name = settings.e2e_user_name.strip()
+    if not name or name in LEGACY_E2E_USER_NAMES:
+        name = EXAMPLES[settings.e2e_fixture_locale]["user"]
     if not email or not password:
         logger.warning("skip seed_e2e_user: E2E user email or password is empty")
         return None
@@ -45,11 +51,19 @@ async def seed_e2e_user(db: AsyncSession) -> User | None:
         logger.info("seed_e2e_user: created %s", email)
         return user
 
+    previous_name = existing.name
     changed = False
     if existing.name != name:
         existing.name = name
         changed = True
-    if existing.display_name is None:
+    if (
+        existing.display_name is None
+        or existing.display_name in LEGACY_E2E_USER_NAMES
+        or (
+            existing.display_name == previous_name
+            and previous_name in {EXAMPLES["ko"]["user"], EXAMPLES["en"]["user"]}
+        )
+    ):
         existing.display_name = name
         changed = True
     if not existing.is_active:

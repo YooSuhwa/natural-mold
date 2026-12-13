@@ -14,6 +14,7 @@ from app.authz.policies import PRIVATE, authz_policy
 from app.authz.service import AuthzService
 from app.dependencies import get_db, get_org_context, verify_csrf
 from app.error_codes import file_not_found
+from app.exceptions import AppError
 from app.schemas.conversation_goal import (
     GoalActionRequest,
     GoalResponse,
@@ -30,6 +31,7 @@ from app.services.conversation_goal_service import (
     get_goal,
     goal_response,
     ordinary_conversation,
+    populate_review,
     save_goal,
 )
 from app.services.conversation_history_evidence import RunHistoryReference, run_history_reference
@@ -51,9 +53,20 @@ async def read_conversation_goal(
     conversation_id: UUID,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(request_authz_service),
 ) -> GoalResponse:
     conversation = await require_private_conversation(db, conversation_id, context)
-    return await goal_response(db, conversation, await get_goal(db, conversation))
+    goal = await get_goal(db, conversation)
+    result = await goal_response(db, conversation, goal)
+    if result.enabled and goal and result.goal and goal.status == "blocked" and goal.last_evidence:
+        try:
+            await _require_goal_execution(db, conversation_id, context, authz)
+        except AppError as exc:
+            if exc.status not in {403, 404, 409, 503}:
+                raise
+        else:
+            await populate_review(db, conversation, goal, result.goal)
+    return result
 
 
 @router.put("", response_model=GoalResponse, dependencies=[Depends(verify_csrf)])
@@ -81,7 +94,7 @@ async def change_conversation_goal_state(
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(request_authz_service),
 ) -> GoalResponse:
-    if payload.action == "resume":
+    if payload.action in {"resume", "confirm"}:
         await _require_goal_execution(db, conversation_id, context, authz)
     conversation = await lock_private_conversation(db, conversation_id, context)
     result = await goal_response(

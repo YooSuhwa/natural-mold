@@ -64,9 +64,7 @@ export function CompanyCredentialsTab({ tenantId }: { tenantId: string }) {
               <TableRow key={credential.id}>
                 <TableCell>
                   <span className="block text-sm">{credential.name}</span>
-                  <span className="moldy-ui-caption text-muted-foreground">
-                    {credential.definition_key}
-                  </span>
+                  <span className="text-xs text-muted-foreground">{credential.definition_key}</span>
                   {credential.status === 'active' ? null : (
                     <Badge variant="outline">{t('disabled')}</Badge>
                   )}

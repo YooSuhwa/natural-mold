@@ -72,7 +72,7 @@ export function ConversationGatePreviewPanel({
               ))}
             </TableBody>
           </Table>
-          <p className="moldy-ui-caption text-muted-foreground">{t('preview.impact')}</p>
+          <p className="text-xs text-muted-foreground">{t('preview.impact')}</p>
         </>
       )}
     </div>

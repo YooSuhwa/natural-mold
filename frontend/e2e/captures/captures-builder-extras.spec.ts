@@ -101,7 +101,7 @@ test.describe('Wave 8 — builder + extras captures', () => {
     test.setTimeout(360_000)
     const prompt = '헬스장 멤버십 문의에 답하고 예약·취소를 돕는 고객지원 봇을 만들어줘'
     await nav(page, `/agents/new/conversational?initialMessage=${encodeURIComponent(prompt)}`)
-    await page.getByText(/세션 #/).waitFor({ state: 'visible', timeout: 40_000 }).catch(() => {})
+    await page.waitForURL(/[?&]sessionId=[\da-f-]+/i, { timeout: 40_000 })
     await capture(page, WAVE, '10-builder-welcome.png')
 
     let dryRounds = 0

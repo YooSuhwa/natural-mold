@@ -1,12 +1,17 @@
 import { apiFetch } from './client'
-import type { HealthCheckEntry, HealthTargetKind, RunHealthCheckInput } from '@/lib/types/health'
+import type {
+  HealthCheckEntry,
+  HealthSummaryEntry,
+  HealthTargetKind,
+  RunHealthCheckInput,
+} from '@/lib/types/health'
 
 const DEFAULT_HISTORY_LIMIT = 30
 
 export const healthApi = {
-  listModels: () => apiFetch<HealthCheckEntry[]>('/api/health/models'),
+  listModels: () => apiFetch<HealthSummaryEntry[]>('/api/health/models'),
 
-  listMcpServers: () => apiFetch<HealthCheckEntry[]>('/api/health/mcp-servers'),
+  listMcpServers: () => apiFetch<HealthSummaryEntry[]>('/api/health/mcp-servers'),
 
   history: (
     targetKind: HealthTargetKind,

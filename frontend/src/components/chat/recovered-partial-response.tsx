@@ -21,8 +21,8 @@ export function RecoveredPartialResponse({
   })
   return (
     <section className="mb-2 space-y-1" aria-label={t('partialOutput')}>
-      <h4 className="moldy-ui-caption font-medium">{t('partialOutput')}</h4>
-      <p className="whitespace-pre-wrap break-words moldy-ui-caption">
+      <h4 className="text-xs font-medium">{t('partialOutput')}</h4>
+      <p className="whitespace-pre-wrap break-words text-xs">
         {replay.isPending
           ? t('partialOutputLoading')
           : replay.isError || !replay.data

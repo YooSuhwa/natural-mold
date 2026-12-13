@@ -47,6 +47,18 @@ const credential: Credential = {
 }
 
 describe('CredentialsPage', () => {
+  it('offers retry instead of a first-use action on list failure', async () => {
+    const refetch = vi.fn()
+    mockUseCredentials.mockReturnValue({
+      isLoading: false,
+      isError: true,
+      error: new Error('unavailable'),
+      refetch,
+    })
+    render(<CredentialsPage />)
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect(refetch).toHaveBeenCalledTimes(1)
+  })
   beforeEach(() => {
     mockUseCredentials.mockReturnValue({ data: [credential], isLoading: false })
     mockUseCredentialTypes.mockReturnValue({ data: [definition] })

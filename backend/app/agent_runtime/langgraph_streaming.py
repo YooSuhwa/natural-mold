@@ -26,7 +26,7 @@ from app.agent_runtime.langgraph_tool_event_synthesis import synthesize_tool_eve
 from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 from app.agent_runtime.protocol_side_effects import (
-    collect_protocol_side_effect_events,
+    ToolResultIndex,
     prepare_artifact_recorder,
 )
 from app.agent_runtime.protocol_usage import DeferredFinishUsage, collect_protocol_usage_event
@@ -108,6 +108,7 @@ async def stream_agent_response_langgraph(
     seen_usage_keys = set(continuation.usage_keys) if continuation else set()
     child_usage_keys: dict[tuple[str, ...], set[UsageKey]] = {}
     deferred_usage = DeferredFinishUsage()
+    side_effect_calls = ToolResultIndex()
     seen_synthesized_tool_call_ids: set[str] = set()
     dedupe_tool_events = continuation is not None or current_run_fence() is not None
     durable_phases: set[tuple[tuple[str, ...], str, str]] = set()
@@ -170,6 +171,20 @@ async def stream_agent_response_langgraph(
         if run_metrics is not None:
             run_metrics.observe(event)
         return delivery.emit_chunks(event)
+
+    async def emit_effects(
+        event: StoredProtocolEvent, *, repeated: bool = False
+    ) -> AsyncIterator[str]:
+        nonlocal side_effect_seq
+        effects, side_effect_seq = await side_effect_calls.collect(
+            event,
+            artifact_recorder=artifact_recorder,
+            next_seq=side_effect_seq,
+            repeated_phase=repeated,
+        )
+        for effect in effects:
+            async for chunk in emit(effect):
+                yield chunk
 
     def emit_head_event(name: str, payload: dict[str, Any], suffix: str) -> AsyncIterator[str]:
         nonlocal side_effect_seq
@@ -260,6 +275,9 @@ async def stream_agent_response_langgraph(
                 if terminal:
                     steer_receipts = None
             if tool_phase_already_sent(event):
+                if output_policy is None:
+                    async for chunk in emit_effects(event, repeated=True):
+                        yield chunk
                 continue
             repeated_values = False
             if continuation and replaying_values and method == "values" and not event["namespace"]:
@@ -335,14 +353,8 @@ async def stream_agent_response_langgraph(
                     yield chunk
             if output_policy is not None:
                 continue
-            side_effect_events, side_effect_seq = await collect_protocol_side_effect_events(
-                event,
-                artifact_recorder=artifact_recorder,
-                next_seq=side_effect_seq,
-            )
-            for side_effect_event in side_effect_events:
-                async for chunk in emit(side_effect_event):
-                    yield chunk
+            async for chunk in emit_effects(event):
+                yield chunk
 
             if ingested.source == "v3":
                 tool_source: StoredProtocolEvent = event
@@ -363,18 +375,12 @@ async def stream_agent_response_langgraph(
                     ),
                     first_seq=delivery.max_emitted_seq + 1,
                 ):
-                    if tool_phase_already_sent(tool_event):
-                        continue
-                    async for chunk in emit(tool_event):
-                        yield chunk
-                    tool_side_effects, side_effect_seq = await collect_protocol_side_effect_events(
-                        tool_event,
-                        artifact_recorder=artifact_recorder,
-                        next_seq=side_effect_seq,
-                    )
-                    for side_effect_event in tool_side_effects:
-                        async for chunk in emit(side_effect_event):
+                    repeated = tool_phase_already_sent(tool_event)
+                    if not repeated:
+                        async for chunk in emit(tool_event):
                             yield chunk
+                    async for chunk in emit_effects(tool_event, repeated=repeated):
+                        yield chunk
 
         async for chunk in flush_finish_usage(deferred_usage.scopes()):
             yield chunk

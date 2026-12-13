@@ -11,7 +11,7 @@ import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Button } from '@/components/ui/button'
 import { LineTabsList, LineTabsTrigger } from '@/components/ui/line-tabs'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs } from '@/components/ui/tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useApprovals, useEmergencyStops, useRunStatus } from '@/lib/hooks/use-approvals'
 import type { EmergencyStopView, RunState } from '@/lib/types/approval'
 
@@ -26,7 +26,7 @@ export function ApprovalsPageClient({ initialTab = 'pending' }: { initialTab?: A
   const t = useTranslations('approvals')
   const [tab, setTab] = useState<ApprovalTab>(initialTab)
   return (
-    <PageShell title={t('title')} description={t('description')}>
+    <PageShell pilot="approvals" title={t('title')} description={t('description')}>
       <Tabs value={tab} onValueChange={(value) => setTab(value as ApprovalTab)}>
         <LineTabsList aria-label={t('title')}>
           {TABS.map((value) => (
@@ -35,10 +35,12 @@ export function ApprovalsPageClient({ initialTab = 'pending' }: { initialTab?: A
             </LineTabsTrigger>
           ))}
         </LineTabsList>
+        <TabsContent key={tab} value={tab}>
+          {tab === 'pending' || tab === 'done' ? <RequestList status={tab} /> : null}
+          {tab === 'runs' ? <RunStatusList /> : null}
+          {tab === 'stops' ? <StopList /> : null}
+        </TabsContent>
       </Tabs>
-      {tab === 'pending' || tab === 'done' ? <RequestList status={tab} /> : null}
-      {tab === 'runs' ? <RunStatusList /> : null}
-      {tab === 'stops' ? <StopList /> : null}
     </PageShell>
   )
 }
@@ -57,12 +59,9 @@ function RequestList({ status }: { status: 'pending' | 'done' }) {
       {page.data.items.map((request) => (
         <li key={request.id}>
           {request.kind === 'registration' ? (
-            <RegistrationRequestCard request={request} />
+            <RegistrationRequestCard request={request} checkingAccess={checkingAccess} />
           ) : (
-            <ApprovalRequestCard
-              request={request}
-              checkingAccess={request.source === 'room' && checkingAccess}
-            />
+            <ApprovalRequestCard request={request} checkingAccess={checkingAccess} />
           )}
         </li>
       ))}
@@ -104,7 +103,7 @@ function RunStatusList() {
                 </span>
               </div>
               <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                <span>{format.relativeTime(new Date(run.created_at))}</span>
+                <span>{format.relativeTime(new Date(run.created_at), new Date())}</span>
                 {run.conversation_id && run.agent_id ? (
                   <Link
                     className="underline"

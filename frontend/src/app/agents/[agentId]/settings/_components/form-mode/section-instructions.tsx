@@ -23,7 +23,7 @@ export function SectionInstructions({
   const count = systemPrompt.length
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 rounded-lg border p-3">
+    <div className="flex min-h-fit flex-1 flex-col gap-2 rounded-lg border p-3">
       <div className="flex items-center justify-between">
         <button
           type="button"
@@ -52,7 +52,7 @@ export function SectionInstructions({
           <Textarea
             value={systemPrompt}
             onChange={(e) => onSystemPromptChange(e.target.value)}
-            className="min-h-52 flex-1 resize-none font-mono text-xs shadow-none [field-sizing:fixed] focus-visible:border-input focus-visible:ring-0 focus-visible:ring-offset-0"
+            className="min-h-52 flex-1 resize-none font-mono text-xs shadow-none [field-sizing:fixed] focus-visible:border-input focus-visible:ring-offset-0"
             placeholder={t('instructionPlaceholder')}
           />
           <div className="text-right text-xs text-muted-foreground">
@@ -67,7 +67,7 @@ export function SectionInstructions({
           <Textarea
             value={systemPrompt}
             onChange={(e) => onSystemPromptChange(e.target.value)}
-            className="min-h-0 flex-1 resize-none font-mono text-xs shadow-none [field-sizing:fixed] focus-visible:border-input focus-visible:ring-0 focus-visible:ring-offset-0"
+            className="min-h-0 flex-1 resize-none font-mono text-xs shadow-none [field-sizing:fixed] focus-visible:border-input focus-visible:ring-offset-0"
             placeholder={t('instructionPlaceholder')}
           />
           <div className="mt-2 text-right text-xs text-muted-foreground">

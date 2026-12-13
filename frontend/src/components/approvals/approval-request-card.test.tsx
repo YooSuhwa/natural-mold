@@ -37,12 +37,41 @@ const projected: ApprovalView = {
   decided_at: null,
 }
 
+it('retains an answer only while the same request is being rechecked', async () => {
+  const request: ApprovalView = {
+    ...projected,
+    source: 'workflow',
+    kind: 'business',
+    room_id: null,
+    assignment_id: null,
+    workflow_run_id: 'run',
+    actions: [
+      {
+        name: 'workflow_ask',
+        args: { title: '지역' },
+        description: null,
+        allowed_decisions: ['approve'],
+      },
+    ],
+  }
+  const { rerender } = render(<ApprovalRequestCard request={request} />)
+  await userEvent.type(screen.getByRole('textbox', { name: '답' }), '서울')
+  rerender(<ApprovalRequestCard request={request} checkingAccess />)
+  expect(screen.queryByRole('textbox')).toBeNull()
+  rerender(<ApprovalRequestCard request={{ ...request }} />)
+  expect(screen.getByRole('textbox', { name: '답' })).toHaveValue('서울')
+  rerender(<ApprovalRequestCard request={{ ...request, attempt: 2 }} />)
+  expect(screen.getByRole('textbox', { name: '답' })).toHaveValue('')
+})
+
 it('labels the exact pending projected room clock tool without rendering arguments or enabling edit', async () => {
   render(<ApprovalRequestCard request={projected} />)
   expect(screen.getByText('현재 시각 확인')).toBeVisible()
   expect(screen.getByText('실행 인자는 이 화면에서 숨겨요.')).toBeVisible()
   expect(document.body).not.toHaveTextContent('current_datetime')
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '결정 보내기' })).toBeDisabled()
+  await userEvent.setup().click(screen.getByRole('button', { name: '승인' }))
   await userEvent.setup().click(screen.getByRole('button', { name: '결정 보내기' }))
   expect(mutate).toHaveBeenCalledWith(
     { id: 'approval', decisions: [{ type: 'approve' }] },
