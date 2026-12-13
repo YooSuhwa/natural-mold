@@ -10,6 +10,8 @@ uv pip install --require-hashes -r requirements.txt
 npm ci --ignore-scripts --no-audit
 ```
 
+For a separate reader on Compose, run `docker compose -f docker-compose.yml -f docker-compose.documents.yml up -d --build` from the repository root. This overlay enables Office, Hangul and OCR. Set the other flags independently. It starts an unprivileged reader without network access. Only a Unix socket volume is shared with the backend and workers. Each request carries the bytes, suffix and optional page numbers. The reader runs one isolated child at a time. A child has 56 seconds, the reader allows 65 seconds including queue time and the backend allows 70 seconds. A disconnected worker fails the read. A configured socket takes precedence over the CLI and local parser. The volume contains no documents. Remove the overlay and recreate the client services to disable the reader.
+
 For a network-isolated parser, build the container with `docker build -t moldy-document-reader:4.25.82 .` and set `DOCUMENT_WORKER_IMAGE=moldy-document-reader:4.25.82` on a backend with an available container runtime. Production does not use the local Python environment. The Docker CLI and the built image must be available to the service account. Do not mount a privileged runtime socket in a web container.
 
 The upload form reads `/api/documents/capabilities`. The service limits concurrency to two per backend process and records transitions in run metadata. The conversation run owns each parse. A PostgreSQL row lock protects claims. The lease lasts 60 seconds and renews every 15 seconds. A timeout or worker process exit with code 137 or 143 triggers one fresh attempt. A recovered chat run can replace an expired attempt, and late results are discarded. One process can reuse the same in-flight parse or a successful result for an authorized user with matching source, digest, worker, format and page selection. The process holds up to 32 results of at most 1 MiB each for 60 seconds. The cache and queue are local to the process. Disabling the image in production removes Office and Hangul from the upload list without rewriting saved files.
@@ -18,7 +20,7 @@ The upload form reads `/api/documents/capabilities`. The service limits concurre
 
 Apply migrations through `i107_share_versions` before deploying the backend. The new features default to off. Set these values individually in the backend environment and restart each instance. Check `/api/documents/capabilities` as a signed-in user after each change.
 
-- Set `DOCUMENT_READ_V2=true` for private document references.
+- Set `DOCUMENT_READ_V2=true` for cross-chat lookup, historical choices and new-chat handoff. Existing file and artifact references continue to work with the flag off.
 - Configure the worker image first, then set `DOCUMENT_PARSE_FORMATS=docx,pptx,xlsx,hwp,hwpx` or a subset. Set `DOCUMENT_OCR_ENABLED=true` only when the worker includes the required OCR data.
 - Set `DOCUMENT_RANGE_TOOLS=true` to let the model request specific pages and sheet ranges.
 - Set `ARTIFACT_REVISIONS=true` to allow revision proposals and commits. Turning it off blocks new proposals and saves, including pending confirmations. The version history remains readable.

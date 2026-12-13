@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import signal
+import socket
 import time
 import uuid
 from contextlib import suppress
@@ -42,6 +43,14 @@ def enabled_formats() -> dict[str, str]:
 
 
 def worker_available() -> bool:
+    if path := settings.document_worker_socket:
+        try:
+            with socket.socket(socket.AF_UNIX) as probe:
+                probe.settimeout(0.2)
+                probe.connect(path)
+            return True
+        except OSError:
+            return False
     return (
         bool(shutil.which("docker"))
         if settings.document_worker_image
@@ -119,7 +128,7 @@ def document_mime(filename: str, mime: str, data: bytes) -> str:
 def ocr_available() -> bool:
     if not worker_available():
         return False
-    if settings.document_worker_image:
+    if settings.document_worker_image or settings.document_worker_socket:
         return settings.document_ocr_enabled
     return bool(
         shutil.which("pdftoppm")
@@ -159,7 +168,10 @@ async def parse_document(
             not pages
             or len(pages) != 1
             or not await asyncio.to_thread(worker_available)
-            or (not settings.document_worker_image and not shutil.which("pdftoppm"))
+            or (
+                not (settings.document_worker_image or settings.document_worker_socket)
+                and not shutil.which("pdftoppm")
+            )
         ):
             raise ValueError("Page rendering unavailable")
     elif suffix == ".pdf":
@@ -167,6 +179,10 @@ async def parse_document(
             raise ValueError("OCR unavailable")
     elif suffix.lstrip(".") not in DOCUMENT_MIMES or not await asyncio.to_thread(worker_available):
         raise ValueError("worker unavailable")
+    if path := settings.document_worker_socket:
+        async with LIMIT, asyncio.timeout(70):
+            code, stdout = await _socket_parse(path, data, suffix, pages or [])
+        return _decode_result(suffix, code, stdout)
     command = [str(PYTHON), "-I", str(ROOT / "parse.py"), suffix]
     container_name = None
     if settings.document_worker_image:
@@ -226,14 +242,45 @@ async def parse_document(
                         with suppress(ProcessLookupError):
                             cleanup.kill()
                         await cleanup.wait()
-    if suffix == ".pdf" and proc.returncode == 78:
+    return _decode_result(suffix, proc.returncode, stdout)
+
+
+async def _socket_parse(path: str, data: bytes, suffix: str, pages: list[int]) -> tuple[int, bytes]:
+    reader, writer = await asyncio.open_unix_connection(path, limit=1024)
+    try:
+        header = {"suffix": suffix, "pages": pages, "size": len(data)}
+        writer.write(json.dumps(header).encode() + b"\n")
+        writer.write(data)
+        await writer.drain()
+        status = await reader.readline()
+        if not status:
+            raise OSError("Document worker disconnected")
+        output = bytearray()
+        while chunk := await reader.read(65536):
+            if len(output) + len(chunk) > 32 * 1024**2:
+                raise ValueError("Document response too large")
+            output.extend(chunk)
+        return int(status), bytes(output)
+    finally:
+        writer.close()
+        with suppress(ConnectionError):
+            await writer.wait_closed()
+
+
+def _decode_result(suffix: str, code: int | None, stdout: bytes) -> tuple[str, int]:
+    if suffix == ".pdf" and code == 78:
         raise OcrUnavailableError
-    if proc.returncode in (-9, 137, 143):
+    if code in (-9, 137, 143):
         raise OSError("Document worker stopped")
-    if proc.returncode or not stdout:
+    if code or not stdout:
         raise ValueError("document parsing failed")
     result = json.loads(stdout)
-    if not result["text"].strip():
+    if (
+        not isinstance(result, dict)
+        or not isinstance(result.get("text"), str)
+        or type(result.get("warnings")) is not int
+        or not result["text"].strip()
+    ):
         raise ValueError("empty document")
     return result["text"], result["warnings"]
 
@@ -415,7 +462,7 @@ class DocumentJobs:
                 hashlib.sha256(data).hexdigest(),
                 suffix,
                 tuple(selected or []),
-                settings.document_worker_image or "dev",
+                settings.document_worker_socket or settings.document_worker_image or "dev",
             )
             task = asyncio.create_task(
                 cache.read(scope, lambda: parse_document(data, suffix, selected))
