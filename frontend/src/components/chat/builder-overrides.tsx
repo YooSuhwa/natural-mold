@@ -46,9 +46,23 @@ import { reportClientWarning } from '@/lib/logging/client-logger'
 
 const MASCOT_SRC = '/moldy-mascot.webp'
 
-export function BuilderUserMessage({ metaRow }: { metaRow: React.ReactNode }) {
+export function BuilderUserMessage({
+  metaRow,
+  messageId,
+  wireId,
+}: {
+  metaRow: React.ReactNode
+  messageId?: string
+  wireId?: string
+}) {
   return (
-    <div className="group relative flex justify-end">
+    <div
+      className="group relative flex justify-end"
+      data-moldy-message-id={messageId}
+      data-moldy-wire-message-id={wireId !== messageId ? wireId : undefined}
+      data-moldy-message-role="user"
+      tabIndex={-1}
+    >
       <div className="flex w-full max-w-[72%] flex-col items-end">
         <BuilderMessageBubble>
           <MessagePrimitive.Content />
