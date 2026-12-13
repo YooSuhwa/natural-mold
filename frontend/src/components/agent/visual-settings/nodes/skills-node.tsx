@@ -5,6 +5,7 @@ import { Handle, Position } from '@xyflow/react'
 import { PlusIcon, TrashIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
+import { IconButton } from '@/components/shared/icon-button'
 import { Button } from '@/components/ui/button'
 import { ToolsSkillsDialog } from '../dialogs/tools-skills-dialog'
 import type { Skill } from '@/lib/types'
@@ -62,13 +63,14 @@ export function SkillsNode({ data }: { data: SkillsNodeData }) {
                   className="group flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted/50"
                 >
                   <span className="truncate text-xs">{skill.name}</span>
-                  <button
+                  <IconButton
+                    size="icon-sm"
                     onClick={() => onToggleSkill(skill.id)}
-                    className="shrink-0 p-1 text-muted-foreground hover:text-destructive"
-                    aria-label={t('skills.remove') + ' · ' + skill.name}
+                    className="shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
+                    label={t('skills.remove') + ' · ' + skill.name}
                   >
                     <TrashIcon className="size-3" />
-                  </button>
+                  </IconButton>
                 </div>
               ))}
             </div>

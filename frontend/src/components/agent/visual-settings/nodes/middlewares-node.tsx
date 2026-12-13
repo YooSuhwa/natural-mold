@@ -6,6 +6,7 @@ import { PlusIcon, TrashIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { ErrorState } from '@/components/shared/error-state'
+import { IconButton } from '@/components/shared/icon-button'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { MiddlewaresDialog } from '../dialogs/middlewares-dialog'
@@ -91,13 +92,14 @@ export function MiddlewaresNode({ data }: { data: MiddlewaresNodeData }) {
                       <span className="ml-1 text-muted-foreground">{row.note}</span>
                     ) : null}
                   </span>
-                  <button
+                  <IconButton
+                    size="icon-sm"
                     onClick={() => onToggleMiddleware(row.type)}
-                    className="shrink-0 p-1 text-muted-foreground hover:text-destructive"
-                    aria-label={t('middlewares.remove') + ' · ' + row.name}
+                    className="shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
+                    label={t('middlewares.remove') + ' · ' + row.name}
                   >
                     <TrashIcon className="size-3" />
-                  </button>
+                  </IconButton>
                 </div>
               ))}
             </div>

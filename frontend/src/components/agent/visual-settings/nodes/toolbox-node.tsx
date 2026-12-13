@@ -5,6 +5,7 @@ import { Handle, Position } from '@xyflow/react'
 import { PlusIcon, TrashIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
+import { IconButton } from '@/components/shared/icon-button'
 import { Button } from '@/components/ui/button'
 import { ToolsSkillsDialog } from '../dialogs/tools-skills-dialog'
 import { useAllMcpTools } from '@/lib/hooks/use-mcp-servers'
@@ -78,13 +79,14 @@ export function ToolboxNode({ data }: { data: ToolboxNodeData }) {
                   className="group flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted/50"
                 >
                   <span className="truncate text-xs">{tool.name}</span>
-                  <button
+                  <IconButton
+                    size="icon-sm"
                     onClick={() => onToggleTool(tool.id)}
-                    className="shrink-0 p-1 text-muted-foreground hover:text-destructive"
-                    aria-label={t('toolbox.remove') + ' · ' + tool.name}
+                    className="shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
+                    label={t('toolbox.remove') + ' · ' + tool.name}
                   >
                     <TrashIcon className="size-3" />
-                  </button>
+                  </IconButton>
                 </div>
               ))}
               {selectedMcpTools.map((tool) => (
@@ -99,13 +101,14 @@ export function ToolboxNode({ data }: { data: ToolboxNodeData }) {
                       {t('toolbox.mcp')}
                     </span>
                   </span>
-                  <button
+                  <IconButton
+                    size="icon-sm"
                     onClick={() => onToggleMcpTool(tool.id)}
-                    className="shrink-0 p-1 text-muted-foreground hover:text-destructive"
-                    aria-label={t('toolbox.remove') + ' · ' + tool.server_name + ' · ' + tool.name}
+                    className="shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
+                    label={t('toolbox.remove') + ' · ' + tool.server_name + ' · ' + tool.name}
                   >
                     <TrashIcon className="size-3" />
-                  </button>
+                  </IconButton>
                 </div>
               ))}
             </div>

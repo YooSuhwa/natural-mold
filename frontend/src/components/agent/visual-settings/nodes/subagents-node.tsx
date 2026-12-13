@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
 import { PlusIcon, TrashIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { IconButton } from '@/components/shared/icon-button'
 import { Button } from '@/components/ui/button'
 import { SubAgentsDialog } from '@/components/agent/sub-agents-dialog'
 import { useAgents } from '@/lib/hooks/use-agents'
@@ -57,13 +58,14 @@ export function SubagentsNode({ data }: { data: SubagentsNodeData }) {
                   className="group flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted/50"
                 >
                   <span className="truncate text-xs">{agent.name}</span>
-                  <button
+                  <IconButton
+                    size="icon-sm"
                     onClick={() => onToggleSubAgent(agent.id)}
-                    className="shrink-0 p-1 text-muted-foreground hover:text-destructive"
-                    aria-label={t('subagents.remove') + ' · ' + agent.name}
+                    className="shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
+                    label={t('subagents.remove') + ' · ' + agent.name}
                   >
                     <TrashIcon className="size-3" />
-                  </button>
+                  </IconButton>
                 </div>
               ))}
             </div>
