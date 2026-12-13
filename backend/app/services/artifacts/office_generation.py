@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.schemas.document_editing import EditorInput
-from app.services.artifacts import document_engine, document_output, office_checks
+from app.services.artifacts import document_engine, document_output, office_checks, slide_layout
 from app.services.document_jobs import DOCUMENT_MIMES, document_mime
 
 Text = Annotated[str, Field(min_length=1, max_length=500, pattern=r"^[^\x00-\x1f]+$")]
@@ -57,6 +57,9 @@ class Slide(EditorInput):
 class Slides(EditorInput):
     kind: Literal["pptx"]
     slides: list[Slide] = Field(min_length=1, max_length=30)
+
+    def pages(self) -> list[list[str]]:
+        return [[slide.title, *slide.lines] for slide in self.slides]
 
 
 class Formula(EditorInput):
@@ -127,10 +130,7 @@ def page(slide: Slide) -> dict:
         elements.append(
             {
                 "type": "text",
-                "x": 60,
-                "y": 45 + i * 73,
-                "w": 830,
-                "h": 65,
+                **slide_layout.position(i),
                 "paragraphs": [
                     {
                         "runs": [
@@ -186,13 +186,8 @@ def verify(req: OfficeRequest, data: bytes) -> None:
         ]:
             raise ValueError("Word content mismatch")
     elif isinstance(doc, Slides):
-        if len(ElementTree.fromstring(parts["ppt/presentation.xml"]).findall(".//{*}sldId")) != len(
-            doc.slides
-        ):
-            raise ValueError("Slide count mismatch")
-        for i, s in enumerate(doc.slides, 1):
-            if texts(f"ppt/slides/slide{i}.xml") != [s.title, *s.lines]:
-                raise ValueError("Slide content mismatch")
+        if slide_layout.corrections(parts, doc.pages()):
+            raise ValueError("Slide layout mismatch")
     else:
         name, cells, formulas = office_checks.sheet_values(parts)
         expected = {}
@@ -308,6 +303,8 @@ async def build_document(body: OfficeRequest) -> bytes:
         }
         result = await document_engine.run("chart", ext, ext, result, changes=[chart])
     try:
+        if isinstance(doc, Slides):
+            result = await asyncio.to_thread(slide_layout.restore, result, doc.pages())
         await asyncio.to_thread(verify, body, result)
     except ValueError:
         raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED") from None

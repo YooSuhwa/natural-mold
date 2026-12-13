@@ -326,3 +326,36 @@ async def test_generate_printable_chart_and_reopen_after_edit(
     if count == 2:
         assert b"<c:v>900</c:v>" in parts["xl/charts/chart1.xml"]
     assert (await client.post(PATH, json=request)).json() == output
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DOCUMENT_ENGINE_IMAGE"), reason="Requires GenOffice")
+@pytest.mark.asyncio
+async def test_repair_only_misplaced_slide_boxes(request_body, monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_engine_image", os.environ["TEST_DOCUMENT_ENGINE_IMAGE"])
+    request = office_generation.OfficeRequest.model_validate({**request_body, "document": SPECS[1]})
+    data = await office_generation.build_document(request)
+    original = office_checks.check_office(data, "pptx")
+    path = "ppt/slides/slide2.xml"
+
+    def change(source, replacement):
+        assert source in original[path]
+        buf = io.BytesIO()
+        with ZipFile(buf, "w") as z:
+            for key, raw in original.items():
+                z.writestr(key, raw.replace(source, replacement) if key == path else raw)
+        return buf.getvalue()
+
+    from unittest.mock import AsyncMock
+
+    for y in [b"428625", b"6858000"]:
+        bad = change(b'y="1123950"', b'y="' + y + b'"')
+        with pytest.raises(ValueError, match="layout"):
+            office_generation.verify(request, bad)
+        monkeypatch.setattr(document_engine, "run", AsyncMock(return_value=bad))
+        fixed = await office_generation.build_document(request)
+        assert office_checks.check_office(fixed, "pptx") == original
+    wrong_title = change("대전".encode(), "부산".encode())
+    monkeypatch.setattr(document_engine, "run", AsyncMock(return_value=wrong_title))
+    with pytest.raises(HTTPException, match="DOCUMENT_VALIDATION_FAILED"):
+        await office_generation.build_document(request)
