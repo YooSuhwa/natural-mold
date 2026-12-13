@@ -40,7 +40,6 @@
     "direct-api-import:src/components/skill/use-skill-file-remote-cache.ts",
     "private-route-import:src/app/agents/new/manual/page.tsx->src/app/agents/[agentId]/settings/_components/form-mode/form-mode",
     "private-route-import:src/app/agents/new/manual/page.tsx->src/app/agents/[agentId]/settings/_components/right-panel/right-panel",
-    "tabs:src/app/(auth)/layout.tsx",
     "tabs:src/app/settings/usage/page.tsx"
   ],
   "strictBlockerKeys": []

@@ -215,6 +215,27 @@ for (const file of files) {
   const rel = toPosixPath(relative(root, file))
   const text = readFileSync(file, 'utf8')
 
+  if (/\bwindow\s*\.\s*confirm\s*\(/.test(text)) {
+    issues.push({
+      rel,
+      rule: 'native-confirm',
+      message: 'Use a cancellable confirmation dialog that returns keyboard focus.',
+    })
+  }
+
+  // Direct children only. The browser check also covers composed, conditional headers.
+  if (
+    /<(?:PageShell|ResourcePage)\b[^<>]*>\s*<(?:h1\b|PageHeader\b(?![^<>]*\bheading=["']h2["']))/.test(
+      text,
+    )
+  ) {
+    issues.push({
+      rel,
+      rule: 'duplicate-page-header',
+      message: 'The page frame already supplies the title. Use a section heading.',
+    })
+  }
+
   if (
     text.includes("from '@/components/ui/dialog'") &&
     /\bDialog(Content)?\b/.test(text) &&

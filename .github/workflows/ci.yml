@@ -348,8 +348,11 @@ jobs:
         run: |
           base="$(python3 ../backend/scripts/resolve_quality_base.py)"
           node scripts/check-removed-feature.mjs "$base"
+          node scripts/ds.mjs check "$base"
       - run: bun run lint:i18n
       - run: bun run lint:design-system
+      - run: bun run lint:frontend-architecture:strict
+      - run: bun run lint:a11y
       - run: bun run lint:type-safety
       - run: bun run lint:e2e-hygiene
       - run: bun run lint:chat-contract
@@ -377,6 +380,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Install Playwright Chromium
         run: bun run --cwd frontend playwright install --with-deps chromium
+      - name: Check both themes in Chromium
+        run: node frontend/scripts/check-design-contrast.mjs
       - name: Govern skips and run deterministic PR smoke
         run: |
           bun run --cwd frontend lint:e2e-skips

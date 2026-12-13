@@ -1,4 +1,3 @@
-
 import { spawnSync } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -54,11 +53,21 @@ const eslintResult = spawnSync(
 
 let eslintReports
 try {
-  eslintReports = JSON.parse(eslintResult.stdout || '[]')
+  eslintReports = JSON.parse(eslintResult.stdout)
+  if (
+    eslintResult.error ||
+    eslintResult.status === null ||
+    !Array.isArray(eslintReports) ||
+    !eslintReports.length
+  ) {
+    throw new Error('Missing ESLint results')
+  }
 } catch {
-  process.stderr.write(eslintResult.stdout)
-  process.stderr.write(eslintResult.stderr)
-  process.exit(eslintResult.status ?? 1)
+  console.error(
+    'JSX accessibility check could not read the ESLint report.',
+    eslintResult.error ?? eslintResult.stderr,
+  )
+  process.exit(eslintResult.status || 1)
 }
 
 const blockingEslintMessages = eslintReports.flatMap((report) =>
