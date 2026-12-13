@@ -106,7 +106,9 @@ export function CredentialModeControl({
           disabled={setMode.isPending}
         >
           <SelectTrigger className="w-full" data-testid="credential-mode-type-select">
-            <SelectValue placeholder={t('chooseType')} />
+            <SelectValue placeholder={t('chooseType')}>
+              {pendingType || t('chooseType')}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {acceptedKeys.map((key) => (

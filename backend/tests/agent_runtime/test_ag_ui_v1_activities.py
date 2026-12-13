@@ -87,6 +87,22 @@ def test_todos_scope_and_replay_preserve_root_state() -> None:
     ]
 
 
+def test_public_memory_link_uses_the_server_call_without_raw_inputs() -> None:
+    [card] = _frames(
+        PublicActivities(),
+        _custom(
+            "memory_proposed",
+            {"scope": "user", "content": SECRET, "tool_call_id": "raw-call", "id": ARTIFACT},
+            event_id="finished:memory:memory_proposed",
+        ),
+        parent="message",
+        tool="public-call",
+    )
+    assert card["content"]["public_tool_call_id"] == "public-call"
+    assert card["content"]["public_message_id"] == "message"
+    assert "raw-call" not in str(card) and SECRET not in str(card)
+
+
 def test_memory_cards_redact_contents_and_editor_memos() -> None:
     activities = PublicActivities()
     [card] = _frames(

@@ -318,8 +318,8 @@ function Editor({ detail, onReload }: { detail: WorkflowDetail; onReload: () => 
           <ArrowLeftIcon className="size-4" aria-hidden />
           {t('editor.back')}
         </Button>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1 basis-40">
+          <div className="flex items-center gap-2 [&>span]:shrink-0">
             <h1 className="truncate text-base font-semibold">{detail.name}</h1>
             <span
               className={

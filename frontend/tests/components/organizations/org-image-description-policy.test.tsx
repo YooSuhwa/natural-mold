@@ -1,3 +1,6 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { createTestQueryClient } from '../../test-utils'
+import { organizationQueryKeys } from '@/lib/query-keys/organizations'
 import { OrgPolicySection } from '@/features/organizations/components/org-policy-section'
 import { imagePolicyDestination } from '@/features/organizations/lib/image-policy-model'
 import { modelsApi } from '@/lib/api/models'
@@ -54,6 +57,53 @@ describe('organization image description policy', () => {
     vi.mocked(modelsApi.list).mockResolvedValue([visionModel])
     getCatalog.mockResolvedValue({ items: catalog, updated_at: makeOrgView().updated_at })
     update.mockResolvedValue(makeOrgView())
+  })
+
+  it('reflects a remote disable without offering to republish an untouched policy', async () => {
+    const view = makeOrgView()
+    view.settings.image_description = persistedPolicy
+    const { rerender } = render(<OrgPolicySection view={view} canEdit />)
+    await screen.findByRole('option', { name: /Vision One/ })
+    const next = {
+      ...view,
+      updated_at: 'v2',
+      settings: { ...view.settings, image_description: null },
+    }
+    rerender(<OrgPolicySection view={next} canEdit />)
+    expect(screen.getByRole('switch', { name: switchName })).not.toBeChecked()
+    expect(screen.getByRole('button', { name: submitName })).toBeDisabled()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('keeps edits across unrelated changes but requires a choice after a policy conflict', async () => {
+    const view = makeOrgView()
+    view.settings.image_description = persistedPolicy
+    const { rerender } = render(<OrgPolicySection view={view} canEdit />)
+    await screen.findByRole('option', { name: /Vision One/ })
+    const input = screen.getByLabelText('요청 제한 시간(초)')
+    await userEvent.clear(input)
+    await userEvent.type(input, '20')
+    rerender(<OrgPolicySection view={{ ...view, updated_at: 'v2' }} canEdit />)
+    expect(input).toHaveValue(20)
+    expect(screen.getByRole('button', { name: submitName })).toBeEnabled()
+    const next = {
+      ...view,
+      updated_at: 'v3',
+      settings: { ...view.settings, image_description: null },
+    }
+    rerender(<OrgPolicySection view={next} canEdit />)
+    expect(screen.getByRole('button', { name: submitName })).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent('차단')
+    await userEvent.click(screen.getByRole('button', { name: '내 입력 유지' }))
+    expect(update).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: submitName }))
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith(
+        view.id,
+        { settings: { image_description: { ...persistedPolicy, timeout_seconds: 20 } } },
+        'v3',
+      ),
+    )
   })
 
   it('opts in with an eligible model, its exact destination and the organization version', async () => {
@@ -184,9 +234,16 @@ describe('organization image description policy', () => {
   it('keeps an existing image policy out of unrelated settings updates', async () => {
     const view = makeOrgView()
     view.settings = { ...view.settings, image_description: persistedPolicy }
-    render(<OrgPolicySection view={view} canEdit />)
+    const client = createTestQueryClient()
+    client.setQueryData(organizationQueryKeys.org(view.id), view)
+    render(
+      <QueryClientProvider client={client}>
+        <OrgPolicySection view={view} canEdit />
+      </QueryClientProvider>,
+    )
     await userEvent.click(screen.getByRole('switch', { name: '대화 공개 링크 허용' }))
     await userEvent.click(screen.getByRole('button', { name: '정책 저장' }))
+    await userEvent.click(screen.getByRole('button', { name: '정책 적용' }))
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
     const [, patch, version] = update.mock.calls[0]
     expect(patch.settings).not.toHaveProperty('image_description')

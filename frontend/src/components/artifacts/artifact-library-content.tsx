@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { DownloadIcon, FileIcon, StarIcon } from 'lucide-react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -24,6 +25,8 @@ import { formatDisplayBytes, formatDisplayDateTime } from '@/lib/utils/display-f
 const ALL = 'all'
 
 export function ArtifactLibraryContent() {
+  const locale = useLocale()
+
   const t = useTranslations('artifacts')
   const tKinds = useTranslations('chat.rightRail.artifacts.kinds')
   const [q, setQ] = useState('')
@@ -166,7 +169,7 @@ export function ArtifactLibraryContent() {
               </h2>
               {selected ? (
                 <p className="truncate text-xs text-muted-foreground">
-                  {formatDisplayDateTime(selected.updated_at)}
+                  {formatDisplayDateTime(selected.updated_at, { locale })}
                 </p>
               ) : null}
             </div>
@@ -193,6 +196,7 @@ export function ArtifactLibraryContent() {
                   aria-label={t('download')}
                   render={
                     <a
+                      aria-label={t('download')}
                       href={resolveImageUrl(selected.download_url) ?? selected.download_url}
                       download
                     />

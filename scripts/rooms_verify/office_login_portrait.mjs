@@ -20,6 +20,7 @@ const results = {}
 async function runSession(options, run) {
   const context = await browser.newContext({
     baseURL: origin, viewport: { width: 1440, height: 900 }, locale: 'ko-KR',
+    reducedMotion: 'reduce',
     ...options,
   })
   try {
@@ -42,8 +43,16 @@ async function runSession(options, run) {
     const reveal = password.locator('..').locator('button[aria-pressed]')
     const form = email.locator('xpath=ancestor::form')
     const checkLoginResources = async () => {
-      assert.equal(await page.evaluate(() => window.loginWebGLCalls), 0, 'Login created a WebGL context')
+      assert.equal(await page.evaluate(() => window.loginWebGLCalls), 0, 'Reduced-motion login created a WebGL context')
       assert.equal(officeAssets.length, 0, 'Login requested Office scene assets')
+      if (new URL(page.url()).pathname !== '/login') return
+      await expect(page.locator('.auth-login-renderer iframe')).toHaveCount(0)
+      const mascot = await page.locator('.auth-login-renderer').boundingBox()
+      const card = await page.locator('.auth-card').boundingBox()
+      assert.ok(mascot && card && mascot.y < card.y)
+      assert.ok(Math.abs(mascot.x + mascot.width / 2 - card.x - card.width / 2) < 1,
+        'The mascot must be centered above the sign-in card')
+      assert.ok(mascot.width >= card.width / 2, 'The mascot should span at least half the card on these viewports')
     }
     await run({ page, email, password, portrait, reveal, form, checkLoginResources })
   } finally {
@@ -59,7 +68,7 @@ try {
   await runSession({}, async ({ page, email, portrait, checkLoginResources }) => {
     for (const path of ['/login', '/login?callbackUrl=%2Fprojects', '/login?callbackUrl=https%3A%2F%2Fexample.invalid%2Foffice%2F', '/login?callbackUrl=%2Foffice%2F..%2Fprojects', '/register?callbackUrl=%2Foffice%2F']) {
       await page.goto(path)
-      await expect(page.locator('.auth-mascot img').first()).toBeVisible()
+      await expect(page.locator('.auth-mascot img, .auth-login-renderer img').first()).toBeVisible()
       await expect(portrait).toHaveCount(0)
       if (path === '/login') {
         await expect(email).toBeVisible()

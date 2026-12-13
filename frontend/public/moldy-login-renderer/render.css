@@ -1,3 +1,7 @@
+:root {
+  color-scheme: light dark;
+  background: transparent;
+}
 html, body, canvas {
   display: block;
   width: 100%;

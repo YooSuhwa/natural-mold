@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { describeTool, toolCategory } from '@/lib/display/tool-labels'
 import { Plus, Wrench } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
@@ -28,7 +29,15 @@ export function ToolsPageClient() {
   const t = useTranslations('tool.page')
   const tCatalog = useTranslations('tool.catalog')
   const { data: tools, isLoading: isToolsLoading } = useTools()
-  const { data: definitions, isLoading: isDefinitionsLoading } = useToolTypes()
+  const { data: rawDefinitions, isLoading: isDefinitionsLoading } = useToolTypes()
+  const definitions = useMemo(
+    () =>
+      rawDefinitions?.map((definition) => ({
+        ...definition,
+        ...describeTool(definition.key, tCatalog),
+      })),
+    [rawDefinitions, tCatalog],
+  )
   const { data: credentials } = useCredentials()
   const canCreate = useCapability('cap_create_tool')
   const [selectedTab, setActiveTab] = useState<string>(ALL_TAB)
@@ -76,17 +85,7 @@ export function ToolsPageClient() {
 
   function formatTabLabel(value: string): string {
     if (value === INSTALLED_TAB) return t('tabs.installed')
-    if (
-      value === 'all' ||
-      value === 'general' ||
-      value === 'search' ||
-      value === 'productivity' ||
-      value === 'communication' ||
-      value === 'automation'
-    ) {
-      return tCatalog(`categories.${value}`)
-    }
-    return value
+    return toolCategory(value, tCatalog)
   }
 
   function countDefinitions(value: string): number {
@@ -115,7 +114,7 @@ export function ToolsPageClient() {
 
   return (
     <ResourcePage title={t('title')} description={t('description')}>
-      <ResourcePanel>
+      <ResourcePanel tabbed>
         <ResourcePanel.Toolbar>
           <CountedLineTabs
             ariaLabel={t('viewMode')}

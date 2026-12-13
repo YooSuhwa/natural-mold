@@ -1,4 +1,5 @@
 'use client'
+import resourceStyle from '@/components/shared/resource-card.module.css'
 
 import { returnNewAgentToOffice } from '@/lib/office-builder-return'
 import { type ReactNode, useDeferredValue, useEffect, useMemo, useState } from 'react'
@@ -167,7 +168,7 @@ export default function TemplateSelectionPage() {
       description={t('subtitle')}
       action={<CreateConversationLink label={t('bottomCta.action')} />}
     >
-      <ResourcePanel>
+      <ResourcePanel tabbed>
         <ResourcePanel.Toolbar>
           <FiltersBar
             selectedCategory={selectedCategory}
@@ -410,7 +411,7 @@ function TemplateCard({
       )}
     >
       <ResourceListCard.Header>
-        <span className={cn('moldy-resource-icon', tone.icon)}>
+        <span className={cn(resourceStyle.icon, tone.icon)}>
           <BotIcon aria-hidden className="size-4.5" />
         </span>
         <ResourceBadge tone={tone}>{template.category}</ResourceBadge>
@@ -446,7 +447,7 @@ function TemplateCard({
         {isCreating ? (
           <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />
         ) : (
-          <span className="moldy-resource-action">
+          <span className={resourceStyle.action}>
             {startLabel}
             <ChevronRightIcon aria-hidden className="size-3" />
           </span>
@@ -501,7 +502,7 @@ function BlueprintCard({
       )}
     >
       <ResourceListCard.Header>
-        <span className={cn('moldy-resource-icon', tone.icon)}>
+        <span className={cn(resourceStyle.icon, tone.icon)}>
           <BotIcon aria-hidden className="size-4.5" />
         </span>
         <ResourceBadge tone={tone}>{badgeLabel}</ResourceBadge>
@@ -529,7 +530,7 @@ function BlueprintCard({
         {isCreating ? (
           <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />
         ) : (
-          <span className="moldy-resource-action">
+          <span className={resourceStyle.action}>
             {startLabel}
             <ChevronRightIcon aria-hidden className="size-3" />
           </span>

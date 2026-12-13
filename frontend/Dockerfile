@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
     BUN_CONFIG_HTTP_IDLE_TIMEOUT=30 bun install --network-concurrency 8 --frozen-lockfile
 
 COPY packages/room-client/src ./packages/room-client/src
-COPY packages/design-tokens/tokens.css ./packages/design-tokens/
+COPY packages/design-tokens/tokens.css packages/design-tokens/scoped.css ./packages/design-tokens/
 COPY frontend ./frontend
 COPY backend/skill-node ./backend/skill-node
 
@@ -24,7 +24,7 @@ COPY backend/skill-node ./backend/skill-node
 # this via build args; the default suits local compose on localhost.
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
-ARG NEXT_PUBLIC_MOLDY_LOGIN_3D=false
+ARG NEXT_PUBLIC_MOLDY_LOGIN_3D=true
 ENV NEXT_PUBLIC_MOLDY_LOGIN_3D=$NEXT_PUBLIC_MOLDY_LOGIN_3D
 
 WORKDIR /app/frontend

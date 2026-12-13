@@ -81,6 +81,27 @@ async def test_goal_notification_scope_seeds_company_delivery(
     assert await work_notices_permitted(db, context, "chat_goal.approval_requested") is opted_in
 
 
+@pytest.mark.parametrize("opted_in", [False, True])
+async def test_only_explicit_independent_job_scope_enables_handoff_and_completion(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, opted_in: bool
+) -> None:
+    from app.services.independent_jobs import jobs_allowed
+
+    monkeypatch.setattr(settings, "conversation_goal_org_ids", frozenset())
+    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    if opted_in:
+        monkeypatch.setattr(settings, "e2e_independent_jobs_enabled", True)
+    user = await seed_e2e_user(db)
+    assert user is not None
+    actor = CurrentUser(
+        id=user.id, email=user.email, name=user.name, is_super_user=user.is_super_user
+    )
+    context = await resolve_org_context(db, actor, cookie=None)
+    assert await jobs_allowed(db, context, user_started=True) is opted_in
+    assert await work_notices_permitted(db, context, "chat_task.completed") is opted_in
+
+
 @pytest.mark.parametrize(
     ("company_name", "org_name", "expected_names"),
     [

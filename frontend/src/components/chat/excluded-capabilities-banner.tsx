@@ -1,6 +1,8 @@
 'use client'
 
-import { useMemo } from 'react'
+import Link from 'next/link'
+import { AgentSettingsTarget } from './conversation-context'
+import { useMemo, useContext } from 'react'
 import { ShieldAlertIcon, XIcon } from 'lucide-react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { selectAtom } from 'jotai/utils'
@@ -24,7 +26,7 @@ function GroupLabel({ group }: { readonly group: ExcludedCapabilityGroup }) {
   const t = useTranslations('chat.excludedCapabilities')
   return (
     <li
-      className="rounded-full bg-status-warn/15 px-2 py-0.5 moldy-ui-micro font-medium text-foreground"
+      className="rounded-full bg-status-warn/15 px-2 py-0.5 text-xs font-medium text-foreground"
       data-moldy-excluded-group={`${group.type}:${group.reason}`}
     >
       {t('group', {
@@ -38,6 +40,7 @@ function GroupLabel({ group }: { readonly group: ExcludedCapabilityGroup }) {
 
 export function ExcludedCapabilitiesBanner() {
   const t = useTranslations('chat.excludedCapabilities')
+  const settings = useContext(AgentSettingsTarget)
   const conversationId = useChatConversationId()
   const scope = excludedCapabilitiesScope(conversationId)
   const noticeAtom = useMemo(
@@ -61,15 +64,20 @@ export function ExcludedCapabilitiesBanner() {
         <ShieldAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-status-warn" />
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="moldy-ui-caption font-medium text-foreground">{t('title')}</p>
+            <p className="text-xs font-medium text-foreground">{t('title')}</p>
             <ul className="flex flex-wrap gap-1" aria-label={t('listLabel')}>
               {groups.map((group) => (
                 <GroupLabel key={`${group.type}:${group.reason}`} group={group} />
               ))}
             </ul>
           </div>
+          {settings && groups.some((group) => group.reason === 'broken') && (
+            <Link href={settings} className="text-sm underline">
+              {t('checkLink')}
+            </Link>
+          )}
           {hasDenied ? (
-            <p className="moldy-ui-caption text-muted-foreground">{t('requestAccessHint')}</p>
+            <p className="text-xs text-muted-foreground">{t('requestAccessHint')}</p>
           ) : null}
         </div>
         <Button

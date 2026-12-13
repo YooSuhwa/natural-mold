@@ -44,6 +44,28 @@ def test_internal_roles_and_model_only_messages_are_skipped(saved: Any) -> None:
     assert _message(saved) is None
 
 
+def test_automatic_goal_input_is_bound_to_its_original_queue_owner_only() -> None:
+    from app.services.ag_ui_snapshot_messages import public_goal_input
+
+    manual = {"id": "user-1", "role": "user", "content": "same data"}
+    metadata = {"queue_input_id": str(CHAT), "goal_followup_input_id": str(CHAT)}
+    assert public_goal_input(manual, metadata) == {
+        "id": "user-1",
+        "role": "user",
+        "content": "",
+        "name": "moldy_goal_followup",
+    }
+    assert public_goal_input(manual, None) == manual
+    assert public_goal_input(manual, {**metadata, "queue_input_id": str(RUN)}) == manual
+    steer = {**manual, "name": "moldy_steer"}
+    assert public_goal_input(steer, metadata) == steer
+    assert _message(HumanMessage(name="moldy_goal_followup", content="same data")) == {
+        "id": str(uuid5(CHAT, "8")),
+        "role": "user",
+        "content": "same data",
+    }
+
+
 def test_committed_content_and_message_identity_survive_restoration() -> None:
     saved = HumanMessage(content="ToolSelectionResponse라는 이름도 본문에 쓸 수 있어요")
     assert _message(saved) == {

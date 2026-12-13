@@ -134,9 +134,11 @@ export function ApiKeyCreateDialog({
                 {deployments.map((deployment) => (
                   <label
                     key={deployment.id}
+                    htmlFor={'deployment-' + deployment.id}
                     className="moldy-muted-panel flex items-center gap-2 p-3"
                   >
                     <Checkbox
+                      id={'deployment-' + deployment.id}
                       checked={selectedDeployments.has(deployment.id)}
                       onCheckedChange={(value) => toggleDeployment(deployment.id, Boolean(value))}
                     />

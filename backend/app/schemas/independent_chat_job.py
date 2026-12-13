@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.schemas.timestamp import UtcDatetime
+
 
 class IndependentJobCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -42,6 +44,9 @@ class IndependentJobOut(BaseModel):
     reason_code: str | None = None
     origin: Literal["user", "agent"] = "user"
     model_name: str | None = None
+    task_title: str | None = None
+    created_at: UtcDatetime | None = None
+    ended_at: UtcDatetime | None = None
 
 
 class IndependentJobProgressOut(BaseModel):

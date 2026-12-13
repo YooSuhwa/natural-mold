@@ -67,14 +67,16 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
   const sharedWithMe = !!permissions && !permissions.includes('can_govern')
 
   return (
-    <Link href={`/agents/${agent.id}`} className="moldy-card-link group">
+    <div className="group relative min-w-0">
       <Card className={cn('moldy-card-hover h-full gap-3 py-5')}>
         <CardHeader className="gap-2 px-5">
           <div className="flex items-start gap-3">
             <AgentAvatar imageUrl={agent.image_url} name={agent.name} size="md" />
             <div className="min-w-0 flex-1">
-              <CardTitle className="truncate moldy-ui-card-title font-semibold transition-colors group-hover:text-primary-strong-text">
-                {agent.name}
+              <CardTitle className="truncate text-base font-semibold transition-colors group-hover:text-primary-strong-text">
+                <Link className="moldy-card-link" href={`/agents/${agent.id}`}>
+                  {agent.name}
+                </Link>
               </CardTitle>
               <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span className={cn('inline-block size-1.5 rounded-full ring-2', dot)} />
@@ -87,7 +89,7 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
                 stopProp(e)
                 toggleFavorite(agent.id)
               }}
-              className="-mr-1 rounded-md p-1 transition-colors hover:bg-accent"
+              className="relative rounded-md p-1 transition-colors hover:bg-accent"
               aria-label={agent.is_favorite ? t('favoriteRemove') : t('favoriteAdd')}
             >
               <StarIcon
@@ -100,7 +102,7 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
               />
             </button>
           </div>
-          <CardDescription className="line-clamp-2 min-h-10 moldy-ui-body-sm leading-relaxed">
+          <CardDescription className="line-clamp-2 min-h-10 text-sm leading-relaxed">
             {agent.description || t('noDescription')}
           </CardDescription>
         </CardHeader>
@@ -138,13 +140,13 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
           </div>
         </CardContent>
 
-        <div className="mx-5 mt-1 flex items-center justify-between border-t border-dashed border-border pt-3">
+        <div className="mx-5 mt-1 flex flex-wrap items-center justify-between gap-1 border-t border-border pt-3">
           <span className="text-xs text-muted-foreground">
             {agent.last_used_at
               ? t('lastUsed', { time: formatRelative(agent.last_used_at, locale) })
               : t('neverUsed')}
           </span>
-          <div className="flex items-center gap-1 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
+          <div className="relative flex shrink-0 items-center gap-1">
             {onPublish && canPublish ? (
               <button
                 type="button"
@@ -187,6 +189,6 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
           </div>
         </div>
       </Card>
-    </Link>
+    </div>
   )
 }

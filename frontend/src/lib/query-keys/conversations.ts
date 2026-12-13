@@ -1,4 +1,11 @@
 export const conversationQueryKeys = {
+  transfer: (id: string, generation: number) =>
+    ['conversations', id, 'transfer', generation] as const,
+  verifiedTitle: (id: string, userId: string | undefined, orgGeneration: number) =>
+    ['conversations', id, 'visible-title', userId, orgGeneration] as const,
+  completedRoot: ['conversations', 'unread-chats'] as const,
+  completed: (orgId: string | undefined, userId: string | undefined) =>
+    ['conversations', 'unread-chats', orgId, userId] as const,
   pageRoot: ['conversations', 'page'] as const,
   agentPageRoot: (agentId: string) => ['agents', agentId, 'conversations', 'page'] as const,
   prefix: (conversationId: string) => ['conversations', conversationId] as const,

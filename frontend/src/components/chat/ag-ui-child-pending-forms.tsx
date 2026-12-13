@@ -193,6 +193,13 @@ function AuthorizedForm({
         agentId,
         canRespond: actions?.canRespond,
         approvalGeneration: actions?.approvalGeneration,
+        refreshPending: actions?.refreshPending,
+        deadlineFor: (id, index) =>
+          id === slot.payload.interrupt_id &&
+          index !== undefined &&
+          slot.payload.action_requests[index]
+            ? (slot.expiresAt ?? actions?.deadlineFor?.(id, index))
+            : undefined,
         canRespondTo: canRespondTo
           ? (id, index) => id === slot.payload.interrupt_id && canRespondTo(id, index)
           : undefined,

@@ -44,8 +44,8 @@ function AgentNew() {
   const hasInput = input.trim().length > 0
 
   return (
-    <div className="moldy-agent-create-shell flex flex-1 flex-col items-center justify-center overflow-auto">
-      <div className="flex w-full max-w-3xl flex-col gap-7 px-8 py-10">
+    <div className="moldy-agent-create-shell flex min-h-0 flex-1 flex-col items-center overflow-auto">
+      <div className="my-auto flex w-full max-w-3xl shrink-0 flex-col gap-5 px-4 py-5 sm:gap-7 sm:px-8 sm:py-10">
         <Hero title={t('hero.title')} subtitle={t('hero.subtitle')} />
 
         <ChatInput
@@ -151,9 +151,9 @@ function ChatInput({
           disabled={!hasInput}
           aria-label={submitLabel}
           className={[
-            'moldy-composer-submit size-9 transition-colors',
+            'moldy-composer-submit size-9 transition-colors pointer-coarse:size-11',
             hasInput
-              ? 'bg-primary-strong text-white hover:bg-primary-strong/90'
+              ? 'bg-primary-strong text-primary-strong-foreground hover:bg-primary-strong/90'
               : 'bg-muted text-muted-foreground hover:bg-muted',
           ].join(' ')}
         >
@@ -187,7 +187,7 @@ function ExamplePrompts({
             onClick={() => onPick(p.text)}
             className={[
               'inline-flex items-center gap-1.5 rounded-full border px-3 transition-colors',
-              'h-8 border-border bg-background text-xs text-foreground sm:text-sm',
+              'min-h-8 max-w-full border-border bg-background text-xs text-foreground sm:text-sm pointer-coarse:min-h-11',
               'hover:border-primary-strong/30 hover:bg-primary',
             ].join(' ')}
           >

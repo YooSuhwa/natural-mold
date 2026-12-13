@@ -194,10 +194,8 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
       {defaultNote('default_mode')}
 
       <fieldset className="space-y-2">
-        <legend className="moldy-ui-label text-foreground">
-          {t('fields.allowed_modes.label')}
-        </legend>
-        <p className="moldy-ui-caption text-muted-foreground">{help('allowed_modes')}</p>
+        <legend className="text-xs text-foreground">{t('fields.allowed_modes.label')}</legend>
+        <p className="text-xs text-muted-foreground">{help('allowed_modes')}</p>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {APPROVAL_MODES.map((mode) => {
             const checked = draft.allowed_modes.includes(mode)

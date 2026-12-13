@@ -55,7 +55,7 @@ export function AgUiBuilderPage({ params }: { readonly params: BuilderPageParams
     [router, sessionId],
   )
   return (
-    <BuilderPageShell sessionId={params.sessionId ?? createdId}>
+    <BuilderPageShell>
       <MoldyChat
         preset="agentBuilder"
         {...params}

@@ -41,6 +41,21 @@ const columns: ColumnDef<Row>[] = [
 ]
 
 describe('DataTable', () => {
+  it('preserves the column label and names each selection in the compact layout', () => {
+    render(
+      <DataTable
+        columns={columns}
+        data={[{ id: 'a', name: '테스트' }]}
+        compactRows
+        enableRowSelection
+        getRowLabel={(row) => row.name}
+      />,
+    )
+    expect(screen.getByRole('checkbox', { name: /테스트/ })).toBeInTheDocument()
+    expect(
+      screen.getByText('테스트').closest('td')?.querySelector('[data-cell-label]'),
+    ).toHaveTextContent('이름')
+  })
   it('keeps nested controls and portal clicks separate from row activation', async () => {
     const openRow = vi.fn()
     const toggle = vi.fn()
@@ -116,34 +131,19 @@ describe('DataTable', () => {
       { id: '1', name: '첫 번째' },
       { id: '2', name: '두 번째' },
     ]
-    const filterFn = vi.fn((row: Row, query: string) =>
-      row.name.toLowerCase().includes(query),
-    )
+    const filterFn = vi.fn((row: Row, query: string) => row.name.toLowerCase().includes(query))
 
     const { rerender } = render(
-      <DataTable
-        columns={columns}
-        data={data}
-        searchable
-        globalFilterFn={filterFn}
-      />,
+      <DataTable columns={columns} data={data} searchable globalFilterFn={filterFn} />,
     )
 
     await userEvent.type(screen.getByPlaceholderText('검색...'), '첫')
     const callsAfterSearch = filterFn.mock.calls.length
 
-    rerender(
-      <DataTable
-        columns={columns}
-        data={data}
-        searchable
-        globalFilterFn={filterFn}
-      />,
-    )
+    rerender(<DataTable columns={columns} data={data} searchable globalFilterFn={filterFn} />)
 
     expect(filterFn).toHaveBeenCalledTimes(callsAfterSearch)
   })
-
 
   it('loading 플리커(쿼리 키 변경으로 data가 잠시 []) 동안 선택을 지우지 않는다', () => {
     const rows = [
@@ -257,9 +257,7 @@ describe('DataTable', () => {
         columns={typedColumns}
         data={rows}
         pageSize={1}
-        filters={[
-          { columnId: 'type', label: '종류', options: [{ value: 'x', label: 'X만' }] },
-        ]}
+        filters={[{ columnId: 'type', label: '종류', options: [{ value: 'x', label: 'X만' }] }]}
       />,
     )
 
@@ -271,5 +269,8 @@ describe('DataTable', () => {
 
     expect(screen.getByText('B행')).toBeInTheDocument()
     expect(screen.getByText('2페이지 / 2페이지 · 2개 항목')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '전체 종류' }))
+    expect(screen.getByText('A행')).toBeInTheDocument()
+    expect(screen.getByText('1페이지 / 3페이지 · 3개 항목')).toBeInTheDocument()
   })
 })

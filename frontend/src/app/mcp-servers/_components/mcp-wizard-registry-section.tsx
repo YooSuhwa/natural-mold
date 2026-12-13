@@ -1,5 +1,6 @@
 'use client'
 
+import { presetCopy } from '@/lib/display/resource-copy'
 import { useTranslations } from 'next-intl'
 
 import { DomainIconTile } from '@/components/shared/icon'
@@ -37,14 +38,14 @@ export function McpWizardRegistrySection({
           {t('empty')}
         </p>
       ) : (
-        <div role="list" className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {entries.map((entry) => {
             const isSelected = selected === entry.key
             return (
               <button
                 key={entry.key}
                 type="button"
-                role="listitem"
+                aria-pressed={isSelected}
                 onClick={() => onSelect(entry)}
                 data-testid={`registry-card-${entry.key}`}
                 className={`flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-[background-color,border-color,box-shadow] hover:bg-muted/50 ${
@@ -59,11 +60,11 @@ export function McpWizardRegistrySection({
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{entry.display_name}</p>
                   {entry.description ? (
-                    <p className="line-clamp-1 moldy-ui-caption text-muted-foreground">
-                      {entry.description}
+                    <p className="line-clamp-1 text-xs text-muted-foreground">
+                      {presetCopy(entry, t)}
                     </p>
                   ) : null}
-                  <p className="mt-1 moldy-ui-micro uppercase tracking-wide text-muted-foreground">
+                  <p className="mt-1 text-xs uppercase tracking-wide text-muted-foreground">
                     {entry.transport}
                   </p>
                 </div>

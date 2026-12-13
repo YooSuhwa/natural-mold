@@ -522,7 +522,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `ACCOUNT_PUBLIC_ORIGIN` | 빈 값 | 비밀번호 재설정 링크에 쓰는 공개 HTTPS 주소입니다. 예를 들어 `https://moldyai.com`을 입력합니다. |
 | `ACCOUNT_MAIL_TEST_RECIPIENT` | 빈 값 | 계정 메일 설정을 활성화하기 전에 테스트 메일을 받는 고정 주소입니다. |
 | `ACCOUNT_MAIL_ISSUANCE_PAUSED` | `false` | `true`이면 새 계정 메일 발급을 멈춥니다. 이미 받은 유효한 코드와 링크는 계속 확인할 수 있습니다. |
-| `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `false` | 3D 로그인 배경을 켜는 프런트엔드 빌드 옵션입니다. 3D를 표시할 수 없으면 기본 배경을 씁니다. |
+| `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `true` | 로그인 화면에 3D 몰디를 표시합니다. 빌드할 때 `false`로 설정하거나 동작 줄이기를 켠 경우, WebGL2를 쓸 수 없는 경우에는 기본 이미지를 표시합니다. |
 | `WEEKLY_LIMIT_WRITES_ENABLED` | `false` | 모든 API 프로세스와 실행 워커를 갱신한 뒤 관리자가 구성원 주간 한도를 설정할 수 있게 합니다. |
 | `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `false` | 일반 웹 채팅과 프로젝트 룸의 텍스트 보호를 각각 활성화합니다. 모든 API 복제본과 런 워커를 갱신한 뒤 해당 경로와 회사 정책을 켭니다. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | 읽기 전용 속성이나 힌트를 신뢰할 MCP 출처의 JSON 목록입니다. |

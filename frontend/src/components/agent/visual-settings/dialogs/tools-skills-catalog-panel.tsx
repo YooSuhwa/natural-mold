@@ -61,13 +61,11 @@ function CatalogRow({ definition }: { readonly definition: CatalogDefinition }) 
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="truncate text-sm font-medium">{definition.display_name}</p>
-          <Badge variant="secondary" className="shrink-0 moldy-ui-micro">
+          <Badge variant="secondary" className="shrink-0 text-xs">
             {definition.category}
           </Badge>
         </div>
-        <p className="truncate font-mono moldy-ui-caption text-muted-foreground">
-          {definition.key}
-        </p>
+        <p className="truncate font-mono text-xs text-muted-foreground">{definition.key}</p>
       </div>
       <Button
         size="sm"

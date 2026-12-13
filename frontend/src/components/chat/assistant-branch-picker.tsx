@@ -111,7 +111,7 @@ export function BranchPicker() {
   const controlsDisabled = isSwitching || threadIsRunning || displayOnly
   return (
     <span
-      className="inline-flex items-center gap-0.5 moldy-ui-micro tabular-nums text-muted-foreground"
+      className="inline-flex items-center gap-0.5 text-xs tabular-nums text-muted-foreground"
       data-moldy-branch-picker="true"
     >
       <button

@@ -21,7 +21,7 @@ export function AuthAlert({ variant = 'destructive', children, className }: Prop
       className={cn(
         'flex items-start gap-2 rounded-lg border px-3 py-2 text-sm',
         isDestructive
-          ? 'border-destructive/30 bg-destructive/10 text-destructive'
+          ? 'border-destructive/30 bg-status-danger-bg text-status-danger-text'
           : 'border-border bg-status-info/10 text-status-info',
         className,
       )}

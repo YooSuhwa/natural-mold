@@ -32,7 +32,7 @@ const section = {
     { href: '/settings', label: '프로필', icon: UserIcon, exact: true },
     {
       href: '/settings/schedules',
-      label: '스케줄',
+      label: '예약 실행',
       icon: CalendarClockIcon,
       badge: 120,
     },
@@ -52,7 +52,7 @@ describe('SidebarNavSection', () => {
     )
 
     expect(screen.getByText('계정')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '스케줄' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: '예약 실행' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('99+')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '프로필' })).not.toHaveAttribute('aria-current')
   })
@@ -72,7 +72,7 @@ describe('SidebarNavSection', () => {
       </SidebarProvider>,
     )
 
-    await user.click(screen.getByRole('link', { name: '스케줄' }))
+    await user.click(screen.getByRole('link', { name: '예약 실행' }))
 
     expect(onNavigate).toHaveBeenCalledOnce()
   })

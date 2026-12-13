@@ -1,4 +1,5 @@
 'use client'
+import codeStyle from '@/components/chat/code-block.module.css'
 
 import { useState } from 'react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
@@ -113,15 +114,15 @@ function CodeBlock({
   }
 
   return (
-    <div className="moldy-code-panel moldy-ui-caption">
-      <div className="moldy-code-header flex items-center justify-between px-3 py-1.5">
-        <span className="moldy-code-muted font-mono">{filename}</span>
+    <div className={`${codeStyle.panel} text-xs`}>
+      <div className={`${codeStyle.header} flex items-center justify-between px-3 py-1.5`}>
+        <span className={`${codeStyle.muted} font-mono`}>{filename}</span>
         <div className="flex items-center gap-2">
-          <span className="moldy-code-muted moldy-ui-micro">{lang}</span>
+          <span className={`${codeStyle.muted} text-xs`}>{lang}</span>
           <button
             type="button"
             onClick={handleCopy}
-            className="moldy-code-copy"
+            className={codeStyle.copy}
             aria-label={copied ? t('copied') : t('copy')}
             title={copied ? t('copied') : t('copy')}
           >
@@ -134,17 +135,19 @@ function CodeBlock({
         </div>
       </div>
       <div className="overflow-x-auto p-3">
-        <pre className="moldy-code-text font-mono leading-relaxed">
+        <pre className={`${codeStyle.text} font-mono leading-relaxed`}>
           {visibleLines.map((line, i) => (
             <div key={i} className="flex">
-              <span className="moldy-code-line-number mr-4 inline-block w-8 select-none text-right">
+              <span
+                className={`${codeStyle.lineNumber} mr-4 inline-block w-8 select-none text-right`}
+              >
                 {i + 1}
               </span>
               <span className="flex-1">{line || ' '}</span>
             </div>
           ))}
           {truncated && (
-            <div className="moldy-code-muted mt-1 text-center">
+            <div className={`${codeStyle.muted} mt-1 text-center`}>
               … {t('moreLines', { count: lines.length - maxLines })}
             </div>
           )}
@@ -164,9 +167,9 @@ function DiffBlock({
   filename: string
 }) {
   return (
-    <div className="moldy-code-panel moldy-ui-caption">
-      <div className="moldy-code-header px-3 py-1.5">
-        <span className="moldy-code-muted font-mono">{filename}</span>
+    <div className={`${codeStyle.panel} text-xs`}>
+      <div className={`${codeStyle.header} px-3 py-1.5`}>
+        <span className={`${codeStyle.muted} font-mono`}>{filename}</span>
       </div>
       <div className="overflow-x-auto p-3 font-mono leading-relaxed">
         {oldStr.split('\n').map((line, i) => (
@@ -249,7 +252,7 @@ function ReadFileToolView({
     >
       {permissionDenied ? (
         <p
-          className="moldy-status-surface moldy-status-warn p-2 moldy-ui-caption"
+          className="moldy-status-surface moldy-status-warn p-2 text-xs"
           data-testid="filesystem-permission-denied"
         >
           {t('permissionDenied')}
@@ -292,7 +295,7 @@ function WriteFileToolView({
     >
       {permissionDenied ? (
         <p
-          className="moldy-status-surface moldy-status-warn p-2 moldy-ui-caption"
+          className="moldy-status-surface moldy-status-warn p-2 text-xs"
           data-testid="filesystem-write-denied"
         >
           {t('permissionDenied')}
@@ -337,7 +340,7 @@ function EditFileToolView({
     >
       {permissionDenied ? (
         <p
-          className="moldy-status-surface moldy-status-warn p-2 moldy-ui-caption"
+          className="moldy-status-surface moldy-status-warn p-2 text-xs"
           data-testid="filesystem-edit-denied"
         >
           {t('permissionDenied')}

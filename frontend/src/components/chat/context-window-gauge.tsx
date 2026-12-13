@@ -23,7 +23,7 @@ const RING_RADIUS = 6
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
 function levelColorClass(hasLimit: boolean, percent: number): string {
-  if (!hasLimit) return 'text-muted-foreground/50'
+  if (!hasLimit) return 'text-muted-foreground'
   if (percent >= 95) return 'text-status-danger'
   if (percent >= 80) return 'text-status-warn'
   return 'text-muted-foreground'
@@ -75,7 +75,7 @@ export function ContextWindowGauge({ usage, contextWindow, modelName }: ContextW
           {formatContextWindow(contextWindow)} · {roundedPercent}%
         </span>
       ) : (
-        <span className="text-muted-foreground/50">{labels('unknownShort')}</span>
+        <span>{labels('unknownShort')}</span>
       )}
     </span>
   )
@@ -93,7 +93,7 @@ export function ContextWindowGauge({ usage, contextWindow, modelName }: ContextW
     <button
       type="button"
       aria-label={labels('open', { context })}
-      className="flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 moldy-ui-micro text-muted-foreground"
+      className="flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground"
     >
       {modelName && (
         <span className="hidden max-w-40 truncate font-medium text-muted-foreground @md:block">
@@ -115,7 +115,7 @@ export function ContextWindowGauge({ usage, contextWindow, modelName }: ContextW
       <MemberBudget query={budget} detail={detail} />
       {detail && (
         <Link
-          className="block text-sm font-medium text-primary-strong"
+          className="block text-sm font-medium text-primary-strong-text"
           href="/settings/usage"
           onClick={() => setOpen(false)}
         >

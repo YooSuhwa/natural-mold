@@ -1,13 +1,11 @@
 'use client'
 
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useAui, type ToolCallMessagePartProps } from '@assistant-ui/react'
 import { MessageCircleQuestionIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { reportClientWarning } from '@/lib/logging/client-logger'
 import { cn } from '@/lib/utils'
-import { useApprovalDeadline } from '@/lib/hooks/use-approval-deadline'
-import { CountdownBadge } from './countdown-badge'
 
 const STATE_CLASS = {
   idle: 'cursor-pointer border-border hover:border-primary/50 hover:bg-accent',
@@ -56,28 +54,14 @@ export function ClarifyingQuestionUI({
     (Array.isArray(parsed?.options) ? parsed.options : undefined) ??
     ([args?.option_1, args?.option_2, args?.option_3, directInputLabel].filter(Boolean) as string[])
 
-  const fallbackId = useId()
-  const approvalId = args?.approval_id ?? `clarifying-${fallbackId}`
-
-  const handleExpire = useCallback(() => {}, [])
-
-  const { remaining, isUrgent, formatted, extend } = useApprovalDeadline({
-    approvalId,
-    initialTimeoutSeconds: args?.timeout_seconds,
-    onExpire: handleExpire,
-    active: picked === null,
-  })
-
   if (status.type === 'running' && !args?.question) {
     return null
   }
 
-  const expired = remaining <= 0
-  const disabled = picked !== null || expired
+  const disabled = picked !== null
 
   const handleClick = (opt: string) => {
     if (disabled) return
-    extend()
     setPicked(opt)
     if (opt === directInputLabel) {
       return
@@ -95,15 +79,8 @@ export function ClarifyingQuestionUI({
   return (
     <div className="moldy-chat-card mt-2 p-4">
       <div className="mb-3 flex items-start gap-2">
-        <MessageCircleQuestionIcon className="mt-0.5 size-4 shrink-0 text-primary-strong" />
+        <MessageCircleQuestionIcon className="mt-0.5 size-4 shrink-0 text-primary-strong-text" />
         <p className="flex-1 text-sm font-medium">{question}</p>
-        <CountdownBadge
-          formatted={formatted}
-          isUrgent={isUrgent}
-          expired={expired}
-          label={t('expiresIn')}
-          expiredLabel={t('expired')}
-        />
       </div>
       <div className="flex flex-wrap gap-2">
         {options.map((opt) => {

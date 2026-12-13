@@ -1,0 +1,20 @@
+@layer components {
+  .grid {
+    background: color-mix(in oklch, var(--border) 72%, var(--moldy-mint));
+  }
+
+  .panel {
+    background: color-mix(in oklch, var(--card) 88%, var(--moldy-mint));
+  }
+
+  .rail {
+    background: color-mix(in oklch, var(--moldy-surface) 72%, var(--background));
+  }
+
+  .tree {
+    border: 1px solid color-mix(in oklch, var(--border) 74%, transparent);
+    border-radius: var(--moldy-radius-card);
+    background: color-mix(in oklch, oklch(var(--agentprism-background)) 86%, var(--moldy-mint));
+    box-shadow: var(--moldy-shadow-soft);
+  }
+}

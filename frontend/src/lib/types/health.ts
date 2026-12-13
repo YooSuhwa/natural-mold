@@ -14,6 +14,11 @@ export interface HealthCheckEntry {
   name?: string | null
 }
 
+export type HealthSummaryEntry = Omit<HealthCheckEntry, 'id' | 'status' | 'checked_at'> & {
+  status: HealthStatus | null
+  checked_at: string | null
+}
+
 export interface RunHealthCheckInput {
   targetKind: HealthTargetKind
   targetId: string

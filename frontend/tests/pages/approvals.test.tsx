@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { ApprovalsPageClient } from '@/app/approvals/_components/approvals-page-client'
 import { ApprovalRequestCard } from '@/components/approvals/approval-request-card'
 import { ApiError } from '@/lib/api/client'
+import { usePendingApprovalCount } from '@/lib/hooks/use-approvals'
 import type { ApprovalView, EmergencyStopView } from '@/lib/types/approval'
 import { render, screen, userEvent, waitFor, within } from '../test-utils'
 
@@ -84,9 +85,112 @@ function stop(): EmergencyStopView {
 describe('ApprovalsPageClient', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    approvals.decide.mockReset()
     approvals.list.mockResolvedValue({ items: [request()] })
     approvals.runs.mockResolvedValue({ items: [] })
     stops.list.mockResolvedValue({ items: [stop()] })
+  })
+
+  it('identifies the visible request in the dialog without copying the path or file content', async () => {
+    const item = request({
+      agent_name: '고객 문의 도우미',
+      actions: [
+        {
+          name: 'write_file',
+          args: { path: '/private/folder/주간보고서.docx', content: '비공개 본문' },
+          description: null,
+          allowed_decisions: ['approve', 'reject'],
+        },
+      ],
+    })
+    approvals.list.mockResolvedValue({ items: [item] })
+    approvals.decide.mockResolvedValue({ ...item, status: 'rejected' })
+    render(<ApprovalsPageClient />)
+    await userEvent.click(await screen.findByRole('button', { name: '거절' }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveAccessibleDescription(/^고객 문의 도우미\s+파일 쓰기\s+주간보고서\.docx$/)
+    expect(dialog).not.toHaveTextContent(/private|비공개 본문|write_file/)
+    expect(approvals.decide).not.toHaveBeenCalled()
+    await userEvent.click(within(dialog).getByRole('button', { name: '거절 확인' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('파일 쓰기 요청을 거절했어요.'))
+    expect(approvals.decide).toHaveBeenCalledExactlyOnceWith(item.id, [{ type: 'reject' }])
+  })
+
+  it('confirms file approval without claiming execution or revealing the filename in the toast', async () => {
+    const item = request({
+      actions: [
+        {
+          name: 'write_file',
+          args: { file_path: '기록.docx' },
+          description: null,
+          allowed_decisions: ['approve', 'reject'],
+        },
+      ],
+    })
+    approvals.list.mockResolvedValue({ items: [item] })
+    approvals.decide.mockResolvedValue({ ...item, status: 'approved' })
+    render(<ApprovalsPageClient />)
+    await userEvent.click(await screen.findByRole('button', { name: '승인' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('파일 쓰기 요청을 승인했어요.'))
+  })
+
+  it('reports a confirmed rejection even if the row disappears before the pending count refreshes', async () => {
+    const item = request({ actions: [request().actions[0]] })
+    approvals.list.mockResolvedValueOnce({ items: [item] }).mockResolvedValue({ items: [] })
+    approvals.decide.mockResolvedValue({ ...item, status: 'rejected' })
+    let release!: () => void
+    const refresh = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    approvals.pendingCount.mockResolvedValueOnce({ count: 1 }).mockImplementation(async () => {
+      await refresh
+      return { count: 0 }
+    })
+    function Inbox() {
+      usePendingApprovalCount()
+      return <ApprovalsPageClient />
+    }
+    render(<Inbox />)
+    await userEvent.click(await screen.findByRole('button', { name: '거절' }))
+    await userEvent.click(screen.getByRole('button', { name: '거절 확인' }))
+    try {
+      await waitFor(() => expect(screen.queryByText('메일 비서')).not.toBeInTheDocument())
+      await waitFor(() => expect(approvals.pendingCount).toHaveBeenCalledTimes(2))
+    } finally {
+      await act(async () => {
+        release()
+        await refresh
+      })
+      approvals.pendingCount.mockReset()
+    }
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith('요청을 거절했어요.'))
+    expect(approvals.decide).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires an explicit decision for a document without exposing the internal command', async () => {
+    const command = 'node scripts/create_docx.cjs --output weekly-report.docx'
+    const action = {
+      ...request().actions[1],
+      args: { skill_directory: '/skills/docx-document', command },
+    }
+    approvals.list.mockResolvedValue({ items: [request({ actions: [action] })] })
+    approvals.decide.mockResolvedValue(request({ actions: [action], status: 'approved' }))
+    render(<ApprovalsPageClient />)
+
+    const choices = await screen.findByRole('group', { name: '문서 만들기 결정' })
+    const approve = within(choices).getByRole('button', { name: '승인' })
+    const submit = screen.getByRole('button', { name: '결정 보내기' })
+    expect(document.body).not.toHaveTextContent(command)
+    expect(approve).toHaveAttribute('aria-pressed', 'false')
+    expect(submit).toBeDisabled()
+    await userEvent.click(approve)
+    expect(approve).toHaveAttribute('aria-pressed', 'true')
+    expect(approvals.decide).not.toHaveBeenCalled()
+    await userEvent.click(submit)
+    await waitFor(() =>
+      expect(approvals.decide).toHaveBeenCalledWith('apr-1', [{ type: 'approve' }]),
+    )
+    expect(approvals.decide).toHaveBeenCalledTimes(1)
   })
 
   it('shows what to decide and sends one decision per action, edits included', async () => {
@@ -99,12 +203,14 @@ describe('ApprovalsPageClient', () => {
       'href',
       '/agents/agent-1/conversations/conv-1',
     )
-    const mail = screen.getByRole('group', { name: 'send_email 결정' })
+    expect(document.body).not.toHaveTextContent('send_email')
+    expect(screen.getByRole('button', { name: '결정 보내기' })).toBeDisabled()
+    const mail = screen.getByRole('group', { name: '메일 보내기 결정' })
     await userEvent.click(within(mail).getByRole('button', { name: '수정' }))
-    const editor = screen.getByLabelText('send_email에 보낼 인자(JSON)')
+    const editor = screen.getByLabelText('받는 사람')
     await userEvent.clear(editor)
-    await userEvent.type(editor, '{{"to":"b@example.com"}')
-    const skill = screen.getByRole('group', { name: 'execute_in_skill 결정' })
+    await userEvent.type(editor, 'b@example.com')
+    const skill = screen.getByRole('group', { name: '스킬 실행 결정' })
     expect(within(skill).queryByRole('button', { name: '수정' })).toBeNull()
     await userEvent.click(within(skill).getByRole('button', { name: '거절' }))
     await userEvent.click(screen.getByRole('button', { name: '결정 보내기' }))
@@ -115,20 +221,128 @@ describe('ApprovalsPageClient', () => {
         { type: 'reject' },
       ]),
     )
-    expect(toast.success).toHaveBeenCalledWith('결정을 보냈어요. 실행이 이어서 진행돼요')
+    expect(toast.success).toHaveBeenCalledWith('승인 0건 · 수정 후 승인 1건 · 거절 1건')
   })
 
-  it('refuses edited arguments that are not a JSON object', async () => {
+  it('blocks unchanged and invalid recipient edits and restores the original on cancel', async () => {
     render(<ApprovalsPageClient />)
-    const mail = await screen.findByRole('group', { name: 'send_email 결정' })
+    const mail = await screen.findByRole('group', { name: '메일 보내기 결정' })
+    const skill = screen.getByRole('group', { name: '스킬 실행 결정' })
+    await userEvent.click(within(skill).getByRole('button', { name: '거절' }))
     await userEvent.click(within(mail).getByRole('button', { name: '수정' }))
-    const editor = screen.getByLabelText('send_email에 보낼 인자(JSON)')
+    const editor = screen.getByLabelText('받는 사람')
+    const send = screen.getByRole('button', { name: '결정 보내기' })
+    expect(send).toBeDisabled()
     await userEvent.clear(editor)
-    await userEvent.type(editor, 'not json')
-    await userEvent.click(screen.getByRole('button', { name: '결정 보내기' }))
-
-    expect(toast.error).toHaveBeenCalledWith('수정한 인자가 올바른 JSON 객체가 아니에요')
+    await userEvent.type(editor, 'not an address')
+    expect(send).toBeDisabled()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByText('a@example.com')).toBeVisible()
     expect(approvals.decide).not.toHaveBeenCalled()
+  })
+
+  it('sends a single known recipient approval once and rejects an unrelated response', async () => {
+    const item = request({ actions: [request().actions[0]] })
+    approvals.list.mockResolvedValue({ items: [item] })
+    approvals.decide.mockResolvedValue({ ...item, id: 'not-this-request', status: 'approved' })
+    render(<ApprovalsPageClient />)
+    const button = await screen.findByRole('button', { name: '승인' })
+    await userEvent.click(button)
+    await waitFor(() =>
+      expect(approvals.decide).toHaveBeenCalledExactlyOnceWith(item.id, [{ type: 'approve' }]),
+    )
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(await screen.findByRole('alert')).toHaveTextContent('결정 결과를 확인하지 못했어요')
+    expect(approvals.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('requires review for a hidden destination and does not submit without confirmation', async () => {
+    const item = request({ actions: [{ ...request().actions[0], args: { subject: '비공개' } }] })
+    approvals.list.mockResolvedValue({ items: [item] })
+    render(<ApprovalsPageClient />)
+    await userEvent.click(await screen.findByRole('button', { name: '승인' }))
+    expect(approvals.decide).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '결정 보내기' })).toBeEnabled()
+  })
+
+  it('keeps edited fields while the same request remains pending after connection failure', async () => {
+    const item = request({ actions: [request().actions[0]] })
+    approvals.list.mockResolvedValue({ items: [item] })
+    approvals.decide.mockRejectedValueOnce(new Error('connection lost'))
+    render(<ApprovalsPageClient />)
+    await userEvent.click(await screen.findByRole('button', { name: '수정' }))
+    const field = screen.getByLabelText('받는 사람')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'edited@example.test')
+    expect(screen.queryByRole('button', { name: '승인' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '수정 후 승인' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('결정 결과를 확인하지 못했어요')
+    expect(screen.getByLabelText('받는 사람')).toHaveValue('edited@example.test')
+    expect(approvals.decide).toHaveBeenCalledTimes(1)
+    expect(approvals.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('puts immediate approval after edit and rejection in keyboard order', async () => {
+    approvals.list.mockResolvedValue({ items: [request({ actions: [request().actions[0]] })] })
+    render(<ApprovalsPageClient />)
+    const edit = await screen.findByRole('button', { name: '수정' })
+    edit.focus()
+    await userEvent.tab()
+    expect(screen.getByRole('button', { name: '거절' })).toHaveFocus()
+    await userEvent.tab()
+    expect(screen.getByRole('button', { name: '승인' })).toHaveFocus()
+    expect(approvals.decide).not.toHaveBeenCalled()
+  })
+
+  it('restores a failed rejection only for the same pending request', async () => {
+    const item = request({ actions: [request().actions[0]] })
+    approvals.list.mockResolvedValue({ items: [item] })
+    approvals.decide.mockRejectedValueOnce(new Error('offline'))
+    render(<ApprovalsPageClient />)
+    await userEvent.click(await screen.findByRole('button', { name: '거절' }))
+    await userEvent.type(screen.getByLabelText('거절 사유'), '대상 재확인')
+    await userEvent.click(screen.getByRole('button', { name: '거절 확인' }))
+    await screen.findByRole('alert')
+    await userEvent.click(await screen.findByRole('button', { name: '거절' }))
+    expect(screen.getByLabelText('거절 사유')).toHaveValue('대상 재확인')
+    expect(approvals.decide).toHaveBeenCalledTimes(1)
+    approvals.list.mockResolvedValue({ items: [{ ...item, attempt: 2 }] })
+    approvals.decide.mockRejectedValueOnce(new Error('changed'))
+    await userEvent.click(screen.getByRole('button', { name: '거절 확인' }))
+    await waitFor(() => expect(approvals.list).toHaveBeenCalledTimes(3))
+    await userEvent.click(await screen.findByRole('button', { name: '거절' }))
+    expect(screen.getByLabelText('거절 사유')).toHaveValue('')
+  })
+
+  it('clears a canceled rejection and transmits only the confirmed reason', async () => {
+    const item = request({ actions: [request().actions[0]] })
+    approvals.list.mockResolvedValue({ items: [item] })
+    approvals.decide.mockResolvedValue({ ...item, status: 'rejected' })
+    render(<ApprovalsPageClient />)
+    const trigger = await screen.findByRole('button', { name: '거절' })
+    await userEvent.click(trigger)
+    await userEvent.type(screen.getByLabelText('거절 사유'), '취소할 내용')
+    await userEvent.keyboard('{Escape}')
+    expect(approvals.decide).not.toHaveBeenCalled()
+    await waitFor(() => expect(trigger).toHaveFocus())
+    await userEvent.click(trigger)
+    const note = screen.getByLabelText('거절 사유')
+    expect(note).toHaveValue('')
+    await userEvent.type(note, '  대상 확인 필요  ')
+    await userEvent.click(screen.getByRole('button', { name: '거절 확인' }))
+    await waitFor(() =>
+      expect(approvals.decide).toHaveBeenCalledExactlyOnceWith(item.id, [
+        { type: 'reject', message: '대상 확인 필요' },
+      ]),
+    )
+  })
+
+  it('does not label an invalid deadline as a confirmed expiration', async () => {
+    approvals.list.mockResolvedValue({ items: [request({ expires_at: '2099-02-30T01:01:00Z' })] })
+    render(<ApprovalsPageClient />)
+    expect(await screen.findByText(/기한을 확인할 수 없어요/)).toBeVisible()
+    expect(screen.queryByText(/만료됨/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '결정 보내기' })).toBeNull()
   })
 
   it('shows the room assignment alongside its masked action and decides by approval ID', async () => {
@@ -162,11 +376,12 @@ describe('ApprovalsPageClient', () => {
     expect(screen.queryByText('{}')).toBeNull()
     expect(screen.queryByRole('button', { name: '수정' })).toBeNull()
     expect(screen.queryByRole('link', { name: '대화 열기' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '승인' }))
     await userEvent.click(screen.getByRole('button', { name: '결정 보내기' }))
     await waitFor(() =>
       expect(approvals.decide).toHaveBeenCalledWith('apr-1', [{ type: 'approve' }]),
     )
-    expect(toast.success).toHaveBeenCalledWith('룸 작업에 대한 결정을 보냈어요')
+    expect(toast.success).toHaveBeenCalledWith('룸 작업 요청을 승인했어요.')
   })
 
   it('never opens a personal conversation for an incomplete room destination', async () => {
@@ -182,9 +397,14 @@ describe('ApprovalsPageClient', () => {
     const room = request({ source: 'room', room_id: 'room-1', assignment_id: 'assignment-1' })
     const refreshed = Promise.withResolvers<{ items: ApprovalView[] }>()
     approvals.list.mockResolvedValueOnce({ items: [room] }).mockReturnValueOnce(refreshed.promise)
-    approvals.decide.mockResolvedValue({ ...room, status: 'rejected' })
+    approvals.decide.mockResolvedValue({ ...room, status: 'approved' })
     render(<ApprovalsPageClient />)
     const group = await screen.findByRole('group', { name: '작업 2 결정' })
+    await userEvent.click(
+      within(screen.getByRole('group', { name: '작업 1 결정' })).getByRole('button', {
+        name: '승인',
+      }),
+    )
     await userEvent.click(within(group).getByRole('button', { name: '거절' }))
     try {
       await act(async () => {
@@ -255,6 +475,7 @@ describe('ApprovalsPageClient', () => {
     approvals.decide.mockRejectedValue(new ApiError(409, 'approval_stale', 'raw'))
     render(<ApprovalsPageClient />)
     await userEvent.click(await screen.findByRole('button', { name: '모두 거절' }))
+    await userEvent.click(screen.getByRole('button', { name: '결정 보내기' }))
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('이미 처리됐거나 더 이상 기다리지 않는 요청이에요'),
@@ -359,6 +580,45 @@ describe('registration requests in the approval inbox', () => {
     stops.list.mockResolvedValue({ items: [] })
   })
 
+  it('hides actions on expired registration', async () => {
+    approvals.list.mockResolvedValue({
+      items: [registration({ expires_at: '2000-05-06T00:00:00Z' })],
+    })
+    render(<ApprovalsPageClient />)
+    expect(await screen.findByText('사내 메일 서버')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '승인' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '거절' })).toBeNull()
+  })
+  it('offers only authorized decisions', async () => {
+    const item = registration()
+    item.actions[0].allowed_decisions = ['reject']
+    approvals.list.mockResolvedValue({ items: [item] })
+    render(<ApprovalsPageClient />)
+    expect(await screen.findByRole('button', { name: '거절' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '승인' })).toBeNull()
+  })
+  it('preserves a workflow question without leaking unrelated arguments', () => {
+    render(
+      <ApprovalRequestCard
+        request={request({
+          source: 'workflow',
+          kind: 'business',
+          actions: [
+            {
+              name: 'workflow_ask',
+              allowed_decisions: ['approve'],
+              args: { title: '담당 부서', body: '어디로 보낼까요?', other: '내부 식별값' },
+              description: null,
+            },
+          ],
+        })}
+      />,
+    )
+    expect(screen.getByText('어디로 보낼까요?')).toBeVisible()
+    expect(screen.getByText('담당 부서')).toBeVisible()
+    expect(screen.queryByText('내부 식별값')).toBeNull()
+    expect(screen.queryByRole('button', { name: '승인' })).toBeNull()
+  })
   it('shows what waits as plain characters and sends the note with the decision', async () => {
     approvals.list.mockResolvedValue({ items: [registration()] })
     approvals.decide.mockResolvedValue(registration({ status: 'rejected' }))
@@ -374,7 +634,13 @@ describe('registration requests in the approval inbox', () => {
     expect(screen.queryByRole('group', { name: 'registration_review 결정' })).toBeNull()
 
     await userEvent.type(screen.getByLabelText('등록한 사람에게 남길 말'), '  사내 프록시로  ')
-    await userEvent.click(screen.getByRole('button', { name: '거절' }))
+    const reject = screen.getByRole('button', { name: '거절' })
+    await userEvent.click(reject)
+    expect(approvals.decide).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByLabelText('등록한 사람에게 남길 말')).toHaveValue('  사내 프록시로  ')
+    await userEvent.click(reject)
+    await userEvent.click(screen.getByRole('button', { name: '거절 확인' }))
     await waitFor(() =>
       expect(approvals.decide).toHaveBeenCalledWith('apr-reg', [
         { type: 'reject', message: '사내 프록시로' },
@@ -403,7 +669,7 @@ describe('registration requests in the approval inbox', () => {
     approvals.list.mockResolvedValue({ items: [registration(), request()] })
     render(<ApprovalsPageClient />)
 
-    expect(await screen.findByRole('group', { name: 'send_email 결정' })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: '메일 보내기 결정' })).toBeInTheDocument()
     expect(screen.getByLabelText('등록한 사람에게 남길 말')).toBeInTheDocument()
   })
 })

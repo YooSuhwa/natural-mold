@@ -12,6 +12,7 @@ import {
   XCircleIcon,
   type LucideIcon,
 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
 
 export type PillStatus = 'loading' | 'success' | 'error' | 'cancelled'
@@ -94,6 +95,7 @@ export function CollapsiblePill({
   className,
   titleClassName,
 }: CollapsiblePillProps) {
+  const t = useTranslations('chat.toolDetails')
   const [expanded, setExpanded] = useState(defaultExpanded)
   const userToggledRef = useRef(false)
   const prevDefaultExpandedRef = useRef(defaultExpanded)
@@ -180,7 +182,7 @@ export function CollapsiblePill({
           <button
             type="button"
             onClick={toggleExpanded}
-            aria-label={expanded ? 'Collapse' : 'Expand'}
+            aria-label={t(expanded ? 'collapse' : 'expand')}
             aria-expanded={expanded}
             className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >

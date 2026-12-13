@@ -112,7 +112,7 @@ export function OpenerEditor({ questions, onChange, max = 12 }: OpenerEditorProp
                         if (e.key === 'Enter') saveEdit()
                         if (e.key === 'Escape') cancelEdit()
                       }}
-                      className="h-8 flex-1 shadow-none focus-visible:border-input focus-visible:ring-0 focus-visible:ring-offset-0"
+                      className="h-8 flex-1 shadow-none focus-visible:border-input focus-visible:ring-offset-0"
                     />
                     <Button
                       variant="ghost"
@@ -178,7 +178,7 @@ export function OpenerEditor({ questions, onChange, max = 12 }: OpenerEditorProp
             onKeyDown={(e) => {
               if (e.key === 'Enter') confirmAdd()
             }}
-            className="shadow-none focus-visible:border-input focus-visible:ring-0 focus-visible:ring-offset-0"
+            className="shadow-none focus-visible:border-input focus-visible:ring-offset-0"
           />
         </DialogShell.Body>
         <DialogShell.Footer>

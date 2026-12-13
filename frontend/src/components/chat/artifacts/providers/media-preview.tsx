@@ -4,9 +4,16 @@ import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-r
 function MediaPreview({ artifact }: ArtifactPreviewProps) {
   const src = resolveImageUrl(artifact.preview_url) ?? ''
   if (artifact.artifact_kind === 'audio' || artifact.mime_type.startsWith('audio/')) {
-    return <audio src={src} controls className="w-full" />
+    return <audio aria-label={artifact.display_name} src={src} controls className="w-full" />
   }
-  return <video src={src} controls className="max-h-[520px] w-full bg-background" />
+  return (
+    <video
+      aria-label={artifact.display_name}
+      src={src}
+      controls
+      className="max-h-[520px] w-full bg-background"
+    />
+  )
 }
 
 export const MediaPreviewProvider: ArtifactPreviewProvider = {

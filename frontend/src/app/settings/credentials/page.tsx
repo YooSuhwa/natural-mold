@@ -1,13 +1,15 @@
 'use client'
+import resourceStyle from '@/components/shared/resource-card.module.css'
 
 import { useMemo, useState } from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations, useLocale } from 'next-intl'
 import { KeyRound, Plus } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { StatusChip } from '@/components/shared/status-chip'
 import { SharedWithMeBadge } from '@/components/sharing/resource-share-button'
 import { DomainIcon } from '@/components/shared/icon'
+import { ApiErrorState } from '@/components/shared/api-error-state'
 import { EmptyState } from '@/components/shared/empty-state'
 import { SearchInput } from '@/components/shared/search-input'
 import {
@@ -81,9 +83,9 @@ const CREDENTIAL_CATEGORY_LABEL_KEYS: Record<string, string> = {
   system: 'categories.system',
 }
 
-function formatDate(value: string | null): string {
+function formatDate(value: string | null, locale: string): string {
   if (!value) return ''
-  return formatDisplayDate(value, { fallback: '' })
+  return formatDisplayDate(value, { locale, fallback: '' })
 }
 
 function normalizeStatus(value: string | null | undefined): Exclude<CredentialStatusTab, 'all'> {
@@ -101,7 +103,8 @@ function normalizeStatus(value: string | null | undefined): Exclude<CredentialSt
 
 export default function CredentialsPage() {
   const t = useTranslations('credentials.page')
-  const { data: credentials, isLoading } = useCredentials()
+  const locale = useLocale()
+  const { data: credentials, isLoading, isError, error, refetch } = useCredentials()
   const { data: definitions } = useCredentialTypes()
   const [createOpen, setCreateOpen] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -186,14 +189,20 @@ export default function CredentialsPage() {
         description={t('description')}
         variant="embedded"
         action={
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="size-4" />
-            {t('new')}
-          </Button>
+          !isInitialEmpty && (
+            <Button className="pointer-coarse:min-h-11" onClick={() => setCreateOpen(true)}>
+              <Plus className="size-4" />
+              {t('new')}
+            </Button>
+          )
         }
       >
-        <ResourcePanel>
-          {isInitialEmpty ? (
+        <ResourcePanel tabbed={!isInitialEmpty}>
+          {isError ? (
+            <ResourcePanel.Body>
+              <ApiErrorState error={error} onRetry={() => void refetch()} />
+            </ResourcePanel.Body>
+          ) : isInitialEmpty ? (
             <ResourcePanel.Body>
               <EmptyState
                 icon={<KeyRound className="size-6" />}
@@ -201,7 +210,7 @@ export default function CredentialsPage() {
                 description={t('empty.description')}
                 className="bg-card/50"
                 action={
-                  <Button onClick={() => setCreateOpen(true)}>
+                  <Button className="pointer-coarse:min-h-11" onClick={() => setCreateOpen(true)}>
                     <Plus className="size-4" />
                     {t('empty.action')}
                   </Button>
@@ -253,8 +262,8 @@ export default function CredentialsPage() {
                         fieldCountLabel={t('fieldCount', {
                           count: credential.field_keys.length,
                         })}
-                        lastUsedLabel={formatDate(credential.last_used_at)}
-                        lastTestedLabel={formatDate(credential.last_tested_at)}
+                        lastUsedLabel={formatDate(credential.last_used_at, locale)}
+                        lastTestedLabel={formatDate(credential.last_tested_at, locale)}
                         manageLabel={t('actions.manage')}
                         onOpen={setDetailId}
                       />
@@ -310,7 +319,7 @@ function CredentialCard({
       onClick={() => onOpen(credential.id)}
     >
       <ResourceListCard.Header>
-        <span className={cn('moldy-resource-icon', tone.icon)}>
+        <span className={cn(resourceStyle.icon, tone.icon)}>
           <DomainIcon
             iconId={definition?.icon_id ?? credential.definition_key}
             className="size-4.5"

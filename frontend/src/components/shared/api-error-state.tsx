@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { AlertCircleIcon, LockKeyholeIcon, SearchXIcon } from 'lucide-react'
 
+import { EmptyState } from './empty-state'
 import { PermissionRequiredState } from '@/components/access-requests/permission-required-state'
 import { ReadinessDialog } from '@/components/readiness/readiness-dialog'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -63,6 +64,12 @@ export function ApiErrorState({ error, resource, onRetry, children }: ApiErrorSt
     )
   }
 
+  const neutral = [
+    'not_found',
+    'capability_required',
+    'permission_required',
+    'org_access_denied',
+  ].includes(ui.kind)
   const key = API_ERROR_MESSAGE_KEY[ui.kind]
   const Icon =
     ui.kind === 'not_found'
@@ -70,6 +77,24 @@ export function ApiErrorState({ error, resource, onRetry, children }: ApiErrorSt
       : ui.kind.endsWith('_required') || ui.kind === 'org_access_denied'
         ? LockKeyholeIcon
         : AlertCircleIcon
+  if (neutral)
+    return (
+      <div role="alert" data-error-kind={ui.kind}>
+        <EmptyState
+          kind={ui.kind === 'not_found' ? undefined : 'forbidden'}
+          icon={<Icon aria-hidden />}
+          title={t(`${key}.title`)}
+          description={t(`${key}.description`)}
+          action={
+            children ?? (
+              <Link href="/" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                {t('home')}
+              </Link>
+            )
+          }
+        />
+      </div>
+    )
   const readinessAgent = ui.kind === 'agent_not_ready' ? ui.agentId : null
 
   return (

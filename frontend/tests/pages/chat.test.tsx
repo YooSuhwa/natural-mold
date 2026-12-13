@@ -415,7 +415,7 @@ describe('ChatPage', () => {
       />,
     )
     try {
-      await user.click(screen.getByRole('button', { name: '사이드 채팅' }))
+      await user.click(screen.getByRole('button', { name: '곁가지 대화' }))
       await waitFor(() => {
         const props = runtime.mock.calls.map(([call]) => call)
         for (const id of [parentId, sideId]) {

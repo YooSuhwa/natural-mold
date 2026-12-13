@@ -1,6 +1,7 @@
 'use client'
 
 import { type ReactNode, useMemo } from 'react'
+import { describeTool } from '@/lib/display/tool-labels'
 import { useAuiState } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
 import { CollapsiblePill } from './collapsible-pill'
@@ -40,7 +41,7 @@ function SourceBadges({ domains }: { domains: readonly string[] }) {
         <span
           key={domain}
           title={domain}
-          className="moldy-avatar-chip inline-flex size-5 items-center justify-center moldy-ui-micro font-semibold"
+          className="moldy-avatar-chip inline-flex size-5 items-center justify-center text-xs font-semibold"
         >
           {domainInitial(domain)}
         </span>
@@ -87,7 +88,8 @@ export function ToolGroupContainer({
     return sourceCount > 0 ? `${sourceCount}${SIG_SEP}${domains.join(SIG_SEP)}` : ''
   })
   const key = toolGroupLabelKey(toolName)
-  const label = key ? t(`labels.${key}`) : toolName
+  const catalog = useTranslations('tool.catalog')
+  const label = key ? t(`labels.${key}`) : describeTool(toolName, catalog).display_name
 
   const { domains, sourceCount } = useMemo(() => {
     if (!sourcesSig) return { domains: [] as string[], sourceCount: 0 }

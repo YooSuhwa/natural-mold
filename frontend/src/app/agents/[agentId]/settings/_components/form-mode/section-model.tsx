@@ -37,11 +37,11 @@ export function SectionModel(props: SectionModelProps) {
       <div className="flex items-center justify-between rounded-lg border px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <CpuIcon className="size-4 text-muted-foreground" />
-          <span className="text-sm font-medium">{t('model')}</span>
+          <span className="shrink-0 text-sm font-medium">{t('model')}</span>
           <span className="truncate text-sm text-muted-foreground">{summary}</span>
           {fallbackCount > 0 && (
             <span
-              className="moldy-status-surface moldy-status-warn rounded-md px-1.5 py-0.5 moldy-ui-micro font-medium"
+              className="moldy-status-surface moldy-status-warn rounded-md px-1.5 py-0.5 text-xs font-medium"
               data-testid="section-model-fallback-badge"
             >
               +{fallbackCount} fallback

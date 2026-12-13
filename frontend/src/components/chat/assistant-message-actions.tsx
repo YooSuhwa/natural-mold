@@ -45,7 +45,7 @@ export function MessageTimestamp() {
   const createdAt = useAuiState((s) => (s.message as { createdAt?: Date } | undefined)?.createdAt)
   if (!createdAt) return null
   return (
-    <span className="ml-1 shrink-0 tabular-nums moldy-ui-micro text-muted-foreground">
+    <span className="ml-1 shrink-0 tabular-nums text-xs text-muted-foreground">
       {formatRelativeShort(createdAt, tCommon('yesterday'), undefined, locale)}
     </span>
   )
@@ -224,7 +224,7 @@ export function FeedbackButtons() {
         className={cn(
           MESSAGE_ACTION_CLASS,
           submitted === 'positive'
-            ? 'text-primary-strong'
+            ? 'text-primary-strong-text'
             : 'text-muted-foreground hover:text-foreground',
         )}
         aria-label={t('feedbackUp')}

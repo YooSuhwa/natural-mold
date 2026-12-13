@@ -102,7 +102,8 @@ function QuoteChip({
             }
           >
             <MessageSquareTextIcon className="size-3.5" />
-            <span>{t('quoteNumber', { number })}</span>
+            <span className="shrink-0">{t('quoteNumber', { number })}</span>
+            <span className="max-w-40 truncate text-foreground">{quote.quote}</span>
           </TooltipTrigger>
           <TooltipContent
             id={previewId}

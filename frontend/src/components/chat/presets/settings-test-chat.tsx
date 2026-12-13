@@ -98,7 +98,7 @@ function SettingsTestConversation({
         agentName,
         emptyContent: (
           <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
-            <MessageSquareIcon className="mb-3 size-8 text-primary-strong/40" />
+            <MessageSquareIcon className="mb-3 size-8 text-primary-strong-text" />
             <p className="text-sm font-medium">{t('tabs.test')}</p>
           </div>
         ),

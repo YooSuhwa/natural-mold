@@ -142,7 +142,7 @@ export function MemoryVectorCard() {
               {user?.is_super_user ? (
                 <>
                   {' '}
-                  <Link href="/settings/models" className="text-primary-strong underline">
+                  <Link href="/settings/models" className="text-primary-strong-text underline">
                     {t('registerHint')}
                   </Link>
                 </>
@@ -296,7 +296,7 @@ function TurnOffDialog({
             />
             {t('drop')}
           </label>
-          <p className="moldy-ui-caption text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {dropVectors ? t('dropHelp') : t('keepHelp')}
           </p>
         </div>

@@ -12,7 +12,12 @@ from app.authz.tenant_scoping import tenant_role_query
 from app.config import settings
 from app.database import is_postgres
 from app.exceptions import AppError
-from app.feature_settings import CHAT_STEER, CHAT_WORK_NOTIFICATIONS, FEATURES_KEY
+from app.feature_settings import (
+    AGENTS_ASYNC_SUBAGENTS,
+    CHAT_STEER,
+    CHAT_WORK_NOTIFICATIONS,
+    FEATURES_KEY,
+)
 from app.models.organization import (
     Organization,
     OrganizationMember,
@@ -58,10 +63,14 @@ async def seed_e2e_scope(db: AsyncSession, user: User) -> None:
         await db.flush()
     features = (tenant.settings or {}).get(FEATURES_KEY)
     defaults = {CHAT_STEER: True}
+    independent_jobs = (
+        settings.e2e_independent_jobs_enabled and settings.independent_chat_jobs_enabled
+    )
+    if independent_jobs:
+        defaults[AGENTS_ASYNC_SUBAGENTS] = True
     if (
-        E2E_ORG_ID in settings.conversation_goal_org_ids
-        and settings.chat_work_notifications_enabled
-    ):
+        E2E_ORG_ID in settings.conversation_goal_org_ids or independent_jobs
+    ) and settings.chat_work_notifications_enabled:
         defaults[CHAT_WORK_NOTIFICATIONS] = True
     allowed = {**defaults, **(features if isinstance(features, dict) else {})}
     if allowed != features:

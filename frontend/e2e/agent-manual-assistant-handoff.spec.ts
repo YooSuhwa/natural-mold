@@ -26,7 +26,9 @@ test('recovers a lost manual creation response and sends the first Assistant tur
       oldPaths.push(outgoing.url())
   })
   await page.route('**/api/agents/manual-handoff', async (route) => {
-    const body = z.object({ client_request_id: z.string().uuid() }).parse(route.request().postDataJSON())
+    const body = z
+      .object({ client_request_id: z.string().uuid() })
+      .parse(route.request().postDataJSON())
     attempts.push(body.client_request_id)
     const response = await route.fetch()
     expect(response.status()).toBe(201)
@@ -38,7 +40,7 @@ test('recovers a lost manual creation response and sends the first Assistant tur
 
   await page.goto('/agents/new/manual')
   await page.getByPlaceholder('에이전트 이름').fill(agentName)
-  const tab = page.getByRole('tabpanel', { name: 'Fix 에이전트' })
+  const tab = page.getByRole('tabpanel', { name: '대화로 수정하기' })
   await tab.locator('textarea[data-moldy-composer-input="true"]').fill(text)
   await tab.getByRole('button', { name: '전송' }).click()
   await expect(page.getByRole('button', { name: '다시 시도', exact: true })).toBeVisible()
@@ -56,9 +58,9 @@ test('recovers a lost manual creation response and sends the first Assistant tur
   expect(new URL(page.url()).pathname).toBe(`/agents/${resultIds[0]}/settings`)
   expect(started).toEqual([expect.stringMatching(/^assistant-initial:/)])
   expect(oldPaths).toEqual([])
-  const agents = z.array(z.object({ id: z.string(), name: z.string() })).parse(
-    await apiGetJson(request, `${API_BASE}/api/agents`),
-  )
+  const agents = z
+    .array(z.object({ id: z.string(), name: z.string() }))
+    .parse(await apiGetJson(request, `${API_BASE}/api/agents`))
   expect(agents.filter((agent) => agent.name === agentName)).toEqual([
     { id: resultIds[0], name: agentName },
   ])

@@ -142,17 +142,33 @@ export function ApplyNowControl({
   const t = useTranslations('chat.applyNow')
   const tSteer = useTranslations('chat.runSteer')
   const isEmpty = useAuiState((state) => state.composer.isEmpty)
-  const reason = !steer.visible
-    ? null
-    : !steer.textOnly
-      ? tSteer('textOnly')
-      : steer.attachmentsNotReady
-        ? tSteer('attachmentsNotReady')
-        : steer.tooManyAttachments
-          ? tSteer('tooManyAttachments', { limit: MAX_STEER_ATTACHMENTS })
-          : steer.overLimit
-            ? tSteer('tooLong', { limit: MAX_STEER_CHARS })
-            : null
+  const pendingSend = pending || steer.submitting
+  const action = pendingSend
+    ? t('sending')
+    : steer.retryOriginal
+      ? tSteer('retry')
+      : steer.held
+        ? t('afterApproval')
+        : t('sameRun')
+  const reason = pendingSend
+    ? t('sending')
+    : isEmpty
+      ? t('empty')
+      : !steer.visible
+        ? null
+        : !steer.textOnly
+          ? tSteer('textOnly')
+          : steer.attachmentsNotReady
+            ? tSteer('attachmentsNotReady')
+            : steer.tooManyAttachments
+              ? tSteer('tooManyAttachments', { limit: MAX_STEER_ATTACHMENTS })
+              : steer.overLimit
+                ? tSteer('tooLong', { limit: MAX_STEER_CHARS })
+                : steer.held
+                  ? t('holdHint')
+                  : steer.disabled
+                    ? tSteer('unavailable')
+                    : null
 
   return (
     <>
@@ -163,17 +179,17 @@ export function ApplyNowControl({
               type="button"
               size="sm"
               disabled={steer.disabled || pending}
-              title={reason ?? t('sameRun')}
+              title={reason ?? action}
               data-moldy-run-steer-send
               onClick={() => {
                 steer.send()
                 onOpenChange(false)
               }}
             >
-              {steer.retryOriginal ? tSteer('retry') : t('sameRun')}
+              {action}
             </Button>
           )}
-          {allowRestart && (
+          {allowRestart && !steer.held && (
             <Button
               type="button"
               size="sm"
@@ -200,22 +216,26 @@ export function ApplyNowControl({
           >
             <XIcon className="size-3.5" />
           </Button>
-          {reason && <span className="text-xs text-muted-foreground">{reason}</span>}
         </div>
       ) : (
         <Button
           type="button"
-          size="icon-sm"
+          size="sm"
           variant="outline"
           className="rounded-full"
-          disabled={isEmpty || pending}
-          aria-label={t('label')}
-          title={t('label')}
+          disabled={isEmpty || pendingSend || (steer.held && steer.disabled)}
+          title={reason ?? t('label')}
           data-moldy-queue-steer-new
-          onClick={() => onOpenChange(true)}
+          onClick={() => (steer.held ? steer.send() : onOpenChange(true))}
         >
           <FastForwardIcon className="size-4" />
+          {steer.held || pendingSend ? action : t('label')}
         </Button>
+      )}
+      {reason && (
+        <span role="status" className="text-xs text-muted-foreground">
+          {reason}
+        </span>
       )}
       {steer.errorMessage && (
         <span role="status" className="text-xs text-destructive">

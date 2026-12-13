@@ -226,6 +226,11 @@ export function toMoldyRunActivities(
     let kind: RunActivity['kind']
     let status: RunActivity['status'] = 'complete'
     switch (activity.activityType) {
+      case 'moldy.file_registration_failed':
+        if (activity.content.failed !== true) continue
+        kind = 'artifact'
+        status = 'error'
+        break
       case 'moldy.file_event':
         kind = 'artifact'
         if (activity.content.op === 'failed') status = 'error'

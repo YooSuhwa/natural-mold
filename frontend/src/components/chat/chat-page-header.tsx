@@ -10,7 +10,7 @@ import {
 import { useTranslations } from 'next-intl'
 import { AgentContextPopover } from '@/components/agent/agent-context-popover'
 import { agentCan } from '@/lib/authz/permissions'
-import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/shared/icon-button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,9 +19,11 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Agent } from '@/lib/types'
+import { ConversationTransferItems, type ConversationTransferProps } from './conversation-transfers'
 import { SideChatToggle } from '@/components/chat/side-chat/side-chat-panel'
 
 interface ChatPageHeaderProps {
+  readonly transfer?: Omit<ConversationTransferProps, 'agentId'>
   readonly agent: Agent | undefined
   readonly agentId: string
   readonly title: string | null | undefined
@@ -32,6 +34,7 @@ interface ChatPageHeaderProps {
 }
 
 export function ChatPageHeader({
+  transfer,
   agent,
   agentId,
   title,
@@ -52,33 +55,31 @@ export function ChatPageHeader({
       </div>
       <div className="flex items-center gap-1">
         <SideChatToggle />
-        <Button
+        <IconButton
           variant="ghost"
           size="icon-sm"
-          aria-label={t('artifacts')}
+          label={t('artifacts')}
           onClick={onToggleArtifacts}
         >
           <FilesIcon className="size-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t('traceDebugger')}
-          onClick={onOpenTrace}
-        >
+        </IconButton>
+        <IconButton variant="ghost" size="icon-sm" label={t('traceDebugger')} onClick={onOpenTrace}>
           <ActivityIcon className="size-4" />
-        </Button>
+        </IconButton>
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button variant="ghost" size="icon-sm" aria-label={t('menu')} />}
-          >
-            <MoreHorizontalIcon className="size-4" />
-          </DropdownMenuTrigger>
+            render={
+              <IconButton variant="ghost" size="icon-sm" label={t('menu')}>
+                <MoreHorizontalIcon className="size-4" />
+              </IconButton>
+            }
+          />
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={onNewConversation}>
               <SquarePenIcon />
               {t('newConversation')}
             </DropdownMenuItem>
+            {transfer && <ConversationTransferItems {...transfer} agentId={agentId} />}
             {agentCan(agent, 'can_view_config') ? (
               <DropdownMenuItem onClick={onOpenSettings}>
                 <Settings2Icon />

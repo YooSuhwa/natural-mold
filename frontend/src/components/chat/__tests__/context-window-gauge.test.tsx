@@ -60,7 +60,7 @@ describe('ContextWindowGauge', () => {
     expect(container.querySelector('.text-status-danger')).not.toBeNull()
   })
 
-  it('context_window null: 숨기지 않고 비활성 + "한도 미설정" 표시', () => {
+  it('한도가 없을 때도 미설정 안내를 일반 텍스트 대비로 표시하고 한도 패널을 열 수 있다', () => {
     render(
       <ContextWindowGauge
         usage={usage({ prompt_tokens: 500000 })}
@@ -70,7 +70,10 @@ describe('ContextWindowGauge', () => {
     )
     const trigger = screen.getByRole('button')
     expect(trigger).toBeInTheDocument()
-    expect(trigger.textContent).toContain('미설정')
+    expect(trigger).toBeEnabled()
+    const unset = screen.getByText('미설정')
+    expect(unset.closest('.text-muted-foreground')).toBeInTheDocument()
+    expect(unset.closest('[class*="text-muted-foreground/"]')).toBeNull()
     expect(trigger).toHaveAttribute(
       'aria-label',
       '컨텍스트와 사용 한도 열기 · 컨텍스트 크기 미설정',

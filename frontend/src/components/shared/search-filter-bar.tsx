@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 interface SearchFilterBarProps {
   value: string
   onValueChange: (value: string) => void
+  onComposing?: (active: boolean) => void
   searchLabel: string
   placeholder?: string
   resetLabel?: string
@@ -22,6 +23,7 @@ export function SearchFilterBar({
   value,
   onValueChange,
   searchLabel,
+  onComposing,
   placeholder,
   resetLabel,
   onReset,
@@ -39,6 +41,8 @@ export function SearchFilterBar({
       <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
         <SearchInput
           value={value}
+          onCompositionStart={() => onComposing?.(true)}
+          onCompositionEnd={() => onComposing?.(false)}
           onChange={(event) => onValueChange(event.currentTarget.value)}
           aria-label={searchLabel}
           placeholder={placeholder}

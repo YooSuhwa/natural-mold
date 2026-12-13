@@ -80,7 +80,7 @@ function Choice<T extends string>({
 }) {
   return (
     <fieldset disabled={disabled} className="space-y-1.5">
-      <legend className="moldy-ui-label">{label}</legend>
+      <legend className="text-xs">{label}</legend>
       <div className="flex flex-wrap gap-1.5">
         {choices.map((choice) => (
           <Button
@@ -271,7 +271,7 @@ function ConversationGateForm({
             </div>
           ))}
         </dl>
-        <p className="moldy-ui-caption break-all text-muted-foreground">
+        <p className="text-xs break-all text-muted-foreground">
           {t('policyVersion', { version: settings.policy_version })}
         </p>
       </div>

@@ -131,7 +131,7 @@ function PolicyForm({ scope, policies }: { scope: CompanyScope; policies: Tenant
     >
       <div className="space-y-5">
         <fieldset className="space-y-2">
-          <legend className="moldy-ui-label text-foreground">{t('publish.label')}</legend>
+          <legend className="text-xs text-foreground">{t('publish.label')}</legend>
           <p className="text-sm text-muted-foreground">{t('publish.description')}</p>
           <div className="flex flex-wrap gap-2">
             {PUBLISH_POLICIES.map((option) => (
@@ -165,7 +165,7 @@ function PolicyForm({ scope, policies }: { scope: CompanyScope; policies: Tenant
           />
         </FormFieldShell>
         <fieldset className="space-y-2">
-          <legend className="moldy-ui-label text-foreground">{t('refusalRetry.label')}</legend>
+          <legend className="text-xs text-foreground">{t('refusalRetry.label')}</legend>
           <p className="text-sm text-muted-foreground">{t('refusalRetry.description')}</p>
           <div className="flex flex-wrap gap-2">
             {REFUSAL_RETRY_MODES.map((option) => (

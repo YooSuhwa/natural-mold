@@ -60,7 +60,11 @@ module.exports = async function ({
   async function openInbox(record, status) {
     await page.goto(status === 'pending' ? '/approvals' : '/approvals?tab=done')
     const card = cardFor(record.chatPath)
-    await expect(card).toContainText(command, { timeout: 30_000 })
+    await expect(card).toContainText(messages.tool.catalog.builtins.document.name, {
+      timeout: 30_000,
+    })
+    await expect(card).not.toContainText(command)
+    await expect(card).not.toContainText(example.reportInput)
     await expect(card).not.toContainText('e2e-docx.json')
     return card
   }
@@ -68,17 +72,22 @@ module.exports = async function ({
   const approved = await requestReport(example.reportTitle)
   await step('chat-approval-pending')
   const pending = await openInbox(approved, 'pending')
-  await expect(
-    pending.getByRole('button', { name: inbox.decision.approve, pressed: true, exact: true }),
-  ).toBeVisible()
+  const approve = pending.getByRole('button', { name: inbox.decision.approve, exact: true })
+  const submit = pending.getByRole('button', { name: inbox.submit, exact: true })
+  await expect(approve).toHaveAttribute('aria-pressed', 'false')
+  await expect(submit).toBeDisabled()
   await step('approval-inbox-pending')
+  await approve.click()
+  await expect(approve).toHaveAttribute('aria-pressed', 'true')
+  await expect(submit).toBeEnabled()
+  expect(await artifacts(approved.id)).toEqual([])
   const [decision] = await Promise.all([
     page.waitForResponse(
       (response) =>
         /\/api\/approvals\/[^/]+\/decision$/.test(new URL(response.url()).pathname) &&
         response.request().method() === 'POST',
     ),
-    pending.getByRole('button', { name: inbox.submit, exact: true }).click(),
+    submit.click(),
   ])
   expect(decision.ok()).toBe(true)
   expect((await decision.json()).status).toBe('approved')

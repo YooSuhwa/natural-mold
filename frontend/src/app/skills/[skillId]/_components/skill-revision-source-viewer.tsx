@@ -50,14 +50,14 @@ export function SkillRevisionSourceViewer({
 
   const footer = (
     <>
-      <span className="moldy-ui-micro mr-auto flex items-center gap-1.5 text-muted-foreground">
+      <span className="text-xs mr-auto flex items-center gap-1.5 text-muted-foreground">
         <History className="size-3.5" />
         {detail
           ? t('revisionSourceLabel', { number: detail.revision_number })
           : detailError
             ? t('revisionSourceError')
             : t('revisionSourceLoading')}
-        <Badge variant="secondary" className="moldy-ui-micro">
+        <Badge variant="secondary" className="text-xs">
           {t('readOnly')}
         </Badge>
       </span>
@@ -122,7 +122,7 @@ export function SkillRevisionSourceViewer({
           >
             <FileIcon className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
-            <span className="moldy-ui-micro shrink-0 text-muted-foreground">
+            <span className="text-xs shrink-0 text-muted-foreground">
               {file.is_binary ? t('binaryFile') : formatDisplayBytes(file.size)}
             </span>
           </button>

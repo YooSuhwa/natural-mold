@@ -28,7 +28,7 @@ export function ModelCatalogToolbar({
 }: Props) {
   const t = useTranslations('model')
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3">
       <label
         htmlFor="only-with-ranking"
         className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"

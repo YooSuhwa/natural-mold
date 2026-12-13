@@ -3,7 +3,7 @@
 import { use, useMemo } from 'react'
 import Link from 'next/link'
 import { AlertCircleIcon, ArrowLeftIcon, MessageSquareIcon } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 
 import { AgentAvatar } from '@/components/agent/agent-avatar'
 import { MoldyChat } from '@/components/chat/moldy-chat'
@@ -65,9 +65,9 @@ function SharedHeader() {
       <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-5 sm:px-6">
         <Link
           href="/"
-          className="flex items-center gap-2 text-sm font-semibold text-foreground hover:text-primary-strong"
+          className="flex items-center gap-2 text-sm font-semibold text-foreground hover:text-primary-strong-text"
         >
-          <span className="flex size-7 items-center justify-center rounded-lg bg-primary-strong/15 text-primary-strong">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-primary-strong/15 text-primary-strong-text">
             <span aria-hidden className="text-base">
               M
             </span>
@@ -83,27 +83,27 @@ function SharedHeader() {
 }
 
 function Hero({ data, messageCount }: { data: SharedConversationView; messageCount: number }) {
+  const locale = useLocale()
+
   const t = useTranslations('sharedConversation')
   const readingMinutes = useReadingMinutes(data.messages)
   const dateLabel = useMemo(
-    () => formatLongDate(data.conversation_created_at),
-    [data.conversation_created_at],
+    () => formatLongDate(data.conversation_created_at, locale),
+    [data.conversation_created_at, locale],
   )
 
   return (
     <section className="pt-16 pb-2 text-center sm:pt-24">
-      <p className="moldy-ui-caption moldy-ui-eyebrow font-semibold text-muted-foreground">
-        {t('eyebrow')}
-      </p>
-      <h1 className="mt-5 text-3xl font-light leading-tight text-foreground sm:text-4xl">
+      <p className="text-xs font-semibold text-muted-foreground">{t('eyebrow')}</p>
+      <h1 className="mt-5 text-heading wrap-anywhere text-foreground">
         {data.conversation_title ?? t('titleFallback')}
       </h1>
 
       <div className="mt-10 flex items-center justify-center gap-3">
         <AgentAvatar imageUrl={data.agent.image_url} name={data.agent.name} size="md" />
-        <div className="text-left">
+        <div className="min-w-0 text-left wrap-anywhere">
           <p className="text-sm font-semibold text-foreground">{data.agent.name}</p>
-          <p className="moldy-ui-caption tracking-wide text-muted-foreground">{dateLabel}</p>
+          <p className="text-xs tracking-wide text-muted-foreground">{dateLabel}</p>
         </div>
       </div>
 
@@ -124,7 +124,7 @@ function Hero({ data, messageCount }: { data: SharedConversationView; messageCou
         </div>
         {data.agent.description ? (
           <p
-            className="max-w-lg text-center text-xs leading-relaxed text-muted-foreground"
+            className="max-w-lg text-center text-xs leading-relaxed wrap-anywhere text-muted-foreground"
             data-slot="share-hero-description"
           >
             {data.agent.description}
@@ -148,8 +148,10 @@ function EmptyConversation() {
 }
 
 function SharedFooter({ messageCount, createdAt }: { messageCount: number; createdAt: string }) {
+  const locale = useLocale()
+
   const t = useTranslations('sharedConversation')
-  const dateLabel = useMemo(() => formatMediumDate(createdAt), [createdAt])
+  const dateLabel = useMemo(() => formatMediumDate(createdAt, locale), [createdAt, locale])
 
   return (
     <footer className="mx-auto mt-10 w-full max-w-3xl px-5 pb-12 sm:px-6">
@@ -167,7 +169,7 @@ function SharedFooter({ messageCount, createdAt }: { messageCount: number; creat
         </Link>
       </div>
 
-      <div className="mt-6 flex flex-col items-center gap-2 moldy-ui-caption text-muted-foreground sm:flex-row sm:justify-between">
+      <div className="mt-6 flex flex-col items-center gap-2 text-xs text-muted-foreground sm:flex-row sm:justify-between">
         <div className="flex items-center gap-2">
           <span>{dateLabel}</span>
           <span className="size-0.5 rounded-full bg-border" />
@@ -212,7 +214,7 @@ function SharedSkeleton() {
 function SharedError() {
   const t = useTranslations('sharedConversation')
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-6 text-center">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-background px-6 text-center">
       <div className="moldy-error-icon mb-4 size-14">
         <AlertCircleIcon className="size-6" />
       </div>
@@ -222,7 +224,7 @@ function SharedError() {
         <ArrowLeftIcon className="size-4" />
         {t('error.home')}
       </Link>
-    </div>
+    </main>
   )
 }
 

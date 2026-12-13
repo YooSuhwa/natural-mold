@@ -82,7 +82,7 @@ export function CompanyModelsTab({ tenantId }: { tenantId: string }) {
               <TableRow key={model.id}>
                 <TableCell>
                   <span className="block text-sm">{model.display_name}</span>
-                  <span className="moldy-ui-caption text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     {model.provider} / {model.model_name}
                   </span>
                   <span className="mt-1 block">

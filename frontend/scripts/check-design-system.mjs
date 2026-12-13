@@ -1,4 +1,4 @@
-
+import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,14 +15,54 @@ const SKIP_PATH_PARTS = new Set([
   'tests',
 ])
 
-const SKIP_FILE_PATTERNS = [
-  /\.test\.[cm]?[tj]sx?$/,
-  /\.spec\.[cm]?[tj]sx?$/,
-  /(^|\/)src\/components\/ui\//,
-]
+const SKIP_FILE_PATTERNS = [/\.test\.[cm]?[tj]sx?$/, /\.spec\.[cm]?[tj]sx?$/]
 
 const SURFACE_CLASS_TOKEN_RE = /(?<![A-Za-z0-9_-])(?:moldy-card|moldy-panel)(?![A-Za-z0-9_-])/
 const MOLDY_CARD_CLASS_TOKEN_RE = /(?<![A-Za-z0-9_-])moldy-card(?![A-Za-z0-9_-])/
+
+const CONTRAST_RULES = [
+  {
+    id: 'danger-text-contrast',
+    pattern: /\b(?:bg-destructive\/\d+[^'"\x60<>]*?\btext-destructive\b|text-destructive\b[^'"\x60<>]*?\bbg-destructive\/\d+)/g,
+    message: 'pair text-status-danger-text with bg-status-danger-bg for destructive actions',
+  },
+  {
+    id: 'primary-text-contrast',
+    pattern: /(?<![\w-])text-primary-strong(?![\w-])/g,
+    message: 'use text-primary-strong-text for standalone foregrounds',
+  },
+  {
+    id: 'focus-ring-contrast',
+    pattern:
+      /(?<![\w-])(?:ring-(?:ring|sidebar-ring)|outline-ring|(?:focus(?:-visible|-within)?|aria-invalid):ring-destructive)\//g,
+    message: 'use an opaque focus ring in both color schemes',
+  },
+]
+
+const SYSTEM_RULES = [
+  {
+    id: 'unregistered-utility',
+    pattern:
+      /\b(?:rounded(?:-[trblse]{1,2})?-(?:\[[^\]]+\]|[3-9]xl)|text-(?:[4-9]xl|xxs)|shadow-(?:xs|2xs|inner)|(?:bg|text|border|ring|outline|fill|stroke|from|via|to)-(?:white|black))\b|\brounded(?:-[trblse]{1,2})?-\[[^\]]+\]/g,
+    message: 'choose a registered color, type size, radius or elevation',
+  },
+  {
+    id: 'raw-color-utility',
+    pattern:
+      /\b(?:bg|text|border|ring|outline|fill|stroke|from|via|to|decoration|shadow)-\[(?:color:)?(?:#|(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\()/gi,
+    message: 'map literal colors into the shared theme',
+  },
+  {
+    id: 'focus-ring-disabled',
+    pattern: /\bfocus(?:-visible|-within)?:!?ring-0\b/g,
+    message: 'keep keyboard focus visible on every interactive surface',
+  },
+  {
+    id: 'off-scale-font',
+    pattern: /\bfont-size\s*:\s*[.\d]+(?:px|rem)\b/g,
+    message: 'reference the shared type scale in CSS',
+  },
+]
 
 const ZERO_TOLERANCE_RULES = [
   {
@@ -79,192 +119,270 @@ const ZERO_TOLERANCE_RULES = [
   },
 ]
 
+const legacyReview = {
+  owner: 'Frontend design system maintainers',
+  expires: '2027-03-31',
+  removeWhen:
+    'Replace the listed layout, drawing or geometry with a shared primitive, or remove the feature.',
+}
+
+export function validateException(entry, today = new Date().toISOString().slice(0, 10)) {
+  for (const field of ['reason', 'owner', 'removeWhen']) {
+    assert(typeof entry[field] === 'string' && entry[field].trim(), 'Missing exception ' + field)
+  }
+  const paths = entry.paths ?? [entry.filePath]
+  assert(Array.isArray(paths) && paths.length > 0)
+  for (const file of paths) {
+    assert(
+      /^src\/.+\.(tsx?|css)$/.test(file) && !/[*?\\]|\.\./.test(file),
+      'Invalid exception file ' + file,
+    )
+  }
+  const date = entry.expires
+  assert(
+    /^\d{4}-\d{2}-\d{2}$/.test(date) && new Date(date).toISOString().slice(0, 10) === date,
+    'Invalid expiry for ' + paths.join(', '),
+  )
+  assert(date >= today, 'Expired exception for ' + paths.join(', ') + ' (' + entry.owner + ')')
+}
+
 const ARBITRARY_LAYOUT_ALLOWLIST = [
   {
+    ...legacyReview,
     filePath: 'src/app/dashboard-page-client.tsx',
     tokenPattern: /^grid-cols-\[1\.4fr_1fr\]$/,
     reason: 'dashboard primary/secondary metric balance',
   },
   {
+    ...legacyReview,
     filePath: 'src/app/agents/[agentId]/conversations/[conversationId]/traces/page.tsx',
     tokenPattern: /^h-\[calc\(100vh-12rem\)\]$/,
     reason: 'trace route loading skeleton fills remaining viewport height',
   },
   {
+    ...legacyReview,
     filePath: 'src/app/agents/[agentId]/settings/page.tsx',
     tokenPattern: /^min-h-\[420px\]$/,
     reason: 'settings form route keeps a stable editor shell floor',
   },
   {
+    ...legacyReview,
     filePath: 'src/app/agents/[agentId]/visual-settings/page.tsx',
     tokenPattern: /^h-\[calc\(100vh-10rem\)\]$/,
     reason: 'visual builder loading skeleton fills remaining viewport height',
   },
   {
+    ...legacyReview,
     filePath: 'src/app/agents/new/manual/page.tsx',
     tokenPattern: /^(?:h-\[calc\(100vh-10rem\)\]|min-h-\[420px\])$/,
     reason: 'manual builder route keeps a stable editor shell floor',
   },
   {
+    ...legacyReview,
     filePath: 'src/app/marketplace/[item-id]/_components/marketplace-detail-cards.tsx',
     tokenPattern: /^grid-cols-\[120px_1fr\]$/,
     reason: 'marketplace metadata label/value grid',
   },
   {
+    ...legacyReview,
     filePath: 'src/app/settings/_components/audit-events-content.tsx',
     tokenPattern:
       /^grid-cols-\[(?:minmax\(0,1fr\)_180px_150px|minmax\(0,1fr\)_340px|170px_minmax\(0,1fr\)_160px|96px_minmax\(0,1fr\))\]$/,
     reason: 'audit event rows use table-like responsive columns',
   },
   {
+    ...legacyReview,
     filePath: 'src/app/settings/loading.tsx',
     tokenPattern: /^grid-cols-\[minmax\(0,1fr\)_280px\]$/,
     reason: 'settings skeleton mirrors the settings navigation rail layout',
   },
   {
+    ...legacyReview,
     filePath: 'src/app/settings/page.tsx',
     tokenPattern: /^grid-cols-\[minmax\(0,1fr\)_280px\]$/,
     reason: 'settings layout keeps a fixed secondary navigation rail',
   },
   {
+    ...legacyReview,
     filePath: 'src/app/settings/usage/page.tsx',
     tokenPattern: /^max-h-\[420px\]$/,
     reason: 'usage table scroll viewport',
   },
   {
+    ...legacyReview,
     filePath: 'src/app/shared/[shareId]/page.tsx',
     tokenPattern: /^max-w-\[85%\]$/,
     reason: 'shared transcript bubble width ratio',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent-prism/SpanCard/SpanCardConnector.tsx',
     tokenPattern: /^h-\[7px\]$/,
     reason: 'trace connector pixel alignment',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent-prism/TraceViewer/TraceViewer.tsx',
     tokenPattern: /^h-\[calc\(100vh-50px\)\]$/,
     reason: 'trace viewer fills viewport below its toolbar',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent/sub-agents-dialog.tsx',
     tokenPattern: /^(?:h|max-h)-\[60vh\]$/,
     reason: 'dual-column picker uses viewport-bound scroll regions',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent/visual-settings/dialogs/middlewares-dialog.tsx',
     tokenPattern: /^(?:h|max-h)-\[60vh\]$/,
     reason: 'visual builder picker uses viewport-bound scroll regions',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent/visual-settings/dialogs/tools-skills-current-column.tsx',
     tokenPattern: /^(?:h|max-h)-\[60vh\]$/,
     reason: 'visual builder current-item column uses viewport-bound scroll regions',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent/visual-settings/nodes/agent-node.tsx',
     tokenPattern: /^h-\[600px\]$/,
     reason: 'React Flow agent detail pane needs a stable inspection height',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/artifacts/artifact-library-content.tsx',
     tokenPattern:
       /^(?:grid-cols-\[minmax\(360px,0\.95fr\)_minmax\(420px,1\.05fr\)\]|min-h-\[420px\]|max-h-\[(?:640|680)px\])$/,
     reason: 'artifact library master/detail panes need bounded inspection areas',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/artifacts/artifact-library-filters.tsx',
     tokenPattern: /^grid-cols-\[minmax\(220px,1fr\)_160px_180px_150px_150px\]$/,
     reason: 'artifact filter controls keep scan-friendly column widths',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/auth/UserMenu.tsx',
     tokenPattern: /^w-\[--anchor-width\]$/,
     reason: 'dropdown content follows the trigger width CSS variable',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/assistant-thread-message-renderers.tsx',
     tokenPattern: /^max-w-\[80%\]$/,
     reason: 'chat message bubbles use a transcript column ratio',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/builder-overrides.tsx',
     tokenPattern: /^max-w-\[72%\]$/,
     reason: 'builder override bubbles use a narrower transcript ratio',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/chat-image.tsx',
     tokenPattern:
       /^(?:(?:h|max-h)-\[calc\(100vh-2rem\)\]|(?:w|max-w)-\[calc\(100vw-2rem\)\]|w-\[min\(calc\(100vw-2rem\),1200px\)\])$/,
     reason: 'fullscreen image preview is viewport-clamped',
   },
   {
-    filePattern: /^src\/components\/chat\/artifacts\/providers\/.+\.tsx$/,
+    ...legacyReview,
+    paths: [
+      'src/components/chat/artifacts/providers/code-preview.tsx',
+      'src/components/chat/artifacts/providers/docx-preview.tsx',
+      'src/components/chat/artifacts/providers/html-preview.tsx',
+      'src/components/chat/artifacts/providers/hwp-preview.tsx',
+      'src/components/chat/artifacts/providers/image-preview.tsx',
+      'src/components/chat/artifacts/providers/json-data-preview.tsx',
+      'src/components/chat/artifacts/providers/media-preview.tsx',
+      'src/components/chat/artifacts/providers/pdf-preview.tsx',
+      'src/components/chat/artifacts/providers/structured-data-preview.tsx',
+      'src/components/chat/artifacts/providers/structured-value-tree.tsx',
+      'src/components/chat/artifacts/providers/table-data-preview.tsx',
+      'src/components/chat/artifacts/providers/text-preview.tsx',
+      'src/components/chat/artifacts/providers/xlsx-preview.tsx',
+    ],
     tokenPattern: /^(?:(?:h|max-h)-\[(?:520|620)px\]|w-\[(?:125|150)%\])$/,
     reason: 'artifact previews use bounded inspection panes and zoom widths',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/independent-job-panel.tsx',
     tokenPattern: /^max-h-\[50vh\]$/,
     reason: 'task approval cards are viewport-clamped so the composer stays on screen',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/right-rail/tool-result-panel-content.tsx',
     tokenPattern: /^max-h-\[60vh\]$/,
     reason: 'tool output preview is viewport-clamped',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/tool-ui/memory-tool-ui.tsx',
     tokenPattern: /^max-w-\[min\(34rem,54vw\)\]$/,
     reason: 'memory item content truncates at a responsive formula',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/trace-debugger-view.tsx',
     tokenPattern: /^grid-cols-\[280px_minmax\(420px,1fr\)_minmax\(360px,42%\)\]$/,
     reason: 'trace debugger uses a fixed three-pane inspection grid',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/credential/credential-create-modal.tsx',
     tokenPattern: /^max-h-\[40vh\]$/,
     reason: 'credential field list is viewport-clamped inside a modal',
   },
   {
+    ...legacyReview,
     filePath: 'src/features/schedules/components/schedule-form.tsx',
     tokenPattern: /^grid-cols-\[minmax\(0,0\.9fr\)_minmax\(0,1\.1fr\)\]$/,
     reason: 'schedule form keeps primary settings and review panels balanced',
   },
   {
+    ...legacyReview,
     filePath: 'src/lib/design-tokens.ts',
     tokenPattern:
       /^(?:w-\[(?:400|560|720|920|1080)px\]|h-\[(?:480|640|760)px\]|max-h-\[calc\(100vh-4rem\)\])$/,
     reason: 'dialog dimensions are centralized design tokens consumed by DialogShell',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/model/model-discover-panel.tsx',
     tokenPattern: /^max-h-\[44vh\]$/,
     reason: 'model discovery list is viewport-clamped',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/shared/dialog-shell.tsx',
     tokenPattern: /^max-w-\[calc\(100%-2rem\)\]$/,
     reason: 'mobile dialogs keep a calculated viewport gutter',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/skill/skill-detail-text-editor.tsx',
     tokenPattern: /^min-h-\[400px\]$/,
     reason: 'text skill editor keeps a minimum writing area',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/skill/skill-evaluation-tab.tsx',
     tokenPattern: /^grid-cols-\[minmax\(0,0\.9fr\)_minmax\(20rem,1fr\)\]$/,
     reason: 'skill evaluation keeps form/result split panes',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/skill/skill-file-editor-pane.tsx',
     tokenPattern: /^max-h-\[420px\]$/,
     reason: 'package image preview is capped inside the editor pane',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/skill/skill-history-tab.tsx',
     tokenPattern: /^grid-cols-\[minmax\(0,1fr\)_minmax\(18rem,0\.85fr\)\]$/,
     reason: 'skill history keeps version/detail split panes',
@@ -273,42 +391,53 @@ const ARBITRARY_LAYOUT_ALLOWLIST = [
 
 const POSITIONING_UTILITY_ALLOWLIST = [
   {
+    ...legacyReview,
     filePath: 'src/app/shared/[shareId]/page.tsx',
     rulePattern: /^high-z-index-utility$/,
     context: /sticky top-0 z-40/,
     reason: 'shared transcript header must stay above the scrollable conversation',
   },
   {
+    ...legacyReview,
     filePath: 'src/features/schedules/components/schedule-form.tsx',
     rulePattern: /^absolute-overlay-utility$/,
     context: /moldy-popover absolute left-0 right-0 top-full z-20/,
     reason: 'schedule form timezone picker is an anchored popover',
   },
   {
+    ...legacyReview,
     filePath: 'src/app/agents/[agentId]/settings/_components/right-panel/settings-panel.tsx',
     rulePattern: /^absolute-overlay-utility$/,
     context: /absolute inset-0 flex items-center justify-center/,
     reason: 'right-panel save overlay is scoped to its rounded button',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent-prism/DetailsView/DetailsViewContentViewer.tsx',
     rulePattern: /^absolute-overlay-utility$/,
     context: /absolute right-1\.5 top-1\.5 z-10/,
     reason: 'Agent Prism raw data copy action floats inside the code viewer',
   },
   {
-    filePattern: /^src\/components\/agent-prism\/SpanCard\/.+\.tsx$/,
+    ...legacyReview,
+    paths: [
+      'src/components/agent-prism/SpanCard/SpanCard.tsx',
+      'src/components/agent-prism/SpanCard/SpanCardConnector.tsx',
+      'src/components/agent-prism/SpanCard/SpanCardTimeline.tsx',
+    ],
     rulePattern: /^absolute-overlay-utility$/,
     context: /absolute/,
     reason: 'Agent Prism trace connectors and timeline markers require absolute positioning',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/chat-image.tsx',
     rulePattern: /^absolute-overlay-utility$/,
     context: /!loaded && 'absolute inset-0 opacity-0'/,
     reason: 'image preview keeps unloaded image out of layout flow',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/right-rail/chat-right-rail.tsx',
     rulePattern: /^(?:absolute-overlay-utility|fixed-overlay-utility|high-z-index-utility)$/,
     context:
@@ -316,6 +445,7 @@ const POSITIONING_UTILITY_ALLOWLIST = [
     reason: 'chat right rail owns its resize handle and mobile modal layer',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent/assistant-side-chat-provider.tsx',
     rulePattern: /^absolute-overlay-utility$/,
     context: /moldy-side-panel absolute inset-y-0 right-0/,
@@ -325,6 +455,7 @@ const POSITIONING_UTILITY_ALLOWLIST = [
 
 const TYPOGRAPHY_UTILITY_ALLOWLIST = [
   {
+    ...legacyReview,
     filePath: 'src/components/agent-prism/SpanCard/SpanCard.tsx',
     rulePattern: /^arbitrary-typography-utility$/,
     context: /text-agentprism-foreground max-w-32 truncate text-sm leading-\[14px\]/,
@@ -334,22 +465,27 @@ const TYPOGRAPHY_UTILITY_ALLOWLIST = [
 
 const INLINE_SVG_ALLOWLIST = [
   {
+    ...legacyReview,
     filePath: 'src/components/auth/OfficeSproutPortrait.tsx',
     reason: 'first-party layered login mascot with independently posed hands and eyes',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/shared/health-history-chart.tsx',
     reason: 'data-driven health history chart',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/usage/spend-line-chart.tsx',
     reason: 'data-driven usage spend line chart',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/context-window-gauge.tsx',
     reason: 'data-driven context-window progress ring (SVG donut)',
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent-prism/BrandLogo.tsx',
     reason: 'vendor/brand logos without lucide equivalents',
   },
@@ -357,74 +493,88 @@ const INLINE_SVG_ALLOWLIST = [
 
 const STYLE_ATTRIBUTE_ALLOWLIST = [
   {
+    ...legacyReview,
     filePath: 'src/features/workflows/components/workflow-node.tsx',
     reason: 'React Flow exit handles spread by exit count (a switch has up to eleven exits)',
     context:
       /style=\{exits\.length >= 2 \? \{ left: `\$\{handleLeft\(index, exits\.length\)\}%` \} : undefined\}/,
   },
   {
+    ...legacyReview,
     filePath: 'src/features/workflows/components/workflow-loop-edge.tsx',
     reason: 'React Flow edge label position (EdgeLabelRenderer requires a transform)',
     context:
       /style=\{\{\s*transform:\s*`translate\(-50%, -50%\) translate\(\$\{lane\}px, \$\{labelY\}px\)`\s*\}\}/,
   },
   {
+    ...legacyReview,
     filePath: 'src/features/workflows/components/workflow-edge.tsx',
     reason: 'React Flow edge label position (EdgeLabelRenderer requires a transform)',
     context:
       /style=\{\{\s*transform:\s*`translate\(-50%, -50%\) translate\(\$\{labelX\}px, \$\{labelY\}px\)`\s*\}\}/,
   },
   {
+    ...legacyReview,
     filePath: 'src/components/skill/skill-package-tree.tsx',
     reason: 'tree depth indentation',
     context: /style=\{\{\s*paddingLeft:\s*depth \* 12 \+ 4\s*\}\}/,
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/markdown-code-highlighter.tsx',
     reason: 'react-syntax-highlighter theme object',
     context: /style=\{oneDark\}/,
   },
   {
+    ...legacyReview,
     filePath: 'src/components/usage/spend-bar-chart.tsx',
     reason: 'data-driven bar width',
     context: /style=\{\{\s*width:\s*`\$\{widthPct\}%`\s*\}\}/,
   },
   {
+    ...legacyReview,
     filePath: 'src/components/skill/skill-metric-bar-list.tsx',
     reason: 'data-driven bar width (skill A/B benchmark + version pass-rate bars)',
     context: /style=\{\{\s*width:\s*`\$\{widthPct\}%`\s*\}\}/,
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/context-window-gauge.tsx',
     reason: 'SVG ring stroke-dashoffset for context-window progress ratio',
     context: /style=\{\{\s*strokeDashoffset\s*\}\}/,
   },
   {
+    ...legacyReview,
     filePath: 'src/components/shared/resource-layout.tsx',
     reason: 'resource grid column width API',
     context: /style=\{\{[\s\S]{0,180}gridTemplateColumns:/,
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent-prism/SpanCard/SpanCard.tsx',
     reason: 'Agent Prism trace grid layout',
     context: /style=\{\{[\s\S]{0,240}gridTemplateColumns/,
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent-prism/SpanCard/SpanCard.tsx',
     reason: 'Agent Prism trace content width',
     context: /style=\{\{[\s\S]{0,240}contentWidth/,
   },
   {
+    ...legacyReview,
     filePath: 'src/components/agent-prism/SpanCard/SpanCardTimeline.tsx',
     reason: 'Agent Prism timeline percentages',
     context: /style=\{\{[\s\S]{0,260}startPercent[\s\S]{0,260}widthPercent/,
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/tool-ui/phase-timeline-ui.tsx',
     reason: 'data-driven phase progress ratio',
     context: /style=\{phaseStyle\}/,
   },
   {
+    ...legacyReview,
     filePath: 'src/components/chat/right-rail/chat-right-rail.tsx',
     reason: 'dynamic chat right rail width CSS variables',
     context: /style=\{rightRailStyle\}/,
@@ -485,9 +635,9 @@ function isAllowedStyleAttribute(filePath, source, index) {
   )
 }
 
-function findZeroToleranceIssues(source, filePath) {
+function findRuleIssues(source, filePath, rules) {
   const issues = []
-  for (const rule of ZERO_TOLERANCE_RULES) {
+  for (const rule of rules) {
     for (const match of source.matchAll(rule.pattern)) {
       issues.push({
         filePath,
@@ -525,7 +675,7 @@ function isAllowedArbitraryLayoutUtility(filePath, token) {
 
   return ARBITRARY_LAYOUT_ALLOWLIST.some((entry) => {
     const pathMatches =
-      'filePath' in entry ? entry.filePath === filePath : entry.filePattern.test(filePath)
+      'filePath' in entry ? entry.filePath === filePath : entry.paths.includes(filePath)
     return pathMatches && entry.tokenPattern.test(normalizedToken)
   })
 }
@@ -555,7 +705,7 @@ function isAllowedPositioningUtility(filePath, rule, source, index) {
 
   return POSITIONING_UTILITY_ALLOWLIST.some((entry) => {
     const pathMatches =
-      'filePath' in entry ? entry.filePath === filePath : entry.filePattern.test(filePath)
+      'filePath' in entry ? entry.filePath === filePath : entry.paths.includes(filePath)
     return pathMatches && entry.rulePattern.test(rule) && entry.context.test(context)
   })
 }
@@ -749,7 +899,14 @@ async function findDesignSystemIssues(rootDir = path.join(process.cwd(), 'src'))
   for (const file of files) {
     const source = await readFile(file, 'utf8')
     const filePath = normalizePath(path.relative(process.cwd(), file))
-    issues.push(...findZeroToleranceIssues(source, filePath))
+    issues.push(...findRuleIssues(source, filePath, CONTRAST_RULES))
+    issues.push(...findRuleIssues(source, filePath, SYSTEM_RULES))
+    const primitive = filePath.startsWith('src/components/ui/')
+    const rules = primitive
+      ? ZERO_TOLERANCE_RULES.filter((rule) => rule.id !== 'large-radius-utility')
+      : ZERO_TOLERANCE_RULES
+    issues.push(...findRuleIssues(source, filePath, rules))
+    if (primitive) continue
     issues.push(...findArbitraryLayoutIssues(source, filePath))
     issues.push(...findPositioningIssues(source, filePath))
     issues.push(...findTypographyIssues(source, filePath))
@@ -764,13 +921,14 @@ async function findDesignSystemIssues(rootDir = path.join(process.cwd(), 'src'))
   )
 }
 
-async function findDesignSystemWarnings(rootDir = path.join(process.cwd(), 'src')) {
+export async function findDesignSystemWarnings(rootDir = path.join(process.cwd(), 'src')) {
   const files = await collectFiles(rootDir)
   const warnings = []
 
   for (const file of files) {
     const source = await readFile(file, 'utf8')
-    const filePath = normalizePath(path.relative(process.cwd(), file))
+    const filePath = normalizePath(path.relative(path.dirname(rootDir), file))
+    if (filePath.startsWith('src/components/ui/')) continue
     warnings.push(...findCardStructureWarnings(source, filePath))
   }
 
@@ -782,6 +940,15 @@ async function findDesignSystemWarnings(rootDir = path.join(process.cwd(), 'src'
 }
 
 async function main() {
+  for (const group of [
+    ARBITRARY_LAYOUT_ALLOWLIST,
+    POSITIONING_UTILITY_ALLOWLIST,
+    TYPOGRAPHY_UTILITY_ALLOWLIST,
+    INLINE_SVG_ALLOWLIST,
+    STYLE_ATTRIBUTE_ALLOWLIST,
+  ]) {
+    for (const entry of group) validateException(entry)
+  }
   const issues = await findDesignSystemIssues()
   const warnings = await findDesignSystemWarnings()
 
@@ -804,7 +971,7 @@ async function main() {
     )
     if (warnings.length > 0) {
       console.warn(
-        `Card structure warning baseline: ${warnings.length} candidate(s). Review before making these blocking.`,
+        `Card structure review: ${warnings.length} candidate(s). The design registry enforces the per-file baseline.`,
       )
       for (const warning of warnings.slice(0, 24)) {
         console.warn(

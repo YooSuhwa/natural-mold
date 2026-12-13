@@ -32,6 +32,8 @@ import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
 import { agUiAttachmentAdapter, agUiFeedbackAdapter } from '@/lib/ag-ui/chat-adapters'
 import { useAgUiChatActions } from '@/lib/ag-ui/chat-actions'
 import { useAgUiHitlActions } from '@/lib/ag-ui/chat-actions-interrupts'
+import { LocalSendIssue } from './failed-message-retry'
+import type { LocalSendFailure } from '@/lib/ag-ui/moldy-agent'
 import { useChatSession } from '@/lib/ag-ui/use-chat-session'
 import { useCanceledRunSummary } from '@/lib/ag-ui/use-canceled-run-summary'
 import { useDurableAgUiHistory } from '@/lib/ag-ui/use-durable-ag-ui-history'
@@ -84,11 +86,17 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const tReconnect = useTranslations('chat.reconnect')
   const gateNotice = useTranslations('chat.page.recovery')
   const [submissionNotice, setSubmissionNotice] = useState<ConversationGateNotice>()
+  const [failures, setFailures] = useState<LocalSendFailure[]>([])
+  const [retrying, setRetrying] = useState(false)
   const [denial, setDenial] = useState<BudgetRecovery>()
   const { agent, session } = useChatSession({
     ...props,
     gateNotice,
     onQuotaDenied: setDenial,
+    onSendFailure: isDedicated
+      ? undefined
+      : (failure) =>
+          setFailures((current) => [...current.filter((item) => item.id !== failure.id), failure]),
     onNewMessageAccepted: () => {
       setDenial(undefined)
       setSubmissionNotice(undefined)
@@ -107,6 +115,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const historyWithheld = state.readPaused || state.readDenied
   useLayoutEffect(() => {
     if (historyWithheld) {
+      queueMicrotask(() => setFailures([]))
       historyWasWithheld.current = true
       if (state.readDenied) previousPolicy.current = null
       return withholdConversationTitle(queryClient, agentId, conversationId)
@@ -158,7 +167,11 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     autoCancelPendingToolCalls: false,
     unstable_enableMessageQueue: false,
     isSendDisabled:
-      props.sendDisabled || threadProps.readOnlyConversation || state.readDenied || !state.snapshot,
+      retrying ||
+      props.sendDisabled ||
+      threadProps.readOnlyConversation ||
+      state.readDenied ||
+      !state.snapshot,
   })
 
   const [claimedRunId, setClaimedRunId] = useState<string | null>(null)
@@ -167,7 +180,10 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     void queryClient.invalidateQueries({ queryKey: usageQueryKeys.personal })
     onStreamEnd(false)
   }, [queryClient, onStreamEnd])
+  const [refreshRevision, setRefreshRevision] = useState(0)
+  const refreshPending = useCallback(() => setRefreshRevision((value) => value + 1), [])
   const isRunning = useDurableAgUiHistory({
+    refreshRevision,
     runtime,
     session,
     conversationId,
@@ -223,7 +239,13 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
         : currentAgUiApprovalKey(conversationId, session.getSnapshot(), pending),
     [conversationId, session, threadProps.readOnlyConversation],
   )
-  const hitl = useAgUiHitlActions({ runtime, conversationId, agentId, getReadyBatchKey })
+  const hitl = useAgUiHitlActions({
+    runtime,
+    conversationId,
+    agentId,
+    getReadyBatchKey,
+    refreshPending,
+  })
   const activityRunId = state.physicalRunId ?? state.lastTerminalPhysicalRunId
   const protectedSnapshot = Boolean(state.snapshot?.outputPolicyVersion)
   const latestRun = protectedSnapshot
@@ -297,18 +319,38 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       runtime={runtime}
       threadProps={{
         ...threadProps,
-        composerHint: quota ? (
+        composerHint: (
           <>
-            <BudgetNotice budget={quota} />
+            {!historyWithheld &&
+              !isDedicated &&
+              !threadProps.readOnlyConversation &&
+              state.snapshot &&
+              failures.map((failure) => (
+                <LocalSendIssue
+                  key={failure.id}
+                  failure={failure}
+                  showText={policyVersion === null}
+                  disabled={
+                    retrying ||
+                    isRunning ||
+                    props.sendDisabled ||
+                    !!state.activeRunId ||
+                    !!state.interrupts.length
+                  }
+                  setBusy={setRetrying}
+                  dismiss={() => setFailures((list) => list.filter((item) => item !== failure))}
+                  refresh={refreshPending}
+                />
+              ))}
+            {quota && <BudgetNotice budget={quota} />}
             {threadProps.composerHint}
           </>
-        ) : (
-          threadProps.composerHint
         ),
         enableAttachments: Boolean(adapters.attachments),
         loadOlderHistory: state.olderCursor ? loadOlderHistory : undefined,
         olderHistoryDisabled: isRunning,
-        emptyContent: isStale || visibleFailureNotice ? false : threadProps.emptyContent,
+        emptyContent:
+          failures.length || isStale || visibleFailureNotice ? false : threadProps.emptyContent,
         threadHeader: (
           <>
             {threadProps.threadHeader}

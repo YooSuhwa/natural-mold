@@ -286,6 +286,7 @@ function useOrgWrite<Variables, Result>(
 ) {
   const qc = useQueryClient()
   return useMutation({
+    mutationKey: organizationQueryKeys.orgAll(orgId),
     mutationFn,
     onSettled: () =>
       Promise.all([

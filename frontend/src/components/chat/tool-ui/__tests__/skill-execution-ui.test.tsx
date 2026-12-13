@@ -75,11 +75,12 @@ describe('SkillExecutionToolUI render', () => {
       },
       result: 'ok\n\nOUTPUT_FILES: out.csv',
     })
-    expect(screen.getByText('data-report')).toBeInTheDocument()
+    expect(screen.getByText('builtins.execute_in_skill.name')).toBeVisible()
+    expect(screen.queryByText('data-report')).toBeNull()
     expect(screen.getByText('files(1)')).toBeInTheDocument()
   })
 
-  it('펼치면 커맨드와 파일 링크(API 경로)를 보여준다', async () => {
+  it('실행 명령을 노출하지 않고 파일 링크를 보여준다', async () => {
     const user = userEvent.setup()
     await renderCard({
       args: {
@@ -91,8 +92,8 @@ describe('SkillExecutionToolUI render', () => {
     const link = screen.getByText('out.csv').closest('a')
     expect(link).not.toBeNull()
     expect(link?.getAttribute('href')).toContain('/api/conversations/conv-77/files/out.csv')
-    expect(screen.getByText('python scripts/aggregate.py')).toBeInTheDocument()
-    await user.click(screen.getByText('data-report'))
+    expect(screen.queryByText('python scripts/aggregate.py')).toBeNull()
+    await user.click(screen.getByText('builtins.execute_in_skill.name'))
     expect(screen.queryByText('python scripts/aggregate.py')).not.toBeInTheDocument()
   })
 

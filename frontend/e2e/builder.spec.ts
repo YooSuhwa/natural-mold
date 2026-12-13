@@ -12,11 +12,15 @@ test.describe('Conversational builder', () => {
     const prompt = 'Create an agent named GreetBot that greets users warmly.'
     await page.goto(`/agents/new/conversational?initialMessage=${encodeURIComponent(prompt)}`)
 
-    await expect(page.getByText(/세션 #/)).toBeVisible({ timeout: 30_000 })
+    await expect(page).toHaveURL(/[?&]sessionId=[\da-f-]+/i, { timeout: 30_000 })
 
     await expect(userMessageBubble(page, prompt).first()).toBeVisible()
 
-    await expect(page.getByText('진행 상황').first()).toBeVisible({ timeout: 60_000 })
-    await expect(page.getByText('프로젝트 초기화').first()).toBeVisible()
+    const progress = page.locator('details[data-builder-progress]')
+    await expect(progress).toHaveCount(1, { timeout: 60_000 })
+    await progress.locator('summary').click()
+    const list = progress.getByRole('list', { name: '진행 상황' })
+    await expect(list.getByRole('listitem')).toHaveCount(8)
+    await expect(list.getByText('프로젝트 초기화', { exact: true })).toBeVisible()
   })
 })

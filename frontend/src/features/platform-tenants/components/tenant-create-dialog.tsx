@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -209,6 +210,8 @@ function CreatedResult({
   result: PlatformTenantCreateResult
   onClose: () => void
 }) {
+  const locale = useLocale()
+
   const t = useTranslations('appSettings.platformTenants.create')
   const { invitation } = result
   const token = invitation.token
@@ -219,7 +222,9 @@ function CreatedResult({
           <p className="text-sm">{t('created', { name: result.tenant.name })}</p>
           <p className="text-sm">{t('invitationFor', { email: invitation.email })}</p>
           <p className="text-xs text-muted-foreground">
-            {t('invitationExpires', { date: formatDisplayDateTime(invitation.expires_at) })}
+            {t('invitationExpires', {
+              date: formatDisplayDateTime(invitation.expires_at, { locale }),
+            })}
           </p>
           <p className="text-xs text-muted-foreground">{t('noMail')}</p>
           {token ? (

@@ -37,7 +37,7 @@ export function SkillStateFilterChips({
           <Button
             key={filter.value}
             type="button"
-            variant={active ? 'default' : 'outline'}
+            variant={active ? 'soft' : 'outline'}
             size="sm"
             aria-pressed={active}
             aria-label={`${filter.label} ${filter.countLabel}`}
@@ -47,10 +47,8 @@ export function SkillStateFilterChips({
             <span>{filter.label}</span>
             <span
               className={cn(
-                'rounded-md px-1.5 py-0.5 moldy-ui-caption font-semibold leading-none',
-                active
-                  ? 'bg-primary-foreground/20 text-primary-foreground'
-                  : 'bg-muted text-foreground',
+                'rounded-md px-1.5 py-0.5 text-xs font-semibold leading-none',
+                active ? 'bg-background text-primary-strong-text' : 'bg-muted text-foreground',
               )}
             >
               {filter.countLabel}

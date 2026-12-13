@@ -119,12 +119,14 @@ describe('AG-UI ask_user checkpoint readiness', () => {
 
   it('shows expiry without answering a confirmed interrupt on behalf of an idle user', async () => {
     vi.useFakeTimers()
+    const deadline = new Date(Date.now() + 1000).toISOString()
     const register = vi.fn<Register>().mockResolvedValue(undefined)
     const resume = vi.fn<HiTLContextValue['onResumeDecisions']>().mockResolvedValue(undefined)
     render(
       question(register, true, {
         timeout: 1,
         context: {
+          deadlineFor: () => deadline,
           approvalGeneration: 'checkpoint-1',
           canRespondTo: (id, index) => id === 'confirmed-interrupt' && index === 1,
           onResumeDecisions: resume,

@@ -45,7 +45,7 @@ describe('resource layout primitives', () => {
 
     expect(screen.getByText('custom card')).toBeInTheDocument()
     expect(screen.getByText('custom card').parentElement).toHaveStyle({
-      gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+      gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))',
     })
   })
 })

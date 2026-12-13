@@ -179,9 +179,10 @@ export function SkillCreatePackageTab({
         <input
           ref={inputRef}
           type="file"
+          aria-label={t('submit')}
           accept=".skill,.zip"
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-          className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary-strong/15 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary-strong hover:file:bg-primary-strong/25"
+          className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary-strong/15 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary-strong-text hover:file:bg-primary-strong/25"
         />
         {file ? (
           <p className="rounded-md border border-border/60 bg-muted/40 px-2 py-1.5 text-xs">

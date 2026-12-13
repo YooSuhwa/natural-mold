@@ -45,6 +45,7 @@ export function TextSkillEditor({
     body: (
       <>
         <Textarea
+          aria-label={t('sourceLabel')}
           value={editor}
           rows={20}
           className="h-full min-h-[400px] font-mono text-xs"

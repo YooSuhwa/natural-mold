@@ -64,7 +64,7 @@ export default function AgentApiSettingsPage() {
       <div className="space-y-5">
         <section className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1">
-            <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
+            <h1 className="text-heading text-foreground">{t('title')}</h1>
             <p className="max-w-2xl text-sm leading-6 text-muted-foreground">{t('description')}</p>
           </div>
           <Button
@@ -77,18 +77,13 @@ export default function AgentApiSettingsPage() {
           </Button>
         </section>
 
-        <section className="grid gap-3 lg:grid-cols-4">
+        <section className="grid gap-3 lg:grid-cols-3">
           <MetricCard
             label={t('metrics.deployments')}
             value={String(deployments.data?.length ?? 0)}
           />
           <MetricCard label={t('metrics.apiKeys')} value={String(apiKeys.data?.length ?? 0)} />
           <MetricCard label={t('metrics.baseUrl')} value={`${API_BASE}/v1`} monospace />
-          <MetricCard
-            label={t('metrics.limits')}
-            value={t('metrics.planned')}
-            helper={t('metrics.limitsHelper')}
-          />
         </section>
 
         <DeploymentCandidatesSection

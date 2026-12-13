@@ -109,7 +109,7 @@ function RegistrationForm({
               <div key={field} className="flex flex-wrap items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-foreground">{t(`field.${field}`)}</p>
-                  <p className="moldy-ui-caption text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {t(`hint.${field}.${rules[kind][field]}`)}
                   </p>
                 </div>
@@ -140,7 +140,7 @@ function RegistrationForm({
       </ul>
       <p className="text-sm text-muted-foreground">
         {t('capabilityNote')}{' '}
-        <Link href="/settings/organization/roles" className="text-primary-strong underline">
+        <Link href="/settings/organization/roles" className="text-primary-strong-text underline">
           {t('rolesLink')}
         </Link>
       </p>

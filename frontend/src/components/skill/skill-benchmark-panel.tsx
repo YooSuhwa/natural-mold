@@ -71,18 +71,18 @@ export function SkillBenchmarkPanel({ run }: { readonly run: SkillEvaluationRun 
   return (
     <div className="mt-4" data-testid="skill-benchmark-panel">
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="moldy-ui-micro text-muted-foreground">{t('title')}</h4>
+        <h4 className="text-xs text-muted-foreground">{t('title')}</h4>
         {measured ? (
-          <Badge variant="secondary" className="moldy-ui-micro" data-testid="benchmark-measured">
+          <Badge variant="secondary" className="text-xs" data-testid="benchmark-measured">
             {t('measured')}
           </Badge>
         ) : (
-          <Badge variant="outline" className="moldy-ui-micro" data-testid="benchmark-estimated">
+          <Badge variant="outline" className="text-xs" data-testid="benchmark-estimated">
             {t('estimated')}
           </Badge>
         )}
         {baselineSkipped ? (
-          <span className="moldy-ui-micro text-muted-foreground">{t('baselineSkipped')}</span>
+          <span className="text-xs text-muted-foreground">{t('baselineSkipped')}</span>
         ) : null}
       </div>
       <div className="mt-2">

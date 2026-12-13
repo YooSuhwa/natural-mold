@@ -53,7 +53,9 @@ describe('MiddlewaresDialog and superseded types', () => {
     )
 
     expect(screen.getByText('PII 보호')).toBeInTheDocument()
-    expect(screen.getByText(/가드레일로 대체됐습니다/)).toBeInTheDocument()
+    expect(
+      screen.getByText('가드레일이 같은 값을 검사하면 이 보조 기능은 작동하지 않아요.'),
+    ).toBeVisible()
   })
 
   it('does not offer a disabled type and labels one an agent already has', () => {

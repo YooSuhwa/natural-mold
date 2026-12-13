@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import {
   ArchiveRestoreIcon,
@@ -48,6 +49,8 @@ export function MemoryRecordItem({
   memory: MemoryRecord
   agentName: string | null | undefined
 }) {
+  const locale = useLocale()
+
   const t = useTranslations('appSettings.memory')
   const update = useUpdateMemory()
   const remove = useDeleteMemory()
@@ -183,10 +186,16 @@ export function MemoryRecordItem({
             </div>
           )}
           <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-            <span>{t('list.createdAt', { date: formatDisplayDate(memory.created_at) })}</span>
-            <span>{t('list.updatedAt', { date: formatDisplayDate(memory.updated_at) })}</span>
+            <span>
+              {t('list.createdAt', { date: formatDisplayDate(memory.created_at, { locale }) })}
+            </span>
+            <span>
+              {t('list.updatedAt', { date: formatDisplayDate(memory.updated_at, { locale }) })}
+            </span>
             {memory.revoked_at ? (
-              <span>{t('list.revokedAt', { date: formatDisplayDate(memory.revoked_at) })}</span>
+              <span>
+                {t('list.revokedAt', { date: formatDisplayDate(memory.revoked_at, { locale }) })}
+              </span>
             ) : null}
           </p>
         </div>
@@ -403,6 +412,8 @@ function MemoryHistoryDialog({
   memoryId: string | null
   onClose: () => void
 }) {
+  const locale = useLocale()
+
   const t = useTranslations('appSettings.memory.history')
   const tCommon = useTranslations('common')
   const revisions = useMemoryRevisions(memoryId)
@@ -431,7 +442,7 @@ function MemoryHistoryDialog({
                       : t('action.unknown')}
                   </Badge>
                   <span className="text-xs text-muted-foreground">
-                    {formatDisplayDateTime(revision.created_at)}
+                    {formatDisplayDateTime(revision.created_at, { locale })}
                   </span>
                 </div>
                 {revision.reason ? (

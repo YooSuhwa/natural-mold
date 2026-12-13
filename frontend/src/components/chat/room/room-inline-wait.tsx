@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
+import { ConfirmRejection } from '@/components/approvals/confirm-rejection'
 import { Button } from '@/components/ui/button'
 import type { RoomTimelineItem } from '@/lib/ag-ui/room-types'
 import { useRoomApprovalDecision } from '@/lib/hooks/use-approvals'
@@ -99,6 +100,7 @@ function PrivateWait({ roomId, item, load, onAnswer }: Props) {
   }
 
   const opened = review.status === 'review' || review.status === 'sending' ? review.item : undefined
+  const actionName = opened?.approval ? t(`tools.${opened.approval.tool}`) : ''
   return (
     <section data-room-wait-id={item.id} className="grid gap-2">
       {opened?.answer ? (
@@ -110,7 +112,7 @@ function PrivateWait({ roomId, item, load, onAnswer }: Props) {
         />
       ) : opened?.approval ? (
         <div className="moldy-muted-panel grid gap-2 p-3">
-          <p className="text-sm font-medium">{t(`tools.${opened.approval.tool}`)}</p>
+          <p className="text-sm font-medium">{actionName}</p>
           {opened.approval.peer ? (
             <div className="grid gap-1 text-sm">
               <p>{t('peerRecipient', { name: opened.approval.peer.targetName })}</p>
@@ -118,19 +120,30 @@ function PrivateWait({ roomId, item, load, onAnswer }: Props) {
             </div>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            {opened.approval.decisions.map((action) => (
-              <Button
-                key={action}
-                type="button"
-                size="sm"
-                variant={action === 'approve' ? 'default' : 'outline'}
-                data-room-action={`inline-room-${action}`}
-                disabled={review.status === 'sending'}
-                onClick={() => void decide(action)}
-              >
-                {t(action)}
-              </Button>
-            ))}
+            {opened.approval.decisions.map((action) =>
+              action === 'reject' ? (
+                <ConfirmRejection
+                  key={action}
+                  roomAction
+                  label={t(action)}
+                  subject={actionName}
+                  busy={review.status === 'sending'}
+                  onConfirm={() => void decide(action)}
+                />
+              ) : (
+                <Button
+                  key={action}
+                  type="button"
+                  size="sm"
+                  variant={action === 'approve' ? 'default' : 'outline'}
+                  data-room-action={`inline-room-${action}`}
+                  disabled={review.status === 'sending'}
+                  onClick={() => void decide(action)}
+                >
+                  {t(action)}
+                </Button>
+              ),
+            )}
           </div>
         </div>
       ) : null}

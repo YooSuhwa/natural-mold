@@ -52,7 +52,7 @@ const summaryLabels = {
 
 describe('schedule cron labels', () => {
   it('formats a weekly cron summary with localized weekdays', () => {
-    expect(formatTriggerSummary(trigger, summaryLabels)).toBe('09:05, Mon, Wed')
+    expect(formatTriggerSummary(trigger, summaryLabels)).toBe('09:05, Tue, Thu')
   })
 
   it('formats center labels for interval, one-time, and cron schedules', () => {

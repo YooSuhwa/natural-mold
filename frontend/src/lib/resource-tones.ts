@@ -1,3 +1,4 @@
+import resourceStyle from '@/components/shared/resource-card.module.css'
 import { cn } from '@/lib/utils'
 
 export type ResourceToneName = 'mint' | 'sky' | 'violet' | 'amber' | 'rose' | 'slate'
@@ -11,49 +12,18 @@ export type ResourceTone = {
   dot: string
 }
 
+function resourceTone(name: ResourceToneName, dot: string): ResourceTone {
+  const color = `moldy-tone-card-${name}`
+  return { name, card: color, icon: color, badge: color, dot }
+}
+
 const RESOURCE_TONES: Record<ResourceToneName, ResourceTone> = {
-  mint: {
-    name: 'mint',
-    card: 'moldy-tone-card-mint',
-    icon: 'moldy-tone-icon-mint',
-    badge: 'moldy-tone-badge-mint',
-    dot: 'bg-status-success',
-  },
-  sky: {
-    name: 'sky',
-    card: 'moldy-tone-card-sky',
-    icon: 'moldy-tone-icon-sky',
-    badge: 'moldy-tone-badge-sky',
-    dot: 'bg-status-info',
-  },
-  violet: {
-    name: 'violet',
-    card: 'moldy-tone-card-violet',
-    icon: 'moldy-tone-icon-violet',
-    badge: 'moldy-tone-badge-violet',
-    dot: 'bg-status-accent',
-  },
-  amber: {
-    name: 'amber',
-    card: 'moldy-tone-card-amber',
-    icon: 'moldy-tone-icon-amber',
-    badge: 'moldy-tone-badge-amber',
-    dot: 'bg-status-warn',
-  },
-  rose: {
-    name: 'rose',
-    card: 'moldy-tone-card-rose',
-    icon: 'moldy-tone-icon-rose',
-    badge: 'moldy-tone-badge-rose',
-    dot: 'bg-status-danger',
-  },
-  slate: {
-    name: 'slate',
-    card: 'moldy-tone-card-slate',
-    icon: 'moldy-tone-icon-slate',
-    badge: 'moldy-tone-badge-slate',
-    dot: 'bg-muted-foreground',
-  },
+  mint: resourceTone('mint', 'bg-status-success'),
+  sky: resourceTone('sky', 'bg-status-info'),
+  violet: resourceTone('violet', 'bg-status-accent'),
+  amber: resourceTone('amber', 'bg-status-warn'),
+  rose: resourceTone('rose', 'bg-status-danger'),
+  slate: resourceTone('slate', 'bg-muted-foreground'),
 }
 
 const CATEGORY_TONES: Record<string, ResourceToneName> = {
@@ -95,8 +65,8 @@ const STATUS_TONES: Record<string, ResourceToneName> = {
   unhealthy: 'rose',
 }
 
-export const resourceMetaClassName = 'moldy-resource-meta'
-export const resourceStatusChipClassName = 'moldy-resource-status-chip'
+export const resourceMetaClassName = resourceStyle.meta
+export const resourceStatusChipClassName = resourceStyle.statusChip
 
 export function getResourceTone(name: string | null | undefined): ResourceTone {
   const key = normalizeKey(name)
@@ -116,8 +86,13 @@ export function resourceCardClassName(
   const interactive = options.interactive ?? true
   return cn(
     'moldy-resource-card group',
-    interactive && 'moldy-resource-card-interactive',
-    options.density && `moldy-resource-card-${options.density}`,
+    interactive && resourceStyle.cardInteractive,
+    options.density &&
+      {
+        compact: resourceStyle.cardCompact,
+        standard: resourceStyle.cardStandard,
+        rich: resourceStyle.cardRich,
+      }[options.density],
     tone.card,
     className,
   )

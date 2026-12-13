@@ -119,6 +119,7 @@ export function RoomWaitAnswerForm({ item, slot, onAnswer, onRefresh }: Props) {
               <input
                 type={slot.kind === 'options' ? 'checkbox' : 'radio'}
                 name={choiceName}
+                aria-label={option.label}
                 checked={choices.includes(option.index)}
                 disabled={
                   slot.kind === 'options' &&
@@ -155,6 +156,7 @@ export function RoomWaitAnswerForm({ item, slot, onAnswer, onRefresh }: Props) {
               <input
                 type="radio"
                 name={choiceName}
+                aria-label={t(`actions.${next}`)}
                 checked={action === next}
                 onChange={() => {
                   edit()

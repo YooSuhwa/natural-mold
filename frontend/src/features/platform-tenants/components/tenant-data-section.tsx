@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -32,6 +33,8 @@ export function TenantDataSection({
   tenant: PlatformTenant
   dueAt: string | null
 }) {
+  const locale = useLocale()
+
   const t = useTranslations('appSettings.platformTenants.data')
   const quick = useTenantQuickActions()
   const exports = usePlatformTenantExports(tenant.id)
@@ -72,7 +75,7 @@ export function TenantDataSection({
               <p className="text-sm text-status-danger">
                 {dueAt
                   ? t('scheduledUntil', {
-                      date: formatDisplayDateTime(dueAt),
+                      date: formatDisplayDateTime(dueAt, { locale }),
                       days: daysUntil(dueAt),
                     })
                   : t('scheduled')}
@@ -108,6 +111,8 @@ export function TenantDataSection({
 }
 
 function ExportTable({ tenantId, items }: { tenantId: string; items: PlatformTenantExport[] }) {
+  const locale = useLocale()
+
   const t = useTranslations('appSettings.platformTenants.data')
   return (
     <Table>
@@ -124,7 +129,7 @@ function ExportTable({ tenantId, items }: { tenantId: string; items: PlatformTen
       <TableBody>
         {items.map((job) => (
           <TableRow key={job.id}>
-            <TableCell>{formatDisplayDateTime(job.created_at)}</TableCell>
+            <TableCell>{formatDisplayDateTime(job.created_at, { locale })}</TableCell>
             <TableCell>
               {job.status === 'running'
                 ? t('jobRunning', { progress: job.progress })
@@ -137,7 +142,9 @@ function ExportTable({ tenantId, items }: { tenantId: string; items: PlatformTen
                 </span>
               ) : null}
             </TableCell>
-            <TableCell>{job.expires_at ? formatDisplayDateTime(job.expires_at) : '-'}</TableCell>
+            <TableCell>
+              {job.expires_at ? formatDisplayDateTime(job.expires_at, { locale }) : '-'}
+            </TableCell>
             <TableCell className="text-right">
               {job.download_available ? (
                 <Button

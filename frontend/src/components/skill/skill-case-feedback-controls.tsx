@@ -61,7 +61,7 @@ export function SkillCaseFeedbackControls({
   return (
     <div className="mt-2" data-testid={`case-feedback-${caseIndex}`}>
       <div className="flex flex-wrap items-center gap-1">
-        <span className="moldy-ui-micro text-muted-foreground">{t('prompt')}</span>
+        <span className="text-xs text-muted-foreground">{t('prompt')}</span>
         <Button
           type="button"
           size="sm"

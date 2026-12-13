@@ -174,9 +174,7 @@ export function CredentialCreateModal({
                         <span className="truncate">{d.display_name}</span>
                         <PersonalAccountBadge personal={d.personal} />
                       </p>
-                      <p className="truncate moldy-ui-caption text-muted-foreground">
-                        {d.category}
-                      </p>
+                      <p className="truncate text-xs text-muted-foreground">{d.category}</p>
                     </div>
                   </button>
                 ))}

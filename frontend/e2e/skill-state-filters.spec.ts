@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 
 import { test, expect } from './fixtures'
+import { inspectDesign } from './helpers/inspect-design'
 
 const now = '2026-06-01T00:00:00.000Z'
 
@@ -98,6 +99,7 @@ const skills = [
 ]
 
 test.describe('Skill state filters', () => {
+  test.use({ hasTouch: true })
   test('filters installed skills by quality and publication state chips', async ({ page }) => {
     await page.route('**/api/skills**', (route) => {
       const url = new URL(route.request().url())
@@ -110,6 +112,12 @@ test.describe('Skill state filters', () => {
       return route.fulfill({ status: 404, json: { detail: url.pathname } })
     })
 
+    await page.route('**/api/resources/skill/permissions', (route) =>
+      route.fulfill({
+        json: { items: skills.map(({ id }) => ({ id, my_permissions: ['can_view', 'can_edit'] })) },
+      }),
+    )
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/skills')
 
     await expect(page.getByRole('group', { name: '스킬 상태 필터' })).toBeVisible()
@@ -119,6 +127,39 @@ test.describe('Skill state filters', () => {
     await expect(page.getByRole('button', { name: '공개됨 3개' })).toBeVisible()
     await expect(page.getByRole('button', { name: '로컬/초안 1개' })).toBeVisible()
 
+    const viewport = page.viewportSize()
+    const table = page.locator('table[data-compact-rows]')
+    const selectAll = table.getByRole('checkbox').first()
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(selectAll).toBeVisible()
+      await expect.poll(() => page.getByRole('main').evaluate(inspectDesign)).toEqual([])
+      await selectAll.tap()
+      await expect(selectAll).toHaveAttribute('aria-checked', 'true')
+      await selectAll.tap()
+      await expect(selectAll).toHaveAttribute('aria-checked', 'false')
+    }
+    await page.setViewportSize({ width: 320, height: 900 })
+    const more = page.getByRole('button', { name: 'Credential Setup 추가 작업' })
+    await more.focus()
+    await page.keyboard.press('Enter')
+    const item = page.getByRole('menuitem').first()
+    await expect(item).toBeVisible()
+    await item.scrollIntoViewIfNeeded()
+    const rect = await item.boundingBox()
+    if (!rect) throw new Error('Missing menu bounds')
+    await page.keyboard.press('Escape')
+    await expect(more).toBeFocused()
+    await expect(item).toBeHidden()
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    await page.keyboard.press('Enter')
+    await expect(item).toBeVisible()
+    await expect(item).toBeFocused()
+    await item.hover()
+    await expect.poll(() => item.evaluate((el) => el.matches(':hover'))).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(more).toBeFocused()
+    if (viewport) await page.setViewportSize(viewport)
     await page.getByRole('button', { name: '자격증명 필요 1개' }).click()
 
     await expect(page.getByText('Credential Setup')).toBeVisible()

@@ -3,6 +3,7 @@ import type { RunState } from '@/lib/types/approval'
 export const approvalQueryKeys = {
   all: ['approvals'] as const,
   list: (status: 'pending' | 'done') => ['approvals', 'list', status] as const,
+  clocks: ['approvals', 'clocks'] as const,
   pendingCount: ['approvals', 'pending-count'] as const,
   tasks: (parentConversationId: string) => ['approvals', 'tasks', parentConversationId] as const,
   workflowRun: (runId: string, status: string, node: string | null) =>

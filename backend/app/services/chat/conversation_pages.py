@@ -174,6 +174,7 @@ async def list_global_conversations_page(
     db: AsyncSession,
     context: OrgContext,
     *,
+    unread_only: bool = False,
     limit: int,
     cursor: str | None = None,
     q: str | None = None,
@@ -195,6 +196,12 @@ async def list_global_conversations_page(
         .options(contains_eager(Conversation.agent))
         .execution_options(populate_existing=True)
     )
+    if unread_only:
+        query = query.where(
+            Conversation.unread_count > 0,
+            Conversation.last_activity_source == "user",
+            Conversation.agent_lifecycle_state != "purged",
+        )
 
     search = (q or "").strip()
     if search:

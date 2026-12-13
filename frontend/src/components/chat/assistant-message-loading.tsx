@@ -13,6 +13,7 @@ import type { DeepAgentsStateSnapshot } from '@/lib/chat/deepagents-state'
 import { useSubagentProgressSummary } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 
 interface StreamingMessageLoadingIndicatorProps {
+  readonly actor?: string
   readonly activities?: readonly RunActivity[]
   readonly deepAgentsState?: DeepAgentsStateSnapshot
   readonly className?: string
@@ -59,6 +60,7 @@ function isVisibleProgressActivity(activity: RunActivity): boolean {
 }
 
 export function StreamingMessageLoadingIndicator({
+  actor,
   activities = [],
   deepAgentsState,
   className,
@@ -76,10 +78,15 @@ export function StreamingMessageLoadingIndicator({
     () => currentTurnSubagentToolCallIds(semanticActivities),
     [semanticActivities],
   )
+  const hasText = useAuiState((state) =>
+    state.message.parts.some((part) => part.type === 'text' && part.text.trim().length > 0),
+  )
   const messageId = useAuiState((state) => state.message.id)
   const subagentProgress = useSubagentProgressSummary(subagentToolCallIds, messageId)
   const agUiFiles = useAgUiStateFiles()
-  if (!isStreamingMessage) return null
+  if (!isStreamingMessage || activities.some((a) => a.status === 'requires_action')) return null
+  const times = activities.map((a) => Date.parse(a.startedAt ?? '')).filter(Number.isFinite)
+  const startedAt = times.length ? Math.min(...times) : undefined
   const hasActivities = progressActivities.length > 0
   const files = agUiFiles?.files ?? deepAgentsState?.files
   const filesState = files?.length ? { todos: deepAgentsState?.todos ?? [], files } : null
@@ -101,10 +108,17 @@ export function StreamingMessageLoadingIndicator({
             />
           ) : null}
           {hasSubagentProgress ? <SubagentProgress summary={subagentProgress} /> : null}
-          {hasActivities ? <RunActivityStrip activities={semanticActivities} /> : null}
+          {hasActivities ? (
+            <RunActivityStrip actor={actor} activities={semanticActivities} />
+          ) : null}
         </div>
       ) : (
-        <WittyLoadingMessage className={cn('pointer-events-none mb-1 px-1', className)} />
+        <WittyLoadingMessage
+          runKey={activities[0]?.runId || messageId}
+          startedAt={startedAt}
+          responding={hasText}
+          className={cn('pointer-events-none mb-1 px-1', className)}
+        />
       )}
     </AuiIf>
   )

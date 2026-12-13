@@ -118,7 +118,7 @@ export function OptionListCard({
               className={cn(
                 'flex min-h-11 w-full items-start gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors',
                 checked
-                  ? 'border-primary/60 bg-primary/10 text-primary-strong'
+                  ? 'border-primary/60 bg-primary/10 text-primary-strong-text'
                   : 'border-border hover:border-primary/50 hover:bg-accent',
                 (disabled || submitting) && 'cursor-not-allowed opacity-50',
               )}
@@ -163,7 +163,7 @@ export function OptionListCard({
           className={cn(
             'flex min-h-11 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors',
             customActive
-              ? 'border-primary/60 bg-primary/10 text-primary-strong'
+              ? 'border-primary/60 bg-primary/10 text-primary-strong-text'
               : 'border-border hover:border-primary/50 hover:bg-accent',
             (customLocked || submitting) && 'cursor-not-allowed opacity-50',
           )}

@@ -85,7 +85,7 @@ export function ApprovalDefaultControl({
         {select}
       </div>
       {rule}
-      <p className="moldy-ui-caption text-muted-foreground">{t('default.hint')}</p>
+      <p className="text-xs text-muted-foreground">{t('default.hint')}</p>
     </div>
   )
 }

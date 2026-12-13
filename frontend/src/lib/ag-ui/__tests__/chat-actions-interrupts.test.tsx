@@ -239,6 +239,62 @@ describe('Moldy choices on the native AG-UI pending interrupts', () => {
     ])
   })
 
+  it('keeps a middleware question without a deadline answerable only for respond-only slots', async () => {
+    const question: AgUiInterrupt = {
+      id: 'fruit',
+      reason: 'moldy.tool_approval',
+      metadata: {
+        moldy: {
+          action_requests: [{ name: 'ask_user', args: { question: 'Choose' } }],
+          review_configs: [{ action_name: 'ask_user', allowed_decisions: ['respond'] }],
+        },
+      },
+    }
+    const view = setup([question])
+    expect(view.result.current.deadlineFor('fruit', 0)).toBeUndefined()
+    await view.result.current.registerDecision(
+      0,
+      { type: 'respond', message: 'apple' },
+      undefined,
+      'fruit',
+    )
+    expect(view.submit).toHaveBeenCalledTimes(1)
+    const expiresAt = '2020-01-01T00:00:00.000Z'
+    const expired = setup([{ ...question, expiresAt }])
+    expect(expired.result.current.deadlineFor('fruit', 0)).toBe(expiresAt)
+    await expect(
+      expired.result.current.registerDecision(
+        0,
+        { type: 'respond', message: 'apple' },
+        undefined,
+        'fruit',
+      ),
+    ).rejects.toMatchObject({ name: 'InvalidStateError' })
+    expect(expired.submit).not.toHaveBeenCalled()
+    const regular = setup([approvals('review')])
+    expect(regular.result.current.deadlineFor('review', 0)).toBeNull()
+    const mixed = setup([
+      {
+        id: 'mixed',
+        reason: 'moldy.tool_approval',
+        metadata: {
+          moldy: {
+            action_requests: [
+              { name: 'ask_user', args: { question: 'Choose' } },
+              { name: 'write', args: {} },
+            ],
+            review_configs: [
+              { action_name: 'ask_user', allowed_decisions: ['respond'] },
+              { action_name: 'write', allowed_decisions: ['approve', 'reject'] },
+            ],
+          },
+        },
+      },
+    ])
+    expect(mixed.result.current.deadlineFor('mixed', 0)).toBeNull()
+    expect(mixed.result.current.deadlineFor('mixed', 1)).toBeNull()
+  })
+
   it.each(['2020-01-01T00:00:00.000Z', 'not-a-timestamp'])(
     'rejects expiry %s before accepting even a partial review',
     async (expiresAt) => {

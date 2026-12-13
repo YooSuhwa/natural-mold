@@ -1,7 +1,12 @@
 {
   "name": "@moldy/design-tokens",
   "private": true,
+  "scripts": {
+    "generate": "node generate.mjs",
+    "check": "node generate.mjs --check && node --test generate.test.mjs"
+  },
   "exports": {
-    "./tokens.css": "./tokens.css"
+    "./tokens.css": "./tokens.css",
+    "./scoped.css": "./scoped.css"
   }
 }

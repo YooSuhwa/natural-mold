@@ -1,0 +1,36 @@
+@layer components {
+  .panel {
+    overflow: hidden;
+    border: 1px solid var(--moldy-code-border);
+    border-radius: var(--moldy-radius-control);
+    background: var(--moldy-code-bg);
+    color: var(--moldy-code-text);
+  }
+
+  .header {
+    border-bottom: 1px solid var(--moldy-code-border);
+    background: var(--moldy-code-header);
+  }
+
+  .muted {
+    color: var(--moldy-code-muted);
+  }
+
+  .text {
+    color: var(--moldy-code-text);
+  }
+
+  .lineNumber {
+    color: var(--moldy-code-line);
+  }
+
+  .copy {
+    color: var(--moldy-code-muted);
+    transition: color 0.15s ease;
+  }
+
+  .copy:hover,
+  .copy:focus-visible {
+    color: var(--moldy-code-text);
+  }
+}

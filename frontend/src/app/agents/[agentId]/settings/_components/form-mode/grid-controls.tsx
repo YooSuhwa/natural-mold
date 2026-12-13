@@ -33,9 +33,7 @@ export function Row({ icon, name, note, onRemove }: RowProps) {
       <div className="flex min-w-0 items-center gap-2">
         {icon}
         <span className="truncate text-sm">{name}</span>
-        {note ? (
-          <span className="shrink-0 moldy-ui-caption text-muted-foreground">{note}</span>
-        ) : null}
+        {note ? <span className="shrink-0 text-xs text-muted-foreground">{note}</span> : null}
       </div>
       {canEdit ? (
         <div className="flex shrink-0 items-center gap-1">

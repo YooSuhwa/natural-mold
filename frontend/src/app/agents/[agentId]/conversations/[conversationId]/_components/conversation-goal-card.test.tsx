@@ -67,6 +67,54 @@ const goal = {
 
 describe('ConversationGoalCard', () => {
   beforeEach(() => vi.resetAllMocks())
+  it('offers only supplied paths and waits for save before changing the criterion', async () => {
+    getConversationGoal.mockResolvedValue({
+      enabled: true,
+      goal: {
+        ...goal,
+        status: 'blocked',
+        candidate_paths: ['actual.csv'],
+        can_confirm: false,
+        last_evidence: {
+          ...goal.last_evidence,
+          checks: [
+            goal.last_evidence.checks[0],
+            { criterion_index: 1, passed: false, reason: 'artifact_missing' },
+          ],
+        },
+      },
+    })
+    render(<ConversationGoalCard conversationId={conversationId} />)
+    await userEvent.click(await screen.findByText(goal.title))
+    await userEvent.click(screen.getByRole('button', { name: /actual.csv/ }))
+    expect(screen.getByDisplayValue('actual.csv')).toBeVisible()
+    expect(screen.getByDisplayValue('report.csv')).toBeVisible()
+    expect(putConversationGoal).not.toHaveBeenCalled()
+    expect(screen.queryByText('확인했습니다')).toBeNull()
+  })
+  it('confirms the reviewed revision only with explicit permission', async () => {
+    const blocked = {
+      ...goal,
+      status: 'blocked',
+      criteria: [{ kind: 'manual', description: '가격 검토' }],
+      last_evidence: { checks: [{ criterion_index: 0, reason: 'manual_review', passed: false }] },
+      can_confirm: true,
+    }
+    getConversationGoal.mockResolvedValue({ enabled: true, goal: blocked })
+    changeConversationGoal.mockResolvedValue({
+      enabled: true,
+      goal: { ...blocked, status: 'completed', can_confirm: false, revision: 8 },
+    })
+    render(<ConversationGoalCard conversationId={conversationId} />)
+    await userEvent.click(await screen.findByText(goal.title))
+    await userEvent.click(screen.getByRole('button', { name: '확인했습니다' }))
+    await waitFor(() =>
+      expect(changeConversationGoal).toHaveBeenCalledWith(conversationId, {
+        action: 'confirm',
+        expected_revision: 7,
+      }),
+    )
+  })
 
   it('has no create action when goals are disabled and there is no history', async () => {
     getConversationGoal.mockResolvedValue({ enabled: false, goal: null })

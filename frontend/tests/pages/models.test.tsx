@@ -137,6 +137,22 @@ describe('ModelsPage', () => {
     expect(screen.getByText('아직 모델이 없어요')).toBeInTheDocument()
   })
 
+  it('does not mistake a failed query for an empty catalog', () => {
+    mockUseModels.mockReturnValue({ isError: true, error: new Error('private error') })
+    render(<ModelsPage />)
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByText('아직 모델이 없어요')).not.toBeInTheDocument()
+    expect(screen.queryByText('private error')).not.toBeInTheDocument()
+  })
+  it('omits empty measurements but keeps the check action', () => {
+    mockUseModels.mockReturnValue({
+      data: modelsWithNewFields.map((m) => ({ ...m, rankings: null, context_window: null })),
+      isLoading: false,
+    })
+    render(<ModelsPage />)
+    expect(screen.queryByRole('columnheader', { name: /벤치마크|컨텍스트|^상태$/ })).toBeNull()
+    expect(screen.getAllByRole('button', { name: /상태 확인/ }).length).toBeGreaterThan(0)
+  })
   it('renders model display names when data is loaded', () => {
     mockUseModels.mockReturnValue({ data: modelsWithNewFields, isLoading: false })
     render(<ModelsPage />)
@@ -178,5 +194,4 @@ describe('ModelsPage', () => {
     const badges = screen.getAllByTestId('model-kind-badge').map((badge) => badge.textContent)
     expect(badges).toEqual(['대화', '대화', '임베딩 · 1024차원'])
   })
-
 })

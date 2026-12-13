@@ -53,12 +53,10 @@ export function AvailableRow({
       <KindIcon kind={kind} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{name}</p>
-        <p className="truncate moldy-ui-caption text-muted-foreground">{subtitle}</p>
+        <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
         {quality ? <div className="mt-1 flex flex-wrap gap-1">{quality}</div> : null}
         {description ? (
-          <p className="mt-0.5 line-clamp-2 moldy-ui-caption text-muted-foreground">
-            {description}
-          </p>
+          <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{description}</p>
         ) : null}
       </div>
       <Button
@@ -99,7 +97,7 @@ function SearchBar({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={t('search')}
-        className="pl-9 focus-visible:border-input focus-visible:ring-0"
+        className="pl-9 focus-visible:border-input"
       />
     </div>
   )

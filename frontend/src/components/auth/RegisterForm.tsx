@@ -136,25 +136,39 @@ export function RegisterForm({ onSubmit, isLoading, error, initialEmail }: Props
                 maxLength={128}
                 onChange={(e) => setPassword(e.target.value)}
                 onBlur={() => setTouched((p) => ({ ...p, password: true }))}
-                aria-invalid={passwordTooShort || undefined}
-                className="pr-9"
+                aria-invalid={passwordTooShort || mapped?.field === 'password' || undefined}
+                aria-describedby={
+                  password.length < 8 || mapped?.field === 'password'
+                    ? 'reg-password-help'
+                    : undefined
+                }
+                className="pr-12"
               />
               <button
                 type="button"
                 aria-pressed={showPassword}
                 aria-label={showPassword ? t('auth.password.hide') : t('auth.password.show')}
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute inset-y-0 right-2 flex items-center text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring rounded"
+                className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring rounded"
               >
                 {showPassword ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
               </button>
             </div>
-            <PasswordStrengthMeter password={password} />
-            {passwordTooShort ? (
-              <p className="mt-1 text-xs text-destructive">
-                {t('auth.register.strength.tooShort')}
+            {passwordTooShort || mapped?.field === 'password' ? (
+              <p id="reg-password-help" className="mt-1.5 text-xs text-destructive">
+                {t(
+                  mapped?.field === 'password'
+                    ? mapped.messageKey
+                    : 'auth.register.strength.tooShort',
+                )}
               </p>
-            ) : null}
+            ) : password.length < 8 ? (
+              <p id="reg-password-help" className="mt-1.5 text-xs text-muted-foreground">
+                {t('auth.register.strength.hint')}
+              </p>
+            ) : (
+              <PasswordStrengthMeter password={password} />
+            )}
           </div>
 
           <div>

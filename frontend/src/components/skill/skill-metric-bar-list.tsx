@@ -27,10 +27,7 @@ export function SkillMetricBarList({
         const widthPct = Math.max(2, clampRatio(row.ratio) * 100)
         return (
           <div key={row.key} className="flex items-center gap-2" data-testid="skill-metric-bar">
-            <span
-              className="w-32 shrink-0 truncate moldy-ui-caption text-foreground/80"
-              title={row.label}
-            >
+            <span className="w-32 shrink-0 truncate text-xs text-foreground/80" title={row.label}>
               {row.label}
             </span>
             <div className="relative h-5 flex-1 overflow-hidden rounded-md bg-muted/40">
@@ -40,11 +37,11 @@ export function SkillMetricBarList({
                 style={{ width: `${widthPct}%` }}
               />
             </div>
-            <span className="w-24 shrink-0 text-right font-mono moldy-ui-caption tabular-nums text-foreground/90">
+            <span className="w-24 shrink-0 text-right font-mono text-xs tabular-nums text-foreground/90">
               {row.display}
             </span>
             {row.meta ? (
-              <span className="w-20 shrink-0 truncate text-right moldy-ui-micro text-muted-foreground">
+              <span className="w-20 shrink-0 truncate text-right text-xs text-muted-foreground">
                 {row.meta}
               </span>
             ) : null}

@@ -56,6 +56,7 @@ PUBLIC_ACTIVITY_TYPES: frozenset[str] = frozenset(
     for kind in (
         *_PROCESSORS,
         "file_event",
+        "file_registration_failed",
         "subagent_names",
         "run_steer",
         "mcp_app",
@@ -90,6 +91,14 @@ def _public_card(
         return None
     if name == "file_event":
         card = public_file(payload, event, readable_versions)
+    elif name == "file_registration_failed":
+        if not (
+            payload == {"run_id": event["run_id"]}
+            and event["id"].endswith(":artifact:failed")
+            and event["upstream_event_id"] == event["id"]
+        ):
+            return None
+        card = {"failed": True}
     elif name == "usage":
         data = event["data"]
         current = (
@@ -281,6 +290,15 @@ class PublicActivities:
                 if not public_message_id:
                     return []
                 content["message_id"] = public_message_id
+        if (
+            name in MEMORY_EVENT_NAMES
+            and public_message_id
+            and public_tool_call_id
+            and event["id"].endswith(f":memory:{name}")
+            and event["upstream_event_id"] == event["id"]
+        ):
+            content["public_message_id"] = public_message_id
+            content["public_tool_call_id"] = public_tool_call_id
         if name in ("ui_data", "usage"):
             content["run_id"] = run_id
         if public_tool_call_id and name in ("ui_data", "mcp_app") and content.get("tool_call_id"):

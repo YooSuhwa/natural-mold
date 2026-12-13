@@ -24,10 +24,10 @@ describe('SchedulesPage', () => {
   it('renders global schedule table', () => {
     render(<SchedulesPage />)
 
-    expect(screen.getByRole('heading', { name: '스케줄' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '예약 실행' })).toBeInTheDocument()
     expect(screen.getByText('Hourly update')).toBeInTheDocument()
     expect(screen.getAllByText('Good morning report').length).toBeGreaterThan(0)
-    expect(screen.getByText('전체 스케줄')).toBeInTheDocument()
+    expect(screen.getByText('전체 예약 실행')).toBeInTheDocument()
   })
 
   it('runs a schedule from the global page', async () => {
@@ -45,7 +45,7 @@ describe('SchedulesPage', () => {
     const user = userEvent.setup()
     render(<SchedulesPage />)
 
-    await user.type(screen.getByPlaceholderText('스케줄 검색'), 'morning')
+    await user.type(screen.getByPlaceholderText('예약 실행 검색'), 'morning')
 
     expect(screen.queryByText('Hourly update')).not.toBeInTheDocument()
     expect(screen.getAllByText('Good morning report').length).toBeGreaterThan(0)
@@ -55,8 +55,8 @@ describe('SchedulesPage', () => {
     const user = userEvent.setup()
     render(<SchedulesPage />)
 
-    await user.type(screen.getByPlaceholderText('스케줄 검색'), '없는 스케줄')
+    await user.type(screen.getByPlaceholderText('예약 실행 검색'), '없는 예약 실행')
 
-    expect(screen.getByText('조건에 맞는 스케줄이 없습니다.')).toBeInTheDocument()
+    expect(screen.getByText('조건에 맞는 예약 실행이 없습니다.')).toBeInTheDocument()
   })
 })

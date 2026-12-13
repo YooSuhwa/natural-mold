@@ -1,5 +1,7 @@
 'use client'
 
+import { MemoryReview } from './tool-ui/memory-review'
+import { useTranslations } from 'next-intl'
 import { useContext, type ReactNode } from 'react'
 import { MessagePrimitive, useAuiState, type EnrichedPartState } from '@assistant-ui/react'
 import { StreamdownTextPrimitive } from '@assistant-ui/react-streamdown'
@@ -101,11 +103,23 @@ function OrderedToolCall({
   readonly result?: unknown
   readonly status: { readonly type: string }
 }) {
+  const t = useTranslations('chat.activity')
+  const agUi = useContext(AgUiChatActionContext)
   const decision = useAuiState((state) =>
     state.message?.role === 'assistant'
       ? restoredToolDecision(state.message.metadata.custom, toolCallId)
       : null,
   )
+  if (decision === 'reject')
+    return (
+      <div className="order-1 space-y-1">
+        <AgUiApprovalBadge decision={decision} />
+        <p className="text-xs text-muted-foreground">{t('notRun')}</p>
+      </div>
+    )
+  if (agUi && ['propose_memory', 'save_user_memory', 'save_agent_memory'].includes(toolName)) {
+    return <MemoryReview toolCallId={toolCallId} running={status.type === 'running'} />
+  }
   return (
     <div className="order-1">
       {decision && <AgUiApprovalBadge decision={decision} />}

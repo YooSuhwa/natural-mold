@@ -10,7 +10,7 @@ export const TODO_STATUS_META: Record<
   { readonly Icon: LucideIcon; readonly className: string }
 > = {
   completed: { Icon: CheckCircle2Icon, className: 'text-status-success' },
-  in_progress: { Icon: CircleDotIcon, className: 'text-primary-strong' },
+  in_progress: { Icon: CircleDotIcon, className: 'text-primary-strong-text' },
   pending: { Icon: CircleIcon, className: 'text-muted-foreground' },
 }
 
@@ -33,7 +33,7 @@ export function TodoRow({ todo }: { readonly todo: DeepAgentTodo }) {
       >
         {todo.content}
       </span>
-      <span className={cn('shrink-0 moldy-ui-micro', meta.className)}>{t(todo.status)}</span>
+      <span className={cn('shrink-0 text-xs', meta.className)}>{t(todo.status)}</span>
     </li>
   )
 }

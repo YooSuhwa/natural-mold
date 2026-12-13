@@ -123,8 +123,8 @@ test.describe('Independent assistant side chat', () => {
     const mainComposer = main.locator('textarea[data-moldy-composer-input="true"]')
     await mainComposer.fill('main draft remains independent')
 
-    const bindingPromise = page.waitForResponse(
-      (response) => response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/global`),
+    const bindingPromise = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/global`),
     )
     await page.getByRole('button', { name: 'AI Assistant' }).click()
     const binding = await bindingPromise
@@ -170,8 +170,8 @@ test.describe('Independent assistant side chat', () => {
     await page.screenshot({ path: testInfo.outputPath('wide-retained-side-chat.png') })
     expect(errors.console).toEqual([])
     expect(errors.page).toEqual([])
-    const expectedPaths = [assistant.conversation_id, fixture.conversationId].flatMap(
-      (id) => ['snapshot', 'history-page'].map((read) => `/api/conversations/${id}/ag-ui/${read}`),
+    const expectedPaths = [assistant.conversation_id, fixture.conversationId].flatMap((id) =>
+      ['snapshot', 'history-page'].map((read) => `/api/conversations/${id}/ag-ui/${read}`),
     )
     const onlyDetachedHistory =
       canceledHistoryReads.length > 0 &&
@@ -189,8 +189,8 @@ test.describe('Independent assistant side chat', () => {
     let failSideRequests = true
     await page.goto(`/agents/${fixture.agentId}/conversations/${fixture.conversationId}`)
     const main = page.getByRole('main')
-    const bindingPromise = page.waitForResponse(
-      (response) => response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/global`),
+    const bindingPromise = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/global`),
     )
     await page.getByRole('button', { name: 'AI Assistant' }).click()
     const binding = await bindingPromise
@@ -270,23 +270,29 @@ test.describe('Independent assistant side chat', () => {
       return agent.parse(await apiGetJson(request, agentRoute)).system_prompt
     }
     const original = await savedPrompt()
-    const bindingPromise = page.waitForResponse(
-      (response) => response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/settings`),
+    const bindingPromise = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/settings`),
     )
     await page.goto(`/agents/${fixture.agentId}/settings`)
-    await page.getByRole('tab', { name: 'Fix 에이전트' }).click()
+    await page.getByRole('tab', { name: '대화로 수정하기' }).click()
     const binding = await bindingPromise
     expect(binding.status()).toBe(200)
-    const { conversation_id: id } = z.object({ conversation_id: z.string().uuid() }).parse(await binding.json())
-    const settings = page.getByRole('tabpanel', { name: 'Fix 에이전트' })
+    const { conversation_id: id } = z
+      .object({ conversation_id: z.string().uuid() })
+      .parse(await binding.json())
+    const settings = page.getByRole('tabpanel', { name: '대화로 수정하기' })
     const send = async (text: string) => {
-      await settings.locator('textarea[data-moldy-composer-input="true"]').fill(`E2E_ASSISTANT_EDIT: ${text}`)
+      await settings
+        .locator('textarea[data-moldy-composer-input="true"]')
+        .fill(`E2E_ASSISTANT_EDIT: ${text}`)
       await settings.getByRole('button', { name: '전송' }).click()
       await expect(settings.getByTestId('approval-approve-button')).toBeVisible()
     }
     const decision = async (button: ReturnType<typeof settings.getByRole>) => {
       const [response] = await Promise.all([
-        page.waitForResponse((candidate) => !!readAgUiRunInput(candidate.request(), id)?.resume?.length),
+        page.waitForResponse(
+          (candidate) => !!readAgUiRunInput(candidate.request(), id)?.resume?.length,
+        ),
         button.click(),
       ])
       expect(response.status()).toBe(200)
@@ -298,9 +304,11 @@ test.describe('Independent assistant side chat', () => {
 
     await send('This rejected prompt must never be applied.')
     await page.reload()
-    await page.getByRole('tab', { name: 'Fix 에이전트' }).click()
-    await settings.getByRole('button', { name: '거부', exact: true }).click()
-    const rejected = await decision(settings.getByRole('button', { name: '거부 확인', exact: true }))
+    await page.getByRole('tab', { name: '대화로 수정하기' }).click()
+    await settings.getByRole('button', { name: '거절', exact: true }).click()
+    const rejected = await decision(
+      settings.getByRole('button', { name: '거절 확인', exact: true }),
+    )
     expect(await savedPrompt()).toBe(original)
     const csrf = await loginApi(request)
     const stale = await request.post(`${API_BASE}/api/conversations/${id}/ag-ui/runs`, {

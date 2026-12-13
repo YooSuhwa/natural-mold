@@ -1,5 +1,6 @@
 'use client'
 
+import { useConfirmDialog } from '@/components/shared/confirm-dialog'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useFormatter, useTranslations } from 'next-intl'
@@ -43,6 +44,7 @@ function changeSetting(action: MailAction) {
 
 export function AccountMailPanel() {
   const t = useTranslations('systemCredentials.accountMail')
+  const { ask, dialog } = useConfirmDialog()
   const format = useFormatter()
   const queryClient = useQueryClient()
   const { data, isError } = useQuery({
@@ -178,8 +180,8 @@ export function AccountMailPanel() {
               variant="ghost"
               className="justify-self-start"
               disabled={isPending}
-              onClick={() => {
-                if (window.confirm(t('confirmDisable'))) mutate({ action: 'disable' })
+              onClick={async () => {
+                if (await ask(t('confirmDisable'), t('disable'))) mutate({ action: 'disable' })
               }}
             >
               {t('disable')}
@@ -187,6 +189,7 @@ export function AccountMailPanel() {
           ) : null}
         </>
       ) : null}
+      {dialog}
     </section>
   )
 }

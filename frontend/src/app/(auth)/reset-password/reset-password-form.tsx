@@ -55,7 +55,10 @@ export function ResetPasswordForm() {
           <p role="alert" className="text-sm">
             {t('invalid')}
           </p>
-          <Link className="text-sm text-primary-strong hover:underline" href="/forgot-password">
+          <Link
+            className="text-sm text-primary-strong-text hover:underline"
+            href="/forgot-password"
+          >
             {t('newLink')}
           </Link>
         </>
@@ -64,7 +67,7 @@ export function ResetPasswordForm() {
           <p role="status" className="text-sm">
             {t('done')}
           </p>
-          <Link className="text-sm text-primary-strong hover:underline" href="/login">
+          <Link className="text-sm text-primary-strong-text hover:underline" href="/login">
             {t('newLogin')}
           </Link>
         </>

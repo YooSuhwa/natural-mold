@@ -97,7 +97,7 @@ export function ChatSearchOverlay({
         onKeyDown={handleKeyDown}
         placeholder={t('placeholder')}
         aria-label={t('placeholder')}
-        className="h-8 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+        className="h-8 flex-1 border-0 bg-transparent px-0 shadow-none"
       />
       {hasQuery ? (
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">

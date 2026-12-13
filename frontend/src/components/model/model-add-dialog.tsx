@@ -159,7 +159,11 @@ function CustomIdForm({
           </label>
           <Select value={provider} onValueChange={(v) => v && setProvider(v)}>
             <SelectTrigger id="m-provider" className="w-full">
-              <SelectValue />
+              <SelectValue>
+                {t(
+                  `providers.${PROVIDERS.find((item) => item.value === provider)?.labelKey ?? 'other'}`,
+                )}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {PROVIDERS.map((p) => (
@@ -265,7 +269,10 @@ function CustomIdForm({
           </div>
           <Select value={effectiveCredId} onValueChange={(v) => v && setTestCredId(v)}>
             <SelectTrigger id="custom-test-cred" className="w-full">
-              <SelectValue placeholder={t('placeholders.selectCredential')} />
+              <SelectValue placeholder={t('placeholders.selectCredential')}>
+                {llmCredentials.find((c) => c.id === effectiveCredId)?.name ??
+                  t('placeholders.selectCredential')}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {llmCredentials.map((c) => (

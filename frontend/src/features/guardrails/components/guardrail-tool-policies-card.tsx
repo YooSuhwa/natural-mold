@@ -293,7 +293,7 @@ function ToolPolicyEditor({
         </select>
       </label>
       {draft.enabled === false ? (
-        <p className="moldy-ui-caption text-muted-foreground">{t('offHint')}</p>
+        <p className="text-xs text-muted-foreground">{t('offHint')}</p>
       ) : (
         <>
           <fieldset className="space-y-1.5">
@@ -309,7 +309,7 @@ function ToolPolicyEditor({
                 </label>
               ))}
             </div>
-            <p className="moldy-ui-caption text-muted-foreground">{t('allowedHint')}</p>
+            <p className="text-xs text-muted-foreground">{t('allowedHint')}</p>
           </fieldset>
           <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span>{t('default')}</span>

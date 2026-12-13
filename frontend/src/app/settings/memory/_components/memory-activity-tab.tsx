@@ -1,5 +1,6 @@
 'use client'
 
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { ActivityIcon } from 'lucide-react'
 
@@ -69,6 +70,8 @@ export function MemoryActivityTab() {
 }
 
 function ActivityRow({ row }: { row: MemoryActivity }) {
+  const locale = useLocale()
+
   const t = useTranslations('appSettings.memory.activity')
   const tScope = useTranslations('appSettings.memory.scopeSelect')
   const tPolicy = useTranslations('appSettings.memory.tenantPolicy')
@@ -111,7 +114,7 @@ function ActivityRow({ row }: { row: MemoryActivity }) {
         ) : null}
       </div>
       <time dateTime={row.created_at} className="text-xs text-muted-foreground">
-        {formatDisplayDateTime(row.created_at)}
+        {formatDisplayDateTime(row.created_at, { locale })}
       </time>
     </li>
   )

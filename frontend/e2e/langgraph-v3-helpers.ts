@@ -56,7 +56,14 @@ export async function submitSteer(
   await composer.fill(text)
   const apply = page.locator('[data-moldy-queue-steer-new]')
   await expect(apply).toBeEnabled({ timeout: 15_000 })
-  await apply.click()
+  if (status === 'held') {
+    await expect(apply).toHaveAccessibleName('승인 후 반영')
+    await expect(page.getByText('승인 요청을 처리할 때까지 보충 지시를 보류해요.', { exact: true })).toBeVisible()
+    await expect(page.locator('[data-moldy-queue-send-now-new]')).toHaveCount(0)
+  } else {
+    await apply.click()
+  }
+  const send = status === 'held' ? apply : page.locator('[data-moldy-run-steer-send]')
   const controlUrl = runUrl.replace(/\/runs\/[^/]+\/steers$/, '/ag-ui/runs')
   const [response] = await Promise.all([
     page.waitForResponse(
@@ -64,7 +71,7 @@ export async function submitSteer(
         res.request().method() === 'POST' && res.url() === controlUrl && !!steerControls(res.request()),
       { timeout: 15_000 },
     ),
-    page.locator('[data-moldy-run-steer-send]').click({ timeout: 15_000 }),
+    send.click({ timeout: 15_000 }),
   ])
   const controls = steerControls(response.request())
   if (!controls || typeof controls.requestId !== 'string') throw new Error('Missing steer command')
@@ -271,7 +278,7 @@ export async function waitForArtifact(
 }
 
 export async function normalizeArtifactList(page: Page, reportFile: string, notesFile: string) {
-  const artifactRail = page.getByRole('complementary')
+  const artifactRail = page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
   const reportArtifactButton = artifactRail
     .getByRole('button', { name: new RegExp(reportFile) })
     .last()
@@ -308,9 +315,19 @@ export async function normalizeArtifactList(page: Page, reportFile: string, note
 }
 
 export async function approveExecuteInSkill(page: Page, skill?: string): Promise<string> {
-  const target = skill
-    ? page.getByTestId('approval-action-0').filter({ has: page.getByText(skill, { exact: true }) })
-    : page
+  const labels = new Map([
+    ['docx-document', '문서 만들기'],
+    ['xlsx-spreadsheet', '스프레드시트 만들기'],
+    ['pptx-presentation', '발표 자료 만들기'],
+    ['patent-hwpx-generator', '특허 문서 만들기'],
+  ])
+  const target = skill ? page.getByTestId('approval-action-0') : page.locator('body')
+  if (skill) {
+    const label = labels.get(skill)
+    if (!label) throw new Error('Missing document action label')
+    await expect(target.getByText(label, { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(target).not.toContainText(skill)
+  }
   const approve = target.locator('[data-testid="approval-approve-button"]:visible:enabled').last()
   await expect(approve).toBeVisible({ timeout: 30_000 })
   const threadId = await approve.evaluate(

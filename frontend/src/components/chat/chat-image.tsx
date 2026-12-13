@@ -64,13 +64,12 @@ export function ChatImage({
     )
   }
 
-  const Thumbnail = openLabel ? 'button' : 'span'
   return (
     <>
-      <Thumbnail
-        type={openLabel ? 'button' : undefined}
-        aria-label={openLabel}
-        onClick={openLabel ? () => setOpen(true) : undefined}
+      <button
+        type="button"
+        aria-label={openLabel || [t('imagePreview'), alt].filter(Boolean).join(' · ')}
+        onClick={() => setOpen(true)}
         className="relative my-2 inline-block max-w-full"
       >
         {!loaded && <span className="block w-48 h-32 rounded-lg bg-muted animate-pulse" />}
@@ -80,20 +79,19 @@ export function ChatImage({
           alt={alt}
           className={cn('chat-image', !loaded && 'absolute inset-0 opacity-0')}
           loading="lazy"
-          onLoad={() => {
+          onLoadCapture={() => {
             loadedImageSources.add(displaySrc)
             setLoadedSrc(displaySrc)
           }}
-          onError={() => {
+          onErrorCapture={() => {
             if (displaySrc !== resolvedSrc) {
               setPreviewErrorSrc(previewSrc)
               return
             }
             setErrorSrc(displaySrc)
           }}
-          onClick={openLabel ? undefined : () => setOpen(true)}
         />
-      </Thumbnail>
+      </button>
 
       <DialogShell
         open={open}

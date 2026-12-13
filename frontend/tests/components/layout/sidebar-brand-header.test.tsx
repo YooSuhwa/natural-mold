@@ -44,7 +44,7 @@ describe('SidebarBrandHeader', () => {
     )
 
     expect(screen.getByRole('link', { name: 'Moldy' })).toHaveAttribute('href', '/settings')
-    expect(screen.getAllByRole('img', { name: 'Moldy' })).toHaveLength(2)
+    expect(screen.queryByRole('img', { name: 'Moldy' })).toBeNull()
   })
 
   it('toggles the sidebar when the header control is clicked', async () => {

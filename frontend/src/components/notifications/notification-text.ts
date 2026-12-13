@@ -61,7 +61,11 @@ export function notificationText(item: NotificationView, t: Translate): string {
     return t(item.target?.accessible ? ROOM_APPROVAL_MESSAGES[item.kind] : 'workUnavailable')
   }
   if (isWorkNotification(item.kind)) {
-    return t(item.target?.accessible ? WORK_MESSAGES[item.kind] : 'workUnavailable')
+    if (!item.target?.accessible) return t('workUnavailable')
+    const message = t(WORK_MESSAGES[item.kind])
+    return item.target.type === 'chat_work_transition' && item.target.name
+      ? message + ' · ' + item.target.name
+      : message
   }
   const target = item.target?.accessible ? (item.target.name ?? t('unnamed')) : t('hidden')
   const actor = item.actor?.display_name ?? t('someone')

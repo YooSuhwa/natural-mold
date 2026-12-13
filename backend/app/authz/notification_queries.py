@@ -103,9 +103,10 @@ def _is_independent_approval(row: Notification) -> bool:
 
 async def _accessible(
     db: AsyncSession, authz: AuthzService, ctx: OrgContext, rows: Sequence[Notification]
-) -> set[str]:
+) -> tuple[set[str], dict[UUID, str]]:
     work_ids = {row.target_id for row in rows if row.target_type == WORK_TARGET and row.target_id}
-    kept = await accessible_work_targets(db, ctx, work_ids)
+    labels: dict[UUID, str] = {}
+    kept = await accessible_work_targets(db, ctx, work_ids, labels=labels)
     kept.update(
         await accessible_goal_approvals(db, ctx, [row.id for row in rows if is_goal_approval(row)])
     )
@@ -129,7 +130,7 @@ async def _accessible(
         except AppError as error:
             if error.code != denials.authz_unavailable().code:
                 raise
-    return kept
+    return kept, labels
 
 
 async def _still_shared(
@@ -162,7 +163,7 @@ async def _views(
             if row.target_type == ROOM_APPROVAL_TARGET and row.target_id
         },
     )
-    kept = await _accessible(db, authz, ctx, rows)
+    kept, work_labels = await _accessible(db, authz, ctx, rows)
     independent_ids = {
         row.target_id for row in rows if row.target_id and _is_independent_approval(row)
     }
@@ -235,7 +236,11 @@ async def _views(
                 payload = {}
             target = NotificationTarget(type=row.target_type, accessible=visible)
             if visible:
-                target.id, target.name = row.target_id, (row.payload or {}).get("target_name")
+                target.id = row.target_id
+                if row.target_type == WORK_TARGET:
+                    target.name = work_labels.get(row.target_id) if row.target_id else None
+                else:
+                    target.name = (row.payload or {}).get("target_name")
             if not (own or key in kept):
                 link = None
                 if goal_approval:

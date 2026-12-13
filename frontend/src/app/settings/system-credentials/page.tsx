@@ -1,5 +1,6 @@
 'use client'
 
+import { useConfirmDialog } from '@/components/shared/confirm-dialog'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
@@ -50,6 +51,8 @@ function SystemCredentialsPageInner() {
   const t = useTranslations('systemCredentials')
   const { data: credentials, isLoading } = useSystemCredentials()
   const { data: definitions } = useCredentialTypes()
+  const { ask, dialog } = useConfirmDialog()
+  const tc = useTranslations('common')
   const deleteCred = useDeleteSystemCredential()
   const [createOpen, setCreateOpen] = useState(false)
 
@@ -60,7 +63,7 @@ function SystemCredentialsPageInner() {
   }, [definitions])
 
   async function handleDelete(id: string, name: string) {
-    if (!confirm(t('confirmDelete', { name }))) return
+    if (deleteCred.isPending || !(await ask(t('confirmDelete', { name }), tc('delete')))) return
     try {
       await deleteCred.mutateAsync(id)
       toast.success(t('toast.deleted'))
@@ -90,6 +93,7 @@ function SystemCredentialsPageInner() {
         <p className="moldy-status-muted-text mt-1">{t('operatorOnly.description')}</p>
       </div>
 
+      {dialog}
       <AccountMailPanel />
 
       {isLoading ? (
