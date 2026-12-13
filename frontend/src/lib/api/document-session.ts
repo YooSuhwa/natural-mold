@@ -1,6 +1,7 @@
 import type { ArtifactSummary } from '@/lib/types'
 import { listArtifactVersions } from './artifacts'
 import { apiFetch } from './client'
+import { uploadFile } from './uploads'
 import { EDITOR_PROTOCOL } from './document-editing'
 import { readDocumentBytes } from './document-source'
 import pin from './text-engine.json'
@@ -52,12 +53,46 @@ export function closeSession(id: string, session: string) {
   }).catch(() => undefined)
 }
 
+export type ImageChoice = { file: File; path: string }
+export type DocumentImage = { attachment_id: string; path: string; sha256: string }
+
+export function validImages(items: ImageChoice[]) {
+  return (
+    items.length <= 16 &&
+    new Set(items.map((i) => i.path)).size === items.length &&
+    items.reduce((n, item) => n + item.file.size, 0) <= 4 * 1024 ** 2 &&
+    items.every(
+      ({ path, file }) =>
+        path.length <= 256 &&
+        !/[:\\?#%]/.test(path) &&
+        path.split('/').every((part) => part !== '' && part !== '.' && part !== '..') &&
+        path.split('/').at(-1) === file.name &&
+        file.size > 0 &&
+        /^(image\/(png|jpeg|webp|gif))$/.test(file.type),
+    )
+  )
+}
+
+export async function uploadImages(items: ImageChoice[], signal: AbortSignal) {
+  if (!validImages(items)) throw Error('Unsupported image selection')
+  const result: DocumentImage[] = []
+  for (const { path, file } of items) {
+    const digest = await sha256(await file.arrayBuffer())
+    const uploaded = await uploadFile(file, signal)
+    if (uploaded.filename !== file.name || uploaded.size_bytes !== file.size)
+      throw Error('Unexpected upload')
+    result.push({ attachment_id: uploaded.id, path, sha256: digest })
+  }
+  return result
+}
+
 export async function openDocument(
   original: ArtifactSummary,
   target: string,
   intent: 'resume' | 'new' | null,
   requestId: string,
   signal: AbortSignal,
+  resources?: DocumentImage[],
 ) {
   const frame = await loadTextEngine(signal)
   let artifact = original
@@ -69,6 +104,7 @@ export async function openDocument(
       signal,
       body: JSON.stringify({
         source_attachment_id: original.id,
+        resources,
         target_conversation_id: target,
         expected_sha256: await sha256(bytes),
         intent,

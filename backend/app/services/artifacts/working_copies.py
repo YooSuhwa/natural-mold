@@ -122,6 +122,8 @@ async def register_document(
     db.add(version)
     item.current_version_id = vid
     await db.flush()
+    if metadata.get("resources"):
+        await document_resources.retain(db, vid, metadata["resources"])
     return version
 
 

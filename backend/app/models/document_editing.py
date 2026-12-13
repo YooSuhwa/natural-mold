@@ -66,3 +66,13 @@ class WorkingDocument(Base):
     target_id: Mapped[uuid.UUID | None]
     selection_start: Mapped[int | None]
     selection_end: Mapped[int | None]
+
+
+class DocumentImageLink(Base):
+    __tablename__ = "document_image_links"
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("artifact_versions.id", ondelete="CASCADE"), primary_key=True
+    )
+    attachment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("message_attachments.id", ondelete="CASCADE"), primary_key=True, index=True
+    )

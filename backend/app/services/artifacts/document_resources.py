@@ -77,3 +77,15 @@ async def read_resources(
         for raw in (version.metadata_json or {}).get("resources", [])
     ]
     return await resolve(db, context, images, include=True)
+
+
+async def retain(db: AsyncSession, version_id: uuid.UUID, images: list[dict]) -> None:
+    from app.models.document_editing import DocumentImageLink
+
+    # Both parents must exist before their RLS-protected association is added.
+    await db.flush()
+    db.add_all(
+        DocumentImageLink(version_id=version_id, attachment_id=aid)
+        for aid in {uuid.UUID(i["attachment_id"]) for i in images}
+    )
+    await db.flush()

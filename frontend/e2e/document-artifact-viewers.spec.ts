@@ -911,6 +911,69 @@ test.describe('Document artifact viewers', () => {
     expect(await (await api.get(API_BASE + '/api/uploads/' + id)).body()).toEqual(buffer)
   })
 
+  test('links a local picture when making a new HTML copy from an uploaded message', async ({
+    page,
+  }) => {
+    const filename = 'embedded-image.html'
+    const html = '<p>그림 연결 검수</p><img src="assets/card.png" alt="보고서">'
+    await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
+    await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: '파일 첨부' }).click(),
+    ])
+    await chooser.setFiles({ name: filename, mimeType: 'text/html', buffer: Buffer.from(html) })
+    await expect(page.getByText(filename).first()).toBeVisible()
+    await waitForAcceptedRunStart(page, setup.conversationId, () =>
+      sendMessage(page, '첨부한 문서의 제목을 확인해 줘.'),
+    )
+    const message = page.locator('[data-moldy-message-role="user"]').last()
+    await message.getByRole('button', { name: filename + ' 파일 열기' }).click({ timeout: 25000 })
+    const dialog = page.getByRole('dialog', { name: filename })
+    await dialog.getByRole('button', { name: '그림 연결' }).click()
+    await dialog.locator('input[type=file]').setInputFiles({
+      name: 'card.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC',
+        'base64',
+      ),
+    })
+    const path = dialog.getByRole('textbox', { name: 'card.png의 상대 경로' })
+    await path.fill('../card.png')
+    const create = dialog.getByRole('button', { name: '그림을 포함해 새 사본 만들기' })
+    await expect(create).toBeDisabled()
+    await path.fill('assets/card.png')
+    const available = await fs
+      .access('public/document-engines/' + editorPin.build + '/text.js')
+      .then(
+        () => true,
+        () => false,
+      )
+    if (!available) {
+      expect(test.info().config.metadata.requireEngines).toBeFalsy()
+      await create.click()
+      await expect(dialog.getByRole('alert')).toBeVisible()
+      return
+    }
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().endsWith('/api/documents/working-copies') && r.request().method() === 'POST',
+      ),
+      create.click(),
+    ])
+    expect(response.status(), await response.text()).toBe(201)
+    const row = await response.json()
+    await expect(
+      page.getByRole('dialog').last().frameLocator('iframe').getByRole('textbox'),
+    ).toContainText('assets/card.png')
+    const assets = await getJson<Record<string, string>>(
+      api,
+      API_BASE + '/api/artifacts/' + row.artifact_id + '/versions/' + row.version_id + '/resources',
+    )
+    expect(assets['assets/card.png']).toMatch(/^data:image\/png;base64,/)
+  })
+
   test('opens long HTML with approved assets and keeps document code isolated', async ({
     page,
   }) => {

@@ -5,13 +5,22 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { ConvertDocument } from './convert-document'
 import { FieldEditor, FieldEditorHost } from './field-editor'
+import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { useWorkingDocument } from '@/lib/hooks/use-working-document'
 import { useFileProposal } from '@/lib/hooks/use-file-proposal'
 import { artifactKeys } from '@/lib/api/artifacts'
 import { editorFor, receiveEditorEvents, EDITOR_PROTOCOL } from '@/lib/api/document-editing'
-import { closeSession, openDocument, type OpenDocument } from '@/lib/api/document-session'
+import {
+  closeSession,
+  openDocument,
+  uploadImages,
+  validImages,
+  type DocumentImage,
+  type ImageChoice,
+  type OpenDocument,
+} from '@/lib/api/document-session'
 import { useDocumentCapabilities } from '@/lib/chat/use-document-uploads'
 import type { ArtifactSummary } from '@/lib/types'
 
@@ -118,12 +127,21 @@ function Panel({ artifact, target, children, upload, onSaved }: Props & { target
   const host = useContext(EditorContext)
   const [current, setCurrent] = useState<OpenDocument | null>(null)
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle')
+  const [images, setImages] = useState<ImageChoice[]>([])
+  const [pick, setPick] = useState(false)
+  const ready = validImages(images)
+  const linked = useRef<DocumentImage[] | undefined>(undefined)
   const request = useRef<{
     intent: 'resume' | 'new' | null
     id: string
     controller: AbortController
   } | null>(null)
-  useEffect(() => () => request.current?.controller.abort(), [])
+  function updateImages(items: ImageChoice[]) {
+    request.current = null
+    linked.current = undefined
+    setStatus('idle')
+    setImages(items)
+  }
   async function open(intent: 'resume' | 'new' | null) {
     if (status === 'loading') return
     const previous = request.current
@@ -133,7 +151,21 @@ function Panel({ artifact, target, children, upload, onSaved }: Props & { target
     request.current = { id, controller, intent }
     setStatus('loading')
     try {
-      const result = await openDocument(artifact, target, intent, id, controller.signal)
+      if (images.length && intent === 'new') {
+        linked.current ??= await uploadImages(images, controller.signal)
+      }
+      const result = await openDocument(
+        artifact,
+        target,
+        intent,
+        id,
+        controller.signal,
+        intent === 'new' ? linked.current : undefined,
+      )
+      if (!controller.signal.aborted && pick) {
+        setPick(false)
+        updateImages([])
+      }
       if (controller.signal.aborted) return
       request.current = null
       if (host) host(result)
@@ -144,6 +176,7 @@ function Panel({ artifact, target, children, upload, onSaved }: Props & { target
       if (!controller.signal.aborted) setStatus('error')
     }
   }
+  useEffect(() => () => request.current?.controller.abort(), [])
   if (
     !flags?.edit ||
     !flags.operations.includes('direct_edit') ||
@@ -157,7 +190,7 @@ function Panel({ artifact, target, children, upload, onSaved }: Props & { target
           type="button"
           variant="outline"
           size="sm"
-          disabled={status === 'loading'}
+          disabled={status === 'loading' || pick}
           onClick={() => void open(upload ? 'resume' : null)}
         >
           {status === 'loading' ? t('preparing') : upload ? t('editCopy') : t('editSource')}
@@ -167,11 +200,61 @@ function Panel({ artifact, target, children, upload, onSaved }: Props & { target
             type="button"
             variant="ghost"
             size="sm"
-            disabled={status === 'loading'}
+            disabled={status === 'loading' || (pick && (!ready || !images.length))}
             onClick={() => void open('new')}
           >
-            {t('newCopy')}
+            {pick ? t('newWithImages') : t('newCopy')}
           </Button>
+        )}
+        {upload && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={status === 'loading'}
+            aria-expanded={pick}
+            onClick={() => {
+              updateImages([])
+              setPick(!pick)
+            }}
+          >
+            {pick ? t('cancel') : t('pickImages')}
+          </Button>
+        )}
+        {upload && pick && (
+          <fieldset disabled={status === 'loading'} className="grid min-w-0 w-full gap-2">
+            <legend className="text-xs text-muted-foreground">{t('imageHelp')}</legend>
+            <Input
+              type="file"
+              multiple
+              accept="image/png,image/jpeg,image/gif,image/webp"
+              aria-label={t('pickImages')}
+              onChange={(e) =>
+                updateImages(
+                  Array.from(e.target.files ?? [], (file) => ({ file, path: file.name })),
+                )
+              }
+            />
+            {images.length <= 16 &&
+              images.map(({ file, path }, i) => (
+                <Input
+                  key={i}
+                  value={path}
+                  aria-label={t('imagePath', { name: file.name })}
+                  maxLength={256}
+                  onChange={(e) =>
+                    updateImages(
+                      images.map((item, n) => (n === i ? { ...item, path: e.target.value } : item)),
+                    )
+                  }
+                />
+              ))}
+            {!ready && (
+              <p role="alert" className="text-sm text-destructive">
+                {t('imageError')}
+              </p>
+            )}
+          </fieldset>
         )}
         {status === 'error' && (
           <span role="alert" className="text-sm text-destructive">

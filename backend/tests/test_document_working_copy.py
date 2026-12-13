@@ -446,6 +446,17 @@ async def test_html_full_document_and_approved_relative_image(client, attachment
     proposal = await stage(client, url, meta, after)
     assert proposal.status_code == 202, proposal.text
     next_version = (await commit(client, url, proposal.json())).json()
+    from datetime import UTC, datetime, timedelta
+
+    from app.models.message_attachment import MessageAttachment
+    from app.services.chat.attachments import gc_orphan_attachments
+
+    async with TestSession() as db:
+        image_row = await db.get(MessageAttachment, uuid.UUID(img.json()["id"]))
+        assert image_row is not None
+        image_row.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=48)
+        await db.commit()
+        assert await gc_orphan_attachments(db, retention_hours=24) == 0
     for version in (base, next_version):
         resources = await client.get(url + "/versions/" + version["version_id"] + "/resources")
         assert resources.json()["assets/card.png"].startswith("data:image/png;base64,")

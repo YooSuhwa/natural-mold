@@ -399,6 +399,10 @@ async def confirm(
             },
         )
     )
+    if resource_meta:
+        from app.services.artifacts.document_resources import retain
+
+        await retain(db, vid, resource_meta["resources"])
     artifact.current_version_id = vid
     artifact.sha256 = row.digest
     artifact.size_bytes = len(row.preview)
