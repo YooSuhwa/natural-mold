@@ -24,8 +24,9 @@ from app.models.document_editing import DocumentCopyRequest, DocumentWorkingCopy
 from app.models.message_attachment import MessageAttachment
 from app.schemas.document_editing import MAX_EDIT_BYTES, EditorInput, Sha256
 from app.services.artifact_paths import artifact_kind_for
-from app.services.artifacts import document_resources, proposals
+from app.services.artifacts import document_engine, document_resources, hangul, proposals
 from app.services.artifacts.proposal_objects import persist_bytes
+from app.services.document_jobs import DOCUMENT_MIMES
 from app.storage.paths import ForeignTenantPathError, upload_file_path
 
 
@@ -142,13 +143,26 @@ async def create_working_copy(
     if attachment is None:
         raise file_not_found()
     name = Path(attachment.filename).name
-    if not name.lower().endswith((".md", ".markdown", ".html", ".htm")) or any(
+    ext = Path(name).suffix.lower()[1:]
+    binary = ext == "hwpx" and document_engine.enabled(ext)
+    if (not binary and ext not in {"md", "markdown", "html", "htm"}) or any(
         ord(c) < 32 or c == "\\" for c in name
     ):
         raise HTTPException(422, "UNSUPPORTED_DOCUMENT")
     data = await asyncio.to_thread(read_upload, attachment, body.expected_sha256)
+    if binary:
+        try:
+            if (
+                body.resources
+                or len(data) > 4 * 1024**2
+                or not await asyncio.to_thread(hangul.fields, data)
+            ):
+                raise ValueError("Unsupported form")
+        except (ValueError, KeyError):
+            raise HTTPException(422, "UNSUPPORTED_DOCUMENT") from None
     try:
-        data.decode("utf-8-sig")
+        if not binary:
+            data.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise HTTPException(422, "INVALID_TEXT_ENCODING") from None
     await document_resources.resolve(db, context, body.resources)
@@ -190,7 +204,11 @@ async def create_working_copy(
             target.id,
             target.agent_id,
             name=name,
-            mime="text/html" if name.lower().endswith((".html", ".htm")) else "text/markdown",
+            mime=DOCUMENT_MIMES[ext]
+            if binary
+            else "text/html"
+            if name.lower().endswith((".html", ".htm"))
+            else "text/markdown",
             data=data,
             operation="working_copy",
             publication_id=publication_id,

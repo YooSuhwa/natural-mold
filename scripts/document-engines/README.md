@@ -29,3 +29,17 @@ export ARTIFACT_REVISIONS=true DOCUMENT_EDITOR_ENABLED=true
 개발용 호스트에서만 로컬 Docker CLI와 고정 이미지 ID를 허용합니다. 서버 컨테이너에 Docker 소켓을 연결하지 마세요. 운영 설정은 이 경로를 차단합니다. 네트워크와 마운트 없는 비특권 컨테이너가 표준 입력 한 건을 처리하고 종료합니다. 요청 승인과 결과 등록은 API에서 수행합니다. 실행 중 취소한 컨테이너와 임시 파일은 제거합니다.
 
 `POST /api/documents/generate-office`에 개인 대화의 `target_conversation_id`, 재전송에 사용할 `request_id`와 제목, 문서 사양을 보냅니다. 사양은 `backend/tests/test_office_generation.py`의 세 예시를 참고합니다. Word는 일반 문단, 발표 자료는 장별 제목과 짧은 문장, Excel은 단일 시트의 문자열·정수·빈 칸·명시적 곱셈 및 SUM만 허용합니다. 도표와 그림을 새로 만드는 기능은 제공하지 않습니다. 원본과 차트 캐시가 다르거나 검사할 수 없는 수식이 있으면 게시를 중단합니다. 앱과 디스플레이가 필요한 PDF·PNG 출력은 기본 이미지에서 사용할 수 없습니다. 배포 시 샌드박스를 해제하지 않습니다.
+
+## 한글 양식
+
+검수한 hwpx-studio 3.8.0 체크아웃과 웹 의존성의 rhwp 0.7.15를 사용합니다. 빌드할 때만 의존성을 설치합니다. 실행은 Office와 같은 격리 조건을 적용한 별도 이미지로 제한합니다. 아래는 Linux ARM64 예시입니다. amd64에서는 PYTHON_PLATFORM을 생략합니다.
+
+```bash
+export HWPX_STUDIO_DIR=/path/to/hwpx-studio
+export BASE="$APPROVED_NODE_PYTHON_IMAGE" IMAGE_TAG=moldy-hangul:trial
+PYTHON_PLATFORM=aarch64-unknown-linux-gnu bash scripts/document-engines/hangul/build.sh
+export DOCUMENT_HANGUL_IMAGE="$(docker image inspect "$IMAGE_TAG" --format '{{.Id}}')"
+(cd backend && TEST_HANGUL_IMAGE="$DOCUMENT_HANGUL_IMAGE" uv run --frozen pytest tests/test_hangul_generation.py)
+```
+
+개인 대화의 `POST /api/documents/generate-hwpx`는 제목, 문단과 선택적인 표 한 개를 받습니다. 자동 병합을 끄고 빈 칸까지 입력과 대조합니다. 기존 양식은 첫 구역에서 한 텍스트 노드로 구성된 단순 표 칸을 최대 20개까지 한 번에 바꿉니다. `GET /api/artifacts/{id}/edit-fields?version_id=…`의 위치와 원래 값으로 `POST /api/artifacts/{id}/field-proposals`에 검토를 요청합니다. 오래된 미리보기는 제외하고 나머지 구성 요소와 표 구조를 비교합니다. 복합 표와 서명 양식은 별도 검수가 필요합니다. rhwp 재열기는 한컴오피스의 호환성 인증을 대신할 수 없습니다.

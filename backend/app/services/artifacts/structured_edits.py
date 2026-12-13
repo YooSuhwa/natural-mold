@@ -1,0 +1,140 @@
+"""Server-side, revision-bound editing of typed document targets."""
+
+import asyncio
+import hashlib
+import uuid
+from datetime import timedelta
+
+from fastapi import HTTPException
+from pydantic import Field, model_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
+
+from app.authz.org_context import OrgContext
+from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
+from app.schemas.document_editing import EditorInput, Sha256
+from app.services.artifacts import document_engine, file_proposals, hangul, proposals
+
+
+class FieldEdit(EditorInput):
+    index: int = Field(ge=0, lt=10000)
+    before: str = Field(max_length=1000)
+    after: str = Field(max_length=1000, pattern=r"^[^\x00-\x1f]*$")
+
+
+class Request(EditorInput):
+    base_version_id: uuid.UUID
+    base_sha256: Sha256
+    request_id: uuid.UUID
+    changes: list[FieldEdit] = Field(min_length=1, max_length=20)
+
+    @model_validator(mode="after")
+    def unique(self):
+        if len({c.index for c in self.changes}) != len(self.changes) or any(
+            c.before == c.after for c in self.changes
+        ):
+            raise ValueError("수정할 위치와 내용을 확인해 주세요.")
+        return self
+
+
+def engine(artifact: ConversationArtifact) -> str:
+    ext = artifact.extension or ""
+    if ext != "hwpx" or not document_engine.enabled(ext):
+        raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
+    if artifact.size_bytes > 4 * 1024**2:
+        raise HTTPException(413, "DOCUMENT_TOO_LARGE")
+    return document_engine.image(ext)
+
+
+async def read(artifact: ConversationArtifact, data: bytes) -> list[dict]:
+    try:
+        fields = await asyncio.to_thread(hangul.fields, data)
+        if len(fields) > 500 or not fields:
+            raise ValueError("Unsupported targets")
+        return fields
+    except (ValueError, IndexError, KeyError) as exc:
+        raise HTTPException(422, "UNSUPPORTED_DOCUMENT") from exc
+
+
+async def targets(
+    db: AsyncSession, context: OrgContext, artifact_id: uuid.UUID, version_id: uuid.UUID
+) -> dict:
+    item = await proposals.source(db, context, artifact_id)
+    engine(item)
+    base = await file_proposals.read_base(db, item, version_id, item.sha256)
+    return {"version_id": version_id, "sha256": item.sha256, "fields": await read(item, base)}
+
+
+async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> bytes:
+    indexed = {f["index"]: f for f in await read(artifact, data)}
+    for change in body.changes:
+        field = indexed.get(change.index)
+        if field is None or field["value"] != change.before:
+            raise HTTPException(409, "TARGET_CHANGED")
+        if len(change.after) > 45:
+            raise HTTPException(422, "CELL_TOO_LONG")
+    changes = [c.model_dump() for c in body.changes]
+    after = await document_engine.run("edit", "hwpx", "hwpx", data, changes=changes)
+    try:
+        await asyncio.to_thread(hangul.check_edit, data, after, changes)
+    except (ValueError, IndexError, KeyError) as exc:
+        raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED") from exc
+    return after
+
+
+async def stage(
+    db: AsyncSession, context: OrgContext, artifact_id: uuid.UUID, body: Request
+) -> dict:
+    fingerprint = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    item = await proposals.source(db, context, artifact_id)
+    target_id = item.conversation_id
+    build = engine(item)
+    result = None
+    for lock in (False, True):
+        await proposals.destination(db, context, target_id, lock=lock)
+        if lock:
+            item = await proposals.source(db, context, artifact_id, lock=True)
+        prior = await db.scalar(
+            select(ArtifactProposal)
+            .options(undefer(ArtifactProposal.preview))
+            .where(
+                ArtifactProposal.target_id == target_id,
+                ArtifactProposal.request_id == body.request_id,
+            )
+        )
+        if prior:
+            if prior.artifact_id != artifact_id or prior.request_hash != fingerprint:
+                raise HTTPException(409, "REQUEST_CONFLICT")
+            proposals.check_active(prior)
+            return proposals.describe(prior)
+        if item.conversation_id != target_id or engine(item) != build:
+            raise HTTPException(409, "TARGET_CHANGED")
+        before = await file_proposals.read_base(db, item, body.base_version_id, body.base_sha256)
+        if not lock:
+            result = await apply(item, before, body)
+    if not result or len(result) > 4 * 1024**2:
+        raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED")
+    row = ArtifactProposal(
+        artifact_id=artifact_id,
+        target_id=target_id,
+        mode="edit",
+        request_id=body.request_id,
+        base_version_id=body.base_version_id,
+        request_hash=fingerprint,
+        digest=hashlib.sha256(result).hexdigest(),
+        preview=result,
+        validation={
+            "operation": "field_edit",
+            "engine_build": build,
+            "base_sha256": body.base_sha256,
+            "source_version_id": str(body.base_version_id),
+            "indices": [c.index for c in body.changes],
+        },
+        expires_at=proposals.now() + timedelta(hours=2),
+    )
+    db.add(row)
+    await db.flush()
+    response = proposals.describe(row)
+    await db.commit()
+    return response

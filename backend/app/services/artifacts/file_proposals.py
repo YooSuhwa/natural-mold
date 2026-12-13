@@ -97,6 +97,13 @@ async def check_confirmation(
     db: AsyncSession, artifact: ConversationArtifact, row: ArtifactProposal
 ) -> None:
     details = row.validation or {}
+    if details.get("operation") == "field_edit":
+        from app.services.artifacts.structured_edits import engine
+
+        if engine(artifact) != details["engine_build"]:
+            raise HTTPException(409, "ENGINE_CHANGED")
+        await read_base(db, artifact, row.base_version_id, details["base_sha256"])
+        return
     if details.get("operation") != "direct_edit":
         return
     build = edit_sessions.check_format(artifact)

@@ -34,7 +34,7 @@ from app.models.message_attachment import MessageAttachment
 from app.schemas.artifact import ArtifactTextContent
 from app.schemas.document_editing import EDITOR_PROTOCOL
 from app.schemas.upload import UploadResponse
-from app.services.artifacts import document_engine, edit_sessions, office_generation
+from app.services.artifacts import document_engine, edit_sessions, hangul, office_generation
 from app.services.artifacts.working_copies import WorkingCopyRequest, create_working_copy
 from app.services.document_jobs import (
     DOCUMENT_MIMES,
@@ -268,6 +268,8 @@ async def document_capabilities(context: OrgContext = Depends(get_org_context)) 
         capabilities.update(editor_protocol=EDITOR_PROTOCOL, editors=edit_sessions.capabilities())
     if document_engine.enabled():
         capabilities["generation"] = ["docx", "pptx", "xlsx"]
+    if document_engine.enabled("hwpx"):
+        capabilities.setdefault("generation", []).append("hwpx")
     return capabilities
 
 
@@ -305,5 +307,19 @@ async def generate_office(
     _csrf: None = Depends(verify_csrf),
 ) -> dict:
     result, created = await office_generation.generate(db, context, body)
+    response.status_code = 201 if created else 200
+    return result
+
+
+@router.post("/api/documents/generate-hwpx", status_code=201)
+@authz_policy(PRIVATE("conversations"))
+async def generate_hwpx(
+    body: hangul.HangulRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    result, created = await hangul.generate(db, context, body)
     response.status_code = 201 if created else 200
     return result

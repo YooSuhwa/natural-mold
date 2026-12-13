@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
+import { FieldEditor } from './field-editor'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { useWorkingDocument } from '@/lib/hooks/use-working-document'
@@ -67,6 +68,18 @@ function ActiveEditor({
 
 export function DocumentPanel(props: Props) {
   const { artifact, target, children } = props
+  if (target && artifact.extension?.toLowerCase() === 'hwpx') {
+    return (
+      <>
+        <FieldEditor
+          key={[artifact.id, artifact.version_id, target].join('/')}
+          {...props}
+          target={target}
+        />
+        {children}
+      </>
+    )
+  }
   if (
     !target ||
     !artifact.extension ||

@@ -1,0 +1,96 @@
+import os
+import uuid
+
+import pytest
+
+from app.config import settings
+from app.services.artifacts import hangul
+from tests.artifact_test_helpers import seed_artifact_conversation
+
+PATH = "/api/documents/generate-hwpx"
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEST_HANGUL_IMAGE"), reason="Requires HWPX build image")
+async def test_generate_then_edit_one_cell(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "objects"))
+    cid, _ = await seed_artifact_conversation()
+    body = {
+        "title": "접수 대장",
+        "target_conversation_id": str(cid),
+        "request_id": str(uuid.uuid4()),
+        "paragraphs": ["12월 18일"],
+        "headers": ["담당자", "건수", "단가", "금액"],
+        "rows": [
+            ["김하늘", "120", "1000", "120000"],
+            ["김하늘", "121", "1000", "121000"],
+            ["합계", "241", "", "241000"],
+        ],
+    }
+    response = await client.post(PATH, json=body)
+    assert response.status_code == 201, response.text
+    base = response.json()
+    url = f"/api/artifacts/{base['artifact_id']}"
+    first = (await client.get(url + "/download")).content
+    targets = await client.get(url + "/edit-fields", params={"version_id": base["version_id"]})
+    assert targets.status_code == 200, targets.text
+    fields = targets.json()["fields"]
+    assert [i["value"] for i in fields][-4:] == body["rows"][-1]
+    req = {
+        "request_id": str(uuid.uuid4()),
+        "base_sha256": base["sha256"],
+        "base_version_id": base["version_id"],
+        "changes": [{"index": 8, "before": "김하늘", "after": "박지수"}],
+    }
+    change = req["changes"][0]
+    for index in [7, 99]:
+        assert (
+            await client.post(
+                url + "/field-proposals", json={**req, "changes": [{**change, "index": index}]}
+            )
+        ).status_code == 409
+    res = await client.post(url + "/field-proposals", json=req)
+    assert res.status_code == 202, res.text
+    assert (await client.get(url + "/download")).content == first
+    row = res.json()
+    confirmation = {k: row[k] for k in ("base_version_id", "request_id", "digest")}
+    commit = await client.post(url + f"/proposals/{row['proposal_id']}/commit", json=confirmation)
+    assert commit.status_code == 201, commit.text
+    after = (await client.get(url + "/download")).content
+    values = [f["value"] for f in hangul.fields(after)]
+    assert values[4] == "김하늘" and values[8] == "박지수" and values[-2] == ""
+    with pytest.raises(ValueError, match="Out of scope"):
+        hangul.check_edit(first, after, [{**change, "index": 4}])
+
+
+def test_preserve_date_and_reject_uneven_rows():
+    from defusedxml import ElementTree
+    from pydantic import ValidationError
+
+    node = ElementTree.fromstring('<t xmlns="urn:test">12월<nbSpace/>18일</t>')
+    assert hangul.content(node) == "12월 18일"
+    with pytest.raises(ValidationError, match="열 수"):
+        hangul.HangulRequest(
+            title="검사",
+            target_conversation_id=uuid.uuid4(),
+            request_id=uuid.uuid4(),
+            paragraphs=["제목"],
+            headers=["건수", "단가"],
+            rows=[["241"]],
+        )
+
+
+@pytest.mark.asyncio
+async def test_unsupported_image_does_not_process_fields(monkeypatch):
+    from app.services.artifacts import document_engine
+
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    for bad in ("", "latest", "docker.example/demo:published"):
+        monkeypatch.setattr(settings, "document_hangul_image", bad)
+        assert not document_engine.enabled("hwpx")
+    monkeypatch.setattr(settings, "document_hangul_image", "sha256:" + "b" * 64)
+    monkeypatch.setattr(settings, "app_env", "production")
+    assert not document_engine.enabled("hwpx")

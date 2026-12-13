@@ -1,0 +1,208 @@
+'use client'
+
+import { useRef, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useTranslations } from 'next-intl'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { DialogShell } from '@/components/shared/dialog-shell'
+import { useDocumentCapabilities } from '@/lib/chat/use-document-uploads'
+import { apiFetch, ApiError } from '@/lib/api/client'
+import { editorFor } from '@/lib/api/document-editing'
+import { readDocumentBytes } from '@/lib/api/document-source'
+import { sha256 } from '@/lib/api/document-session'
+import {
+  artifactKeys,
+  finishRevision,
+  listArtifactVersions,
+  type RevisionProposal,
+} from '@/lib/api/artifacts'
+import { conversationKeys } from '@/lib/hooks/use-conversations'
+import type { ArtifactSummary } from '@/lib/types'
+
+type Field = {
+  index: number
+  kind: 'cell'
+  table: number
+  row: number
+  column: number
+  value: string
+}
+type Draft = { id: string; version_id: string; sha256: string; fields: Field[] }
+type Props = {
+  artifact: ArtifactSummary
+  target: string
+  upload?: boolean
+  onSaved?: (id: string, version: string, number: number) => void
+}
+
+export function FieldEditor({ artifact, target, upload, onSaved }: Props) {
+  const t = useTranslations('chat.documentRevision')
+  const flags = editorFor(useDocumentCapabilities(true).data, artifact.extension ?? '')
+  const cache = useQueryClient()
+  const copyKey = useRef<string | null>(null)
+  const key = useRef<string | null>(null)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [changes, setChanges] = useState<Record<number, string>>({})
+  const [review, setReview] = useState<RevisionProposal | null>(null)
+  const [discard, setDiscard] = useState(false)
+  const edited =
+    draft?.fields.filter((f) => f.index in changes && f.value !== changes[f.index]) ?? []
+  function reset() {
+    setReview(null)
+    setDraft(null)
+    setChanges({})
+    setDiscard(false)
+    key.current = null
+  }
+  async function open() {
+    let selected = artifact
+    const signal = new AbortController().signal
+    if (upload) {
+      const bytes = await readDocumentBytes(artifact, true, signal)
+      copyKey.current ??= crypto.randomUUID()
+      const copy = await apiFetch<{ artifact_id: string }>('/api/documents/working-copies', {
+        method: 'POST',
+        body: JSON.stringify({
+          source_attachment_id: artifact.id,
+          target_conversation_id: target,
+          expected_sha256: await sha256(bytes),
+          intent: 'resume',
+          request_id: copyKey.current,
+        }),
+      })
+      selected = (await listArtifactVersions(copy.artifact_id, signal)).current
+      void cache.invalidateQueries({ queryKey: artifactKeys.all })
+    }
+    const result = await apiFetch<Omit<Draft, 'id'>>(
+      `/api/artifacts/${selected.id}/edit-fields?version_id=${selected.version_id}`,
+    )
+    if (result.sha256 !== selected.sha256 || result.version_id !== selected.version_id)
+      throw Error('Version mismatch')
+    setDraft({ ...result, id: selected.id })
+  }
+  const action = useMutation({
+    mutationFn: async (op: 'open' | 'review' | 'commit' | 'cancel') => {
+      if (op === 'open') return open()
+      if (!draft) return
+      if (op === 'review') {
+        key.current ??= crypto.randomUUID()
+        const row = await apiFetch<RevisionProposal>(`/api/artifacts/${draft.id}/field-proposals`, {
+          method: 'POST',
+          body: JSON.stringify({
+            base_version_id: draft.version_id,
+            base_sha256: draft.sha256,
+            request_id: key.current,
+            changes: edited.map((f) => ({
+              index: f.index,
+              before: f.value,
+              after: changes[f.index],
+            })),
+          }),
+        })
+        if (row.request_id !== key.current || row.base_version_id !== draft.version_id)
+          throw Error('Incorrect review')
+        setReview(row)
+      } else if (review) {
+        const result = await finishRevision(draft.id, review, op === 'commit')
+        if (result) {
+          reset()
+          onSaved?.(result.artifact_id, result.version_id, result.version_number)
+          await Promise.all([
+            cache.invalidateQueries({ queryKey: artifactKeys.all }),
+            cache.invalidateQueries({ queryKey: conversationKeys.files(target) }),
+          ])
+        } else {
+          key.current = null
+          setReview(null)
+        }
+      }
+    },
+  })
+  const busy = action.isPending
+  function close() {
+    if (busy) return
+    if (review) action.mutate('cancel')
+    else if (edited.length && !discard) setDiscard(true)
+    else if (discard) setDiscard(false)
+    else reset()
+  }
+  if (
+    !flags?.operations.includes('field_edit') ||
+    artifact.size_bytes > flags.max_bytes ||
+    (!upload && artifact.conversation_id !== target)
+  )
+    return null
+  const error =
+    action.error instanceof ApiError && action.error.status === 409
+      ? t('conflict')
+      : draft
+        ? t('saveFailed')
+        : t('openFailed')
+  return (
+    <>
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => action.mutate('open')}>
+        {upload ? t('editCopy') : t('editFields')}
+      </Button>
+      {!draft && action.isError && <p role="alert">{error}</p>}
+      {draft && (
+        <DialogShell
+          open
+          onOpenChange={(value) => {
+            if (!value) close()
+          }}
+          size="lg"
+        >
+          <DialogShell.Header
+            title={artifact.display_name}
+            description={discard ? t('dirty') : review ? t('review') : t('fieldHelp')}
+          />
+          <DialogShell.Body className="space-y-3">
+            {!discard &&
+              (review ? edited : draft.fields).map((f) => (
+                <label key={f.index} className="grid gap-1 text-sm">
+                  <span className="text-muted-foreground">
+                    {t('cellAddress', { table: f.table, row: f.row, column: f.column })}
+                  </span>
+                  {review ? (
+                    <span className="break-words">
+                      <del>{f.value || t('emptyCell')}</del> →{' '}
+                      <strong>{changes[f.index] || t('emptyCell')}</strong>
+                    </span>
+                  ) : (
+                    <Input
+                      disabled={busy}
+                      maxLength={45}
+                      value={changes[f.index] ?? f.value}
+                      onChange={(e) => {
+                        key.current = null
+                        setChanges({ ...changes, [f.index]: e.target.value })
+                      }}
+                    />
+                  )}
+                </label>
+              ))}
+            {action.isError && <p role="alert">{error}</p>}
+          </DialogShell.Body>
+          <DialogShell.Footer>
+            <Button variant="outline" disabled={busy} onClick={close}>
+              {discard ? t('keepEditing') : t('cancel')}
+            </Button>
+            {discard ? (
+              <Button variant="destructive" onClick={reset}>
+                {t('discard')}
+              </Button>
+            ) : (
+              <Button
+                disabled={busy || !edited.length || edited.length > 20}
+                onClick={() => action.mutate(review ? 'commit' : 'review')}
+              >
+                {review ? t('confirm') : t('review')}
+              </Button>
+            )}
+          </DialogShell.Footer>
+        </DialogShell>
+      )}
+    </>
+  )
+}

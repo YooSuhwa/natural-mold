@@ -12,7 +12,7 @@ from app.config import settings
 from app.models.conversation_artifact import ConversationArtifact
 from app.models.document_editing import DocumentEditSession
 from app.schemas.document_editing import EDITOR_PROTOCOL, EditorInput
-from app.services.artifacts import proposals
+from app.services.artifacts import document_engine, proposals
 
 TEXT_BUILD = "text-0.14.625-1"
 TEXT_LIMIT = 4 * 1024**2
@@ -25,7 +25,7 @@ class OpenSession(EditorInput):
 
 
 def capabilities() -> dict:
-    return {
+    result = {
         ext: {
             "view": True,
             "select": True,
@@ -36,6 +36,17 @@ def capabilities() -> dict:
         }
         for ext in TEXT_FORMATS
     }
+
+    if document_engine.enabled("hwpx"):
+        result["hwpx"] = {
+            "view": True,
+            "select": True,
+            "edit": True,
+            "max_bytes": TEXT_LIMIT,
+            "operations": ["field_edit"],
+            "conversions": [],
+        }
+    return result
 
 
 def check_format(artifact: ConversationArtifact) -> str:

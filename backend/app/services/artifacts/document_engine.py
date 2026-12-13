@@ -15,24 +15,31 @@ from app.schemas.document_editing import MAX_EDIT_BYTES
 LIMIT = asyncio.Semaphore(2)
 
 
-def enabled() -> bool:
+def image(target: str) -> str:
+    return settings.document_hangul_image if target == "hwpx" else settings.document_engine_image
+
+
+def enabled(target: str = "docx") -> bool:
     return bool(
         settings.app_env == "dev"
         and settings.document_editor_enabled
         and settings.artifact_revisions
-        and re.fullmatch(r"sha256:[0-9a-f]{64}", settings.document_engine_image)
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", image(target))
         and shutil.which("docker")
     )
 
 
-async def run(action: str, source: str, target: str, data: bytes) -> bytes:
-    if not enabled():
+async def run(
+    action: str, source: str, target: str, data: bytes, *, changes: list[dict] | None = None
+) -> bytes:
+    if not enabled(target):
         raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
     if len(data) > MAX_EDIT_BYTES:
         raise HTTPException(413, "DOCUMENT_TOO_LARGE")
     payload = json.dumps(
         {
             "action": action,
+            "changes": changes,
             "source": source,
             "target": target,
             "data": base64.b64encode(data).decode(),
@@ -57,7 +64,7 @@ async def run(action: str, source: str, target: str, data: bytes) -> bytes:
             "--cpus=2",
             "--pids-limit=128",
             "--user=1001:1001",
-            settings.document_engine_image,
+            image(target),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,

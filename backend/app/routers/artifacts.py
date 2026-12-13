@@ -20,7 +20,13 @@ from app.schemas.artifact import (
 from app.schemas.document_editing import DirectEdit
 from app.services import artifact_service, documents
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
-from app.services.artifacts import edit_sessions, file_proposals, proposals, working_document
+from app.services.artifacts import (
+    edit_sessions,
+    file_proposals,
+    proposals,
+    structured_edits,
+    working_document,
+)
 from app.services.artifacts.library import _get_owned_artifact_with_version
 from app.services.artifacts.summary import _summary_from_artifact_with_version
 from app.services.documents import list_attachments, list_versions
@@ -586,3 +592,26 @@ async def document_images(
 
     response.headers["Cache-Control"] = "private, no-store"
     return await read_resources(db, context, artifact_id, version_id)
+
+
+@router.get("/api/artifacts/{artifact_id}/edit-fields")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def edit_fields(
+    artifact_id: uuid.UUID,
+    version_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+):
+    return await structured_edits.targets(db, context, artifact_id, version_id)
+
+
+@router.post("/api/artifacts/{artifact_id}/field-proposals", status_code=202)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def propose_fields(
+    artifact_id: uuid.UUID,
+    body: structured_edits.Request,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+):
+    return await structured_edits.stage(db, context, artifact_id, body)

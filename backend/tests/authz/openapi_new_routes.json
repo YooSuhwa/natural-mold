@@ -4090,6 +4090,57 @@
         ]
       }
     },
+    "/api/artifacts/{artifact_id}/edit-fields": {
+      "get": {
+        "operationId": "edit_fields_api_artifacts__artifact_id__edit_fields_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Fields",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
     "/api/artifacts/{artifact_id}/edit-sessions": {
       "post": {
         "operationId": "create_edit_session_api_artifacts__artifact_id__edit_sessions_post",
@@ -4186,6 +4237,57 @@
           }
         },
         "summary": "Close Edit Session",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/artifacts/{artifact_id}/field-proposals": {
+      "post": {
+        "operationId": "propose_fields_api_artifacts__artifact_id__field_proposals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose Fields",
         "tags": [
           "artifacts"
         ]
@@ -10851,6 +10953,49 @@
           }
         },
         "summary": "Document Capabilities",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/documents/generate-hwpx": {
+      "post": {
+        "operationId": "generate_hwpx_api_documents_generate_hwpx_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HangulRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Generate Hwpx Api Documents Generate Hwpx Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Hwpx",
         "tags": [
           "uploads"
         ]
@@ -47251,6 +47396,35 @@
       "title": "FgaHealthView",
       "type": "object"
     },
+    "FieldEdit": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "maxLength": 1000,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "After",
+          "type": "string"
+        },
+        "before": {
+          "maxLength": 1000,
+          "title": "Before",
+          "type": "string"
+        },
+        "index": {
+          "exclusiveMaximum": 10000.0,
+          "minimum": 0.0,
+          "title": "Index",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index",
+        "before",
+        "after"
+      ],
+      "title": "FieldEdit",
+      "type": "object"
+    },
     "FileItem": {
       "description": "Unified conversation file-list entry (D12): generated artifact OR sent\nattachment, normalized to one shape.\n\n``GET /api/conversations/{id}/files`` merges generated artifacts and sent\nattachments into a single created_at-sorted stream. ``source`` tags the\norigin and ``editable`` is false for attachments (read-only, D5). Both\nsurfaces dispatch through the same frontend preview registry via\n``mime_type`` / ``extension`` / ``preview_url`` (unsupported → download\nfallback).",
       "properties": {
@@ -48905,6 +49079,72 @@
         }
       },
       "title": "HTTPValidationError",
+      "type": "object"
+    },
+    "HangulRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "items": {
+            "maxLength": 45,
+            "pattern": "^[^\\x00-\\x1f]*$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Headers",
+          "type": "array"
+        },
+        "paragraphs": {
+          "items": {
+            "maxLength": 400,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f]+$",
+            "type": "string"
+          },
+          "maxItems": 15,
+          "minItems": 1,
+          "title": "Paragraphs",
+          "type": "array"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "maxLength": 45,
+              "pattern": "^[^\\x00-\\x1f]*$",
+              "type": "string"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "maxItems": 50,
+          "title": "Rows",
+          "type": "array"
+        },
+        "target_conversation_id": {
+          "format": "uuid",
+          "title": "Target Conversation Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 48,
+          "minLength": 1,
+          "pattern": "^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 _()-]*$",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_conversation_id",
+        "request_id",
+        "title",
+        "paragraphs"
+      ],
+      "title": "HangulRequest",
       "type": "object"
     },
     "HealthHistoryEntry": {
@@ -61558,6 +61798,43 @@
         "name"
       ],
       "title": "RenameRoomFile",
+      "type": "object"
+    },
+    "Request": {
+      "additionalProperties": false,
+      "properties": {
+        "base_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Base Sha256",
+          "type": "string"
+        },
+        "base_version_id": {
+          "format": "uuid",
+          "title": "Base Version Id",
+          "type": "string"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/components/schemas/FieldEdit"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Changes",
+          "type": "array"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "base_version_id",
+        "base_sha256",
+        "request_id",
+        "changes"
+      ],
+      "title": "Request",
       "type": "object"
     },
     "RequestUser": {

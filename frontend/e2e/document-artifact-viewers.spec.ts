@@ -655,7 +655,7 @@ test.describe('Document artifact viewers', () => {
         document,
       }
       const response = await api.post(url, { headers: setup.csrfHeaders, data })
-      if (!generation) {
+      if (!generation?.includes(document.kind)) {
         expect(response.status()).toBe(503)
         continue
       }
@@ -682,6 +682,63 @@ test.describe('Document artifact viewers', () => {
       }
       await screenshot(page, captureDir, 'genoffice-' + document.kind + '.png')
     }
+  })
+
+  test('edits only the selected HWPX cell when two names match', async ({ page }) => {
+    const { generation } = await getJson<{ generation?: string[] }>(
+      api,
+      API_BASE + '/api/documents/capabilities',
+    )
+    const data = {
+      title: '접수 대장',
+      target_conversation_id: setup.conversationId,
+      request_id: randomUUID(),
+      paragraphs: ['12월 18일'],
+      headers: ['담당자', '건수', '단가', '금액'],
+      rows: [
+        ['김하늘', '120', '1000', '120000'],
+        ['김하늘', '121', '1000', '121000'],
+        ['합계', '241', '', '241000'],
+      ],
+    }
+    const response = await api.post(API_BASE + '/api/documents/generate-hwpx', {
+      headers: setup.csrfHeaders,
+      data,
+    })
+    if (!generation?.includes('hwpx')) {
+      expect(response.status()).toBe(503)
+      return
+    }
+    expect(response.status(), await response.text()).toBe(201)
+    await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
+    await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
+    const name = data.title + '.hwpx'
+    await openArtifactViewer(page, name)
+    const panel = artifactViewerPanel(page, name)
+    await expect(panel.getByRole('img', { name })).toBeVisible({ timeout: 30000 })
+    const button = panel.getByRole('button', { name: '항목 편집' })
+    await button.click()
+    const dialog = page.getByRole('dialog').last()
+    const first = dialog.getByRole('textbox', { name: '표 1 · 2행 1열' })
+    const second = dialog.getByRole('textbox', { name: '표 1 · 3행 1열' })
+    await expect(first).toHaveValue('김하늘')
+    await expect(second).toHaveValue('김하늘')
+    await second.fill('박지수')
+    await dialog.getByRole('button', { name: '변경 검토' }).click()
+    await expect(dialog.getByText('박지수')).toBeVisible()
+    await expect(dialog.getByText('표 1 · 2행 1열')).toHaveCount(0)
+    const done = page.waitForResponse(
+      (r) => r.url().endsWith('/commit') && r.request().method() === 'POST',
+    )
+    await dialog.getByRole('button', { name: '저장 확정' }).click()
+    expect((await done).status()).toBe(201)
+    await expect(dialog).not.toBeVisible()
+    await expect(panel.getByRole('img', { name })).toBeVisible({ timeout: 30000 })
+    await button.click()
+    await expect(first).toHaveValue('김하늘')
+    await expect(second).toHaveValue('박지수')
+    await expect(dialog.getByRole('textbox', { name: '표 1 · 4행 3열' })).toHaveValue('')
+    await dialog.getByRole('button', { name: '취소', exact: true }).click()
   })
 
   test('opens long HTML with approved assets and keeps document code isolated', async ({

@@ -1,0 +1,67 @@
+"""Isolated HWPX builder, HWP importer and cell editor."""
+
+import base64
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+from lxml import etree
+
+STUDIO = Path("/engine/studio/tools")
+
+
+def edit(changes):
+    with zipfile.ZipFile("source.hwpx") as src, zipfile.ZipFile("result.hwpx","w") as dst:
+        parser = etree.XMLParser(resolve_entities=False, no_network=True)
+        xml = etree.fromstring(src.read("Contents/section0.xml"),parser=parser)
+        cells = xml.findall(".//{*}tc")
+        for change in changes:
+            target = cells[change["index"]].findall(".//{*}t")
+            if len(target)!=1 or len(target[0]) or (target[0].text or "")!=change["before"]:
+                raise ValueError("Incorrect target")
+            target[0].text=change["after"]
+        for entry in src.infolist():
+            if entry.filename.startswith("Preview/"):
+                continue
+            body=src.read(entry)
+            if entry.filename=="Contents/section0.xml":
+                body=etree.tostring(xml,encoding="UTF-8",xml_declaration=True)
+            dst.writestr(entry,body)
+
+
+def call(*args):
+    subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,check=True,timeout=30)
+
+
+def main():
+    if not os.getuid() or Path("/sys/class/net/eth0").exists():
+        raise RuntimeError("Isolation required")
+    job=json.loads(sys.stdin.buffer.read(32*1024**2))
+    data=base64.b64decode(job["data"],validate=True)
+    with tempfile.TemporaryDirectory() as work:
+        os.chdir(work)
+        action=job["action"]
+        if action=="create":
+            Path("input.json").write_bytes(data)
+            call(sys.executable,STUDIO/"build.py","input.json","result.hwpx")
+        elif action=="convert":
+            Path("input.hwp").write_bytes(data)
+            call(sys.executable,STUDIO/"hwp2hwpx.py","input.hwp","result.hwpx")
+        elif action=="edit":
+            Path("source.hwpx").write_bytes(data)
+            edit(job["changes"])
+        else:
+            raise ValueError("Invalid job")
+        call("node","/engine/reopen.mjs")
+        dst=Path("result.hwpx")
+        if not dst.is_file() or dst.is_symlink() or not 0<dst.stat().st_size<=20*1024**2:
+            raise ValueError("Invalid document")
+        sys.stdout.buffer.write(dst.read_bytes())
+
+
+if __name__=="__main__":
+    main()
