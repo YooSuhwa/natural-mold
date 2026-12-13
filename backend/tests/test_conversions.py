@@ -634,3 +634,23 @@ async def test_csv_selection_is_part_of_the_request_and_uses_original_bytes(
     result = await client.get("/api/artifacts/" + saved.json()["artifact_id"] + "/download")
     assert result.content.decode("utf-8-sig") == "00123,120\r\n"
     assert (await client.get("/api/uploads/" + file.json()["id"])).content == data
+
+
+def test_markdown_table_keeps_empty_cell_position():
+    raw = "| 번호 | 담당 | 검토 |\n| --- | --- | --- |\n| 00123 | **김하늘** | |".encode()
+    _, assets, text, tables = conversions.markdown(raw, {})
+
+    def document(row):
+        buf = io.BytesIO()
+        with ZipFile(buf, "w") as z:
+            z.writestr("[Content_Types].xml", "<Types/>")
+            grid = [["번호", "담당", "검토"], row]
+            cells = "".join(
+                "<tr>" + "".join(f"<tc><p><t>{v}</t></p></tc>" for v in r) + "</tr>" for r in grid
+            )
+            z.writestr("word/document.xml", f"<body><tbl>{cells}</tbl></body>")
+        return buf.getvalue()
+
+    conversions.check_word(document(["00123", "김하늘", ""]), assets, text, tables)
+    with pytest.raises(ValueError, match="table"):
+        conversions.check_word(document(["00123", "", "김하늘"]), assets, text, tables)

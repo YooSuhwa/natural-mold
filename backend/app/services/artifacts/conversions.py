@@ -109,14 +109,24 @@ def result_name(name: str, target: str, sheet_name: str | None = None) -> str:
     return stem + "." + target
 
 
-def markdown(raw: bytes, resources: dict[str, str]) -> tuple[bytes, dict[str, str], str, int]:
+def markdown(
+    raw: bytes, resources: dict[str, str]
+) -> tuple[bytes, dict[str, str], str, list[list[list[str]]]]:
     text = raw.decode("utf-8-sig")
     assets = {}
     words = []
-    tables = 0
+    tables: list[list[list[str]]] = []
+    in_cell = False
     for block in MarkdownIt().enable("table").parse(text):
         if block.type == "table_open":
-            tables += 1
+            tables.append([])
+        elif block.type == "tr_open":
+            tables[-1].append([])
+        elif block.type in {"td_open", "th_open"}:
+            tables[-1][-1].append("")
+            in_cell = True
+        elif block.type in {"td_close", "th_close"}:
+            in_cell = False
         if block.type not in {
             "heading_open",
             "heading_close",
@@ -160,6 +170,8 @@ def markdown(raw: bytes, resources: dict[str, str]) -> tuple[bytes, dict[str, st
                 text = text.replace("](" + path + ")", "](" + safe + ")")
             elif token.type in {"text", "code_inline"}:
                 words.append(token.content)
+                if in_cell:
+                    tables[-1][-1][-1] += token.content
             elif token.type not in {
                 "em_open",
                 "em_close",
@@ -174,14 +186,12 @@ def markdown(raw: bytes, resources: dict[str, str]) -> tuple[bytes, dict[str, st
     return text.encode(), assets, "".join(words), tables
 
 
-def check_word(result: bytes, assets: dict[str, str], expected: str, tables: int):
+def check_word(result: bytes, assets: dict[str, str], expected: str, tables: list[list[list[str]]]):
     parts = office_checks.check_office(result, "docx")
     root = ElementTree.fromstring(parts["word/document.xml"])
     text = "".join(t.text or "" for t in root.findall(".//{*}t"))
-    if (
-        "".join(text.split()) != "".join(expected.split())
-        or len(root.findall(".//{*}tbl")) != tables
-    ):
+    office_checks.check_word_tables(root, tables)
+    if "".join(text.split()) != "".join(expected.split()):
         raise ValueError("Lost content")
     if len(root.findall(".//{*}drawing")) != len(assets) or sorted(
         b for k, b in parts.items() if k.startswith("word/media/")

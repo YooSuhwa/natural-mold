@@ -5,6 +5,7 @@ import posixpath
 import re
 import zipfile
 from decimal import Decimal, InvalidOperation
+from xml.etree.ElementTree import Element
 
 from defusedxml import ElementTree
 
@@ -161,6 +162,26 @@ def check_sheet(parts: dict[str, bytes]) -> None:
             for node, value in chart_points(chart, name, values):
                 if number(node.text or "") != number(value):
                     raise ValueError("Stale chart")
+
+
+def check_word_tables(root: Element, expected: list[list[list[str]]]) -> None:
+    tables = root.findall(".//{*}tbl")
+    if len(tables) != len(expected):
+        raise ValueError("Word table count mismatch")
+    for table, grid in zip(tables, expected, strict=True):
+        cells = [
+            [
+                "".join(t.text or "" for t in cell.findall(".//{*}t"))
+                for cell in row.findall("{*}tc")
+            ]
+            for row in table.findall("{*}tr")
+        ]
+        if cells != grid or any(
+            node.tag.rsplit("}", 1)[-1]
+            in {"gridSpan", "vMerge", "hMerge", "gridBefore", "gridAfter"}
+            for node in table.iter()
+        ):
+            raise ValueError("Word table cell mismatch")
 
 
 def check_office(data: bytes, ext: str) -> dict[str, bytes]:
