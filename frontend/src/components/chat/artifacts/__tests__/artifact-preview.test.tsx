@@ -167,7 +167,7 @@ describe('ArtifactPreview data viewers', () => {
     )
 
     expect(container.querySelector('iframe')?.getAttribute('src')).toBe(
-      'http://localhost:8001/api/artifacts/artifact-1/content',
+      'http://localhost:8001/api/artifacts/artifact-1/content?cv=2',
     )
 
     rerender(
@@ -182,7 +182,7 @@ describe('ArtifactPreview data viewers', () => {
       />,
     )
     expect(container.querySelector('video')?.getAttribute('src')).toBe(
-      'http://localhost:8001/api/artifacts/artifact-1/content',
+      'http://localhost:8001/api/artifacts/artifact-1/content?cv=2',
     )
 
     rerender(
@@ -197,7 +197,7 @@ describe('ArtifactPreview data viewers', () => {
       />,
     )
     expect(container.querySelector('audio')?.getAttribute('src')).toBe(
-      'http://localhost:8001/api/artifacts/artifact-1/content',
+      'http://localhost:8001/api/artifacts/artifact-1/content?cv=2',
     )
   })
 })
