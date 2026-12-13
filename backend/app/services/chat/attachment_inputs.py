@@ -32,6 +32,7 @@ from app.agent_runtime.attachment_inputs import (
 from app.agent_runtime.message_utils import parse_msg_id
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
+from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
 from app.database import async_session, tenant_session
@@ -276,6 +277,7 @@ def _later_uploads(
         if not wanted:
             return {}
         async with tenant_session(context, maker=async_session) as db:
+            await require_private_actor(db, context)
             rows = list(
                 await db.scalars(
                     _conversation_attachments_query(conversation_id, context).where(

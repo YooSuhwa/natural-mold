@@ -113,3 +113,65 @@ async def test_cancel_one_waiter_does_not_commit_late_result_or_cancel_peer(monk
             row = await session.get(ConversationRun, job.run_id)
             assert row and row.metadata_json
             assert row.metadata_json["document_jobs"]["same"]["status"] == status
+
+
+@pytest.mark.asyncio
+async def test_strict_input_guard_sees_the_expanded_document(tmp_path):
+    import uuid
+
+    from langchain_core.messages import AIMessage
+
+    from app.agent_runtime.attachment_inputs import AttachmentInputMiddleware, AttachmentInputs
+    from app.agent_runtime.runtime_agent_builder import build_agent
+    from app.guardrails.middleware import Guard
+    from app.guardrails.rules import BUILTIN_TEMPLATES
+    from tests.test_attachment_inputs import _file, _human, _ref
+    from tests.test_guardrail_input import ATTACK
+    from tests.test_guardrail_middleware import _model
+
+    file = _file(tmp_path, "input.txt", "text/plain", ATTACK.encode())
+    files = {file.id: file}
+    inputs = AttachmentInputs(files, False, load=AsyncMock(return_value=files), receipt=AsyncMock())
+    model = _model(AIMessage(content="unexpected"))
+    middleware = AttachmentInputMiddleware(inputs, context_window=64000)
+    agent = build_agent(
+        model,
+        [],
+        "Review documents.",
+        middleware=[middleware],
+        guard=Guard(BUILTIN_TEMPLATES["kr-strict"], uuid.uuid4()),
+    )
+    message = _human("문서를 요약해 줘", [{**_ref(file, "text"), "document_kind": "file"}])
+    result = await agent.ainvoke({"messages": [message]})
+    assert not model.seen
+    assert "kr-strict" in str(result["messages"][-1].content)
+
+
+@pytest.mark.asyncio
+async def test_post_extraction_revocation_discards_cache_and_blocks_next_call(tmp_path):
+    from langchain.agents.middleware import ModelRequest
+
+    from app.agent_runtime.attachment_inputs import AttachmentInputMiddleware, AttachmentInputs
+    from app.services.chat_resource_context_errors import ResourceContextNotFoundError
+    from tests.test_attachment_inputs import _file, _human, _ref
+    from tests.test_guardrail_middleware import _model
+
+    file = _file(tmp_path, "input.docx", document_jobs.DOCUMENT_MIMES["docx"], b"source")
+    files = {file.id: file}
+    read = AsyncMock(side_effect=[files, ResourceContextNotFoundError()])
+    inputs = AttachmentInputs(
+        files,
+        False,
+        load=read,
+        receipt=AsyncMock(),
+        parse=AsyncMock(return_value="private snippet"),
+    )
+    middleware = AttachmentInputMiddleware(inputs, context_window=64000)
+    message = _human("문서를 요약해 줘", [{**_ref(file, "document"), "document_kind": "artifact"}])
+    request = ModelRequest(model=_model(), messages=[message], system_message=None)
+    model = AsyncMock()
+    with pytest.raises(ResourceContextNotFoundError):
+        await middleware.awrap_model_call(request, model)
+    model.assert_not_awaited()
+    assert not middleware._blocks and not middleware._documents.documents
+    assert not middleware._files

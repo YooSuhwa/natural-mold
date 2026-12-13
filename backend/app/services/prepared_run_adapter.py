@@ -198,9 +198,8 @@ class PreparedRunResolver:
             db, conversation_id=run.conversation_id, context=request.context
         ):
             raise unsupported("attachment_input")
-        if cfg.attachment_inputs is not None and (
-            cfg.attachment_inputs.files
-            or await previous_documents(db, request.context, run.conversation_id)
+        if (cfg.attachment_inputs is not None and cfg.attachment_inputs.files) or (
+            not room and await previous_documents(db, request.context, run.conversation_id)
         ):
             raise unsupported("document_input")
         pinned = await run_guardrails(

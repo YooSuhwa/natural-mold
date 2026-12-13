@@ -285,13 +285,16 @@ async def test_pdf_body_is_sent_once_for_two_ids_and_repeated_page_reads(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_budget_omission_cannot_create_citation(tmp_path):
+async def test_budget_omission_cannot_create_citation(tmp_path, db):
     import uuid
     from types import SimpleNamespace
 
     from app.agent_runtime.attachment_inputs import AttachmentFile, AttachmentInputs
     from app.agent_runtime.document_tools import DocumentTools
+    from app.models.conversation_run import ConversationRun
     from app.services.chat.document_inputs import evidence_for_run
+    from tests.authz.unit_scope_fixture import unit_context
+    from tests.conftest import TEST_USER_ID
     from tests.test_attachment_inputs import _human, _ref
 
     file = AttachmentFile(str(uuid.uuid4()), "a.txt", "text/plain", tmp_path / "a.txt")
@@ -303,11 +306,11 @@ async def test_budget_omission_cannot_create_citation(tmp_path):
     receipts = await tools.fit(SimpleNamespace(messages=[human]), expanded, {file.id: file}, 512)
     assert "SECRET" not in str(expanded)
     assert receipts[0]["omitted_reason"] == "budget"
-    run = SimpleNamespace(
+    run = ConversationRun(
         id=uuid.uuid4(),
         metadata_json={"document_evidence": [{**receipts[0], "citation_id": "forged"}]},
     )
-    [item] = await evidence_for_run(None, None, run)
+    [item] = await evidence_for_run(db, unit_context(TEST_USER_ID), run)
     assert set(item) == {"citation_id", "omitted_reason"}
     assert item["citation_id"] != "forged"
     assert item["omitted_reason"] == "budget"

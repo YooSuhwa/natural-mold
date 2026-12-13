@@ -302,13 +302,24 @@ class AttachmentInputMiddleware(AgentMiddleware):
         wanted = {str(ref["id"]) for message in messages for ref in _refs_of(message)}
         if not wanted:
             return
-        found = await self._load_files(wanted)
-        for key in wanted:
-            if found.get(key) != self._files.get(key):
+        found: Mapping[str, AttachmentFile] = {}
+        try:
+            found = await self._load_files(wanted)
+        finally:
+            invalid = {
+                key for key in wanted if key not in found or found[key] != self._files.get(key)
+            }
+            for key in invalid:
                 self._files.pop(key, None)
                 self._blocks.pop(key, None)
                 self._documents.scans.pop(key, None)
                 self._documents.documents.pop(key, None)
+            if invalid:
+                self._documents.handles = {
+                    handle: value
+                    for handle, value in self._documents.handles.items()
+                    if value[0] not in invalid
+                }
         self._files.update({key: value for key, value in found.items() if key in wanted})
 
     def _block(self, ref: Mapping[str, Any], *, image_allowed: bool) -> dict[str, Any]:

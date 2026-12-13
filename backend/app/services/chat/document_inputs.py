@@ -163,6 +163,50 @@ async def resolve_documents(
     return files
 
 
+async def _available(
+    db: AsyncSession, context: OrgContext, run: ConversationRun, ref: dict
+) -> bool:
+    key = ref["id"]
+    try:
+        if ref.get("document_kind"):
+            await resolve_documents(db, context, [ref])
+        else:
+            from app.authz.attachment_scope import load_private_attachment
+
+            row = await load_private_attachment(db, uuid.UUID(key), context)
+            if not row or row.conversation_id != run.conversation_id:
+                raise ResourceContextNotFoundError()
+            path = upload_file_path(row.storage_path, row.tenant_id)
+            if await _sha256_file(path) != ref.get("content_sha256"):
+                raise ResourceContextNotFoundError()
+    except (OSError, ValueError, ResourceContextNotFoundError):
+        return False
+    return True
+
+
+async def interrupted_documents_available(
+    db: AsyncSession, context: OrgContext, run: ConversationRun
+) -> bool:
+    metadata = run.metadata_json or {}
+    manifest = metadata.get("attachment_inputs") or {}
+    refs = list(manifest.get("items", []))
+    refs.extend(
+        item["ref"]
+        for item in metadata.get("document_evidence", [])
+        if not item.get("omitted_reason")
+    )
+    verified = set()
+    for ref in refs:
+        digest = ref.get("content_sha256")
+        if not digest:
+            continue
+        key = (ref["id"], digest)
+        if key not in verified and not await _available(db, context, run, ref):
+            return False
+        verified.add(key)
+    return True
+
+
 async def evidence_for_run(
     db: AsyncSession, context: OrgContext, run: ConversationRun
 ) -> list[dict]:
@@ -175,19 +219,7 @@ async def evidence_for_run(
         if reason := item.get("omitted_reason"):
             items.append({"citation_id": citation_id, "omitted_reason": reason})
             continue
-        try:
-            if ref.get("document_kind"):
-                await resolve_documents(db, context, [ref])
-            else:
-                from app.authz.attachment_scope import load_private_attachment
-
-                row = await load_private_attachment(db, uuid.UUID(key), context)
-                if not row or row.conversation_id != run.conversation_id:
-                    raise ResourceContextNotFoundError()
-                path = upload_file_path(row.storage_path, row.tenant_id)
-                if await _sha256_file(path) != ref.get("content_sha256"):
-                    raise ResourceContextNotFoundError()
-        except (OSError, ValueError, ResourceContextNotFoundError):
+        if not await _available(db, context, run, ref):
             items.append({"citation_id": citation_id, "omitted_reason": "unavailable"})
             continue
         url = f"/api/uploads/{key}"

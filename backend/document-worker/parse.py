@@ -1,11 +1,15 @@
 import asyncio
 import base64
+import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
+from xml.sax.saxutils import unescape
 
 from kordoc import AsyncKordocClient, KordocConfig
 
@@ -80,6 +84,17 @@ def render_page(data: bytes) -> None:
     print(json.dumps({"text": base64.b64encode(image).decode(), "warnings": 0}))
 
 
+def document_title(data: bytes, markdown: str) -> str:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive, archive.open("word/document.xml") as stream:
+        first, end, _ = stream.read(65536).partition(b"</w:p>")
+    if end and b'<w:pStyle w:val="Title"/>' in first:
+        runs = re.findall(rb"<w:t(?:\s[^>]*)?>([^<]*)</w:t>", first)
+        title = unescape(b"".join(runs).decode("utf-8", errors="replace")).strip()
+        if title and markdown.partition("\n")[0].strip() == title:
+            return "# " + markdown
+    return markdown
+
+
 async def parse() -> None:
     root = Path(__file__).parent
     config = KordocConfig(
@@ -103,7 +118,10 @@ async def parse() -> None:
         return
     async with AsyncKordocClient(config) as client:
         result = await client.parse_bytes(data, suffix=sys.argv[1], ocr=False)
-        print(json.dumps({"text": result.markdown[:2000000], "warnings": len(result.warnings)}))
+        text = result.markdown
+        if sys.argv[1] == ".docx":
+            text = document_title(data, text)
+        print(json.dumps({"text": text[:2000000], "warnings": len(result.warnings)}))
 
 
 if __name__ == "__main__":
