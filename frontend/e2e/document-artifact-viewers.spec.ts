@@ -297,16 +297,21 @@ async function openArtifactViewer(page: Page, filename: string): Promise<void> {
 async function checkPreviewZoom(view: Locator) {
   const body = view.locator('[data-slot="document-body"]')
   await expect(body).toBeVisible()
-  const before = await body.evaluate((el) => el.getBoundingClientRect().width)
+  const relativeWidth = () =>
+    body.evaluate((el) => {
+      const viewport = el.parentElement
+      if (!viewport || !viewport.clientWidth) throw Error('Missing document viewport')
+      return el.getBoundingClientRect().width / viewport.clientWidth
+    })
+  const before = await relativeWidth()
+  expect(before).toBeCloseTo(1, 2)
   const zoomIn = view.getByRole('button', { name: '확대', exact: true })
   await expect(view.getByText('100%', { exact: true })).toBeVisible()
   await zoomIn.focus()
   await zoomIn.press('Enter')
   await expect(view.getByText('125%', { exact: true })).toBeVisible()
   await expect(view.locator('[data-slot="document-body"]')).toHaveCSS('zoom', '1.25')
-  expect(await body.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(
-    before * 1.15,
-  )
+  await expect.poll(relativeWidth).toBeGreaterThan(before * 1.15)
   await view.getByRole('button', { name: '축소', exact: true }).click()
   await expect(view.getByText('100%', { exact: true })).toBeVisible()
 }
