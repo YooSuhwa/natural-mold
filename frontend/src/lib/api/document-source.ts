@@ -28,13 +28,20 @@ export async function readDocumentSource(
   return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
 }
 
-export async function copyDocumentSource(artifact: ArtifactSummary, upload: boolean) {
+export async function copyDocumentSource(
+  artifact: ArtifactSummary,
+  upload: boolean,
+  signal: AbortSignal,
+) {
   if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-    const source = readDocumentSource(artifact, upload).then(
-      (text) => new Blob([text], { type: 'text/plain' }),
-    )
+    const source = readDocumentSource(artifact, upload, signal).then((text) => {
+      signal.throwIfAborted()
+      return new Blob([text], { type: 'text/plain' })
+    })
     await navigator.clipboard.write([new ClipboardItem({ 'text/plain': source })])
   } else {
-    await navigator.clipboard.writeText(await readDocumentSource(artifact, upload))
+    const text = await readDocumentSource(artifact, upload, signal)
+    signal.throwIfAborted()
+    await navigator.clipboard.writeText(text)
   }
 }

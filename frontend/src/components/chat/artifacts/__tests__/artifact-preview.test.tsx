@@ -310,6 +310,25 @@ describe('Large document preview', () => {
     await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(source))
     expect(screen.getByRole('button', { name: '전체 보기' })).toBeVisible()
   })
+  it('cancels a pending source copy when the selected version changes', async () => {
+    const user = userEvent.setup()
+    await navigator.clipboard.writeText('keep')
+    let finish!: (blob: Blob) => void
+    vi.mocked(apiFetchBinary).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    const { rerender } = render(<ArtifactPreview artifact={doc} />)
+    await user.click(await screen.findByRole('button', { name: '원문 복사' }))
+    const signal = vi.mocked(apiFetchBinary).mock.calls[0][1]
+    rerender(<ArtifactPreview artifact={{ ...doc, version_id: 'new-version' }} />)
+    finish(blob)
+    await waitFor(() => expect(signal?.aborted).toBe(true))
+    await waitFor(() => expect(screen.getByRole('button', { name: '원문 복사' })).toBeEnabled())
+    expect(await navigator.clipboard.readText()).toBe('keep')
+  })
+
   it('leaves the clipboard alone if permission is revoked while the prefix is visible', async () => {
     const user = userEvent.setup()
     await navigator.clipboard.writeText('keep')

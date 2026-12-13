@@ -1400,6 +1400,18 @@ test.describe('Document artifact viewers', () => {
     await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
     await openArtifactViewer(page, name)
     const rail = artifactViewerPanel(page, name)
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+      origin: new URL(page.url()).origin,
+    })
+    await rail.getByRole('button', { name: '원문 복사' }).click()
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          navigator.clipboard.readText().then((value) => [value.length, value.slice(-20)]),
+        ),
+      )
+      .toEqual([html.length, html.slice(-20)])
+    await expect(rail.getByRole('button', { name: '전체 보기' })).toBeVisible()
     await rail.getByRole('button', { name: '전체 보기' }).click()
     const body = rail.frameLocator('iframe')
     await expect(body.getByText('전체 문서 마지막 줄')).toBeVisible()

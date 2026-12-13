@@ -27,10 +27,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { artifactKeys } from '@/lib/api/artifacts'
-import { copyDocumentSource } from '@/lib/api/document-source'
-import { toast } from 'sonner'
+import { useDocumentCopy } from '@/lib/hooks/use-document-copy'
 import { useSetArtifactFavorite } from '@/lib/hooks/use-artifact-library'
-import { reportClientWarning } from '@/lib/logging/client-logger'
 import { cn, resolveImageUrl } from '@/lib/utils'
 import { chatArtifactsAtom, type ChatArtifactsState } from '@/lib/stores/chat-artifacts'
 import {
@@ -328,7 +326,7 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
   const setRightRail = useSetAtom(chatRightRailAtom)
   const favoriteMutation = useSetArtifactFavorite()
   const queryClient = useQueryClient()
-  const [copied, setCopied] = useState(false)
+  const { copy, copying, copied } = useDocumentCopy(artifact, false)
   const previewMode = payload.previewMode ?? 'preview'
   const canShowSource = canShowArtifactSource(artifact)
 
@@ -346,19 +344,6 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
     },
     [artifact.id, payload, setRightRail],
   )
-
-  const handleCopy = useCallback(async () => {
-    if (!canShowSource) return
-    try {
-      await copyDocumentSource(artifact, false)
-      toast.success(tArtifacts('copied'))
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1800)
-    } catch (error) {
-      toast.error(tArtifacts('copyFailed'))
-      reportClientWarning('ArtifactViewerHeader', 'failed to copy artifact text', error)
-    }
-  }, [artifact, canShowSource, tArtifacts])
 
   const handleRefresh = useCallback(() => {
     queryClient.invalidateQueries({
@@ -441,7 +426,7 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
               {tArtifacts('codeMode')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={!canShowSource} onClick={() => void handleCopy()}>
+            <DropdownMenuItem disabled={!canShowSource || copying} onClick={() => void copy()}>
               <CopyIcon />
               {copied ? tArtifacts('copied') : tArtifacts('copyContents')}
             </DropdownMenuItem>

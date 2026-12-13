@@ -1,10 +1,9 @@
 'use client'
 
-import { useState } from 'react'
-import { toast } from 'sonner'
+import { useDocumentCopy } from '@/lib/hooks/use-document-copy'
 import { Button } from '@/components/ui/button'
 import { documentKeys } from '@/lib/api/document-keys'
-import { readDocumentSource, copyDocumentSource } from '@/lib/api/document-source'
+import { readDocumentSource } from '@/lib/api/document-source'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { ApiErrorState } from '@/components/shared/api-error-state'
@@ -116,7 +115,6 @@ function PartialPreview({
   renderContent: (data: ArtifactTextContent) => React.ReactNode
 }) {
   const t = useTranslations('chat.rightRail.artifacts')
-  const [copying, setCopying] = useState(false)
   const source = { ...artifact, size_bytes: preview.size_bytes }
   const full = useQuery({
     queryKey: documentKeys.source(artifact.id, artifact.version_id, upload),
@@ -125,17 +123,7 @@ function PartialPreview({
     retry: false,
     gcTime: 0,
   })
-  const copy = async () => {
-    setCopying(true)
-    try {
-      await copyDocumentSource(source, upload)
-      toast.success(t('copied'))
-    } catch {
-      toast.error(t('copyFailed'))
-    } finally {
-      setCopying(false)
-    }
-  }
+  const { copy, copying } = useDocumentCopy(source, upload)
   const canRead = canShowArtifactSource(artifact)
   const expanded = full.data !== undefined
   return (
