@@ -147,7 +147,7 @@ describe('IndependentJobPanel', () => {
     expect(cancel).toHaveBeenCalledExactlyOnceWith(parentId, job.id)
   })
 
-  it('shows the model and, when expanded, the latest steps and the final answer', async () => {
+  it('shows steps and results without exposing the model or job identifier', async () => {
     const done = {
       ...job,
       status: 'completed' as const,
@@ -179,7 +179,8 @@ describe('IndependentJobPanel', () => {
     expect(progress).not.toHaveBeenCalled()
     await user.click(within(row).getByRole('button', { name: '진행·결과 보기' }))
     expect(await within(row).findByText('세 곳을 비교했습니다.')).toBeVisible()
-    expect(row).toHaveTextContent('모델 GPT-5 mini')
+    expect(row).not.toHaveTextContent(done.model_name)
+    expect(row).not.toHaveTextContent(job.id.slice(0, 8))
     expect(row).toHaveTextContent('웹 검색')
     expect(row).not.toHaveTextContent('read_file')
     expect(progress).toHaveBeenCalledWith(parentId, job.id, expect.anything())

@@ -135,11 +135,6 @@ function JobRow({
       {job.origin === 'agent' && <Badge variant="outline">{t('originAgent')}</Badge>}
       <JobTime job={job} />
       <span>{t(`status.${job.status}`)}</span>
-      {expanded && job.model_name && (
-        <span className="text-xs text-muted-foreground">
-          {t('model', { name: job.model_name })}
-        </span>
-      )}
       <Link
         className="text-primary-strong-text underline"
         prefetch={false}
@@ -160,14 +155,7 @@ function JobRow({
       >
         {expanded ? t('hideProgress') : t('showProgress')}
       </Button>
-      {expanded && (
-        <>
-          <span className="text-xs text-muted-foreground">
-            {t('reference', { id: job.id.slice(0, 8) })}
-          </span>
-          <JobProgress job={job} />
-        </>
-      )}
+      {expanded && <JobProgress job={job} />}
     </li>
   )
 }
