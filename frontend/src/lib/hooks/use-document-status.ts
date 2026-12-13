@@ -35,9 +35,18 @@ export function useDocumentStatus(
     refetchInterval: active ? 2000 : false,
     gcTime: 0,
   })
-  const evidence = useQuery({
+  const evidence = useDocumentEvidence(conversationId, runId, enabled && !active)
+  return { jobs, evidence }
+}
+
+export function useDocumentEvidence(
+  conversationId: string,
+  runId: string | null | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
     queryKey: documentKeys.evidence(conversationId, runId),
-    enabled: enabled && !!runId && !active,
+    enabled: enabled && !!runId,
     queryFn: () =>
       apiFetch<{
         unverified_citation?: boolean
@@ -49,9 +58,10 @@ export function useDocumentStatus(
           url?: string
           partial?: boolean
         }>
-      }>(`/api/conversations/${conversationId}/messages/${runId}/evidence`),
+      }>(
+        `/api/conversations/${conversationId}/messages/${encodeURIComponent(runId ?? '')}/evidence`,
+      ),
     gcTime: 0,
     retry: false,
   })
-  return { jobs, evidence }
 }

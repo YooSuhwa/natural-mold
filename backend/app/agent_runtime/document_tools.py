@@ -100,6 +100,8 @@ def verify_citations(response: Any, evidence: list[dict]) -> None:
     answer = messages[-1]
     if getattr(answer, "type", None) != "ai" or getattr(answer, "tool_calls", None):
         return
+    if getattr(answer, "id", None):
+        evidence[0]["response_id"] = str(answer.id)
     markers = set(re.findall(r"\[doc[0-9]+(?::[^\[\]\n]{1,100})?\]", answer.text))
     known = set()
     for item in evidence:

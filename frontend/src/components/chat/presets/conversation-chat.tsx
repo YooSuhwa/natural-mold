@@ -5,7 +5,7 @@ import { useDocumentStatus } from '@/lib/hooks/use-document-status'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { useChatHistoryDisplay } from '@/lib/ag-ui/use-chat-history-display'
-import { resolveImageUrl } from '@/lib/utils'
+import { EvidenceConversation, EvidenceLinks } from '../context/document-evidence'
 import { useSession } from '@/lib/auth/session'
 import { useDocumentUploads } from '@/lib/chat/use-document-uploads'
 import { useLangGraphDraftConversation } from '@/lib/chat/langgraph-runtime/use-langgraph-draft-conversation'
@@ -112,24 +112,7 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
     </>
   ) : jobs.data?.items.length || evidence.data?.items.length ? (
     <div role="status" className="text-xs text-muted-foreground">
-      {evidence.data?.items.map((source) =>
-        source.url ? (
-          <a
-            className="mr-2 underline"
-            key={source.citation_id}
-            href={resolveImageUrl(source.url) ?? undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {source.cited ? tDocuments('cited') + ' ' : null}
-            {source.label} {source.locator ? tDocuments('page', { page: source.locator }) : null}{' '}
-            {source.partial ? tDocuments('partial') : null}
-          </a>
-        ) : (
-          <span key={source.citation_id}>{tDocuments('unavailable')}</span>
-        ),
-      )}
-      {evidence.data?.unverified_citation && <span role="alert">{tDocuments('unverified')}</span>}
+      <EvidenceLinks evidence={evidence} />
       {jobs.data?.items.map((job) => (
         <span className="mr-2" key={job.job_id}>
           {tDocuments(job.status)}
@@ -138,46 +121,50 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
     </div>
   ) : undefined
   return (
-    <DocumentRetries
-      value={
-        conversation && !readOnly && !envelope?.active_run
-          ? (jobs.data?.items.flatMap((job) =>
-              job.retry_reference ? [job.retry_reference] : [],
-            ) ?? [])
-          : []
-      }
+    <EvidenceConversation
+      value={conversation && !readOnly && source === 'ui' ? conversationId : null}
     >
-      <ChatRuntimeSection
-        chatPreset={preset}
-        activeConversationId={conversationId}
-        agentId={agentId}
-        activeRun={envelope?.active_run ?? null}
-        latestRun={envelope?.latest_run ?? null}
-        agentImageUrl={agent?.image_url}
-        agentName={props.agentName ?? agent?.name}
-        attachmentAdapter={attachments && !readOnly ? uploadAdapter : undefined}
-        feedbackAdapter={conversation && !readOnly ? feedback : undefined}
-        enableRunSteer={steer && !readOnly}
-        enableMessageQueue={props.features?.queue}
-        compact={preset === 'quote'}
-        readOnlyConversation={readOnly}
-        showContextGauge={conversation}
-        contextWindow={agent?.model?.context_window}
-        modelName={agent?.model?.display_name}
-        linkedSkills={agent?.skills}
-        messages={messages}
-        user={props.user ?? user}
-        threadHeader={props.threadHeader}
-        emptyContent={props.emptyContent}
-        composerHint={composerHint}
-        commandActions={props.commandActions}
-        onHistoryDisplay={onHistoryDisplay}
-        onStreamEnd={handleEnd}
-        onBeforeNewMessage={props.onBeforeNewMessage}
-        onNewMessageAccepted={props.onNewMessageAccepted}
-        onRuntimeStatusChange={props.onRuntimeStatusChange ?? idle}
-      />
-    </DocumentRetries>
+      <DocumentRetries
+        value={
+          conversation && !readOnly && !envelope?.active_run
+            ? (jobs.data?.items.flatMap((job) =>
+                job.retry_reference ? [job.retry_reference] : [],
+              ) ?? [])
+            : []
+        }
+      >
+        <ChatRuntimeSection
+          chatPreset={preset}
+          activeConversationId={conversationId}
+          agentId={agentId}
+          activeRun={envelope?.active_run ?? null}
+          latestRun={envelope?.latest_run ?? null}
+          agentImageUrl={agent?.image_url}
+          agentName={props.agentName ?? agent?.name}
+          attachmentAdapter={attachments && !readOnly ? uploadAdapter : undefined}
+          feedbackAdapter={conversation && !readOnly ? feedback : undefined}
+          enableRunSteer={steer && !readOnly}
+          enableMessageQueue={props.features?.queue}
+          compact={preset === 'quote'}
+          readOnlyConversation={readOnly}
+          showContextGauge={conversation}
+          contextWindow={agent?.model?.context_window}
+          modelName={agent?.model?.display_name}
+          linkedSkills={agent?.skills}
+          messages={messages}
+          user={props.user ?? user}
+          threadHeader={props.threadHeader}
+          emptyContent={props.emptyContent}
+          composerHint={composerHint}
+          commandActions={props.commandActions}
+          onHistoryDisplay={onHistoryDisplay}
+          onStreamEnd={handleEnd}
+          onBeforeNewMessage={props.onBeforeNewMessage}
+          onNewMessageAccepted={props.onNewMessageAccepted}
+          onRuntimeStatusChange={props.onRuntimeStatusChange ?? idle}
+        />
+      </DocumentRetries>
+    </EvidenceConversation>
   )
 }
 

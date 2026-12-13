@@ -42,6 +42,7 @@ import {
   AssistantArtifactCards,
   AssistantCompactionMarker,
 } from '@/components/chat/assistant-message-artifacts'
+import { MessageEvidence } from './context/document-evidence'
 import { AssistantMessageParts } from '@/components/chat/assistant-message-parts'
 import { MessageRunSummary } from '@/components/chat/run-summary'
 import { useAssistantThreadDynamicContext } from '@/components/chat/assistant-thread-context'
@@ -257,6 +258,7 @@ function AssistantMessage() {
           <>
             <AssistantMessageParts />
             <AssistantArtifactCards />
+            {!readOnlyConversation && <MessageEvidence messageId={messageId} />}
             <AssistantCompactionMarker />
             {position !== 'earlier' && <MessageRunSummary showTokenUsage={position === 'final'} />}
           </>

@@ -385,11 +385,15 @@ async def run_documents(
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def message_evidence(
     conversation_id: uuid.UUID,
-    message_id: uuid.UUID,
+    message_id: str,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ) -> dict:
-    return await documents.message_evidence(db, context, conversation_id, message_id)
+    from app.agent_runtime.message_utils import parse_msg_id
+
+    return await documents.message_evidence(
+        db, context, conversation_id, parse_msg_id(message_id, conversation_id, 0)
+    )
 
 
 @router.get("/api/artifacts/{artifact_id}/versions/{version_id}/fields")

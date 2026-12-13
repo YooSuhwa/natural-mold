@@ -294,10 +294,12 @@ async def interrupted_documents_available(
 
 
 async def evidence_for_run(
-    db: AsyncSession, context: OrgContext, run: ConversationRun
+    db: AsyncSession, context: OrgContext, run: ConversationRun, records: list[dict] | None = None
 ) -> list[dict]:
     items = []
-    for item in (run.metadata_json or {}).get("document_evidence", []):
+    if records is None:
+        records = (run.metadata_json or {}).get("document_evidence", [])
+    for item in records or []:
         ref = item["ref"]
         key = ref["id"]
         selection = item.get("selection")

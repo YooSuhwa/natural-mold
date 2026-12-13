@@ -2934,6 +2934,9 @@
       "error": "Unable to save. Check the current version and use text that occurs exactly once."
     },
     "documentJobs": {
+      "answerSources": "Documents used in this answer",
+      "loadingSources": "Loading sources…",
+      "noSources": "No document sources recorded for this answer.",
       "cited": "Cited",
       "unverified": "This answer includes an unverified document citation.",
       "useRead": "Use only the readable part of {filename}",

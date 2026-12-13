@@ -144,8 +144,11 @@ async def message_evidence(
 ) -> dict:
     from app.authz.conversation_run_scope import private_run_predicate
     from app.models.conversation_run import ConversationRun
-    from app.models.message_event import MessageEvent
     from app.services.chat.document_inputs import evidence_for_run
+    from app.services.conversation_run_message_links import (
+        RunMessageLinkQuery,
+        list_run_message_links,
+    )
 
     run = await db.scalar(
         select(ConversationRun).where(
@@ -155,18 +158,12 @@ async def message_evidence(
         )
     )
     if not run:
-        rows = await db.execute(
-            select(MessageEvent.assistant_msg_id, MessageEvent.linked_message_ids).where(
-                MessageEvent.conversation_id == conversation_id
-            )
+        links = await list_run_message_links(
+            db, RunMessageLinkQuery(conversation_id, context, [str(message_id)])
         )
-        matches = [rid for rid, ids in rows if str(message_id) in (ids or [])]
-        if len(matches) != 1:
+        if not links:
             raise file_not_found()
-        try:
-            rid = UUID(matches[0])
-        except ValueError as exc:
-            raise file_not_found() from exc
+        rid = links[0].run_id
         run = await db.scalar(
             select(ConversationRun).where(
                 ConversationRun.id == rid,
@@ -176,10 +173,11 @@ async def message_evidence(
         )
     if not run:
         raise file_not_found()
+    meta = run.metadata_json or {}
+    records = meta.get("document_evidence", [])
+    if message_id != run.id:
+        records = meta.get("document_answers", {}).get(str(message_id), [])
     return {
-        "items": await evidence_for_run(db, context, run),
-        "unverified_citation": any(
-            item.get("unverified_citation")
-            for item in (run.metadata_json or {}).get("document_evidence", [])
-        ),
+        "items": await evidence_for_run(db, context, run, records),
+        "unverified_citation": any(item.get("unverified_citation") for item in records),
     }

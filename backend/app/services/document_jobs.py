@@ -308,7 +308,13 @@ class DocumentJobs:
                 run.metadata_json = {**meta, "document_hold": held, "document_jobs": jobs}
                 await db.commit()
                 return
-            previous = meta.get("document_evidence", [])
+            snapshots = dict(meta.get("document_answers", {}))
+            if items and (response_id := items[0].get("response_id")):
+                from app.agent_runtime.message_utils import parse_msg_id
+
+                key_id = str(parse_msg_id(response_id, self.conversation_id, 0))
+                snapshots[key_id] = items[:100]
+            previous = [dict(item) for item in meta.get("document_evidence", [])]
             unique = {}
             for item in previous:
                 item.pop("unverified_citation", None)
@@ -320,6 +326,7 @@ class DocumentJobs:
             run.metadata_json = {
                 **(run.metadata_json or {}),
                 "document_evidence": list(unique.values())[-100:],
+                "document_answers": dict(list(snapshots.items())[-32:]),
             }
             await db.commit()
 

@@ -222,3 +222,35 @@ async def test_rollout_stops_new_writes_but_retains_reads_and_cancel(client, tmp
 
     inputs = AttachmentInputs({}, False, load=AsyncMock(), receipt=AsyncMock())
     assert not AttachmentInputMiddleware(inputs).tools
+
+
+@pytest.mark.asyncio
+async def test_message_evidence_is_not_overwritten_by_a_later_answer(monkeypatch):
+    import uuid
+
+    from langchain_core.messages import AIMessage
+
+    from app.agent_runtime.document_tools import verify_citations
+    from app.models.message_event import MessageEvent
+    from app.services.documents import message_evidence
+
+    jobs = await worker(monkeypatch)
+    ids = [uuid.uuid4(), uuid.uuid4()]
+    async with TestSession() as db:
+        db.add(
+            MessageEvent(
+                conversation_id=jobs.conversation_id,
+                assistant_msg_id=str(jobs.run_id),
+                linked_message_ids=list(map(str, ids)),
+                events=[],
+            )
+        )
+        await db.commit()
+    for mid, reason in zip(ids, ["budget", "vision"], strict=True):
+        evidence = [{"ref": {"id": "key"}, "omitted_reason": reason}]
+        verify_citations(AIMessage(id=str(mid), content="ok"), evidence)
+        await jobs.receipt(evidence)
+    async with TestSession() as db:
+        for mid, reason in zip(ids, ["budget", "vision"], strict=True):
+            response = await message_evidence(db, jobs.context, jobs.conversation_id, mid)
+            assert response["items"][0]["omitted_reason"] == reason

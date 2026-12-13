@@ -2934,6 +2934,9 @@
       "error": "저장할 수 없습니다. 최신 버전과 문구가 한 번만 나오는지 확인하세요."
     },
     "documentJobs": {
+      "answerSources": "답변에 사용한 문서",
+      "loadingSources": "문서 근거를 불러오는 중입니다.",
+      "noSources": "이 답변에 기록된 문서 근거가 없습니다.",
       "cited": "답변에서 인용",
       "unverified": "답변에 확인되지 않은 문서 인용이 있습니다.",
       "useRead": "읽힌 범위만 사용 · {filename}",
