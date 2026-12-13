@@ -30,6 +30,7 @@ from app.auth.jwt import (
 )
 from app.auth.password import hash_password, verify_password
 from app.auth.sso.session_gate import refresh_session_gate
+from app.authz.login_scope import login_owned_by, refresh_owned_by
 from app.config import settings
 from app.database import is_postgres
 from app.exceptions import AppError
@@ -188,7 +189,7 @@ async def _revoke_all_active(db: AsyncSession, user_id: uuid.UUID) -> None:
 
     await db.execute(
         update(RefreshToken)
-        .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
+        .where(refresh_owned_by(user_id), RefreshToken.revoked_at.is_(None))
         .values(revoked_at=datetime.now(UTC))
     )
 
@@ -263,7 +264,7 @@ async def _locked_user(db: AsyncSession, user_id: uuid.UUID) -> User:
 async def _locked_session(db: AsyncSession, user_id: uuid.UUID, sid: uuid.UUID) -> LoginSession:
     row = await db.scalar(
         _lock_select(
-            select(LoginSession).where(LoginSession.id == sid, LoginSession.user_id == user_id), db
+            select(LoginSession).where(LoginSession.id == sid, login_owned_by(user_id)), db
         )
     )
     if row is None or row.revoked_at is not None or _aware(row.expires_at) <= datetime.now(UTC):
@@ -456,7 +457,7 @@ async def end_login(
             _lock_select(
                 select(RefreshToken).where(
                     RefreshToken.token_hash == hash_refresh_token(refresh),
-                    RefreshToken.user_id == user_id,
+                    refresh_owned_by(user_id),
                 ),
                 db,
             )
@@ -482,7 +483,7 @@ async def end_login(
     await db.execute(
         update(RefreshToken)
         .where(
-            RefreshToken.user_id == user_id,
+            refresh_owned_by(user_id),
             RefreshToken.login_session_id == login.id,
             RefreshToken.revoked_at.is_(None),
         )

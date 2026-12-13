@@ -43,7 +43,6 @@ function VisibleShare({ shareId }: { shareId: string }) {
 }
 
 function SharedArticle({ data: view }: { data: SharedConversationView }) {
-  // Public links do not grant access to the owner’s private avatar endpoint.
   const data = useMemo(() => ({ ...view, agent: { ...view.agent, image_url: null } }), [view])
   const visibleMessages = useMemo(() => data.messages.filter(isVisibleInPublic), [data.messages])
 

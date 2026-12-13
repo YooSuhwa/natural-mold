@@ -1,6 +1,6 @@
 'use client'
 
-import { withProtectedFileVersion } from '@/lib/api/protected-url'
+import { withProtectedFileVersion } from '@/lib/protected-url'
 import { useState } from 'react'
 import { ImageOffIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'

@@ -8,7 +8,6 @@ from app.models.login_session import LoginSession
 
 
 def fixture_sid(user_id: UUID) -> UUID:
-    # Paired CSRF and access helpers represent the same browser in these fixtures.
     return uuid5(NAMESPACE_URL, f"moldy.fixture.login/{user_id}")
 
 

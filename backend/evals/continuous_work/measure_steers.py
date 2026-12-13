@@ -48,7 +48,6 @@ from app.agent_runtime.chat_steer_model_delivery import steer_message_id
 from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
 from app.agent_runtime.model_provider_registry import PROVIDER_MAP
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.config import settings
 from app.database import async_session, engine
 from app.main import create_app
@@ -56,6 +55,7 @@ from app.models.agent import Agent
 from app.models.model import Model
 from tests.authz.unit_scope_fixture import TEST_ORG_ID
 from tests.integration.test_conversation_queue_concurrency import _seed_conversation
+from tests.login_fixture import fixture_access, fixture_csrf
 
 
 @dataclass
@@ -161,9 +161,9 @@ async def trial(number: int) -> dict[str, Any]:
         model.provider = "e2e_scripted"
         await db.commit()
 
-    csrf = create_csrf_token(user_id)
+    csrf = fixture_csrf(user_id)
     cookies = {
-        settings.cookie_name_access: create_access_token(user_id),
+        settings.cookie_name_access: await fixture_access(user_id, sessions=async_session),
         settings.cookie_name_csrf: csrf,
         ACTIVE_ORG_COOKIE: str(TEST_ORG_ID),
     }

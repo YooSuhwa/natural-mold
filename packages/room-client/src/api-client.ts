@@ -104,7 +104,6 @@ export async function refreshForLogout(): Promise<RefreshResult> {
 
 async function tryRefresh(): Promise<boolean> {
   const result = await refreshForLogout()
-  // Existing readers can reissue a GET after a successful cookie-only refresh.
   return result === 'renewed' || result === 'invalid'
 }
 

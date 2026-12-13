@@ -1,4 +1,4 @@
-import { withProtectedFileVersion } from '@/lib/api/protected-url'
+import { withProtectedFileVersion } from '@/lib/protected-url'
 import { useState, type ReactNode } from 'react'
 import Image from 'next/image'
 import { BotIcon, CircleUserRoundIcon, CogIcon } from 'lucide-react'

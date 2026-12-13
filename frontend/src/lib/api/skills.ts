@@ -1,4 +1,4 @@
-import { withProtectedFileVersion } from '@/lib/api/protected-url'
+import { withProtectedFileVersion } from '@/lib/protected-url'
 import { API_BASE, apiFetch, apiFetchText, apiUpload } from './client'
 import type {
   Skill,

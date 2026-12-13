@@ -1,6 +1,6 @@
 'use client'
 
-import { withProtectedFileVersion } from '@/lib/api/protected-url'
+import { withProtectedFileVersion } from '@/lib/protected-url'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
 import { BookOpenIcon, FileIcon } from 'lucide-react'

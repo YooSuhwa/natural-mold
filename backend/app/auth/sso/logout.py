@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.sso import oidc, state
 from app.auth.sso.session_gate import sso_method
+from app.authz.login_scope import login_owned_by
 from app.config import settings
 from app.models.login_session import LoginSession
 from app.models.organization import Tenant
@@ -55,7 +56,7 @@ async def provider_logout_url(db: AsyncSession, user_id: UUID, sid: UUID | None)
                 .join(Tenant, SsoConnection.tenant_id == Tenant.id)
                 .where(
                     LoginSession.id == sid,
-                    LoginSession.user_id == user_id,
+                    login_owned_by(user_id),
                     LoginSession.revoke_reason == "logout",
                     LoginSession.revoked_at.is_not(None),
                     SsoConnection.protocol == "oidc",
@@ -77,7 +78,7 @@ async def provider_logout_url(db: AsyncSession, user_id: UUID, sid: UUID | None)
         ):
             return None
         issuer, client = connection.issuer, connection.client_id
-        await db.rollback()  # release the read transaction before discovery
+        await db.rollback()
         redirect = state.frontend_url("/login")
         _origin(redirect)
         origin = _origin(issuer)

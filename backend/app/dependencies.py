@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import ACTIVE_ORG_COOKIE
 from app.auth.jwt import InvalidTokenError, access_expiry_for_subject, decode_token
+from app.authz.login_scope import login_owned_by
 from app.authz.org_context import OrgContext, resolve_org_context
 from app.config import settings
 from app.database import (
@@ -113,7 +114,6 @@ async def _resolve_user(
     except (TypeError, ValueError):
         return None
     if expected_actor is not None and expected_actor != user_id:
-        # A pinned read cannot inspect another actor's session under RLS.
         from app.error_codes import conversation_not_found
 
         raise conversation_not_found()
@@ -125,7 +125,7 @@ async def _resolve_user(
                 and await db.scalar(
                     select(LoginSession.id).where(
                         LoginSession.id == payload.sid,
-                        LoginSession.user_id == user_id,
+                        login_owned_by(user_id),
                         LoginSession.revoked_at.is_(None),
                         LoginSession.expires_at > func.now(),
                     )

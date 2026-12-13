@@ -1,6 +1,6 @@
 'use client'
 
-import { withProtectedFileVersion } from '@/lib/api/protected-url'
+import { withProtectedFileVersion } from '@/lib/protected-url'
 import Image from 'next/image'
 import { useTranslations } from 'next-intl'
 

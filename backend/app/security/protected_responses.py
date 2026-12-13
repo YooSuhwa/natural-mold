@@ -62,7 +62,6 @@ def response_cache_headers(scope: Scope) -> dict[str, str]:
         return {}
     route = scope.get("route")
     if route is None:
-        # Requests can be denied before the router binds a route.
         protected = any(regex.fullmatch(path) for regex in _PATTERNS)
     else:
         protected = ("GET", getattr(route, "path", None)) in PROTECTED_ROUTES

@@ -443,7 +443,7 @@ async def test_listing_commits_only_authorized_changes(seeded, key, expected, mo
             f"/api/marketplace/admin/items/{item.id}/listed", json={"is_listed": True}
         )
     async with TestSession() as db:
-        saved = await db.get(MarketplaceItem, item.id)
+        saved = await db.get_one(MarketplaceItem, item.id)
         assert saved is not None
         changes = await db.scalar(
             select(func.count())
@@ -487,7 +487,7 @@ async def test_listing_scope(seeded, target, state, decision, allowed, monkeypat
     item = seeded["public_unlisted"]
     assert isinstance(item, MarketplaceItem)
     async with TestSession() as db:
-        row = await db.get(MarketplaceItem, item.id)
+        row = await db.get_one(MarketplaceItem, item.id)
         row.status = state
         row.is_listed = not decision
         if target != "same_org":
@@ -506,7 +506,7 @@ async def test_listing_scope(seeded, target, state, decision, allowed, monkeypat
             if allowed:
                 assert res.json()["is_listed"] is decision
     async with TestSession() as db:
-        row = await db.get(MarketplaceItem, item.id)
+        row = await db.get_one(MarketplaceItem, item.id)
         assert row.is_listed is (decision if allowed else not decision)
         events = list(
             await db.scalars(
@@ -545,7 +545,7 @@ async def test_listing_failure_rolls_back(seeded, monkeypatch, failure):
                 f"/api/marketplace/admin/items/{item.id}/listed", json={"is_listed": True}
             )
     async with TestSession() as db:
-        row = await db.get(MarketplaceItem, item.id)
+        row = await db.get_one(MarketplaceItem, item.id)
         assert row.is_listed is False
         assert (
             await db.scalar(
@@ -567,4 +567,4 @@ async def test_listing_requires_csrf(raw_client, seeded):
     )
     assert response.status_code == 403 and "csrf" in response.text.lower()
     async with TestSession() as db:
-        assert (await db.get(MarketplaceItem, item.id)).is_listed is False
+        assert (await db.get_one(MarketplaceItem, item.id)).is_listed is False

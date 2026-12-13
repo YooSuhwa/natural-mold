@@ -76,7 +76,7 @@ async def test_logout_targets_only_access_session(raw_client, refresh_cookie, mo
     assert signed_out.status_code == 200 and signed_out.json() == {"ok": True}
     assert len(signed_out.headers.get_list("set-cookie")) == 4
     async with TestSession() as db:
-        assert (await db.get(LoginSession, sid)).revoke_reason == "logout"
+        assert (await db.get_one(LoginSession, sid)).revoke_reason == "logout"
         assert not await db.scalar(
             select(RefreshToken).where(
                 RefreshToken.login_session_id == sid, RefreshToken.revoked_at.is_(None)

@@ -29,7 +29,7 @@ export function notifyAccessChange() {
     window.localStorage.setItem(key, String(Date.now()))
     window.localStorage.removeItem(key)
   } catch {
-    // Storage can be disabled by the browser.
+    return
   }
 }
 
@@ -61,7 +61,6 @@ export function guardAccessChanges(discard: () => void) {
   bus?.addEventListener('message', restart)
   if (!bus) {
     try {
-      // WebKit registers this document for storage events on first access.
       window.localStorage.getItem(key)
     } catch {}
   }

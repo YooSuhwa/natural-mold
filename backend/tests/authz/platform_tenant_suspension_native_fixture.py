@@ -12,7 +12,7 @@ company overview routers, one SaaS operator and the seeded company member.
 from __future__ import annotations
 
 import sys
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from uuid import UUID, uuid4
@@ -135,14 +135,14 @@ def _app(sessions: Sessions):
 
 @asynccontextmanager
 async def _client(
-    lane: SuspensionLane, app: object, user_id: UUID, *, super_user: bool
+    sessions: Callable[[], AsyncSession], app: object, user_id: UUID, *, super_user: bool
 ) -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=app, raise_app_exceptions=False)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://task13") as client:
         csrf = fixture_csrf(user_id)
         client.cookies.set(
             settings.cookie_name_access,
-            await fixture_access(user_id, is_super_user=super_user, sessions=lane.sessions),
+            await fixture_access(user_id, is_super_user=super_user, sessions=sessions),
         )
         client.cookies.set(settings.cookie_name_csrf, csrf)
         client.headers["X-CSRF-Token"] = csrf
@@ -196,9 +196,9 @@ async def native_suspension(lane: SuspensionLane) -> AsyncIterator[NativeSuspens
     app = _app(lane.sessions)
     try:
         async with (
-            _client(lane, app, operator.id, super_user=True) as operator_client,
-            _client(lane, app, operator.id, super_user=True) as rival,
-            _client(lane, app, graph.context.user_id, super_user=False) as member,
+            _client(lane.sessions, app, operator.id, super_user=True) as operator_client,
+            _client(lane.sessions, app, operator.id, super_user=True) as rival,
+            _client(lane.sessions, app, graph.context.user_id, super_user=False) as member,
         ):
             yield NativeSuspension(
                 lane, graph, operator_client, rival, member, trigger_id, public_id, api_key

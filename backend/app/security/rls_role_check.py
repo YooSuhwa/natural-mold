@@ -113,7 +113,6 @@ async def read_role_facts(db: AsyncSession) -> RoleFacts:
     return _facts(role, rows)
 
 
-# i80 and i81 grant SELECT, INSERT and DELETE only on these immutable rows.
 _NO_UPDATE = frozenset(
     {
         "room_assignment_status_outbox",

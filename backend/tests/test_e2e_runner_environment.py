@@ -170,11 +170,12 @@ def test_protected_lane_owns_https_environment(monkeypatch, tmp_path, project):
 def test_protected_https_requires_explicit_project(monkeypatch, tmp_path):
     with pytest.raises(E2eContractError, match="invalid_protected_https"):
         _environment(tmp_path, "scripted-protected-webkit")
-    for project, value in [
+    cases: list[tuple[Project, str]] = [
         ("scripted-full", "true"),
         ("scripted-smoke", "1"),
         ("scripted-capture", "1"),
-    ]:
+    ]
+    for project, value in cases:
         monkeypatch.setenv("E2E_PROTECTED_HTTPS", value)
         with pytest.raises(E2eContractError, match="invalid_protected_https"):
             _environment(tmp_path, project)

@@ -33,7 +33,7 @@ async def test_prepared_root_frame_obeys_publication_or_revocation(
 
     source = str(chat.run_id)
     response = await ag_ui_run_response(
-        bearer(TEST_USER_ID), unit_context(TEST_USER_ID), chat.id, source
+        await bearer(TEST_USER_ID), unit_context(TEST_USER_ID), chat.id, source
     )
     iterator = aiter(response.body_iterator)
     assert "X-Moldy-Output-Policy-Version" not in response.headers
@@ -115,7 +115,7 @@ async def test_worker_claim_between_preflight_and_response_uses_same_authorized_
     )
     await db.commit()
     reader = _Reader(
-        ReadRequest(bearer(TEST_USER_ID), unit_context(TEST_USER_ID), chat.id, "web-queued")
+        ReadRequest(await bearer(TEST_USER_ID), unit_context(TEST_USER_ID), chat.id, "web-queued")
     )
     assert not (await reader.poll()).frames
     queued.run_id, queued.status = run.id, "claimed"

@@ -142,13 +142,16 @@ def test_production_hides_docs_and_blocks_helpers(monkeypatch):
     from app.security.production_check import enforce_production_safety
 
     monkeypatch.setattr(settings, "app_env", "dev")
-    assert {"/docs", "/redoc", "/openapi.json"} <= {r.path for r in create_app().routes}
+    assert {"/docs", "/redoc", "/openapi.json"} <= {
+        getattr(r, "path", "") for r in create_app().routes
+    }
     monkeypatch.setattr(settings, "app_env", "production")
     monkeypatch.setattr(settings, "e2e_test_helpers_enabled", False)
     app = create_app()
     assert app.openapi()["paths"]
     assert not any(
-        r.path.startswith(("/docs", "/redoc", "/openapi.json", "/api/e2e")) for r in app.routes
+        getattr(r, "path", "").startswith(("/docs", "/redoc", "/openapi.json", "/api/e2e"))
+        for r in app.routes
     )
     monkeypatch.setattr(settings, "e2e_test_helpers_enabled", True)
     with pytest.raises(RuntimeError, match="E2E_TEST_HELPERS_ENABLED"):
@@ -206,10 +209,16 @@ async def test_anonymous_requests(monkeypatch):
                     spy.reset_mock()
                 path = re.sub(r"{[^}]+}", "ca02481e-dfb1-452e-995b-45a646297853", route.path)
                 payload = {"event_id": "probe"} if path.startswith("/hooks/rooms/") else {}
-                opts = {} if method in ("GET", "DELETE") else {"json": payload}
-                if route.body_field and "multipart" in route.body_field.field_info.media_type:
-                    opts = {"files": {"file": ("probe.txt", b"probe", "text/plain")}}
-                response = await http.request(method, path, **opts)
+                if route.body_field and "multipart" in getattr(
+                    route.body_field.field_info, "media_type", ""
+                ):
+                    response = await http.request(
+                        method, path, files={"file": ("probe.txt", b"probe", "text/plain")}
+                    )
+                elif method in ("GET", "DELETE"):
+                    response = await http.request(method, path)
+                else:
+                    response = await http.request(method, path, json=payload)
                 expected = 404 if policy_kind(route.endpoint) == "SHARE_TOKEN" else 401
                 if response.status_code != expected or (spy and spy.await_count != 1):
                     failures[key] = response.status_code

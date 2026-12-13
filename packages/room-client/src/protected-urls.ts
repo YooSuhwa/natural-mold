@@ -1,5 +1,3 @@
-// Mirror the GET paths in backend/app/security/protected_responses.py.
-// Keep persisted AG-UI events and document version references unchanged.
 const protectedPaths = [
   /^admin\/tenants\/[^/]+\/exports\/[^/]+\/download$/,
   /^agents\/[^/]+\/image$/,

@@ -64,7 +64,6 @@ async def test_pre_routing_response(status):
     reply.headers.append("Cache-Control", "immutable")
 
     async def early(scope, receive, send):
-        # The middleware mutates the start message, so allocate headers per request.
         response = Response(status_code=status)
         response.raw_headers = reply.raw_headers.copy()
         await response(scope, receive, send)
