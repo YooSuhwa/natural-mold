@@ -12,7 +12,12 @@ from app.authz.tenant_scoping import tenant_role_query
 from app.config import settings
 from app.database import is_postgres
 from app.exceptions import AppError
-from app.feature_settings import CHAT_STEER, CHAT_WORK_NOTIFICATIONS, FEATURES_KEY
+from app.feature_settings import (
+    AGENTS_ASYNC_SUBAGENTS,
+    CHAT_STEER,
+    CHAT_WORK_NOTIFICATIONS,
+    FEATURES_KEY,
+)
 from app.models.organization import (
     Organization,
     OrganizationMember,
@@ -22,6 +27,7 @@ from app.models.organization import (
     TenantRoleGrant,
 )
 from app.models.user import User
+from app.seed.e2e_examples import EXAMPLES
 
 E2E_TENANT_ID: Final = uuid5(NAMESPACE_URL, "moldy/e2e-tenant")
 E2E_ORG_ID: Final = uuid5(NAMESPACE_URL, "moldy/e2e-organization")
@@ -42,11 +48,13 @@ def unavailable_scope() -> AppError:
 
 async def seed_e2e_scope(db: AsyncSession, user: User) -> None:
     """Enroll the development fixture explicitly without reopening suspended scope."""
+    example = EXAMPLES[settings.e2e_fixture_locale]
+    company_name, org_name = example["company"], example["team"]
     tenant = await db.get(Tenant, E2E_TENANT_ID)
     if tenant is None:
         tenant = Tenant(
             id=E2E_TENANT_ID,
-            name="E2E Company",
+            name=company_name,
             slug="moldy-e2e",
             secrets_namespace=f"tenants/{E2E_TENANT_ID}",
             settings={},
@@ -55,10 +63,14 @@ async def seed_e2e_scope(db: AsyncSession, user: User) -> None:
         await db.flush()
     features = (tenant.settings or {}).get(FEATURES_KEY)
     defaults = {CHAT_STEER: True}
+    independent_jobs = (
+        settings.e2e_independent_jobs_enabled and settings.independent_chat_jobs_enabled
+    )
+    if independent_jobs:
+        defaults[AGENTS_ASYNC_SUBAGENTS] = True
     if (
-        E2E_ORG_ID in settings.conversation_goal_org_ids
-        and settings.chat_work_notifications_enabled
-    ):
+        E2E_ORG_ID in settings.conversation_goal_org_ids or independent_jobs
+    ) and settings.chat_work_notifications_enabled:
         defaults[CHAT_WORK_NOTIFICATIONS] = True
     allowed = {**defaults, **(features if isinstance(features, dict) else {})}
     if allowed != features:
@@ -66,12 +78,14 @@ async def seed_e2e_scope(db: AsyncSession, user: User) -> None:
         await db.flush()
     if tenant.status != "active":
         raise unavailable_scope()
+    if tenant.name in {"E2E Company", EXAMPLES["ko"]["company"], EXAMPLES["en"]["company"]}:
+        tenant.name = company_name
     org = await db.get(Organization, E2E_ORG_ID)
     if org is None:
         org = Organization(
             id=E2E_ORG_ID,
             tenant_id=E2E_TENANT_ID,
-            name="E2E Organization",
+            name=org_name,
             slug="e2e",
             is_default=True,
         )
@@ -79,6 +93,8 @@ async def seed_e2e_scope(db: AsyncSession, user: User) -> None:
         await db.flush()
     if org.tenant_id != E2E_TENANT_ID or org.status != "active":
         raise unavailable_scope()
+    if org.name in {"E2E Organization", EXAMPLES["ko"]["team"], EXAMPLES["en"]["team"]}:
+        org.name = org_name
     subjects = [
         UserSubject(E2E_TENANT_ID, user.id, frozenset({E2E_ORG_ID})),
         OrgSubject(E2E_ORG_ID),

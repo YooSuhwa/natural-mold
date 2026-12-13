@@ -60,7 +60,7 @@ test('agent UI publication waits for operator approval and becomes listed', asyn
   errors,
 }, testInfo) => {
   const csrf = await loginApi(request)
-  const name = `E2E Published Agent ${randomUUID()}`
+  const name = '업무 보고 도우미'
   const modelId = await scriptedModelId(request)
   const agent = idSchema.parse(
     await apiPostJson(request, `${API_BASE}/api/agents`, csrf, {

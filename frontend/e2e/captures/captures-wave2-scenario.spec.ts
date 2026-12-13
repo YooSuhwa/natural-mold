@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
   API_BASE,
@@ -17,9 +18,9 @@ import { capture, DESKTOP_VIEWPORT, settle, warmUpChatRoute } from './_capture-h
 
 
 const WAVE = 'wave2-scenario'
-const FINAL_TEXT = 'E2E LangGraph v3 validation complete'
-const RICH_FINAL = 'E2E rich search rendering complete.'
-const SHOP_FINAL = 'E2E shop search rendering complete.'
+const FINAL_TEXT = '주간 보고서 작성을 마쳤어요.'
+const RICH_FINAL = '에이전트 실행 환경에 관한 주요 자료를 정리했어요.'
+const SHOP_FINAL = '무선 키보드 가격을 비교했어요.'
 
 async function createConversation(
   request: APIRequestContext,
@@ -99,10 +100,10 @@ test.describe('Wave 2 scenario captures', () => {
       request,
       csrfHeaders,
       setup.parentAgentId,
-      'Wave2 검색 리서치',
+      '시장 자료 조사',
     )
     await gotoChat(page, setup.parentAgentId, searchConversationId)
-    await sendMessage(page, '에이전트 실행 환경 조사해줘 E2E_SEARCH_RICH')
+    await sendMessage(page, examples.ko.tour.SEARCH_RICH)
     await expect(page.getByText(RICH_FINAL).first()).toBeVisible({ timeout: 120_000 })
 
     const memoryChip = page.locator('[data-moldy-memory-recall]')
@@ -124,7 +125,7 @@ test.describe('Wave 2 scenario captures', () => {
     await capture(page, WAVE, '01-memory-recall-expanded.png')
     await memoryChip.getByText('기억 참고').click()
 
-    await sendMessage(page, '무선 키보드 최저가 알려줘 E2E_SEARCH_SHOP')
+    await sendMessage(page, examples.ko.tour.SEARCH_SHOP)
     await expect(page.getByText(SHOP_FINAL).first()).toBeVisible({ timeout: 120_000 })
     const priceRow = page.locator('[data-moldy-search-price]').first()
     await expect(priceRow).toBeVisible({ timeout: 30_000 })
@@ -137,12 +138,12 @@ test.describe('Wave 2 scenario captures', () => {
       request,
       csrfHeaders,
       setup.parentAgentId,
-      'Wave2 팀 미션',
+      '주간 보고서 작성',
     )
     await gotoChat(page, setup.parentAgentId, missionConversationId)
     await sendMessage(
       page,
-      `위키 리포트 준비해줘 E2E_LANGGRAPH_V3 subagent=${setup.childRuntimeName}`,
+      examples.ko.tour.LANGGRAPH_V3,
     )
 
     const teamStrip = page.locator('[data-moldy-team-strip]')

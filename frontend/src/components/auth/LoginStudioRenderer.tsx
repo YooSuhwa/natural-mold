@@ -5,14 +5,25 @@ import { useTranslations } from 'next-intl'
 
 import type { SproutPose } from './OfficeSproutPortrait'
 
-export function LoginStudioRenderer({ children, pose }: { children: ReactNode; pose: SproutPose }) {
+export function LoginStudioRenderer({
+  children,
+  pose,
+  failures,
+  signedIn,
+}: {
+  children: ReactNode
+  pose: SproutPose
+  failures: number
+  signedIn: boolean
+}) {
   const t = useTranslations('auth.login')
   const frame = useRef<HTMLIFrameElement>(null)
+  const previousFailures = useRef(failures)
   const [state, setState] = useState<'off' | 'loading' | 'ready'>('off')
 
   useEffect(() => {
-    if (process.env.NEXT_PUBLIC_MOLDY_LOGIN_3D !== 'true') return
-    if (!('WebGL2RenderingContext' in window)) return
+    if (process.env.NEXT_PUBLIC_MOLDY_LOGIN_3D === 'false') return
+    if (typeof window.WebGL2RenderingContext !== 'function') return
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
     const onPreference = () => setState(preference.matches ? 'off' : 'loading')
     const schedule = window.requestAnimationFrame(onPreference)
@@ -41,11 +52,26 @@ export function LoginStudioRenderer({ children, pose }: { children: ReactNode; p
     if (state !== 'ready') return
     frame.current?.contentWindow?.postMessage(
       pose.mode === 'email'
-        ? { type: 'moldy-login-pose', pose: pose.mode, x: pose.x, y: pose.y }
+        ? {
+            type: 'moldy-login-pose',
+            pose: pose.typing ? 'typing' : pose.mode,
+            x: pose.x,
+            y: pose.y,
+          }
         : { type: 'moldy-login-pose', pose: pose.mode },
       window.location.origin,
     )
   }, [pose, state])
+
+  useEffect(() => {
+    const failed = failures > previousFailures.current
+    previousFailures.current = failures
+    if (state !== 'ready' || (!signedIn && !failed)) return
+    frame.current?.contentWindow?.postMessage(
+      { type: 'moldy-login-reaction', reaction: signedIn ? 'success' : 'failure' },
+      window.location.origin,
+    )
+  }, [failures, signedIn, state])
 
   return (
     <div className="auth-login-renderer" data-renderer={state === 'ready' ? 'webgl2' : 'fallback'}>

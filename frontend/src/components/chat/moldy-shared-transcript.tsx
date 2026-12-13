@@ -111,7 +111,7 @@ function DividerLabel({ children }: { children: ReactNode }) {
   return (
     <div className="flex items-center gap-3">
       <span className="h-px flex-1 bg-gradient-to-r from-transparent via-border to-transparent" />
-      <span className="select-none moldy-ui-micro moldy-ui-eyebrow font-semibold text-muted-foreground">
+      <span className="select-none text-xs font-medium font-semibold text-muted-foreground">
         {children}
       </span>
       <span className="h-px flex-1 bg-gradient-to-r from-transparent via-border to-transparent" />

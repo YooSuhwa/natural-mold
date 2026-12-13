@@ -12,7 +12,7 @@ export function RegistrationBadge({ state }: { state: RegistrationState | undefi
     <span
       data-registration={state}
       className={cn(
-        'rounded-full px-1.5 py-0.5 moldy-ui-micro font-medium',
+        'rounded-full px-1.5 py-0.5 text-xs font-medium',
         state === 'pending'
           ? 'moldy-status-warn moldy-status-soft'
           : 'bg-muted text-muted-foreground',

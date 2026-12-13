@@ -24,8 +24,8 @@ export function ConversationGateEntities({
   const configured = supported.filter((code) => actions[code])
   return (
     <div className="space-y-2">
-      <h4 className="moldy-ui-label">{t('entityActions')}</h4>
-      <p className="moldy-ui-caption text-muted-foreground">{t('entityHint')}</p>
+      <h4 className="text-xs">{t('entityActions')}</h4>
+      <p className="text-xs text-muted-foreground">{t('entityHint')}</p>
       {supported.length > 0 && !disabled && (
         <div className="grid gap-3 sm:grid-cols-2">
           <FormFieldShell id="gate-entity" label={t('entitySelect')}>

@@ -57,7 +57,7 @@ export function ArtifactLibraryFilters({
   const t = useTranslations('artifacts.filters')
   const tKinds = useTranslations('chat.rightRail.artifacts.kinds')
   return (
-    <div className="grid gap-3 md:grid-cols-[minmax(220px,1fr)_160px_180px_150px_150px]">
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_160px_180px_150px_150px]">
       <label className="relative">
         <span className="sr-only">{t('search')}</span>
         <SearchIcon className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -75,8 +75,11 @@ export function ArtifactLibraryFilters({
         aria-label={t('conversation')}
       />
       <Select value={agentId} onValueChange={(value) => onAgentIdChange(value ?? ALL)}>
-        <SelectTrigger aria-label={t('agent')}>
-          <SelectValue />
+        <SelectTrigger className="w-full min-w-0" aria-label={t('agent')}>
+          <SelectValue>
+            {agents?.find((agent) => agent.id === agentId)?.name ??
+              (agentId === ALL ? t('allAgents') : t('agent'))}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={ALL}>{t('allAgents')}</SelectItem>
@@ -88,8 +91,10 @@ export function ArtifactLibraryFilters({
         </SelectContent>
       </Select>
       <Select value={kind} onValueChange={(value) => onKindChange(value ?? ALL)}>
-        <SelectTrigger aria-label={t('kind')}>
-          <SelectValue />
+        <SelectTrigger className="w-full min-w-0" aria-label={t('kind')}>
+          <SelectValue>
+            {KINDS.find((item) => item === kind) ? tKinds(kind as ArtifactKind) : t('allKinds')}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={ALL}>{t('allKinds')}</SelectItem>
@@ -101,8 +106,8 @@ export function ArtifactLibraryFilters({
         </SelectContent>
       </Select>
       <Select value={favorite} onValueChange={(value) => onFavoriteChange(value ?? ALL)}>
-        <SelectTrigger aria-label={t('favorite')}>
-          <SelectValue />
+        <SelectTrigger className="w-full min-w-0" aria-label={t('favorite')}>
+          <SelectValue>{favorite === 'favorite' ? t('favoritesOnly') : t('allFiles')}</SelectValue>
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={ALL}>{t('allFiles')}</SelectItem>

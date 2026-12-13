@@ -2,6 +2,9 @@
   "private": true,
   "packageManager": "bun@1.4.5",
   "scripts": {
+    "dev": "uv run --no-project --python 3.12 --directory backend python -m scripts.portless_dev",
+    "dev:status": "uv run --no-project --python 3.12 --directory backend python -m scripts.portless_dev --status",
+    "dev:stop": "uv run --no-project --python 3.12 --directory backend python -m scripts.portless_dev --stop",
     "prepare": "husky",
     "check": "bun run lint:comments && bun run check:be && bun run check:fe",
     "lint:comments": "uv run --no-project --python 3.12 --with-requirements scripts/comment_audit/requirements.txt python scripts/comment_audit/lint.py",
@@ -12,6 +15,7 @@
   "devDependencies": {
     "husky": "^9.1.7",
     "lint-staged": "^16.4.0",
+    "portless": "0.19.0",
     "prettier": "^3.8.1"
   },
   "lint-staged": {

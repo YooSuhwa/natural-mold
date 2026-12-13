@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 E2E_SCRIPTED_PROVIDER = "e2e_scripted"
 E2E_SCRIPTED_MODEL_NAME = "document-artifact-scripted"
-E2E_SCRIPTED_DISPLAY_NAME = "E2E Scripted Document Model"
+E2E_SCRIPTED_DISPLAY_NAME = "몰디 문서 모델"
 
 
 async def seed_e2e_scripted_model(db: AsyncSession) -> Model | None:
@@ -22,6 +22,9 @@ async def seed_e2e_scripted_model(db: AsyncSession) -> Model | None:
         return None
     if not settings.e2e_scripted_model_enabled:
         return None
+    display_name = (
+        "Moldy Document Model" if settings.e2e_fixture_locale == "en" else E2E_SCRIPTED_DISPLAY_NAME
+    )
 
     model = (
         await db.execute(
@@ -36,7 +39,7 @@ async def seed_e2e_scripted_model(db: AsyncSession) -> Model | None:
         model = Model(
             provider=E2E_SCRIPTED_PROVIDER,
             model_name=E2E_SCRIPTED_MODEL_NAME,
-            display_name=E2E_SCRIPTED_DISPLAY_NAME,
+            display_name=display_name,
             is_default=False,
             is_visible=True,
             cost_per_input_token=Decimal("0"),
@@ -52,7 +55,7 @@ async def seed_e2e_scripted_model(db: AsyncSession) -> Model | None:
         await _seed_scripted_system_llm(db)
         return model
 
-    model.display_name = E2E_SCRIPTED_DISPLAY_NAME
+    model.display_name = display_name
     model.is_visible = True
     model.supports_function_calling = True
     model.input_modalities = ["text"]

@@ -168,9 +168,8 @@ test.describe('workflow nodes — every remaining kind', () => {
     const models = (await (await request.get(`${API}/api/models`)).json()) as unknown[]
     const scripted = models.find(isSeededScriptedModel)
     if (!scripted) throw new Error('the seeded scripted model should exist')
-    const stamp = Date.now()
     const agent = await send<{ id: string }>(request, csrf, '/api/agents', {
-      name: `E2E 조사원 ${stamp}`,
+      name: '자료 조사원',
       system_prompt: '주제를 조사합니다.',
       model_id: scripted.id,
     })
@@ -178,7 +177,7 @@ test.describe('workflow nodes — every remaining kind', () => {
       request,
       csrf,
       '/api/workflows',
-      { name: `E2E 모든 노드 ${stamp}` },
+      { name: '고객 문의 검토 절차' },
     )
     workflowId = created.id
     const saved = await send<{ draft_revision: number }>(

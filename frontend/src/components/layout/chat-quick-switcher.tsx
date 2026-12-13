@@ -68,7 +68,7 @@ export function ChatQuickSwitcher({ open, onOpenChange, agents }: ChatQuickSwitc
             autoFocus
           />
           <div className="space-y-2">
-            <p className="moldy-ui-caption font-semibold text-muted-foreground">{t('agents')}</p>
+            <p className="text-xs font-semibold text-muted-foreground">{t('agents')}</p>
             <div className="space-y-1">
               {filteredAgents.map((agent) => (
                 <Button
@@ -82,14 +82,12 @@ export function ChatQuickSwitcher({ open, onOpenChange, agents }: ChatQuickSwitc
                 </Button>
               ))}
               {filteredAgents.length === 0 ? (
-                <p className="px-2 py-1 moldy-ui-caption text-muted-foreground">
-                  {t('emptyAgents')}
-                </p>
+                <p className="px-2 py-1 text-xs text-muted-foreground">{t('emptyAgents')}</p>
               ) : null}
             </div>
           </div>
           <div className="space-y-2">
-            <p className="moldy-ui-caption font-semibold text-muted-foreground">{t('sessions')}</p>
+            <p className="text-xs font-semibold text-muted-foreground">{t('sessions')}</p>
             <div className="space-y-1">
               {sessions.map((conversation) => (
                 <Button
@@ -104,16 +102,14 @@ export function ChatQuickSwitcher({ open, onOpenChange, agents }: ChatQuickSwitc
                   <span className="min-w-0 flex-1 truncate text-left">
                     {conversation.title ?? t('fallbackTitle')}
                   </span>
-                  <span className="inline-flex items-center gap-1 moldy-ui-caption text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                     <BotIcon className="size-3" />
                     {conversation.agent.name}
                   </span>
                 </Button>
               ))}
               {sessions.length === 0 ? (
-                <p className="px-2 py-1 moldy-ui-caption text-muted-foreground">
-                  {t('emptySessions')}
-                </p>
+                <p className="px-2 py-1 text-xs text-muted-foreground">{t('emptySessions')}</p>
               ) : null}
             </div>
           </div>

@@ -26,11 +26,17 @@ from typing import Any, Final
 
 from pydantic import ValidationError
 
+from app.config import settings
 from app.schemas.ui_data import UIDataEvent
 
 UI_DATA_TOOL_NAMES: Final[frozenset[str]] = frozenset()
 
 DEMO_UI_DATA_TOOL_NAME: Final = "e2e_ui_data_demo"
+
+
+def demo_ui_data_tool_name() -> str:
+    return "visualize_data" if settings.e2e_capture_tour else DEMO_UI_DATA_TOOL_NAME
+
 
 _TERMINAL_MAX_CHARS: Final = 6000
 
@@ -62,7 +68,7 @@ def _ui_type_payloads(
     demo_enabled: bool,
 ) -> list[dict[str, Any]]:
     recognized = tool_name in UI_DATA_TOOL_NAMES or (
-        demo_enabled and tool_name == DEMO_UI_DATA_TOOL_NAME
+        demo_enabled and tool_name in (DEMO_UI_DATA_TOOL_NAME, demo_ui_data_tool_name())
     )
     if not recognized:
         return []

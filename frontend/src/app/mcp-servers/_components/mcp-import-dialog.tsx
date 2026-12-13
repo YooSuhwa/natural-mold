@@ -152,6 +152,7 @@ function McpImportBody({
               <FileJson className="size-3.5" /> {t('uploadJson')}
             </Button>
             <input
+              aria-label={t('uploadJson')}
               ref={fileInputRef}
               type="file"
               accept="application/json,.json"

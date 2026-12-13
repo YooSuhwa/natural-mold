@@ -67,7 +67,7 @@ export function McpWizardManualSection({
                 onClick={() => onTransportChange(option)}
                 className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
                   active
-                    ? 'border-primary-strong/60 bg-primary-strong/10 text-primary-strong'
+                    ? 'border-primary-strong/60 bg-primary-strong/10 text-primary-strong-text'
                     : 'border-border hover:bg-muted/50'
                 }`}
               >
@@ -98,7 +98,7 @@ export function McpWizardManualSection({
               {state.args.map((arg, index) => (
                 <span
                   key={`${arg}-${index}`}
-                  className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono moldy-ui-caption"
+                  className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono text-xs"
                 >
                   {arg}
                   <button
@@ -130,7 +130,7 @@ export function McpWizardManualSection({
                 {t('add')}
               </Button>
             </div>
-            <p className="moldy-ui-caption text-muted-foreground">{t('argsHint')}</p>
+            <p className="text-xs text-muted-foreground">{t('argsHint')}</p>
           </div>
 
           <KeyValueRows

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogContent,
@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { useTranslations } from 'next-intl'
 
 interface DeleteConfirmDialogProps {
+  destructive?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
@@ -30,6 +31,7 @@ interface DeleteConfirmDialogProps {
 }
 
 export function DeleteConfirmDialog({
+  destructive = true,
   open,
   onOpenChange,
   title,
@@ -42,12 +44,16 @@ export function DeleteConfirmDialog({
   confirmTextLabel,
   error,
 }: DeleteConfirmDialogProps) {
+  const cancelRef = useRef<HTMLButtonElement>(null)
   const t = useTranslations('common')
   const resolvedCancelLabel = cancelLabel ?? t('cancel')
   const resolvedConfirmLabel = confirmLabel ?? t('delete')
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent
+        initialFocus={cancelRef}
+        className="max-h-dvh overflow-y-auto wrap-anywhere"
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description && (
@@ -57,6 +63,8 @@ export function DeleteConfirmDialog({
           )}
         </AlertDialogHeader>
         <ConfirmTextFooter
+          destructive={destructive}
+          cancelRef={cancelRef}
           key={open ? 'open' : 'closed'}
           onConfirm={onConfirm}
           isPending={isPending}
@@ -72,6 +80,8 @@ export function DeleteConfirmDialog({
 }
 
 interface ConfirmTextFooterProps {
+  destructive: boolean
+  cancelRef: React.RefObject<HTMLButtonElement | null>
   onConfirm: (typed?: string) => void
   isPending?: boolean
   cancelLabel: string
@@ -82,6 +92,8 @@ interface ConfirmTextFooterProps {
 }
 
 function ConfirmTextFooter({
+  destructive,
+  cancelRef,
   onConfirm,
   isPending,
   cancelLabel,
@@ -110,9 +122,9 @@ function ConfirmTextFooter({
         </p>
       ) : null}
       <AlertDialogFooter>
-        <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
+        <AlertDialogCancel ref={cancelRef}>{cancelLabel}</AlertDialogCancel>
         <AlertDialogAction
-          variant="destructive"
+          variant={destructive ? 'destructive' : 'default'}
           onClick={() => (confirmText === undefined ? onConfirm() : onConfirm(typed))}
           disabled={isPending || !matches}
         >

@@ -75,7 +75,7 @@ describe('ToolApprovalSettings', () => {
     expect(screen.getByRole('list', { name: 'send_mail 실제 적용' })).toHaveTextContent(
       '채팅 · 묻기',
     )
-    expect(screen.getByLabelText('execute_in_skill 승인 설정')).toBeDisabled()
+    expect(screen.getByLabelText('스킬 실행 승인 설정')).toBeDisabled()
     expect(screen.getAllByText('회사 정책: 이 위험 등급은 승인 필요').length).toBeGreaterThan(0)
   })
 

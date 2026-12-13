@@ -112,7 +112,7 @@ describe('MemberRemovalWizard', () => {
     await pickOwner('Recruiter의 새 소유자')
     expect(within(dialog).getByText('새 소유자: Jung Woojin')).toBeInTheDocument()
     await userEvent.click(next)
-    expect(within(dialog).getByText('소유한 스케줄 (정지)')).toBeInTheDocument()
+    expect(within(dialog).getByText('소유한 예약 실행 (정지)')).toBeInTheDocument()
     expect(within(dialog).getAllByText('2개').length).toBeGreaterThan(0)
     await userEvent.click(within(dialog).getByRole('button', { name: '다음' }))
 
@@ -198,7 +198,7 @@ describe('MemberRemovalWizard', () => {
     renderWizard()
 
     const dialog = await screen.findByRole('dialog')
-    expect(await within(dialog).findByText('다른 사람의 활성 스케줄 1개')).toBeInTheDocument()
+    expect(await within(dialog).findByText('다른 사람의 활성 예약 실행 1개')).toBeInTheDocument()
     expect(within(dialog).getByText('폐기되지 않은 API 키 1개')).toBeInTheDocument()
     expect(within(dialog).getByText(/먼저 게시를 취소하거나 삭제하세요/)).toBeInTheDocument()
     expect(within(dialog).getByText('보관됨 · 소유자에게 남아요')).toBeInTheDocument()

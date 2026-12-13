@@ -1,5 +1,6 @@
 'use client'
 
+import { describeTool } from '@/lib/display/tool-labels'
 import { PermissionsLoadError } from '@/components/shared/permissions-load-error'
 import { useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -43,6 +44,7 @@ function ToolDetailDialogInner({ toolId, open, onOpenChange }: Props) {
   const t = useTranslations('tool.detailDialog')
   const tc = useTranslations('common')
   const { data: tool, isLoading, error } = useTool(toolId)
+  const catalog = useTranslations('tool.catalog')
   const { data: definition } = useToolType(tool?.definition_key)
   const update = useUpdateTool()
   const remove = useDeleteTool()
@@ -120,7 +122,9 @@ function ToolDetailDialogInner({ toolId, open, onOpenChange }: Props) {
             title={tool.name}
             description={
               <span className="inline-flex items-center gap-2">
-                <Badge variant="secondary">{tool.definition_key}</Badge>
+                <Badge variant="secondary">
+                  {describeTool(tool.definition_key, catalog).display_name}
+                </Badge>
                 <SharedWithMeBadge ownerId={tool.user_id} />
                 <span>{tool.description}</span>
               </span>
@@ -187,7 +191,7 @@ function ToolDetailDialogInner({ toolId, open, onOpenChange }: Props) {
               <Button
                 variant="ghost"
                 size="sm"
-                className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+                className="mr-auto text-status-danger-text hover:bg-status-danger-bg hover:text-status-danger-text"
                 onClick={() => setConfirming(true)}
               >
                 <Trash2 className="size-3.5" />

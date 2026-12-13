@@ -22,15 +22,15 @@ function MemoryRecallList({ memories }: { readonly memories: readonly RecalledMe
           data-moldy-memory-recall-item={memory.scope}
         >
           <span
-            className="mt-0.5 shrink-0 rounded-full border border-border/70 px-1.5 py-0.5 moldy-ui-micro font-medium text-muted-foreground"
+            className="mt-0.5 shrink-0 rounded-full border border-border/70 px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
             data-moldy-memory-recall-path={memory.path ?? 'auto'}
           >
             {t(`path.${memory.path ?? 'auto'}`)}
           </span>
-          <span className="mt-0.5 shrink-0 rounded-full bg-muted px-1.5 py-0.5 moldy-ui-micro font-medium text-muted-foreground">
+          <span className="mt-0.5 shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
             {memory.scope === 'user' ? t('scopeUser') : t('scopeAgent')}
           </span>
-          <span className="min-w-0 flex-1 moldy-ui-caption leading-relaxed text-foreground/80">
+          <span className="min-w-0 flex-1 text-xs leading-relaxed text-foreground/80">
             {memory.content && memory.content !== REDACTED_CONTENT ? (
               memory.content
             ) : (

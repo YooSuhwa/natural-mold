@@ -31,7 +31,7 @@ async function createScriptedAgent(
     await request.post(`${API_BASE}/api/agents`, {
       headers: csrfHeaders,
       data: {
-        name: `E2E Run Summary ${Date.now()}`,
+        name: '진행 상황 요약 도우미',
         system_prompt: 'Return the deterministic scripted response.',
         model_id: model.id,
       },
@@ -81,8 +81,9 @@ test.describe('Durable chat run summary', () => {
       await expect(
         page.locator('[data-moldy-message-role="assistant"]').filter({ has: summary }),
       ).toHaveCount(1)
-      await expect(summary).toContainText('도구 총 0')
-      await expect(summary).toContainText('서브 에이전트 총 0')
+      await expect(summary).toHaveAccessibleName('실행 요약')
+      await expect(summary).not.toContainText('도구 총')
+      await expect(summary).not.toContainText('하위 에이전트 총')
       await summary.getByRole('button', { name: '활동 보기' }).click()
       await expect(summary.getByRole('listitem').first()).toBeVisible()
       await page.screenshot({
@@ -118,7 +119,9 @@ test.describe('Durable chat run summary', () => {
         `[data-testid="run-summary"][data-run-id="${canceledRunId}"]`,
       )
       await expect(canceledSummary).toBeVisible({ timeout: 15_000 })
-      await expect(canceledSummary).toContainText('도구 총')
+      await expect(canceledSummary).toHaveAccessibleName('실행 요약')
+      await expect(canceledSummary).not.toContainText('도구 총')
+      await expect(canceledSummary).not.toContainText('하위 에이전트 총')
 
       await page.reload()
       await expect(
@@ -126,6 +129,8 @@ test.describe('Durable chat run summary', () => {
       ).toBeVisible({ timeout: 20_000 })
       const restored = page.locator(`[data-testid="run-summary"][data-run-id="${completedRunId}"]`)
       await expect(restored).toBeVisible({ timeout: 15_000 })
+      await expect(restored).not.toContainText('도구 총')
+      await expect(restored).not.toContainText('하위 에이전트 총')
       await restored.getByRole('button', { name: '활동 보기' }).click()
       await expect(restored.getByRole('listitem').first()).toBeVisible()
       await expect(

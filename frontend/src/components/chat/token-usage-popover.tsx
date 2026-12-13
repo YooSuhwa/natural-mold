@@ -49,7 +49,7 @@ export function UsageBreakdownPopover({ usage }: { usage?: TokenUsageBreakdown |
               type="button"
               className={cn(
                 className,
-                'flex items-center gap-1 rounded-md px-1.5 py-0.5 moldy-ui-micro transition-colors hover:bg-accent',
+                'flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs transition-colors hover:bg-accent',
                 'text-muted-foreground hover:text-foreground',
               )}
               aria-label={t('toggleAria')}
@@ -67,7 +67,7 @@ export function UsageBreakdownPopover({ usage }: { usage?: TokenUsageBreakdown |
         side="top"
         align="start"
         sideOffset={6}
-        className="moldy-popover block w-56 max-w-none bg-popover p-2.5 moldy-ui-caption text-popover-foreground"
+        className="moldy-popover block w-56 max-w-none bg-popover p-2.5 text-xs text-popover-foreground"
       >
         <div className="mb-1.5 flex items-center justify-between border-b pb-1.5 text-foreground">
           <span className="font-medium">{t('title')}</span>

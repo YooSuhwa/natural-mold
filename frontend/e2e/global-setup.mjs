@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { getE2EAuthStatePath } from '../scripts/e2e-lane-contract.mjs'
+import { E2E_USER_NAME } from './user-name.mjs'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 const e2eLane = process.env.E2E_LANE ?? 'scripted'
@@ -16,7 +17,6 @@ const apiBase = process.env.E2E_API_BASE_URL ?? `http://localhost:${backendPort}
 const email = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
 const password =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
-const name = process.env.E2E_USER_NAME ?? process.env.E2E_NAME ?? 'E2E User'
 
 export function authenticationSetupFailure(label, status) {
   return new Error(`${label} failed (${status}).`)
@@ -109,7 +109,7 @@ export default async function globalSetup() {
     let response = await api.post('/api/auth/login', { data: auth })
     if (!response.ok()) {
       response = await api.post('/api/auth/register', {
-        data: { ...auth, name },
+        data: { ...auth, name: E2E_USER_NAME },
       })
     }
     if (!response.ok() && response.status() === 409) {

@@ -59,13 +59,10 @@ function Header({ icon, title, description, actions, className, srOnly }: Header
   }
   return (
     <div
-      className={cn(
-        'moldy-dialog-header flex items-start gap-4 border-b border-border/60 py-5 pl-6 pr-12',
-        className,
-      )}
+      className={cn(' flex items-start gap-4 border-b border-border/60 py-5 pl-6 pr-12', className)}
     >
       {icon ? (
-        <div className="moldy-dialog-icon flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-strong/15 text-primary-strong">
+        <div className=" flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-strong/15 text-primary-strong-text">
           {icon}
         </div>
       ) : null}
@@ -109,7 +106,7 @@ function Footer({ className, children }: FooterProps) {
   return (
     <div
       className={cn(
-        'moldy-dialog-footer flex shrink-0 items-center justify-end gap-2 border-t border-border/60 bg-muted/30 px-6 py-4',
+        ' flex shrink-0 items-center justify-end gap-2 border-t border-border/60 bg-muted/30 px-6 py-4',
         className,
       )}
     >
@@ -127,7 +124,7 @@ function Sidebar({ className, children }: SidebarProps) {
   return (
     <aside
       className={cn(
-        'moldy-dialog-sidebar w-64 shrink-0 overflow-y-auto border-r border-border/60 bg-muted/30 px-4 py-5',
+        ' w-64 shrink-0 overflow-y-auto border-r border-border/60 bg-muted/30 px-4 py-5',
         className,
       )}
     >

@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import type { User } from '@/lib/types/user'
 
 const sizeMap = {
-  xs: { container: 'size-6', px: 24, text: 'moldy-ui-micro' },
+  xs: { container: 'size-6', px: 24, text: 'text-xs' },
   sm: { container: 'size-8', px: 32, text: 'text-xs' },
   md: { container: 'size-10', px: 40, text: 'text-sm' },
   lg: { container: 'size-16', px: 64, text: 'text-xl' },

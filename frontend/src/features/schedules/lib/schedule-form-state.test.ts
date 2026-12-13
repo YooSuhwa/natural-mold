@@ -4,6 +4,8 @@ import type { AgentTrigger } from '@/lib/types'
 
 import {
   buildScheduleRequest,
+  scheduleEndLocal,
+  scheduleInstant,
   getDefaultScheduleFormState,
   parseTriggerToForm,
   type ScheduleFormState,
@@ -36,8 +38,32 @@ const baseTrigger: AgentTrigger = {
   updated_at: '2026-06-17T00:00:00Z',
 }
 
+it.each(['Asia/Seoul', 'UTC', 'America/New_York'])(
+  'preserves local time without a UTC offset in %s',
+  (timezone) => {
+    const trigger = {
+      ...baseTrigger,
+      timezone,
+      trigger_type: 'one_time' as const,
+      schedule_config: { scheduled_at: '2031-01-02T09:30:00' },
+    }
+    expect(parseTriggerToForm(trigger).scheduledAt).toBe('2031-01-02T09:30')
+  },
+)
+
+it('distinguishes a local schedule from a UTC end time and keeps explicit offsets', () => {
+  expect(scheduleEndLocal('2031-01-02T00:30:00', 'Asia/Seoul')).toBe('2031-01-02T09:30')
+  expect(scheduleInstant('2031-01-02T09:30:45', 'Asia/Seoul').toISOString()).toBe(
+    '2031-01-02T00:30:45.000Z',
+  )
+  expect(scheduleInstant('2031-01-02T09:30:45+08:00', 'Asia/Seoul').toISOString()).toBe(
+    '2031-01-02T01:30:45.000Z',
+  )
+})
+
 const baseOptions: ScheduleRequestOptions = {
   name: ' Weekly digest ',
+  defaultMessage: '예약한 작업을 실행해 주세요.',
   inputMessage: ' Summarize ',
   conversationPolicy: 'selected_conversation',
   targetConversationId: ' conv-1 ',
@@ -56,6 +82,36 @@ function state(overrides: Partial<ScheduleFormState>): ScheduleFormState {
 }
 
 describe('schedule form state helpers', () => {
+  it.each(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])(
+    'round trips %s using scheduler numbering',
+    (day) => {
+      const index = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].indexOf(day)
+      for (const value of [day, String(index)]) {
+        const cron_expression = '0 9 * * ' + value
+        const form = parseTriggerToForm({
+          ...baseTrigger,
+          timezone: 'UTC',
+          schedule_config: { cron_expression },
+        })
+        expect(form.weekdays).toEqual(new Set([index]))
+        expect(buildScheduleRequest(form, baseOptions)).toMatchObject({
+          timezone: 'UTC',
+          schedule_config: { cron_expression },
+        })
+      }
+    },
+  )
+  it.each(['0 9 * * 1-5', '*/15 9 * * *', '0 9 1 2 1', '0 9 * 1 *', '0 9 * * 0,wed'])(
+    'preserves advanced %s',
+    (cron_expression) => {
+      const form = parseTriggerToForm({ ...baseTrigger, schedule_config: { cron_expression } })
+      expect(form.type).toBe('advanced')
+      expect(buildScheduleRequest(form, baseOptions).schedule_config).toEqual({ cron_expression })
+    },
+  )
+  it('never turns an empty week into every day', () => {
+    expect(() => buildScheduleRequest(state({ type: 'weekly' }), baseOptions)).toThrow()
+  })
   it('parses a weekly cron trigger into form state', () => {
     const form = parseTriggerToForm(baseTrigger, new Date('2026-06-17T00:00:00Z'))
 
@@ -79,7 +135,7 @@ describe('schedule form state helpers', () => {
     expect(request).toMatchObject({
       name: 'Weekly digest',
       trigger_type: 'cron',
-      schedule_config: { cron_expression: '30 09 * * 1,3' },
+      schedule_config: { cron_expression: '30 09 * * tue,thu' },
       input_message: 'Summarize',
       timezone: 'Asia/Seoul',
       conversation_policy: 'selected_conversation',
@@ -87,7 +143,7 @@ describe('schedule form state helpers', () => {
       max_runs: 3,
       auto_pause_after_failures: 2,
     })
-    expect(request.end_at).toBe(new Date('2030-01-02T09:30').toISOString())
+    expect(request.end_at).toBe('2030-01-02T00:30:00.000Z')
   })
 
   it('falls back to the default prompt and unlimited limits', () => {
@@ -103,7 +159,7 @@ describe('schedule form state helpers', () => {
     expect(request).toMatchObject({
       trigger_type: 'interval',
       schedule_config: { interval_minutes: 20 },
-      input_message: 'Cron trigger fired.',
+      input_message: '예약한 작업을 실행해 주세요.',
       target_conversation_id: null,
       max_runs: null,
       auto_pause_after_failures: null,

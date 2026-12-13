@@ -428,15 +428,46 @@ Docker 기본값(`MCP_GATEWAY_ENABLED=true`)에서는 외부 MCP 서버의 도�
 필요한 것: [uv](https://docs.astral.sh/uv/)(Python 3.12 자동 설치), Node.js 26.15.0
 (`.node-version`)와 [Bun 1.4.5](https://bun.com/), PostgreSQL용 Docker.
 
+### 로컬 HTTPS로 한 번에 실행하기 (macOS·Linux)
+
+기본 체크아웃에서 아래 DB와 백엔드 초기 설정을 마이그레이션까지 한 번 마칩니다.
+추가 워크트리에서는 `bash scripts/worktree-setup.sh`로 준비된 환경과 데이터를 연결합니다.
+그다음 작업할 저장소 루트에서 실행합니다.
+
+```bash
+bun install --frozen-lockfile
+bun run dev
+```
+
+첫 실행 때 [Portless](https://portless.sh/https)가 로컬 인증 기관을 등록하면서 관리자 권한을 요청할 수 있습니다.
+`Moldy ready`에 표시된 주소로 접속하세요. 기본 체크아웃은 `https://moldy.localhost`,
+추가 워크트리는 브랜치 이름의 마지막 부분을 앞에 붙입니다. 브랜치가 없으면 워크트리 경로로 고유값을 만듭니다.
+이름이 겹치면 `PORTLESS_PREFIX=chat bun run dev`처럼 지정합니다.
+
+Office의 Vite 서버가 `/office/`와 `/office/studio`를 제공하고 웹과 API 요청을 Next.js와
+FastAPI로 전달합니다. 두 워커도 함께 실행합니다. 포트와 로그인 쿠키는 주소별로 분리되며,
+같은 DB를 쓰는 워크트리는 데이터와 작업 큐를 공유합니다. `PROJECTS_ROOMS_OFFICE_ENABLED=false`로
+설정한 경우에도 해당 설정을 유지합니다.
+
+새 터미널에서도 같은 워크트리 루트에서 `bun run dev:status`로 주소와 상태를 확인할 수 있습니다.
+처음 지정한 접두사는 다시 입력할 필요가 없습니다. `ready`는 HTTPS로 `/api/health`와 `/login`을
+확인한 상태입니다. `starting`, `unhealthy`, `stopping`, `stopped`일 때는 종료 코드가 1입니다.
+API가 리로드 중에 응답하지 않으면 30초간 복구를 기다린 뒤 계속 실패할 경우 해당 실행을 종료합니다.
+
+`bun run dev:stop` 또는 실행 터미널의 Ctrl+C로 현재 워크트리의 서버와 워커를 종료하고 주소 등록을
+해제합니다. 공용 프록시까지 종료하려면 다른 작업이 끝난 뒤 `bun run portless proxy stop`을 실행합니다.
+
+### HTTP로 개별 실행하기
+
 ```bash
 # DB
 docker compose up -d postgres
 
 # 백엔드 (http://localhost:8001/docs)
 cd backend
-cp .env.example .env            # ENCRYPTION_KEYS, JWT_SECRET 설정
+cp -n .env.example .env         # 처음 생성할 때 ENCRYPTION_KEYS, JWT_SECRET 설정
 uv sync
-uv run alembic upgrade head     # head: i100_agent_office_appearance
+uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # 런 워커, 새 터미널에서 저장소 루트 기준
@@ -491,7 +522,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `ACCOUNT_PUBLIC_ORIGIN` | 빈 값 | 비밀번호 재설정 링크에 쓰는 공개 HTTPS 주소입니다. 예를 들어 `https://moldyai.com`을 입력합니다. |
 | `ACCOUNT_MAIL_TEST_RECIPIENT` | 빈 값 | 계정 메일 설정을 활성화하기 전에 테스트 메일을 받는 고정 주소입니다. |
 | `ACCOUNT_MAIL_ISSUANCE_PAUSED` | `false` | `true`이면 새 계정 메일 발급을 멈춥니다. 이미 받은 유효한 코드와 링크는 계속 확인할 수 있습니다. |
-| `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `false` | 3D 로그인 배경을 켜는 프런트엔드 빌드 옵션입니다. 3D를 표시할 수 없으면 기본 배경을 씁니다. |
+| `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `true` | 로그인 화면에 3D 몰디를 표시합니다. 빌드할 때 `false`로 설정하거나 동작 줄이기를 켠 경우, WebGL2를 쓸 수 없는 경우에는 기본 이미지를 표시합니다. |
 | `WEEKLY_LIMIT_WRITES_ENABLED` | `false` | 모든 API 프로세스와 실행 워커를 갱신한 뒤 관리자가 구성원 주간 한도를 설정할 수 있게 합니다. |
 | `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `false` | 일반 웹 채팅과 프로젝트 룸의 텍스트 보호를 각각 활성화합니다. 모든 API 복제본과 런 워커를 갱신한 뒤 해당 경로와 회사 정책을 켭니다. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | 읽기 전용 속성이나 힌트를 신뢰할 MCP 출처의 JSON 목록입니다. |

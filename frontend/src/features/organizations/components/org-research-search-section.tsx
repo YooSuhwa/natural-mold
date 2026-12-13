@@ -116,7 +116,7 @@ function PolicyForm({ orgId, view }: { orgId: string; view: ResearchSearchPolicy
           onChange={(event) => setLimit(event.target.value)}
         />
       </FormFieldShell>
-      <Button type="submit" disabled={!valid || !dirty || save.isPending}>
+      <Button variant="outline" type="submit" disabled={!valid || !dirty || save.isPending}>
         {t('save')}
       </Button>
     </form>

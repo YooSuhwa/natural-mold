@@ -28,7 +28,7 @@ const SPECS: Record<OriginKind, Spec> = {
   built_in_k_skill: {
     labelKey: 'origin.built_in_k_skill',
     icon: SparklesIcon,
-    className: 'bg-primary/15 text-primary-strong',
+    className: 'bg-primary/15 text-primary-strong-text',
   },
   shared_with_me: {
     labelKey: 'origin.shared_with_me',

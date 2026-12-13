@@ -152,7 +152,7 @@ export function SkillHistoryDetailPanel({
               {t('detailTitle', { number: revision.revision_number })}
             </h3>
             {isCurrent ? (
-              <Badge variant="secondary" className="moldy-ui-micro">
+              <Badge variant="secondary" className="text-xs">
                 {t('current')}
               </Badge>
             ) : null}

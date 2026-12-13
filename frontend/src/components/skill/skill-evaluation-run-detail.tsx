@@ -138,7 +138,7 @@ export function SkillEvaluationRunDetail({
           <h3 className="text-sm font-semibold">{t('detailTitle')}</h3>
           <p className="mt-1 font-mono text-xs text-muted-foreground">{run.id}</p>
         </div>
-        <span className="moldy-ui-micro text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {runIsStale(run, currentSkillContentHash) ? t('staleRun') : t(`status.${run.status}`)}
         </span>
       </div>
@@ -157,20 +157,20 @@ export function SkillEvaluationRunDetail({
 
       {usageLines.length > 0 ? (
         <div className="mt-4" data-testid="run-usage-line">
-          <h4 className="moldy-ui-micro text-muted-foreground">{t('usageLine.title')}</h4>
+          <h4 className="text-xs text-muted-foreground">{t('usageLine.title')}</h4>
           <p className="mt-2 text-xs">{usageLines.join(' · ')}</p>
         </div>
       ) : null}
 
       {run.error_message ? (
         <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-          <h4 className="moldy-ui-micro text-destructive">{t('errorTitle')}</h4>
+          <h4 className="text-xs text-destructive">{t('errorTitle')}</h4>
           <p className="mt-2 text-xs text-destructive">{run.error_message}</p>
         </div>
       ) : null}
 
       <div className="mt-4">
-        <h4 className="moldy-ui-micro text-muted-foreground">{t('caseResultsTitle')}</h4>
+        <h4 className="text-xs text-muted-foreground">{t('caseResultsTitle')}</h4>
         {caseResults.length === 0 ? (
           <p className="mt-2 text-xs text-muted-foreground">{t('noCaseResults')}</p>
         ) : (
@@ -189,7 +189,7 @@ export function SkillEvaluationRunDetail({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h5 className="text-xs font-semibold">{title}</h5>
                     {status ? (
-                      <span className="moldy-ui-micro text-muted-foreground">{status}</span>
+                      <span className="text-xs text-muted-foreground">{status}</span>
                     ) : null}
                   </div>
                   {feedback ? <p className="mt-2 text-xs">{feedback}</p> : null}

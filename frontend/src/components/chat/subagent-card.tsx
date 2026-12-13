@@ -96,14 +96,11 @@ function outputSummaryLine(output: string): string {
 
 function SubagentHeaderMeta({
   input,
-  namespace,
   summary,
 }: {
   readonly input: string
-  readonly namespace: readonly string[] | undefined
   readonly summary?: string
 }) {
-  const namespaceLabel = namespace?.join('/')
   const lead = summary || input
   return (
     <span className="flex min-w-0 items-center gap-1 overflow-hidden">
@@ -113,12 +110,6 @@ function SubagentHeaderMeta({
           data-moldy-subagent-summary={summary ? 'true' : undefined}
         >
           {lead}
-        </span>
-      ) : null}
-      {lead && namespaceLabel ? <span aria-hidden>·</span> : null}
-      {namespaceLabel ? (
-        <span className="max-w-1/3 truncate font-mono" title={namespaceLabel}>
-          {namespaceLabel}
         </span>
       ) : null}
     </span>
@@ -140,7 +131,7 @@ function SubagentDetails({
 
   return (
     <div className="space-y-2 border-t border-border/60 px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2 moldy-ui-micro text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>{t('messageCount', { count: messages.length })}</span>
         <span aria-hidden>·</span>
         <span>{t('toolCount', { count: toolCalls.length })}</span>
@@ -167,7 +158,7 @@ function SubagentDetails({
           {toolCalls.map((toolCall) => (
             <span
               key={toolCall.callId}
-              className="rounded-md border border-border/60 bg-background px-2 py-1 font-mono moldy-ui-micro text-muted-foreground"
+              className="rounded-md border border-border/60 bg-background px-2 py-1 font-mono text-xs text-muted-foreground"
             >
               {toolCall.name}
             </span>
@@ -208,6 +199,7 @@ export function SubagentCard({
   const agentName = resolveSubagentDisplayName(
     conversationId ? subagentNames[conversationId] : undefined,
     rawAgentName,
+    t('fallbackName'),
   )
   const input = subagent?.taskInput ?? (projected ? '' : fallback.input)
   const status =
@@ -236,13 +228,8 @@ export function SubagentCard({
       kind="subagent"
       status={status}
       title={agentName}
-      meta={
-        <SubagentHeaderMeta
-          input={input || t('invocation')}
-          namespace={subagent?.namespace}
-          summary={outputSummary}
-        />
-      }
+      titleClassName="shrink-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere]"
+      meta={<SubagentHeaderMeta input={input || t('invocation')} summary={outputSummary} />}
       defaultExpanded={canRenderScopedDetails ? inlinePolicy.defaultExpanded : false}
       onClick={canRenderScopedDetails ? undefined : openRail}
       renderBody={

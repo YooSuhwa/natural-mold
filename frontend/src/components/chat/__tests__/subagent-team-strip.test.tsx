@@ -75,6 +75,29 @@ describe('SubagentTeamStrip', () => {
     expect(document.querySelector('[data-moldy-team-chip="complete"]')).not.toBeNull()
   })
 
+  it('counts a completed durable child once when its live snapshot still says running', () => {
+    snapshotsMock.current = [snapshot({ id: 'one' })]
+    render(
+      <SubagentTeamStrip
+        tasks={[
+          {
+            id: 'child',
+            tool_call_id: 'one',
+            run_id: 'parent',
+            role: 'writer',
+            status: 'completed',
+            checkpointed: true,
+            created_at: '',
+            updated_at: '',
+            result: null,
+            instructions: [],
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText('doneMeta(1/1)')).toBeVisible()
+    expect(document.querySelector('[data-moldy-team-chip="running"]')).toBeNull()
+  })
   it('모두 종료되면 done/total 메타를 보여준다', () => {
     snapshotsMock.current = [
       snapshot({ id: 'c1', status: 'complete' }),

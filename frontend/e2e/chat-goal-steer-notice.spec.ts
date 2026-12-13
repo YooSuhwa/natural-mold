@@ -5,6 +5,7 @@ import {
   API_BASE,
   E2E_EMAIL,
   E2E_PASSWORD,
+  E2E_USER_NAME,
   apiDeleteOk,
   apiGetJson,
   apiJson,
@@ -190,7 +191,7 @@ async function signInToEmptyContext(
   expect(csrf === (await browserCsrf(context)) && csrf !== previousCsrf).toBe(true)
   await inbox.waitForURL((url) => url.pathname === '/')
   await expect(
-    inbox.getByRole('button', { name: process.env.E2E_USER_NAME ?? 'E2E User' }).first(),
+    inbox.getByRole('button', { name: E2E_USER_NAME }).first(),
   ).toBeVisible()
   const onboarding = inbox.getByRole('dialog', {
     name: /Moldy에 오신 것을 환영합니다|Welcome to Moldy/i,

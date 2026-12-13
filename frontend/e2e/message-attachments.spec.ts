@@ -35,7 +35,7 @@ test.describe('Message attachments', () => {
     const agent = (await (
       await request.post(`${API}/api/agents`, {
         headers: csrf,
-        data: { name: `E2E Attach Agent ${Date.now()}`, system_prompt: 'x', model_id: scripted.id },
+        data: { name: '파일 정리 도우미', system_prompt: 'x', model_id: scripted.id },
       })
     ).json()) as { id: string }
     agentId = agent.id

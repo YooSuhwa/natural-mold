@@ -43,12 +43,38 @@ const emptyBaseline = {
 }
 
 describe('frontend architecture baseline', () => {
-  it('Given the reviewed application tree When the normal and strict guards run Then normal accepts 41 identities and strict reports no blockers', () => {
+  it.each([
+    [
+      '<ResourcePage title="List"><PageHeader title="List" /></ResourcePage>',
+      'duplicate-page-header',
+    ],
+    ['<PageShell title="List"><h1>List</h1></PageShell>', 'duplicate-page-header'],
+    ['window.confirm("Delete?")', 'native-confirm'],
+  ])('rejects %s in new screens', (source, rule) => {
+    withFixture({ baseline: emptyBaseline, source }, (root) => {
+      const result = runChecker(root, true)
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain(rule + ':src/app/page.tsx')
+    })
+  })
+  it('allows a subheading or a section inside the page frame', () => {
+    withFixture(
+      {
+        baseline: emptyBaseline,
+        source: '<PageShell title="List"><PageHeader heading="h2" title="Section" /></PageShell>',
+      },
+      (root) => {
+        expect(runChecker(root, true).status).toBe(0)
+      },
+    )
+  })
+
+  it('Given the reviewed application tree When the normal and strict guards run Then normal accepts 40 identities and strict reports no blockers', () => {
     const normal = runChecker(frontendRoot)
     const strict = runChecker(frontendRoot, true)
 
     expect(normal.status).toBe(0)
-    expect(normal.stdout).toContain('frontend architecture issues: 41')
+    expect(normal.stdout).toContain('frontend architecture issues: 40')
     expect(strict.status).toBe(0)
     expect(strict.stdout).toContain('frontend architecture strict blocking issues: 0')
   }, 60_000)

@@ -2,6 +2,16 @@ import { describe, it, expect } from 'vitest'
 import { cn } from '@/lib/utils'
 
 describe('cn()', () => {
+  it('merges type and elevation by role without discarding color utilities', () => {
+    expect(cn('text-sm text-caption', 'text-muted-foreground')).toBe(
+      'text-caption text-muted-foreground',
+    )
+    expect(cn('text-title text-foreground text-heading')).toBe('text-foreground text-heading')
+    expect(cn('shadow-lg shadow-overlay shadow-raised')).toBe('shadow-raised')
+    expect(cn('shadow-raised shadow-none')).toBe('shadow-none')
+    expect(cn('duration-fast duration-200 z-50 z-overlay-menu')).toBe('duration-200 z-overlay-menu')
+  })
+
   it('returns a single class string as-is', () => {
     expect(cn('text-red-500')).toBe('text-red-500')
   })

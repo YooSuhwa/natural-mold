@@ -105,7 +105,13 @@ export function ConversationGoalCard({ conversationId, onCreating, onCreated }: 
     setDraft(fromGoal(goal))
   }
   const doAction = (action: GoalAction) => {
-    if (enabled && goal) mutation.mutate({ action, expected_revision: goal.revision })
+    if (
+      enabled &&
+      goal &&
+      !mutation.isPending &&
+      (action !== 'confirm' || (goal.can_confirm && goal.status === 'blocked' && !query.isFetching))
+    )
+      mutation.mutate({ action, expected_revision: goal.revision })
   }
   const save = () => {
     if (!draft || !enabled || draftStale || mutation.isPending) return
@@ -152,7 +158,10 @@ export function ConversationGoalCard({ conversationId, onCreating, onCreated }: 
           onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
         >
           <summary className="cursor-pointer break-words font-medium">
-            <TargetIcon className="mx-1 inline size-4 text-primary-strong" aria-hidden="true" />
+            <TargetIcon
+              className="mx-1 inline size-4 text-primary-strong-text"
+              aria-hidden="true"
+            />
             {goal.title}
             <span className="ml-2 text-xs text-muted-foreground">
               {t(`statuses.${goal.status}`)}
@@ -224,13 +233,39 @@ export function ConversationGoalCard({ conversationId, onCreating, onCreated }: 
                           ? t('unmet')
                           : t('awaitingCheck')}
                   </p>
+                  {enabled &&
+                    goal.status === 'blocked' &&
+                    reason === 'artifact_missing' &&
+                    criterion.kind !== 'manual' &&
+                    !query.isFetching &&
+                    goal.candidate_paths
+                      ?.filter((path) => criterion.kind !== 'csv_table' || /\.[ct]sv$/i.test(path))
+                      .map((path) => (
+                        <Button
+                          key={path}
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-auto max-w-full whitespace-normal break-all"
+                          disabled={mutation.isPending}
+                          onClick={() => {
+                            const next = fromGoal(goal)
+                            next.criteria[index] = { ...next.criteria[index], path }
+                            mutation.reset()
+                            setValidationError(false)
+                            setDraft(next)
+                          }}
+                        >
+                          {t('useFile', { path })}
+                        </Button>
+                      ))}
                   {check?.passed &&
                     check.artifact_id &&
                     check.version_id &&
                     check.logical_path &&
                     check.version_number !== null && (
                       <a
-                        className="text-xs text-primary-strong underline"
+                        className="text-xs text-primary-strong-text underline"
                         href={
                           API_BASE +
                           goalEvidenceDownloadPath(
@@ -252,7 +287,23 @@ export function ConversationGoalCard({ conversationId, onCreating, onCreated }: 
               )
             })}
           </ol>
-          {goal.blocked_reason && (
+          {enabled &&
+            goal.status === 'blocked' &&
+            goal.can_confirm &&
+            query.isFetchedAfterMount && (
+              <div className="my-2 space-y-1">
+                <p>{t('confirmHint')}</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={mutation.isPending || query.isFetching}
+                  onClick={() => doAction('confirm')}
+                >
+                  {t('confirm')}
+                </Button>
+              </div>
+            )}
+          {goal.blocked_reason && !goal.can_confirm && (
             <p className="mt-2 text-sm text-status-warn">
               {t.has(`reasons.${goal.blocked_reason}`)
                 ? t(`reasons.${goal.blocked_reason}`)

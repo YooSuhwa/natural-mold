@@ -137,7 +137,7 @@ export function ModelDialog({
               max={2}
               step={0.1}
             />
-            <div className="flex justify-between moldy-ui-micro text-muted-foreground">
+            <div className="flex justify-between text-xs text-muted-foreground">
               <span>{t('temperature.accurate')}</span>
               <span>{t('temperature.creative')}</span>
             </div>
@@ -255,7 +255,7 @@ function FallbackSection({
                 data-testid={`fallback-row-${index}`}
               >
                 <div className="flex items-center gap-2">
-                  <span className="w-5 text-center font-mono moldy-ui-micro text-muted-foreground">
+                  <span className="w-5 text-center font-mono text-xs text-muted-foreground">
                     {index + 1}
                   </span>
                   <Select value={id} onValueChange={(v) => v && onChangeAt(index, v)}>
@@ -271,9 +271,7 @@ function FallbackSection({
                         <SelectItem key={m.id} value={m.id}>
                           <span className="flex items-center gap-2">
                             <span>{m.display_name}</span>
-                            <span className="moldy-ui-micro text-muted-foreground">
-                              {m.provider}
-                            </span>
+                            <span className="text-xs text-muted-foreground">{m.provider}</span>
                           </span>
                         </SelectItem>
                       ))}
@@ -311,7 +309,7 @@ function FallbackSection({
                 </div>
                 {isDup && (
                   <p
-                    className="moldy-status-warn moldy-status-text ml-7 moldy-ui-caption"
+                    className="moldy-status-warn moldy-status-text ml-7 text-xs"
                     data-testid={`fallback-duplicate-${index}`}
                   >
                     {t('duplicateWarning')}

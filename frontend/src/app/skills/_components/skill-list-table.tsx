@@ -1,10 +1,10 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import type { RowSelectionState } from '@tanstack/react-table'
 import { Trash2 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations, useLocale } from 'next-intl'
 import { toast } from 'sonner'
 
 import { DeleteConfirmDialog } from '@/components/shared/delete-confirm-dialog'
@@ -29,7 +29,13 @@ function formatNameList(names: readonly string[], more: (count: number) => strin
   return `${names.slice(0, NAME_LIST_CAP).join(', ')} ${more(names.length - NAME_LIST_CAP)}`
 }
 
+function getSkillName(skill: Skill) {
+  return skill.name
+}
 export function SkillListTable({
+  initialPage,
+  focusId,
+  remember,
   skills,
   isLoading,
   emptyTitle,
@@ -38,6 +44,9 @@ export function SkillListTable({
   improvePending,
   onPublish,
 }: {
+  initialPage: number
+  focusId: string | null
+  remember: (id: string, page: number) => void
   readonly skills: Skill[]
   readonly isLoading: boolean
   readonly emptyTitle: string
@@ -47,6 +56,12 @@ export function SkillListTable({
   readonly onPublish: (skill: Skill) => void
 }) {
   const t = useTranslations('skill')
+  const locale = useLocale()
+  useEffect(() => {
+    if (!focusId) return
+    const id = requestAnimationFrame(() => document.getElementById('skill-row-' + focusId)?.focus())
+    return () => cancelAnimationFrame(id)
+  }, [focusId])
   const list = useTranslations('skill.studio.list')
   const router = useRouter()
   const removeSkill = useDeleteSkill()
@@ -119,19 +134,20 @@ export function SkillListTable({
       : []
 
   const columns = useMemo(
-    () => buildSkillColumns({ t, actions: (skill) => <SkillRowActions skill={skill} /> }),
-    [t],
+    () => buildSkillColumns({ t, locale, actions: (skill) => <SkillRowActions skill={skill} /> }),
+    [t, locale],
   )
   const handlers = useMemo(
     () => ({
       can,
+      remember,
       onImprove,
       improvePending,
       onPublish,
       onDelete: (target: Skill) => setPendingDeleteIds([target.id]),
       onShare: (target: Skill) => setSharingId(target.id),
     }),
-    [can, onImprove, improvePending, onPublish, setSharingId],
+    [can, remember, onImprove, improvePending, onPublish, setSharingId],
   )
 
   return (
@@ -141,16 +157,23 @@ export function SkillListTable({
         data={skills}
         loading={isLoading}
         pageSize={20}
+        initialPage={initialPage}
+        getRowLabel={getSkillName}
+        compactRows
         enableRowSelection
         rowSelectionState={rowSelection}
         onRowSelectionStateChange={setRowSelection}
         onRowSelectionChange={setSelected}
-        onRowClick={(skill) => router.push(`/skills/${skill.id}/source`)}
+        onRowClick={(skill) => {
+          if (!can(skill, 'can_view')) return
+          remember(skill.id, Math.floor(skills.indexOf(skill) / 20))
+          router.push('/skills/' + skill.id + '/source')
+        }}
         emptyTitle={emptyTitle}
         toolbar={
           selected.length > 0 ? (
             <div className="flex items-center gap-2" data-testid="skill-bulk-bar">
-              <span className="moldy-ui-micro text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {list('selectedCount', { count: selected.length })}
               </span>
               <Button

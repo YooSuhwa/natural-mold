@@ -113,14 +113,14 @@ test.describe('Agent settings — edit & attach', () => {
       await request.post(`${API}/api/agents`, {
         headers: csrf,
         data: {
-          name: 'E2E Settings Agent',
+          name: '프로젝트 운영 도우미',
           system_prompt: 'Original prompt.',
           model_id: contextModelId,
         },
       })
     ).json()) as { id: string }
     agentId = main.id
-    childName = `E2E Child ${Date.now()}`
+    childName = '자료 조사원'
     const child = (await (
       await request.post(`${API}/api/agents`, {
         headers: csrf,
@@ -304,7 +304,7 @@ test.describe('Agent settings — edit & attach', () => {
     page,
     request,
   }) => {
-    const name = `E2E Runtime Manual ${Date.now()}`
+    const name = '업무 절차 안내 도우미'
     let createdAgentId: string | null = null
 
     try {
@@ -362,7 +362,7 @@ test.describe('Agent settings — edit & attach', () => {
     request,
   }) => {
     await page.goto(`/agents/${agentId}/settings`)
-    await page.getByRole('button', { name: '서브에이전트 관리' }).click()
+    await page.getByRole('button', { name: '하위 에이전트 관리' }).click()
 
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()

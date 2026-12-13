@@ -267,7 +267,7 @@ describe('AgentSettingsPage', () => {
     expect(screen.getByRole('tab', { name: /비주얼/ })).toBeInTheDocument()
   })
 
-  it('renders save + delete + back buttons in header', () => {
+  it('reveals deletion only in the more menu', async () => {
     mockUseAgent.mockReturnValue({ data: fullAgent, isLoading: false })
     mockUseTools.mockReturnValue({ data: mockToolList })
     mockUseTriggers.mockReturnValue({ data: [] })
@@ -277,8 +277,13 @@ describe('AgentSettingsPage', () => {
       />,
     )
     expect(screen.getByLabelText('돌아가기')).toBeInTheDocument()
-    expect(screen.getByLabelText('에이전트 삭제')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '저장' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '에이전트 삭제' })).not.toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: '에이전트 더 보기' }))
+    expect(await screen.findByRole('menuitem', { name: '에이전트 삭제' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    expect(
+      within(screen.getByRole('banner')).getByRole('button', { name: '저장' }),
+    ).toBeInTheDocument()
   })
 
   it('right pane mounts the AssistantPanel', () => {
@@ -559,5 +564,4 @@ describe('AgentSettingsPage', () => {
     await user.click(saveButton)
     expect(mockUpdateAgent).not.toHaveBeenCalled()
   })
-
 })

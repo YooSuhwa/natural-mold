@@ -2,6 +2,8 @@
 
 import { createContext, useContext, useState } from 'react'
 import { useAuiState } from '@assistant-ui/react'
+import { describeTool } from '@/lib/display/tool-labels'
+import { resolveSubagentDisplayName } from '@/lib/stores/chat-subagent-names'
 import { ChevronDownIcon, Clock3Icon, ListTreeIcon, NetworkIcon, WrenchIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { RecoveredPartialResponse } from './recovered-partial-response'
@@ -81,16 +83,57 @@ function liveActivityText(
   return labels[activity.kind] ?? name
 }
 
-export function RunSummaryPanel({ summary }: { readonly summary: RunSummary }) {
+export function RunSummaryPanel({
+  actor,
+  summary,
+}: {
+  readonly actor?: string
+  readonly summary: RunSummary
+}) {
+  const catalog = useTranslations('tool.catalog')
+  const tAgent = useTranslations('chat.toolUi.subAgent')
+  const defaultAgent = useTranslations('chat')('defaultAgentName')
+  function displayName(activity: RunSummaryActivity) {
+    if (activity.kind === 'tool')
+      return describeTool(activity.name ?? undefined, catalog).display_name
+    if (activity.kind === 'subagent' || activity.kind === 'background_subagent')
+      return resolveSubagentDisplayName(undefined, activity.name ?? '', tAgent('fallbackName'))
+    return activityName(activity)
+  }
   const t = useTranslations('chat.activity')
   const conversationId = useChatConversationId()
   const tRecovery = useTranslations('chat.page.recovery')
   const [expanded, setExpanded] = useState(false)
-  const elapsed = formatRunDuration(summary.elapsedMs, t)
+  const elapsed =
+    summary.isLive && (summary.elapsedMs ?? 0) < 30000
+      ? null
+      : formatRunDuration(summary.elapsedMs, t)
   const toolTotal = completeTotal(summary.rootToolCalls, summary.descendantToolCalls)
   const subagentTotal = completeTotal(summary.rootSubagentCalls, summary.descendantSubagentCalls)
-  const currentActivity = summary.isLive ? summary.activities.at(-1) : undefined
-  const currentActivityText = liveActivityText(t, currentActivity)
+  const currentActivity = summary.isLive
+    ? summary.activities.findLast((row) => row.status === 'running' || row.status === 'pending')
+    : undefined
+  const hasWork =
+    (toolTotal ?? 0) > 0 ||
+    (subagentTotal ?? 0) > 0 ||
+    summary.activities.some((row) => !['responding', 'thinking', 'done'].includes(row.kind))
+  if (
+    !hasWork &&
+    !summary.isLive &&
+    summary.status === 'completed' &&
+    !summary.recoveryError &&
+    !summary.refusalRetried &&
+    !summary.activityTruncated
+  )
+    return null
+  const hasDetails =
+    hasWork || summary.recoveryError || summary.activityTruncated || summary.activities.length > 0
+  const currentActivityText = liveActivityText(
+    t,
+    currentActivity ? { ...currentActivity, name: displayName(currentActivity) } : undefined,
+  )
+  const lastActivityOffset = Math.max(0, ...summary.activities.map((a) => a.elapsedMs ?? 0))
+  const idleMs = summary.isLive ? (summary.elapsedMs ?? 0) - lastActivityOffset : 0
 
   return (
     <section
@@ -99,53 +142,68 @@ export function RunSummaryPanel({ summary }: { readonly summary: RunSummary }) {
       data-run-id={summary.runId}
       data-testid="run-summary"
     >
-      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 moldy-ui-caption text-muted-foreground">
-        <span className="inline-flex items-center gap-1 tabular-nums">
-          <Clock3Icon className="size-3.5" aria-hidden />
-          {elapsed ?? t('elapsedUnknown')}
-        </span>
-        <span className="inline-flex items-center gap-1 tabular-nums">
-          <WrenchIcon className="size-3.5" aria-hidden />
-          {t('toolTotal', { count: countText(toolTotal) })}
-        </span>
-        <span className="inline-flex items-center gap-1 tabular-nums">
-          <NetworkIcon className="size-3.5" aria-hidden />
-          {t('subagentTotal', { count: countText(subagentTotal) })}
-        </span>
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs text-muted-foreground">
+        {elapsed && (
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            <Clock3Icon className="size-3.5" aria-hidden />
+            {elapsed}
+          </span>
+        )}
+        {toolTotal !== null && toolTotal > 0 && (
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            <WrenchIcon className="size-3.5" aria-hidden />
+            {t('toolTotal', { count: countText(toolTotal) })}
+          </span>
+        )}
+        {subagentTotal !== null && subagentTotal > 0 && (
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            <NetworkIcon className="size-3.5" aria-hidden />
+            {t('subagentTotal', { count: countText(subagentTotal) })}
+          </span>
+        )}
         {summary.refusalRetried && <span>{t('refusalRetried')}</span>}
         {currentActivityText ? (
           <span
-            className="min-w-0 truncate text-foreground"
+            className="min-w-0 break-words text-foreground"
+            role="status"
+            aria-atomic="true"
             data-kind={currentActivity?.kind}
             data-status={currentActivity?.status}
           >
-            {currentActivityText}
+            {actor || defaultAgent} · {currentActivityText}
           </span>
         ) : null}
-        <button
-          type="button"
-          className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-foreground transition-colors hover:bg-accent"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {expanded ? t('hideDetails') : t('showDetails')}
-          <ChevronDownIcon
-            className={cn('size-3.5 transition-transform', expanded && 'rotate-180')}
-            aria-hidden
-          />
-        </button>
+        {idleMs >= 60000 &&
+          currentActivity &&
+          !['interrupt', 'error', 'reconnecting'].includes(currentActivity.kind) && (
+            <span aria-live="off">
+              {t('sinceActivity', { duration: formatRunDuration(idleMs, t) ?? '' })}
+            </span>
+          )}
+        {hasDetails && (
+          <button
+            type="button"
+            className="ml-auto inline-flex min-h-6 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-foreground transition-colors hover:bg-accent"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? t('hideDetails') : t('showDetails')}
+            <ChevronDownIcon
+              className={cn('size-3.5 transition-transform', expanded && 'rotate-180')}
+              aria-hidden
+            />
+          </button>
+        )}
       </div>
       {expanded ? (
         <div className="border-t px-3 py-2">
           {summary.recoveryError && (
-            <p className="mb-2 moldy-ui-caption text-foreground">
-              {tRecovery(summary.recoveryError)}
-            </p>
+            <p className="mb-2 text-xs text-foreground">{tRecovery(summary.recoveryError)}</p>
           )}
           {summary.recoveryError === 'recovery_output_started' && conversationId && (
             <RecoveredPartialResponse conversationId={conversationId} runId={summary.runId} />
           )}
-          <dl className="mb-2 grid grid-cols-2 gap-x-4 gap-y-1 moldy-ui-caption text-muted-foreground">
+          <dl className="mb-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <div className="flex items-center justify-between gap-2">
               <dt>{t('rootTools')}</dt>
               <dd className="tabular-nums text-foreground">{countText(summary.rootToolCalls)}</dd>
@@ -169,13 +227,13 @@ export function RunSummaryPanel({ summary }: { readonly summary: RunSummary }) {
               </dd>
             </div>
           </dl>
-          <div className="mb-1.5 flex items-center gap-1.5 moldy-ui-caption font-medium text-foreground">
+          <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-foreground">
             <ListTreeIcon className="size-3.5" aria-hidden />
             {t('history')}
           </div>
           <ol className="space-y-1.5">
             {summary.activityTruncated ? (
-              <li className="moldy-ui-micro text-muted-foreground">{t('truncated')}</li>
+              <li className="text-xs text-muted-foreground">{t('truncated')}</li>
             ) : null}
             {summary.activities.map((activity) => {
               const activityElapsed = formatRunDuration(activity.elapsedMs, t)
@@ -185,21 +243,14 @@ export function RunSummaryPanel({ summary }: { readonly summary: RunSummary }) {
                 activity.kind !== 'subagent' &&
                 activity.kind !== 'background_subagent'
                   ? (liveActivityText(t, activity) ?? activityName(activity))
-                  : activityName(activity)
+                  : displayName(activity)
               return (
                 <li
                   key={activity.key}
-                  className="flex min-w-0 items-start justify-between gap-3 moldy-ui-caption"
+                  className="flex min-w-0 items-start justify-between gap-3 text-xs"
                   data-activity-kind={activity.kind}
                 >
-                  <span className="min-w-0 truncate text-foreground">
-                    {label}
-                    {activity.namespace.length > 0 ? (
-                      <span className="ml-1.5 text-muted-foreground">
-                        {activity.namespace.join(' / ')}
-                      </span>
-                    ) : null}
-                  </span>
+                  <span className="min-w-0 truncate text-foreground">{label}</span>
                   {activityElapsed ? (
                     <span className="shrink-0 tabular-nums text-muted-foreground">
                       {t('activityElapsed', { value: activityElapsed })}
@@ -226,6 +277,7 @@ export function MessageRunSummary({ showTokenUsage = false }: { showTokenUsage?:
   const threadIsRunning = useAuiState((state) => state.thread.isRunning)
   const messageIdsSignature = useAuiState((state) =>
     state.thread.messages
+      .filter((message) => message.role !== 'user')
       .map((message) => storedChatMessageId(message) ?? wireChatMessageId(message))
       .join(','),
   )

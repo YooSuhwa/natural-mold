@@ -109,7 +109,7 @@ function BaseDetailDialogInner<T>({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  className="mr-auto text-status-danger-text hover:bg-status-danger-bg hover:text-status-danger-text"
                   onClick={() => setConfirming(true)}
                 >
                   {tc('delete')}

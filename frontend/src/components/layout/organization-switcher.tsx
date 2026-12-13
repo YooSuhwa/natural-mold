@@ -114,7 +114,7 @@ export function OrganizationSwitcher() {
                         </span>
                         {isActive ? (
                           <CheckIcon
-                            className="size-4 text-primary-strong"
+                            className="size-4 text-primary-strong-text"
                             aria-label={t('current')}
                           />
                         ) : (

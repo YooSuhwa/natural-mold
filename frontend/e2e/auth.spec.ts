@@ -1,9 +1,8 @@
-import { test, expect } from './fixtures'
+import { E2E_USER_NAME, test, expect } from './fixtures'
 
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
 const PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
-const NAME = process.env.E2E_USER_NAME ?? process.env.E2E_NAME ?? 'E2E User'
 
 const LOGGED_OUT = { storageState: { cookies: [], origins: [] } }
 
@@ -28,7 +27,7 @@ test.describe('Auth — login', () => {
     await page.getByRole('button', { name: '로그인', exact: true }).click()
 
     await page.waitForURL((url) => url.pathname === '/')
-    await expect(page.getByRole('button', { name: NAME }).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: E2E_USER_NAME }).first()).toBeVisible()
   })
 })
 
@@ -37,8 +36,8 @@ test.describe('Auth — signup', () => {
   test.use({ ...LOGGED_OUT, timezoneId: 'Asia/Seoul' })
 
   test('registers a new user and signs them straight in', async ({ page }) => {
-    const email = `e2e-signup-${Date.now()}@moldy.dev`
-    const displayName = `Signup ${Date.now()}`
+    const email = `jiwoo.park+${Date.now()}@example.com`
+    const displayName = '박지우'
 
     await page.goto('/register')
     await page.locator('#reg-display-name').fill(displayName)
@@ -61,7 +60,7 @@ test.describe('Auth — logout', () => {
 
   test('logs out from the user menu and returns to /login', async ({ page }) => {
     await page.goto('/')
-    await page.getByRole('button', { name: NAME }).first().click()
+    await page.getByRole('button', { name: E2E_USER_NAME }).first().click()
     await page.getByRole('menuitem', { name: '로그아웃' }).click()
 
     await page.waitForURL(/\/login(\?|$)/)

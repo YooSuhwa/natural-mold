@@ -22,6 +22,7 @@ export const ROOT_MESSAGE_NAMESPACES = [
   'share',
   'sharing',
   'sidebar',
+  'tool',
   'toolApproval',
 ] as const
 

@@ -4,6 +4,7 @@ import { use, useEffect, useLayoutEffect, useCallback, useRef, useState } from '
 import { useRouter } from 'next/navigation'
 import { useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
+import { useCompletedChats } from '@/lib/chat/completions'
 import type { Conversation } from '@/lib/types'
 import { useAgent } from '@/lib/hooks/use-agents'
 import { useSession } from '@/lib/auth/session'
@@ -43,7 +44,7 @@ import { IndependentJobPanel } from '@/components/chat/independent-job-panel'
 import { IndependentJobCancelProvider } from '@/components/chat/independent-job-cancel-provider'
 import { PinnedConversationSummary } from '@/components/chat/pinned-conversation-summary'
 import { AgentReadinessGate } from '@/components/readiness/agent-readiness-gate'
-import { ExportDialog } from '@/components/chat/export-dialog'
+import { useConversationTransfers } from '@/components/chat/conversation-transfers'
 import { SideChatWorkspace } from '@/components/chat/side-chat/side-chat-workspace'
 import { SideChatPanel, ConversationDetailRail } from '@/components/chat/side-chat/side-chat-panel'
 import { Button } from '@/components/ui/button'
@@ -85,7 +86,6 @@ export default function ChatPage({
   const [suppressEmptyStateForConversationId, setSuppressEmptyStateForConversationId] = useState<
     string | null
   >(null)
-  const [exportOpen, setExportOpen] = useState(false)
   const { data: agent } = useAgent(agentId)
   const { data: user } = useSession()
   const [historyStatus, setHistoryStatus] = useState<ConversationHistoryStatus>()
@@ -100,9 +100,12 @@ export default function ChatPage({
   const setRightRail = useSetAtom(chatRightRailAtom)
   const setConversationRuntimeStatus = useSetAtom(conversationRuntimeStatusAtom)
 
-  const currentConversation = queryClient
-    .getQueryData<Conversation[]>(conversationKeys.list(agentId))
-    ?.find((c) => c.id === routeConversationId)
+  const completed = useCompletedChats()
+  const currentConversation =
+    completed.find((c) => c.id === routeConversationId && c.agent_id === agentId) ??
+    queryClient
+      .getQueryData<Conversation[]>(conversationKeys.list(agentId))
+      ?.find((c) => c.id === routeConversationId)
   const markedReadKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -134,14 +137,21 @@ export default function ChatPage({
 
   useEffect(() => {
     if (isDraftConversation) return
-    if (messagesLoading || isMarkingRead) return
+    if (messagesLoading || historyFailed || isMarkingRead) return
     const unreadCount = currentConversation?.unread_count ?? 0
     if (unreadCount <= 0) return
-    const markReadKey = `${routeConversationId}:${unreadCount}`
-    if (markedReadKeyRef.current === markReadKey) return
-    markedReadKeyRef.current = markReadKey
-    markRead(routeConversationId)
+    const markReadKey = `${routeConversationId}:${currentConversation?.last_unread_at}:${unreadCount}`
+    function readVisible() {
+      if (document.hidden || markedReadKeyRef.current === markReadKey) return
+      markedReadKeyRef.current = markReadKey
+      markRead(routeConversationId)
+    }
+    readVisible()
+    document.addEventListener('visibilitychange', readVisible)
+    return () => document.removeEventListener('visibilitychange', readVisible)
   }, [
+    historyFailed,
+    currentConversation?.last_unread_at,
     currentConversation?.unread_count,
     isDraftConversation,
     isMarkingRead,
@@ -197,6 +207,8 @@ export default function ChatPage({
       jobList?.parent_job?.child_conversation_id === activeConversationId)
   const sourceUnavailable = !isDraftConversation && (historyFailed || !history?.source)
   const readOnlyConversation = isIndependentJob || sourceUnavailable
+  const transferId = readOnlyConversation ? null : activeConversationId
+  const transfers = useConversationTransfers(transferId)
   const titleConversationId = routeConversationId
   const resolvedConversationTitle = useConversationTitle(
     agentId,
@@ -350,6 +362,7 @@ export default function ChatPage({
         >
           <section className="moldy-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <ChatPageHeader
+              transfer={transferId ? { id: transferId, actions: transfers } : undefined}
               agent={agent}
               agentId={agentId}
               title={currentTitle}
@@ -425,7 +438,9 @@ export default function ChatPage({
                 commandActions={{
                   createNewConversation: handleNewConversation,
                   openFilesRail: handleToggleArtifacts,
-                  ...(activeConversationId ? { openExportChooser: () => setExportOpen(true) } : {}),
+                  ...(transferId
+                    ? { openExportChooser: () => transfers.openExportDialog({ id: transferId }) }
+                    : {}),
                 }}
               />
             )}
@@ -438,13 +453,7 @@ export default function ChatPage({
           <ConversationDetailRail conversationId={activeConversationId} />
         </ChatWorkCommandConversationContext.Provider>
         <SideChatPanel agentId={agentId} agent={agent} user={user} />
-        {activeConversationId ? (
-          <ExportDialog
-            open={exportOpen}
-            onOpenChange={setExportOpen}
-            conversationId={activeConversationId}
-          />
-        ) : null}
+        {transfers.dialogs}
       </div>
     </SideChatWorkspace>
   )

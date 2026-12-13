@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -31,6 +32,8 @@ interface AccessListProps {
 }
 
 export function AccessList({ backend, labelledBy, currentUserId, onLostAccess }: AccessListProps) {
+  const locale = useLocale()
+
   const t = useTranslations('sharing')
   const [target, setTarget] = useState<ShareEntry | null>(null)
   const entries = [...(backend.snapshot?.entries ?? [])].sort(
@@ -99,7 +102,7 @@ export function AccessList({ backend, labelledBy, currentUserId, onLostAccess }:
                     : t(`principalType.${entry.principal.type}`)}
                   {entry.source === 'governance' ? ` · ${t('source.governance')}` : null}
                   {entry.expiresAt
-                    ? ` · ${t('access.expires', { date: formatMediumDate(entry.expiresAt) })}`
+                    ? ` · ${t('access.expires', { date: formatMediumDate(entry.expiresAt, locale) })}`
                     : null}
                 </span>
               </span>

@@ -144,7 +144,9 @@ export function useMemoryProposal(proposalId?: string) {
     queryKey: memoryKeys.proposal(proposalId ?? ''),
     queryFn: () => memoryApi.getProposal(proposalId ?? ''),
     enabled: Boolean(proposalId),
-    staleTime: 5_000,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    staleTime: 0,
     retry: false,
   })
 }

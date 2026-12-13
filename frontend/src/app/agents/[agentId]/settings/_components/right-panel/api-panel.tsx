@@ -130,13 +130,6 @@ export function ApiPanel({ agentId, agentName }: ApiPanelProps) {
                 )}
               </p>
             </div>
-            <div className="moldy-muted-panel flex items-center justify-between gap-3 p-3">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-muted-foreground">{t('limits')}</p>
-                <p className="text-xs text-foreground">{t('limitsDescription')}</p>
-              </div>
-              <Badge variant="outline">{t('planned')}</Badge>
-            </div>
           </div>
         ) : (
           <div className="space-y-3">

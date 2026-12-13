@@ -1,8 +1,11 @@
 'use client'
+import resourceStyle from '@/components/shared/resource-card.module.css'
 
+import { createContext, useContext, useId } from 'react'
 import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
 
+import { DesignScope } from '@/components/ui/design-scope'
 import { PageHeader } from '@/components/shared/page-header'
 import {
   resourceCardClassName,
@@ -12,7 +15,8 @@ import {
 } from '@/lib/resource-tones'
 import { cn } from '@/lib/utils'
 
-type ResourcePageProps = {
+export type ResourcePageProps = {
+  pilot?: string
   title: string
   description?: string
   action?: ReactNode
@@ -23,6 +27,7 @@ type ResourcePageProps = {
 }
 
 function ResourcePage({
+  pilot,
   title,
   description,
   action,
@@ -34,36 +39,48 @@ function ResourcePage({
   const isEmbedded = variant === 'embedded'
 
   return (
-    <div
-      className={cn(
-        isEmbedded
-          ? 'min-w-0'
-          : 'moldy-app-surface relative flex min-h-0 flex-1 flex-col overflow-hidden',
-        className,
-      )}
-    >
+    <DesignScope value={pilot}>
       <div
+        data-moldy-pilot={pilot}
         className={cn(
           isEmbedded
-            ? 'flex min-w-0 flex-col gap-5'
-            : 'mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-5 px-5 py-6 md:px-8',
-          contentClassName,
+            ? 'min-w-0'
+            : 'moldy-app-surface relative flex min-h-0 flex-1 flex-col overflow-hidden',
+          className,
         )}
       >
-        <PageHeader title={title} description={description} action={action} />
-        {children}
+        <div
+          className={cn(
+            isEmbedded
+              ? 'flex min-w-0 flex-col gap-5'
+              : 'mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-5 px-5 py-6 md:px-8',
+            contentClassName,
+          )}
+        >
+          <PageHeader title={title} description={description} action={action} />
+          {children}
+        </div>
       </div>
-    </div>
+    </DesignScope>
   )
 }
 
+const PanelId = createContext<string | undefined>(undefined)
 type ResourcePanelRootProps = {
+  tabbed?: boolean
   children: ReactNode
   className?: string
 }
 
-function ResourcePanelRoot({ children, className }: ResourcePanelRootProps) {
-  return <section className={cn('moldy-resource-panel', className)}>{children}</section>
+function ResourcePanelRoot({ children, className, tabbed }: ResourcePanelRootProps) {
+  const id = useId()
+  return (
+    <PanelId value={tabbed ? id : undefined}>
+      <section data-tabbed={tabbed || undefined} className={cn('moldy-resource-panel', className)}>
+        {children}
+      </section>
+    </PanelId>
+  )
 }
 
 function ResourcePanelToolbar({
@@ -77,7 +94,15 @@ function ResourcePanelToolbar({
 }
 
 function ResourcePanelBody({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('moldy-resource-panel-body md:p-5', className)}>{children}</div>
+  const id = useContext(PanelId)
+  return (
+    <div
+      {...(id ? { role: 'tabpanel', id, tabIndex: 0, 'aria-labelledby': id + '-active' } : {})}
+      className={cn('moldy-resource-panel-body md:p-5', className)}
+    >
+      {children}
+    </div>
+  )
 }
 
 const ResourcePanel = Object.assign(ResourcePanelRoot, {
@@ -107,15 +132,36 @@ function CountedLineTabs({
   onValueChange,
   className,
 }: CountedLineTabsProps) {
+  const id = useContext(PanelId)
+  const selected =
+    tabs.find((t) => t.value === value && !t.disabled) ?? tabs.find((t) => !t.disabled)
   return (
     <div className={cn('flex items-end border-b border-border/70', className)}>
       <div
         role="tablist"
+        tabIndex={-1}
         aria-label={ariaLabel}
-        className="flex min-w-0 flex-1 gap-5 overflow-x-auto"
+        className="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1"
+        onKeyDown={(e) => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+          const nodes = Array.from(
+            e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+          )
+          const i = nodes.indexOf(e.target as HTMLButtonElement)
+          if (i < 0) return
+          e.preventDefault()
+          const next =
+            e.key === 'Home'
+              ? 0
+              : e.key === 'End'
+                ? nodes.length - 1
+                : (i + (e.key === 'ArrowLeft' ? -1 : 1) + nodes.length) % nodes.length
+          nodes[next].focus()
+          nodes[next].click()
+        }}
       >
         {tabs.map((tab) => {
-          const isActive = value === tab.value
+          const isActive = selected === tab
           const activeLabel =
             isActive && tab.countLabel ? `${tab.label} ${tab.countLabel}` : tab.label
           return (
@@ -124,11 +170,14 @@ function CountedLineTabs({
               type="button"
               role="tab"
               aria-selected={isActive}
+              aria-controls={id}
+              id={isActive && id ? id + '-active' : undefined}
+              tabIndex={isActive ? 0 : -1}
               aria-label={activeLabel}
               disabled={tab.disabled}
               onClick={() => onValueChange(tab.value)}
               className={cn(
-                'inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-0.5 text-sm transition-colors',
+                'inline-flex min-h-9 max-w-full items-center gap-1.5 break-words border-b-2 px-0.5 text-sm transition-colors',
                 isActive
                   ? 'border-[var(--primary-strong)] font-semibold text-foreground'
                   : 'border-transparent font-medium text-muted-foreground hover:text-foreground',
@@ -137,7 +186,7 @@ function CountedLineTabs({
             >
               <span>{tab.label}</span>
               {isActive && tab.countLabel ? (
-                <span className="rounded-md bg-primary px-1.5 py-0.5 moldy-ui-caption font-semibold leading-none text-primary-foreground ring-1 ring-primary-strong/15">
+                <span className="rounded-md bg-primary px-1.5 py-0.5 text-xs font-semibold leading-none text-primary-foreground ring-1 ring-primary-strong/15">
                   {tab.countLabel}
                 </span>
               ) : null}
@@ -165,7 +214,7 @@ function ResourceSummaryStrip({
   className?: string
 }) {
   return (
-    <div className={cn('moldy-resource-summary-strip sm:grid-cols-3', className)}>{children}</div>
+    <div className={cn(`${resourceStyle.summaryStrip} sm:grid-cols-3`, className)}>{children}</div>
   )
 }
 
@@ -181,7 +230,7 @@ function ResourceGrid({ children, minColumnWidth = 214, className, style }: Reso
     <div
       className={cn('moldy-content-visibility grid gap-3', className)}
       style={{
-        gridTemplateColumns: `repeat(auto-fill, minmax(${minColumnWidth}px, 1fr))`,
+        gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${minColumnWidth}px), 1fr))`,
         ...style,
       }}
     >
@@ -200,8 +249,8 @@ function ResourceBadge({
   className?: string
 }) {
   return (
-    <span className={cn('moldy-resource-badge', tone.badge, className)}>
-      <span className={cn('moldy-resource-badge-dot', tone.dot)} />
+    <span className={cn(resourceStyle.badge, tone.badge, className)}>
+      <span className={cn(resourceStyle.badgeDot, tone.dot)} />
       <span className="truncate">{children}</span>
     </span>
   )
@@ -262,7 +311,7 @@ function ResourceListCardHeader({
   children: ReactNode
   className?: string
 }) {
-  return <div className={cn('moldy-resource-card-header', className)}>{children}</div>
+  return <div className={cn(resourceStyle.cardHeader, className)}>{children}</div>
 }
 
 function ResourceListCardStatusRow({
@@ -272,7 +321,7 @@ function ResourceListCardStatusRow({
   children: ReactNode
   className?: string
 }) {
-  return <div className={cn('moldy-resource-card-status-row', className)}>{children}</div>
+  return <div className={cn(resourceStyle.cardStatusRow, className)}>{children}</div>
 }
 
 function ResourceListCardMetaRow({
@@ -282,7 +331,7 @@ function ResourceListCardMetaRow({
   children: ReactNode
   className?: string
 }) {
-  return <div className={cn('moldy-resource-card-meta-row', className)}>{children}</div>
+  return <div className={cn(resourceStyle.cardMetaRow, className)}>{children}</div>
 }
 
 function ResourceListCardFooter({
@@ -292,7 +341,7 @@ function ResourceListCardFooter({
   children: ReactNode
   className?: string
 }) {
-  return <div className={cn('moldy-resource-card-footer', className)}>{children}</div>
+  return <div className={cn(resourceStyle.cardFooter, className)}>{children}</div>
 }
 
 const ResourceListCard = Object.assign(ResourceListCardRoot, {
@@ -306,7 +355,7 @@ const ResourceListCard = Object.assign(ResourceListCardRoot, {
 })
 
 function ResourceCardTitle({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn('moldy-resource-title', className)}>{children}</span>
+  return <span className={cn(resourceStyle.title, className)}>{children}</span>
 }
 
 function ResourceCardDescription({
@@ -316,7 +365,7 @@ function ResourceCardDescription({
   children: ReactNode
   className?: string
 }) {
-  return <p className={cn('moldy-resource-description', className)}>{children}</p>
+  return <p className={cn(resourceStyle.description, className)}>{children}</p>
 }
 
 function ResourceCardSubtext({
@@ -330,7 +379,7 @@ function ResourceCardSubtext({
 }) {
   return (
     <p
-      className={cn('moldy-resource-subtext', className)}
+      className={cn(resourceStyle.subtext, className)}
       data-mono={tone === 'mono' ? 'true' : undefined}
     >
       {children}
@@ -343,12 +392,12 @@ function ResourceCardMeta({ children, className }: { children: ReactNode; classN
 }
 
 function ResourceMetaStack({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('moldy-resource-meta-stack space-y-1', className)}>{children}</div>
+  return <div className={cn(`${resourceStyle.metaStack} space-y-1`, className)}>{children}</div>
 }
 
 function ResourceCardAction({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <span className={cn('moldy-resource-action', className)}>
+    <span className={cn(resourceStyle.action, className)}>
       {children}
       <ChevronRightIcon aria-hidden className="size-3" />
     </span>

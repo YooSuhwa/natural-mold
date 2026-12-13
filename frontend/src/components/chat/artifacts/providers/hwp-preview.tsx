@@ -144,7 +144,7 @@ export function HwpPreview({ artifact }: ArtifactPreviewProps) {
             src={pageUrl}
             alt={artifact.display_name}
             className={cn(
-              'mx-auto h-auto max-w-none border border-border bg-white',
+              'mx-auto h-auto max-w-none border border-border bg-paper',
               zoomClass(zoom),
             )}
           />

@@ -1,3 +1,4 @@
+import { parseCron } from './schedule-form-state'
 import type { AgentTrigger } from '@/lib/types'
 
 interface ScheduleSummaryLabels {
@@ -25,24 +26,16 @@ export function formatTriggerSummary(trigger: AgentTrigger, labels: ScheduleSumm
   }
 
   const cron = config.cron_expression ?? ''
-  const parts = cron.split(' ')
-  if (parts.length !== 5) return cron
-
-  const [min, hour, dom, , dow] = parts
-  const time = `${hour.padStart(2, '0')}:${min.padStart(2, '0')}`
-
-  if (dow !== '*') {
-    const days = dow
-      .split(',')
-      .map((day) => labels.weekdays[day] ?? day)
+  const form = parseCron(cron)
+  if (form.type === 'advanced') return cron
+  const time = form.hour + ':' + form.minute
+  if (form.weekdays) {
+    const days = Array.from(form.weekdays)
+      .map((index) => labels.weekdays[(index + 1) % 7])
       .join(', ')
     return labels.atTimeDays(time, days)
   }
-
-  if (dom !== '*') {
-    return labels.atTimeDay(time, dom)
-  }
-
+  if (form.monthDay) return labels.atTimeDay(time, form.monthDay)
   return labels.atTimeEveryDay(time)
 }
 

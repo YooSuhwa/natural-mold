@@ -9,7 +9,10 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api/client'
-import { useDecideApproval } from '@/lib/hooks/use-approvals'
+import { useRequestDecision } from '@/lib/hooks/use-request-decision'
+import { ConfirmRejection } from '@/components/approvals/confirm-rejection'
+import { Skeleton } from '@/components/ui/skeleton'
+import { hashKey } from '@tanstack/react-query'
 import type { ApprovalView } from '@/lib/types/approval'
 
 const NOTE_MAX = 200
@@ -61,13 +64,23 @@ function cardTools(value: unknown): CardTool[] {
   return tools
 }
 
-export function RegistrationRequestCard({ request }: { request: ApprovalView }) {
+type RegistrationProps = { request: ApprovalView; checkingAccess?: boolean }
+export function RegistrationRequestCard(props: RegistrationProps) {
+  return <RegistrationFields key={hashKey([props.request])} {...props} />
+}
+function RegistrationFields({ request, checkingAccess }: RegistrationProps) {
+  const approval = useTranslations('chat.approval')
   const t = useTranslations('approvals')
   const tr = useTranslations('approvals.registration')
   const format = useFormatter()
-  const decide = useDecideApproval()
+  const decide = useRequestDecision(request, checkingAccess)
   const [note, setNote] = useState('')
-  const pending = request.status === 'pending'
+  if (checkingAccess) return <Skeleton className="h-24 w-full" />
+  const pending =
+    decide.pending &&
+    request.source === 'registration' &&
+    request.actions[0]?.name === 'registration_review' &&
+    request.actions.length === 1
   const args = record(request.actions[0]?.args)
   const reason = oneOf(args.reason, REASONS)
   const tools = cardTools(args.tools)
@@ -93,16 +106,13 @@ export function RegistrationRequestCard({ request }: { request: ApprovalView }) 
   ]
 
   const submit = (type: 'approve' | 'reject') =>
-    decide.mutate(
-      { id: request.id, decisions: [{ type, message: note.trim() || undefined }] },
-      {
-        onSuccess: () => toast.success(tr(type === 'approve' ? 'approved' : 'rejected')),
-        onError: (error) => {
-          const code = error instanceof ApiError ? error.code : ''
-          toast.error(code === 'approval_stale' ? tr('stale') : t('errors.generic'))
-        },
+    decide.submit([{ type, message: note.trim() || undefined }], {
+      onSuccess: () => toast.success(tr(type === 'approve' ? 'approved' : 'rejected')),
+      onError: (error) => {
+        const code = error instanceof ApiError ? error.code : ''
+        toast.error(code === 'approval_stale' ? tr('stale') : t('errors.generic'))
       },
-    )
+    })
 
   return (
     <SettingsSectionCard title={request.agent_name || text(args.title) || tr('unnamed')}>
@@ -114,11 +124,19 @@ export function RegistrationRequestCard({ request }: { request: ApprovalView }) 
         {reason ? <Badge variant="outline">{tr(`reason.${reason}`)}</Badge> : null}
         <Badge variant={pending ? 'secondary' : 'outline'}>{t(`status.${request.status}`)}</Badge>
         {pending ? (
-          <span>{t('expires', { when: format.relativeTime(new Date(request.expires_at)) })}</span>
+          <span role="timer" aria-live="off">
+            {approval('expiresIn')} {decide.formatted}
+          </span>
         ) : request.decided_at ? (
-          <span>{format.relativeTime(new Date(request.decided_at))}</span>
+          <span>{format.relativeTime(new Date(request.decided_at), new Date())}</span>
         ) : null}
       </div>
+      {request.status === 'pending' && decide.expired && (
+        <p role="status">
+          {approval(decide.invalid ? 'deadlineUnknown' : 'expired')} ·{' '}
+          {approval('checkingDeadline')}
+        </p>
+      )}
       <dl className="space-y-1.5 text-xs">
         {fields.map(([label, value]) =>
           value ? (
@@ -152,7 +170,8 @@ export function RegistrationRequestCard({ request }: { request: ApprovalView }) 
           </ul>
         </div>
       ) : null}
-      {pending ? (
+      {pending && decide.unconfirmed && <p role="alert">{approval('unconfirmed')}</p>}
+      {pending && (decide.canChoose('approve') || decide.canChoose('reject')) ? (
         <div className="mt-4 space-y-2">
           <Textarea
             aria-label={tr('noteLabel')}
@@ -160,20 +179,23 @@ export function RegistrationRequestCard({ request }: { request: ApprovalView }) 
             maxLength={NOTE_MAX}
             rows={2}
             value={note}
+            disabled={decide.isPending}
             onChange={(event) => setNote(event.target.value)}
           />
           <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={decide.isPending}
-              onClick={() => submit('reject')}
-            >
-              {t('decision.reject')}
-            </Button>
-            <Button size="sm" disabled={decide.isPending} onClick={() => submit('approve')}>
-              {t('decision.approve')}
-            </Button>
+            {decide.canChoose('reject') && (
+              <ConfirmRejection
+                busy={decide.isPending}
+                label={t('decision.reject')}
+                subject={request.agent_name || text(args.title) || tr('unnamed')}
+                onConfirm={() => submit('reject')}
+              />
+            )}
+            {decide.canChoose('approve') && (
+              <Button size="sm" disabled={decide.isPending} onClick={() => submit('approve')}>
+                {t('decision.approve')}
+              </Button>
+            )}
           </div>
         </div>
       ) : (request.status === 'approved' || request.status === 'rejected') && request.reason ? (

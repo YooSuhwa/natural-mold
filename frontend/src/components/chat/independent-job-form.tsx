@@ -85,7 +85,9 @@ export function IndependentJobForm({
                 onValueChange={setChosen}
               >
                 <SelectTrigger id={selectId}>
-                  <SelectValue placeholder={t('selectTarget')} />
+                  <SelectValue placeholder={t('selectTarget')}>
+                    {targets.find((target) => target.id === targetId)?.name ?? t('selectTarget')}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {targets.map((target) => (

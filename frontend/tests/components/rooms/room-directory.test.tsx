@@ -101,7 +101,7 @@ describe('RoomDirectory', () => {
 
   it('links named and untitled rooms and supports moving focus with the keyboard', async () => {
     render(<RoomDirectory />)
-    expect(screen.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1, name: '프로젝트' })).toBeVisible()
     const first = screen.getByRole('link', { name: '영업 보고' })
     const second = screen.getByRole('link', { name: '새 룸' })
     expect(first).toHaveAttribute('href', '/projects/reports')
@@ -251,6 +251,7 @@ describe('RoomDirectory', () => {
     hooks.availability.mockReturnValue({ ...available, enabled: false, canCreate: false })
     rerender(<RoomDirectory />)
     expect(hooks.list).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: '홈으로 돌아가기' })).toHaveAttribute('href', '/')
     expect(screen.queryByRole('textbox', { name: '룸 검색' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '영업 보고' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '룸 만들기' })).not.toBeInTheDocument()

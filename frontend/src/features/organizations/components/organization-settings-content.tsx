@@ -16,13 +16,14 @@ import {
   useArchiveTenantOrganization,
   useOrganizationInfo,
   useRestoreTenantOrganization,
-  useUpdateOrganization,
 } from '@/lib/hooks/use-organizations'
 import type { OrganizationSummary, OrganizationView } from '@/lib/types/organization'
 import { orgAccess } from '../lib/access'
 import { useOrgErrorMessage } from '../lib/error-message'
 import { OrgLimitsSection } from './org-limits-section'
 import { OrgPageFrame } from './org-page-frame'
+import { DesignScope } from '@/components/ui/design-scope'
+import { useOrgSectionSave } from './use-org-section-save'
 import { OrgPolicySection } from './org-policy-section'
 import { OrgMemoryRecallSection } from './org-memory-recall-section'
 import { OrgResearchSearchSection } from './org-research-search-section'
@@ -31,16 +32,19 @@ import { OrgRetentionSection } from './org-retention-section'
 export function OrganizationSettingsContent() {
   const t = useTranslations('orgAdmin.settings')
   return (
-    <OrgPageFrame title={t('title')} description={t('description')}>
-      {(organization) => <OrganizationSettingsBody organization={organization} />}
-    </OrgPageFrame>
+    <DesignScope value="organization">
+      <div className="mx-auto w-full" data-moldy-pilot="organization">
+        <OrgPageFrame title={t('title')} description={t('description')}>
+          {(organization) => <OrganizationSettingsBody organization={organization} />}
+        </OrgPageFrame>
+      </div>
+    </DesignScope>
   )
 }
 
 function OrganizationSettingsBody({ organization }: { organization: OrganizationSummary }) {
   const t = useTranslations('orgAdmin.settings')
   const info = useOrganizationInfo(organization.id)
-  const [renameError, setRenameError] = useState<string | null>(null)
 
   if (info.isLoading) return <Skeleton className="h-40 w-full" />
   if (!info.data) {
@@ -50,14 +54,8 @@ function OrganizationSettingsBody({ organization }: { organization: Organization
   const access = orgAccess(organization, view.permissions)
 
   return (
-    <div className="space-y-4">
-      <RenameSection
-        key={view.updated_at}
-        view={view}
-        canEdit={access.canManagePolicy}
-        error={renameError}
-        onError={setRenameError}
-      />
+    <div className="space-y-6">
+      <RenameSection view={view} canEdit={access.canManagePolicy} />
       <OrgPolicySection view={view} canEdit={access.canManagePolicy} />
       <OrganizationFeaturesSection orgId={view.id} canEdit={access.canManagePolicy} />
       {access.canManagePolicy && <OrgResearchSearchSection orgId={view.id} />}
@@ -79,51 +77,53 @@ function OrganizationSettingsBody({ organization }: { organization: Organization
   )
 }
 
-function RenameSection({
-  view,
-  canEdit,
-  error,
-  onError,
-}: {
-  view: OrganizationView
-  canEdit: boolean
-  error: string | null
-  onError: (message: string | null) => void
-}) {
+function RenameSection({ view, canEdit }: { view: OrganizationView; canEdit: boolean }) {
   const t = useTranslations('orgAdmin.settings')
-  const errorMessage = useOrgErrorMessage()
-  const update = useUpdateOrganization(view.id)
-  const [name, setName] = useState(view.name)
+  const [draft, setDraft] = useState<{ base: string; value: string } | null>(null)
+  const name = canEdit ? (draft?.value ?? view.name) : view.name
   const trimmed = name.trim()
-
+  const dirty = trimmed !== view.name
+  const changed = !!draft && view.name !== draft.base
+  const save = useOrgSectionSave(view, canEdit, dirty, () => setDraft(null), t('rename.saved'))
   function submit() {
-    onError(null)
-    update.mutate(
-      { data: { name: trimmed }, version: view.updated_at },
-      {
-        onSuccess: () => toast.success(t('rename.saved')),
-        onError: (err) => onError(errorMessage(err)),
-      },
+    if (!trimmed || trimmed.length > 200) return
+    save.submit(
+      { name: trimmed },
+      t('review.diff', { field: t('rename.label'), before: view.name, after: trimmed }),
+      changed,
     )
   }
-
   return (
     <SettingsSectionCard title={t('rename.title')} description={t('rename.description')}>
       <div className="space-y-3">
-        <FormFieldShell id="org-name" label={t('rename.label')} error={error}>
+        <FormFieldShell id="org-name" label={t('rename.label')} error={save.error}>
           <Input
             id="org-name"
             value={name}
             maxLength={200}
-            disabled={!canEdit}
-            onChange={(event) => setName(event.target.value)}
+            disabled={!canEdit || save.busy}
+            aria-describedby={save.error ? 'org-name-error' : undefined}
+            onChange={(event) =>
+              setDraft(
+                event.target.value === view.name
+                  ? null
+                  : { base: draft?.base ?? view.name, value: event.target.value },
+              )
+            }
           />
         </FormFieldShell>
+        {(changed || save.stale) && dirty && (
+          <p role="status">
+            {t('review.diff', { field: t('rename.label'), before: view.name, after: trimmed })}
+          </p>
+        )}
+        {save.review}
         <p className="text-xs text-muted-foreground">{t('rename.slug', { slug: view.slug })}</p>
         {canEdit ? (
           <Button
             onClick={submit}
-            disabled={update.isPending || trimmed.length === 0 || trimmed === view.name}
+            variant="outline"
+            disabled={save.busy || !trimmed || trimmed.length > 200 || !dirty}
           >
             {t('rename.submit')}
           </Button>

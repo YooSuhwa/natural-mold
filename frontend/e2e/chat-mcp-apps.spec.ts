@@ -51,7 +51,7 @@ async function firstModelId(request: APIRequestContext): Promise<string> {
 
 async function createAgent(request: APIRequestContext, csrfHeaders: CsrfHeaders): Promise<string> {
   const body = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
-    name: `E2E MCP Apps ${Date.now()}`,
+    name: '서비스 안내 도우미',
     system_prompt: 'Exercise the server-owned MCP Apps fixture.',
     model_id: await firstModelId(request),
   })

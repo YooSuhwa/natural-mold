@@ -13,9 +13,70 @@
   let model
   let resize
   let ready = false
+  const strokeDuration = 360
   let handAt = -Infinity
+  let lastBeat = -Infinity
+  let direction = 1
+  let restTimer
+  let reactionTimer
+  let finished = false
+
+  function drawFor(ms) {
+    if (model.onDemandUntil < performance.now() + ms) model.requestLoginFrames(ms)
+  }
+
+  function typingImpulse(now) {
+    const gap = now - lastBeat
+    if (gap < 88) return
+    if (model.gesture?.key === 'wave') model.setState('idle')
+    lastBeat = now
+    if (now - handAt >= strokeDuration) handAt = now
+    direction *= -1
+    const strength = Math.max(0.4, Math.min(1, gap / 240))
+    const { squash, tilt } = model.s
+    squash.v = Math.max(-0.87, squash.v - 0.69 * strength)
+    tilt.v = Math.max(-0.37, Math.min(0.37, tilt.v + 0.29 * strength * direction))
+  }
+
+  function restPalm(hand, sign, raised, lift) {
+    hand[0] = sign * 0.93
+    hand[1] = 0.065 - sign * 0.035 + lift
+    hand[2] = 0.42
+    hand[3] = Math.max(0, Math.min(0.65, (0.62 - raised) * 1.4))
+  }
+
+  function rest() {
+    clearTimeout(restTimer)
+    if (finished || document.hidden || model.eyesCovered) return
+    if (model.visible && performance.now() >= model.onDemandUntil) {
+      if (model.nextBlink < 0.1) model.nextBlink = 0
+      drawFor(model.nextBlink === 0 || model.blinkAt ? 380 : 30)
+    }
+    restTimer = setTimeout(rest, 160)
+  }
+
+  function react(reaction) {
+    if (finished) return
+    clearTimeout(reactionTimer)
+    if (reaction === 'success') {
+      finished = true
+      handAt = -Infinity
+      model.setEyesCovered(false, false)
+      model.setState('done')
+      drawFor(1500)
+    } else if (reaction === 'failure') {
+      model.setExpr('surprised')
+      reactionTimer = setTimeout(() => {
+        model.setExpr('neutral')
+        drawFor(360)
+      }, 820)
+      drawFor(900)
+    }
+  }
 
   function dispose() {
+    clearTimeout(restTimer)
+    clearTimeout(reactionTimer)
     aborter.abort()
     resize?.disconnect()
     model?.destroy()
@@ -28,33 +89,45 @@
     model.s.armR.x = model.s.armR.t = 0.07
     model.loginPosture = {
       beat: (now) => {
-        const phase = (now - handAt) / 360
-        return phase >= 0 && phase < 1 && !model.eyesCovered ? Math.sin(Math.PI * phase) ** 2 : 0
+        const phase = (now - handAt) / strokeDuration
+        const beat = phase >= 0 && phase < 1 && !model.eyesCovered ? Math.sin(Math.PI * phase) ** 2 : 0
+        restPalm(model.officeHands[0], -1, model.s.armL.x, 0.16 * beat)
+        restPalm(model.officeHands[1], 1, model.s.armR.x, -0.035 * beat)
+        return beat
       },
     }
 
-    resize = new ResizeObserver(() => model.requestLoginFrames(150))
+    resize = new ResizeObserver(() => drawFor(250))
     resize.observe(canvas)
     window.addEventListener('message', (event) => {
       if (event.source !== window.parent || event.origin !== parentOrigin) return
       const { type, pose, x, y } = event.data ?? {}
-      if (type !== 'moldy-login-pose') return
+      if (type === 'moldy-login-reaction') return react(event.data.reaction)
+      if (type !== 'moldy-login-pose' || finished) return
       const covered = pose === 'covered' || pose === 'revealed'
       model.setEyesCovered(covered, pose === 'revealed')
-      model.follow = pose === 'email'
-      if (pose === 'email' && Number.isFinite(x) && Number.isFinite(y)) {
+      model.follow = (pose === 'email' || pose === 'typing') && Number.isFinite(x) && Number.isFinite(y)
+      if (model.follow) {
         const clamp = (value) => Math.max(-1, Math.min(1, value))
         const bounds = canvas.getBoundingClientRect()
         model.lookAt(bounds.width * (0.5 + 2 * clamp(x)), bounds.height * (0.45 + 2 * clamp(y)))
-        handAt = performance.now()
+        if (pose === 'typing') typingImpulse(performance.now())
       } else {
+        handAt = lastBeat = -Infinity
         model.lookAt(null)
       }
-      model.requestLoginFrames(540)
+      drawFor(660)
+      rest()
     }, options)
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) model.pauseLoginFrames()
-      else model.requestLoginFrames(400)
+      if (document.hidden) {
+        clearTimeout(restTimer)
+        handAt = lastBeat = -Infinity
+        model.pauseLoginFrames()
+      } else {
+        drawFor(400)
+        rest()
+      }
     }, options)
     canvas.addEventListener('webglcontextlost', () => {
       reply('moldy-login-unavailable')
@@ -64,6 +137,9 @@
     requestAnimationFrame(() => {
       if (aborter.signal.aborted || ready) return
       ready = true
+      model.play('wave')
+      drawFor(2050)
+      rest()
       reply('moldy-login-ready')
     })
   } catch {

@@ -84,6 +84,22 @@ describe('AG-UI chat history', () => {
     expect(() => parseWireChatSnapshot(envelope({ protocolVersion: '2.0' }), threadId)).toThrow()
   })
 
+  it('marks only a server-authored goal instruction and excludes its body from history', async () => {
+    const repo = await load({
+      messages: [
+        { role: 'user', id: 'automatic', name: 'moldy_goal_followup', content: 'same data' },
+        { role: 'user', id: 'manual', content: 'same data' },
+      ],
+      messageLinks: [link('automatic', null), link('manual', 'automatic')],
+      activeTipMessageId: 'manual',
+    })
+    const [automatic, manual] = repo.messages
+    expect(automatic.message.metadata?.custom?.isGoalFollowup).toBe(true)
+    expect(JSON.stringify(automatic)).not.toContain('same data')
+    expect(manual.message.metadata?.custom?.isGoalFollowup).toBeUndefined()
+    expect(JSON.stringify(manual)).toContain('same data')
+  })
+
   it('keeps the selected branch and its distinct database and wire IDs', async () => {
     const databaseId = '85dfd980-79b7-44b1-a8a7-3dce178b26ae'
     const repo = await load({

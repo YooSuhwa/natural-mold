@@ -1,3 +1,58 @@
+@theme {
+  --color-*: initial;
+  --color-black: #000;
+  --color-red-50: oklch(97.1% 0.013 17.38);
+  --color-red-100: oklch(93.6% 0.032 17.717);
+  --color-red-600: oklch(57.7% 0.245 27.325);
+  --color-red-700: oklch(50.5% 0.213 27.518);
+  --color-red-800: oklch(44.4% 0.177 26.899);
+  --shadow-*: initial;
+  --shadow-raised: 0 2px 8px rgb(16 24 40 / 8%);
+  --shadow-overlay: 0 12px 32px rgb(16 24 40 / 16%);
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --radius-*: initial;
+  --text-*: initial;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-caption--font-weight: 400;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.25rem;
+  --text-label--font-weight: 500;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
+  --text-body--font-weight: 400;
+  --text-prose: 0.875rem;
+  --text-prose--line-height: 1.5rem;
+  --text-prose--font-weight: 400;
+  --text-title-sm: 1rem;
+  --text-title-sm--line-height: 1.5rem;
+  --text-title-sm--font-weight: 600;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.75rem;
+  --text-title--font-weight: 600;
+  --text-heading: 1.5rem;
+  --text-heading--line-height: 2rem;
+  --text-heading--font-weight: 600;
+  --text-display: 1.875rem;
+  --text-display--line-height: 2.5rem;
+  --text-display--font-weight: 600;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: calc(1 / 0.75);
+  --text-sm: 0.875rem;
+  --text-sm--line-height: calc(1.25 / 0.875);
+  --text-base: 1rem;
+  --text-base--line-height: calc(1.5 / 1);
+  --text-lg: 1.125rem;
+  --text-lg--line-height: calc(1.75 / 1.125);
+  --text-xl: 1.25rem;
+  --text-xl--line-height: calc(1.75 / 1.25);
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: calc(2 / 1.5);
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: calc(2.25 / 1.875);
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -37,8 +92,35 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
   --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-focus-error: var(--focus-error);
+  --color-status-success-text: var(--status-success-text);
+  --color-status-success-bg: var(--status-success-bg);
+  --color-status-success-border: var(--status-success-border);
+  --color-status-info-text: var(--status-info-text);
+  --color-status-info-bg: var(--status-info-bg);
+  --color-status-info-border: var(--status-info-border);
+  --color-status-warn-text: var(--status-warn-text);
+  --color-status-warn-bg: var(--status-warn-bg);
+  --color-status-warn-border: var(--status-warn-border);
+  --color-status-danger-text: var(--status-danger-text);
+  --color-status-danger-bg: var(--status-danger-bg);
+  --color-status-danger-border: var(--status-danger-border);
+  --color-status-accent-text: var(--status-accent-text);
+  --color-status-accent-bg: var(--status-accent-bg);
+  --color-status-accent-border: var(--status-accent-border);
+  --color-scrim: var(--scrim);
+  --color-paper: var(--paper);
+  --z-index-base: var(--z-base);
+  --z-index-sticky: var(--z-sticky);
+  --z-index-rail: var(--z-rail);
+  --z-index-popover: var(--z-popover);
+  --z-index-overlay: var(--z-overlay);
+  --z-index-overlay-menu: var(--z-overlay-menu);
+  --z-index-toast: var(--z-toast);
+  --transition-duration-fast: var(--motion-fast);
+  --transition-duration-base: var(--motion-base);
+  --transition-duration-slow: var(--motion-slow);
+  --transition-duration-slower: var(--motion-slower);
 }
 
 :root {
@@ -62,7 +144,7 @@
   --destructive: oklch(0.53 0.235 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.596 0.145 163.225 / 0.4);
+  --ring: oklch(0.596 0.145 163.225);
   --status-success: oklch(0.51 0.12 163.225);
   --status-info: oklch(0.685 0.169 237.323);
   --status-warn: oklch(0.769 0.188 70.08);
@@ -94,6 +176,37 @@
   --moldy-control-h: 2rem;
   --moldy-toolbar-pad: 1rem;
   --radius: 0.625rem;
+  --focus-error: #ae272f;
+  --status-success-text: #096042;
+  --status-success-bg: #e4f7ee;
+  --status-success-border: #b1e4cf;
+  --status-info-text: #1b568d;
+  --status-info-bg: #eaf4ff;
+  --status-info-border: #c2def9;
+  --status-warn-text: #804709;
+  --status-warn-bg: #fff3de;
+  --status-warn-border: #f1d8a5;
+  --status-danger-text: #9e2836;
+  --status-danger-bg: #fcecef;
+  --status-danger-border: #f2c5cd;
+  --status-accent-text: #6642a0;
+  --status-accent-bg: #f2edff;
+  --status-accent-border: #d7c6fc;
+  --scrim: #000;
+  --paper: #fff;
+  --app-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --app-sans: var(--font-app, Pretendard), 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-rail: 20;
+  --z-popover: 40;
+  --z-overlay: 50;
+  --z-overlay-menu: 55;
+  --z-toast: 60;
+  --motion-fast: 100ms;
+  --motion-base: 150ms;
+  --motion-slow: 240ms;
+  --motion-slower: 400ms;
 }
 
 .dark {
@@ -117,7 +230,7 @@
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.765 0.177 163.223 / 0.45);
+  --ring: oklch(0.765 0.177 163.223);
   --status-success: oklch(0.765 0.177 163.223);
   --status-info: oklch(0.746 0.16 232.661);
   --status-warn: oklch(0.828 0.189 84.429);
@@ -142,4 +255,29 @@
   --moldy-shadow-soft: 0 1px 2px oklch(0 0 0 / 0.24);
   --moldy-inset-highlight: 0 1px 0 oklch(1 0 0 / 0.04) inset;
   --moldy-text-soft: oklch(0.84 0.025 163);
+  --focus-error: #ff9396;
+  --status-success-text: #83e7bc;
+  --status-success-bg: #13372a;
+  --status-success-border: #31634f;
+  --status-info-text: #acd6ff;
+  --status-info-bg: #182f45;
+  --status-info-border: #375476;
+  --status-warn-text: #ffce89;
+  --status-warn-bg: #402b12;
+  --status-warn-border: #745028;
+  --status-danger-text: #ffadb6;
+  --status-danger-bg: #421e25;
+  --status-danger-border: #713942;
+  --status-accent-text: #d4baff;
+  --status-accent-bg: #312346;
+  --status-accent-border: #594675;
+}
+
+@media (prefers-reduced-motion: reduce) {
+:root {
+  --motion-fast: 0ms;
+  --motion-base: 0ms;
+  --motion-slow: 0ms;
+  --motion-slower: 0ms;
+}
 }

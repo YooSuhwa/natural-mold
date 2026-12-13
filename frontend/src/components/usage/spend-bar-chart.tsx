@@ -67,10 +67,7 @@ export function SpendBarChart({ data, metric, limit = 10, className, label }: Sp
               className="flex items-center gap-2"
               data-testid="spend-bar-row"
             >
-              <span
-                className="w-32 shrink-0 truncate moldy-ui-caption text-foreground/80"
-                title={labelText}
-              >
+              <span className="w-32 shrink-0 truncate text-xs text-foreground/80" title={labelText}>
                 {labelText}
               </span>
               <div className="relative h-5 flex-1 overflow-hidden rounded-md bg-muted/40">
@@ -80,7 +77,7 @@ export function SpendBarChart({ data, metric, limit = 10, className, label }: Sp
                   style={{ width: `${widthPct}%` }}
                 />
               </div>
-              <span className="w-24 shrink-0 text-right font-mono moldy-ui-caption tabular-nums text-foreground/90">
+              <span className="w-24 shrink-0 text-right font-mono text-xs tabular-nums text-foreground/90">
                 {formatMetric(v, metric)}
               </span>
             </div>

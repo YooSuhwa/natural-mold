@@ -11,7 +11,7 @@ export default function SecuritySettingsPage() {
     <SettingsShell>
       <div className="space-y-4">
         <section className="space-y-1">
-          <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
+          <h1 className="text-heading text-foreground">{t('title')}</h1>
           <p className="text-sm leading-6 text-muted-foreground">{t('description')}</p>
         </section>
 

@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { API_BASE, apiPostJson, expect, isRecord, test, type CsrfHeaders } from '../fixtures'
 import {
@@ -53,7 +54,7 @@ test.describe('Wave 4 — chat state captures', () => {
     test.setTimeout(600_000)
     await page.setViewportSize(DESKTOP_VIEWPORT)
     const setup = await setupLangGraphV3Agent(request)
-    const { parentAgentId: agentId, childAgentId, childRuntimeName, csrfHeaders } = setup
+    const { parentAgentId: agentId, childAgentId, csrfHeaders } = setup
 
     type Step = {
       readonly file: string
@@ -85,7 +86,7 @@ test.describe('Wave 4 — chat state captures', () => {
     const steps: Step[] = [
       {
         file: '01-empty-state.png',
-        title: 'Empty chat',
+        title: '새 대화',
         run: async (conversationId) => {
           await gotoChat(conversationId)
           await page
@@ -97,7 +98,7 @@ test.describe('Wave 4 — chat state captures', () => {
       },
       {
         file: '02-rich-markdown.png',
-        title: 'Rich markdown',
+        title: '운동 계획',
         captureMessageEl: true,
         run: async (conversationId) => {
           await goAndSend(
@@ -111,25 +112,25 @@ test.describe('Wave 4 — chat state captures', () => {
       },
       {
         file: '03-tool-group.png',
-        title: 'Tool grouping',
+        title: '일정 확인',
         run: async (conversationId) => {
-          await goAndSend(conversationId, 'E2E_TOOL_GROUP')
+          await goAndSend(conversationId, examples.ko.tour.TOOL_GROUP)
           await settleStream(page)
         },
       },
       {
         file: '04-search-group.png',
-        title: 'Search aggregate',
+        title: '개발 자료 조사',
         run: async (conversationId) => {
-          await goAndSend(conversationId, 'E2E_SEARCH_GROUP')
+          await goAndSend(conversationId, examples.ko.tour.SEARCH_GROUP)
           await settleStream(page)
         },
       },
       {
         file: '05-ask-user.png',
-        title: 'ask_user option list',
+        title: '간식 고르기',
         run: async (conversationId) => {
-          await goAndSend(conversationId, 'E2E_ASK_USER_FRUIT')
+          await goAndSend(conversationId, examples.ko.tour.ASK_USER_FRUIT)
           await page
             .getByText(/어떤 과일이 좋아요|🍎 사과|입력이 필요합니다/)
             .last()
@@ -140,45 +141,45 @@ test.describe('Wave 4 — chat state captures', () => {
       },
       {
         file: '06-genui-table.png',
-        title: 'Generative UI table',
+        title: '월간 실적표',
         run: async (conversationId) => {
-          await goAndSend(conversationId, 'E2E_UI_DATA_TABLE')
+          await goAndSend(conversationId, examples.ko.tour.UI_DATA_TABLE)
           await page.getByTestId('data-ui-data-table').last().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
           await settleStream(page)
         },
       },
       {
         file: '07-genui-chart.png',
-        title: 'Generative UI chart',
+        title: '실적 추이',
         run: async (conversationId) => {
-          await goAndSend(conversationId, 'E2E_UI_DATA_CHART')
+          await goAndSend(conversationId, examples.ko.tour.UI_DATA_CHART)
           await page.getByTestId('data-ui-chart').last().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
           await settleStream(page)
         },
       },
       {
         file: '08-genui-stats.png',
-        title: 'Generative UI stats',
+        title: '주요 지표',
         run: async (conversationId) => {
-          await goAndSend(conversationId, 'E2E_UI_DATA_STATS')
+          await goAndSend(conversationId, examples.ko.tour.UI_DATA_STATS)
           await page.getByTestId('data-ui-stats').last().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
           await settleStream(page)
         },
       },
       {
         file: '09-genui-terminal.png',
-        title: 'Generative UI terminal',
+        title: '작업 기록',
         run: async (conversationId) => {
-          await goAndSend(conversationId, 'E2E_UI_DATA_TERMINAL')
+          await goAndSend(conversationId, examples.ko.tour.UI_DATA_TERMINAL)
           await page.getByTestId('data-ui-terminal').last().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
           await settleStream(page)
         },
       },
       {
         file: '10-hitl-approval.png',
-        title: 'HITL approval card',
+        title: '주간 보고서 검토',
         run: async (conversationId) => {
-          await goAndSend(conversationId, '도구를 사용해서 문서를 만들어줘. 승인 후 실행해.')
+          await goAndSend(conversationId, examples.ko.reportPrompt)
           await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
             timeout: 40_000,
           })
@@ -187,9 +188,9 @@ test.describe('Wave 4 — chat state captures', () => {
       },
       {
         file: '11-hitl-multi.png',
-        title: 'HITL multi-action',
+        title: '주간 보고서 발행',
         run: async (conversationId) => {
-          await goAndSend(conversationId, 'E2E_HITL_MULTI')
+          await goAndSend(conversationId, examples.ko.tour.HITL_MULTI)
           await expect(
             page.getByText(/승인 대기 \d+건|pending approvals/).last(),
           ).toBeVisible({ timeout: 40_000 })
@@ -198,20 +199,20 @@ test.describe('Wave 4 — chat state captures', () => {
       },
       {
         file: '12-artifact-inline.png',
-        title: 'Generated artifact (inline)',
+        title: '제품팀 주간 보고서',
         run: async (conversationId) => {
-          await goAndSend(conversationId, 'E2E_DOCX 문서를 생성해줘')
+          await goAndSend(conversationId, examples.ko.reportPrompt)
           await approveExecuteInSkill(page).catch(() => {})
           await settleStream(page, 120_000)
         },
       },
       {
         file: '13-langgraph-v3-planning.png',
-        title: 'Planning + subagent + deepagents panel',
+        title: '보고서 작성 계획',
         run: async (conversationId) => {
           await goAndSend(
             conversationId,
-            `E2E_LANGGRAPH_V3 slow_subagent=true subagent=${childRuntimeName}`,
+            examples.ko.tour.LANGGRAPH_V3_SLOW,
           )
           const runId = await waitForActiveRun(request, conversationId)
           await page
@@ -224,7 +225,7 @@ test.describe('Wave 4 — chat state captures', () => {
       },
       {
         file: '14-branch-picker.png',
-        title: 'Regenerate branch picker',
+        title: '날씨 확인',
         run: async (conversationId) => {
           await goAndSend(conversationId, '오늘 날씨 어때?')
           await settleStream(page)

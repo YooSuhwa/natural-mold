@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
 import { PlusIcon, TrashIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { IconButton } from '@/components/shared/icon-button'
 import { Button } from '@/components/ui/button'
 import { SubAgentsDialog } from '@/components/agent/sub-agents-dialog'
 import { useAgents } from '@/lib/hooks/use-agents'
@@ -33,10 +34,15 @@ export function SubagentsNode({ data }: { data: SubagentsNodeData }) {
       />
       <div className="moldy-flow-node nowheel w-56">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <span className="moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('nodes.subagents')}
           </span>
-          <Button variant="ghost" size="icon-xs" onClick={() => setDialogOpen(true)}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t('subagents.add')}
+            onClick={() => setDialogOpen(true)}
+          >
             <PlusIcon className="size-3" />
           </Button>
         </div>
@@ -52,13 +58,14 @@ export function SubagentsNode({ data }: { data: SubagentsNodeData }) {
                   className="group flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted/50"
                 >
                   <span className="truncate text-xs">{agent.name}</span>
-                  <button
+                  <IconButton
+                    size="icon-sm"
                     onClick={() => onToggleSubAgent(agent.id)}
-                    className="invisible shrink-0 p-0.5 text-muted-foreground hover:text-destructive group-hover:visible"
-                    aria-label={t('subagents.remove')}
+                    className="shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
+                    label={t('subagents.remove') + ' · ' + agent.name}
                   >
                     <TrashIcon className="size-3" />
-                  </button>
+                  </IconButton>
                 </div>
               ))}
             </div>

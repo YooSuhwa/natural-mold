@@ -1,4 +1,5 @@
 'use client'
+import buildStyle from '@/components/chat/builder.module.css'
 
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
@@ -12,7 +13,7 @@ interface PhaseCardProps {
 
 export function PhaseCard({ header, children, footer, className }: PhaseCardProps) {
   return (
-    <div className={cn('moldy-phase-card', className)}>
+    <div className={cn(buildStyle.phaseCard, className)}>
       {header}
       <div>{children}</div>
       {footer}
@@ -28,7 +29,7 @@ interface PhaseCardHeaderProps {
 
 export function PhaseCardHeader({ children, variant = 'plain', className }: PhaseCardHeaderProps) {
   return (
-    <div className={cn('moldy-phase-card-header', className)} data-variant={variant}>
+    <div className={cn(buildStyle.phaseCardHeader, className)} data-variant={variant}>
       {children}
     </div>
   )
@@ -40,5 +41,5 @@ interface PhaseCardFooterProps {
 }
 
 export function PhaseCardFooter({ children, className }: PhaseCardFooterProps) {
-  return <div className={cn('moldy-phase-card-footer', className)}>{children}</div>
+  return <div className={cn(buildStyle.phaseCardFooter, className)}>{children}</div>
 }

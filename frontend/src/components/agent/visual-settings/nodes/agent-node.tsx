@@ -91,10 +91,15 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
       />
       <div className="moldy-flow-node nowheel w-72">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <span className="moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('nodes.agent')}
           </span>
-          <Button variant="ghost" size="icon-sm" onClick={() => handleOpenChange(true)}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('editDialog.title')}
+            onClick={() => handleOpenChange(true)}
+          >
             <PencilIcon className="size-3.5" />
           </Button>
           <DialogShell open={dialogOpen} onOpenChange={handleOpenChange} size="xl" height="tall">
@@ -103,12 +108,14 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
               <Input
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
+                aria-label={ts('name')}
                 placeholder={ts('name')}
                 className="border-transparent bg-transparent px-0 text-base font-semibold hover:border-border focus:border-primary h-auto"
               />
               <Input
                 value={editDesc}
                 onChange={(e) => setEditDesc(e.target.value)}
+                aria-label={ts('description')}
                 placeholder={ts('descriptionPlaceholder')}
                 className="border-transparent bg-transparent px-0 text-xs text-muted-foreground hover:border-border focus:border-primary h-auto mt-1"
               />
@@ -119,7 +126,8 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                 <div className="flex items-center gap-2 border-b border-border px-3 py-2">
                   <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
                   <input
-                    className="h-7 flex-1 border-0 bg-transparent text-sm shadow-none outline-hidden ring-0 placeholder:text-muted-foreground focus:outline-hidden focus:ring-0"
+                    className="h-7 flex-1 border-0 bg-transparent text-sm shadow-none outline-hidden ring-0 placeholder:text-muted-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={t('editDialog.searchModels')}
                     placeholder={t('editDialog.searchModels')}
                     value={modelSearch}
                     onChange={(e) => setModelSearch(e.target.value)}
@@ -136,17 +144,17 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                       }`}
                     >
                       {editModelId === model.id ? (
-                        <CheckIcon className="size-3.5 shrink-0 text-primary-strong" />
+                        <CheckIcon className="size-3.5 shrink-0 text-primary-strong-text" />
                       ) : (
                         <span className="size-3.5 shrink-0" />
                       )}
-                      <div className="flex size-5 items-center justify-center rounded bg-muted moldy-ui-pico font-bold text-muted-foreground">
+                      <div className="flex size-5 items-center justify-center rounded bg-muted text-xs font-bold text-muted-foreground">
                         {getProviderIcon(model.provider)}
                       </div>
                       <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         <span className="text-xs font-medium truncate">{model.display_name}</span>
                         {model.context_window && (
-                          <Badge variant="outline" className="shrink-0 moldy-ui-pico px-1 py-0">
+                          <Badge variant="outline" className="shrink-0 text-xs px-1 py-0">
                             {formatContextWindow(model.context_window)}
                           </Badge>
                         )}
@@ -164,7 +172,7 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-muted-foreground">{ts('temperatureLabel')}</span>
-                        <span className="font-mono moldy-ui-micro tabular-nums">
+                        <span className="font-mono text-xs tabular-nums">
                           {editTemp.toFixed(1)}
                         </span>
                       </div>
@@ -173,6 +181,7 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                         min="0"
                         max="2"
                         step="0.1"
+                        aria-label={ts('temperatureLabel')}
                         value={editTemp}
                         onChange={(e) => setEditTemp(Number(e.target.value))}
                         className="w-full accent-primary"
@@ -181,7 +190,7 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-muted-foreground">{ts('topPLabel')}</span>
-                        <span className="font-mono moldy-ui-micro tabular-nums">
+                        <span className="font-mono text-xs tabular-nums">
                           {editTopP.toFixed(1)}
                         </span>
                       </div>
@@ -190,6 +199,7 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                         min="0"
                         max="1"
                         step="0.1"
+                        aria-label={ts('topPLabel')}
                         value={editTopP}
                         onChange={(e) => setEditTopP(Number(e.target.value))}
                         className="w-full accent-primary"
@@ -229,8 +239,9 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                     <Textarea
                       value={editPrompt}
                       onChange={(e) => setEditPrompt(e.target.value)}
+                      aria-label={ts('systemPrompt')}
                       placeholder={ts('systemPrompt')}
-                      className="min-h-full resize-none border-0 p-0 font-mono text-xs shadow-none focus-visible:ring-0"
+                      className="min-h-full resize-none border-0 p-0 font-mono text-xs shadow-none"
                     />
                   </div>
                   <div className="absolute bottom-3 right-4">
@@ -250,7 +261,7 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
             <p className="text-xs text-muted-foreground truncate">{data.description}</p>
           )}
           <p className="text-xs text-muted-foreground">{data.modelName}</p>
-          <p className="line-clamp-4 moldy-ui-caption leading-relaxed text-muted-foreground/80 whitespace-pre-wrap">
+          <p className="line-clamp-4 text-xs leading-relaxed text-muted-foreground/80 whitespace-pre-wrap">
             {data.systemPrompt}
           </p>
         </div>

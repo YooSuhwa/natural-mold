@@ -59,7 +59,7 @@ export function ScheduleRunList({ runs, loading, labels, formatDate }: ScheduleR
             {run.conversation_id ? (
               <Link
                 href={`/agents/${run.agent_id}/conversations/${run.conversation_id}`}
-                className="text-primary-strong hover:underline"
+                className="text-primary-strong-text hover:underline"
               >
                 {labels.openConversation}
               </Link>

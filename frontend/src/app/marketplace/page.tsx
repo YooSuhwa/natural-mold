@@ -87,7 +87,7 @@ export default function MarketplaceCatalogPage() {
 
   return (
     <ResourcePage title={t('title')} description={t('description')}>
-      <ResourcePanel>
+      <ResourcePanel tabbed>
         <ResourcePanel.Toolbar>
           <CountedLineTabs
             ariaLabel={t('categoriesLabel')}

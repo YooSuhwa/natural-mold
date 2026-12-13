@@ -132,6 +132,7 @@ export function RoomResultHandoff({
               <label key={r.id} className="flex items-start gap-2">
                 <input
                   type="checkbox"
+                  aria-label={r.body || t('materials')}
                   checked={selected.includes(r.id)}
                   disabled={
                     state === 'sending' ||

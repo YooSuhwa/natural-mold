@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
+import { describeTool } from '@/lib/display/tool-labels'
 import { PanelRightOpenIcon, PlugIcon } from 'lucide-react'
 import { useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
@@ -115,20 +116,20 @@ function ToolFallbackBody({
     <div className="space-y-2">
       {hasArgs && (
         <div className="rounded-lg border border-border/40 bg-background p-2.5">
-          <div className="mb-1.5 moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('parameters')}
           </div>
-          <pre className="whitespace-pre-wrap break-all font-mono moldy-ui-caption text-foreground/80">
+          <pre className="whitespace-pre-wrap break-all font-mono text-xs text-foreground/80">
             {argsText}
           </pre>
         </div>
       )}
       {hasResult && (
         <div className="rounded-lg border border-border/40 bg-background p-2.5">
-          <div className="mb-1.5 moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('results')}
           </div>
-          <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all font-mono moldy-ui-caption text-foreground/80">
+          <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all font-mono text-xs text-foreground/80">
             {resultText}
           </pre>
         </div>
@@ -157,7 +158,10 @@ export function ToolFallbackPanel({
   const leadingIcon = useToolIcon(toolName)
   const mcpServerName = useMcpToolServer(toolName)
   const isGroupChild = useIsToolGroupChild()
-  const pillTitle = (isGroupChild ? toolCallChildLabel(args, result) : null) ?? toolName
+  const catalog = useTranslations('tool.catalog')
+  const pillTitle =
+    (isGroupChild ? toolCallChildLabel(args, result) : null) ??
+    describeTool(toolName, catalog).display_name
   const hasArgs = args && Object.keys(args).length > 0
   const hasResult = result !== undefined && result !== null
   const railStatus =
@@ -202,7 +206,7 @@ export function ToolFallbackPanel({
           mcpServerName ? (
             <span className="flex min-w-0 items-center gap-1.5">
               <span
-                className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-status-info/15 px-1.5 py-0.5 moldy-ui-micro font-medium text-status-info"
+                className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-status-info/15 px-1.5 py-0.5 text-xs font-medium text-status-info"
                 data-moldy-mcp-server={mcpServerName}
               >
                 <PlugIcon className="size-2.5" aria-hidden />

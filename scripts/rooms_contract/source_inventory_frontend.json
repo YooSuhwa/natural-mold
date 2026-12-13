@@ -10,9 +10,29 @@
     "rooms": "Missing provenance disables the ordinary composer. A supplied room origin must still be denied by the ordinary chat API."
   },
   {
-    "file": "frontend/src/app/approvals/_components/approvals-page-client.tsx",
-    "expression": "checkingAccess={request.source === 'room' && checkingAccess}",
-    "rooms": "Recheck a room approval before showing its decision controls. Keep the same request's chosen decision while authorization refreshes."
+    "file": "frontend/src/app/approvals/_components/registration-request-card.tsx",
+    "expression": "request.source === 'registration' &&",
+    "rooms": "Registration controls require a registration request. They must never process a room assignment."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "request.source,",
+    "rooms": "Discard local decisions when switching between room and private requests."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "request.room_id,",
+    "rooms": "Do not reuse pending choices for a different room."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "request.assignment_id,",
+    "rooms": "Do not carry a decision across assignments within one room."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "<ConversationRecipient id={review.args.conversation_id} />",
+    "rooms": "Only private conversation transfers can reveal a recipient. Exclude room requests before looking up a conversation."
   },
   {
     "file": "frontend/src/components/approvals/approval-request-card.tsx",
@@ -171,7 +191,7 @@
   },
   {
     "file": "frontend/src/components/notifications/notifications-bell.tsx",
-    "expression": "items.some((item) => isRoomApprovalNotification(item) || isRoomEventNotification(item))",
+    "expression": "isRoomApprovalNotification(item) ||",
     "rooms": "Hide cached approval and timeline notices until current recipient access is rechecked."
   },
   {

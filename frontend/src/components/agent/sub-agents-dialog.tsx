@@ -129,7 +129,7 @@ function AvailableColumn({
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder={t('searchPlaceholder')}
           aria-label={t('searchPlaceholder')}
-          className="pl-9 focus-visible:border-input focus-visible:ring-0"
+          className="pl-9 focus-visible:border-input"
         />
       </div>
       <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1 sm:h-[60vh]">
@@ -183,7 +183,7 @@ function AvailableCard({ agent, onAdd }: { agent: Agent; onAdd: () => void }) {
           <span className="line-clamp-1 text-xs text-muted-foreground">{agent.description}</span>
         )}
         {agent.model && (
-          <span className="mt-0.5 truncate font-mono moldy-ui-caption text-muted-foreground/80">
+          <span className="mt-0.5 truncate font-mono text-xs text-muted-foreground/80">
             {agent.model.display_name}
           </span>
         )}
@@ -221,7 +221,7 @@ function AvailableEmpty({ hasQuery }: { hasQuery: boolean }) {
       {emptyHintParts.length === 2 && (
         <p>
           {emptyHintParts[0]}
-          <Link href="/" className="text-primary-strong hover:underline">
+          <Link href="/" className="text-primary-strong-text hover:underline">
             {t('dashboardLink')}
           </Link>
           {emptyHintParts[1]}

@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react'
 import { useTranslations } from 'next-intl'
+import { toolResultTitle } from '@/lib/display/tool-labels'
 import { Loader2Icon, CheckCircle2Icon, AlertCircleIcon, WrenchIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatImage } from '@/components/chat/chat-image'
@@ -83,7 +84,7 @@ function ResultRenderer({ value }: { value: unknown }) {
         href={prepared.href}
         target="_blank"
         rel="noreferrer noopener"
-        className="break-all text-xs text-primary-strong underline hover:opacity-80"
+        className="break-all text-xs text-primary-strong-text underline hover:opacity-80"
       >
         {prepared.href}
       </a>
@@ -99,7 +100,7 @@ function ResultRenderer({ value }: { value: unknown }) {
   }
 
   return (
-    <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-all rounded-md border border-border/60 bg-card p-3 font-mono moldy-ui-caption leading-relaxed text-foreground/90">
+    <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-all rounded-md border border-border/60 bg-card p-3 font-mono text-xs leading-relaxed text-foreground/90">
       {prepared.text}
     </pre>
   )
@@ -136,7 +137,7 @@ function StatusBadge({ status }: { status: ToolResultPayload['status'] }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 moldy-ui-micro font-medium',
+        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
         className,
       )}
     >
@@ -148,6 +149,7 @@ function StatusBadge({ status }: { status: ToolResultPayload['status'] }) {
 
 export function ToolResultPanelContent({ payload }: Props) {
   const t = useTranslations('chat.rightRail')
+  const catalog = useTranslations('tool.catalog')
   const hasArgs =
     payload.args !== undefined &&
     payload.args !== null &&
@@ -158,14 +160,16 @@ export function ToolResultPanelContent({ payload }: Props) {
       <section className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <WrenchIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <p className="truncate text-sm font-medium text-foreground">{payload.toolName}</p>
+          <p className="truncate text-sm font-medium text-foreground">
+            {toolResultTitle(payload, catalog)}
+          </p>
         </div>
         <StatusBadge status={payload.status} />
       </section>
 
       {hasArgs ? (
         <section>
-          <h3 className="mb-2 moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('arguments')}
           </h3>
           <ResultRenderer value={payload.args} />
@@ -173,13 +177,11 @@ export function ToolResultPanelContent({ payload }: Props) {
       ) : null}
 
       <section>
-        <h3 className="mb-2 moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {t('result')}
         </h3>
         <ResultRenderer value={payload.result} />
       </section>
-
-      <p className="moldy-ui-micro text-muted-foreground/70">tool_call_id: {payload.toolCallId}</p>
     </div>
   )
 }

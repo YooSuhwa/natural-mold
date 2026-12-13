@@ -40,7 +40,7 @@ export function DocumentPreviewShell({
           <p className="text-sm font-medium text-foreground">{t('errorTitle')}</p>
           <p className="mt-1 text-xs text-muted-foreground">{error}</p>
         </div>
-        <Button size="sm" render={<a href={downloadUrl} />}>
+        <Button size="sm" render={<a aria-label={t('downloadInstead')} href={downloadUrl} />}>
           <DownloadIcon className="size-4" />
           {t('downloadInstead')}
         </Button>

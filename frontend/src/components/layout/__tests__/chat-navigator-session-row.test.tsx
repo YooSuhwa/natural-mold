@@ -5,6 +5,7 @@ import type { ConversationRowActions } from '@/components/chat/use-conversation-
 import type { Conversation } from '@/lib/types'
 
 vi.mock('next-intl', () => ({
+  useLocale: () => 'ko',
   useTranslations: () => (key: string, params?: Record<string, unknown>) =>
     params ? `${key}(${Object.values(params).join('/')})` : key,
 }))

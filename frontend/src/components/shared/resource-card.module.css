@@ -1,0 +1,245 @@
+@layer components {
+  .cardInteractive {
+    cursor: pointer;
+  }
+
+  .cardCompact {
+    min-height: 152px;
+  }
+
+  .cardStandard {
+    min-height: 176px;
+  }
+
+  .cardRich {
+    min-height: 196px;
+  }
+
+  .cardInteractive:hover,
+  .cardInteractive:focus-within,
+  .cardInteractive:focus-visible {
+    border-color: color-mix(
+      in oklch,
+      var(--moldy-tone-color, var(--primary-strong)) 28%,
+      var(--border)
+    );
+    transform: translateY(-1px);
+    box-shadow: var(--moldy-shadow-card);
+  }
+
+  .cardCompact.cardInteractive:hover,
+  .cardCompact:focus-within,
+  .cardCompact:focus-visible {
+    transform: none;
+  }
+
+  .cardHeader {
+    display: flex;
+    min-width: 0;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .cardStatusRow,
+  .cardMetaRow {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    margin-top: 0.75rem;
+  }
+
+  .cardMetaRow {
+    color: var(--muted-foreground);
+  }
+
+  .cardStatusRow:empty,
+  .cardMetaRow:empty {
+    display: none;
+    margin-top: 0;
+  }
+
+  .cardFooter {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: auto;
+    border-top: 1px solid color-mix(in oklch, var(--border) 52%, transparent);
+    padding-top: 0.875rem;
+  }
+
+  .meta {
+    display: inline-flex;
+    max-width: 152px;
+    min-width: 0;
+    align-items: center;
+    border: 1px solid color-mix(in oklch, var(--border) 56%, transparent);
+    border-radius: var(--moldy-radius-control);
+    background: color-mix(in oklch, var(--card) 46%, transparent);
+    padding: 2px 6px;
+    color: color-mix(in oklch, var(--foreground) 70%, var(--muted-foreground));
+    font-size: var(--text-caption);
+    font-weight: 600;
+    line-height: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .icon {
+    display: inline-flex;
+    width: 2.25rem;
+    height: 2.25rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--moldy-radius-control);
+    background: var(--moldy-tone-bg, color-mix(in oklch, white 70%, transparent));
+    color: var(--moldy-tone-text, var(--foreground));
+    box-shadow: 0 0 0 1px
+      var(--moldy-tone-ring, color-mix(in oklch, var(--border) 70%, transparent));
+  }
+
+  .icon {
+    --moldy-tone-bg: color-mix(in oklch, var(--moldy-tone-color) 8%, var(--card));
+    --moldy-tone-text: color-mix(in oklch, var(--moldy-tone-color) 72%, var(--foreground));
+    --moldy-tone-ring: color-mix(in oklch, var(--moldy-tone-color) 18%, var(--border));
+  }
+
+  .badge {
+    border-color: color-mix(in oklch, var(--border) 78%, transparent);
+    background: color-mix(in oklch, var(--card) 86%, transparent);
+    color: color-mix(in oklch, var(--foreground) 88%, var(--moldy-tone-color));
+  }
+
+  :global(.dark) .icon {
+    --moldy-tone-bg: color-mix(in oklch, var(--moldy-tone-color) 12%, var(--card));
+    --moldy-tone-text: color-mix(in oklch, var(--moldy-tone-color) 58%, white);
+    --moldy-tone-ring: color-mix(in oklch, var(--moldy-tone-color) 20%, var(--border));
+  }
+
+  :global(.dark) .badge {
+    border-color: color-mix(in oklch, white 10%, transparent);
+    background: color-mix(in oklch, white 8%, transparent);
+    color: color-mix(in oklch, var(--foreground) 80%, var(--moldy-tone-color));
+  }
+
+  :global(.dark) .meta {
+    border-color: color-mix(in oklch, white 10%, transparent);
+    background: color-mix(in oklch, white 10%, transparent);
+  }
+
+  .badge {
+    display: inline-flex;
+    max-width: 132px;
+    min-width: 0;
+    align-items: center;
+    gap: 0.25rem;
+    border-width: 1px;
+    border-radius: var(--moldy-radius-control);
+    padding: 0.25rem 0.5rem;
+    font-size: var(--text-caption);
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .badgeDot {
+    width: 0.375rem;
+    height: 0.375rem;
+    flex-shrink: 0;
+    border-radius: var(--moldy-radius-pill);
+  }
+
+  .title {
+    display: -webkit-box;
+    margin-top: 0.75rem;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    color: var(--foreground);
+    font-size: var(--text-title-sm);
+    font-weight: 700;
+    line-height: 1.15;
+  }
+
+  .description {
+    display: -webkit-box;
+    min-height: 2.65em;
+    margin-top: 0.5rem;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--muted-foreground);
+    font-size: var(--text-caption);
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .subtext {
+    margin-top: 0.5rem;
+    overflow: hidden;
+    color: var(--muted-foreground);
+    font-size: var(--text-caption);
+    font-weight: 500;
+    line-height: 1rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .subtext[data-mono='true'] {
+    font-family: var(--font-mono);
+  }
+
+  .metaStack {
+    margin-top: 0.75rem;
+    color: var(--muted-foreground);
+    font-size: var(--text-caption);
+    line-height: 1rem;
+  }
+
+  .action {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.125rem;
+    color: var(--muted-foreground);
+    font-size: var(--text-caption);
+    font-weight: 700;
+    transition:
+      color 0.15s ease,
+      transform 0.15s ease;
+  }
+
+  :global(.moldy-resource-card):hover .action,
+  :global(.moldy-resource-card):focus-visible .action {
+    color: var(--primary-strong-text);
+    transform: translateX(2px);
+  }
+
+  .statusChip {
+    max-width: 128px;
+    overflow: hidden;
+    background: color-mix(in oklch, var(--card) 62%, transparent);
+    font-size: var(--text-caption);
+    box-shadow: var(--moldy-shadow-soft);
+    --tw-ring-color: color-mix(in oklch, var(--border) 72%, transparent);
+  }
+
+  :global(.dark) .statusChip {
+    background: color-mix(in oklch, var(--card) 64%, transparent);
+    --tw-ring-color: color-mix(in oklch, var(--border) 72%, transparent);
+  }
+
+  .summaryStrip {
+    display: grid;
+    gap: 0.75rem;
+    border: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
+    border-radius: var(--moldy-radius-card);
+    background: color-mix(in oklch, var(--card) 72%, transparent);
+    padding: 0.75rem;
+    box-shadow: var(--moldy-shadow-soft);
+  }
+}

@@ -91,14 +91,14 @@ describe('BreadcrumbNav (org-authz routes)', () => {
   })
 
   it('labels Projects and shows a room title only when the shared detail query returns it', () => {
-    expect(trail('/projects')).toEqual(['Projects'])
-    expect(trail('/projects/invalid-id')).toEqual(['Projects', '룸'])
+    expect(trail('/projects')).toEqual(['프로젝트'])
+    expect(trail('/projects/invalid-id')).toEqual(['프로젝트', '룸'])
     expect(nav.roomQuery).not.toHaveBeenCalled()
-    expect(trail(`/projects/${UUID}`)).toEqual(['Projects', '룸'])
+    expect(trail(`/projects/${UUID}`)).toEqual(['프로젝트', '룸'])
     data.room = { name: null }
-    expect(trail(`/projects/${UUID}`)).toEqual(['Projects', '새 룸'])
+    expect(trail(`/projects/${UUID}`)).toEqual(['프로젝트', '새 룸'])
     data.room = { name: '회의 자료' }
-    expect(trail(`/projects/${UUID.toUpperCase()}`)).toEqual(['Projects', '회의 자료'])
+    expect(trail(`/projects/${UUID.toUpperCase()}`)).toEqual(['프로젝트', '회의 자료'])
     expect(nav.roomQuery).toHaveBeenLastCalledWith(UUID)
   })
 

@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { Page } from '@playwright/test'
 import { API_BASE, apiGetJson, isRecord, loginApi, test } from '../fixtures'
 import { sendMessage, waitForActiveRun, approveExecuteInSkill } from '../langgraph-v3-helpers'
@@ -14,7 +15,6 @@ import {
   settle,
   TINY_PNG_BASE64,
 } from './_capture-helpers'
-
 
 const WAVE = 'wave7-rich-content'
 
@@ -69,8 +69,8 @@ test.describe('Wave 7 — rich content captures', () => {
       const tabs: ReadonlyArray<readonly [RegExp, string]> = [
         [/비주얼/, '02-edit-form-visual.png'],
         [/테스트/, '03-edit-test.png'],
-        [/오프너/, '04-edit-opener.png'],
-        [/스케줄/, '05-edit-schedule.png'],
+        [/시작 질문/, '04-edit-opener.png'],
+        [/예약 실행/, '05-edit-schedule.png'],
         [/^설정$/, '06-edit-settings.png'],
         [/^API$/, '07-edit-api.png'],
       ]
@@ -83,7 +83,8 @@ test.describe('Wave 7 — rich content captures', () => {
       await capture(page, WAVE, '10-edit-visual.png')
     } finally {
       await request.delete(`${API_BASE}/api/agents/${agentId}`, { headers: csrf }).catch(() => {})
-      if (childId) await request.delete(`${API_BASE}/api/agents/${childId}`, { headers: csrf }).catch(() => {})
+      if (childId)
+        await request.delete(`${API_BASE}/api/agents/${childId}`, { headers: csrf }).catch(() => {})
     }
   })
 
@@ -101,8 +102,15 @@ test.describe('Wave 7 — rich content captures', () => {
       await settle(page, 1_500)
       await capture(page, WAVE, '11-dashboard-sessions.png')
 
-      await page.getByTestId('dashboard-sort-trigger').click().catch(() => {})
-      await page.getByRole('menuitem').first().waitFor({ state: 'visible', timeout: 8_000 }).catch(() => {})
+      await page
+        .getByTestId('dashboard-sort-trigger')
+        .click()
+        .catch(() => {})
+      await page
+        .getByRole('menuitem')
+        .first()
+        .waitFor({ state: 'visible', timeout: 8_000 })
+        .catch(() => {})
       await page.waitForTimeout(500)
       await capture(page, WAVE, '12-dashboard-sort.png')
     } finally {
@@ -121,11 +129,15 @@ test.describe('Wave 7 — rich content captures', () => {
       await capture(page, WAVE, '13-schedules-registered.png')
     } finally {
       await request.delete(`${API_BASE}/api/agents/${agentId}`, { headers: csrf }).catch(() => {})
-      if (childId) await request.delete(`${API_BASE}/api/agents/${childId}`, { headers: csrf }).catch(() => {})
+      if (childId)
+        await request.delete(`${API_BASE}/api/agents/${childId}`, { headers: csrf }).catch(() => {})
     }
   })
 
-  test('files — attachment (composer + bubble), list, image lightbox', async ({ page, request }) => {
+  test('files — attachment (composer + bubble), list, image lightbox', async ({
+    page,
+    request,
+  }) => {
     test.setTimeout(300_000)
     const csrf = await loginApi(request)
     const simpleModelId = await scriptedModelId(request)
@@ -135,7 +147,7 @@ test.describe('Wave 7 — rich content captures', () => {
     })
     const simpleAgent = (await simpleCreated.json()) as { id: string }
     try {
-      const cid = await createConversation(request, csrf, simpleAgent.id, '첨부 데모')
+      const cid = await createConversation(request, csrf, simpleAgent.id, '회원증 확인')
       await nav(page, `/agents/${simpleAgent.id}/conversations/${cid}`)
 
       try {
@@ -151,7 +163,10 @@ test.describe('Wave 7 — rich content captures', () => {
           mimeType: 'image/png',
           buffer: Buffer.from(TINY_PNG_BASE64, 'base64'),
         })
-        await page.getByText('membership-card.png').first().waitFor({ state: 'visible', timeout: 10_000 })
+        await page
+          .getByText('membership-card.png')
+          .first()
+          .waitFor({ state: 'visible', timeout: 10_000 })
         await capture(page, WAVE, '14-attachment-composer.png')
 
         const uploadResponse = page.waitForResponse(
@@ -164,7 +179,7 @@ test.describe('Wave 7 — rich content captures', () => {
         if (upload.status() !== 201) throw new Error(`attachment upload failed: ${upload.status()}`)
 
         await page
-          .getByText('E2E scripted document model is ready.')
+          .getByText('요청하신 내용을 확인했어요.')
           .first()
           .waitFor({ state: 'visible', timeout: 60_000 })
         const userMsg = page.locator('[data-moldy-message-role="user"]').last()
@@ -185,18 +200,25 @@ test.describe('Wave 7 — rich content captures', () => {
       try {
         const cid2 = await createConversation(request, csrf, skillAgentId, '문서 생성')
         await nav(page, `/agents/${skillAgentId}/conversations/${cid2}`)
-        await sendMessage(page, 'E2E_DOCX 문서를 생성해줘')
+        await sendMessage(page, examples.ko.reportPrompt)
         await approveExecuteInSkill(page).catch(() => {})
         await settleStream(page, 120_000)
         await nav(page, '/artifacts')
         await settle(page, 1_500)
         await capture(page, WAVE, '16-file-list.png')
       } finally {
-        await request.delete(`${API_BASE}/api/agents/${skillAgentId}`, { headers: csrf }).catch(() => {})
-        if (childId) await request.delete(`${API_BASE}/api/agents/${childId}`, { headers: csrf }).catch(() => {})
+        await request
+          .delete(`${API_BASE}/api/agents/${skillAgentId}`, { headers: csrf })
+          .catch(() => {})
+        if (childId)
+          await request
+            .delete(`${API_BASE}/api/agents/${childId}`, { headers: csrf })
+            .catch(() => {})
       }
     } finally {
-      await request.delete(`${API_BASE}/api/agents/${simpleAgent.id}`, { headers: csrf }).catch(() => {})
+      await request
+        .delete(`${API_BASE}/api/agents/${simpleAgent.id}`, { headers: csrf })
+        .catch(() => {})
     }
   })
 
@@ -206,14 +228,19 @@ test.describe('Wave 7 — rich content captures', () => {
     const modelId = await scriptedModelId(request)
     const created = await request.post(`${API_BASE}/api/agents`, {
       headers: csrf,
-      data: { name: '트레이스 데모', system_prompt: '도움.', model_id: modelId },
+      data: { name: '시간 관리 도우미', system_prompt: '도움.', model_id: modelId },
     })
     const agent = (await created.json()) as { id: string }
     try {
       const cid = await createConversation(request, csrf, agent.id, '트레이스 대화')
-      await page.goto(`/agents/${agent.id}/conversations/${cid}`, { waitUntil: 'commit', timeout: 120_000 }).catch(() => {})
-      await page.getByPlaceholder('메시지 입력...').waitFor({ state: 'visible', timeout: 60_000 }).catch(() => {})
-      await sendMessage(page, 'E2E_TOOL_GROUP')
+      await page
+        .goto(`/agents/${agent.id}/conversations/${cid}`, { waitUntil: 'commit', timeout: 120_000 })
+        .catch(() => {})
+      await page
+        .getByPlaceholder('메시지 입력...')
+        .waitFor({ state: 'visible', timeout: 60_000 })
+        .catch(() => {})
+      await sendMessage(page, examples.ko.tour.TOOL_GROUP)
       const traceRunId = await waitForActiveRun(request, cid).catch(() => '')
       await settleStream(page)
       for (let i = 0; i < 30 && traceRunId; i += 1) {
@@ -226,16 +253,26 @@ test.describe('Wave 7 — rich content captures', () => {
         await page.waitForTimeout(1_000)
       }
       for (let i = 0; i < 15; i += 1) {
-        const t = await apiGetJson(request, `${API_BASE}/api/conversations/${cid}/debug/traces`).catch(() => null)
+        const t = await apiGetJson(
+          request,
+          `${API_BASE}/api/conversations/${cid}/debug/traces`,
+        ).catch(() => null)
         const traces = isRecord(t) && Array.isArray(t.traces) ? t.traces : []
         if (traces.length > 0) break
         await page.waitForTimeout(1_000)
       }
       await page.waitForTimeout(1_500)
       await page
-        .goto(`/agents/${agent.id}/conversations/${cid}/traces`, { waitUntil: 'commit', timeout: 120_000 })
+        .goto(`/agents/${agent.id}/conversations/${cid}/traces`, {
+          waitUntil: 'commit',
+          timeout: 120_000,
+        })
         .catch(() => {})
-      await page.getByText(/Trace 상세|트레이스/).first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
+      await page
+        .getByText(/Trace 상세|트레이스/)
+        .first()
+        .waitFor({ state: 'visible', timeout: 30_000 })
+        .catch(() => {})
       await settle(page, 1_800)
       await capture(page, WAVE, '18-trace.png')
       const grid = page.locator('.moldy-trace-grid')
@@ -263,14 +300,14 @@ test.describe('Wave 7 — rich content captures', () => {
     const modelId = await scriptedModelId(request)
     const created = await request.post(`${API_BASE}/api/agents`, {
       headers: csrf,
-      data: { name: '사용량 데모', system_prompt: '응답.', model_id: modelId },
+      data: { name: '일정 안내 도우미', system_prompt: '응답.', model_id: modelId },
     })
     const agent = (await created.json()) as { id: string }
     try {
       const cid = await createConversation(request, csrf, agent.id, '사용량 대화')
       await nav(page, `/agents/${agent.id}/conversations/${cid}`)
       for (let i = 0; i < 3; i += 1) {
-        await sendMessage(page, 'E2E_TOKEN_USAGE_STREAM')
+        await sendMessage(page, examples.ko.tour.TOKEN_USAGE_STREAM)
         await settleStream(page)
       }
       await nav(page, '/usage')

@@ -23,12 +23,12 @@ export function PinnedConversationSummary({ conversationId }: PinnedConversation
 
   return (
     <aside className="moldy-muted-panel mx-auto flex w-full max-w-3xl gap-3 px-3 py-2">
-      <PinIcon className="mt-0.5 size-4 shrink-0 text-primary-strong" aria-hidden="true" />
+      <PinIcon className="mt-0.5 size-4 shrink-0 text-primary-strong-text" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <p className="moldy-ui-micro font-medium text-foreground">{t('heading')}</p>
+          <p className="text-xs font-medium text-foreground">{t('heading')}</p>
           {statusLabel ? (
-            <span className="inline-flex items-center gap-1 moldy-ui-micro text-status-warn">
+            <span className="inline-flex items-center gap-1 text-xs text-status-warn">
               <AlertTriangleIcon className="size-3" aria-hidden="true" />
               {statusLabel}
             </span>

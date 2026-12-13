@@ -22,7 +22,7 @@ describe('InboxMessageNote', () => {
         }}
       />,
     )
-    const header = screen.getByText('서브에이전트 결과 · 리서처 · 완료')
+    const header = screen.getByText('하위 에이전트 결과 · 리서처 · 완료')
     const note = header.closest('details')
     expect(note).not.toHaveAttribute('open')
     expect(screen.queryByText('이전 지시의 결과')).toBeNull()
@@ -44,11 +44,11 @@ describe('InboxMessageNote', () => {
         }}
       />,
     )
-    expect(screen.getByText('서브에이전트 결과 · 리서처 · 시간 초과')).toBeInTheDocument()
+    expect(screen.getByText('하위 에이전트 결과 · 리서처 · 시간 초과')).toBeInTheDocument()
     expect(screen.getByText('이전 지시의 결과')).toBeInTheDocument()
   })
 
-  it('names the other conversation of a request and of a reply', () => {
+  it('never discloses a copied title without a verifiable origin', () => {
     render(
       <>
         <InboxMessageNote
@@ -65,8 +65,9 @@ describe('InboxMessageNote', () => {
         <InboxMessageNote message={{ source: 'parent_instruction', body: 'Only local.' }} />
       </>,
     )
-    expect(screen.getByText('다른 대화의 요청 · 3분기 보고')).toBeInTheDocument()
-    expect(screen.getByText('다른 대화의 회신 · 3분기 보고 · 실패')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('3분기 보고')
+    expect(screen.getByText('다른 대화의 요청')).toBeInTheDocument()
+    expect(screen.getByText('다른 대화의 회신 · 실패')).toBeInTheDocument()
     expect(screen.getByText('부모 에이전트의 후속 지시')).toBeInTheDocument()
     expect(screen.getByText('내용 없음')).toBeInTheDocument()
   })

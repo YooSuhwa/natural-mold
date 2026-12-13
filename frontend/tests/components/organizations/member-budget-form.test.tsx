@@ -68,10 +68,10 @@ it('uses the effective member-default cap and rejects empty and out-of-range edi
   const input = screen.getByLabelText('구성원 기본 월간 한도 금액(USD)')
   for (const value of ['', '-1', '20.00000001', '0.123456789']) {
     fireEvent.change(input, { target: { value } })
-    expect(screen.getByRole('button', { name: '저장' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '기본 한도 저장' })).toBeDisabled()
   }
   fireEvent.change(input, { target: { value: '20' } })
-  await userEvent.click(screen.getByRole('button', { name: '저장' }))
+  await userEvent.click(screen.getByRole('button', { name: '기본 한도 저장' }))
   expect(save).toHaveBeenCalledExactlyOnceWith({ month: '20' }, 'first')
 })
 

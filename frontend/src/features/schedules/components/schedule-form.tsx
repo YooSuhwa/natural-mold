@@ -9,7 +9,9 @@ import {
   SearchIcon,
   SettingsIcon,
 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations, useFormatter } from 'next-intl'
+import { useSchedulePreview } from '@/lib/hooks/use-schedule-preview'
+import { ApiError } from '@/lib/api/client'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -30,6 +32,9 @@ import {
   WEEKDAY_CRON,
   WEEKDAY_KEYS,
   buildScheduleRequest,
+  cronForForm,
+  scheduleEndLocal,
+  parseCron,
   getDefaultScheduleFormState,
   parseTriggerToForm,
   type ApprovalPolicy,
@@ -42,7 +47,7 @@ const APPROVAL_POLICIES: readonly ApprovalPolicy[] = ['inbox', 'blocked']
 interface ScheduleFormProps {
   agentId?: string
   trigger?: AgentTrigger | null
-  onSubmit: (data: TriggerCreateRequest) => void
+  onSubmit: (data: TriggerCreateRequest) => void | Promise<void>
   onCancel: () => void
   isPending?: boolean
   isEdit?: boolean
@@ -136,6 +141,7 @@ function ConversationCombobox({
           <div className="flex items-center gap-2 border-b px-2.5 py-2">
             <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
             <input
+              aria-label={placeholder}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder={placeholder}
@@ -165,7 +171,7 @@ function ConversationCombobox({
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{title}</span>
-                      <span className="block truncate text-xxs text-muted-foreground">
+                      <span className="block truncate text-caption text-muted-foreground">
                         {conversation.unread_count > 0
                           ? t('unreadCount', { count: conversation.unread_count })
                           : formatConversationDate(conversation.updated_at)}
@@ -239,7 +245,7 @@ export function ScheduleForm({
       )
       setTargetConversationId(trigger.target_conversation_id ?? '')
       setMaxRuns(trigger.max_runs ? String(trigger.max_runs) : '')
-      setEndAt(trigger.end_at ? trigger.end_at.slice(0, 16) : '')
+      setEndAt(scheduleEndLocal(trigger.end_at, trigger.timezone))
       setAutoPauseAfterFailures(
         trigger.auto_pause_after_failures ? String(trigger.auto_pause_after_failures) : '',
       )
@@ -271,37 +277,120 @@ export function ScheduleForm({
     })
   }, [])
 
+  const format = useFormatter()
+  const [issue, setIssue] = useState('')
+  const [confirmed, setConfirmed] = useState('')
+  const cron = cronForForm(form)
+  const original = trigger?.schedule_config.cron_expression ?? ''
+  const numeric = parseCron(original).type === 'weekly' && / [0-6](,[0-6])*$/.test(original.trim())
+  const changedDays = numeric && original.trim().split(/\s+/)[4] !== cron?.trim().split(/\s+/)[4]
+  const preview = useSchedulePreview(form.timezone, cron)
+  const compareDays = changedDays && Boolean(cron)
+  const prior = useSchedulePreview(form.timezone, compareDays ? original : '')
+  const previewError = compareDays && prior.isError ? prior : preview
+  const needsPreview = Boolean(cron) || form.type === 'minutes'
+  const minimum = preview.data?.minimum_minutes ?? 0
+  const intervals = Array.from(
+    new Set([...INTERVAL_OPTIONS, ...(minimum ? [minimum] : []), form.intervalMinutes]),
+  )
+    .filter((n) => n >= minimum)
+    .sort((a, b) => a - b)
+  const selectedMinutes = trigger ? form.intervalMinutes : Math.max(form.intervalMinutes, minimum)
+  function nextRuns(values: string[]) {
+    return (
+      <ol className="mt-1 space-y-1 tabular-nums">
+        {values.map((value) => (
+          <li key={value}>
+            {format.dateTime(new Date(value), {
+              timeZone: form.timezone,
+              weekday: 'short',
+              year: 'numeric',
+              month: 'short',
+              day: 'numeric',
+            })}
+            <span className={compareDays ? 'block text-muted-foreground' : 'ml-1'}>
+              {format.dateTime(new Date(value), {
+                timeZone: form.timezone,
+                hour: '2-digit',
+                minute: '2-digit',
+                hourCycle: 'h23',
+              })}
+            </span>
+          </li>
+        ))}
+      </ol>
+    )
+  }
+
   function buildRequest(): TriggerCreateRequest {
-    return buildScheduleRequest(form, {
-      name: scheduleName,
-      inputMessage,
-      conversationPolicy,
-      targetConversationId,
-      maxRuns,
-      endAt,
-      autoPauseAfterFailures,
-      maxRunsLimited,
-      autoPauseEnabled,
-      approvalPolicy,
-    })
+    return buildScheduleRequest(
+      { ...form, intervalMinutes: selectedMinutes },
+      {
+        defaultMessage: t('defaultMessage'),
+        name: scheduleName,
+        inputMessage,
+        conversationPolicy,
+        targetConversationId,
+        maxRuns,
+        endAt,
+        autoPauseAfterFailures,
+        maxRunsLimited,
+        autoPauseEnabled,
+        approvalPolicy,
+      },
+    )
   }
 
-  function handleSubmit() {
-    onSubmit(buildRequest())
+  function explain(error: unknown) {
+    if (error instanceof ApiError) {
+      if (error.code === 'AGENT_IDENTITY_REQUIRES_FIXED') return t('eligible')
+      if ([403, 404].includes(error.status)) return t('denied')
+      if (error.code === 'SCHEDULE_TOO_FREQUENT') return t('tooFrequent')
+      if (error.code === 'SCHEDULE_LIMIT_REACHED') return t('limitReached')
+      if (error.status === 422 || error.status === 400) return t('invalid')
+    }
+    return t('failed')
+  }
+  async function handleSubmit() {
+    if (!canSubmit || isPending) return
+    setIssue('')
+    try {
+      await onSubmit(buildRequest())
+    } catch (error) {
+      setIssue(error instanceof RangeError ? t('invalid') : explain(error))
+    }
   }
 
+  const validTime =
+    /^\d{1,2}$/.test(form.hour) &&
+    +form.hour <= 23 &&
+    /^\d{1,2}$/.test(form.minute) &&
+    +form.minute <= 59
   const canSubmit =
+    (!changedDays || confirmed === JSON.stringify([form.type, cron])) &&
+    (form.type !== 'minutes' ||
+      (Number.isInteger(selectedMinutes) && selectedMinutes >= minimum)) &&
+    (form.type !== 'monthly' ||
+      (+form.monthDay >= 1 && +form.monthDay <= 31 && Number.isInteger(+form.monthDay))) &&
+    (!['monthly', 'weekly', 'daily'].includes(form.type) || validTime) &&
+    (form.type !== 'weekly' || form.weekdays.size > 0) &&
+    (!compareDays || (!prior.isError && !!prior.data)) &&
+    (!needsPreview || (!preview.isError && !!preview.data)) &&
+    (!maxRunsLimited || (+maxRuns > 0 && Number.isInteger(+maxRuns))) &&
+    (!autoPauseEnabled ||
+      (+autoPauseAfterFailures > 0 && Number.isInteger(+autoPauseAfterFailures))) &&
     (form.type !== 'advanced' || form.cronExpression.trim().length > 0) &&
     (form.type !== 'one_time' || form.scheduledAt.trim().length > 0) &&
     (conversationPolicy !== 'selected_conversation' || targetConversationId.trim().length > 0)
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
-      <div className="grid min-h-0 gap-5 overflow-y-auto px-6 py-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <div className="grid min-h-0 grid-cols-1 gap-5 overflow-y-auto px-3 py-4 sm:px-6 sm:py-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <section className="space-y-4">
           <div className="space-y-1.5">
             <label className="text-xs font-medium">{t('labels.name')}</label>
             <Input
+              aria-label={t('labels.name')}
               value={scheduleName}
               onChange={(e) => setScheduleName(e.target.value)}
               placeholder={t('placeholders.name')}
@@ -312,6 +401,7 @@ export function ScheduleForm({
             {typeOptions.map(({ value, label, icon: Icon }) => (
               <button
                 key={value}
+                aria-pressed={form.type === value}
                 type="button"
                 onClick={() => setForm((prev) => ({ ...prev, type: value }))}
                 className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-lg border px-2 py-2.5 text-xs transition-colors ${
@@ -331,16 +421,19 @@ export function ScheduleForm({
               <div className="flex items-center gap-2">
                 <span className="text-sm">{t('labels.every')}</span>
                 <Select
-                  value={String(form.intervalMinutes)}
+                  value={String(selectedMinutes)}
                   onValueChange={(v) =>
                     setForm((prev) => ({ ...prev, intervalMinutes: Number(v) }))
                   }
                 >
-                  <SelectTrigger className="w-20 bg-background">
-                    <SelectValue />
+                  <SelectTrigger
+                    aria-label={t('labels.intervalMinutes')}
+                    className="w-20 bg-background"
+                  >
+                    <SelectValue>{selectedMinutes}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    {INTERVAL_OPTIONS.map((m) => (
+                    {intervals.map((m) => (
                       <SelectItem key={m} value={String(m)}>
                         {m}
                       </SelectItem>
@@ -379,6 +472,7 @@ export function ScheduleForm({
                         <button
                           key={key}
                           type="button"
+                          aria-pressed={form.weekdays.has(WEEKDAY_CRON[i])}
                           onClick={() => toggleWeekday(WEEKDAY_CRON[i])}
                           className={`rounded-md px-2 py-1 text-xs transition-colors ${
                             form.weekdays.has(WEEKDAY_CRON[i])
@@ -400,6 +494,7 @@ export function ScheduleForm({
                       type="number"
                       min={1}
                       max={31}
+                      aria-label={t('labels.dayOfMonth')}
                       value={form.monthDay}
                       onChange={(e) => setForm((prev) => ({ ...prev, monthDay: e.target.value }))}
                       className="w-20 bg-background"
@@ -414,11 +509,12 @@ export function ScheduleForm({
                       type="number"
                       min={0}
                       max={23}
+                      aria-label={t('labels.hour')}
                       value={form.hour}
                       onChange={(e) =>
                         setForm((prev) => ({
                           ...prev,
-                          hour: e.target.value.padStart(2, '0'),
+                          hour: e.target.value,
                         }))
                       }
                       className="w-16 bg-background text-center"
@@ -428,11 +524,12 @@ export function ScheduleForm({
                       type="number"
                       min={0}
                       max={59}
+                      aria-label={t('labels.minute')}
                       value={form.minute}
                       onChange={(e) =>
                         setForm((prev) => ({
                           ...prev,
-                          minute: e.target.value.padStart(2, '0'),
+                          minute: e.target.value,
                         }))
                       }
                       className="w-16 bg-background text-center"
@@ -446,13 +543,54 @@ export function ScheduleForm({
               <div className="space-y-1.5">
                 <label className="text-xs font-medium">{t('labels.cron')}</label>
                 <Input
+                  aria-label={t('labels.cron')}
                   value={form.cronExpression}
                   onChange={(e) => setForm((prev) => ({ ...prev, cronExpression: e.target.value }))}
                   placeholder={t('placeholders.cron')}
                   className="bg-background font-mono text-sm"
                 />
-                <p className="text-xxs text-muted-foreground">{t('cronFormat')}</p>
+                <p className="text-caption text-muted-foreground">{t('cronFormat')}</p>
               </div>
+            )}
+          </div>
+          <div className="space-y-2 text-sm">
+            <p>{t('zone', { zone: form.timezone })}</p>
+            {form.type === 'minutes' && minimum > 0 && !preview.isError && (
+              <p>{t('minimum', { minutes: minimum })}</p>
+            )}
+            {form.type === 'weekly' && !form.weekdays.size && <p>{t('selectDay')}</p>}
+            {numeric && <p>{t('legacy', { expression: original })}</p>}
+            {cron && preview.data && !preview.isError && (
+              <div role="status">
+                <p>{t('preview')}</p>
+                {compareDays ? (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <p className="font-medium">{t('beforeChange')}</p>
+                      {prior.data && !prior.isError && nextRuns(prior.data.next_runs)}
+                    </div>
+                    <div>
+                      <p className="font-medium">{t('afterChange')}</p>
+                      {nextRuns(preview.data.next_runs)}
+                    </div>
+                  </div>
+                ) : (
+                  nextRuns(preview.data.next_runs)
+                )}
+              </div>
+            )}
+            {changedDays && (
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  aria-label={t('confirmDay')}
+                  checked={confirmed === JSON.stringify([form.type, cron])}
+                  onChange={(e) =>
+                    setConfirmed(e.target.checked ? JSON.stringify([form.type, cron]) : '')
+                  }
+                />
+                {t('confirmDay')}
+              </label>
             )}
           </div>
         </section>
@@ -461,18 +599,19 @@ export function ScheduleForm({
           <div className="space-y-1.5">
             <label className="text-xs font-medium">{t('labels.prompt')}</label>
             <Textarea
+              aria-label={t('labels.prompt')}
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
               placeholder={t('placeholders.prompt')}
               rows={5}
             />
-            <p className="text-xxs text-muted-foreground">{t('promptDefault')}</p>
+            <p className="text-caption text-muted-foreground">{t('promptDefault')}</p>
           </div>
 
           <div className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
             <div className="font-medium text-foreground">{t('resultStorage.title')}</div>
             <p className="mt-1">{t('resultStorage.description')}</p>
-            <div className="mt-3 grid gap-1.5">
+            <div className="mt-3 grid grid-cols-1 gap-1.5">
               {(['schedule_thread', 'new_per_run', 'selected_conversation'] as const).map(
                 (policy) => (
                   <button
@@ -510,7 +649,7 @@ export function ScheduleForm({
             ) : null}
           </div>
 
-          <div className="grid gap-2 rounded-lg border bg-background p-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 rounded-lg border bg-background p-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-medium">{t('labels.maxRuns')}</label>
@@ -575,6 +714,7 @@ export function ScheduleForm({
               <label className="text-xs font-medium">{t('labels.endAt')}</label>
               <Input
                 type="datetime-local"
+                aria-label={t('labels.endAt')}
                 value={endAt}
                 onChange={(e) => setEndAt(e.target.value)}
               />
@@ -611,8 +751,25 @@ export function ScheduleForm({
         </section>
       </div>
 
-      <div className="flex shrink-0 justify-end gap-2 border-t bg-background/95 px-6 py-4">
-        <Button variant="outline" onClick={onCancel}>
+      {(issue ||
+        (previewError.isError && needsPreview) ||
+        (form.type === 'minutes' && selectedMinutes < minimum)) && (
+        <div role="alert" className="flex items-center gap-2 px-6 py-2 text-sm text-destructive">
+          {issue || (previewError.isError ? explain(previewError.error) : t('tooFrequent'))}
+          {previewError.isError && (
+            <Button
+              type="button"
+              disabled={previewError.isFetching}
+              variant="outline"
+              onClick={() => void previewError.refetch()}
+            >
+              {t('retry')}
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t bg-background/95 px-3 sm:px-6 py-4">
+        <Button variant="outline" disabled={isPending} onClick={onCancel}>
           {t('cancel')}
         </Button>
         <Button onClick={handleSubmit} disabled={!canSubmit || isPending}>

@@ -99,7 +99,7 @@ async function setupQuestion(request: APIRequestContext, profile: Profile) {
   const modelId = await scriptedModelId(request)
   const { id: agentId } = z.object({ id: z.string().uuid() }).parse(
     await apiPostJson(request, API_BASE + '/api/agents', csrfHeaders, {
-      name: 'E2E question ' + profile + ' ' + Date.now(),
+      name: profile === 'native' ? '일정 조율 도우미' : '보고서 검토 도우미',
       system_prompt: 'Ask the scripted question and acknowledge its answer.',
       model_id: modelId,
       middleware_configs:
@@ -116,7 +116,7 @@ async function setupQuestion(request: APIRequestContext, profile: Profile) {
           request,
           API_BASE + '/api/agents/' + agentId + '/conversations',
           csrfHeaders,
-          { title: 'E2E question readiness' },
+          { title: '보고서 작성 조건 확인' },
         ),
       )
     return { agentId, conversationId, csrfHeaders }

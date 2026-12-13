@@ -2,23 +2,15 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
-import {
-  MessageSquareIcon,
-  LayoutTemplateIcon,
-  PenLineIcon,
-  SearchIcon,
-  StarIcon,
-  ArrowUpDownIcon,
-  ChevronRightIcon,
-} from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { ProductHelp } from '@/components/shared/product-help'
+import { ApiErrorState } from '@/components/shared/api-error-state'
+import { MessageSquareIcon, SearchIcon, StarIcon, ArrowUpDownIcon } from 'lucide-react'
+import { useTranslations, useLocale } from 'next-intl'
 import { useAgentSummaries } from '@/lib/hooks/use-agents'
 import { useSession } from '@/lib/auth/session'
 import { displayUserName } from '@/components/auth/UserAvatar'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { buttonVariants } from '@/components/ui/button'
 import { SearchInput } from '@/components/shared/search-input'
 import {
   DropdownMenu,
@@ -54,7 +46,8 @@ function pickGreetingKey(date: Date = new Date()): GreetingKey {
 
 export default function DashboardPage() {
   const t = useTranslations('dashboard')
-  const { data: agents, isLoading: agentsLoading } = useAgentSummaries()
+  const locale = useLocale()
+  const { data: agents, isLoading: agentsLoading, isError, error, refetch } = useAgentSummaries()
   const { data: user } = useSession()
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState<SortKey>('latest')
@@ -91,7 +84,7 @@ export default function DashboardPage() {
     }
 
     result = [...result].sort((a, b) => {
-      if (sortBy === 'name') return a.name.localeCompare(b.name, 'ko')
+      if (sortBy === 'name') return a.name.localeCompare(b.name, locale)
       if (sortBy === 'favorite') {
         if (a.is_favorite !== b.is_favorite) return a.is_favorite ? -1 : 1
       }
@@ -101,80 +94,45 @@ export default function DashboardPage() {
     })
 
     return result
-  }, [agents, search, sortBy, showFavoritesOnly])
+  }, [agents, search, sortBy, showFavoritesOnly, locale])
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 overflow-hidden p-6">
-      <section className="moldy-dashboard-hero relative shrink-0 overflow-hidden p-6 sm:p-8">
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <p className="text-sm font-medium text-muted-foreground">{t(greetingKey)},</p>
-            <h1 className="text-2xl font-bold sm:text-3xl">
-              {t('greetingName', { name: userName })}
-            </h1>
-            <p className="pt-1 text-sm text-muted-foreground sm:text-base">
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={t('myAgents')}
+      className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-6 overflow-y-auto px-4 py-5 sm:p-7"
+    >
+      <section className="flex shrink-0 flex-wrap items-center justify-between gap-5 border-b pb-6">
+        <div className="min-w-0 space-y-1.5">
+          <p className="text-sm text-muted-foreground">{t(greetingKey)},</p>
+          <h1 className="break-words text-heading">{t('greetingName', { name: userName })}</h1>
+          {agentCount > 0 && !isError && (
+            <p className="text-sm text-muted-foreground">
               {t('subtitleWithCount', { count: agentCount })}
             </p>
-          </div>
-          <div className="relative hidden aspect-[738/628] shrink-0 sm:block sm:w-32 md:w-40 lg:w-44">
-            <Image
-              src="/dashboard-mascot.webp"
-              alt=""
-              fill
-              priority
-              sizes="(min-width: 1024px) 11rem, (min-width: 768px) 10rem, 8rem"
-              className="object-contain"
-            />
+          )}
+        </div>
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          <Link href="/agents/new" className={buttonVariants()}>
+            <MessageSquareIcon aria-hidden />
+            {t('quickAction.conversational.label')}
+          </Link>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            <Link href="/agents/new/manual" className="py-1 hover:underline">
+              {t('quickAction.manual.label')}
+            </Link>
+            <Link href="/agents/new/template" className="py-1 hover:underline">
+              {t('quickAction.template.label')}
+            </Link>
+            <ProductHelp />
           </div>
         </div>
       </section>
-
-      <div className="grid shrink-0 grid-cols-1 gap-4 lg:grid-cols-[1.4fr_1fr]">
-        <Link href="/agents/new" className="moldy-card-link group">
-          <Card className={cn('moldy-dashboard-action-primary h-full min-h-40 gap-3 p-1.5 ring-0')}>
-            <CardContent className="flex h-full flex-col gap-3 p-5">
-              <div className="flex items-center gap-3">
-                <div className="moldy-dashboard-action-icon moldy-status-success flex size-11 shrink-0 items-center justify-center">
-                  <MessageSquareIcon className="size-5" />
-                </div>
-                <div className="flex items-center gap-2">
-                  <p className="text-base font-semibold">{t('quickAction.conversational.label')}</p>
-                  <Badge className="moldy-dashboard-action-badge moldy-ui-micro tracking-wide hover:opacity-95">
-                    {t('recommended')}
-                  </Badge>
-                </div>
-              </div>
-              <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-                {t('quickAction.conversational.description')}
-              </p>
-              <div className="moldy-status-success moldy-status-text mt-auto flex items-center gap-1 text-sm font-semibold transition-transform group-hover:translate-x-0.5">
-                {t('startCta')}
-                <ChevronRightIcon className="size-4" />
-              </div>
-            </CardContent>
-          </Card>
-        </Link>
-
-        <div className="grid grid-rows-2 gap-4">
-          <SecondaryActionCard
-            href="/agents/new/manual"
-            icon={<PenLineIcon className="size-5" />}
-            label={t('quickAction.manual.label')}
-            description={t('quickAction.manual.description')}
-            tone="violet"
-          />
-          <SecondaryActionCard
-            href="/agents/new/template"
-            icon={<LayoutTemplateIcon className="size-5" />}
-            label={t('quickAction.template.label')}
-            description={t('quickAction.template.description')}
-            tone="sky"
-          />
-        </div>
-      </div>
-
-      <div className="scrollbar-hide flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-1 pb-16">
-        {agentsLoading ? (
+      <div className="flex shrink-0 flex-col gap-6 px-1 pb-16">
+        {isError ? (
+          <ApiErrorState error={error} onRetry={() => void refetch()} />
+        ) : agentsLoading ? (
           <div>
             <h2 className="mb-4 text-lg font-semibold">{t('myAgents')}</h2>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -192,12 +150,14 @@ export default function DashboardPage() {
                   {filteredAgents.length}
                 </span>
               </h2>
-              <div className="ml-auto flex items-center gap-2">
+              <div className="ml-auto flex max-w-full flex-wrap items-center gap-2">
                 <SearchInput
                   placeholder={t('searchPlaceholder')}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="h-9 w-48 text-sm"
+                  containerClassName="min-w-0 flex-1 sm:flex-none"
+                  aria-label={t('searchPlaceholder')}
+                  className="h-9 w-full text-sm sm:w-48"
                 />
 
                 <Button
@@ -304,51 +264,5 @@ export default function DashboardPage() {
         />
       ) : null}
     </div>
-  )
-}
-
-type SecondaryTone = 'violet' | 'sky'
-
-const SECONDARY_TONE: Record<SecondaryTone, { iconBg: string }> = {
-  violet: {
-    iconBg: 'moldy-status-accent',
-  },
-  sky: {
-    iconBg: 'moldy-status-info',
-  },
-}
-
-interface SecondaryActionCardProps {
-  href: string
-  icon: React.ReactNode
-  label: string
-  description: string
-  tone: SecondaryTone
-}
-
-function SecondaryActionCard({ href, icon, label, description, tone }: SecondaryActionCardProps) {
-  const { iconBg } = SECONDARY_TONE[tone]
-  return (
-    <Link href={href} className="moldy-card-link group">
-      <Card className={cn('moldy-dashboard-action h-full gap-0 py-0')}>
-        <CardContent className="flex h-full items-center gap-3 p-4">
-          <div
-            className={cn(
-              'moldy-dashboard-action-icon flex size-10 shrink-0 items-center justify-center',
-              iconBg,
-            )}
-          >
-            {icon}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">{label}</p>
-            <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{description}</p>
-          </div>
-          <span className="moldy-dashboard-arrow">
-            <ChevronRightIcon className="size-3.5" />
-          </span>
-        </CardContent>
-      </Card>
-    </Link>
   )
 }

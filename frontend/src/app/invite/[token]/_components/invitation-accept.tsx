@@ -28,7 +28,7 @@ export function InvitationAccept({ token }: { token: string }) {
     <main className="flex min-h-svh items-center justify-center bg-background p-4">
       <div className="moldy-card w-full max-w-md space-y-4 p-6">
         <div className="flex items-center gap-2">
-          <MailOpenIcon className="size-5 text-primary-strong" aria-hidden="true" />
+          <MailOpenIcon className="size-5 text-primary-strong-text" aria-hidden="true" />
           <h1 className="moldy-ui-subtitle text-foreground">{t('title')}</h1>
         </div>
         {session.isLoading ? (

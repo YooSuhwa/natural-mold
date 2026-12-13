@@ -97,7 +97,7 @@ function FileRow({
         <span className="block truncate text-xs font-medium text-foreground">{file.name}</span>
         <span className="block truncate text-xs text-muted-foreground">{file.path}</span>
       </span>
-      <span className="shrink-0 rounded-md border border-border px-1.5 py-0.5 moldy-ui-micro text-muted-foreground">
+      <span className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground">
         {t(`kinds.${kind}`)}
       </span>
       <span className="flex shrink-0 items-center gap-1">

@@ -57,9 +57,9 @@ async def phase3_recommend_tools(state: BuilderState) -> dict:
 
     tools_data = [t.model_dump(mode="json") for t in tool_objs]
     summary_text = (
-        f"{len(tools_data)}개의 도구를 추천합니다. 검토 후 승인 또는 수정 요청해주세요."
+        f"{len(tools_data)}개의 도구를 추천해요. ‘승인하고 진행’ 또는 ‘수정 요청’을 선택해 주세요."
         if tools_data
-        else "추천된 도구가 없습니다. 수정 의견을 입력해주세요."
+        else "추천 도구가 없어요. 도구 없이 계속하려면 ‘승인하고 진행’을 선택해 주세요."
     )
 
     msgs, tool_call_id = make_pending_tool_card(
@@ -103,9 +103,7 @@ async def phase3_approval(state: BuilderState) -> dict:
         tool_name=ToolNames.RECOMMENDATION_APPROVAL,
         phase_id=3,
         next_phase=4,
-        completion_message=(
-            "[Phase 3 완료] 도구 추천 승인됨. 이제 Phase 4: 미들웨어 추천을 시작하겠습니다."
-        ),
+        completion_message="[Phase 3 완료] 도구 추천 승인됨. 이제 실행 보조 기능을 추천할게요.",
         revision_default="다른 도구를 추천해주세요",
         clear_field="tools",
     )

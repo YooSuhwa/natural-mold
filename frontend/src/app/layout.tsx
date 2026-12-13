@@ -14,7 +14,7 @@ import { readSidebarWidthCookie, SIDEBAR_WIDTH_COOKIE_NAME } from '@/lib/stores/
 
 const pretendard = localFont({
   src: 'fonts/PretendardVariable.woff2',
-  variable: '--font-sans',
+  variable: '--font-app',
   display: 'swap',
   weight: '45 920',
 })
@@ -60,7 +60,6 @@ export default async function RootLayout({
             <DelegationConfirmHost />
             <Toaster
               position="top-center"
-              richColors
               toastOptions={{
                 style: {
                   fontSize: '15px',

@@ -1,5 +1,6 @@
 'use client'
 
+import { BuilderTimeline } from '../tool-ui/phase-timeline-ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDraftChatRuntime } from './use-draft-chat-runtime'
 import { Provider as JotaiProvider } from 'jotai'
@@ -149,6 +150,7 @@ function BuilderSessionPage({
         <JotaiProvider key={session.conversation_id}>
           <BoundBuilderChat
             session={session}
+            phase={status?.current_phase ?? session.current_phase}
             completed={Boolean(completedId)}
             onStreamEnd={onStreamEnd}
           />
@@ -188,10 +190,12 @@ function BuilderDraftChat({
 }
 
 function BoundBuilderChat({
+  phase,
   session,
   completed,
   onStreamEnd,
 }: {
+  readonly phase: number
   readonly completed: boolean
   readonly session: BuilderConversation
   readonly onStreamEnd: () => void
@@ -228,7 +232,12 @@ function BoundBuilderChat({
         agentName: t('builderAgentName'),
         builderModelLabel: t('builderModelLabel'),
         builderAgentSubtitle: t('builderAgentSubtitle'),
-        threadHeader,
+        threadHeader: (
+          <>
+            <BuilderTimeline phase={phase} completed={completed} />
+            {threadHeader}
+          </>
+        ),
         emptyContent: <BuilderWelcomeContent />,
       }}
     />

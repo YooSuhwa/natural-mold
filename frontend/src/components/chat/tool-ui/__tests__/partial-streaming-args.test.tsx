@@ -84,7 +84,7 @@ describe('부분 스트리밍 args 방어 (M8-4)', () => {
     )
 
     expect(screen.queryByText('초안 작성')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Expand' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'expand' })).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('ask_user: questions/options가 문자열 조각이어도 크래시 없이 렌더된다', () => {

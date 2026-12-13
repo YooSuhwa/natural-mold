@@ -33,6 +33,48 @@ def test_phase_definitions_count():
     assert [p["id"] for p in PHASE_DEFINITIONS] == list(range(1, 9))
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "choice", ["실행 보조 기능 추천", "미들웨어 추천", "실행 규칙 추천", "Middleware"]
+)
+async def test_middleware_revision_accepts_current_and_saved_labels(monkeypatch, choice):
+    from app.agent_runtime.builder_v3.nodes import router
+
+    def answer(payload):
+        assert "실행 보조 기능 추천" in payload["options"]
+        return choice
+
+    monkeypatch.setattr(router, "interrupt", answer)
+    command = await router.router({})
+    assert command.goto == "phase4_recommend_middlewares"
+    assert PHASE_DEFINITIONS[3]["name"] == "실행 보조 기능 추천"
+
+
+@pytest.mark.asyncio
+async def test_middleware_card_keeps_the_phase_and_explains_the_empty_choice(monkeypatch):
+    from app.agent_runtime.builder_v3.nodes import phase4_middlewares
+    from app.schemas.builder import AgentCreationIntent
+
+    async def no_recommendations(*args):
+        return []
+
+    monkeypatch.setattr(phase4_middlewares, "recommend_middlewares", no_recommendations)
+    intent = AgentCreationIntent(
+        agent_name="Research Agent",
+        agent_name_ko="조사 도우미",
+        agent_description="자료를 조사하고 정리하는 에이전트",
+        primary_task_type="자료 조사",
+        use_cases=["자료 조사"],
+    )
+    result = await phase4_middlewares.phase4_recommend_middlewares({"intent": intent.model_dump()})
+    tool = result["messages"][0].tool_calls[0]
+    assert tool["id"] == result["pending_tool_call_id"]
+    assert tool["args"]["phase"] == 4
+    assert tool["args"]["item_kind"] == "middleware"
+    assert tool["args"]["title"] == "실행 보조 기능 추천"
+    assert "추천할 실행 보조 기능이 없어요" in tool["args"]["summary"]
+
+
 def test_initial_todos_all_pending():
     todos = initial_todos()
     assert len(todos) == 8

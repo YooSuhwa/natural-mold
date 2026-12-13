@@ -123,7 +123,7 @@ const apiBase =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${backendPort}`;
 const email = process.env.E2E_USER_EMAIL ?? "playwright-e2e@example.local";
 const password = process.env.E2E_USER_PASSWORD ?? "change-me-for-local-e2e";
-const name = process.env.E2E_USER_NAME ?? "E2E User";
+const name = process.env.E2E_USER_NAME ?? "김서윤";
 
 export default async function globalSetup() {
   await fs.mkdir(path.dirname(authFile), { recursive: true });

@@ -3,6 +3,83 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
+import type { LocalSendFailure } from '@/lib/ag-ui/moldy-agent'
+import { Button } from '@/components/ui/button'
+import { ApiError } from '@/lib/api/client'
+
+export function LocalSendIssue({
+  failure,
+  disabled,
+  showText,
+  setBusy,
+  dismiss,
+  refresh,
+}: {
+  failure: LocalSendFailure
+  disabled: boolean
+  showText: boolean
+  setBusy: (value: boolean) => void
+  dismiss: () => void
+  refresh: () => void
+}) {
+  const t = useTranslations('chat.page')
+  const lock = useRef(false)
+  const [reason, setReason] = useState(failure.reason)
+  const retry = async () => {
+    if (disabled || lock.current) return
+    lock.current = true
+    setBusy(true)
+    try {
+      await failure.retry()
+      dismiss()
+    } catch (error) {
+      const gate = conversationGateFailureFromError(error)
+      if (gate || (error instanceof ApiError && [401, 403, 404].includes(error.status))) {
+        dismiss()
+        toast.error(gate ? t(`recovery.${gate.notice}`) : t('runFailed'))
+      } else {
+        setReason(
+          error instanceof ApiError && error.code === 'llm_credential_required'
+            ? 'credential'
+            : 'connection',
+        )
+        lock.current = false
+      }
+    } finally {
+      refresh()
+      setBusy(false)
+    }
+  }
+  return (
+    <section
+      aria-label={t('unsent')}
+      className="mb-2 space-y-2 rounded-lg border border-border bg-card p-3 text-sm"
+    >
+      {showText && failure.text && (
+        <p className="max-h-24 overflow-auto whitespace-pre-wrap wrap-anywhere">{failure.text}</p>
+      )}
+      <p role="status">{t(reason === 'credential' ? 'missingKey' : 'unconfirmedSend')}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {reason === 'credential' && (
+          <a
+            className="text-primary-strong-text underline"
+            href="/settings/credentials"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t('addKey')}
+          </a>
+        )}
+        <Button type="button" size="sm" disabled={disabled} onClick={() => void retry()}>
+          {t('retryMessage')}
+        </Button>
+        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={dismiss}>
+          {t('dismissMessage')}
+        </Button>
+      </div>
+    </section>
+  )
+}
 import type { PartialModelOutput } from '@/lib/chat/partial-model-output'
 import type { ChatCommandActions } from '@/lib/chat/commands/chat-command-types'
 import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'

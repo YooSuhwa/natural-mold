@@ -85,7 +85,7 @@ function MembersSection({ scope }: { scope: CompanyScope }) {
               <TableRow key={member.user_id}>
                 <TableCell>
                   <span className="block text-sm">{member.display_name}</span>
-                  <span className="moldy-ui-caption text-muted-foreground">{member.email}</span>
+                  <span className="text-xs text-muted-foreground">{member.email}</span>
                 </TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1">

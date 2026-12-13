@@ -10,6 +10,7 @@ import { OrgContextProvider } from '@/lib/providers/org-context-provider'
 import { useSession } from '@/lib/auth/session'
 import { takeOfficeReturn } from '@/lib/auth/office-return'
 import { isPublicAuthPage } from '@/lib/auth/public-pages'
+import { ApprovalAttention } from './approval-attention'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { SettingsSidebar } from '@/components/layout/settings-sidebar'
 import { AppHeader } from '@/components/layout/app-header'
@@ -50,22 +51,24 @@ export function AppLayout({
           children
         ) : (
           <OrgContextProvider>
-            <SidebarProvider
-              initialSidebarWidth={initialSidebarWidth}
-              className="relative overflow-hidden"
-            >
-              <AssistantSideChatProvider>
-                <a href="#main-content" className="moldy-popover moldy-skip-link">
-                  {t('skipToMain')}
-                </a>
-                {isSettingsRoute ? <SettingsSidebar /> : <AppSidebar />}
-                <SidebarInset id="main-content" tabIndex={-1}>
-                  <AppHeader />
-                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
-                  <OnboardingDialog />
-                </SidebarInset>
-              </AssistantSideChatProvider>
-            </SidebarProvider>
+            <ApprovalAttention>
+              <SidebarProvider
+                initialSidebarWidth={initialSidebarWidth}
+                className="relative overflow-hidden"
+              >
+                <AssistantSideChatProvider>
+                  <a href="#main-content" className="moldy-popover moldy-skip-link">
+                    {t('skipToMain')}
+                  </a>
+                  {isSettingsRoute ? <SettingsSidebar /> : <AppSidebar />}
+                  <SidebarInset id="main-content" tabIndex={-1}>
+                    <AppHeader />
+                    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
+                    <OnboardingDialog />
+                  </SidebarInset>
+                </AssistantSideChatProvider>
+              </SidebarProvider>
+            </ApprovalAttention>
           </OrgContextProvider>
         )}
       </TooltipProvider>

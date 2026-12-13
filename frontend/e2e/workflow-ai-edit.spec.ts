@@ -55,7 +55,7 @@ test.describe('workflow AI editing', () => {
     const res = await request.post(`${API}/api/agents`, {
       headers: csrf,
       data: {
-        name: `E2E 자료 조사 ${Date.now()}`,
+        name: '시장 조사 도우미',
         system_prompt: '주제를 조사합니다.',
         model_id: scripted.id,
       },

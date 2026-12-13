@@ -23,18 +23,20 @@ export function CountdownBadge({
   return (
     <div
       className={cn(
-        'flex items-center gap-1 rounded-full px-2 py-0.5 moldy-ui-caption font-medium tabular-nums',
+        'flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums',
         expired
           ? 'bg-status-warn/15 text-status-warn'
           : isUrgent
-            ? 'animate-pulse bg-status-warn/15 text-status-warn'
+            ? 'bg-status-warn/15 text-status-warn'
             : 'bg-muted text-muted-foreground',
         className,
       )}
-      aria-live="polite"
+      role="timer"
+      aria-live="off"
       aria-label={`${label}: ${expired ? expiredLabel : formatted}`}
     >
-      <ClockIcon className="size-3" />
+      <ClockIcon className="size-3" aria-hidden />
+      {!expired && <span>{label}</span>}
       <span>{expired ? expiredLabel : formatted}</span>
     </div>
   )

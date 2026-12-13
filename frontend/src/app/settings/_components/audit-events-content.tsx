@@ -10,7 +10,7 @@ import {
   SearchIcon,
   ShieldIcon,
 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations, useLocale } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -69,8 +69,9 @@ function selectValue(value: string) {
   return value === ALL_VALUE ? null : value
 }
 
-function formatDate(value: string) {
+function formatDate(value: string, locale: string) {
   return formatDisplayDateTime(value, {
+    locale,
     format: {
       month: 'short',
       day: '2-digit',
@@ -128,6 +129,7 @@ function OutcomeBadge({ outcome }: { outcome: string }) {
 
 export function AuditEventsContent({ scope, admin = false }: AuditEventsContentProps) {
   const t = useTranslations('appSettings.audit')
+  const locale = useLocale()
   const company = typeof scope === 'object'
   const [draft, setDraft] = useState<FilterState>(EMPTY_FILTERS)
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS)
@@ -166,9 +168,7 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
       <section className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         {!company && (
           <div className="space-y-1">
-            <h2 className="text-lg font-semibold text-foreground">
-              {admin ? t('adminTitle') : t('title')}
-            </h2>
+            <h1 className="text-heading text-foreground">{admin ? t('adminTitle') : t('title')}</h1>
             <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
               {admin ? t('adminDescription') : t('description')}
             </p>
@@ -205,7 +205,7 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
               setDraft((prev) => ({ ...prev, targetType: value ?? ALL_VALUE }))
             }
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger aria-label={t('filters.target')} className="w-full">
               <span className="truncate">
                 {draft.targetType === ALL_VALUE ? t('filters.allTargets') : draft.targetType}
               </span>
@@ -225,7 +225,7 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
               setDraft((prev) => ({ ...prev, outcome: value ?? ALL_VALUE }))
             }
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger aria-label={t('filters.outcome')} className="w-full">
               <span className="truncate">
                 {draft.outcome === ALL_VALUE
                   ? t('filters.allOutcomes')
@@ -299,7 +299,7 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
                     <div className="space-y-1">
                       <p className="flex items-center gap-1 text-xs text-muted-foreground">
                         <ClockIcon className="size-3" aria-hidden />
-                        {formatDate(event.created_at)}
+                        {formatDate(event.created_at, locale)}
                       </p>
                       <OutcomeBadge outcome={event.outcome} />
                     </div>
@@ -376,6 +376,7 @@ function Metric({
 }
 
 function AuditDetail({ event, company }: { event: AuditEvent | null; company: boolean }) {
+  const locale = useLocale()
   const t = useTranslations('appSettings.audit.detail')
   if (!event) {
     return <aside className="moldy-panel p-4 text-sm text-muted-foreground">{t('empty')}</aside>
@@ -392,7 +393,7 @@ function AuditDetail({ event, company }: { event: AuditEvent | null; company: bo
         <ShieldIcon className="mt-0.5 size-4 text-muted-foreground" aria-hidden />
         <div className="min-w-0">
           <h3 className="truncate text-sm font-semibold text-foreground">{event.action}</h3>
-          <p className="text-xs text-muted-foreground">{formatDate(event.created_at)}</p>
+          <p className="text-xs text-muted-foreground">{formatDate(event.created_at, locale)}</p>
         </div>
       </div>
 

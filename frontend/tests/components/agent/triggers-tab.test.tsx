@@ -47,10 +47,10 @@ describe('TriggersTab', () => {
     const user = userEvent.setup()
     render(<TriggersTab agentId="agent-1" onRequestDelete={vi.fn()} />)
 
-    await user.click(screen.getByRole('button', { name: '자동 실행 추가' }))
+    await user.click(screen.getByRole('button', { name: '예약 실행 추가' }))
 
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '스케줄' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '예약 실행' })).toBeInTheDocument()
   })
 
   it('edits an existing trigger from the agent settings schedule tab', async () => {
@@ -59,13 +59,13 @@ describe('TriggersTab', () => {
 
     await user.click(screen.getAllByRole('button', { name: '수정' })[0])
     await user.clear(screen.getByPlaceholderText('예: 매일 아침 뉴스 요약'))
-    await user.type(screen.getByPlaceholderText('예: 매일 아침 뉴스 요약'), '수정된 스케줄')
-    await user.click(screen.getByRole('button', { name: '스케줄 수정' }))
+    await user.type(screen.getByPlaceholderText('예: 매일 아침 뉴스 요약'), '수정된 예약 실행')
+    await user.click(screen.getByRole('button', { name: '예약 실행 수정' }))
 
     await waitFor(() => expect(mockUpdateTriggerAsync).toHaveBeenCalledTimes(1))
     expect(mockUpdateTriggerAsync).toHaveBeenCalledWith({
       triggerId: 'trigger-1',
-      data: expect.objectContaining({ name: '수정된 스케줄' }),
+      data: expect.objectContaining({ name: '수정된 예약 실행' }),
     })
   })
 })

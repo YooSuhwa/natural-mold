@@ -122,7 +122,7 @@ describe('SkillsPage', () => {
   it('스튜디오 목록을 표(DataTable)로 렌더한다 — Phase 2', () => {
     render(<SkillsPageClient />)
 
-    expect(screen.getByRole('tab', { name: '전체 1개' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '전체 1개' })).toBeInTheDocument()
     expect(screen.getByPlaceholderText('스킬 검색')).toBeInTheDocument()
     expect(screen.getByRole('table')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /스킬/ })).toBeInTheDocument()
@@ -135,7 +135,9 @@ describe('SkillsPage', () => {
   it('표 행에 상태·평가 요약 배지를 보여준다', () => {
     render(<SkillsPageClient />)
 
-    expect(screen.getByText('검증됨')).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /Korea Weather/ })).toHaveTextContent(
+      /공개됨|로컬\/초안/,
+    )
     expect(screen.getByText('평가 92%')).toBeInTheDocument()
   })
 
@@ -143,13 +145,13 @@ describe('SkillsPage', () => {
     const user = userEvent.setup()
     render(<SkillsPageClient />)
 
-    await user.click(screen.getByRole('checkbox', { name: '행 선택' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Korea Weather 선택' }))
     expect(screen.getByTestId('skill-bulk-bar')).toHaveTextContent('1개 선택됨')
 
     await user.click(screen.getByRole('button', { name: '선택 해제' }))
 
     expect(screen.queryByTestId('skill-bulk-bar')).not.toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: '행 선택' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Korea Weather 선택' })).not.toBeChecked()
   })
 
   it('행 선택 시 벌크 바가 뜨고 일괄 삭제 확인에 이름을 열거한다', async () => {
@@ -204,14 +206,35 @@ describe('SkillsPage', () => {
     expect(mockToastSuccess).toHaveBeenCalled()
   })
 
+  it('shows one creation path on first use and never reports failure as empty', async () => {
+    mockUseSkills.mockReturnValue({ data: [], isLoading: false })
+    const view = render(<SkillsPageClient />)
+    expect(await screen.findByRole('button', { name: '대화로 첫 스킬 만들기' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '대화로 만들기' })).toBeNull()
+    mockUseSkills.mockReturnValue({ isError: true, error: new Error(), refetch: vi.fn() })
+    view.rerender(<SkillsPageClient />)
+    expect(screen.queryByText('아직 스킬이 없어요')).toBeNull()
+  })
+  it('keeps zero-result filters and restores the full set on reset', async () => {
+    const user = userEvent.setup()
+    render(<SkillsPageClient />)
+    await user.click(screen.getByRole('button', { name: '텍스트 0개' }))
+    expect(screen.getByText('조건에 맞는 스킬이 없어요')).toBeVisible()
+    expect(screen.getByRole('button', { name: '패키지 1개' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '조건 초기화' }))
+    expect(screen.getByText('Korea Weather')).toBeVisible()
+  })
   it('filters skills from the shared tab row', async () => {
     const user = userEvent.setup()
     render(<SkillsPageClient />)
 
-    await user.click(screen.getByRole('tab', { name: /패키지/ }))
+    await user.click(screen.getByRole('button', { name: /패키지 1개/ }))
 
-    expect(mockUseSkills).toHaveBeenLastCalledWith({ kind: 'package' })
-    expect(screen.getByRole('tab', { name: '패키지 1개' })).toHaveAttribute('aria-selected', 'true')
+    expect(mockUseSkills).toHaveBeenLastCalledWith()
+    expect(screen.getByRole('button', { name: '패키지 1개' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
   })
 
   it('filters skills from compact state chips', async () => {

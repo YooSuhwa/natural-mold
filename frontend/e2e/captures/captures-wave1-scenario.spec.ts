@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { API_BASE, apiGetJson, apiPostJson, expect, isRecord, test, type CsrfHeaders } from '../fixtures'
 import {
@@ -11,7 +12,7 @@ import { scriptedModelId } from '../helpers/scripted-model'
 
 const WAVE = 'wave1-scenario'
 const OPENWIKI_TEMPLATE_NAME = 'OpenWiki 문서화 에이전트'
-const FINAL_TEXT = 'E2E LangGraph v3 validation complete'
+const FINAL_TEXT = '주간 보고서 작성을 마쳤어요.'
 const CODE_ARTIFACT = 'wave1_demo.py'
 
 async function findOpenWikiTemplateId(request: APIRequestContext): Promise<string> {
@@ -98,12 +99,12 @@ test.describe('Wave 1 scenario captures', () => {
       request,
       csrfHeaders,
       setup.parentAgentId,
-      'Wave1 미션 런',
+      '주간 보고서와 진행률 계산',
     )
     await gotoChat(page, setup.parentAgentId, missionConversationId)
     await sendMessage(
       page,
-      `바이럴 리포트 준비해줘 E2E_LANGGRAPH_V3 code_artifact=true subagent=${setup.childRuntimeName}`,
+      examples.ko.tour.LANGGRAPH_V3_CODE,
     )
 
     const missionControl = page.locator('[data-moldy-mission-control]')
@@ -128,7 +129,7 @@ test.describe('Wave 1 scenario captures', () => {
 
     await expect(missionControl).toBeVisible()
     await missionControl.getByText(/작업 계획|Task plan/).click()
-    await expect(missionControl.getByText('Collect LangGraph v3 runtime evidence')).toBeVisible({
+    await expect(missionControl.getByText('이번 주 자료 수집')).toBeVisible({
       timeout: 10_000,
     })
     await settle(page)
@@ -137,7 +138,7 @@ test.describe('Wave 1 scenario captures', () => {
 
     const subagentSummary = page.locator('[data-moldy-subagent-summary]').first()
     await expect(subagentSummary).toBeVisible({ timeout: 30_000 })
-    await expect(subagentSummary).toContainText('E2E subagent')
+    await expect(subagentSummary).toContainText('자료 조사를 마쳤어요')
     await settle(page)
     await capture(page, WAVE, '05-subagent-pill-summary.png')
 
@@ -154,10 +155,10 @@ test.describe('Wave 1 scenario captures', () => {
       request,
       csrfHeaders,
       setup.parentAgentId,
-      'Wave1 캐럿 데모',
+      '회의 준비 순서',
     )
     await gotoChat(page, setup.parentAgentId, caretConversationId)
-    await sendMessage(page, '느린 답변으로 스트리밍을 보여줘 E2E_SLOW_STREAM')
+    await sendMessage(page, examples.ko.tour.SLOW_STREAM)
     const stopButton = page.locator('[data-moldy-stop-button="true"]:visible').last()
     await stopButton.waitFor({ state: 'visible', timeout: 30_000 })
     await page.waitForTimeout(1_800)

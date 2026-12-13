@@ -3,6 +3,7 @@
 import { use, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { marketCopy } from '@/lib/display/resource-copy'
 import { useTranslations } from 'next-intl'
 import { ChevronLeftIcon } from 'lucide-react'
 
@@ -79,6 +80,7 @@ export default function MarketplaceItemDetailPage({ params }: PageProps) {
     }
   }
 
+  const copy = marketCopy(item, tCard)
   return (
     <div className="moldy-app-surface flex flex-1 flex-col overflow-auto">
       <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-6 py-7 pb-20 md:px-8">
@@ -100,8 +102,8 @@ export default function MarketplaceItemDetailPage({ params }: PageProps) {
           />
           <PageHeader
             className="flex-1"
-            title={item.name}
-            description={item.description ?? undefined}
+            title={copy.name}
+            description={copy.description ?? undefined}
             action={
               <div className="flex items-center gap-2">
                 {canInstall ? (

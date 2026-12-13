@@ -62,7 +62,7 @@ const SPECS: Record<PublicationState, Spec> = {
   disabled: {
     labelKey: 'publication.disabled',
     icon: BanIcon,
-    className: 'bg-destructive/10 text-destructive',
+    className: 'bg-status-danger-bg text-status-danger-text',
   },
 }
 

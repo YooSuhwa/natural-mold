@@ -1,6 +1,6 @@
 .portrait {
   display: block;
-  width: min(100%, 9rem);
+  width: 100%;
   height: auto;
   margin-inline: auto;
   pointer-events: none;

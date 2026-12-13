@@ -189,6 +189,7 @@ const publicActivityFields: Readonly<Record<string, readonly string[]>> = {
     'tokens_per_second',
   ],
   'moldy.file_event': ['id', 'version_id', 'op'],
+  'moldy.file_registration_failed': ['failed'],
   'moldy.agent_memo_proposed': ['scope', 'id'],
   'moldy.subagent_todos': ['todos'],
   'moldy.run_steer': ['conversation_id', 'run_id', 'steer_id', 'status'],
@@ -244,6 +245,8 @@ export function parsePublicActivities(raw: unknown): AgUiActivitySnapshot[] {
     let content: Record<string, unknown>
     if (memoryKinds.has(event.activityType)) {
       content = memoryPointer(event.content)
+      if (typeof event.content.public_tool_call_id === 'string')
+        content.public_tool_call_id = event.content.public_tool_call_id
     } else {
       if (!Object.hasOwn(publicActivityFields, event.activityType)) continue
       content = pick(event.content, publicActivityFields[event.activityType])
@@ -477,9 +480,12 @@ function publicTranscript(
           ? {
               ...identity,
               role: 'user',
-              content,
+              content:
+                !message.subagentRunId && message.name === 'moldy_goal_followup' ? '' : content,
               ...(!message.subagentRunId &&
-                (isInboxAuthor(message.name) || isSteerAuthor(message.name)) && {
+                (isInboxAuthor(message.name) ||
+                  isSteerAuthor(message.name) ||
+                  message.name === 'moldy_goal_followup') && {
                   name: message.name,
                 }),
             }

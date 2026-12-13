@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { Activity, Loader2, Trash2, Zap } from 'lucide-react'
@@ -350,9 +351,7 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
                 />
               </div>
               {isEmbedding ? (
-                <p className="moldy-ui-caption text-muted-foreground">
-                  {t('kind.defaultDisabled')}
-                </p>
+                <p className="text-xs text-muted-foreground">{t('kind.defaultDisabled')}</p>
               ) : null}
 
               <Separator />
@@ -420,6 +419,8 @@ function ModelHealthPanel({
   provider: string
   defaultCredentialId: string | null
 }) {
+  const locale = useLocale()
+
   const t = useTranslations('model.editDialog')
   const { data: healthEntries } = useModelHealth()
   const { data: credentials } = useCredentials()
@@ -464,21 +465,21 @@ function ModelHealthPanel({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3">
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-xs font-semibold">{t('health.latestProbe')}</p>
-          {latest ? (
+          {latest?.status && latest.checked_at ? (
             <div className="flex flex-wrap items-center gap-2">
               <StatusChip variant={latest.status} />
               {typeof latest.latency_ms === 'number' && (
                 <span className="text-xs text-muted-foreground">{latest.latency_ms} ms</span>
               )}
-              <span className="moldy-ui-micro text-muted-foreground">
-                {formatDisplayDateTime(latest.checked_at)}
+              <span className="text-xs text-muted-foreground">
+                {formatDisplayDateTime(latest.checked_at, { locale })}
               </span>
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">{t('health.empty')}</p>
           )}
           {latest?.error_message && (
-            <p className="line-clamp-2 break-words moldy-ui-micro text-destructive">
+            <p className="line-clamp-2 break-words text-xs text-destructive">
               {latest.error_kind}: {latest.error_message}
             </p>
           )}

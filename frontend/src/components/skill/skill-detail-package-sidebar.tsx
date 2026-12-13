@@ -71,7 +71,7 @@ export function SkillDetailPackageSidebar({
           <div className="flex gap-1">
             <Button
               size="sm"
-              className="h-6 flex-1 moldy-ui-caption"
+              className="h-6 flex-1 text-xs"
               onClick={onAddFile}
               disabled={addPending || !newPath.trim()}
             >
@@ -80,7 +80,7 @@ export function SkillDetailPackageSidebar({
             <Button
               size="sm"
               variant="outline"
-              className="h-6 flex-1 moldy-ui-caption"
+              className="h-6 flex-1 text-xs"
               onClick={onCancelAdd}
             >
               {t('cancel')}
@@ -90,7 +90,7 @@ export function SkillDetailPackageSidebar({
       ) : null}
       <SkillPackageTree files={files} selectedPath={selectedPath} onSelect={onSelect} />
       {dirtyCount > 0 ? (
-        <p className="mt-3 moldy-ui-micro text-muted-foreground">
+        <p className="mt-3 text-xs text-muted-foreground">
           {t('unsavedCount', { count: dirtyCount })}
         </p>
       ) : null}

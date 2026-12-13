@@ -8,6 +8,13 @@ import type {
 } from '@/lib/types'
 
 export const triggersApi = {
+  preview: (timezone: string, expression?: string) => {
+    const params = new URLSearchParams({ timezone })
+    if (expression) params.set('expression', expression)
+    return apiFetch<{ minimum_minutes: number; next_runs: string[] }>(
+      '/api/triggers/preview?' + params,
+    )
+  },
   listAll: () => apiFetch<AgentTrigger[]>('/api/triggers'),
   summary: () => apiFetch<TriggerSummary>('/api/triggers/summary'),
   list: (agentId: string) => apiFetch<AgentTrigger[]>(`/api/agents/${agentId}/triggers`),

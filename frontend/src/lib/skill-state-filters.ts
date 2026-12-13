@@ -68,6 +68,19 @@ export function skillMatchesStateFilter(skill: Skill, state: SkillStateFilter): 
   }
 }
 
+export function skillListStatus(skill: Skill) {
+  for (const state of [
+    'needs_credentials',
+    'evaluation_failed',
+    'needs_rerun',
+    'published',
+    'local_draft',
+  ] as const) {
+    if (skillMatchesStateFilter(skill, state)) return state
+  }
+  return null
+}
+
 export function skillMatchesSearch(skill: Skill, query: string): boolean {
   if (!query) return true
   return [skill.name, skill.slug, skill.description, skill.version, skill.kind]

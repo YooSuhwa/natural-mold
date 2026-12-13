@@ -46,7 +46,7 @@ describe('ToolCatalog', () => {
 
     expect(card).toHaveClass('moldy-resource-card')
     expect(card.className).toMatch(/\bmoldy-tone-card-sky\b/)
-    expect(card.querySelector('svg')?.parentElement?.className).toMatch(/\bmoldy-tone-icon-sky\b/)
+    expect(card.querySelector('svg')?.parentElement?.className).toMatch(/\bmoldy-tone-card-sky\b/)
   })
 
   it('uses Korean empty state copy after filtering', async () => {

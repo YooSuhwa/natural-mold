@@ -53,10 +53,13 @@ export interface DataTableProps<T> {
   filters?: FilterDef[]
   onRowClick?: (row: T) => void
   pageSize?: number
+  initialPage?: number
   loading?: boolean
   emptyTitle?: string
   emptyDescription?: string
   emptyAction?: ReactNode
+  compactRows?: boolean
+  getRowLabel?: (row: T) => string
   enableRowSelection?: boolean
   onRowSelectionChange?: (rows: T[]) => void
   rowSelectionState?: RowSelectionState
@@ -76,10 +79,13 @@ export function DataTable<T>({
   filters,
   onRowClick,
   pageSize = 10,
+  initialPage = 0,
   loading = false,
   emptyTitle,
   emptyDescription,
   emptyAction,
+  compactRows = false,
+  getRowLabel,
   enableRowSelection = false,
   onRowSelectionChange,
   rowSelectionState,
@@ -127,7 +133,11 @@ export function DataTable<T>({
         ),
         cell: ({ row }) => (
           <Checkbox
-            aria-label={t('selectRow')}
+            aria-label={
+              getRowLabel
+                ? t('selectNamedRow', { name: getRowLabel(row.original) })
+                : t('selectRow')
+            }
             checked={row.getIsSelected()}
             disabled={!row.getCanSelect()}
             onCheckedChange={(value) => row.toggleSelected(Boolean(value))}
@@ -139,7 +149,7 @@ export function DataTable<T>({
       } as ColumnDef<T, unknown>,
       ...columns,
     ] as ColumnDef<T, unknown>[]
-  }, [columns, enableRowSelection, t])
+  }, [columns, enableRowSelection, getRowLabel, t])
 
   const resolveRowId = useMemo(() => {
     if (getRowId) return getRowId
@@ -180,7 +190,7 @@ export function DataTable<T>({
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     autoResetPageIndex: false,
-    initialState: { pagination: { pageSize } },
+    initialState: { pagination: { pageSize, pageIndex: initialPage } },
   })
 
   useEffect(() => {
@@ -242,9 +252,13 @@ export function DataTable<T>({
           {searchable && (
             <SearchInput
               containerClassName="w-full sm:w-72"
+              aria-label={searchPlaceholder ?? t('searchPlaceholder')}
               placeholder={searchPlaceholder ?? t('searchPlaceholder')}
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                table.setPageIndex(0)
+              }}
             />
           )}
           {filters?.map((filter) => (
@@ -252,19 +266,20 @@ export function DataTable<T>({
               key={filter.columnId}
               filter={filter}
               value={(table.getColumn(filter.columnId)?.getFilterValue() as string) ?? ''}
-              onValueChange={(value) =>
+              onValueChange={(value) => {
+                if (value === 'all') table.setPageIndex(0)
                 table
                   .getColumn(filter.columnId)
                   ?.setFilterValue(value === 'all' ? undefined : value)
-              }
+              }}
             />
           ))}
           {toolbar && <div className="ml-auto flex items-center gap-2">{toolbar}</div>}
         </div>
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-border/70 bg-card/90 shadow-[var(--moldy-shadow-card)]">
-        <Table>
+      <div className="@container overflow-hidden rounded-2xl border border-border/70 bg-card/90">
+        <Table data-compact-rows={compactRows || undefined}>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
@@ -339,7 +354,18 @@ export function DataTable<T>({
                   }
                 >
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>
+                    <TableCell key={cell.id} data-column={cell.column.id}>
+                      {compactRows &&
+                        typeof cell.column.columnDef.header === 'string' &&
+                        cell.column.columnDef.header && (
+                          <span
+                            aria-hidden="true"
+                            data-cell-label=""
+                            className="hidden text-xs font-medium text-muted-foreground"
+                          >
+                            {cell.column.columnDef.header}
+                          </span>
+                        )}
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   ))}
@@ -398,7 +424,10 @@ function DataTableFilter({
   return (
     <Select value={value || 'all'} onValueChange={(v) => v !== null && onValueChange(v)}>
       <SelectTrigger className="h-8 w-40" aria-label={filter.label}>
-        <SelectValue placeholder={filter.label} />
+        <SelectValue placeholder={filter.label}>
+          {filter.options.find((option) => option.value === value)?.label ??
+            t('allFilter', { label: filter.label })}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="all">{t('allFilter', { label: filter.label })}</SelectItem>

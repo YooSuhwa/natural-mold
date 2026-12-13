@@ -254,7 +254,7 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
       await capture(page, '03-completed-thread-with-subagent.png')
 
       await page.setViewportSize(DESKTOP_VIEWPORT)
-      const parityArtifactRail = page.getByRole('complementary')
+      const parityArtifactRail = page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
       const { reportArtifactButton: parityReportArtifactButton } = await normalizeArtifactList(
         page,
         REPORT_FILE,
@@ -268,7 +268,7 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
 
       await captureAssistantThreadViewportMatrix(page)
 
-      await parityArtifactRail.getByRole('button', { name: 'Close panel' }).click()
+      await parityArtifactRail.getByRole('button', { name: '패널 닫기' }).click()
       await expect(parityArtifactRail).toBeHidden()
 
       await page.setViewportSize(MOBILE_VIEWPORT)
@@ -289,7 +289,7 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
       await page.mouse.move(1, 1)
 
       await page.getByRole('button', { name: /파일 패널|Artifacts/ }).click()
-      const artifactRail = page.getByRole('complementary')
+      const artifactRail = page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
       const reportArtifactButton = artifactRail
         .getByRole('button', { name: new RegExp(REPORT_FILE) })
         .last()
@@ -300,7 +300,7 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
       await expect(notesArtifactButton).toBeVisible()
       await reportArtifactButton.click()
       await expect(
-        page.getByRole('complementary').getByText('LangGraph v3 E2E Report'),
+        page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]')).getByText('LangGraph v3 E2E Report'),
       ).toBeVisible({ timeout: 20_000 })
       await capture(page, '06-artifact-rail-desktop.png')
 

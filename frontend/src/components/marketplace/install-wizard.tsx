@@ -63,7 +63,7 @@ export function InstallWizard({ item, open, onOpenChange }: InstallWizardProps) 
       <DialogShell open={open} onOpenChange={onOpenChange} size="lg" height="fixed">
         <DialogShell.Header title={t('title', { name: item.name })} />
         <DialogShell.Body>
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <div className="rounded-md border border-destructive/40 bg-status-danger-bg p-3 text-sm text-status-danger-text">
             {t('errors.loadVersion')}
           </div>
         </DialogShell.Body>
@@ -246,11 +246,11 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
                 className={cn(
                   'flex items-center gap-2 rounded-md px-2 py-1.5',
                   s === step
-                    ? 'bg-primary/15 font-medium text-primary-strong'
+                    ? 'bg-primary/15 font-medium text-primary-strong-text'
                     : 'text-muted-foreground',
                 )}
               >
-                <span className="inline-flex size-5 items-center justify-center rounded-full bg-muted moldy-ui-micro">
+                <span className="inline-flex size-5 items-center justify-center rounded-full bg-muted text-xs">
                   {i + 1}
                 </span>
                 <span className="capitalize">{t(`steps.${s}`)}</span>
@@ -261,7 +261,7 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
 
         <DialogShell.Body>
           {errorMessage ? (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            <div className="rounded-md border border-destructive/40 bg-status-danger-bg p-3 text-sm text-status-danger-text">
               {errorMessage}
             </div>
           ) : null}
@@ -475,7 +475,11 @@ function RequirementRow({
       ) : hasMatch ? (
         <Select value={value} onValueChange={(v) => onChange(v ?? SKIP_VALUE)}>
           <SelectTrigger>
-            <SelectValue placeholder={t('selectCredential')} />
+            <SelectValue placeholder={t('selectCredential')}>
+              {value === SKIP_VALUE
+                ? t('skip')
+                : (matched.find((c) => c.id === value)?.name ?? t('selectCredential'))}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={SKIP_VALUE}>{t('skip')}</SelectItem>
@@ -495,7 +499,7 @@ function RequirementRow({
           </p>
           <Link
             href="/settings/credentials"
-            className="mt-1 inline-block text-primary-strong hover:underline"
+            className="mt-1 inline-block text-primary-strong-text hover:underline"
           >
             {t('createCredential')}
           </Link>

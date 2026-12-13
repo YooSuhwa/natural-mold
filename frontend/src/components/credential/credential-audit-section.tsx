@@ -1,11 +1,14 @@
 'use client'
 
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 
 import { useCredentialAuditLogs } from '@/lib/hooks/use-credentials'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
 export function CredentialAuditSection({ credentialId }: { credentialId: string }) {
+  const locale = useLocale()
+
   const t = useTranslations('credentials.detail')
   const { data: auditLogs } = useCredentialAuditLogs(credentialId, 10)
   return (
@@ -22,13 +25,13 @@ export function CredentialAuditSection({ credentialId }: { credentialId: string 
             >
               <div className="min-w-0">
                 <p className="font-medium">{log.action}</p>
-                <p className="moldy-ui-caption text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {log.source}
                   {log.error ? ` · ${log.error}` : ''}
                 </p>
               </div>
-              <span className="shrink-0 moldy-ui-caption text-muted-foreground">
-                {formatDisplayDateTime(log.created_at)}
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {formatDisplayDateTime(log.created_at, { locale })}
               </span>
             </li>
           ))}

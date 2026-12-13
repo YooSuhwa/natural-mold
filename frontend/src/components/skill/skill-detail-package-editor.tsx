@@ -1,5 +1,6 @@
 'use client'
 
+import { useConfirmDialog } from '@/components/shared/confirm-dialog'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
@@ -27,6 +28,7 @@ export function PackageSkillEditor({
   readonly skillId: string
 }) {
   const t = useTranslations('skill.detailDialog')
+  const { ask, dialog } = useConfirmDialog(skillId)
   const { data: skill } = useSkill(skillId)
   const { data: files } = useSkillFiles(skillId)
   const setFile = useSetSkillFile(skillId)
@@ -63,10 +65,10 @@ export function PackageSkillEditor({
   const currentDirty = selectedPath ? isDirty(selectedPath) : false
   const isSkillMd = selectedPath?.endsWith('SKILL.md') ?? false
 
-  function selectFile(path: string) {
+  async function selectFile(path: string) {
     if (path === selectedPath) return
     if (currentDirty) {
-      const ok = window.confirm(t('discardConfirm', { path: selectedPath ?? '' }))
+      const ok = await ask(t('discardConfirm', { path: selectedPath ?? '' }))
       if (!ok) return
       setDrafts((prev) => {
         const next = new Map(prev)
@@ -183,6 +185,7 @@ export function PackageSkillEditor({
     sidebarClassName: 'w-64',
     body: (
       <>
+        {dialog}
         <FileEditorPane
           skillId={skillId}
           selectedPath={selectedPath}

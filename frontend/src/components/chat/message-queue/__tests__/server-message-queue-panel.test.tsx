@@ -319,7 +319,7 @@ describe('ServerMessageQueuePanel', () => {
       const row = document.querySelector<HTMLElement>('[data-moldy-queue-item="input-3"]')
       if (!row) throw new Error('Missing queued agent input')
 
-      expect(within(row).getByText('서브에이전트 결과 · 리서처 · 완료')).toBeVisible()
+      expect(within(row).getByText('하위 에이전트 결과 · 리서처 · 완료')).toBeVisible()
       expect(within(row).getByText('Three vendors found.')).toBeVisible()
       expect(row).not.toHaveTextContent('task-notification')
       expect(within(row).queryByRole('button', { name: 'Steer' })).toBeNull()
@@ -375,7 +375,7 @@ describe('ServerMessageQueuePanel', () => {
       expect(list).toHaveBeenCalledWith('conversation-1', expect.any(AbortSignal))
       const heldRow = held.closest('li')
       if (!heldRow) throw new Error('Missing held row')
-      expect(heldRow).toHaveTextContent('서브에이전트 결과 · 리서처 · 완료')
+      expect(heldRow).toHaveTextContent('하위 에이전트 결과 · 리서처 · 완료')
       expect(heldRow).toHaveTextContent('Three vendors found.')
       expect(within(heldRow).queryByRole('button')).toBeNull()
 

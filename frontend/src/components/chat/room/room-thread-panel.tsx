@@ -1,5 +1,7 @@
 'use client'
 
+import { escapeWithin } from '@/lib/display/escape-within'
+
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeftIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -234,12 +236,7 @@ export function RoomThreadPanel({
       ref={root}
       aria-label={t('title')}
       className="moldy-panel flex h-full min-h-0 min-w-0 flex-col"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && !e.defaultPrevented) {
-          e.preventDefault()
-          close()
-        }
-      }}
+      {...escapeWithin(close)}
     >
       <header className="flex items-center gap-2 border-b p-2">
         <Button

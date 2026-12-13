@@ -49,14 +49,14 @@ function CompanyProfileCard({ scope }: { scope: CompanyScope }) {
           {stats.map((stat) =>
             stat.value === undefined ? null : (
               <div key={stat.key} className="moldy-muted-panel p-3">
-                <dt className="moldy-ui-caption text-muted-foreground">{t(stat.key)}</dt>
+                <dt className="text-xs text-muted-foreground">{t(stat.key)}</dt>
                 <dd className="text-lg font-semibold tabular-nums">{stat.value}</dd>
               </div>
             ),
           )}
           {runs !== undefined && runs !== null ? (
             <div className="moldy-muted-panel p-3" data-testid="company-active-runs">
-              <dt className="moldy-ui-caption text-muted-foreground">{t('activeRuns')}</dt>
+              <dt className="text-xs text-muted-foreground">{t('activeRuns')}</dt>
               <dd className="text-lg font-semibold tabular-nums">
                 {t('activeRunsOf', {
                   used: formatDisplayNumber(runs),

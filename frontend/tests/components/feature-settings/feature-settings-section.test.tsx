@@ -295,7 +295,7 @@ describe('feature settings sections', () => {
 
     const toggle = await screen.findByTestId(`feature-${USER_STARTED}`)
     expect(toggle).toHaveAttribute('aria-disabled', 'true')
-    const reason = '이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜 주세요.'
+    const reason = '이 화면에서 ‘하위 에이전트의 별도 작업’ 기능을 먼저 켜 주세요.'
     expect(screen.getByTestId(`feature-${USER_STARTED}-reason`)).toHaveTextContent(reason)
     expect(toggle).toHaveAccessibleDescription(reason)
     expect(screen.getByTestId(`feature-${ASYNC}`)).not.toHaveAttribute('aria-disabled', 'true')
@@ -319,7 +319,7 @@ describe('feature settings sections', () => {
     render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
 
     const reason =
-      '회사 정책 → 기능에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.'
+      '회사 정책 → 기능에서 ‘하위 에이전트의 별도 작업’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.'
     for (const key of [ASYNC, USER_STARTED]) {
       const toggle = await screen.findByTestId(`feature-${key}`)
       expect(toggle).toHaveAttribute('aria-disabled', 'true')
@@ -337,7 +337,7 @@ describe('feature settings sections', () => {
     render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
 
     expect(await screen.findByTestId(`feature-${USER_STARTED}-reason`)).toHaveTextContent(
-      '이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜 주세요.',
+      '이 화면에서 ‘하위 에이전트의 별도 작업’ 기능을 먼저 켜 주세요.',
     )
     expect(screen.getByTestId(`feature-${ASYNC}`)).not.toHaveAttribute('aria-disabled', 'true')
     expect(screen.queryByTestId(`feature-${ASYNC}-reason`)).not.toBeInTheDocument()
@@ -360,7 +360,7 @@ describe('feature settings sections', () => {
     render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
 
     const reason =
-      '설치 운영자가 ‘백그라운드 서브에이전트’ 기능을 일시 중지했습니다. 운영자에게 문의해 주세요.'
+      '설치 운영자가 ‘하위 에이전트의 별도 작업’ 기능을 일시 중지했습니다. 운영자에게 문의해 주세요.'
     for (const key of [ASYNC, USER_STARTED]) {
       const toggle = await screen.findByTestId(`feature-${key}`)
       expect(toggle).toHaveAttribute('aria-disabled', 'true')
@@ -376,7 +376,7 @@ describe('feature settings sections', () => {
 
     const blocked = await screen.findByTestId(`feature-${USER_STARTED}`)
     expect(blocked).toHaveAccessibleDescription(
-      '회사 관리자가 이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜야 합니다.',
+      '회사 관리자가 이 화면에서 ‘하위 에이전트의 별도 작업’ 기능을 먼저 켜야 합니다.',
     )
     expect(screen.queryByText(/먼저 켜 주세요/)).not.toBeInTheDocument()
     const plain = screen.getByTestId(`feature-${ASYNC}`)
@@ -392,7 +392,7 @@ describe('feature settings sections', () => {
     render(<OrganizationFeaturesSection orgId="org-1" canEdit={false} />)
 
     expect(await screen.findByTestId(`feature-${USER_STARTED}`)).toHaveAccessibleDescription(
-      '조직 관리자가 이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜야 합니다.',
+      '조직 관리자가 이 화면에서 ‘하위 에이전트의 별도 작업’ 기능을 먼저 켜야 합니다.',
     )
     expect(screen.getByTestId(`feature-${ASYNC}`)).toHaveAccessibleDescription(
       '조직 관리자만 바꿀 수 있습니다.',
@@ -500,11 +500,11 @@ describe('feature settings sections', () => {
     render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
 
     expect(await screen.findByTestId(`limit-${MAX_CONCURRENT}-applies-to`)).toHaveTextContent(
-      '적용 대상: 백그라운드 서브에이전트',
+      '적용 대상: 하위 에이전트의 별도 작업',
     )
     expect(
       screen.getByTestId('limit-agents.async_subagents.parent_auto_runs-applies-to'),
-    ).toHaveTextContent('적용 대상: 백그라운드 서브에이전트, 다른 대화에 요청 보내기')
+    ).toHaveTextContent('적용 대상: 하위 에이전트의 별도 작업, 다른 대화에 요청 보내기')
     const select = screen.getByTestId(`limit-${MAX_CONCURRENT}`)
     expect(select).toBeEnabled()
     expect(select).not.toHaveAccessibleDescription()
@@ -534,7 +534,7 @@ describe('feature settings sections', () => {
     const select = await screen.findByTestId(`limit-${MAX_CONCURRENT}`)
     expect(select).toBeDisabled()
     expect(select).toHaveValue('5')
-    const reason = '이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜 주세요.'
+    const reason = '이 화면에서 ‘하위 에이전트의 별도 작업’ 기능을 먼저 켜 주세요.'
     expect(screen.getByTestId(`limit-${MAX_CONCURRENT}-reason`)).toHaveTextContent(reason)
     expect(select).toHaveAccessibleDescription(reason)
     expect(screen.getByTestId(`limit-${MAX_CONCURRENT}-applied`)).toHaveTextContent(
@@ -557,7 +557,7 @@ describe('feature settings sections', () => {
     expect(select).toHaveValue('')
     expect(select).toHaveDisplayValue('회사 설정 따르기')
     expect(select).toHaveAccessibleDescription(
-      '회사 정책 → 기능에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.',
+      '회사 정책 → 기능에서 ‘하위 에이전트의 별도 작업’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.',
     )
   })
 
@@ -589,7 +589,7 @@ describe('feature settings sections', () => {
     render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
 
     const select = await screen.findByTestId(`limit-${limit.key}`)
-    expect(screen.getByLabelText('동시 백그라운드 작업 수')).toBe(select)
+    expect(screen.getByLabelText('동시에 실행할 별도 작업 수')).toBe(select)
     expect(select).toHaveValue('')
     expect(screen.getByRole('option', { name: '회사 설정 따르기' })).toBeInTheDocument()
     expect(screen.getByTestId(`limit-${limit.key}-applied`)).toHaveTextContent('현재 적용: 3')
@@ -599,7 +599,7 @@ describe('feature settings sections', () => {
     await waitFor(() => expect(select).toHaveValue('2'))
     expect(screen.getByTestId(`limit-${limit.key}-applied`)).toHaveTextContent('현재 적용: 2')
     expect(
-      screen.getByText(/admin@example\.test.*동시 백그라운드 작업 수: 기본값 → 2/),
+      screen.getByText(/admin@example\.test.*동시에 실행할 별도 작업 수: 기본값 → 2/),
     ).toBeInTheDocument()
 
     await userEvent.selectOptions(select, '')
@@ -655,7 +655,7 @@ describe('feature settings sections', () => {
     render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
 
     const select = await screen.findByTestId('limit-agents.async_subagents.max_open')
-    expect(screen.getByLabelText('끝나지 않은 백그라운드 작업 수')).toBe(select)
+    expect(screen.getByLabelText('끝나지 않은 별도 작업 수')).toBe(select)
     expect(
       screen.getByText(
         '한 대화가 동시에 가질 수 있는 끝나지 않은 작업 수입니다. 실행 중, 차례 대기, 승인 대기 작업을 모두 셉니다. 넘으면 새 작업을 받지 않습니다.',

@@ -56,6 +56,24 @@ def wire(events: Sequence[BaseEvent]) -> list[dict[str, Any]]:
     return [item.model_dump(mode="json", by_alias=True, exclude_none=True) for item in events]
 
 
+@pytest.mark.parametrize(
+    ("stamp", "expected"),
+    [
+        ("2026-01-01T09:00:00.123+09:00", 1767225600123),
+        (None, None),
+        ("bad", None),
+        ("2026-01-01T09:00:00", None),
+    ],
+)
+def test_public_event_time_comes_only_from_the_stored_instant(
+    stamp: str | None, expected: int | None
+) -> None:
+    entry = event("messages", {"id": "reply", "type": "ai", "content": "Hello"})
+    entry["timestamp"] = stamp
+    rows = wire(projector().project(entry))
+    assert rows and all(item.get("timestamp") == expected for item in rows)
+
+
 def test_permissions_require_the_witnessed_call_and_exact_namespace() -> None:
     stream = projector()
     issued = stream.project(

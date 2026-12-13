@@ -1,3 +1,4 @@
+import { examples } from './shareable.cjs'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { API_BASE, apiPostJson, isRecord, test, type CsrfHeaders } from '../fixtures'
 import {
@@ -59,7 +60,7 @@ test.describe('Wave 6 — chat enhancement captures', () => {
     test.setTimeout(600_000)
     await page.setViewportSize(DESKTOP_VIEWPORT)
     const setup = await setupLangGraphV3Agent(request)
-    const { parentAgentId: agentId, childAgentId, childRuntimeName, csrfHeaders } = setup
+    const { parentAgentId: agentId, childAgentId, csrfHeaders } = setup
 
     type Step = { readonly file: string; readonly title: string; readonly run: (cid: string) => Promise<void> }
 
@@ -71,45 +72,45 @@ test.describe('Wave 6 — chat enhancement captures', () => {
     const steps: Step[] = [
       {
         file: '01-ask-user-single.png',
-        title: 'ask_user single',
+        title: '간식 선택',
         run: async (cid) => {
-          await send(cid, 'E2E_ASK_USER_FRUIT')
+          await send(cid, examples.ko.tour.ASK_USER_FRUIT)
           await page.getByText(/어떤 과일이 좋아요|🍎 사과/).last().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
           await page.waitForTimeout(500)
         },
       },
       {
         file: '02-ask-user-multi.png',
-        title: 'ask_user multi-select',
+        title: '관심 운동 선택',
         run: async (cid) => {
-          await send(cid, 'E2E_ASK_USER_MULTI')
+          await send(cid, examples.ko.tour.ASK_USER_MULTI)
           await page.getByText(/복수 선택|러닝|클라이밍/).last().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
           await page.waitForTimeout(500)
         },
       },
       {
         file: '03-ask-user-text.png',
-        title: 'ask_user free text',
+        title: '안내문 말투',
         run: async (cid) => {
-          await send(cid, 'E2E_ASK_USER_TEXT')
+          await send(cid, examples.ko.tour.ASK_USER_TEXT)
           await page.getByText(/톤을 자유롭게|어떤 톤으로/).last().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
           await page.waitForTimeout(500)
         },
       },
       {
         file: '04-ask-user-question-flow.png',
-        title: 'ask_user question flow',
+        title: '여행 계획',
         run: async (cid) => {
-          await send(cid, 'E2E_ASK_USER_FLOW')
+          await send(cid, examples.ko.tour.ASK_USER_FLOW)
           await page.getByText(/여행 선호 조사|어디로 떠나/).last().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
           await page.waitForTimeout(500)
         },
       },
       {
         file: '05-search-expanded.png',
-        title: 'web search expanded',
+        title: '개발 자료 검색',
         run: async (cid) => {
-          await send(cid, 'E2E_SEARCH_GROUP')
+          await send(cid, examples.ko.tour.SEARCH_GROUP)
           await settleStream(page)
           const groupHeader = page.getByText(/웹 검색|검색|tavily/).first()
           await groupHeader.click().catch(() => {})
@@ -118,33 +119,31 @@ test.describe('Wave 6 — chat enhancement captures', () => {
       },
       {
         file: '06-genui-chart-colored.png',
-        title: 'recolored generative-UI chart',
+        title: '주간 실적 추이',
         run: async (cid) => {
-          await send(cid, 'E2E_UI_DATA_CHART')
-          await page.getByTestId('data-ui-chart').last().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
+          await send(cid, examples.ko.tour.UI_DATA_CHART)
+          await page.getByTestId('data-ui-chart').last().waitFor({ state: 'visible', timeout: 30_000 })
           await settleStream(page)
         },
       },
       {
         file: '07-todos-plan.png',
-        title: 'write_todos plan',
+        title: '조사 계획',
         run: async (cid) => {
-          await send(cid, `E2E_LANGGRAPH_V3 slow_subagent=true subagent=${childRuntimeName}`)
+          await send(cid, examples.ko.tour.LANGGRAPH_V3_SLOW)
           const runId = await waitForActiveRun(request, cid).catch(() => '')
-          await page.getByText(/Collect LangGraph v3 runtime evidence/).waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
+          await page.getByText(/진행 상황 검토/).first().waitFor({ state: 'visible', timeout: 30_000 })
           if (runId) await waitForRunStatus(request, cid, runId, 'interrupted').catch(() => {})
           await page.waitForTimeout(1_500)
         },
       },
       {
         file: '08-agent-summary-popover.png',
-        title: 'agent summary popover',
+        title: '업무 소개',
         run: async (cid) => {
           await gotoChat(page, agentId, cid)
           await page.waitForTimeout(1_500)
-          const info = page.locator('header button, [data-slot="chat-header"] button').first()
-          await info.hover().catch(() => {})
-          await info.click().catch(() => {})
+          await page.getByRole('button', { name: '에이전트 정보', exact: true }).click({ timeout: 15_000 })
           await page.waitForTimeout(800)
         },
       },
@@ -157,7 +156,7 @@ test.describe('Wave 6 — chat enhancement captures', () => {
           await step.run(cid)
           await capture(page, WAVE, step.file)
         } catch (error) {
-          console.warn(`[capture-tour] enhancement ${step.file} failed: ${String(error)}`)
+          throw new Error(`Chat capture failed for ${step.file}`, { cause: error })
         }
       }
     } finally {

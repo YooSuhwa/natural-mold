@@ -1,10 +1,11 @@
 'use client'
 
-import { Suspense } from 'react'
+import { Suspense, useContext, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 
 import { AuthAlert } from '@/components/auth/AuthAlert'
+import { OfficeSproutSignals } from '@/components/auth/office-sprout-signals'
 import { LoginForm } from '@/components/auth/LoginForm'
 import { SsoLoginOptions } from '@/components/auth/SsoLoginOptions'
 import { useLogin } from '@/lib/hooks/useAuth'
@@ -19,6 +20,10 @@ function LoginPageInner() {
   const login = useLogin()
   const discovery = useSsoDiscovery()
   const ldap = useLdapLogin()
+  const sprout = useContext(OfficeSproutSignals)
+  useEffect(() => {
+    if (login.error || ldap.error) sprout?.failed()
+  }, [login.error, ldap.error, sprout])
 
   return (
     <>

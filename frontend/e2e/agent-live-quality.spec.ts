@@ -46,7 +46,7 @@ test('follows a bounded instruction through a live model chat', async ({
   test.setTimeout(150_000)
   const csrfHeaders = await loginApi(request)
   const agent = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
-    name: `E2E Live Quality ${Date.now()}`,
+    name: '업무 분석 도우미',
     description: 'Live provider instruction-following quality gate.',
     system_prompt:
       'Answer in one short Korean sentence. Include the exact marker MOLDY_LIVE_OK and the words 연결, 실행, 응답. Do not use tools, markdown, or extra commentary.',

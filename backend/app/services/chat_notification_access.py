@@ -258,9 +258,37 @@ async def resolve_work_destination(
 
 
 async def accessible_work_targets(
-    db: AsyncSession, ctx: OrgContext, ids: Collection[UUID]
+    db: AsyncSession,
+    ctx: OrgContext,
+    ids: Collection[UUID],
+    *,
+    labels: dict[UUID, str] | None = None,
 ) -> set[str]:
+    from app.conversation_gate.metadata import VisibleTitles
+
     found = await _authorized_destinations(db, ctx, ids, published=True)
+    if labels is not None and found:
+        titles = await VisibleTitles.for_list(db, ctx)
+        rows = await db.execute(
+            select(Conversation.id, Conversation.title, Conversation.agent_name_snapshot).where(
+                Conversation.id.in_({dest.conversation_id for dest in found.values()}),
+                private_scope_predicate(Conversation, ctx),
+                Conversation.source != ROOM_SOURCE,
+            )
+        )
+        current = {}
+        for cid, title, agent in rows:
+            current[cid] = " · ".join(
+                part for part in (await titles.title(title), await titles.title(agent)) if part
+            )
+        await titles.confirm(db, ctx)
+        labels.update(
+            {
+                key: current[dest.conversation_id]
+                for key, dest in found.items()
+                if current.get(dest.conversation_id)
+            }
+        )
     return {f"{WORK_TARGET}:{key}" for key in found}
 
 
