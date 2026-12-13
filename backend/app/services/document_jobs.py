@@ -21,6 +21,7 @@ from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import tenant_sessions
 from app.models.conversation_run import ConversationRun
+from app.services.document_cache import ParseKey, cache
 from app.storage.document_formats import DOCUMENT_MIMES
 
 ROOT = Path(__file__).resolve().parents[2] / "document-worker"
@@ -33,6 +34,11 @@ PARTS = {
     "xlsx": "xl/workbook.xml",
     "hwpx": "Contents/content.hpf",
 }
+
+
+def enabled_formats() -> dict[str, str]:
+    allowed = {s.strip().lower() for s in settings.document_parse_formats.split(",")}
+    return {k: v for k, v in DOCUMENT_MIMES.items() if k in allowed}
 
 
 def worker_available() -> bool:
@@ -351,6 +357,7 @@ class DocumentJobs:
         self, key: str, data: bytes, suffix: str, pages: list[int] | None = None
     ) -> tuple[str, int]:
         status = "ocr" if pages else "parsing"
+        selected = pages[:8] if pages else None
         for retry in range(2):
             await self.record(key, "queued")
             lease = None
@@ -361,7 +368,17 @@ class DocumentJobs:
                 await asyncio.sleep(0.1)
             if not lease:
                 raise DocumentLeaseLost
-            task = asyncio.create_task(parse_document(data, suffix, pages[:8] if pages else None))
+            scope = ParseKey(
+                self.context,
+                key,
+                hashlib.sha256(data).hexdigest(),
+                suffix,
+                tuple(selected or []),
+                settings.document_worker_image or "dev",
+            )
+            task = asyncio.create_task(
+                cache.read(scope, lambda: parse_document(data, suffix, selected))
+            )
             try:
                 while not (await asyncio.wait({task}, timeout=15))[0]:
                     await self.record(key, status, lease=lease)
@@ -425,6 +442,8 @@ class DocumentJobs:
             data = await asyncio.to_thread(path.read_bytes)
             if digest and hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
+            if Path(filename).suffix.lower().lstrip(".") not in enabled_formats():
+                raise ValueError("Document format disabled")
             await asyncio.to_thread(document_mime, filename, mime, data)
         except (OSError, ValueError, TimeoutError):
             await self.record(key, "failed")

@@ -4,10 +4,11 @@ from fastapi import HTTPException
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.artifact_scope import private_artifact_predicate
+from app.authz.artifact_scope import readable_artifact_predicate
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
+from app.config import settings
 from app.error_codes import file_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
@@ -66,7 +67,7 @@ async def list_versions(
     await require_private_actor(db, context)
     artifact = await db.scalar(
         select(ConversationArtifact).where(
-            private_artifact_predicate(context),
+            await readable_artifact_predicate(db, context, ConversationArtifact.id == artifact_id),
             ConversationArtifact.id == artifact_id,
             ConversationArtifact.status == "ready",
         )
@@ -93,6 +94,7 @@ async def list_versions(
             }
             for v in rows[:limit]
         ],
+        "revisions_enabled": settings.artifact_revisions,
         "next_cursor": str(rows[limit - 1].version_number) if len(rows) > limit else None,
     }
 

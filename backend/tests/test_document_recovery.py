@@ -74,18 +74,19 @@ async def test_mixed_batch_preserves_good_result_and_retries_only_the_failure(
 
 
 @pytest.mark.asyncio
-async def test_cancel_one_waiter_does_not_commit_late_result_or_cancel_peer(monkeypatch, db):
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
+async def test_cancel_one_waiter_does_not_commit_late_result_or_cancel_peer(monkeypatch):
     a, b = await worker(monkeypatch), await worker(monkeypatch)
     waiting = asyncio.Event()
-    first_done, second_done = asyncio.Event(), asyncio.Event()
-    phases = iter((first_done, second_done))
+    first_done = asyncio.Event()
 
     async def parse(*args):
         waiting.set()
-        await next(phases).wait()
+        await first_done.wait()
         return ("shared source", 0)
 
-    monkeypatch.setattr(document_jobs, "parse_document", parse)
+    parser = AsyncMock(side_effect=parse)
+    monkeypatch.setattr(document_jobs, "parse_document", parser)
     model = AsyncMock()
 
     async def run(job):
@@ -94,9 +95,17 @@ async def test_cancel_one_waiter_does_not_commit_late_result_or_cancel_peer(monk
 
     first = asyncio.create_task(run(a))
     await asyncio.wait_for(waiting.wait(), 5)
-    waiting.clear()
+    joined = asyncio.Event()
+    read = document_jobs.cache.read
+
+    async def observe_join(*args):
+        joined.set()
+        return await read(*args)
+
+    monkeypatch.setattr(document_jobs.cache, "read", observe_join)
     second = asyncio.create_task(run(b))
-    await asyncio.wait_for(waiting.wait(), 5)
+    await asyncio.wait_for(joined.wait(), 5)
+    assert any(work.waiters == 2 for work in document_jobs.cache.pending.values())
     async with TestSession() as session:
         row = await session.get(ConversationRun, a.run_id)
         assert row
@@ -105,8 +114,10 @@ async def test_cancel_one_waiter_does_not_commit_late_result_or_cancel_peer(monk
     first_done.set()
     with pytest.raises(asyncio.CancelledError):
         await first
-    second_done.set()
     await second
+    parser.assert_awaited_once()
+    assert await b.consume("same", b"shared", ".docx") == ("shared source", 0)
+    parser.assert_awaited_once()
     model.assert_awaited_once_with(b.run_id, ("shared source", 0))
     async with TestSession() as session:
         for job, status in ((a, "canceled"), (b, "ready")):
@@ -175,3 +186,39 @@ async def test_post_extraction_revocation_discards_cache_and_blocks_next_call(tm
     model.assert_not_awaited()
     assert not middleware._blocks and not middleware._documents.documents
     assert not middleware._files
+
+
+@pytest.mark.asyncio
+async def test_rollout_stops_new_writes_but_retains_reads_and_cancel(client, tmp_path, monkeypatch):
+    import uuid
+
+    from app.config import settings
+    from tests.test_artifacts_router import _create_artifact
+
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "artifacts"))
+    cid, aid = await _create_artifact(tmp_path)
+    url = f"/api/artifacts/{aid}"
+    version = (await client.get(url + "/versions")).json()["items"][0]["version_id"]
+    request = {
+        "mode": "edit",
+        "target_conversation_id": cid,
+        "base_version_id": version,
+        "request_id": str(uuid.uuid4()),
+        "changes": [{"op": "replace", "before": "hello", "value": "changed"}],
+    }
+    pending = (await client.post(url + "/proposals", json=request)).json()
+    endpoint = url + "/proposals/" + pending["proposal_id"]
+    monkeypatch.setattr(settings, "artifact_revisions", False)
+    body = {key: pending[key] for key in ("request_id", "base_version_id", "digest")}
+    assert (await client.post(endpoint + "/commit", json=body)).status_code == 503
+    request["request_id"] = str(uuid.uuid4())
+    assert (await client.post(url + "/proposals", json=request)).status_code == 503
+    assert (await client.get(url + "/download")).content.endswith(b"hello")
+    assert (await client.delete(endpoint)).status_code == 204
+    monkeypatch.setattr(settings, "document_parse_formats", "hwpx,pptx")
+    assert set(document_jobs.enabled_formats()) == {"hwpx", "pptx"}
+    monkeypatch.setattr(settings, "document_range_tools", False)
+    from app.agent_runtime.attachment_inputs import AttachmentInputMiddleware, AttachmentInputs
+
+    inputs = AttachmentInputs({}, False, load=AsyncMock(), receipt=AsyncMock())
+    assert not AttachmentInputMiddleware(inputs).tools

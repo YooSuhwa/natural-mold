@@ -54,6 +54,7 @@ from app.agent_runtime.attachment_contract import (
 )
 from app.agent_runtime.document_tools import DocumentTools
 from app.agent_runtime.model_input_receipt import content_digest
+from app.config import settings
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 from app.storage.document_formats import DOCUMENT_MIMES
 
@@ -287,7 +288,11 @@ class AttachmentInputMiddleware(AgentMiddleware):
         self._documents = DocumentTools(inputs)
         self._window = context_window
         self._receipt = inputs.receipt
-        self.tools = self._documents.tools() if inputs.load and inputs.receipt else []
+        self.tools = (
+            self._documents.tools()
+            if settings.document_range_tools and inputs.load and inputs.receipt
+            else []
+        )
         self._recognize = inputs.recognize
         self._parse = inputs.parse
         self._skipped = inputs.skipped

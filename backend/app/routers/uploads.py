@@ -36,6 +36,7 @@ from app.schemas.upload import UploadResponse
 from app.services.document_jobs import (
     DOCUMENT_MIMES,
     document_mime,
+    enabled_formats,
     ocr_available,
     worker_available,
 )
@@ -145,7 +146,7 @@ async def create_upload(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="invalid document") from exc
     if not _is_allowed(mime) and not (
-        mime in DOCUMENT_MIMES.values() and await asyncio.to_thread(worker_available)
+        mime in enabled_formats().values() and await asyncio.to_thread(worker_available)
     ):
         raise HTTPException(
             status_code=422,
@@ -222,6 +223,8 @@ async def get_upload_content(
     max_bytes = settings.artifact_preview_max_text_bytes
     partial = False
     if row.mime_type in (DOCUMENT_MIMES["hwp"], DOCUMENT_MIMES["hwpx"]):
+        if row.mime_type not in enabled_formats().values():
+            raise HTTPException(503, "DOCUMENT_FORMAT_DISABLED")
         digest = row.content_sha256
         data, partial = await hangul_preview(path, row.filename, row.mime_type, digest)
         row = await _get_owned_attachment(db, upload_id, context)
@@ -244,9 +247,12 @@ async def get_upload_content(
 @router.get("/api/documents/capabilities")
 @authz_policy(PRIVATE("message_attachments"))
 async def document_capabilities(context: OrgContext = Depends(get_org_context)) -> dict:
-    formats = DOCUMENT_MIMES if await asyncio.to_thread(worker_available) else {}
+    formats = enabled_formats() if await asyncio.to_thread(worker_available) else {}
     return {
         "formats": formats,
+        "read_v2": settings.document_read_v2,
+        "revisions": settings.artifact_revisions,
+        "range_tools": settings.document_range_tools,
         "max_bytes": settings.upload_max_bytes,
         "ocr": await asyncio.to_thread(ocr_available),
     }

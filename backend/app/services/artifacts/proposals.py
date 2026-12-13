@@ -15,6 +15,7 @@ from sqlalchemy.orm import undefer
 from app.authz.artifact_scope import private_artifact_predicate
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.config import settings
 from app.error_codes import file_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactProposal, ArtifactVersion, ConversationArtifact
@@ -223,6 +224,8 @@ async def propose(
             raise HTTPException(409, "REQUEST_CONFLICT")
         check_active(existing)
         return describe(existing)
+    if not settings.artifact_revisions:
+        raise HTTPException(503, "ARTIFACT_REVISIONS_DISABLED")
     base = await version(db, artifact, request.base_version_id)
     if request.mode != "copy" and base.id != artifact.current_version_id:
         raise HTTPException(409, "VERSION_CONFLICT")
@@ -309,6 +312,8 @@ async def confirm(
         raise HTTPException(409, "PROPOSAL_MISMATCH")
     if row.result:
         return row.result, False
+    if not settings.artifact_revisions:
+        raise HTTPException(503, "ARTIFACT_REVISIONS_DISABLED")
     if row.preview is None or hashlib.sha256(row.preview).hexdigest() != body.digest:
         raise HTTPException(409, "PROPOSAL_MISMATCH")
     if row.mode == "copy":
