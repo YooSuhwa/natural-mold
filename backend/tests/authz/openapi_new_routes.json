@@ -10856,6 +10856,49 @@
         ]
       }
     },
+    "/api/documents/generate-office": {
+      "post": {
+        "operationId": "generate_office_api_documents_generate_office_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfficeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Generate Office Api Documents Generate Office Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Office",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
     "/api/documents/working-copies": {
       "post": {
         "operationId": "working_copies_api_documents_working_copies_post",
@@ -47418,6 +47461,21 @@
       "title": "FollowupSuggestionResponse",
       "type": "object"
     },
+    "Formula": {
+      "additionalProperties": false,
+      "properties": {
+        "formula": {
+          "pattern": "^([A-Z]\\d{1,3}\\*[A-Z]\\d{1,3}|SUM\\([A-Z]\\d{1,3}:[A-Z]\\d{1,3}\\))$",
+          "title": "Formula",
+          "type": "string"
+        }
+      },
+      "required": [
+        "formula"
+      ],
+      "title": "Formula",
+      "type": "object"
+    },
     "FunctionCall": {
       "additionalProperties": true,
       "description": "The name and arguments of a tool call.",
@@ -57640,6 +57698,58 @@
       "title": "OfficePlanItem",
       "type": "object"
     },
+    "OfficeRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "discriminator": {
+            "mapping": {
+              "docx": "#/components/schemas/Word",
+              "pptx": "#/components/schemas/Slides",
+              "xlsx": "#/components/schemas/Sheet"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/Word"
+            },
+            {
+              "$ref": "#/components/schemas/Slides"
+            },
+            {
+              "$ref": "#/components/schemas/Sheet"
+            }
+          ],
+          "title": "Document"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "target_conversation_id": {
+          "format": "uuid",
+          "title": "Target Conversation Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 _()-]*$",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_conversation_id",
+        "request_id",
+        "title",
+        "document"
+      ],
+      "title": "OfficeRequest",
+      "type": "object"
+    },
     "OfficeRoomRoster": {
       "properties": {
         "agents": {
@@ -66458,6 +66568,60 @@
       "title": "SharedConversationView",
       "type": "object"
     },
+    "Sheet": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "xlsx",
+          "title": "Kind",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f]+$",
+                  "type": "string"
+                },
+                {
+                  "maximum": 1000000000000.0,
+                  "minimum": -1000000000000.0,
+                  "type": "integer"
+                },
+                {
+                  "$ref": "#/components/schemas/Formula"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 26,
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxItems": 300,
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        },
+        "sheet": {
+          "pattern": "^[가-힣a-zA-Z0-9 _-]{1,31}$",
+          "title": "Sheet",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "sheet",
+        "rows"
+      ],
+      "title": "Sheet",
+      "type": "object"
+    },
     "SignupChallengeRequest": {
       "properties": {
         "challenge_id": {
@@ -69002,6 +69166,61 @@
         "daily"
       ],
       "title": "SkillUsageSummaryResponse",
+      "type": "object"
+    },
+    "Slide": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "items": {
+            "maxLength": 30,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f]+$",
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Lines",
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 22,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]+$",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "lines"
+      ],
+      "title": "Slide",
+      "type": "object"
+    },
+    "Slides": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "pptx",
+          "title": "Kind",
+          "type": "string"
+        },
+        "slides": {
+          "items": {
+            "$ref": "#/components/schemas/Slide"
+          },
+          "maxItems": 30,
+          "minItems": 1,
+          "title": "Slides",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "slides"
+      ],
+      "title": "Slides",
       "type": "object"
     },
     "SnapshotQuotaStop": {
@@ -76957,6 +77176,34 @@
         "source"
       ],
       "title": "VideoPart",
+      "type": "object"
+    },
+    "Word": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "docx",
+          "title": "Kind",
+          "type": "string"
+        },
+        "paragraphs": {
+          "items": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f]+$",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Paragraphs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "paragraphs"
+      ],
+      "title": "Word",
       "type": "object"
     },
     "WorkerOut": {

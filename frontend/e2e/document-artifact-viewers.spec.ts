@@ -616,6 +616,74 @@ test.describe('Document artifact viewers', () => {
     expect(await (await api.get(API_BASE + source.url)).body()).toEqual(bytes)
   })
 
+  test('publishes verified Office files or keeps the optional engine disabled', async ({
+    page,
+  }) => {
+    test.setTimeout(120000)
+    const { generation } = await getJson<{ generation?: string[] }>(
+      api,
+      API_BASE + '/api/documents/capabilities',
+    )
+    const specs = [
+      { kind: 'docx', paragraphs: ['서울 120건', '확인일 12월 18일'] },
+      {
+        kind: 'pptx',
+        slides: [
+          { title: '서울', lines: ['120건'] },
+          { title: '대전', lines: ['85건'] },
+          { title: '부산', lines: ['36건'] },
+        ],
+      },
+      {
+        kind: 'xlsx',
+        sheet: '지역별',
+        rows: [
+          ['지역', '건수'],
+          ['서울', 120],
+          ['대전', 85],
+          ['부산', 36],
+          ['합계', { formula: 'SUM(B2:B4)' }],
+        ],
+      },
+    ]
+    const url = API_BASE + '/api/documents/generate-office'
+    for (const document of specs) {
+      const data = {
+        title: '출고 자료',
+        target_conversation_id: setup.conversationId,
+        request_id: randomUUID(),
+        document,
+      }
+      const response = await api.post(url, { headers: setup.csrfHeaders, data })
+      if (!generation) {
+        expect(response.status()).toBe(503)
+        continue
+      }
+      expect(generation).toContain(document.kind)
+      expect(response.status(), await response.text()).toBe(201)
+      const result = await response.json()
+      expect(result.version_number).toBe(1)
+      expect(await postJson(api, url, setup.csrfHeaders, data)).toEqual(result)
+      const name = data.title + '.' + document.kind
+      await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
+      await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
+      await openArtifactViewer(page, name)
+      const panel = artifactViewerPanel(page, name)
+      if (document.kind === 'pptx') {
+        const canvas = panel.getByTestId('pptx-preview-canvas')
+        await expect(canvas).toBeVisible({ timeout: 30000 })
+        await expect
+          .poll(() => visibleCanvasPixelCount(canvas), { timeout: 30000 })
+          .toBeGreaterThan(100)
+      } else {
+        await expect(
+          panel.getByText(document.kind === 'docx' ? '서울 120건' : '부산').first(),
+        ).toBeVisible({ timeout: 30000 })
+      }
+      await screenshot(page, captureDir, 'genoffice-' + document.kind + '.png')
+    }
+  })
+
   test('opens long HTML with approved assets and keeps document code isolated', async ({
     page,
   }) => {

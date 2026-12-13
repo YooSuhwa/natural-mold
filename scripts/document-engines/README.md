@@ -14,3 +14,18 @@ node scripts/document-engines/install-text.mjs "$OUT/moldy-document-text-0.14.62
 웹 빌드 호스트에는 검수한 tgz 파일과 설치 명령만 필요합니다. Next 빌드 전에 설치해야 합니다. 설치 결과는 `frontend/public/document-engines/`에 라이선스, 고지문과 함께 생성합니다. 핀은 `frontend/src/lib/api/text-engine.json`에 있습니다. 새 버전은 빌드 이름, 파일 해시, 서버의 허용 버전을 함께 바꾸고 브라우저 회귀 검사를 다시 실행합니다. 설치하지 않은 환경에서는 `DOCUMENT_EDITOR_ENABLED`의 기본값 false를 유지합니다. 활성화하려면 `ARTIFACT_REVISIONS`도 true로 설정합니다. 패키지 검사에 실패하면 작업본을 만들지 않고 기존 미리보기를 유지합니다.
 
 문서 원문은 검증한 코드와 분리해 전용 포트의 연결 시점에 전달합니다. 격리 프레임은 동일 출처 권한과 네트워크 권한이 없습니다. 혼합 개행, 잘못된 UTF-8, NUL, 4 MiB를 넘는 텍스트는 직접 편집을 열지 않습니다.
+
+## Office 생성 실험 환경
+
+이 서버 이미지는 웹 원문 편집기와 별도입니다. 승인받은 GenOffice 0.14.625 Linux amd64 deb를 `server/go.deb`로 두고 빌드합니다. 저장소에 엔진이나 결과물을 올리지 않습니다. 기본 이미지에는 glibc, Node 26, Python 3, dpkg-deb가 필요합니다. amd64가 아닌 호스트는 검증된 amd64 호환 계층과 런타임이 필요합니다.
+
+```bash
+docker build --network=none --build-arg BASE="$APPROVED_NODE_PYTHON_IMAGE" -t moldy-office:trial scripts/document-engines/server
+export DOCUMENT_ENGINE_IMAGE="$(docker image inspect moldy-office:trial --format '{{.Id}}')"
+export ARTIFACT_REVISIONS=true DOCUMENT_EDITOR_ENABLED=true
+(cd backend && TEST_DOCUMENT_ENGINE_IMAGE="$DOCUMENT_ENGINE_IMAGE" uv run --frozen pytest tests/test_office_generation.py)
+```
+
+개발용 호스트에서만 로컬 Docker CLI와 고정 이미지 ID를 허용합니다. 서버 컨테이너에 Docker 소켓을 연결하지 마세요. 운영 설정은 이 경로를 차단합니다. 네트워크와 마운트 없는 비특권 컨테이너가 표준 입력 한 건을 처리하고 종료합니다. 요청 승인과 결과 등록은 API에서 수행합니다. 실행 중 취소한 컨테이너와 임시 파일은 제거합니다.
+
+`POST /api/documents/generate-office`에 개인 대화의 `target_conversation_id`, 재전송에 사용할 `request_id`와 제목, 문서 사양을 보냅니다. 사양은 `backend/tests/test_office_generation.py`의 세 예시를 참고합니다. Word는 일반 문단, 발표 자료는 장별 제목과 짧은 문장, Excel은 단일 시트의 문자열·정수·빈 칸·명시적 곱셈 및 SUM만 허용합니다. 도표와 그림을 새로 만드는 기능은 제공하지 않습니다. 원본과 차트 캐시가 다르거나 검사할 수 없는 수식이 있으면 게시를 중단합니다. 앱과 디스플레이가 필요한 PDF·PNG 출력은 기본 이미지에서 사용할 수 없습니다. 배포 시 샌드박스를 해제하지 않습니다.

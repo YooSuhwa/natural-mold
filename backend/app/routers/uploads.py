@@ -34,7 +34,7 @@ from app.models.message_attachment import MessageAttachment
 from app.schemas.artifact import ArtifactTextContent
 from app.schemas.document_editing import EDITOR_PROTOCOL
 from app.schemas.upload import UploadResponse
-from app.services.artifacts import edit_sessions
+from app.services.artifacts import document_engine, edit_sessions, office_generation
 from app.services.artifacts.working_copies import WorkingCopyRequest, create_working_copy
 from app.services.document_jobs import (
     DOCUMENT_MIMES,
@@ -266,6 +266,8 @@ async def document_capabilities(context: OrgContext = Depends(get_org_context)) 
     }
     if settings.document_editor_enabled and settings.artifact_revisions:
         capabilities.update(editor_protocol=EDITOR_PROTOCOL, editors=edit_sessions.capabilities())
+    if document_engine.enabled():
+        capabilities["generation"] = ["docx", "pptx", "xlsx"]
     return capabilities
 
 
@@ -291,3 +293,17 @@ async def attachment_metadata(
     context: OrgContext = Depends(get_org_context),
 ) -> MessageAttachment:
     return await _get_owned_attachment(db, upload_id, context)
+
+
+@router.post("/api/documents/generate-office", status_code=201)
+@authz_policy(PRIVATE("conversations"))
+async def generate_office(
+    body: office_generation.OfficeRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    result, created = await office_generation.generate(db, context, body)
+    response.status_code = 201 if created else 200
+    return result

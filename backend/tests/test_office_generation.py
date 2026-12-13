@@ -1,0 +1,121 @@
+import io
+import os
+import uuid
+from zipfile import ZipFile
+
+import pytest
+from fastapi import HTTPException
+
+from app.config import settings
+from app.services.artifacts import document_engine, office_checks
+from tests.artifact_test_helpers import seed_artifact_conversation
+
+PATH = "/api/documents/generate-office"
+SPECS = [
+    {"kind": "docx", "paragraphs": ["서울 120건", "확인일 12월 18일"]},
+    {
+        "kind": "pptx",
+        "slides": [
+            {"title": "서울", "lines": ["120건", "12월 18일"]},
+            {"title": "대전", "lines": ["85건"]},
+            {"title": "부산", "lines": ["36건"]},
+        ],
+    },
+    {
+        "kind": "xlsx",
+        "sheet": "출고",
+        "rows": [
+            ["지역", "출고", "단가", "매출"],
+            ["서울", 120, 1000, {"formula": "B2*C2"}],
+            ["대전", 85, 1000, {"formula": "B3*C3"}],
+            ["부산", 36, 1000, {"formula": "B4*C4"}],
+            ["합계", {"formula": "SUM(B2:B4)"}, None, {"formula": "SUM(D2:D4)"}],
+        ],
+    },
+]
+
+
+def book(chart="130", total="251", second="900"):
+    data = io.BytesIO()
+    with ZipFile(data, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("xl/workbook.xml", '<workbook><sheet name="Sheet"/></workbook>')
+        z.writestr(
+            "xl/worksheets/sheet1.xml",
+            f'<rows><c r="B2"><v>130</v></c><c r="B3"><v>121</v></c>'
+            f'<c r="C3"><v>900</v></c><c r="B4"><f>SUM(B2:B3)</f><v>{total}</v></c></rows>',
+        )
+        series = "".join(
+            f"<ser><val><numRef><f>Sheet!${col}${row}:${col}${row}</f>"
+            f'<numCache><pt idx="0"><v>{v}</v></pt></numCache></numRef></val></ser>'
+            for col, row, v in [("B", 2, chart), ("C", 3, second)]
+        )
+        z.writestr("xl/charts/chart1.xml", f"<chart>{series}</chart>")
+    return data.getvalue()
+
+
+@pytest.mark.parametrize(
+    "bad", [{"chart": "120"}, {"second": "1000"}, {"total": "241"}, {"total": ""}]
+)
+def test_independent_chart_and_formula_gate(bad):
+    office_checks.check_office(book(), "xlsx")
+    with pytest.raises(ValueError, match="Stale|Invalid Office"):
+        office_checks.check_office(book(**bad), "xlsx")
+
+
+@pytest.fixture
+async def request_body(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "objects"))
+    cid, _ = await seed_artifact_conversation()
+    return {
+        "target_conversation_id": str(cid),
+        "request_id": str(uuid.uuid4()),
+        "title": "출고 실적",
+        "document": SPECS[0],
+    }
+
+
+@pytest.mark.asyncio
+async def test_block_bad_outputs(client, request_body, monkeypatch):
+    calls = []
+
+    async def invalid(*args):
+        calls.append(args)
+        return book()
+
+    monkeypatch.setattr(document_engine, "run", invalid)
+    assert (
+        await client.post(PATH, json={**request_body, "target_conversation_id": str(uuid.uuid4())})
+    ).status_code == 404
+    assert (
+        await client.post(PATH, json={**request_body, "document": {**SPECS[2], "rows": [["=1+1"]]}})
+    ).status_code == 422
+    assert not calls
+    assert (await client.post(PATH, json=request_body)).status_code == 422
+    assert len(calls) == 1
+    monkeypatch.setattr(settings, "document_editor_enabled", False)
+    assert (await client.post(PATH, json=request_body)).status_code == 503
+
+
+@pytest.mark.skipif(
+    not os.getenv("TEST_DOCUMENT_ENGINE_IMAGE"), reason="Requires isolated GenOffice image"
+)
+@pytest.mark.parametrize("spec", SPECS)
+@pytest.mark.asyncio
+async def test_real_generation(client, request_body, monkeypatch, spec):
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_engine_image", os.environ["TEST_DOCUMENT_ENGINE_IMAGE"])
+    body = {**request_body, "document": spec}
+    response = await client.post(PATH, json=body)
+    assert response.status_code == 201, response.text
+    result = response.json()
+    data = (await client.get(f"/api/artifacts/{result['artifact_id']}/download")).content
+    office_checks.check_office(data, spec["kind"])
+    assert result["version_number"] == 1
+    repeat = await client.post(PATH, json=body)
+    assert repeat.status_code == 200 and repeat.json() == result
+    assert (await client.post(PATH, json={**body, "title": "다른 문서"})).status_code == 409
+    if spec["kind"] == "docx":
+        with pytest.raises(HTTPException, match="DOCUMENT_RENDERER_UNAVAILABLE"):
+            await document_engine.run("convert", "docx", "pdf", data)

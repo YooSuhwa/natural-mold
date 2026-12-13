@@ -53,6 +53,7 @@ dependencies = [
     "opensandbox>=1.2,<2",
     "ko-pii==1.15.2",
     "boto3>=1.40,<2",
+    "defusedxml>=0.7.1",
 ]
 
 [project.optional-dependencies]

@@ -140,6 +140,7 @@ class Settings(AuthzSettings):
     document_range_tools: bool = False
     artifact_revisions: bool = False
     document_editor_enabled: bool = False
+    document_engine_image: str = ""
     document_worker_socket: str = ""
     document_worker_image: str = ""
     document_ocr_enabled: bool = False
