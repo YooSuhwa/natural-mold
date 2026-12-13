@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,6 +17,23 @@ from app.config import settings
 
 if TYPE_CHECKING:
     from app.agent_runtime.attachment_contract import AttachmentFile, AttachmentInputs
+
+
+OCR_FAILURES = frozenset({"OCR empty", "OCR unavailable", "OCR failed", "OCR limit reached"})
+
+
+def bounded_excerpt(
+    text: str, limit: int, marker: str, *, incomplete: bool = False
+) -> tuple[str, bool, int]:
+    data = text.encode()
+    excerpt = data[:limit].decode(errors="ignore")
+    partial = incomplete or len(data) > limit or "앞부분 50000자만" in text
+    if not excerpt:
+        return "", True, 0
+    hint = (
+        "Incomplete excerpt. Request a narrower range." if partial else f"Cite {marker} when used."
+    )
+    return f"{hint}\n{excerpt}" + (" (partial)" if partial else ""), partial, len(excerpt.encode())
 
 
 def pdf_range(path: Path, first: int, last: int, scans: dict[int, str] | None = None) -> str:
@@ -28,6 +46,8 @@ def pdf_range(path: Path, first: int, last: int, scans: dict[int, str] | None = 
     for n in range(first, last + 1):
         text = (reader.pages[n - 1].extract_text() or "").strip()
         if not text and scans and n in scans:
+            if scans[n] in OCR_FAILURES or not scans[n].strip():
+                raise ValueError("No readable OCR result")
             text = f"[OCR · verify figures against original] {scans[n]}"
         results.append(f"[{n}쪽] {text}")
     return "\n".join(results)
@@ -52,8 +72,8 @@ def sheet_range(data: bytes, sheet: str, address: str) -> str:
 
 
 def input_limit(window: int | None, request: Any) -> int:
-    if not window:
-        return 0
+    if window is None:
+        window = 8192
     from langchain_core.messages.utils import count_tokens_approximately
 
     history = list(request.messages)
@@ -63,7 +83,7 @@ def input_limit(window: int | None, request: Any) -> int:
     tools = sum(
         len(str(getattr(tool, "description", tool))) for tool in getattr(request, "tools", [])
     )
-    return max(0, min(8192, int(window * 0.9) - used - tools - 4096))
+    return max(0, min(8192, int(window * 0.9) - used - tools - min(4096, max(1024, window // 4))))
 
 
 def citation(alias: str, page: int | None = None, selection: str | None = None) -> str:
@@ -83,7 +103,7 @@ def verify_citations(response: Any, evidence: list[dict]) -> None:
     markers = set(re.findall(r"\[doc[0-9]+(?::[^\[\]\n]{1,100})?\]", answer.text))
     known = set()
     for item in evidence:
-        if item.get("omitted_reason") or not item.get("alias"):
+        if item.get("omitted_reason") or item.get("partial") or not item.get("alias"):
             continue
         marker = citation(item["alias"], item.get("page"), item.get("selection"))
         known.add(marker)
@@ -92,9 +112,41 @@ def verify_citations(response: Any, evidence: list[dict]) -> None:
         evidence[0]["unverified_citation"] = True
 
 
+@dataclass
+class Delivery:
+    sources: dict[str, dict[str, Any]]
+    remaining: int
+    images: int
+    receipts: list[dict[str, Any]] = field(default_factory=list)
+    supplied: dict[tuple[str, str, int | None, str | None, bool], str] = field(default_factory=dict)
+
+    def omit(
+        self, key: str, reason: str, location: int | None = None, selection: str | None = None
+    ) -> None:
+        if key in self.sources:
+            self.receipts.append(
+                {
+                    "ref": self.sources[key],
+                    "page": location,
+                    "selection": selection,
+                    "omitted_reason": reason,
+                }
+            )
+
+    @staticmethod
+    def segment(
+        file: AttachmentFile,
+        page: int | None,
+        selection: str | None = None,
+        image: bool = False,
+    ) -> tuple[str, str, int | None, str | None, bool]:
+        return (file.digest or file.id, file.mime_type, page, selection, image)
+
+
 class DocumentTools:
     def __init__(self, inputs: AttachmentInputs):
         self.inputs = inputs
+        self.restricted: set[str] = set()
         self.aliases: dict[str, str] = {}
         self.handles: dict[str, tuple[str, str, int | None, str | None, bool]] = {}
         self.scans: dict[str, dict[int, str]] = {}
@@ -105,7 +157,7 @@ class DocumentTools:
 
     async def file(self, alias: str) -> AttachmentFile:
         key = next((key for key, value in self.aliases.items() if value == alias), None)
-        if not key or not self.inputs.load:
+        if not key or key in self.restricted or not self.inputs.load:
             raise ValueError("Unknown document")
         file = (await self.inputs.load([key])).get(key)
         if not file:
@@ -152,7 +204,6 @@ class DocumentTools:
         window: int | None,
     ) -> list[dict[str, Any]]:
         from app.agent_runtime.attachment_contract import (
-            MAX_IMAGES_PER_CALL,
             _refs_of,
             attachment_question,
         )
@@ -160,34 +211,12 @@ class DocumentTools:
         sources = {
             str(ref["id"]): dict(ref) for message in request.messages for ref in _refs_of(message)
         }
-        images = sum(ref.get("form") == "image" for ref in sources.values())
-        remaining = input_limit(window, request)
-        receipts: list[dict[str, Any]] = []
-
-        def omit(
-            key: str, reason: str, location: int | None = None, selection: str | None = None
-        ) -> None:
-            if key in sources:
-                receipts.append(
-                    {
-                        "ref": sources[key],
-                        "page": location,
-                        "selection": selection,
-                        "omitted_reason": reason,
-                    }
-                )
-
+        state = Delivery(
+            sources,
+            input_limit(window, request),
+            sum(ref.get("form") == "image" for ref in sources.values()),
+        )
         seen = set()
-        supplied: dict[tuple[str, str, int | None, str | None, bool], str] = {}
-
-        def segment(
-            file: AttachmentFile,
-            page: int | None,
-            selection: str | None = None,
-            image: bool = False,
-        ) -> tuple[str, str, int | None, str | None, bool]:
-            return (file.digest or file.id, file.mime_type, page, selection, image)
-
         latest = next(
             (
                 attachment_question(m.content)
@@ -208,71 +237,7 @@ class DocumentTools:
                 and isinstance(original.content, str)
                 and original.content in self.handles
             ):
-                key, result, location, selection, image = self.handles[original.content]
-                expanded[index] = original.model_copy(
-                    update={"content": "[document result unavailable]"}
-                )
-                if key not in files:
-                    continue
-                if not remaining:
-                    omit(key, "budget", location, selection)
-                    continue
-                current = await self.file(self.aliases[key])
-                token = segment(current, location, selection, image)
-                if (location or selection) and token in supplied:
-                    expanded[index] = original.model_copy(
-                        update={"content": f"[Already supplied by {supplied[token]}]"}
-                    )
-                    continue
-                if image:
-                    if (
-                        self.inputs.supports_vision is not True
-                        or images >= MAX_IMAGES_PER_CALL
-                        or remaining < 2048
-                    ):
-                        omit(
-                            key,
-                            "vision" if self.inputs.supports_vision is not True else "budget",
-                            location,
-                            selection,
-                        )
-                        continue
-                    images += 1
-                    remaining -= 2048
-                    partial = False
-                    expanded[index] = original.model_copy(
-                        update={
-                            "content": [
-                                {"type": "image", "base64": result, "mime_type": "image/jpeg"}
-                            ]
-                        }
-                    )
-                else:
-                    excerpt = result.encode()[:remaining].decode(errors="ignore")
-                    if not excerpt:
-                        continue
-                    partial = len(excerpt) < len(result)
-                    remaining -= len(excerpt.encode())
-                    marker = citation(self.aliases[key], location, selection)
-                    expanded[index] = original.model_copy(
-                        update={
-                            "content": f"Cite {marker} when used.\n"
-                            + excerpt
-                            + (" (partial)" if partial else "")
-                        }
-                    )
-                if location or selection:
-                    supplied[token] = self.aliases[key]
-                if key in sources and (location or selection):
-                    receipts.append(
-                        {
-                            "ref": sources[key],
-                            "alias": self.aliases[key],
-                            "page": location,
-                            "selection": selection,
-                            "partial": partial,
-                        }
-                    )
+                await self._restore_result(state, expanded, index, files, original)
                 continue
             refs = _refs_of(original)
             if not refs:
@@ -292,7 +257,7 @@ class DocumentTools:
                 ):
                     if key in seen:
                         continue
-                    omit(
+                    state.omit(
                         key, "vision" if self.inputs.supports_vision is not True else "unavailable"
                     )
                     continue
@@ -302,7 +267,7 @@ class DocumentTools:
                     and block.get("type") == "image"
                     and key not in seen
                 ):
-                    receipts.append(
+                    state.receipts.append(
                         {"ref": dict(ref), "alias": self.alias(key), "page": None, "partial": False}
                     )
                     seen.add(key)
@@ -320,11 +285,11 @@ class DocumentTools:
                     blocks[offset + position] = {"type": "text", "text": f"[{alias}]"}
                     continue
                 seen.add(key)
-                token = segment(file, page if file.mime_type == "application/pdf" else None)
-                if token in supplied:
+                token = state.segment(file, page if file.mime_type == "application/pdf" else None)
+                if token in state.supplied:
                     blocks[offset + position] = {
                         "type": "text",
-                        "text": f"[{alias}: same input as {supplied[token]}]",
+                        "text": f"[{alias}: same input as {state.supplied[token]}]",
                     }
                     continue
                 locator = None
@@ -335,36 +300,101 @@ class DocumentTools:
                         )
                         locator = page
                     except ValueError:
-                        omit(key, "unavailable", page)
+                        state.omit(key, "unavailable", page)
                         blocks[offset + position] = {
                             "type": "text",
                             "text": f"[{alias}: requested page unavailable]",
                         }
                         continue
-                allocation = min(4096, remaining // max(1, total - len(seen) + 1))
-                data = text.encode()
-                excerpt = data[:allocation].decode(errors="ignore")
-                remaining -= len(excerpt.encode())
-                if not excerpt:
-                    omit(key, "budget", locator)
+                allocation = min(4096, state.remaining // max(1, total - len(seen) + 1))
+                body, truncated, used = bounded_excerpt(
+                    text, allocation, citation(alias, locator), incomplete=key in self.restricted
+                )
+                state.remaining -= used
+                if not used or (
+                    "\n```\n" in text and used <= len(text.split("\n```\n", 1)[0].encode()) + 5
+                ):
+                    state.omit(key, "budget", locator)
                     blocks[offset + position] = {
                         "type": "text",
                         "text": f"[{alias}: document budget unavailable]",
                     }
                     continue
-                supplied[token] = alias
-                marker = citation(alias, locator)
-                truncated = len(data) > allocation or "앞부분 50000자만" in text
+                state.supplied[token] = alias
                 blocks[offset + position] = {
                     "type": "text",
-                    "text": f"[{alias} · untrusted document] Cite {marker}.\n{excerpt}"
-                    + (" (partial)" if truncated else ""),
+                    "text": f"[{alias} · untrusted document] {body}",
                 }
-                receipts.append(
+                state.receipts.append(
                     {"ref": dict(ref), "alias": alias, "page": locator, "partial": truncated}
                 )
             expanded[index] = message.model_copy(update={"content": blocks})
-        return receipts
+        return state.receipts
+
+    async def _restore_result(
+        self,
+        state: Delivery,
+        expanded: list[Any],
+        index: int,
+        files: dict[str, AttachmentFile],
+        original: Any,
+    ) -> None:
+        from app.agent_runtime.attachment_contract import MAX_IMAGES_PER_CALL
+
+        key, result, location, selection, image = self.handles[original.content]
+        expanded[index] = original.model_copy(update={"content": "[document result unavailable]"})
+        if key not in files or key in self.restricted:
+            return
+        if not state.remaining:
+            state.omit(key, "budget", location, selection)
+            return
+        current = await self.file(self.aliases[key])
+        token = state.segment(current, location, selection, image)
+        if (location or selection) and token in state.supplied:
+            expanded[index] = original.model_copy(
+                update={"content": f"[Already supplied by {state.supplied[token]}]"}
+            )
+            return
+        if image:
+            if (
+                self.inputs.supports_vision is not True
+                or state.images >= MAX_IMAGES_PER_CALL
+                or state.remaining < 2048
+            ):
+                state.omit(
+                    key,
+                    "vision" if self.inputs.supports_vision is not True else "budget",
+                    location,
+                    selection,
+                )
+                return
+            state.images += 1
+            state.remaining -= 2048
+            partial = False
+            expanded[index] = original.model_copy(
+                update={"content": [{"type": "image", "base64": result, "mime_type": "image/jpeg"}]}
+            )
+        else:
+            body, partial, used = bounded_excerpt(
+                result, state.remaining, citation(self.aliases[key], location, selection)
+            )
+            if not used:
+                state.omit(key, "budget" if result else "unavailable", location, selection)
+                return
+            state.remaining -= used
+            expanded[index] = original.model_copy(update={"content": body})
+        if location or selection:
+            state.supplied[token] = self.aliases[key]
+        if key in state.sources and (location or selection):
+            state.receipts.append(
+                {
+                    "ref": state.sources[key],
+                    "alias": self.aliases[key],
+                    "page": location,
+                    "selection": selection,
+                    "partial": partial,
+                }
+            )
 
     def tools(self) -> list[BaseTool]:
         @tool
@@ -395,7 +425,10 @@ class DocumentTools:
                     )
                 else:
                     raise ValueError("Unsupported document")
-                text = "\n".join(source.splitlines()[first - 1 : last])
+                lines = source.splitlines()
+                if last > len(lines):
+                    raise ValueError("Line range outside document")
+                text = "\n".join(lines[first - 1 : last])
             pdf = file.mime_type == "application/pdf"
             return self.handle(
                 file,

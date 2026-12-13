@@ -264,7 +264,13 @@ class DocumentJobs:
         self.conversation_id = conversation_id
         self.run_id = run_id
 
+    async def hold(self, keys: list[str], choices: dict[str, str]) -> None:
+        await self._persist([], keys, choices)
+
     async def receipt(self, items: list[dict]) -> None:
+        await self._persist(items, [], {})
+
+    async def _persist(self, items: list[dict], keys: list[str], choices: dict[str, str]) -> None:
         async with tenant_sessions(self.context)() as db:
             run = await db.scalar(
                 select(ConversationRun)
@@ -277,7 +283,32 @@ class DocumentJobs:
             )
             if run is None or run.cancel_requested_at:
                 return
-            previous = (run.metadata_json or {}).get("document_evidence", [])
+            meta = run.metadata_json or {}
+            if keys:
+                jobs = dict(meta.get("document_jobs", {}))
+                held = {}
+                for key in keys:
+                    prior = jobs.get(key, {})
+                    job = {
+                        "status": "ready" if key in choices else "failed",
+                        "attempt": 1,
+                        "warnings": 0,
+                        "ref_key": key,
+                        **prior,
+                        "job_id": str(uuid.uuid5(run.id, key)),
+                        "revision": prior.get("revision", 0) + 1,
+                        "retryable": True,
+                    }
+                    jobs[key] = job
+                    held[key] = {
+                        "job_id": job["job_id"],
+                        "revision": job["revision"],
+                        "block": choices.get(key),
+                    }
+                run.metadata_json = {**meta, "document_hold": held, "document_jobs": jobs}
+                await db.commit()
+                return
+            previous = meta.get("document_evidence", [])
             unique = {}
             for item in previous:
                 item.pop("unverified_citation", None)
@@ -388,7 +419,9 @@ class DocumentJobs:
                 text, warnings = task.result()
                 if pages:
                     values = json.loads(text)
-                    warnings = sum(not values.get(str(page)) for page in pages)
+                    warnings = sum(not (values.get(str(page)) or "").strip() for page in pages)
+                    if warnings == len(pages):
+                        raise ValueError("Empty OCR result")
                     result = "ocr_partial" if warnings else "ocr_ready"
                 else:
                     result = "partial" if warnings else "ready"
@@ -430,7 +463,7 @@ class DocumentJobs:
             text, _ = await self.consume(key, data, ".pdf", pages)
             values = json.loads(text)
             return {
-                page: (values.get(str(page)) or "OCR empty")
+                page: ((values.get(str(page)) or "").strip() or "OCR empty")
                 if page in pages[:8]
                 else "OCR limit reached"
                 for page in pages

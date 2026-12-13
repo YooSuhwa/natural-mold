@@ -52,7 +52,7 @@ from app.agent_runtime.attachment_contract import (
 from app.agent_runtime.attachment_contract import (
     attachment_question as attachment_question,
 )
-from app.agent_runtime.document_tools import DocumentTools, verify_citations
+from app.agent_runtime.document_tools import OCR_FAILURES, DocumentTools, verify_citations
 from app.agent_runtime.model_input_receipt import content_digest
 from app.config import settings
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
@@ -224,7 +224,7 @@ def _read_pdf(path: Path, scans: dict[int, str] | None = None) -> tuple[str, boo
         if total > MAX_TEXT_CHARS:
             return "\n".join(pages)[:MAX_TEXT_CHARS], True
         text = (page.extract_text() or "").strip()
-        if not text and scans and number in scans:
+        if not text and scans and number in scans and scans[number] not in OCR_FAILURES:
             text = f"[OCR · verify figures against original] {scans[number]}"
         if text:
             text = f"[{number}쪽] {text}"
@@ -295,8 +295,10 @@ class AttachmentInputMiddleware(AgentMiddleware):
         )
         self._recognize = inputs.recognize
         self._parse = inputs.parse
+        self._hold = inputs.hold
         self._skipped = inputs.skipped
         self._incomplete: set[str] = set()
+        self._withheld: set[str] = set()
         self._files = dict(inputs.files)
         self._supports_vision = inputs.supports_vision
         self._blocks: dict[str, dict[str, Any]] = {}
@@ -337,7 +339,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
             if ref.get("document_kind"):
                 return {"type": "text", "text": "[사용할 수 없는 자료]"}
             return _note(ref, "파일을 찾을 수 없어 전달하지 못했습니다")
-        if attachment.id in self._skipped:
+        if attachment.id in self._skipped or attachment.id in self._withheld:
             return _note(ref, "지난번에 읽지 못한 파일입니다. 다시 시도하려면 파일을 선택하세요")
         if form == "image_description":
             return _note(ref, "이전 이미지 설명은 생략했습니다")
@@ -493,51 +495,66 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 descriptions[index, position] = (
                     note if len(note) <= text_limit else note[: text_limit - 1] + "…"
                 )
+        latest = next((m for m in reversed(request.messages) if m.type == "human"), None)
+        refs = _refs_of(latest) if latest else []
+        active = {str(r["id"]): r for r in refs if r["form"] in ("pdf", "text", "document")}
+        issues = self._incomplete | {
+            key
+            for key, scans in self._documents.scans.items()
+            if any(value in OCR_FAILURES or not value.strip() for value in scans.values())
+        }
+        self._documents.restricted = issues | set(self._skipped)
+        self._withheld = self._documents.restricted - active.keys()
         expanded = await asyncio.to_thread(self._expand, request.messages, descriptions)
         if not expanded or not self._receipt:
             return await handler(
                 request if expanded is None else request.override(messages=expanded)
             )
         evidence = await self._documents.fit(request, expanded, self._files, self._window)
-        latest = next((m for m in reversed(request.messages) if m.type == "human"), None)
-        if latest is not None and _refs_of(latest):
-            question = attachment_question(latest.content)
-            issues = set(self._incomplete)
-            for ref in _refs_of(latest):
-                key = str(ref["id"])
-                if ref["form"] not in ("document", "pdf", "text"):
-                    continue
-                block = self._blocks.get(key, {})
-                if key not in self._files or "\n```\n" not in block.get("text", ""):
-                    issues.add(key)
-                if ref["form"] == "pdf":
-                    scans = self._documents.scans.get(key, {})
-                    for item in evidence:
-                        if item["ref"]["id"] != key:
-                            continue
-                        page = item.get("page")
-                        values = [scans.get(page, "")] if page else scans.values()
-                        if item.get("omitted_reason") == "unavailable" or any(
-                            x in {"OCR unavailable", "OCR failed", "OCR limit reached"}
-                            for x in values
-                        ):
-                            issues.add(key)
+        unavailable = set()
+        choices = {}
+        for key, ref in active.items():
+            block = self._blocks.get(key, {}).get("text", "")
             if (
-                issues.intersection(str(r["id"]) for r in _refs_of(latest))
-                and "읽힌 범위만 사용" not in question
+                key not in self._files
+                or "\n```\n" not in block
+                or not block.split("\n```\n", 1)[1].rsplit("\n```", 1)[0].strip()
             ):
-                return ModelResponse(
-                    result=[
-                        AIMessage(
-                            content=(
-                                "필요한 문서를 모두 읽지 못해 답변을 보류했습니다. "
-                                "파일 상태를 확인하고 다시 시도해 주세요. "
-                                "읽은 내용으로만 답변을 받으려면 ‘읽힌 범위만 사용’이라고 "
-                                "입력하거나 필요한 파일만 다시 선택해 주세요."
-                            )
-                        )
-                    ]
+                unavailable.add(key)
+                continue
+            digest = hashlib.sha256(block.encode()).hexdigest()
+            choices[key] = digest
+            if key in issues and ref.get("approved_block") != digest:
+                unavailable.add(key)
+            if ref.get("approved_block") and ref["approved_block"] != digest:
+                unavailable.add(key)
+        for item in evidence:
+            key = item["ref"]["id"]
+            if key in issues and not item.get("omitted_reason"):
+                item["partial"] = True
+            if (
+                key in active
+                and item.get("omitted_reason") in {"budget", "unavailable"}
+                and not any(
+                    ev["ref"]["id"] == key and not ev.get("omitted_reason") for ev in evidence
                 )
+            ):
+                unavailable.add(key)
+                choices.pop(key, None)
+        if unavailable:
+            if self._hold:
+                await self._hold(list(active), choices)
+            return ModelResponse(
+                result=[
+                    AIMessage(
+                        content=(
+                            "필요한 문서를 모두 읽지 못해 답변을 보류했습니다. "
+                            "파일 상태와 입력 한도를 확인해 주세요. "
+                            "읽힌 범위만 사용하려면 아래에서 자료를 선택하고 다시 질문해 주세요."
+                        )
+                    )
+                ]
+            )
         for message in expanded:
             projection = message.response_metadata.get(STEER_ATTACHMENT_PROJECTION)
             if projection:

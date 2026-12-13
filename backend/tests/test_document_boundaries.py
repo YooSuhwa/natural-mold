@@ -217,6 +217,7 @@ async def test_steer(tmp_path):
             m.response_metadata[STEER_INPUT_MARKER] = True
 
         async def handler(req):
+            assert "X" * 100 in req.messages[0].content[-1]["text"]
             sizes.append(len(req.messages[0].content[-1]["text"]))
             return AIMessage(content="ok")
 

@@ -123,7 +123,9 @@ async def run_documents(
     items = []
     for key, job in (run.metadata_json or {}).get("document_jobs", {}).items():
         item = {k: v for k, v in job.items() if k in fields}
-        if job.get("status") == "failed":
+        if job.get("status") == "failed" or key in (run.metadata_json or {}).get(
+            "document_hold", {}
+        ):
             ref = await retry_reference(db, context, run, key)
             item["retryable"] = bool(ref)
             if ref:

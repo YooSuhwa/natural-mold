@@ -21,6 +21,7 @@ from app.schemas.chat_resource_context import (
     FrozenChatResourceContext,
 )
 from app.services.artifact_storage import ArtifactStorageBackend, get_artifact_storage_backend
+from app.services.chat.document_inputs import check_selection
 from app.services.chat_quote_context import freeze_message_quote
 from app.services.chat_resource_context_errors import (
     ResourceContextLimitError,
@@ -96,11 +97,19 @@ class ChatResourceContextResolver:
                 kind=resource.kind,
                 id=resource.id,
                 version_id=resource.version_id,
+                document_selection=resource.document_selection,
                 label=resource.label,
                 message_id=resource.message_id,
                 quote=resource.quote,
                 comment=resource.comment,
                 message_role=resource.message_role,
+            )
+            await check_selection(
+                self._db,
+                self._scope.context,
+                self._scope.conversation_id,
+                reference,
+                resource.content_sha256,
             )
             match resource.kind:
                 case "file":
@@ -184,6 +193,15 @@ class ChatResourceContextResolver:
         document = self._dependencies.defer_documents and (
             loaded.reference.kind in {"artifact", "file"}
         )
+        if loaded.reference.document_selection and not document:
+            raise ResourceContextNotFoundError()
+        await check_selection(
+            self._db,
+            self._scope.context,
+            self._scope.conversation_id,
+            loaded.reference,
+            loaded.content_sha256,
+        )
         content_available = loaded.path is not None
         if document:
             text = ""
@@ -206,6 +224,7 @@ class ChatResourceContextResolver:
             kind=loaded.reference.kind,
             id=loaded.reference.id,
             version_id=loaded.reference.version_id,
+            document_selection=loaded.reference.document_selection,
             label=loaded.reference.label,
             resolved_label=loaded.resolved_label,
             mime_type=loaded.mime_type,

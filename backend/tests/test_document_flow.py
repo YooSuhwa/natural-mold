@@ -345,3 +345,68 @@ async def test_failed_document_reselection_requires_original_digest(
     await db.flush()
     status = (await run_documents(db, context, cid, rid))["items"][0]
     assert not status["retryable"] and "retry_reference" not in status
+
+
+@pytest.mark.asyncio
+async def test_selection_is_bound_to_run_revision_and_source(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.models.conversation_run import ConversationRun
+    from app.services.chat.document_inputs import previous_documents
+    from app.services.documents import run_documents
+    from tests.integration._seed import seed_conversation_with_agent
+    from tests.test_attachment_inputs import _seed_run
+
+    cid = await seed_conversation_with_agent()
+    rid = await _seed_run(cid, supports_vision=False)
+    context = unit_context(TEST_USER_ID)
+    rec = await seed_context_attachment(db, cid, tmp_path)
+    key = str(rec.id)
+    run = await db.get(ConversationRun, rid)
+    assert run
+    digest = hashlib.sha256(await asyncio.to_thread(Path(rec.storage_path).read_bytes)).hexdigest()
+    ref = {
+        "id": key,
+        "filename": rec.filename,
+        "form": "document",
+        "mime_type": rec.mime_type,
+        "content_sha256": digest,
+    }
+    from app.services import document_jobs
+    from app.services.chat.document_inputs import document_refs
+    from app.services.chat_resource_context import (
+        ResourceContextDependencies,
+        ResourceContextNotFoundError,
+    )
+    from tests.conftest import TestSession
+
+    run.metadata_json = {"attachment_inputs": {"items": [ref]}}
+    await db.commit()
+    monkeypatch.setattr(document_jobs, "tenant_sessions", lambda _: TestSession)
+    jobs = document_jobs.DocumentJobs(context, cid, rid)
+    await jobs.hold([key], {key: "a" * 64})
+    await db.refresh(run)
+    item = (await run_documents(db, context, cid, rid))["items"][0]["retry_reference"]
+    assert item["document_selection"]["run_id"] == str(rid)
+    failed: set[str] = set()
+    await previous_documents(db, context, cid, failed=failed)
+    assert key in failed
+    resolver = ChatResourceContextResolver(
+        db,
+        ResourceContextScope(context=context, agent_id=uuid.uuid4(), conversation_id=cid),
+        ResourceContextDependencies(defer_documents=True),
+    )
+    request = ChatResourceContextRequest.model_validate({"resources": [item]})
+    snapshot = await resolver.resolve(request)
+    assert document_refs(snapshot, False)[0]["approved_block"] == "a" * 64
+    assert snapshot.resources[0].to_public_reference() == item
+    for field, value in [("blocks", ["b" * 64]), ("run_id", str(uuid.uuid4())), ("revision", 77)]:
+        changed = {**item, "document_selection": {**item["document_selection"], field: value}}
+        with pytest.raises(ResourceContextNotFoundError):
+            await resolver.resolve(
+                ChatResourceContextRequest.model_validate({"resources": [changed]})
+            )
+    await jobs.hold([key], {key: "b" * 64})
+    await db.refresh(run)
+    with pytest.raises(ResourceContextNotFoundError):
+        await resolver.reauthorize(snapshot)

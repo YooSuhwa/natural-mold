@@ -7,14 +7,29 @@ const baseReferenceShape = {
   label: z.string().trim().min(1).max(255).optional(),
 }
 
+const documentSelection = z
+  .object({
+    run_id: z.string().uuid(),
+    job_id: z.string().uuid(),
+    revision: z.number().int().positive(),
+    blocks: z.tuple([z.string().regex(/^[0-9a-f]{64}$/)]),
+  })
+  .strict()
+  .optional()
+
 export const resourceContextReferenceSchema = z.discriminatedUnion('kind', [
   z
-    .object({ kind: z.literal('file'), ...baseReferenceShape })
+    .object({
+      kind: z.literal('file'),
+      document_selection: documentSelection,
+      ...baseReferenceShape,
+    })
     .strict()
     .readonly(),
   z
     .object({
       kind: z.literal('artifact'),
+      document_selection: documentSelection,
       ...baseReferenceShape,
       version_id: z.string().uuid().optional(),
     })

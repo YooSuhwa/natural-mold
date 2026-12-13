@@ -2935,6 +2935,7 @@
     "documentJobs": {
       "cited": "Cited",
       "unverified": "This answer includes an unverified document citation.",
+      "useRead": "Use only the readable part of {filename}",
       "attachAgain": "Read {filename} again in the next message",
       "page": "Page {page}",
       "unavailable": "Source unavailable",

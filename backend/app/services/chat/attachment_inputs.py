@@ -276,6 +276,7 @@ def scoped_attachment_loader(
         resolver.model_note,
         load=_later_uploads(context, conversation_id, prior, required),
         skipped=skipped,
+        hold=DocumentJobs(context, conversation_id, run_id).hold,
         receipt=DocumentJobs(context, conversation_id, run_id).receipt,
         render=render_pdf_page,
         recognize=DocumentJobs(context, conversation_id, run_id).recognize,

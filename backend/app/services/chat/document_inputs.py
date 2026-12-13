@@ -16,7 +16,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
 from app.models.conversation_run import ConversationRun
 from app.models.message_attachment import MessageAttachment
-from app.schemas.chat_resource_context import FrozenChatResourceContext
+from app.schemas.chat_resource_context import ChatResourceReference, FrozenChatResourceContext
 from app.services.artifact_storage import get_artifact_storage_backend
 from app.services.artifacts.content import _sha256_file
 from app.services.chat_resource_context_errors import ResourceContextNotFoundError
@@ -42,6 +42,8 @@ def document_refs(snapshot: FrozenChatResourceContext, vision: bool | None) -> l
             content_sha256=item.content_sha256,
             source_conversation=str(item.source_conversation),
         )
+        if item.document_selection:
+            ref["approved_block"] = item.document_selection.blocks[0]
         refs.append(ref)
     return refs
 
@@ -57,6 +59,7 @@ async def previous_documents(
         select(
             ConversationRun.metadata_json["attachment_inputs"],
             ConversationRun.metadata_json["document_jobs"],
+            ConversationRun.metadata_json["document_hold"],
         )
         .where(
             ConversationRun.conversation_id == conversation_id,
@@ -66,7 +69,7 @@ async def previous_documents(
         .order_by(ConversationRun.created_at)
     )
     prior = {}
-    for manifest, jobs in manifests:
+    for manifest, jobs, held in manifests:
         if not isinstance(manifest, dict):
             continue
         for item in manifest.get("items", []):
@@ -81,12 +84,57 @@ async def previous_documents(
                     failed.add(key)
                 elif state in {"ready", "partial", "ocr_ready", "ocr_partial", "ocr_unavailable"}:
                     failed.discard(key)
+        if failed is not None and held:
+            failed.update(held)
     return prior
+
+
+def held_selection(run: ConversationRun, key: str) -> dict | None:
+    meta = run.metadata_json or {}
+    held = meta.get("document_hold", {}).get(key, {})
+    job = meta.get("document_jobs", {}).get(key, {})
+    if not held.get("block") or any(held[k] != job.get(k) for k in ("revision", "job_id")):
+        return None
+    return {
+        "run_id": str(run.id),
+        "job_id": held["job_id"],
+        "revision": held["revision"],
+        "blocks": [held["block"]],
+    }
+
+
+async def check_selection(
+    db: AsyncSession, context: OrgContext, cid: uuid.UUID, ref: ChatResourceReference, digest: str
+) -> None:
+    choice = ref.document_selection
+    if choice is None:
+        return
+    run = await db.scalar(
+        select(ConversationRun)
+        .where(
+            ConversationRun.id == choice.run_id,
+            ConversationRun.conversation_id == cid,
+            private_run_predicate(context),
+        )
+        .execution_options(populate_existing=True)
+    )
+    key = str(ref.version_id or ref.id)
+    if not run or held_selection(run, key) != choice.model_dump(mode="json"):
+        raise ResourceContextNotFoundError()
+    for item in (run.metadata_json or {}).get("attachment_inputs", {}).get("items", []):
+        if (
+            item.get("id") == key
+            and item.get("content_sha256") == digest
+            and item.get("document_kind", "file") == ref.kind
+            and item.get("source_id", key) == str(ref.id)
+        ):
+            return
+    raise ResourceContextNotFoundError()
 
 
 async def retry_reference(
     db: AsyncSession, context: OrgContext, run: ConversationRun, key: str
-) -> dict[str, str] | None:
+) -> dict | None:
     manifest = (run.metadata_json or {}).get("attachment_inputs") or {}
     for item in manifest.get("items", []):
         if item.get("id") != key or not item.get("content_sha256"):
@@ -101,9 +149,15 @@ async def retry_reference(
             file = (await resolve_documents(db, context, [ref]))[key]
         except (OSError, ValueError, ResourceContextNotFoundError):
             return None
-        result = {"kind": ref["document_kind"], "id": ref["source_id"], "label": file.filename}
+        result: dict = {
+            "kind": ref["document_kind"],
+            "id": ref["source_id"],
+            "label": file.filename,
+        }
         if result["kind"] == "artifact":
             result["version_id"] = key
+        if selection := held_selection(run, key):
+            result["document_selection"] = selection
         return result
     return None
 

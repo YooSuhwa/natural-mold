@@ -35,7 +35,11 @@ export function DocumentRetryActions({
           disabled={selected.length >= MAX_RESOURCE_CONTEXT_REFERENCES}
           onClick={() => add(ref)}
         >
-          <span className="truncate">{t('attachAgain', { filename: ref.label ?? ref.id })}</span>
+          <span className="truncate">
+            {t('document_selection' in ref && ref.document_selection ? 'useRead' : 'attachAgain', {
+              filename: ref.label ?? ref.id,
+            })}
+          </span>
         </Button>
       ))}
     </div>

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Final, Literal, NotRequired, Self, TypedDict
+from typing import Annotated, Final, Literal, NotRequired, Self, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
@@ -15,7 +15,16 @@ PUBLIC_RESOURCE_CONTEXT_KEY: Final = "resource_context"
 INTERNAL_RESOURCE_CONTEXT_KEY: Final = "_moldy_resource_context_v1"
 
 
+class DocumentSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    run_id: uuid.UUID
+    job_id: uuid.UUID
+    revision: int = Field(gt=0, strict=True)
+    blocks: tuple[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]]
+
+
 class PublicChatResourceReference(TypedDict):
+    document_selection: NotRequired[dict]
     kind: ResourceKind
     id: str
     version_id: NotRequired[str]
@@ -33,6 +42,7 @@ class ChatResourceReference(BaseModel):
 
     kind: ResourceKind
     id: uuid.UUID
+    document_selection: DocumentSelection | None = None
     version_id: uuid.UUID | None = None
     label: str | None = Field(default=None, min_length=1, max_length=255)
     message_id: str | None = Field(default=None, min_length=1, max_length=255)
@@ -54,10 +64,14 @@ class ChatResourceReference(BaseModel):
             public["comment"] = self.comment
         if self.message_role is not None:
             public["message_role"] = self.message_role
+        if self.document_selection:
+            public["document_selection"] = self.document_selection.model_dump(mode="json")
         return public
 
     @model_validator(mode="after")
     def version_is_artifact_only(self) -> Self:
+        if self.document_selection and self.kind not in {"file", "artifact"}:
+            raise ValueError("Only documents support block selections")
         if self.version_id is not None and self.kind != "artifact":
             raise PydanticCustomError(
                 "resource_context_version",
@@ -111,6 +125,7 @@ class FrozenChatResource(BaseModel):
 
     kind: ResourceKind
     id: uuid.UUID
+    document_selection: DocumentSelection | None = None
     version_id: uuid.UUID | None = None
     label: str | None = None
     message_id: str | None = None
@@ -130,6 +145,7 @@ class FrozenChatResource(BaseModel):
         return ChatResourceReference(
             kind=self.kind,
             id=self.id,
+            document_selection=self.document_selection,
             version_id=self.version_id,
             label=self.resolved_label if self.quote else self.label,
             message_id=self.message_id,

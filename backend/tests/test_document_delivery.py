@@ -1,0 +1,108 @@
+import hashlib
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import ToolMessage
+
+from app.agent_runtime.document_tools import DocumentTools, verify_citations
+from app.services.document_jobs import ExtractedText
+from tests.test_attachment_inputs import (
+    AIMessage,
+    AttachmentInputMiddleware,
+    AttachmentInputs,
+    ModelRequest,
+    _file,
+    _human,
+    _pdf,
+    _ref,
+)
+
+
+async def call(file, form, *, window=64000, question="비교", later=None, **kwargs):
+    files = {file.id: file}
+    receipt = AsyncMock()
+    mid = AttachmentInputMiddleware(
+        AttachmentInputs(
+            files, False, load=AsyncMock(return_value=files), receipt=receipt, **kwargs
+        ),
+        context_window=window,
+    )
+    messages = [_human(question, [_ref(file, form)])]
+    if later:
+        messages.extend([AIMessage(content="보류"), _human(later, [])])
+    handler = AsyncMock(return_value=AIMessage(content="ok [doc1]"))
+    await mid.awrap_model_call(
+        ModelRequest(
+            model=FakeMessagesListChatModel(responses=[]), messages=messages, system_message=None
+        ),
+        handler,
+    )
+    return handler, receipt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window", [None, 4096, 512])
+async def test_exact_text_or_no_call(tmp_path, window):
+    f = _file(tmp_path, "ok.txt", "text/plain", b"ACTUAL-669")
+    handler, _ = await call(f, "text", window=window)
+    if window == 512:
+        handler.assert_not_awaited()
+    else:
+        assert handler.await_count == 1
+        assert "ACTUAL-669" in str(handler.await_args.args[0].messages[0].content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("later", [None, "안녕하세요"])
+async def test_partial_never_uses_natural_language_as_consent(tmp_path, later):
+    f = _file(
+        tmp_path,
+        "partial.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        b"test",
+    )
+    text = ExtractedText("PARTIAL-669")
+    text.partial = True
+    handler, receipt = await call(
+        f,
+        "document",
+        question="읽힌 범위만 사용하지 마세요",
+        later=later,
+        parse=AsyncMock(return_value=text),
+    )
+    if later:
+        assert "PARTIAL-669" not in str(handler.await_args.args[0].messages[0].content)
+    else:
+        handler.assert_not_awaited()
+    assert "cited': True" not in str(receipt.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_empty_scan_is_never_evidence(tmp_path):
+    data = _pdf("")
+    f = replace(
+        _file(tmp_path, "p.pdf", "application/pdf", data), digest=hashlib.sha256(data).hexdigest()
+    )
+    handler, _ = await call(f, "pdf", recognize=AsyncMock(return_value={1: "OCR empty"}))
+    handler.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_full_range_must_reach_model_before_citation(tmp_path):
+    f = _file(tmp_path, "report.txt", "text/plain", b"A" * 10000 + b"\nEND")
+    files = {f.id: f}
+    tools = DocumentTools(AttachmentInputs(files, False, load=AsyncMock(return_value=files)))
+    alias = tools.alias(f.id)
+    handle = await tools.tools()[1].ainvoke({"alias": alias, "first": 1, "last": 2})
+    human = _human("read", [_ref(f, "text")])
+    msg = ToolMessage(content=handle, tool_call_id="range")
+    request = SimpleNamespace(messages=[human, msg])
+    expanded = [human.model_copy(update={"content": [{"type": "text", "text": "[omitted]"}]}), msg]
+    receipts = await tools.fit(request, expanded, files, 64000)
+    assert "END" not in expanded[-1].content
+    assert "Cite [doc1:L1–2]" not in expanded[-1].content
+    verify_citations(AIMessage(content="answer [doc1:L1–2]"), receipts)
+    assert receipts[0]["unverified_citation"] and not receipts[0].get("cited")
