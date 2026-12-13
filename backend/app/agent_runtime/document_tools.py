@@ -689,6 +689,11 @@ class DocumentTools:
                 }
             )
 
+    async def working_file(self, alias: str) -> AttachmentFile:
+        if self.inputs.working_id and self.aliases.get(self.inputs.working_id) != alias:
+            raise ValueError("Not the working document")
+        return await self.file(alias)
+
     def conversion_tool(self) -> BaseTool:
         @tool
         async def propose_word_conversion(alias: str) -> str:
@@ -697,7 +702,7 @@ class DocumentTools:
             """
             if self.inputs.propose_conversion:
                 try:
-                    file = await self.file(alias)
+                    file = await self.working_file(alias)
                     return await self.inputs.propose_conversion(file.id)
                 except (ValueError, OSError):
                     pass
@@ -723,7 +728,7 @@ class DocumentTools:
             if not submit:
                 return "Unsupported conversion. Keep the source unchanged."
             try:
-                file = await self.file(alias)
+                file = await self.working_file(alias)
                 return await submit(file.id)
             except (ValueError, KeyError, OSError):
                 return "Conversion unavailable."
@@ -745,7 +750,7 @@ class DocumentTools:
             if not self.inputs.propose_edit:
                 return "Document editor unavailable."
             try:
-                file = await self.file(alias)
+                file = await self.working_file(alias)
             except (ValueError, OSError):
                 return "Document unavailable. Ask the user to select a version."
             return await self.inputs.propose_edit(file.id, [item.model_dump() for item in changes])

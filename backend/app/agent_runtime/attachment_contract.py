@@ -67,6 +67,7 @@ class AttachmentInputs:
     propose_conversion: Callable[[str], Awaitable[str]] | None = None
     propose_edit: Callable[[str, list[dict[str, str]]], Awaitable[str]] | None = None
     image_text: Callable[[AttachmentFile], Awaitable[str]] | None = None
+    working_id: str | None = None
 
 
 def _refs_of(message: BaseMessage) -> list[Mapping[str, Any]]:

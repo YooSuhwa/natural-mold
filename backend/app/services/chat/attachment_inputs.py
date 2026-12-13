@@ -280,7 +280,9 @@ def scoped_attachment_loader(
     from app.services.artifacts.conversions import targets
     from app.services.artifacts.edit_sessions import TEXT_FORMATS
 
-    source = next(iter(files.values())) if allow_edit and files and len(files) == 1 else None
+    source = (
+        files.get(next(iter(required))) if allow_edit and files and len(required) == 1 else None
+    )
     ext = Path(source.filename).suffix.lower().lstrip(".") if source else ""
     formats = targets(ext)
     output = formats[0] if formats else None
@@ -295,6 +297,7 @@ def scoped_attachment_loader(
         hold=jobs.hold,
         receipt=jobs.receipt,
         conversion_format=output,
+        working_id=source.id if source else None,
         propose_word_import=converter(context, conversation_id, run_id, "docx")
         if ext == "hwpx" and "docx" in formats
         else None,

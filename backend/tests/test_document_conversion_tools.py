@@ -33,9 +33,15 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
     key = str(uuid.uuid4())
     file = AttachmentFile(key, "문서." + ext, "application/octet-stream", tmp_path / "input")
 
-    def load(files, allow):
+    def load(files, allow, required=None):
         return scoped_attachment_loader(
-            unit_context(TEST_USER_ID), uuid.uuid4(), uuid.uuid4(), False, files, allow_edit=allow
+            unit_context(TEST_USER_ID),
+            uuid.uuid4(),
+            uuid.uuid4(),
+            False,
+            files,
+            allow_edit=allow,
+            required=frozenset(files if required is None else required),
         )
 
     assert load({key: file}, False).propose_conversion is None
@@ -43,7 +49,9 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
     monkeypatch.setattr(settings, "document_word_import_enabled", False)
     assert load({key: file}, True).propose_word_import is None
     monkeypatch.setattr(settings, "document_word_import_enabled", True)
-    inputs = load({key: file}, True)
+    old = AttachmentFile(str(uuid.uuid4()), "옛 첨부.html", "text/html", tmp_path / "history")
+    assert load({old.id: old}, True, [key]).propose_edit is None
+    inputs = load({old.id: old, key: file}, True, [key])
     assert bool(inputs.propose_word_import) == (ext == "hwpx")
     assert inputs.conversion_format == target and inputs.propose_conversion
     assert bool(inputs.propose_edit) == (ext == "md")
@@ -54,10 +62,11 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
             inputs,
             propose_conversion=submit,
             propose_word_import=word if inputs.propose_word_import else None,
-            load=AsyncMock(return_value={key: file}),
+            load=AsyncMock(return_value={key: file, old.id: old}),
         )
     )
     mid._documents.aliases[key] = "doc1"
+    mid._documents.aliases[old.id] = "doc2"
     name = "propose_word_conversion" if ext == "md" else "propose_document_conversion"
     tool = next(t for t in mid.tools if t.name == name)
     args = {"alias": "doc1"}
@@ -72,6 +81,8 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
         else:
             assert "Unsupported" in await tool.ainvoke({**args, "target_format": "docx"})
         args["target_format"] = target
+    assert "unavailable" in await tool.ainvoke({**args, "alias": "doc2"})
+    submit.assert_not_called()
     assert await tool.ainvoke(args) == "staged"
     submit.assert_awaited_once_with(key)
 
