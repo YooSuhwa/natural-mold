@@ -2926,6 +2926,7 @@
   },
   "chat": {
     "documentJobs": {
+      "attachAgain": "다음 메시지에서 {filename} 다시 읽기",
       "page": "{page}쪽",
       "unavailable": "사용할 수 없는 자료",
       "ready": "문서 분석 완료",

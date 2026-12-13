@@ -1,5 +1,6 @@
 'use client'
 
+import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
 import { documentKeys } from '@/lib/api/document-keys'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api/client'
@@ -17,6 +18,7 @@ export function useDocumentStatus(
       apiFetch<{
         items: Array<{
           job_id: string
+          retry_reference?: ResourceContextReference
           status:
             | 'ready'
             | 'failed'
@@ -31,6 +33,7 @@ export function useDocumentStatus(
         }>
       }>(`/api/conversations/${conversationId}/runs/${runId}/documents`),
     refetchInterval: active ? 2000 : false,
+    gcTime: 0,
   })
   const evidence = useQuery({
     queryKey: documentKeys.evidence(conversationId, runId),

@@ -164,7 +164,8 @@ async def prepare_attachment_inputs(
 
     query = _conversation_attachments_query(conversation_id, context)
     rows = list((await db.execute(query)).scalars())
-    prior = await previous_documents(db, context, conversation_id)
+    failed: set[str] = set()
+    prior = await previous_documents(db, context, conversation_id, failed=failed)
     snapshot = None
     if isinstance(input_payload, dict) and DOCUMENTS in input_payload:
         input_payload = dict(input_payload)
@@ -174,6 +175,8 @@ async def prepare_attachment_inputs(
     )
     docs = document_refs(snapshot, supports_vision) if snapshot and tag_input else []
     docs = [r for r in docs if uuid.UUID(r["id"]) not in (attachment_ids or [])]
+    failed.difference_update(str(key) for key in attachment_ids or [])
+    failed.difference_update(ref["id"] for ref in docs)
     prior.update({ref["id"]: ref for ref in docs})
     resolved = await resolve_documents(db, context, docs)
     if tag_input:
@@ -229,7 +232,7 @@ async def prepare_attachment_inputs(
     if steerable and supports_vision is None:
         supports_vision = await model_supports_vision(db, model_id)
     return input_payload, scoped_attachment_loader(
-        context, conversation_id, run_id, supports_vision, files, prior
+        context, conversation_id, run_id, supports_vision, files, prior, skipped=frozenset(failed)
     )
 
 
@@ -240,6 +243,8 @@ def scoped_attachment_loader(
     supports_vision: bool | None,
     files: dict[str, AttachmentFile] | None = None,
     prior: dict[str, dict[str, str]] | None = None,
+    *,
+    skipped: frozenset[str] = frozenset(),
 ) -> AttachmentInputs:
     """Rebuild the scoped reader without treating later uploads as the initial snapshot."""
     resolver = DescriptionRun.for_run(context, conversation_id, run_id)
@@ -248,6 +253,7 @@ def scoped_attachment_loader(
         supports_vision,
         resolver.model_note,
         load=_later_uploads(context, conversation_id, prior),
+        skipped=skipped,
         receipt=DocumentJobs(context, conversation_id, run_id).receipt,
         render=render_pdf_page,
         recognize=DocumentJobs(context, conversation_id, run_id).recognize,

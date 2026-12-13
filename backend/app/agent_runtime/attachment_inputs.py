@@ -289,6 +289,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
         self.tools = self._documents.tools() if inputs.load and inputs.receipt else []
         self._recognize = inputs.recognize
         self._parse = inputs.parse
+        self._skipped = inputs.skipped
         self._files = dict(inputs.files)
         self._supports_vision = inputs.supports_vision
         self._blocks: dict[str, dict[str, Any]] = {}
@@ -430,7 +431,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 for r in _refs_of(m)
                 if r.get("form") == "document"
             }
-            for key in pending - self._blocks.keys():
+            for key in pending - self._blocks.keys() - self._skipped:
                 if file := self._files.get(key):
                     try:
                         text = await self._parse(

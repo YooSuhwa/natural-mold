@@ -36,6 +36,7 @@ class AttachmentInputs:
     render: Callable[[bytes, int], Awaitable[str]] | None = None
     recognize: Callable[[str, Path, str | None], Awaitable[dict[int, str]]] | None = None
     parse: Callable[[str, Path, str, str, str | None], Awaitable[str]] | None = None
+    skipped: frozenset[str] = frozenset()
 
 
 def _refs_of(message: BaseMessage) -> list[Mapping[str, Any]]:

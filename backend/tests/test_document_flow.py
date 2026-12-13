@@ -303,3 +303,45 @@ async def test_version_routes(client, tmp_path: Path, monkeypatch: pytest.Monkey
                 ) == expected
             for wrong in (uuid.uuid4(), foreign["version_id"]):
                 assert (await client.get(url + f"?version_id={wrong}")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_failed_document_reselection_requires_original_digest(
+    db: AsyncSession, tmp_path: Path
+) -> None:
+    from app.models.conversation_run import ConversationRun
+    from app.services.chat.document_inputs import previous_documents
+    from app.services.documents import run_documents
+    from tests.integration._seed import seed_conversation_with_agent
+    from tests.test_attachment_inputs import _seed_run
+
+    cid = await seed_conversation_with_agent()
+    rid = await _seed_run(cid, supports_vision=False)
+    context = unit_context(TEST_USER_ID)
+    rec = await seed_context_attachment(db, cid, tmp_path)
+    key = str(rec.id)
+    run = await db.get(ConversationRun, rid)
+    assert run
+    digest = hashlib.sha256(await asyncio.to_thread(Path(rec.storage_path).read_bytes)).hexdigest()
+    ref = {
+        "id": key,
+        "filename": rec.filename,
+        "form": "document",
+        "mime_type": rec.mime_type,
+        "content_sha256": digest,
+    }
+    job = {"status": "failed", "ref_key": key, "retryable": True}
+    run.metadata_json = {"attachment_inputs": {"items": [ref]}, "document_jobs": {key: job}}
+    await db.flush()
+    status = (await run_documents(db, context, cid, rid))["items"][0]
+    assert status["retry_reference"] == {"kind": "file", "id": key, "label": rec.filename}
+    failed: set[str] = set()
+    await previous_documents(db, context, cid, failed=failed)
+    assert failed == {key}
+    await asyncio.to_thread(Path(rec.storage_path).write_text, "different")
+    status = (await run_documents(db, context, cid, rid))["items"][0]
+    assert not status["retryable"] and "retry_reference" not in status
+    await db.delete(rec)
+    await db.flush()
+    status = (await run_documents(db, context, cid, rid))["items"][0]
+    assert not status["retryable"] and "retry_reference" not in status

@@ -1,5 +1,6 @@
 'use client'
 
+import { DocumentRetries } from '../context/document-retry'
 import { useDocumentStatus } from '@/lib/hooks/use-document-status'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
@@ -135,36 +136,46 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
     </div>
   ) : undefined
   return (
-    <ChatRuntimeSection
-      chatPreset={preset}
-      activeConversationId={conversationId}
-      agentId={agentId}
-      activeRun={envelope?.active_run ?? null}
-      latestRun={envelope?.latest_run ?? null}
-      agentImageUrl={agent?.image_url}
-      agentName={props.agentName ?? agent?.name}
-      attachmentAdapter={attachments && !readOnly ? uploadAdapter : undefined}
-      feedbackAdapter={conversation && !readOnly ? feedback : undefined}
-      enableRunSteer={steer && !readOnly}
-      enableMessageQueue={props.features?.queue}
-      compact={preset === 'quote'}
-      readOnlyConversation={readOnly}
-      showContextGauge={conversation}
-      contextWindow={agent?.model?.context_window}
-      modelName={agent?.model?.display_name}
-      linkedSkills={agent?.skills}
-      messages={messages}
-      user={props.user ?? user}
-      threadHeader={props.threadHeader}
-      emptyContent={props.emptyContent}
-      composerHint={composerHint}
-      commandActions={props.commandActions}
-      onHistoryDisplay={onHistoryDisplay}
-      onStreamEnd={handleEnd}
-      onBeforeNewMessage={props.onBeforeNewMessage}
-      onNewMessageAccepted={props.onNewMessageAccepted}
-      onRuntimeStatusChange={props.onRuntimeStatusChange ?? idle}
-    />
+    <DocumentRetries
+      value={
+        conversation && !readOnly && !envelope?.active_run
+          ? (jobs.data?.items.flatMap((job) =>
+              job.retry_reference ? [job.retry_reference] : [],
+            ) ?? [])
+          : []
+      }
+    >
+      <ChatRuntimeSection
+        chatPreset={preset}
+        activeConversationId={conversationId}
+        agentId={agentId}
+        activeRun={envelope?.active_run ?? null}
+        latestRun={envelope?.latest_run ?? null}
+        agentImageUrl={agent?.image_url}
+        agentName={props.agentName ?? agent?.name}
+        attachmentAdapter={attachments && !readOnly ? uploadAdapter : undefined}
+        feedbackAdapter={conversation && !readOnly ? feedback : undefined}
+        enableRunSteer={steer && !readOnly}
+        enableMessageQueue={props.features?.queue}
+        compact={preset === 'quote'}
+        readOnlyConversation={readOnly}
+        showContextGauge={conversation}
+        contextWindow={agent?.model?.context_window}
+        modelName={agent?.model?.display_name}
+        linkedSkills={agent?.skills}
+        messages={messages}
+        user={props.user ?? user}
+        threadHeader={props.threadHeader}
+        emptyContent={props.emptyContent}
+        composerHint={composerHint}
+        commandActions={props.commandActions}
+        onHistoryDisplay={onHistoryDisplay}
+        onStreamEnd={handleEnd}
+        onBeforeNewMessage={props.onBeforeNewMessage}
+        onNewMessageAccepted={props.onNewMessageAccepted}
+        onRuntimeStatusChange={props.onRuntimeStatusChange ?? idle}
+      />
+    </DocumentRetries>
   )
 }
 

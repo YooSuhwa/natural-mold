@@ -47,10 +47,17 @@ def document_refs(snapshot: FrozenChatResourceContext, vision: bool | None) -> l
 
 
 async def previous_documents(
-    db: AsyncSession, context: OrgContext, conversation_id: uuid.UUID
+    db: AsyncSession,
+    context: OrgContext,
+    conversation_id: uuid.UUID,
+    *,
+    failed: set[str] | None = None,
 ) -> dict[str, dict[str, str]]:
-    manifests = await db.scalars(
-        select(ConversationRun.metadata_json["attachment_inputs"])
+    manifests = await db.execute(
+        select(
+            ConversationRun.metadata_json["attachment_inputs"],
+            ConversationRun.metadata_json["document_jobs"],
+        )
         .where(
             ConversationRun.conversation_id == conversation_id,
             private_run_predicate(context),
@@ -58,13 +65,47 @@ async def previous_documents(
         )
         .order_by(ConversationRun.created_at)
     )
-    return {
-        item["id"]: item
-        for manifest in manifests
-        if isinstance(manifest, dict)
-        for item in manifest.get("items", [])
-        if isinstance(item, dict) and item.get("document_kind")
-    }
+    prior = {}
+    for manifest, jobs in manifests:
+        if not isinstance(manifest, dict):
+            continue
+        for item in manifest.get("items", []):
+            if not isinstance(item, dict):
+                continue
+            key = item["id"]
+            if item.get("document_kind"):
+                prior[key] = item
+            if failed is not None and item.get("form") == "document":
+                state = (jobs or {}).get(key, {}).get("status")
+                if state == "failed":
+                    failed.add(key)
+                elif state in {"ready", "partial"}:
+                    failed.discard(key)
+    return prior
+
+
+async def retry_reference(
+    db: AsyncSession, context: OrgContext, run: ConversationRun, key: str
+) -> dict[str, str] | None:
+    manifest = (run.metadata_json or {}).get("attachment_inputs") or {}
+    for item in manifest.get("items", []):
+        if item.get("id") != key or not item.get("content_sha256"):
+            continue
+        ref = {
+            "source_id": key,
+            "source_conversation": str(run.conversation_id),
+            "document_kind": "file",
+            **item,
+        }
+        try:
+            file = (await resolve_documents(db, context, [ref]))[key]
+        except (OSError, ValueError, ResourceContextNotFoundError):
+            return None
+        result = {"kind": ref["document_kind"], "id": ref["source_id"], "label": file.filename}
+        if result["kind"] == "artifact":
+            result["version_id"] = key
+        return result
+    return None
 
 
 async def resolve_documents(
