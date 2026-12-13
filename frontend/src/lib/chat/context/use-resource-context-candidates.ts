@@ -94,11 +94,7 @@ export function useResourceContextCandidates({
   )
 
   return {
-    candidates: enabled
-      ? readable
-        ? candidates
-        : candidates.filter((c) => c.kind !== 'file' && c.kind !== 'artifact')
-      : [],
+    candidates: enabled ? candidates : [],
     isLoading:
       documents.isLoading || files.isLoading || artifacts.isLoading || conversations.isLoading,
     hasError: documents.isError || files.isError || artifacts.isError || conversations.isError,

@@ -20,6 +20,7 @@ from app.models.conversation_run import ConversationRun
 from app.services.ag_ui_pending_checkpoint import read_pending_checkpoint
 from app.services.ag_ui_pending_child_authority import require_pending_child_authority
 from app.services.ag_ui_resume import edited_actions_digest
+from app.services.chat.document_inputs import resume_documents_available
 from app.services.conversation_goal_worker import INPUT_KEY
 from app.services.conversation_resume_decisions import decision_problem
 from app.services.conversation_resume_types import ThreadInterrupt
@@ -167,6 +168,11 @@ async def prepare_resume_delivery(
     await require_pending_child_authority(
         db, conversation=conversation, context=context, parent_run=parent, pending=pending
     )
+    if not await resume_documents_available(db, context, parent, answers, pending.approval_run_ids):
+        raise ConflictError(
+            "DOCUMENT_UNAVAILABLE",
+            "문서를 열 수 없어 승인하지 못했습니다. 문서를 다시 선택해 주세요.",
+        )
     approved_runs = pending.approval_run_ids
     owners = {parent.id}.union(owner for chain in approved_runs.values() for owner in chain)
     records = await db.execute(

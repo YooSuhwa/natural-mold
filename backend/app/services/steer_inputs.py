@@ -145,10 +145,6 @@ async def accept_extras(
         )
     frozen: dict[str, Any] | None = None
     if resources is not None:
-        if not settings.document_read_v2 and any(
-            r.kind in ("artifact", "file") for r in resources.resources
-        ):
-            raise HTTPException(503, "DOCUMENT_READ_DISABLED")
         scope = ResourceContextScope(context, agent_id, conversation_id)
         try:
             resolved = await ChatResourceContextResolver(

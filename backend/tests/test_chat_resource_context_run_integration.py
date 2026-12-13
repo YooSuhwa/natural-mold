@@ -48,11 +48,15 @@ def dispatch_capture(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
 async def test_run_start_persists_dispatches_and_replays_frozen_context(
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: bool,
     client: AsyncClient,
     db: AsyncSession,
     dispatch_capture: DispatchCapture,
 ) -> None:
+    monkeypatch.setattr("app.config.settings.document_read_v2", enabled)
     conversation_id = await seed_conversation_with_agent()
     attachment = await seed_context_attachment(db, conversation_id, dispatch_capture.storage_root)
     await db.commit()

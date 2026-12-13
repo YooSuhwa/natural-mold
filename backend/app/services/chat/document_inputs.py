@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -183,6 +183,36 @@ async def _available(
                 raise ResourceContextNotFoundError()
     except (OSError, ValueError, ResourceContextNotFoundError):
         return False
+    return True
+
+
+async def resume_documents_available(
+    db: AsyncSession,
+    context: OrgContext,
+    parent: ConversationRun,
+    answers: Mapping[str, object],
+    inherited: Mapping[str, tuple[uuid.UUID, ...]] | None = None,
+) -> bool:
+    from app.approvals.recording import decision_types
+
+    approving = {
+        key
+        for key, value in answers.items()
+        if any(choice != "reject" for choice in decision_types(value))
+    }
+    if not approving:
+        return True
+    if not await interrupted_documents_available(db, context, parent):
+        return False
+    owners = {owner for key in approving for owner in (inherited or {}).get(key, ())}
+    for owner in owners - {parent.id}:
+        run = await db.scalar(
+            select(ConversationRun).where(
+                ConversationRun.id == owner, private_run_predicate(context)
+            )
+        )
+        if run is None or not await interrupted_documents_available(db, context, run):
+            return False
     return True
 
 

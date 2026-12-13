@@ -433,6 +433,12 @@ async def _respond_input(
         if cfg.run_path != "chat" or cfg.org_context != context:
             raise CommandUnavailable("the room resume has a different execution scope")
         return await prepare_room_resume_answer(db, context, parent, resume, command.payload)
+    from app.services.chat.document_inputs import resume_documents_available
+
+    if not await resume_documents_available(
+        db, context, parent, {item.interrupt_id: item.response for item in resume.submitted}
+    ):
+        raise CommandUnavailable("The original document is no longer available")
     interrupts = await load_run_interrupts(db, conversation, context, parent.id)
     if command.legacy:
         target = next((i for i in interrupts if i["id"] == resume.interrupt_id), None)

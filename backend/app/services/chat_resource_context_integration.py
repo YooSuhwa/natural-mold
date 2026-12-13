@@ -11,7 +11,6 @@ from app.authz.conversation_input_scope import conversation_input_parent
 from app.authz.conversation_run_scope import RunConversationTarget, lock_run_conversation
 from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_parent_scoped
-from app.config import settings
 from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run_input import (
@@ -160,10 +159,6 @@ async def _resolve_or_http_error(
     request: ChatResourceContextRequest,
 ) -> FrozenChatResourceContext:
     try:
-        if not settings.document_read_v2 and any(
-            r.kind in ("artifact", "file") for r in request.resources
-        ):
-            raise HTTPException(503, "DOCUMENT_READ_DISABLED")
         from app.services.chat_resource_context import ResourceContextDependencies
 
         return await ChatResourceContextResolver(

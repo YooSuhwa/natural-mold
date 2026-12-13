@@ -27,7 +27,7 @@ from app.models.conversation import Conversation
 from app.schemas.conversation_resume import InputRespondParams
 from app.services import chat_service, conversation_run_service, conversation_run_worker
 from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
-from app.services.chat.document_inputs import interrupted_documents_available
+from app.services.chat.document_inputs import resume_documents_available
 from app.services.conversation_audit_service import record_conversation_audit
 from app.services.conversation_continuation_gate import require_unprotected_resume
 from app.services.conversation_pending_interrupts import (
@@ -132,15 +132,9 @@ async def resume_conversation(
     validation_error = validate_resume_payload(resume, pending_interrupts)
     if validation_error is not None:
         raise validation_error
-    approving = any(
-        isinstance(entry.response, dict)
-        and isinstance(entry.response.get("decisions"), list)
-        and any(
-            isinstance(d, dict) and d.get("type") != "reject" for d in entry.response["decisions"]
-        )
-        for entry in resume.submitted
-    )
-    if approving and not await interrupted_documents_available(db, context, parent_run):
+    if not await resume_documents_available(
+        db, context, parent_run, {item.interrupt_id: item.response for item in resume.submitted}
+    ):
         raise ResumeRefused(
             code="DOCUMENT_UNAVAILABLE",
             message="문서를 열 수 없어 승인하지 못했습니다. 문서를 다시 선택해 주세요.",
