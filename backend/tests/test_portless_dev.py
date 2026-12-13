@@ -1,11 +1,18 @@
 import os
 import signal
+import socket
+import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
 
 from scripts import portless_dev as dev
+
+
+@pytest.fixture(autouse=True)
+def isolated_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(dev, "STATE", tmp_path / "state")
 
 
 def test_detached_worktrees_have_stable_distinct_names(tmp_path: Path) -> None:
@@ -32,19 +39,40 @@ def test_plain_http_fails_before_startup(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_stack_uses_one_origin_and_stops_on_worker_exit() -> None:
+    from app.conversation_runs.site import RUN_JOBS
+
     url = "https://branch.moldy.localhost:8443"
-    children = [Mock(pid=pid) for pid in range(101, 106)]
-    for child in children:
-        child.poll.return_value = None
-    children[1].poll.return_value = 7
+    children: list[Mock] = []
+
+    def launch(args: tuple[str, ...], **kwargs: object) -> Mock:
+        child = Mock(pid=101 + len(children))
+        child.poll.return_value = 7 if "--types" in args else None
+        children.append(child)
+        return child
+
     with (
-        patch.dict(os.environ, PORTLESS_URL=url, PORT="4111", COOKIE_DOMAIN=".localhost"),
+        patch.dict(
+            os.environ,
+            PORTLESS_URL=url,
+            PORT="4111",
+            COOKIE_DOMAIN=".localhost",
+            PROJECTS_ROOMS_OFFICE_ENABLED="false",
+        ),
         patch.object(dev.signal, "signal"),
         patch.object(dev, "local_ports", return_value=(4200, 4300)),
-        patch.object(dev.subprocess, "Popen", side_effect=children) as spawn,
+        patch.object(dev.subprocess, "Popen", side_effect=launch) as spawn,
+        patch.object(dev, "responds", side_effect=AssertionError("run worker must exit")),
         patch.object(dev.os, "killpg") as terminate,
     ):
         assert dev.serve() == 7
+        assert dev.current_session() is None
+        assert os.environ["PROJECTS_ROOMS_OFFICE_ENABLED"] == "false"
+        worker = (sys.executable, "-m", "app.jobs.worker")
+        workers = [
+            call.args[0] for call in spawn.call_args_list if "app.jobs.worker" in call.args[0]
+        ]
+        assert sorted(workers) == [worker, (*worker, "--types", ",".join(RUN_JOBS))]
+        assert spawn.call_count == 5
         assert os.environ["COOKIE_DOMAIN"] == ""
         assert os.environ["COOKIE_SECURE"] == "true"
         assert os.environ["ACCOUNT_PUBLIC_ORIGIN"] == url
@@ -56,3 +84,93 @@ def test_stack_uses_one_origin_and_stops_on_worker_exit() -> None:
         for child in children:
             terminate.assert_any_call(child.pid, signal.SIGTERM)
             child.wait.assert_called()
+
+
+def test_status_and_stop_follow_live_checkout_only(capsys: pytest.CaptureFixture[str]) -> None:
+    session = dev.Session("old", "https://custom.moldy.localhost", 4155)
+    with dev.worktree_lock() as acquired:
+        assert acquired
+        session.publish("ready")
+        with patch.object(dev.Session, "public_ready", return_value=True):
+            assert dev.control(stop=False) == 0
+            output = capsys.readouterr().out
+            assert session.origin in output and str(dev.ROOT) in output
+        with patch.object(dev.Session, "public_ready", return_value=False):
+            assert dev.control(stop=False) == 1
+            assert "unhealthy" in capsys.readouterr().out
+        replacement = dev.Session("new", session.origin, 4156)
+        with patch.object(dev.time, "sleep", side_effect=lambda _: replacement.publish("starting")):
+            assert dev.control(stop=True) == 0
+        assert session.stop_requested()
+        assert not replacement.stop_requested()
+    assert dev.control(stop=False) == 1
+    assert dev.control(stop=True) == 0
+    assert not replacement.stop_requested()
+
+
+def test_stop_waits_for_portless_to_release_route() -> None:
+    session = dev.Session("test", "https://test.moldy.localhost", 4111, launcher_pid=123)
+    dev.STATE.mkdir()
+    with (
+        patch.object(dev, "current_session", side_effect=[session, None, None]),
+        patch.object(dev.os, "kill", side_effect=[None, ProcessLookupError]) as probe,
+        patch.object(dev.time, "sleep") as wait,
+    ):
+        assert dev.control(stop=True) == 0
+        wait.assert_called_once()
+        assert probe.call_count == 2
+        assert all(call.args == (123, 0) for call in probe.call_args_list)
+
+
+def test_local_ports_exclude_gateway_and_detect_occupied_port() -> None:
+    with socket.socket() as gateway:
+        gateway.bind((dev.HOST, 0))
+        gateway.listen()
+        port = gateway.getsockname()[1]
+        assert dev.port_in_use(port)
+        with pytest.raises(OSError, match="Address already in use"):
+            dev.local_ports(port)
+    web, api = dev.local_ports(port)
+    assert len({web, api, port}) == 3
+
+
+@pytest.mark.parametrize("occupied", [False, True])
+def test_only_busy_startup_port_triggers_retry(occupied: bool) -> None:
+    failed = Mock()
+    failed.poll.return_value = 1
+    with (
+        patch.dict(os.environ, PORTLESS_URL="https://test.moldy.localhost", PORT="4111"),
+        patch.object(dev.signal, "signal"),
+        patch.object(dev, "local_ports", side_effect=[(4200, 4300), (4400, 4500)]) as allocate,
+        patch.object(dev.subprocess, "Popen", return_value=failed),
+        patch.object(dev, "stop_services") as cleanup,
+        patch.object(dev, "port_in_use", side_effect=lambda port: occupied and port == 4300),
+    ):
+        assert dev.serve() == 1
+        assert allocate.call_count == cleanup.call_count == (2 if occupied else 1)
+
+
+@pytest.mark.parametrize("recovers", [False, True])
+def test_monitor_allows_reload_but_stops_on_sustained_api_failure(recovers: bool) -> None:
+    session = dev.Session("test", "https://test.moldy.localhost", 4111)
+    dev.STATE.mkdir()
+    watcher = Mock()
+    watcher.poll.return_value = None
+    phases: list[str] = []
+
+    def stopping() -> bool:
+        phases.append(session.phase)
+        return len(phases) == 4
+
+    with (
+        patch.object(dev.time, "monotonic", side_effect=[0, 1, 4, 4 + dev.RELOAD_GRACE]),
+        patch.object(dev.time, "sleep"),
+        patch.object(dev, "responds", side_effect=[True, True, True, False, recovers]),
+    ):
+        if recovers:
+            assert dev.monitor(session, {"API": watcher}, 4200, 4300, stopping) == 0
+            assert phases == ["starting", "ready", "unhealthy", "ready"]
+        else:
+            with pytest.raises(SystemExit, match="did not recover"):
+                dev.monitor(session, {"API": watcher}, 4200, 4300, stopping)
+            assert phases == ["starting", "ready", "unhealthy"]

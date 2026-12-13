@@ -7,7 +7,8 @@
 
 - 새 세션에서는 `git rev-parse --show-toplevel`과 `git status -sb`로 작업할 워크트리와 브랜치를 확인한다.
 - 처음 준비할 때는 [README_KO.md의 로컬 개발 절차](README_KO.md#로컬-개발)를 따른다. 추가 워크트리에서는 `bash scripts/worktree-setup.sh`로 기본 체크아웃의 환경과 데이터를 연결하고 루트에서 `bun install --frozen-lockfile`을 실행한다. 같은 DB를 쓰는 워크트리는 데이터와 작업 큐를 공유한다.
-- 루트에서 `bun run portless list`로 실행 중인 주소를 확인한다. 현재 워크트리에서 이미 실행 중이면 해당 주소를 재사용한다.
+- 루트에서 `bun run dev:status`로 현재 워크트리의 경로, 상태, HTTPS 주소를 확인한다. `ready`이면 해당 주소를 재사용한다. `starting`이면 기동을 기다리고 `unhealthy`이면 실행 터미널의 로그와 프록시를 확인한다. `ready`일 때만 종료 코드가 0이다.
 - 전체 앱은 저장소 루트에서 `bun run dev`로 실행한다. Portless가 HTTPS 주소와 포트를 배정하고 웹, Office, API, 워커 두 개가 함께 뜬다. `frontend/`에서 실행하면 Next.js만 뜬다.
-- 터미널의 `Moldy ready`에 표시된 주소를 사용한다. 해당 주소에서 `/api/health`와 `/login`을 확인한다. 다른 워크트리와 이름이 겹치면 `PORTLESS_PREFIX=chat bun run dev`처럼 고유한 이름을 지정한다.
-- 종료할 때는 해당 실행 터미널에서 Ctrl+C를 누른다. 다른 세션이 사용하는 공용 Portless 프록시는 계속 실행해 둔다.
+- 터미널의 `Moldy ready`에 표시된 주소를 사용한다. 브랜치 끝 이름이 겹치면 `PORTLESS_PREFIX=chat-review bun run dev`처럼 고유한 이름을 지정한다. 다른 워크트리의 주소를 `--force`로 인수하지 않는다. 다른 세션에서 상태 확인과 종료를 할 때는 접두사를 다시 지정할 필요가 없다.
+- 종료할 때는 같은 워크트리 루트에서 `bun run dev:stop`을 실행하거나 원래 터미널에서 Ctrl+C를 누른다. 다른 워크트리와 공용 Portless 프록시는 계속 실행된다.
+- Next.js 코드를 수정하기 전에는 `frontend/node_modules/next/dist/docs/`에서 설치된 버전의 해당 가이드를 읽는다.

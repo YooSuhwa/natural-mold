@@ -508,8 +508,17 @@ collision, use `PORTLESS_PREFIX=chat bun run dev`.
 The Office Vite server serves `/office/` and `/office/studio` and proxies web and API
 requests to Next.js and FastAPI. Both workers start with the servers. Each checkout
 gets its own ports and host-only cookies. Worktrees using the same database share
-data and job queues. Ctrl+C stops the stack and removes its route. Once all users of
-the shared proxy have finished, `bun run portless proxy stop` stops the proxy too.
+data and job queues. The launcher respects `PROJECTS_ROOMS_OFFICE_ENABLED=false`.
+
+From any terminal in the same checkout, run `bun run dev:status` to see its URL
+and state. You don't need to repeat a custom prefix. The command returns zero for
+`ready` after checking `/api/health` and `/login` over HTTPS, and one for `starting`,
+`unhealthy`, or `stopped`. If the API stops responding during a reload, the launcher
+allows 30 seconds for recovery before shutting down that checkout's stack.
+
+Use `bun run dev:stop` or Ctrl+C in the original terminal to stop this checkout's
+servers and workers and remove its route. Once all users of the shared proxy have
+finished, `bun run portless proxy stop` stops the proxy too.
 
 ### Run individual services over HTTP
 

@@ -446,8 +446,16 @@ bun run dev
 
 Office의 Vite 서버가 `/office/`와 `/office/studio`를 제공하고 웹과 API 요청을 Next.js와
 FastAPI로 전달합니다. 두 워커도 함께 실행합니다. 포트와 로그인 쿠키는 주소별로 분리되며,
-같은 DB를 쓰는 워크트리는 데이터와 작업 큐를 공유합니다. Ctrl+C로 현재 실행과 해당 주소 등록을
-종료합니다. 공용 프록시까지 종료하려면 다른 작업이 끝난 뒤 `bun run portless proxy stop`을 실행합니다.
+같은 DB를 쓰는 워크트리는 데이터와 작업 큐를 공유합니다. `PROJECTS_ROOMS_OFFICE_ENABLED=false`로
+설정한 경우에도 해당 설정을 유지합니다.
+
+새 터미널에서도 같은 워크트리 루트에서 `bun run dev:status`로 주소와 상태를 확인할 수 있습니다.
+처음 지정한 접두사는 다시 입력할 필요가 없습니다. `ready`는 HTTPS로 `/api/health`와 `/login`을
+확인한 상태입니다. `starting`, `unhealthy`, `stopped`일 때는 종료 코드가 1입니다.
+API가 리로드 중에 응답하지 않으면 30초간 복구를 기다린 뒤 계속 실패할 경우 해당 실행을 종료합니다.
+
+`bun run dev:stop` 또는 실행 터미널의 Ctrl+C로 현재 워크트리의 서버와 워커를 종료하고 주소 등록을
+해제합니다. 공용 프록시까지 종료하려면 다른 작업이 끝난 뒤 `bun run portless proxy stop`을 실행합니다.
 
 ### HTTP로 개별 실행하기
 
