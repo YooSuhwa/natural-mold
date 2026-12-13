@@ -26,8 +26,25 @@ def check_web():
     return {"text": pin, "rhwp": RHWP, "protocol": 1}
 
 
-def qualify(office, hangul, previous_office):
-    if not all(re.fullmatch("sha256:[a-f0-9]{64}", v) for v in (office, hangul, previous_office)):
+def require_images(*pins):
+    for pin in set(pins):
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", pin):
+            raise SystemExit("Local immutable image IDs required")
+        inspected = subprocess.run(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", pin],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if inspected.returncode or inspected.stdout.strip() != pin:
+            raise SystemExit(f"Local engine unavailable: {pin}")
+
+
+def qualify(office, hangul, previous_office, previous_hangul, hangul_import):
+    if not all(
+        re.fullmatch("sha256:[a-f0-9]{64}", v)
+        for v in (office, hangul, previous_office, previous_hangul)
+    ):
         raise SystemExit("Local immutable image IDs required")
     env = dict(
         os.environ,
@@ -36,6 +53,8 @@ def qualify(office, hangul, previous_office):
         TEST_DOCUMENT_ENGINE_IMAGE=office,
         TEST_HANGUL_IMAGE=hangul,
         TEST_PREVIOUS_OFFICE_IMAGE=previous_office,
+        TEST_PREVIOUS_HANGUL_IMAGE=previous_hangul,
+        TEST_HANGUL_IMPORT="enabled" if hangul_import else "disabled",
     )
     subprocess.run(
         [
@@ -90,9 +109,21 @@ def main():
             "office": os.environ["DOCUMENT_ENGINE_IMAGE"],
             "hangul": os.environ["DOCUMENT_HANGUL_IMAGE"],
             "web": web,
+            "hangul_import": True,
         }
-    previous_office = json.loads(old)["office"] if old else candidate["office"]
-    qualify(candidate["office"], candidate["hangul"], previous_office)
+    prior = json.loads(old) if old else candidate
+    pins = [candidate["office"], candidate["hangul"]]
+    if not args.rollback:
+        pins.extend([prior["office"], prior["hangul"]])
+    require_images(*pins)
+    qualify(
+        candidate["office"],
+        candidate["hangul"],
+        prior["office"],
+        prior["hangul"],
+        candidate.get("hangul_import") is True,
+    )
+    require_images(*pins)
     if check_web() != web:
         raise SystemExit("Web package changed during validation")
     payload = (json.dumps(candidate, indent=2, sort_keys=True) + "\n").encode()

@@ -36,13 +36,14 @@ const independentJobEnv = independentJobBackendEnvironment(e2eProject, process.a
 const office = process.env.E2E_DOCUMENT_ENGINE_IMAGE
 const hangul = process.env.E2E_DOCUMENT_HANGUL_IMAGE
 const requireEngines = Boolean(office || hangul)
+const hangulImport = requireEngines && process.env.E2E_DOCUMENT_HANGUL_IMPORT !== 'disabled'
 if (requireEngines && (e2eProject !== 'scripted-full' ||
   ![office, hangul].every(pin => pin && /^sha256:[0-9a-f]{64}$/.test(pin)))) {
   throw new Error('Two local image IDs are required in scripted-full.')
 }
 const documentEditorEnv = e2eLane === 'scripted' && e2eProject === 'scripted-full'
   ? { ARTIFACT_REVISIONS: 'true', DOCUMENT_EDITOR_ENABLED: 'true',
-    ...(office && hangul ? { DOCUMENT_ENGINE_IMAGE: office, DOCUMENT_HANGUL_IMAGE: hangul, DOCUMENT_WORD_IMPORT_ENABLED: 'true', DOCUMENT_HANGUL_IMPORT_ENABLED: 'true', DOCUMENT_READ_V2:'true', DOCUMENT_PARSE_FORMATS: 'pptx,docx,xlsx,hwp,hwpx' } : {}) }
+    ...(office && hangul ? { DOCUMENT_ENGINE_IMAGE: office, DOCUMENT_HANGUL_IMAGE: hangul, DOCUMENT_WORD_IMPORT_ENABLED: 'true', DOCUMENT_HANGUL_IMPORT_ENABLED: String(hangulImport), DOCUMENT_READ_V2:'true', DOCUMENT_PARSE_FORMATS: 'pptx,docx,xlsx,hwp,hwpx' } : {}) }
   : undefined
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
@@ -201,7 +202,7 @@ const projects = [
 
 export default defineConfig({
   testDir: './e2e',
-  metadata: { requireEngines },
+  metadata: { requireEngines, hangulImport },
   outputDir: playwrightArtifactsDirectory,
   timeout: testTimeout,
   globalSetup: selectionOnly ? undefined : './e2e/global-setup.mjs',

@@ -57,8 +57,21 @@ async def test_generate_then_edit_one_cell(client, monkeypatch, tmp_path):
     assert (await client.get(url + "/download")).content == first
     row = res.json()
     confirmation = {k: row[k] for k in ("base_version_id", "request_id", "digest")}
-    commit = await client.post(url + f"/proposals/{row['proposal_id']}/commit", json=confirmation)
+    endpoint = url + f"/proposals/{row['proposal_id']}/commit"
+    alternate = os.getenv("TEST_PREVIOUS_HANGUL_IMAGE")
+    if alternate and alternate != settings.document_hangul_image:
+        with monkeypatch.context() as switched:
+            switched.setattr(settings, "document_hangul_image", alternate)
+            conflict = await client.post(endpoint, json=confirmation)
+            assert conflict.status_code == 409 and "ENGINE_CHANGED" in conflict.text
+            assert (await client.get(url + "/download")).content == first
+    commit = await client.post(endpoint, json=confirmation)
     assert commit.status_code == 201, commit.text
+    if alternate and alternate != settings.document_hangul_image:
+        with monkeypatch.context() as switched:
+            switched.setattr(settings, "document_hangul_image", alternate)
+            retry = await client.post(endpoint, json=confirmation)
+            assert retry.status_code == 200 and retry.json() == commit.json()
     after = (await client.get(url + "/download")).content
     values = [f["value"] for f in hangul.fields(after)]
     assert values[4] == "김하늘" and values[8] == "박지수" and values[-2] == ""

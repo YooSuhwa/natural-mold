@@ -893,7 +893,10 @@ test.describe('Document artifact viewers', () => {
       await open.click()
       await expect(modal.locator('input[value="' + after + '"]')).toBeVisible()
       await modal.getByRole('button', { name: '취소', exact: true }).click()
-      if (document.kind === 'docx' && test.info().config.metadata.requireEngines) {
+      if (document.kind === 'docx' && !test.info().config.metadata.hangulImport) {
+        await expect(panel.getByRole('button', { name: '변환 · HWPX' })).toHaveCount(0)
+      }
+      if (document.kind === 'docx' && test.info().config.metadata.hangulImport) {
         await expect(panel.getByRole('button', { name: '변환 · HWPX' })).toBeVisible()
         const report = await convertWorkingFile(
           page,

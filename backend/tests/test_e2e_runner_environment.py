@@ -150,3 +150,9 @@ def test_engine_images_require_a_complete_pair_and_scripted_full(
     assert _environment(tmp_path, "scripted-full")["E2E_DOCUMENT_ENGINE_IMAGE"] == pin
     with pytest.raises(E2eContractError, match="invalid_document_images"):
         _environment(tmp_path, "scripted-smoke")
+    option = "E2E_DOCUMENT_HANGUL_IMPORT"
+    monkeypatch.setenv(option, "disabled")
+    assert _environment(tmp_path, "scripted-full")[option] == "disabled"
+    monkeypatch.setenv(option, "false")
+    with pytest.raises(E2eContractError, match="invalid_hangul_import"):
+        _environment(tmp_path, "scripted-full")

@@ -68,6 +68,11 @@ def _optional_frontend_controls(project: Project) -> dict[str, str]:
         ):
             raise E2eContractError("invalid_document_images")
         controls.update(images)
+    option = "E2E_DOCUMENT_HANGUL_IMPORT"
+    if option in os.environ:
+        if not all(images.values()) or os.environ[option] != "disabled":
+            raise E2eContractError("invalid_hangul_import")
+        controls[option] = "disabled"
     return controls
 
 

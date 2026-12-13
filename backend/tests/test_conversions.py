@@ -423,6 +423,10 @@ async def test_word_report_print_area_and_broken_relationship(upload, client, mo
     monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
     monkeypatch.setattr(settings, "document_hangul_import_enabled", False)
     assert conversions.targets("docx") == []
+    if os.getenv("TEST_HANGUL_IMPORT") == "disabled":
+        with pytest.raises(HTTPException, match="UNSUPPORTED_CONVERSION"):
+            await conversions.build_with_deadline("docx", b"legacy", {}, "hwpx")
+        return
     monkeypatch.setattr(settings, "document_hangul_import_enabled", True)
     assert conversions.targets("docx") == ["hwpx"]
     buf = io.BytesIO()
