@@ -353,3 +353,58 @@ async def test_equal_pdfs_share_a_complete_requested_page(tmp_path, window, padd
     assert str(handler.await_args.args[0].messages[0].content).count("complete result") == 1
     assert receipt.await_args and len(receipt.await_args.args[0]) == 1
     assert receipt.await_args.args[0][0]["cited"]
+
+
+@pytest.mark.asyncio
+async def test_last_document_range_uses_actual_end_and_empty_range_is_recoverable(tmp_path):
+    f = _file(tmp_path, "forms.hwp", "application/x-hwp", b"hwp")
+    docs = DocumentTools(AttachmentInputs({f.id: f}, False, load=AsyncMock(return_value={f.id: f})))
+    docs.documents[f.id] = "first\nsecond\nlast"
+    read = docs.tools()[1]
+    alias = docs.alias(f.id)
+    handle = await read.ainvoke({"alias": alias, "first": 2, "last": 101})
+    assert docs.handles[handle][1:4] == ("second\nlast", None, "L2–3")
+    message = await read.ainvoke({"alias": alias, "first": 4, "last": 101})
+    assert "3" in message and message not in docs.handles
+
+
+@pytest.mark.asyncio
+async def test_reselection_is_distinct_from_upload_order(tmp_path):
+    f = _file(tmp_path, "valid.txt", "text/plain", b"VIOLET-4198")
+    files = {f.id: f}
+    docs = DocumentTools(AttachmentInputs(files, False))
+    ref = dict(_ref(f, "text"), approved_block="a" * 64)
+    human = _human("선택한 문서의 번호", [ref])
+    follow = _human("처음 선택한 파일은?", [])
+    expanded = [
+        human.model_copy(
+            update={
+                "content": [
+                    {"type": "text", "text": "[첨부 파일: valid.txt]\n```\nVIOLET-4198\n```"}
+                ]
+            }
+        ),
+        follow,
+    ]
+    await docs.fit(SimpleNamespace(messages=[human, follow]), expanded, files, 64000)
+    assert "선택 순서 1" in str(expanded[0].content)
+    assert "a" * 64 not in str(expanded[0].content)
+    assert "doc1" in str(expanded[-1].content) and "선택" in str(expanded[-1].content)
+    assert follow.content == "처음 선택한 파일은?"
+
+
+@pytest.mark.asyncio
+async def test_long_form_delivers_requested_table_units_and_exact_range(tmp_path):
+    f = _file(tmp_path, "forms.hwp", "application/x-hwp", b"hwp")
+    text = "사업계획서\n세부사업계획서\n" + ("총 매출 | 천원\n" * 298) + "매출계획 | 백만원"
+    handler, receipt = await call(
+        f,
+        "document",
+        question="사업계획서 매출계획 표에서 단위가 무엇인가요?",
+        parse=AsyncMock(return_value=text),
+    )
+    assert handler.await_args and "매출계획 | 백만원" in str(handler.await_args.args[0].messages)
+    assert receipt.await_args
+    item = receipt.await_args.args[0][0]
+    assert item["selection"].endswith("–301")
+    assert item["range_sha256"]
