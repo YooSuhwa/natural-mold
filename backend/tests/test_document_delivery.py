@@ -608,3 +608,39 @@ async def test_figure_is_pinned_and_hidden_without_vision(tmp_path, monkeypatch)
     assert render.await_count == 1
     denied = DocumentTools(AttachmentInputs({}, False, load=load, figure=render))
     assert all(t.name != "render_figure" for t in denied.tools())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", ["전체 요약", "1쪽 지원액은?"])
+async def test_mixed_pdf_failed_image_needs_choice_even_with_native_text(
+    tmp_path, monkeypatch, question
+):
+    import uuid
+
+    from app.agent_runtime.document_tools import pdf_range
+    from app.services import document_jobs
+
+    f = _file(tmp_path, "mixed.pdf", "application/pdf", _pdf("native"))
+    f = replace(f, digest=hashlib.sha256(f.path.read_bytes()).hexdigest())
+    jobs = document_jobs.DocumentJobs(AsyncMock(), uuid.uuid4(), uuid.uuid4())
+    monkeypatch.setattr(document_jobs, "worker_available", lambda: True)
+    monkeypatch.setattr(document_jobs, "ocr_available", lambda: True)
+    monkeypatch.setattr(
+        jobs,
+        "consume",
+        AsyncMock(
+            side_effect=[
+                ('{"native":{"1":"native","2":"complete"},"scans":[],"mixed":[1]}', 0),
+                TimeoutError(),
+            ]
+        ),
+    )
+    pages = await jobs.recognize(f.id, f.path, f.digest)
+    assert "native" in pdf_range(f.path, 1, 1, pages)
+    hold = AsyncMock()
+    recognize = AsyncMock(return_value=pages)
+    handler, _ = await call(f, "pdf", question=question, recognize=recognize, hold=hold)
+    handler.assert_not_awaited()
+    assert hold.await_args and hold.await_args.args[2][f.id] == [1]
+    handler, _ = await call(f, "pdf", question="2쪽 내용은?", recognize=recognize)
+    assert handler.await_args and "complete" in str(handler.await_args.args[0].messages[0].content)

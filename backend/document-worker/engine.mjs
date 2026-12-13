@@ -39,6 +39,7 @@ async function read() {
   const pdf = suffix === ".pdf";
   const result = await parse(data, {
     images: !pdf && suffix !== ".image",
+    ...(pdf ? { removeHeaderFooter: false } : {}),
     ocrLines: suffix === ".image" || (pdf && pages.length > 0),
     ocr: suffix === ".image" || (pdf && pages.length > 0),
     ...(pages.length ? { pages: pages.join(",") } : {}),

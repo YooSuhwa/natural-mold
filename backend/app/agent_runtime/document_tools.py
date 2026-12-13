@@ -488,7 +488,8 @@ class DocumentTools:
                     text,
                     allocation,
                     citation(alias, locator, selection),
-                    incomplete=key in self.restricted and locator is None,
+                    incomplete=key in self.restricted
+                    and (locator is None or self.scans.get(key, {}).get(locator) in OCR_FAILURES),
                 )
                 state.remaining -= used
                 if not used or (

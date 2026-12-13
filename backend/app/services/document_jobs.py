@@ -163,10 +163,10 @@ def document_mime(filename: str, mime: str, data: bytes) -> str:
 
 
 def ocr_available() -> bool:
-    if not worker_available():
+    if not settings.document_ocr_enabled or not worker_available():
         return False
     if settings.document_worker_image or settings.document_worker_socket:
-        return settings.document_ocr_enabled
+        return True
     return all(
         (ROOT / "ocr-models" / "ppocr" / name).is_file()
         for name in ("det.onnx", "rec_korean.onnx", "rec_korean.yml")
@@ -665,8 +665,10 @@ class DocumentJobs:
             return PdfPages(native, {})
         scans = await self._ocr(key, data, pages, requested)
         for page in mixed:
+            if scans.get(page) in OCR_FAILURES:
+                continue
             extra = scans.pop(page, "")
-            if extra and extra not in OCR_FAILURES and extra != native[page]:
+            if extra and extra != native[page]:
                 original = native[page]
                 if original in extra:
                     extra = extra.replace(original, "", 1).strip()

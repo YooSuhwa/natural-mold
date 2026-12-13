@@ -373,3 +373,22 @@ def test_additional_formats_require_real_containers():
             document_mime("wrong." + ext, "application/octet-stream", office("docx"))
     with pytest.raises(ValueError, match="invalid document"):
         document_mime("renamed.hml", "text/xml", data.replace(b"HWPML", b"other"))
+
+
+def test_local_ocr_honors_disabled_flag_with_models_present(tmp_path, monkeypatch):
+    from app.services import document_jobs
+
+    monkeypatch.setattr(document_jobs, "worker_available", lambda: True)
+    monkeypatch.setattr(document_jobs, "ROOT", tmp_path)
+    monkeypatch.setattr(document_jobs.settings, "document_worker_socket", "")
+    monkeypatch.setattr(document_jobs.settings, "document_worker_image", "")
+    models = tmp_path / "ocr-models/ppocr"
+    models.mkdir(parents=True)
+    for name in ("det.onnx", "rec_korean.onnx", "rec_korean.yml"):
+        (models / name).touch()
+    monkeypatch.setattr(document_jobs.settings, "document_ocr_enabled", False)
+    assert not document_jobs.ocr_available()
+    monkeypatch.setattr(document_jobs.settings, "document_ocr_enabled", True)
+    assert document_jobs.ocr_available()
+    (models / "det.onnx").unlink()
+    assert not document_jobs.ocr_available()
