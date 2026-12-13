@@ -3994,6 +3994,16 @@
               ],
               "title": "Version Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "full_text",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Full Text",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -6700,6 +6710,16 @@
                 }
               ],
               "title": "Version Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "full_text",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Full Text",
+              "type": "boolean"
             }
           }
         ],
