@@ -576,10 +576,12 @@ test.describe('Document artifact viewers', () => {
           intent: 'resume',
         },
       })
-    const responses = await Promise.all([copy(), copy()])
-    expect(responses.map((r) => r.status()).sort()).toEqual([200, 201])
-    const [left, right] = await Promise.all(responses.map((r) => r.json()))
-    expect(left).toEqual(right)
+    const responses = await Promise.all(Array.from({ length: 8 }, copy))
+    expect(responses.map((r) => r.status()).sort()).toEqual([
+      200, 200, 200, 200, 200, 200, 200, 201,
+    ])
+    const [left, ...others] = await Promise.all(responses.map((r) => r.json()))
+    for (const result of others) expect(result).toEqual(left)
     expect(left.version_number).toBe(1)
     await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
     await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
@@ -610,8 +612,27 @@ test.describe('Document artifact viewers', () => {
       await page.keyboard.insertText('# 원본 보존 확인\n\n담당자 김하늘 · 12월 21일\n')
       const review = modal.getByRole('button', { name: '변경 검토' })
       await expect(review).toBeEnabled()
+      const drafts: string[] = []
+      const reviewUrl = '**/api/artifacts/*/file-proposals'
+      await page.route(reviewUrl, async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        const response = await route.fetch()
+        expect(response.ok()).toBeTruthy()
+        const proposal = await response.json()
+        expect(proposal.proposal_id).toBeTruthy()
+        drafts.push(proposal.proposal_id)
+        if (drafts.length === 1) await route.abort('connectionreset')
+        else await route.fulfill({ response })
+      })
       await review.click()
+      await expect(
+        modal.getByText('저장 결과를 확인하지 못했어요. 다시 시도해 주세요.'),
+      ).toBeVisible()
+      await expect(input).toContainText('김하늘')
+      await review.press('Enter')
       await expect(modal.getByText('변경 후')).toBeVisible()
+      expect(drafts).toEqual([drafts[0], drafts[0]])
+      await page.unroute(reviewUrl)
       await modal.getByRole('button', { name: '취소', exact: true }).click()
       await expect(input).toContainText('김하늘')
       await input.press('ControlOrMeta+s')

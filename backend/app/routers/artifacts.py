@@ -545,7 +545,10 @@ async def propose_file_change(
     return result
 
 
-@router.get("/api/conversations/{conversation_id}/working-document")
+@router.get(
+    "/api/conversations/{conversation_id}/working-document",
+    dependencies=[Depends(owned_conversation)],
+)
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def get_working_document(
     conversation_id: uuid.UUID,
@@ -563,6 +566,7 @@ async def bind_working_document(
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
+    _conv: Conversation = Depends(owned_conversation),
 ) -> dict:
     return await working_document.change(
         db, context, conversation_id, body.expected_generation, body
@@ -577,6 +581,7 @@ async def clear_working_document(
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
+    _conv: Conversation = Depends(owned_conversation),
 ) -> dict:
     return await working_document.change(db, context, conversation_id, expected_generation, None)
 
