@@ -51,7 +51,6 @@ class ToolResultIndex:
         next_seq: int,
         repeated_phase: bool = False,
     ) -> tuple[list[StoredProtocolEvent], int]:
-        # A replay may only supply text missing from a result observed in this stream.
         source = None if repeated_phase else self.resolve(event)
         if source is None and not self._awaiting_text:
             return [], next_seq
