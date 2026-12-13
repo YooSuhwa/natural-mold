@@ -234,7 +234,11 @@ function RetentionForm({
         ) : null}
       </div>
       {canEdit ? (
-        <Button onClick={() => submit(false)} disabled={!valid || !dirty || save.isPending}>
+        <Button
+          variant="outline"
+          onClick={() => submit(false)}
+          disabled={!valid || !dirty || save.isPending}
+        >
           {t('submit')}
         </Button>
       ) : (

@@ -1,6 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import { useIsMutating } from '@tanstack/react-query'
+import { organizationQueryKeys } from '@/lib/query-keys/organizations'
+import { useRegisterUnsavedOrgDraft } from '@/lib/org-scope/unsaved-drafts'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -36,14 +39,19 @@ export function OrgImagePolicySection({
   const initial = view.settings.image_description ?? null
   const [enabled, setEnabled] = useState(Boolean(initial))
   const update = useUpdateOrganization(view.id)
+  const busy =
+    useIsMutating({ mutationKey: organizationQueryKeys.orgAll(view.id) }) > 0 || update.isPending
+  const [failure, setFailure] = useState('')
+  useRegisterUnsavedOrgDraft(canEdit && enabled !== Boolean(initial))
   const errorMessage = useOrgErrorMessage()
   function save(policy: OrgImageDescriptionPolicy | null) {
-    if (!canEdit || update.isPending) return
+    if (!canEdit || busy) return
+    setFailure('')
     update.mutate(
       { data: { settings: { image_description: policy } }, version: view.updated_at },
       {
         onSuccess: () => toast.success(t('saved')),
-        onError: (error) => toast.error(errorMessage(error)),
+        onError: (error) => setFailure(errorMessage(error)),
       },
     )
   }
@@ -55,20 +63,16 @@ export function OrgImagePolicySection({
           <Switch
             id="org-image-description"
             checked={enabled}
-            disabled={!canEdit || update.isPending}
+            disabled={!canEdit || busy}
             onCheckedChange={setEnabled}
           />
         </FormFieldShell>
+        {failure && <p role="alert">{failure}</p>}
         {canEdit &&
           (enabled ? (
-            <ImagePolicyEditor
-              orgId={view.id}
-              initial={initial}
-              saving={update.isPending}
-              onSave={save}
-            />
+            <ImagePolicyEditor orgId={view.id} initial={initial} saving={busy} onSave={save} />
           ) : (
-            <Button disabled={!initial || update.isPending} onClick={() => save(null)}>
+            <Button variant="outline" disabled={!initial || busy} onClick={() => save(null)}>
               {t('submit')}
             </Button>
           ))}
@@ -130,6 +134,7 @@ function ImagePolicyEditor({
     initial.provider !== target?.provider ||
     initial.model_id !== target?.model_id ||
     limitKeys.some((key) => Number(initial[key]) !== Number(values[key]))
+  useRegisterUnsavedOrgDraft(dirty)
   const bound =
     choice &&
     (choice.model.cost_per_input_token ?? 0) * (choice.model.context_window ?? 0) +
@@ -201,6 +206,7 @@ function ImagePolicyEditor({
         <p className="text-sm text-status-warn">{t('budgetTooLow')}</p>
       )}
       <Button
+        variant="outline"
         disabled={!canSave}
         onClick={() => {
           if (!canSave) return

@@ -24,7 +24,7 @@ export function PlatformOperatorGate({ children }: { children: ReactNode }) {
       <div role="alert" data-error-kind="not_found" className="moldy-error-state">
         <LockKeyholeIcon className="size-8 text-muted-foreground" aria-hidden="true" />
         <div>
-          <p className="text-sm font-semibold text-foreground">{t('deniedTitle')}</p>
+          <h1 className="text-heading text-foreground">{t('deniedTitle')}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{t('deniedDescription')}</p>
         </div>
         <Link href="/settings" className={cn(buttonVariants({ size: 'sm', variant: 'outline' }))}>

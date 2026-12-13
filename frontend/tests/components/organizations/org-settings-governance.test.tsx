@@ -83,6 +83,8 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
 
     await userEvent.click(await screen.findByRole('switch', { name: '대화 공개 링크 허용' }))
     await userEvent.click(screen.getByRole('button', { name: '정책 저장' }))
+    expect(orgAdminApi.update).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '정책 적용' }))
 
     expect(orgAdminApi.update).toHaveBeenCalledWith(
       'org-1',
@@ -287,14 +289,19 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
     render(<OrganizationSettingsContent />)
 
     expect(await screen.findByText('이번 달 사용 $12.50 / 한도 $100.00')).toBeInTheDocument()
+    for (const name of ['검색 정책 저장', '보존 정책 저장', '기본 한도 저장']) {
+      expect(await screen.findByRole('button', { name, exact: true })).not.toHaveClass(
+        'bg-primary-strong',
+      )
+    }
     await userEvent.click(screen.getByRole('checkbox', { name: '구성원 기본 월간 한도' }))
     const input = screen.getByLabelText('구성원 기본 월간 한도 금액(USD)')
     await userEvent.type(input, '200')
     expect(screen.getByText('상위 월간 한도를 초과했어요.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '저장' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '기본 한도 저장' })).toBeDisabled()
     await userEvent.clear(input)
     await userEvent.type(input, '20')
-    await userEvent.click(screen.getByRole('button', { name: '저장' }))
+    await userEvent.click(screen.getByRole('button', { name: '기본 한도 저장' }))
     expect(api.putMemberDefault).toHaveBeenCalledWith('org-1', { month: '20' }, 'policy-version')
   })
 

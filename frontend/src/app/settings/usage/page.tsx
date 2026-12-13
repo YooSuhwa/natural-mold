@@ -208,12 +208,16 @@ export default function UsagePage() {
           <ResourcePanel.Toolbar className="border-b-0">
             <div className="flex flex-wrap items-end gap-3" data-testid="usage-filter-bar">
               <div className="flex flex-col gap-1.5">
-                <span className="moldy-ui-caption font-medium text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   {t('filters.range')}
                 </span>
                 <Select value={preset} onValueChange={(v) => v && setPreset(v as RangePreset)}>
-                  <SelectTrigger className="w-40" data-testid="range-preset-select">
-                    <SelectValue />
+                  <SelectTrigger
+                    aria-label={t('filters.range')}
+                    className="w-40"
+                    data-testid="range-preset-select"
+                  >
+                    <SelectValue>{t(`period.${preset}`)}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="7d">{t('period.7d')}</SelectItem>
@@ -227,7 +231,7 @@ export default function UsagePage() {
               {preset === 'custom' && (
                 <>
                   <div className="flex flex-col gap-1.5">
-                    <span className="moldy-ui-caption font-medium text-muted-foreground">
+                    <span className="text-xs font-medium text-muted-foreground">
                       {t('filters.from')}
                     </span>
                     <Input
@@ -239,7 +243,7 @@ export default function UsagePage() {
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <span className="moldy-ui-caption font-medium text-muted-foreground">
+                    <span className="text-xs font-medium text-muted-foreground">
                       {t('filters.to')}
                     </span>
                     <Input
@@ -254,7 +258,7 @@ export default function UsagePage() {
               )}
 
               <div className="flex flex-col gap-1.5">
-                <span className="moldy-ui-caption font-medium text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   {t('filters.kind')}
                 </span>
                 <PillTabs
@@ -267,7 +271,7 @@ export default function UsagePage() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <span className="moldy-ui-caption font-medium text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   {t('filters.groupBy')}
                 </span>
                 <PillTabs
@@ -280,7 +284,7 @@ export default function UsagePage() {
               </div>
 
               <div className="ml-auto flex flex-col gap-1.5">
-                <span className="moldy-ui-caption font-medium text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   {t('filters.metric')}
                 </span>
                 <PillTabs
@@ -433,7 +437,10 @@ function renderTargetLink(entry: UsageDailyEntry, kind: UsageTargetKind) {
   const label = entry.target_label ?? entry.target_id ?? '—'
   if (kind === 'agent' && entry.target_id) {
     return (
-      <Link href={`/agents/${entry.target_id}`} className="text-primary-strong hover:underline">
+      <Link
+        href={`/agents/${entry.target_id}`}
+        className="text-primary-strong-text hover:underline"
+      >
         {label}
       </Link>
     )

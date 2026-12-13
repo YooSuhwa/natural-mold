@@ -1,3 +1,6 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { createTestQueryClient } from '../../test-utils'
+import { organizationQueryKeys } from '@/lib/query-keys/organizations'
 import { OrgPolicySection } from '@/features/organizations/components/org-policy-section'
 import { imagePolicyDestination } from '@/features/organizations/lib/image-policy-model'
 import { modelsApi } from '@/lib/api/models'
@@ -184,9 +187,16 @@ describe('organization image description policy', () => {
   it('keeps an existing image policy out of unrelated settings updates', async () => {
     const view = makeOrgView()
     view.settings = { ...view.settings, image_description: persistedPolicy }
-    render(<OrgPolicySection view={view} canEdit />)
+    const client = createTestQueryClient()
+    client.setQueryData(organizationQueryKeys.org(view.id), view)
+    render(
+      <QueryClientProvider client={client}>
+        <OrgPolicySection view={view} canEdit />
+      </QueryClientProvider>,
+    )
     await userEvent.click(screen.getByRole('switch', { name: '대화 공개 링크 허용' }))
     await userEvent.click(screen.getByRole('button', { name: '정책 저장' }))
+    await userEvent.click(screen.getByRole('button', { name: '정책 적용' }))
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
     const [, patch, version] = update.mock.calls[0]
     expect(patch.settings).not.toHaveProperty('image_description')

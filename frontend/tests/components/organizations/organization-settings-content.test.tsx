@@ -38,10 +38,54 @@ describe('OrganizationSettingsContent', () => {
       '2026-10-16T00:00:00Z',
     )
     await waitFor(() => expect(orgAdminApi.get).toHaveBeenCalledTimes(2))
-    expect(await screen.findByDisplayValue('Alpha (by someone else)')).toBeInTheDocument()
+    expect(await screen.findByDisplayValue('Renamed')).toBeInTheDocument()
+    expect(await screen.findByText(/Alpha \(by someone else\)/)).toBeVisible()
+    expect(orgAdminApi.update).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: '이름 저장' }))
+    expect(orgAdminApi.update).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: '내 입력으로 저장' }))
+    await waitFor(() =>
+      expect(orgAdminApi.update).toHaveBeenLastCalledWith('org-1', { name: 'Renamed' }, 'v2'),
+    )
     expect(
       screen.getByText('다른 사람이 먼저 변경했습니다. 최신 내용을 불러왔으니 다시 시도해 주세요.'),
     ).toBeInTheDocument()
+  })
+
+  it('keeps the policy draft through rename and uses the refreshed version after review', async () => {
+    const next = makeOrgView({ name: 'Beta', updated_at: 'v2' })
+    orgAdminApi.get.mockResolvedValueOnce(makeOrgView()).mockResolvedValue(next)
+    orgAdminApi.update.mockResolvedValue(next)
+    render(<OrganizationSettingsContent />)
+    const control = await screen.findByRole('switch', { name: '대화 공개 링크 허용' })
+    await userEvent.click(control)
+    const name = screen.getByLabelText('이름')
+    await userEvent.clear(name)
+    await userEvent.type(name, ' Beta ')
+    await userEvent.click(screen.getByRole('button', { name: '이름 저장' }))
+    await waitFor(() => expect(orgAdminApi.get).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('switch', { name: '대화 공개 링크 허용' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
+    await userEvent.click(screen.getByRole('button', { name: '정책 저장' }))
+    await userEvent.keyboard('{Escape}')
+    expect(orgAdminApi.update).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: '정책 저장' }))
+    await userEvent.click(screen.getByRole('button', { name: '정책 적용' }))
+    await waitFor(() =>
+      expect(orgAdminApi.update).toHaveBeenLastCalledWith(
+        'org-1',
+        {
+          settings: {
+            default_member_role: 'member',
+            registration_policy: null,
+            allow_public_share_links: false,
+          },
+        },
+        'v2',
+      ),
+    )
   })
 
   it('archives only after the exact name is typed', async () => {

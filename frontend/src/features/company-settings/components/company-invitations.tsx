@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
@@ -20,6 +21,8 @@ import type { CompanyScope } from './company-admin-gate'
 import { CompanyInviteDialog, InvitationTokenResult } from './company-invite-dialog'
 
 export function CompanyInvitations({ scope }: { scope: CompanyScope }) {
+  const locale = useLocale()
+
   const t = useTranslations('orgAdmin.companySettings.invitations')
   const errorMessage = useOrgErrorMessage()
   const pager = useCursorPager()
@@ -55,8 +58,8 @@ export function CompanyInvitations({ scope }: { scope: CompanyScope }) {
             >
               <div className="min-w-0 flex-1">
                 <span className="block text-sm">{invitation.email}</span>
-                <span className="moldy-ui-caption text-muted-foreground">
-                  {t('expires', { date: formatDisplayDateTime(invitation.expires_at) })}
+                <span className="text-xs text-muted-foreground">
+                  {t('expires', { date: formatDisplayDateTime(invitation.expires_at, { locale }) })}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">

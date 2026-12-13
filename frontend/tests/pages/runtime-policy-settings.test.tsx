@@ -277,7 +277,7 @@ describe('RuntimePolicySettings', () => {
 
   it('says so when no subagent is connected, and keeps the choices locked under the recommended policy', () => {
     const { rerender } = render(<RuntimePolicySettings {...DEFAULT_PROPS} value={CUSTOM} />)
-    expect(screen.getByText('연결된 서브에이전트가 없습니다.')).toBeInTheDocument()
+    expect(screen.getByText('연결된 하위 에이전트가 없습니다.')).toBeInTheDocument()
 
     rerender(
       <RuntimePolicySettings
@@ -286,7 +286,7 @@ describe('RuntimePolicySettings', () => {
         subAgents={[{ id: '48cd7b2e-a918-403c-a796-471cd63640d5', name: '조사 담당' }]}
       />,
     )
-    expect(screen.queryByText('연결된 서브에이전트가 없습니다.')).toBeNull()
+    expect(screen.queryByText('연결된 하위 에이전트가 없습니다.')).toBeNull()
     expect(screen.getByRole('switch', { name: '조사 담당 백그라운드 실행 허용' })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -440,7 +440,7 @@ describe('RuntimePolicySettings with features the organization has off', () => {
     await waitFor(() => expect(past).toHaveAccessibleDescription(reason('과거 대화 참조')))
     expect(messages).toHaveAccessibleDescription(reason('다른 대화에 요청 보내기'))
     for (const control of [allow, notify, strategy]) {
-      expect(control).toHaveAccessibleDescription(reason('백그라운드 서브에이전트'))
+      expect(control).toHaveAccessibleDescription(reason('하위 에이전트의 별도 작업'))
     }
     for (const toggle of [past, messages, allow, notify]) {
       expect(toggle).toHaveAttribute('aria-disabled', 'true')
@@ -462,11 +462,11 @@ describe('RuntimePolicySettings with features the organization has off', () => {
   it.each([
     [
       'company',
-      '회사 정책 → 기능에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.',
+      '회사 정책 → 기능에서 ‘하위 에이전트의 별도 작업’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.',
     ],
     [
       'operator',
-      '설치 운영자가 ‘백그라운드 서브에이전트’ 기능을 일시 중지했습니다. 운영자에게 문의해 주세요.',
+      '설치 운영자가 ‘하위 에이전트의 별도 작업’ 기능을 일시 중지했습니다. 운영자에게 문의해 주세요.',
     ],
   ] as const)('names the %s that has background subagents off', async (blockedBy, reason) => {
     api.mine.mockResolvedValue(mySettings(blockedBy))

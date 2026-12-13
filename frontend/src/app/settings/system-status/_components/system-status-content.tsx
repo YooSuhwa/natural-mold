@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { CircleAlert, CircleCheck, CircleX, RefreshCw } from 'lucide-react'
 
@@ -84,6 +85,8 @@ function VerdictBadge({ verdict }: { verdict: SystemVerdict }) {
 }
 
 function StatusBody({ status }: { status: SystemStatusOut }) {
+  const locale = useLocale()
+
   const t = useTranslations('systemStatus')
   return (
     <>
@@ -97,7 +100,8 @@ function StatusBody({ status }: { status: SystemStatusOut }) {
         </p>
         <p className="mt-1 text-xs">{t(`profile.${status.profile}.description`)}</p>
         <p className="mt-1 text-xs text-muted-foreground">
-          {t('checkedAt', { time: formatDisplayDateTime(status.checked_at) })} · {t('profileHint')}
+          {t('checkedAt', { time: formatDisplayDateTime(status.checked_at, { locale }) })} ·{' '}
+          {t('profileHint')}
         </p>
       </div>
 
@@ -148,7 +152,9 @@ function StatusBody({ status }: { status: SystemStatusOut }) {
                 <div className="min-w-0">
                   <p className="truncate font-mono text-xs text-foreground">{worker.worker_id}</p>
                   <p className="text-xs text-muted-foreground">
-                    {t('jobs.heartbeat', { time: formatDisplayDateTime(worker.heartbeat_at) })}
+                    {t('jobs.heartbeat', {
+                      time: formatDisplayDateTime(worker.heartbeat_at, { locale }),
+                    })}
                   </p>
                 </div>
                 <VerdictBadge verdict={worker.live ? 'ok' : 'warning'} />

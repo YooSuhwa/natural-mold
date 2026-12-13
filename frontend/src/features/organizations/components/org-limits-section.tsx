@@ -1,5 +1,6 @@
 'use client'
 
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 
 import { ApiErrorState } from '@/components/shared/api-error-state'
@@ -11,6 +12,8 @@ import { MemberBudgetForm } from './member-budget-form'
 import { usd } from '../lib/amount'
 
 export function OrgLimitsSection({ orgId, canEdit }: { orgId: string; canEdit: boolean }) {
+  const locale = useLocale()
+
   const t = useTranslations('orgAdmin.settings.limits')
   const limits = useOrgLimits(orgId)
   const save = useSaveMemberDefaultLimit(orgId)
@@ -27,7 +30,7 @@ export function OrgLimitsSection({ orgId, canEdit }: { orgId: string; canEdit: b
             })}
           </p>
           <p className="text-xs text-muted-foreground">
-            {t('resets', { date: formatDisplayDate(limits.data.resets_at) })}
+            {t('resets', { date: formatDisplayDate(limits.data.resets_at, { locale }) })}
           </p>
           <MemberBudgetForm
             key={orgId}

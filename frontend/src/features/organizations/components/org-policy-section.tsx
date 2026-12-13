@@ -2,20 +2,18 @@
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
-import { toast } from 'sonner'
+import { useOrgSectionSave } from './use-org-section-save'
 
 import { FormFieldShell } from '@/components/shared/form-field-shell'
 import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { useUpdateOrganization } from '@/lib/hooks/use-organizations'
 import type {
   DefaultMemberRole,
   OrganizationSettings,
   OrganizationView,
   RegistrationPolicy,
 } from '@/lib/types/organization'
-import { useOrgErrorMessage } from '../lib/error-message'
 import { OrgImagePolicySection } from './org-image-policy-section'
 import { OrgSelectField } from './org-select-field'
 
@@ -31,39 +29,77 @@ const REGISTRATION: readonly RegistrationChoice[] = [
 export function OrgPolicySection({ view, canEdit }: { view: OrganizationView; canEdit: boolean }) {
   return (
     <>
-      <OrgPolicyForm key={view.updated_at} view={view} canEdit={canEdit} />
-      <OrgImagePolicySection key={view.id + view.updated_at} view={view} canEdit={canEdit} />
+      <OrgPolicyForm key={view.id} view={view} canEdit={canEdit} />
+      <OrgImagePolicySection key={view.id} view={view} canEdit={canEdit} />
     </>
   )
 }
 
 function OrgPolicyForm({ view, canEdit }: { view: OrganizationView; canEdit: boolean }) {
   const t = useTranslations('orgAdmin.settings.policy')
-  const errorMessage = useOrgErrorMessage()
-  const update = useUpdateOrganization(view.id)
+  const review = useTranslations('orgAdmin.settings.review')
+  type Policy = Pick<
+    OrganizationSettings,
+    'default_member_role' | 'registration_policy' | 'allow_public_share_links'
+  >
   const initial = view.settings
-  const [role, setRole] = useState<DefaultMemberRole>(initial.default_member_role)
-  const [registration, setRegistration] = useState<RegistrationChoice>(
-    initial.registration_policy ?? 'inherit',
-  )
-  const [publicLinks, setPublicLinks] = useState(initial.allow_public_share_links)
-  const next: OrganizationSettings = {
-    default_member_role: role,
-    registration_policy: registration === 'inherit' ? null : registration,
-    allow_public_share_links: publicLinks,
+  const [draft, setDraft] = useState<{ base: Policy; changes: Partial<Policy> } | null>(null)
+  const changes = canEdit ? (draft?.changes ?? {}) : {}
+  const next: Policy = {
+    default_member_role: initial.default_member_role,
+    registration_policy: initial.registration_policy ?? null,
+    allow_public_share_links: initial.allow_public_share_links,
+    ...changes,
   }
-  const dirty =
-    next.default_member_role !== initial.default_member_role ||
-    next.registration_policy !== initial.registration_policy ||
-    next.allow_public_share_links !== initial.allow_public_share_links
-
-  function save() {
-    update.mutate(
-      { data: { settings: next }, version: view.updated_at },
-      {
-        onSuccess: () => toast.success(t('saved')),
-        onError: (error) => toast.error(errorMessage(error)),
-      },
+  const fields = (Object.keys(changes) as Array<keyof Policy>).filter(
+    (key) => changes[key] !== initial[key],
+  )
+  const dirty = Boolean(fields.length)
+  function change<K extends keyof Policy>(key: K, value: Policy[K]) {
+    const updated = { ...changes, [key]: value }
+    if (value === initial[key]) delete updated[key]
+    setDraft(
+      Object.keys(updated).length ? { base: draft?.base ?? initial, changes: updated } : null,
+    )
+  }
+  const save = useOrgSectionSave(view, canEdit, dirty, () => setDraft(null), t('saved'))
+  const describe = (field: string, before: string, after: string) =>
+    review('diff', { field, before, after })
+  const lines = fields.map((key) => {
+    switch (key) {
+      case 'default_member_role':
+        return describe(
+          t('defaultRole'),
+          t('role.' + initial.default_member_role),
+          t('role.' + next.default_member_role),
+        )
+      case 'registration_policy':
+        return describe(
+          t('registration'),
+          t('registrationOption.' + (initial.registration_policy ?? 'inherit')),
+          t('registrationOption.' + (next.registration_policy ?? 'inherit')),
+        )
+      case 'allow_public_share_links':
+        return describe(
+          t('publicLinks'),
+          review(initial.allow_public_share_links ? 'on' : 'off'),
+          review(next.allow_public_share_links ? 'on' : 'off'),
+        )
+    }
+  })
+  const summary = [
+    ...lines,
+    review('impact'),
+    ...(fields.includes('allow_public_share_links')
+      ? [review(next.allow_public_share_links ? 'enable' : 'disable')]
+      : []),
+  ].join('\n')
+  function submit() {
+    save.submit(
+      { settings: next },
+      summary,
+      fields.some((key) => draft?.base[key] !== initial[key]),
+      true,
     )
   }
 
@@ -74,21 +110,21 @@ function OrgPolicyForm({ view, canEdit }: { view: OrganizationView; canEdit: boo
           id="org-default-role"
           label={t('defaultRole')}
           description={t('defaultRoleHint')}
-          value={role}
+          value={next.default_member_role}
           options={MEMBER_ROLES}
           optionLabel={(value) => t(`role.${value}`)}
-          disabled={!canEdit}
-          onChange={setRole}
+          disabled={!canEdit || save.busy}
+          onChange={(value) => change('default_member_role', value)}
         />
         <OrgSelectField
           id="org-registration"
           label={t('registration')}
           description={t('registrationHint')}
-          value={registration}
+          value={next.registration_policy ?? 'inherit'}
           options={REGISTRATION}
           optionLabel={(value) => t(`registrationOption.${value}`)}
-          disabled={!canEdit}
-          onChange={setRegistration}
+          disabled={!canEdit || save.busy}
+          onChange={(value) => change('registration_policy', value === 'inherit' ? null : value)}
         />
         <FormFieldShell
           id="org-public-links"
@@ -98,13 +134,21 @@ function OrgPolicyForm({ view, canEdit }: { view: OrganizationView; canEdit: boo
         >
           <Switch
             id="org-public-links"
-            checked={publicLinks}
-            disabled={!canEdit}
-            onCheckedChange={setPublicLinks}
+            checked={next.allow_public_share_links}
+            aria-describedby="org-public-links-description"
+            disabled={!canEdit || save.busy}
+            onCheckedChange={(value) => change('allow_public_share_links', value)}
           />
         </FormFieldShell>
+        {save.stale && (
+          <p role="status" className="whitespace-pre-line">
+            {summary}
+          </p>
+        )}
+        {save.error && <p role="alert">{save.error}</p>}
+        {save.review}
         {canEdit ? (
-          <Button onClick={save} disabled={!dirty || update.isPending}>
+          <Button variant="outline" onClick={submit} disabled={!dirty || save.busy}>
             {t('submit')}
           </Button>
         ) : (

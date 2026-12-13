@@ -37,7 +37,7 @@ export function AuthCardConnect({
     return (
       <p className="w-full text-xs text-muted-foreground">
         {t('reconnectNote')}{' '}
-        <Link href="/settings/credentials" className="text-primary-strong hover:underline">
+        <Link href="/settings/credentials" className="text-primary-strong-text hover:underline">
           {t('openCredentials')}
         </Link>
       </p>

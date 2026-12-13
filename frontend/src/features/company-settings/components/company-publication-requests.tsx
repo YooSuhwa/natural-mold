@@ -46,13 +46,13 @@ export function CompanyPublicationRequests({ tenantId }: { tenantId: string }) {
                 {item.description ? (
                   <p className="text-sm text-muted-foreground">{item.description}</p>
                 ) : null}
-                <p className="moldy-ui-caption text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {t('origin', {
                     organization: item.organization.name,
                     publisher: item.publisher.name ?? t('unknownPublisher'),
                   })}
                 </p>
-                <p className="moldy-ui-caption text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {t('credentialTypes', {
                     types: item.credential_types.join(', ') || t('noCredentials'),
                   })}

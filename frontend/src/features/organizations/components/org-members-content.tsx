@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -49,6 +50,8 @@ export function OrgMembersContent() {
 }
 
 function OrgMembersBody({ organization }: { organization: OrganizationSummary }) {
+  const locale = useLocale()
+
   const t = useTranslations('orgAdmin.members')
   const errorMessage = useOrgErrorMessage()
   const pager = useCursorPager()
@@ -124,7 +127,7 @@ function OrgMembersBody({ organization }: { organization: OrganizationSummary })
                       {t(`status.${member.status}`)}
                     </Badge>
                   </TableCell>
-                  <TableCell>{formatDisplayDate(member.joined_at)}</TableCell>
+                  <TableCell>{formatDisplayDate(member.joined_at, { locale })}</TableCell>
                   {access.canManageMembers && version ? (
                     <TableCell className="space-x-2">
                       {member.status !== 'removed' ? (

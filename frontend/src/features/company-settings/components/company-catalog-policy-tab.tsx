@@ -77,7 +77,7 @@ function CatalogPolicyForm({
             if (items.length === 0) return null
             return (
               <div key={kind} className="space-y-2">
-                <h3 className="moldy-ui-label text-foreground">{t(`kind.${kind}`)}</h3>
+                <h3 className="text-xs text-foreground">{t(`kind.${kind}`)}</h3>
                 <ul className="divide-y divide-border">
                   {items.map((item) => (
                     <li key={itemKey(item)} className="flex items-center gap-3 py-2">
