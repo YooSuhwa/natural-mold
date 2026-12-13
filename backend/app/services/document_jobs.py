@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -17,13 +18,14 @@ from zipfile import BadZipFile, ZipFile
 
 from sqlalchemy import select
 
+from app.agent_runtime.attachment_contract import AttachmentFile
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import tenant_sessions
 from app.models.conversation_run import ConversationRun
 from app.services.document_cache import ParseKey, cache
-from app.storage.document_formats import DOCUMENT_MIMES, PdfPages
+from app.storage.document_formats import DOCUMENT_MIMES, OCR_FAILURES, PdfPages
 from app.storage.document_formats import enabled_formats as enabled_formats
 
 MAX_WORKER_BYTES = 20 * 1024**2
@@ -55,7 +57,7 @@ def worker_available() -> bool:
         else (
             settings.app_env == "dev"
             and PYTHON.is_file()
-            and (ROOT / "node_modules/kordoc/dist/cli.js").is_file()
+            and (ROOT / "node_modules/kordoc/dist/index.js").is_file()
         )
     )
 
@@ -73,9 +75,35 @@ def document_mime(filename: str, mime: str, data: bytes) -> str:
         aliases.update(
             {f"application/{ext}", f"application/vnd.hancom.{ext}", f"application/haansoft{ext}"}
         )
+    if ext == "hml":
+        aliases.update({"text/xml", "application/xml", "application/hwpml", "text/plain"})
     if base not in aliases:
         raise ValueError("invalid document")
+    if ext == "hml":
+        head = data[:4096].removeprefix(b"\xef\xbb\xbf").lstrip()
+        if (
+            not re.match(rb"<\?xml\b[^>]*\?>\s*<HWPML(?:\s|>)", head)
+            or b"</HWPML>" not in data
+            or b"<!DOCTYPE" in data
+            or b"<!ENTITY" in data
+        ):
+            raise ValueError("invalid document")
+        return expected
+    if ext in {"xls", "ppt"}:
+        streams = ("Workbook", "Book") if ext == "xls" else ("PowerPoint Document",)
+        if (
+            len(data) < 512
+            or not data.startswith(bytes.fromhex("D0CF11E0A1B11AE1"))
+            or not any((name + "\0").encode("utf-16le") in data for name in streams)
+            or any(name.encode("utf-16le") in data for name in ("VBA", "EncryptedPackage"))
+        ):
+            raise ValueError("invalid document")
+        return expected
     if ext == "hwp":
+        if len(data) >= 512 and data.startswith(
+            b"HWP Document File V3.00 \x1a\x01\x02\x03\x04\x05"
+        ):
+            return expected
         if (
             not data.startswith(bytes.fromhex("D0CF11E0A1B11AE1"))
             or "FileHeader".encode("utf-16le") not in data
@@ -106,7 +134,18 @@ def document_mime(filename: str, mime: str, data: bytes) -> str:
                 ):
                     raise ValueError("invalid document")
                 names.add(name.lower())
-            if [kind for kind, part in PARTS.items() if part in archive.namelist()] != [ext]:
+            kinds = [kind for kind, part in PARTS.items() if part in archive.namelist()]
+            if ext == "odt":
+                if (
+                    kinds
+                    or "content.xml" not in names
+                    or archive.getinfo("mimetype").file_size > 100
+                    or archive.read("mimetype") != expected.encode()
+                    or any(n.startswith(("basic/", "scripts/")) for n in names)
+                ):
+                    raise ValueError("invalid document")
+                return expected
+            if kinds != [ext]:
                 raise ValueError("invalid document")
             if ext != "hwpx":
                 if archive.getinfo("[Content_Types].xml").file_size > 2**20:
@@ -134,7 +173,7 @@ def ocr_available() -> bool:
     )
 
 
-def decode_pdf(text: str) -> tuple[dict[int, str], list[int]]:
+def decode_pdf(text: str) -> tuple[dict[int, str], list[int], list[int]]:
     result = json.loads(text)
     if (
         not isinstance(result, dict)
@@ -157,7 +196,10 @@ def decode_pdf(text: str) -> tuple[dict[int, str], list[int]]:
         type(n) is not int or not 1 <= n <= 100000 or n in native for n in pages
     ):
         raise ValueError("Invalid PDF pages")
-    return native, pages
+    mixed = result.get("mixed", [])
+    if not isinstance(mixed, list) or any(type(n) is not int or n not in native for n in mixed):
+        raise ValueError("Invalid mixed pages")
+    return native, pages, mixed
 
 
 def scan_pages(data: bytes) -> list[int]:
@@ -191,16 +233,11 @@ class OcrUnavailableError(ValueError):
 async def parse_document(
     data: bytes, suffix: str, pages: list[int] | None = None
 ) -> tuple[str, int]:
-    if suffix == ".preview":
-        if (
-            not pages
-            or len(pages) != 1
-            or not await asyncio.to_thread(worker_available)
-            or (
-                not (settings.document_worker_image or settings.document_worker_socket)
-                and not shutil.which("pdftoppm")
-            )
-        ):
+    if suffix == ".image":
+        if pages or not await asyncio.to_thread(ocr_available):
+            raise OcrUnavailableError
+    elif suffix == ".preview":
+        if not pages or len(pages) != 1 or not await asyncio.to_thread(worker_available):
             raise ValueError("Page rendering unavailable")
     elif suffix == ".pdf":
         if not await asyncio.to_thread(worker_available):
@@ -297,7 +334,7 @@ async def _socket_parse(path: str, data: bytes, suffix: str, pages: list[int]) -
 
 
 def _decode_result(suffix: str, code: int | None, stdout: bytes) -> tuple[str, int]:
-    if suffix == ".pdf" and code == 78:
+    if suffix in {".pdf", ".image"} and code == 78:
         raise OcrUnavailableError
     if code in (-9, 137, 143):
         raise OSError("Document worker stopped")
@@ -540,6 +577,15 @@ class DocumentJobs:
                     await asyncio.gather(task, return_exceptions=True)
         raise ValueError("Document worker exhausted retries")
 
+    async def image_text(self, file: AttachmentFile) -> str:
+        if not file.digest or not await asyncio.to_thread(ocr_available):
+            return ""
+        data = await asyncio.to_thread(file.path.read_bytes)
+        if len(data) > MAX_WORKER_BYTES or hashlib.sha256(data).hexdigest() != file.digest:
+            raise ValueError("Image changed")
+        text, _ = await self.consume(file.id, data, ".image")
+        return text
+
     async def recognize(
         self, key: str, path: Path, digest: str | None, requested: int | None = None
     ) -> dict[int, str]:
@@ -560,12 +606,22 @@ class DocumentJobs:
             return dict.fromkeys(pages, "OCR unavailable")
         try:
             text, _ = await self.consume(key, data, ".pdf")
-            native, pages = decode_pdf(text)
+            native, pages, mixed = decode_pdf(text)
         except (ValueError, OSError, TimeoutError):
             return PdfPages({}, {})
+        if mixed and await asyncio.to_thread(ocr_available):
+            pages.extend(mixed)
         if not pages:
             return PdfPages(native, {})
         scans = await self._ocr(key, data, pages, requested)
+        for page in mixed:
+            extra = scans.pop(page, "")
+            if extra and extra not in OCR_FAILURES and extra != native[page]:
+                original = native[page]
+                if original in extra:
+                    extra = extra.replace(original, "", 1).strip()
+                if extra:
+                    native[page] += "\n[OCR · verify figures against original]\n" + extra
         return PdfPages(native, scans)
 
     async def _ocr(

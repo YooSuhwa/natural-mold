@@ -22,7 +22,7 @@ export function HangulAttachmentPreview({ id, children }: { id: string; children
   )
 }
 
-function ExtractedText({ id }: { id: string }) {
+export function ExtractedText({ id }: { id: string }) {
   const t = useTranslations('chat.rightRail.artifacts')
   const query = useHangulText(id)
   if (query.isError)

@@ -363,3 +363,13 @@ def test_answer_citations_require_the_exact_delivered_page_or_range():
     verify_citations(AIMessage(content="잘못된 위치 [doc1:p7] [doc2:A1] [doc3] [doc99]"), evidence)
     assert not any(x.get("cited") for x in evidence)
     assert evidence[0]["unverified_citation"]
+
+
+def test_additional_formats_require_real_containers():
+    data = b'<?xml version="1.0"?><HWPML><BODY/></HWPML>'
+    assert document_mime("a.hml", "text/xml", data) == "application/x-hwpml"
+    for ext in ("odt", "ppt", "xls", "hml"):
+        with pytest.raises(ValueError, match="invalid document"):
+            document_mime("wrong." + ext, "application/octet-stream", office("docx"))
+    with pytest.raises(ValueError, match="invalid document"):
+        document_mime("renamed.hml", "text/xml", data.replace(b"HWPML", b"other"))

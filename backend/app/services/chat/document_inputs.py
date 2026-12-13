@@ -333,7 +333,7 @@ def _excerpt_available(ref: dict) -> bool:
     if not ref.get("content_sha256") or not ref.get("filename"):
         return False
     ext = Path(ref["filename"]).suffix.lower().lstrip(".")
-    if ref["form"] == "document" or ext == "xlsx":
+    if ref["form"] == "document" or ext in {"xls", "xlsx"}:
         return enabled_formats().get(ext) == ref.get("mime_type")
     return True
 
@@ -376,7 +376,7 @@ async def read_evidence_excerpt(
             else:
                 text = data.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n")
             excerpt = "\n".join(text.splitlines()[first - 1 : last])
-        elif file.filename.lower().endswith(".xlsx") and "!" in selected:
+        elif file.filename.lower().endswith((".xlsx", ".xls")) and "!" in selected:
             sheet, address = selected.rsplit("!", 1)
             excerpt = await asyncio.to_thread(sheet_range, data, sheet, address)
         else:

@@ -1,6 +1,10 @@
 from app.config import settings
 
 DOCUMENT_MIMES = {
+    "xls": "application/vnd.ms-excel",
+    "ppt": "application/vnd.ms-powerpoint",
+    "odt": "application/vnd.oasis.opendocument.text",
+    "hml": "application/x-hwpml",
     "hwp": "application/x-hwp",
     "hwpx": "application/x-hwpx",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -12,6 +16,9 @@ DOCUMENT_MIMES = {
 def enabled_formats() -> dict[str, str]:
     allowed = {s.strip().lower() for s in settings.document_parse_formats.split(",")}
     return {k: v for k, v in DOCUMENT_MIMES.items() if k in allowed}
+
+
+OCR_FAILURES = frozenset({"OCR empty", "OCR unavailable", "OCR failed", "OCR limit reached"})
 
 
 class PdfPages(dict[int, str]):

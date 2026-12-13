@@ -7,7 +7,20 @@ from contextlib import suppress
 from pathlib import Path
 
 SOCKET = Path("/run/documents/reader.sock")
-FORMATS = {".pdf", ".preview", ".docx", ".xlsx", ".pptx", ".hwp", ".hwpx"}
+FORMATS = {
+    ".hml",
+    ".ppt",
+    ".xls",
+    ".odt",
+    ".image",
+    ".pdf",
+    ".preview",
+    ".docx",
+    ".xlsx",
+    ".pptx",
+    ".hwp",
+    ".hwpx",
+}
 
 
 async def parse(data: bytes, suffix: str, pages: list[int]) -> tuple[int, bytes]:
@@ -48,7 +61,7 @@ async def receive(reader: asyncio.StreamReader) -> tuple[bytes, str, list[int]]:
         or any(type(n) is not int or not 1 <= n <= 100000 for n in pages)
     ):
         raise ValueError
-    if suffix == ".preview" and len(pages) != 1:
+    if (suffix == ".preview" and len(pages) != 1) or (pages and suffix not in {".preview", ".pdf"}):
         raise ValueError
     return await reader.readexactly(size), suffix, pages
 

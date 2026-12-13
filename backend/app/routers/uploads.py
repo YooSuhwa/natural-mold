@@ -225,7 +225,7 @@ async def get_upload_content(
     path = _attachment_path(row)
     max_bytes = settings.artifact_preview_max_text_bytes
     partial = False
-    if row.mime_type in (DOCUMENT_MIMES["hwp"], DOCUMENT_MIMES["hwpx"]):
+    if row.mime_type in DOCUMENT_MIMES.values():
         if row.mime_type not in enabled_formats().values():
             raise HTTPException(503, "DOCUMENT_FORMAT_DISABLED")
         digest = row.content_sha256

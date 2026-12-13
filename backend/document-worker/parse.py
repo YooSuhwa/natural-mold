@@ -1,4 +1,3 @@
-import base64
 import io
 import json
 import os
@@ -25,33 +24,6 @@ def raster_pages(data: bytes) -> set[int]:
     }
 
 
-def render_page(data: bytes) -> None:
-    page = int(sys.argv[2])
-    if not 1 <= page <= 100000:
-        raise ValueError("Invalid page")
-    image = subprocess.run(  # noqa: S603
-        [  # noqa: S607
-            "pdftoppm",
-            "-singlefile",
-            "-scale-to",
-            "1440",
-            "-jpeg",
-            "-f",
-            str(page),
-            "-l",
-            str(page),
-            "-",
-        ],
-        input=data,
-        capture_output=True,
-        timeout=15,
-        check=True,
-    ).stdout
-    if not image.startswith(b"\xff\xd8") or len(image) > 2097152:
-        raise ValueError("Cannot render page")
-    print(json.dumps({"text": base64.b64encode(image).decode(), "warnings": 0}))
-
-
 def document_title(data: bytes, markdown: str) -> str:
     with zipfile.ZipFile(io.BytesIO(data)) as archive, archive.open("word/document.xml") as stream:
         first, end, _ = stream.read(65536).partition(b"</w:p>")
@@ -68,9 +40,6 @@ def parse() -> None:
     if len(data) > 20 * 1024**2:
         raise ValueError("Input too large")
     suffix = sys.argv[1]
-    if suffix == ".preview":
-        render_page(data)
-        return
     child = subprocess.run(  # noqa: S603
         [  # noqa: S607
             "node",
@@ -92,10 +61,15 @@ def parse() -> None:
     result = json.loads(child.stdout)
     if suffix == ".pdf" and len(sys.argv) == 2:
         native = json.loads(result["text"])
-        scans = sorted(raster_pages(data) - {int(key) for key in native})
+        images = raster_pages(data)
+        text_pages = {int(key) for key in native}
+        scans = sorted(images - text_pages)
+        mixed = sorted(images & text_pages)
         if not native and not scans:
             raise ValueError("Empty PDF")
-        result["text"] = json.dumps({"native": native, "scans": scans}, ensure_ascii=False)
+        result["text"] = json.dumps(
+            {"native": native, "scans": scans, "mixed": mixed}, ensure_ascii=False
+        )
     if suffix == ".docx":
         result["text"] = document_title(data, result["text"])
     print(json.dumps(result, ensure_ascii=False))

@@ -5,7 +5,7 @@ import { useAuiState } from '@assistant-ui/react'
 import { EyeOffIcon, FileIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { DialogShell } from '@/components/shared/dialog-shell'
-import { HangulAttachmentPreview } from './artifacts/hangul-attachment-preview'
+import { ExtractedText, HangulAttachmentPreview } from './artifacts/hangul-attachment-preview'
 import { ArtifactPreview } from '@/components/chat/artifacts/artifact-preview'
 import { ChatImage } from '@/components/chat/chat-image'
 import { attachmentToArtifactSummary } from '@/lib/chat/attachment-to-artifact'
@@ -40,7 +40,14 @@ export function AttachmentPreviewDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const hangul = ['application/x-hwp', 'application/x-hwpx'].includes(brief.mime_type)
-  const preview = (
+  const textOnly = [
+    'application/x-hwpml',
+    'application/vnd.oasis.opendocument.text',
+    'application/vnd.ms-powerpoint',
+  ].includes(brief.mime_type)
+  const preview = textOnly ? (
+    <ExtractedText id={brief.id} />
+  ) : (
     <ArtifactPreview
       artifact={attachmentToArtifactSummary(brief)}
       textLoader={() => getAttachmentTextPreview(brief.id)}

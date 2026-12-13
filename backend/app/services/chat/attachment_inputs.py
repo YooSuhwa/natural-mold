@@ -281,6 +281,7 @@ def scoped_attachment_loader(
         receipt=jobs.receipt,
         render=render_pdf_page,
         recognize=jobs.recognize,
+        image_text=jobs.image_text,
         parse=jobs.read,
     )
 

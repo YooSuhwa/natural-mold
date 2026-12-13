@@ -49,3 +49,50 @@ class WorkerTests(unittest.TestCase):
 
     def test_wrong_document_type_is_rejected(self):
         self.assertNotEqual(read_worker(docx(), ".xlsx").returncode, 0)
+
+
+def pdf_sample() -> bytes:
+    content = b"BT /F1 15 Tf 24 80 Td (REPORT 73491) Tj ET"
+    data = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for index, body in enumerate(
+        (
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+            b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 160]"
+            b"/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>",
+            b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+            b"<</Length %d>>\nstream\n" % len(content) + content + b"\nendstream",
+        ),
+        1,
+    ):
+        offsets.append(len(data))
+        data.extend(b"%d 0 obj\n" % index + body + b"\nendobj\n")
+    offset = len(data)
+    data.extend(b"xref\n0 6\n0000000000 65535 f \n")
+    for pos in offsets:
+        data.extend(b"%010d 00000 n \n" % pos)
+    data.extend(b"trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % offset)
+    return bytes(data)
+
+
+class FormatTests(unittest.TestCase):
+    def test_native_page_render_and_image_read(self):
+        import base64
+
+        pdf = pdf_sample()
+        text = json.loads(read_worker(pdf, ".pdf").stdout)["text"]
+        self.assertIn("73491", json.loads(text)["native"]["1"])
+        rendered = read_worker(pdf, ".preview", 1)
+        image = base64.b64decode(json.loads(rendered.stdout)["text"])
+        self.assertTrue(image.startswith(b"\xff\xd8"))
+        self.assertNotEqual(read_worker(pdf, ".preview", 2).returncode, 0)
+        recognized = read_worker(image, ".image")
+        self.assertIn("73491", json.loads(recognized.stdout)["text"])
+
+    def test_hwpml_reader(self):
+        data = (
+            b'<?xml version="1.0"?><HWPML><BODY><SECTION><P><TEXT><CHAR>NEON-17</CHAR>'
+            b"</TEXT></P></SECTION></BODY></HWPML>"
+        )
+        self.assertIn("NEON-17", json.loads(read_worker(data, ".hml").stdout)["text"])

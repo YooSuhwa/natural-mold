@@ -7,7 +7,7 @@ x-document-client: &document-client
     - document_socket:/run/documents:ro
   environment:
     DOCUMENT_WORKER_SOCKET: /run/documents/reader.sock
-    DOCUMENT_PARSE_FORMATS: ${DOCUMENT_PARSE_FORMATS:-docx,pptx,xlsx,hwp,hwpx}
+    DOCUMENT_PARSE_FORMATS: ${DOCUMENT_PARSE_FORMATS:-docx,pptx,xlsx,hwp,hwpx,xls,ppt,odt,hml}
     DOCUMENT_OCR_ENABLED: ${DOCUMENT_OCR_ENABLED:-true}
 
 services:
