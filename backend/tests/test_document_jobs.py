@@ -123,6 +123,15 @@ async def test_missing_ocr_model_does_not_fabricate_text(tmp_path, monkeypatch):
         3: "OCR unavailable"
     }
     record.assert_awaited_once_with("id", "ocr_unavailable", 1)
+    monkeypatch.setattr(document_jobs, "ocr_available", lambda: True)
+    monkeypatch.setattr(
+        document_jobs, "parse_document", AsyncMock(side_effect=document_jobs.OcrUnavailableError)
+    )
+    assert await jobs.recognize("id", path, hashlib.sha256(data).hexdigest()) == {
+        3: "OCR unavailable"
+    }
+    assert record.await_args is not None
+    assert record.await_args.args == ("id", "ocr_unavailable", 1)
     with pytest.raises(ValueError, match="changed"):
         await jobs.recognize("id", path, "bad")
 

@@ -141,6 +141,10 @@ def scan_pages(data: bytes) -> list[int]:
     return pages
 
 
+class OcrUnavailableError(ValueError):
+    pass
+
+
 async def parse_document(
     data: bytes, suffix: str, pages: list[int] | None = None
 ) -> tuple[str, int]:
@@ -216,6 +220,8 @@ async def parse_document(
                         with suppress(ProcessLookupError):
                             cleanup.kill()
                         await cleanup.wait()
+    if suffix == ".pdf" and proc.returncode == 78:
+        raise OcrUnavailableError
     if proc.returncode in (-9, 137, 143):
         raise OSError("Document worker stopped")
     if proc.returncode or not stdout:
@@ -362,6 +368,9 @@ class DocumentJobs:
                     result = "partial" if warnings else "ready"
                 await self.record(key, result, warnings, lease=lease)
                 return text, warnings
+            except OcrUnavailableError:
+                await self.record(key, "ocr_unavailable", len(pages or []), lease=lease)
+                raise
             except asyncio.CancelledError:
                 with suppress(DocumentLeaseLost):
                     await self.record(key, "canceled", lease=lease)
@@ -398,6 +407,8 @@ class DocumentJobs:
                 else "OCR limit reached"
                 for page in pages
             }
+        except OcrUnavailableError:
+            return dict.fromkeys(pages, "OCR unavailable")
         except (ValueError, OSError, TimeoutError):
             return dict.fromkeys(pages, "OCR failed")
 

@@ -13,6 +13,13 @@ from kordoc import AsyncKordocClient, KordocConfig
 def recognize(data: bytes, pages: list[int]) -> None:
     if not pages or len(pages) > 8 or min(pages) < 1 or max(pages) > 100000:
         raise ValueError("Invalid page selection")
+    languages = subprocess.run(  # noqa: S603
+        ["tesseract", "--list-langs"],  # noqa: S607
+        capture_output=True,
+        timeout=5,
+    )
+    if languages.returncode or not {b"kor", b"eng"}.issubset(languages.stdout.splitlines()):
+        raise SystemExit(78)
     results = {}
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "source.pdf"
@@ -23,7 +30,7 @@ def recognize(data: bytes, pages: list[int]) -> None:
                     "pdftoppm",
                     "-singlefile",
                     "-scale-to",
-                    "2400",
+                    "3000",
                     "-gray",
                     "-f",
                     str(page),
@@ -36,7 +43,7 @@ def recognize(data: bytes, pages: list[int]) -> None:
                 check=True,
             ).stdout
             result = subprocess.run(  # noqa: S603
-                ["tesseract", "stdin", "stdout", "-l", "kor+eng"],  # noqa: S607
+                ["tesseract", "stdin", "stdout", "-l", "eng+kor"],  # noqa: S607
                 input=image,
                 capture_output=True,
                 timeout=15,
