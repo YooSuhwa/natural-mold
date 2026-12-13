@@ -295,3 +295,75 @@ async def test_regular_session_never_substitutes_for_operator_or_deployment_key(
             assert response.status_code == status, key
             assert response.json()["error"]["code"] == code, key
     assert expected_counts == {"SUPER": 0, "KEY": 0}
+
+
+async def test_authenticated_manual_streams_require_organization_before_reading(
+    raw_client, monkeypatch
+):
+    import re
+    from unittest.mock import AsyncMock
+
+    from app.dependencies import get_org_context
+    from app.exceptions import AppError
+    from app.routers import conversation_ag_ui_v1_read, room_timeline
+    from tests.conftest import TestSession, override_get_db, register_session
+
+    monkeypatch.setattr("app.services.audit_service.async_session", TestSession)
+    monkeypatch.setattr(room_timeline, "get_db", override_get_db)
+    await register_session(raw_client, email="streams@example.org", name="Reader")
+
+    async def require_membership(request, user, db):
+        context = await get_org_context(request, user, db)
+        assert context.user_id == user.id and context.tenant_id and context.org_id
+        raise AppError(code="org_probe_stopped", message="권한 확인 후 중단", status=403)
+
+    spies = {}
+    for name, module in (
+        ("_opening", room_timeline),
+        ("_stream_context", conversation_ag_ui_v1_read),
+    ):
+        spies[name] = AsyncMock(side_effect=require_membership)
+        monkeypatch.setattr(module, "get_org_context", spies[name])
+    checked = 0
+    sample = "ca02481e-dfb1-452e-995b-45a646297853"
+    for key, name in registry("manual_auth_routes.txt", 21, 3).items():
+        if name not in spies:
+            continue
+        spy = spies[name]
+        spy.reset_mock()
+        method, route = key.split(" ")
+        path = re.sub(r"{[^}]+}", sample, route)
+        response = await raw_client.request(
+            method, path, params={"attempt_no": 1, "assignment_ids": sample, "runId": sample}
+        )
+        assert response.status_code == 403, (key, response.status_code)
+        assert response.json()["error"]["code"] == "org_probe_stopped", key
+        spy.assert_awaited_once()
+        checked += 1
+    assert checked == 12
+
+
+async def test_single_company_hides_all_saas_operator_routes(raw_client, monkeypatch):
+    import re
+
+    from tests.conftest import TestSession, register_session
+
+    monkeypatch.setattr("app.services.audit_service.async_session", TestSession)
+    login = await register_session(raw_client, email="local@example.org", name="Member")
+    monkeypatch.setattr(settings, "deployment_mode", "single_tenant")
+    checked = 0
+    for key, name in registry("operator_routes.txt", 41, 1).items():
+        if name != "require_saas_platform_operator":
+            continue
+        method, route = key.split(" ")
+        path = re.sub(r"{[^}]+}", "ca02481e-dfb1-452e-995b-45a646297853", route)
+        response = await raw_client.request(
+            method,
+            path,
+            headers=login.headers(),
+            json={} if method not in {"GET", "DELETE"} else None,
+        )
+        assert response.status_code == 404, key
+        assert response.json()["error"]["code"] == "not_found", key
+        checked += 1
+    assert checked == 13
