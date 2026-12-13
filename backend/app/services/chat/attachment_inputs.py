@@ -297,6 +297,9 @@ def scoped_attachment_loader(
         hold=jobs.hold,
         receipt=jobs.receipt,
         conversion_format=output,
+        propose_pdf=converter(context, conversation_id, run_id, "pdf")
+        if "pdf" in formats
+        else None,
         working_id=source.id if source else None,
         propose_word_import=converter(context, conversation_id, run_id, "docx")
         if ext == "hwpx" and "docx" in formats

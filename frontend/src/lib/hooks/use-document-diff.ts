@@ -26,6 +26,7 @@ export function useDocumentDiff(doc: ReturnType<typeof useWorkingDocument>['doc'
       const bytes = await after.arrayBuffer()
       if ((await sha256(bytes)) !== proposal.digest) throw Error('Unverified revision')
       return {
+        pdf: converting && proposal.validation?.target_format === 'pdf' ? bytes : undefined,
         hangul:
           converting && ['hwpx', 'hwp'].includes(proposal.validation?.target_format ?? '')
             ? bytes

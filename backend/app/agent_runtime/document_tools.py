@@ -710,21 +710,20 @@ class DocumentTools:
 
         @tool
         async def propose_document_conversion(
-            alias: str, target_format: Literal["hwpx", "hwp", "md", "csv", "docx"]
+            alias: str, target_format: Literal["hwpx", "hwp", "md", "csv", "docx", "pdf"]
         ) -> str:
             """On request, propose HWP or simple DOCX to HWPX, simple HWPX to HWP or Word (docx),
-            PDF text to Markdown (md) or one XLSX sheet to CSV.
+            HWP or HWPX to searchable PDF, PDF text to Markdown (md) or one XLSX sheet to CSV.
             The user must approve the new file before publication.
             """
-            submit = (
-                self.inputs.propose_word_import
-                if target_format == "docx"
-                else (
-                    self.inputs.propose_conversion
-                    if target_format == self.inputs.conversion_format
-                    else None
-                )
-            )
+            if target_format == "docx":
+                submit = self.inputs.propose_word_import
+            elif target_format == "pdf":
+                submit = self.inputs.propose_pdf
+            elif target_format == self.inputs.conversion_format:
+                submit = self.inputs.propose_conversion
+            else:
+                submit = None
             if not submit:
                 return "Unsupported conversion. Keep the source unchanged."
             try:

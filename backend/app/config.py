@@ -144,6 +144,7 @@ class Settings(AuthzSettings):
     document_hangul_image: str = ""
     document_word_import_enabled: bool = False
     document_hangul_import_enabled: bool = False
+    document_hangul_pdf_enabled: bool = False
     document_worker_socket: str = ""
     document_worker_image: str = ""
     document_ocr_enabled: bool = False

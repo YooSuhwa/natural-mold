@@ -95,3 +95,16 @@ GenOffice의 원본 검사를 통과한 단순 문단, 표 하나(최대 50행, 
 후보 기록에서 `hangul_import`가 true일 때만 Word → 한글을 켭니다. 이 키가 없는 이전 후보를 복구하면 `DOCUMENT_HANGUL_IMPORT_ENABLED=false`를 설정하고 브라우저 검사에도 `E2E_DOCUMENT_HANGUL_IMPORT=disabled`를 지정합니다. 이때 DOCX에 HWPX 변환 메뉴가 없는지 검사합니다. 후보 교체 중에는 한글 편집 제안도 최초 이미지와 다르면 확정을 거부합니다. 원래 이미지에서 확정한 요청은 복구 후 재전송해도 같은 결과를 반환합니다.
 
 다음 이미지는 기존 이미지와 다른 태그로 빌드합니다. 현재 조합과 복구할 조합의 이미지가 로컬에 있는지 후보 등록 전후에 확인합니다. 이미지가 사라지면 현재 기록을 유지합니다. 같은 소스로 다시 빌드해도 ID가 달라질 수 있습니다. 이 경우 기존 파일의 ID를 덮어쓰지 말고 별도 디렉터리에서 새로 검수합니다.
+
+### 한글 문서를 검색 가능한 PDF로 저장하기
+
+한글 이미지 빌드에 curl, ar, xz가 필요합니다. 오프라인에서는 `NANUM_DEB`에 Debian의 `fonts-nanum_20200506-1_all.deb` 경로를 지정합니다. 빌드에서 SHA-256을 확인하고 나눔명조와 저작권 고지를 함께 설치합니다.
+
+```sh
+python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-hangul-pdf
+E2E_DOCUMENT_HANGUL_PDF=enabled bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full -- e2e/document-artifact-viewers.spec.ts
+```
+
+위의 두 이미지 ID를 지정한 뒤 실행합니다. 후보 기록에 `hangul_pdf: true`가 있고 해당 조합의 브라우저 검사까지 통과했을 때만 개발 서버에 `DOCUMENT_HANGUL_PDF_ENABLED=true`를 설정합니다. 이전 조합으로 돌아가면 이 설정을 끄고 E2E 옵션도 해제합니다.
+
+입력은 4 MiB 이하 단일 구역의 HWP 또는 HWPX입니다. HWP는 임시 HWPX로 바꿉니다. rhwp의 페이지 그림과 글자 위치를 사용해 쪽별 이미지와 검색용 텍스트를 겹칩니다. 글꼴과 줄바꿈이 원본과 다를 수 있습니다. 12쪽 초과, 빈 쪽, 지원하지 않는 개체, 본문이나 그림 누락, PDF 재열기 후 텍스트·쪽 크기·화면 불일치는 오류로 처리합니다. 결과는 별도 파일이며 원본은 유지합니다.

@@ -776,6 +776,10 @@ test.describe('Document artifact viewers', () => {
       page.waitForResponse((r) => r.url().includes('/proposals/') && r.url().endsWith('/preview')),
       review.click(),
     ])
+    if (expected.endsWith('.pdf')) {
+      expect(previewResponse.headers()['content-type']).toBe('application/pdf')
+      await expect(page.getByRole('dialog').last().locator('iframe[src^="blob:"]')).toBeVisible()
+    }
     if (expected.endsWith('.hwpx')) {
       expect(previewResponse.headers()['content-type']).toBe('application/x-hwpx')
     }
@@ -1148,6 +1152,19 @@ test.describe('Document artifact viewers', () => {
       expect(body).toContain('김하늘')
       expect(body).toContain('박지수')
       expect(body.match(/<w:tc>/g)).toHaveLength(16)
+      if (test.info().config.metadata.hangulPdf) {
+        await expect(panel.getByRole('button', { name: '변환 · PDF' })).toBeVisible()
+        const pdf = await convertWorkingFile(
+          page,
+          name,
+          2,
+          'E2E_WORKING_PRINTFORM 수정한 한글 양식을 PDF로 변환해 주세요.',
+          data.title + '.pdf',
+        )
+        expect(pdf.toString('ascii', 0, 5)).toBe('%PDF-')
+      } else {
+        await expect(panel.getByRole('button', { name: '변환 · PDF' })).toHaveCount(0)
+      }
       const legacy = data.title + '.hwp'
       const hwp = await convertWorkingFile(
         page,

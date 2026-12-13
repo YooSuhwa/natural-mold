@@ -17,7 +17,15 @@ if [[ -z "${RHWP_IMPORT_TGZ:-}" ]]; then
 fi
 [[ "$(shasum -a 256 < "$archive" | cut -d' ' -f1)" == 607faece75f24926e4264573a1507969e49991759a8a644801cdf211e221712b ]]
 tar -xzf "$archive" --strip-components=1 -C "$stage/import"
-cp "$here"/{worker.py,pdf_fields.py,Dockerfile,reopen.mjs,import-word.mjs} "$stage/"
+fonts="${NANUM_DEB:-$stage/fonts.deb}"
+if [[ -z "${NANUM_DEB:-}" ]]; then
+    curl -fsSL --max-time 90 https://deb.debian.org/debian/pool/main/f/fonts-nanum/fonts-nanum_20200506-1_all.deb -o "$fonts"
+fi
+[[ "$(shasum -a 256 < "$fonts" | cut -d' ' -f1)" == 5e86c346e6485b694e1f0ebd27132892fcf014d1b975de4fd21d1654ddf37043 ]]
+mkdir "$stage/fonts"
+ar -p "$fonts" data.tar.xz | tar -xJf - -C "$stage" ./usr/share/fonts/truetype/nanum/NanumMyeongjo.ttf ./usr/share/doc/fonts-nanum/copyright
+cp "$stage/usr/share/fonts/truetype/nanum/NanumMyeongjo.ttf" "$stage/usr/share/doc/fonts-nanum/copyright" "$stage/fonts/"
+cp "$here"/{worker.py,pdf_fields.py,Dockerfile,reopen.mjs,import-word.mjs,export-pdf.mjs,hangul_pdf.py} "$stage/"
 uv pip install --python-platform "${PYTHON_PLATFORM:-x86_64-unknown-linux-gnu}" --python-version 3.12 --only-binary :all: --target "$stage/deps" -r "$here/requirements.txt"
 docker build --network=none --build-arg BASE="$BASE" --tag "$IMAGE_TAG" "$stage"
 docker image inspect "$IMAGE_TAG" --format '{{.Id}}'

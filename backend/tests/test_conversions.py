@@ -508,3 +508,96 @@ def test_word_report_never_omits_unsupported_content(monkeypatch, extra):
     assert word_hangul.fragment(b"")[0] == b"<p>&lt;img src=&quot;remote&quot;&gt;</p>"
     with pytest.raises(ValueError, match="Unsupported"):
         word_hangul.fragment(extra.encode())
+
+
+@pytest.mark.asyncio
+async def test_hangul_pdf_requires_qualified_worker(monkeypatch):
+    monkeypatch.setattr(conversions.document_engine, "enabled", lambda _: True)
+    monkeypatch.setattr(settings, "document_hangul_pdf_enabled", False)
+    for ext in ["hwpx", "hwp"]:
+        assert "pdf" not in conversions.targets(ext)
+        with pytest.raises(HTTPException, match="UNSUPPORTED_CONVERSION"):
+            await conversions.build_with_deadline(ext, b"source", {}, "pdf")
+    monkeypatch.setattr(settings, "document_hangul_pdf_enabled", True)
+    for ext in ["hwpx", "hwp"]:
+        assert "pdf" in conversions.targets(ext)
+    assert "pdf" not in conversions.targets("docx")
+    with pytest.raises(HTTPException, match="DOCUMENT_TOO_LARGE"):
+        await conversions.build_with_deadline("hwpx", bytes(4 * 1024**2 + 1), {}, "pdf")
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv("TEST_HANGUL_PDF") != "enabled", reason="Requires Hangul PDF worker")
+async def test_searchable_hangul_output(upload, client, monkeypatch):
+    import pypdfium2 as pdf
+
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    monkeypatch.setattr(settings, "document_hangul_pdf_enabled", True)
+    created = await client.post(
+        "/api/documents/generate-hwpx",
+        json={
+            "target_conversation_id": upload["target_conversation_id"],
+            "request_id": str(uuid.uuid4()),
+            "title": "접수 대장",
+            "paragraphs": ["12월 18일"],
+            "headers": ["담당자", "건수"],
+            "rows": [["김하늘", "120"], ["박지수", "121"], ["합계", "241"]],
+        },
+    )
+    assert created.status_code == 201, created.text
+    source = created.json()
+    request = {
+        **upload,
+        "source": "artifact",
+        "source_id": source["artifact_id"],
+        "source_version_id": source["version_id"],
+        "source_sha256": source["sha256"],
+        "target_format": "pdf",
+    }
+
+    async def download(row):
+        return (await client.get("/api/artifacts/" + row["artifact_id"] + "/download")).content
+
+    original = await download(source)
+    response = await client.post(PATH, json=request)
+    assert response.status_code == 201, response.text
+    assert (await client.post(PATH, json=request)).json() == response.json()
+    assert (await download(source)) == original
+    assert (
+        response.json()["version_number"] == 1
+        and source["artifact_id"] != response.json()["artifact_id"]
+    )
+    result = await download(response.json())
+
+    def read(data):
+        doc = pdf.PdfDocument(data)
+        return ["".join(page.get_textpage().get_text_bounded().split()) for page in doc]
+
+    expected = ["접수대장12월18일담당자건수김하늘120박지수121합계241"]
+    assert read(result) == expected
+    legacy = await conversions.build_with_deadline("hwpx", original, {}, "hwp")
+    assert read(await conversions.build_with_deadline("hwp", legacy, {}, "pdf")) == expected
+
+    def change(fn):
+        out = io.BytesIO()
+        with ZipFile(io.BytesIO(original)) as src, ZipFile(out, "w") as dst:
+            for part in src.namelist():
+                data = src.read(part)
+                if part == "Contents/section0.xml":
+                    data = fn(data)
+                dst.writestr(part, data)
+        return out.getvalue()
+
+    def split(data, offset=0):
+        offset = data.index(b"<hp:p ", data.index(b"</hp:p>", offset))
+        return data[:offset] + data[offset:].replace(b'pageBreak="0"', b'pageBreak="1"', 1)
+
+    with pytest.raises(HTTPException, match="DOCUMENT_ENGINE_FAILED"):
+        await conversions.build_with_deadline("hwpx", change(split), {}, "pdf")
+    two = await conversions.build_with_deadline(
+        "hwpx", change(lambda data: split(data, data.index(b"<hp:t>"))), {}, "pdf"
+    )
+    assert read(two) == ["접수대장", expected[0].removeprefix("접수대장")]
+    complex_form = change(lambda d: d.replace(b"</hs:sec>", b"<hp:equation/></hs:sec>"))
+    with pytest.raises(HTTPException, match="DOCUMENT_ENGINE_FAILED"):
+        await conversions.build_with_deadline("hwpx", complex_form, {}, "pdf")

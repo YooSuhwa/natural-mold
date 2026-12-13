@@ -1,6 +1,29 @@
+import { useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { resolveImageUrl } from '@/lib/utils'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
+
+export function PdfReview({ data, name }: { data: ArrayBuffer; name: string }) {
+  const ref = useRef<HTMLIFrameElement>(null)
+  const t = useTranslations('chat.rightRail.artifacts')
+  useEffect(() => {
+    const frame = ref.current
+    if (!frame) return
+    const url = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }))
+    frame.src = url
+    return () => {
+      frame.removeAttribute('src')
+      URL.revokeObjectURL(url)
+    }
+  }, [data])
+  return (
+    <iframe
+      ref={ref}
+      title={t('pdfPreviewTitle', { name })}
+      className="h-96 w-full border border-border bg-background"
+    />
+  )
+}
 
 function PdfPreview({ artifact }: ArtifactPreviewProps) {
   const t = useTranslations('chat.rightRail.artifacts')

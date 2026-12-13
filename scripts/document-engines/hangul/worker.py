@@ -54,6 +54,13 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         os.chdir(work)
         action = job["action"]
+        if job.get("target") == "pdf" and action == "convert" and job["source"] == "hwpx":
+            from hangul_pdf import make_pdf
+
+            Path("source.hwpx").write_bytes(data)
+            call("node", "/engine/export-pdf.mjs")
+            sys.stdout.buffer.write(make_pdf())
+            return
         if job.get("target") == "pdf":
             from pdf_fields import process
 

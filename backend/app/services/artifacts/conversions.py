@@ -34,7 +34,7 @@ from app.services.artifacts import (
 )
 from app.services.document_jobs import DOCUMENT_MIMES, document_mime
 
-MIMES = {**DOCUMENT_MIMES, "csv": "text/csv", "md": "text/markdown"}
+MIMES = {**DOCUMENT_MIMES, "pdf": "application/pdf", "csv": "text/csv", "md": "text/markdown"}
 ROUTES = {
     "docx": "hwpx",
     "md": "docx",
@@ -51,7 +51,7 @@ class Conversion(document_output.OutputRequest):
     source_id: uuid.UUID
     source_version_id: uuid.UUID | None = None
     source_sha256: Sha256
-    target_format: Literal["docx", "hwpx", "hwp", "csv", "md"]
+    target_format: Literal["docx", "hwpx", "hwp", "csv", "md", "pdf"]
     accept_layout_changes: Literal[True]
 
 
@@ -69,6 +69,8 @@ def targets(ext: str) -> list[str]:
     formats = [ROUTES[ext]]
     if ext == "hwpx" and settings.document_word_import_enabled and document_engine.enabled("docx"):
         formats.append("docx")
+    if ext in ("hwpx", "hwp") and settings.document_hangul_pdf_enabled:
+        formats.append("pdf")
     return formats
 
 
@@ -238,6 +240,18 @@ async def build_with_deadline(
         async with asyncio.timeout(CONVERSION_SECONDS):
             if target not in targets(ext):
                 raise HTTPException(422, "UNSUPPORTED_CONVERSION")
+            if target == "pdf" and ext in ("hwpx", "hwp"):
+                if len(data) > 4 * 1024**2:
+                    raise HTTPException(413, "DOCUMENT_TOO_LARGE")
+                source = await build("hwp", data, {}) if ext == "hwp" else data
+                try:
+                    await asyncio.to_thread(hangul.section, source)
+                except ValueError as exc:
+                    raise HTTPException(422, "CONVERSION_LOSS") from exc
+                result = await document_engine.run("convert", "hwpx", "pdf", source)
+                if not result.startswith(b"%PDF-") or not result.rstrip().endswith(b"%%EOF"):
+                    raise HTTPException(422, "CONVERSION_LOSS")
+                return result
             if ext == "hwpx" and target == "docx":
                 from app.services.artifacts.hangul_word import import_word
 

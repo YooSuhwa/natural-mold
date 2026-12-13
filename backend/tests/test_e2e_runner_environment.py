@@ -156,3 +156,9 @@ def test_engine_images_require_a_complete_pair_and_scripted_full(
     monkeypatch.setenv(option, "false")
     with pytest.raises(E2eContractError, match="invalid_hangul_import"):
         _environment(tmp_path, "scripted-full")
+    monkeypatch.delenv(option)
+    monkeypatch.setenv("E2E_DOCUMENT_HANGUL_PDF", "enabled")
+    assert _environment(tmp_path, "scripted-full")["E2E_DOCUMENT_HANGUL_PDF"] == "enabled"
+    monkeypatch.setenv("E2E_DOCUMENT_HANGUL_PDF", "on")
+    with pytest.raises(E2eContractError, match="invalid_hangul_pdf"):
+        _environment(tmp_path, "scripted-full")

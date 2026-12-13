@@ -45075,7 +45075,8 @@
             "hwpx",
             "hwp",
             "csv",
-            "md"
+            "md",
+            "pdf"
           ],
           "title": "Target Format",
           "type": "string"

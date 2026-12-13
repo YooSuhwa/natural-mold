@@ -1,5 +1,6 @@
 'use client'
 import { conversionNotice } from '@/lib/chat/document-conversion-notice'
+import { PdfReview } from '../artifacts/providers/pdf-preview'
 import { HangulPages } from '../artifacts/providers/hwp-preview'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -67,6 +68,9 @@ export function WorkingDocumentBar({
                 ).map(([k, body]) => (
                   <section key={k} className="min-w-0">
                     <h4 className="font-semibold">{t(k)}</h4>
+                    {k === 'editedText' && diff.data?.pdf && body && (
+                      <PdfReview key={proposal.proposal_id} data={diff.data.pdf} name={body} />
+                    )}
                     {k === 'editedText' && diff.data?.hangul && body ? (
                       <HangulPages
                         key={proposal.proposal_id}

@@ -40,7 +40,7 @@ def require_images(*pins):
             raise SystemExit(f"Local engine unavailable: {pin}")
 
 
-def qualify(office, hangul, previous_office, previous_hangul, hangul_import):
+def qualify(office, hangul, previous_office, previous_hangul, hangul_import, hangul_pdf):
     if not all(
         re.fullmatch("sha256:[a-f0-9]{64}", v)
         for v in (office, hangul, previous_office, previous_hangul)
@@ -55,6 +55,7 @@ def qualify(office, hangul, previous_office, previous_hangul, hangul_import):
         TEST_PREVIOUS_OFFICE_IMAGE=previous_office,
         TEST_PREVIOUS_HANGUL_IMAGE=previous_hangul,
         TEST_HANGUL_IMPORT="enabled" if hangul_import else "disabled",
+        TEST_HANGUL_PDF="enabled" if hangul_pdf else "disabled",
     )
     subprocess.run(
         [
@@ -93,7 +94,9 @@ def write(path, payload):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--rollback", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--rollback", action="store_true")
+    mode.add_argument("--with-hangul-pdf", action="store_true")
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=True)
     current = args.directory / "candidate.json"
@@ -110,6 +113,7 @@ def main():
             "hangul": os.environ["DOCUMENT_HANGUL_IMAGE"],
             "web": web,
             "hangul_import": True,
+            "hangul_pdf": args.with_hangul_pdf,
         }
     prior = json.loads(old) if old else candidate
     pins = [candidate["office"], candidate["hangul"]]
@@ -122,6 +126,7 @@ def main():
         prior["office"],
         prior["hangul"],
         candidate.get("hangul_import") is True,
+        candidate.get("hangul_pdf") is True,
     )
     require_images(*pins)
     if check_web() != web:

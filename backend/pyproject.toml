@@ -153,4 +153,6 @@ dev = [
     "pytest-asyncio>=0.23",
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.8,<4",
+    "reportlab==4.4.9",
+    "resvg-py==0.5.0",
 ]

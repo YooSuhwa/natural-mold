@@ -1458,7 +1458,7 @@ class E2EScriptedChatModel(BaseChatModel):
             return ChatResult(generations=[ChatGeneration(message=message)])
 
         if request := re.search(
-            r"E2E_WORKING_(PDF|SHEET|HANGUL|LEGACY|FORMWORD|REPORT)", human_text
+            r"E2E_WORKING_(PDF|SHEET|HANGUL|LEGACY|FORMWORD|REPORT|PRINTFORM)", human_text
         ):
             output = {
                 "PDF": "md",
@@ -1467,6 +1467,7 @@ class E2EScriptedChatModel(BaseChatModel):
                 "LEGACY": "hwpx",
                 "FORMWORD": "docx",
                 "REPORT": "hwpx",
+                "PRINTFORM": "pdf",
             }[request[1]]
             version = 1 if request[1] == "LEGACY" else 2
             alias = re.search(r"\[(doc\d+)[^\]]*Working document v" + str(version), human_text)
