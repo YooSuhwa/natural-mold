@@ -29,6 +29,7 @@ from app.authz.catalog_scope import (
     installation_child_scope_predicate,
 )
 from app.authz.catalog_version_scope import load_item_version
+from app.authz.marketplace_listing import listing_scope
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
@@ -660,6 +661,39 @@ async def _legacy_get_item(
     if not can_view_item(item, user):
         return None
     return item
+
+
+async def stage_listing(
+    db: AsyncSession,
+    *,
+    user: CurrentUser,
+    context: OrgContext,
+    item_id: uuid.UUID,
+    listed: bool,
+) -> tuple[MarketplaceItem, MarketplaceItemOut]:
+    """Lock the eligible row and prepare its masked response before the route commits."""
+    if not user.is_super_user or user.id != context.user_id:
+        raise marketplace_item_not_found()
+    await require_private_actor(db, context)
+    stmt = (
+        select(MarketplaceItem)
+        .where(MarketplaceItem.id == item_id, listing_scope(context))
+        .options(
+            selectinload(MarketplaceItem.latest_version), selectinload(MarketplaceItem.acl_entries)
+        )
+        .with_for_update(of=MarketplaceItem)
+        .execution_options(populate_existing=True, autoflush=False)
+    )
+    if listed:
+        stmt = stmt.where(MarketplaceItem.status == "published")
+    item = await db.scalar(stmt)
+    if item is None:
+        raise marketplace_item_not_found()
+    item.is_listed = listed
+    await db.flush()
+    projection = await _project_item(db, item, user, context)
+    projection.model_dump_json()
+    return item, projection
 
 
 async def project_item(

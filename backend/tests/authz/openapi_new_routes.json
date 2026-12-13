@@ -5186,7 +5186,7 @@
     },
     "/api/auth/logout": {
       "post": {
-        "description": "Revoke the active refresh row + clear cookies.\n\nCSRF-checked so a malicious site can't log the user out via a\ncross-origin POST.",
+        "description": "End the authenticated login and its refresh chain.\n\nCSRF-checked so a malicious site can't log the user out via a\ncross-origin POST.",
         "operationId": "logout_endpoint_api_auth_logout_post",
         "responses": {
           "200": {
@@ -51097,6 +51097,17 @@
     },
     "LogoutResponse": {
       "properties": {
+        "idp_logout_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Idp Logout Url"
+        },
         "ok": {
           "default": true,
           "title": "Ok",
@@ -58432,6 +58443,11 @@
           },
           "title": "Group Role Mapping",
           "type": "object"
+        },
+        "idp_logout_enabled": {
+          "default": false,
+          "title": "Idp Logout Enabled",
+          "type": "boolean"
         },
         "issuer": {
           "maxLength": 1000,
@@ -70189,6 +70205,10 @@
           "title": "Id",
           "type": "string"
         },
+        "idp_logout_enabled": {
+          "title": "Idp Logout Enabled",
+          "type": "boolean"
+        },
         "issuer": {
           "title": "Issuer",
           "type": "string"
@@ -70311,6 +70331,7 @@
         "attribute_mapping",
         "has_ca_certificate",
         "group_role_mapping",
+        "idp_logout_enabled",
         "jit_enabled",
         "trust_email_claim",
         "default_role",
@@ -70480,6 +70501,17 @@
             }
           ],
           "title": "Group Role Mapping"
+        },
+        "idp_logout_enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Idp Logout Enabled"
         },
         "issuer": {
           "anyOf": [

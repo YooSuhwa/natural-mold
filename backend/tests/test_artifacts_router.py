@@ -21,7 +21,7 @@ from tests.conftest import TEST_USER_ID, TestSession
 
 
 async def _create_artifact(
-    tmp_path: Path, *, name: str = "report.md", text: str = "# Artifact\n\nhello"
+    tmp_path: Path, *, name: str = "report.md", text: str | bytes = "# Artifact\n\nhello"
 ) -> tuple[str, str]:
     conv_id, agent_id = await seed_artifact_conversation()
     output_dir = tmp_path / "outputs"
@@ -38,7 +38,7 @@ async def _create_artifact(
         storage=LocalArtifactStorageBackend(),
     )
     await recorder.prepare()
-    (output_dir / name).write_text(text, encoding="utf-8")
+    (output_dir / name).write_bytes(text.encode() if isinstance(text, str) else text)
     events = await recorder.collect_after_tool_result(
         tool_name="execute_in_skill",
         tool_call_id="call-router",

@@ -22,6 +22,7 @@ from app.models.user import User
 from app.services import auth_service
 from app.services.tenants.member_exit import TenantMemberExitRequest, exit_tenant_member
 from tests.authz.tenant_member_exit_fixture import company_exit_fixture
+from tests.login_fixture import fixture_login
 
 
 def _request() -> Request:
@@ -31,11 +32,15 @@ def _request() -> Request:
 
 
 async def _issue_refresh(db: AsyncSession, user_id: UUID) -> str:
-    token, _jti, digest = create_refresh_token(user_id)
+    login = fixture_login(user_id)
+    db.add(login)
+    await db.flush()
+    token, _jti, digest = create_refresh_token(user_id, sid=login.id)
     db.add(
         RefreshToken(
             user_id=user_id,
             token_hash=digest,
+            login_session_id=login.id,
             expires_at=datetime.now(UTC) + timedelta(days=settings.refresh_token_expire_days),
         )
     )
@@ -155,7 +160,7 @@ async def test_rotation_locks_user_row_before_refresh_token_row(db: AsyncSession
     assert first_user < first_token
 
 
-def test_rotation_user_lock_is_for_share_on_postgresql(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rotation_user_lock_is_for_update_on_postgresql(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(auth_service, "is_postgres", lambda _db: True)
-    stmt = auth_service._lock_select(select(User.id), cast(AsyncSession, None), read=True)
-    assert "FOR SHARE" in str(stmt.compile(dialect=postgresql.dialect()))
+    stmt = auth_service._lock_select(select(User.id), cast(AsyncSession, None))
+    assert "FOR UPDATE" in str(stmt.compile(dialect=postgresql.dialect()))

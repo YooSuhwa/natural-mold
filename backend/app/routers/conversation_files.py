@@ -18,6 +18,7 @@ from app.dependencies import (
     owned_conversation,
 )
 from app.schemas.conversation import FileItem
+from app.security.protected_responses import NO_STORE
 from app.services import chat_service
 from app.services.conversation_file_service import resolve_conversation_file
 from app.services.goal_sandbox_file_reads import ConversationFileResponse
@@ -72,5 +73,5 @@ async def get_conversation_file(
         context=context,
         conversation_id=conversation_id,
         media_type=resolved.media_type,
-        headers={"Cache-Control": resolved.cache_control},
+        headers={"Cache-Control": NO_STORE},
     )

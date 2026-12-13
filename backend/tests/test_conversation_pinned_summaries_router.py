@@ -13,7 +13,6 @@ from httpx import ASGITransport, AsyncClient
 from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_csrf_token
 from app.config import settings
 from app.dependencies import CurrentUser, get_current_user, get_db, verify_csrf
 from app.exception_handlers import register_exception_handlers
@@ -23,6 +22,7 @@ from app.routers import conversation_pinned_summaries, conversations
 from app.services.conversation_pinned_summary_service import SummarySource
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession, seed_agent
+from tests.login_fixture import fixture_csrf, fixture_sid
 
 
 def test_pinned_summary_routes_are_registered_on_conversation_router() -> None:
@@ -101,7 +101,9 @@ def test_summary_sources_preserve_existing_visible_identity_within_turn() -> Non
 
 
 def _current_user(user: User) -> CurrentUser:
-    return CurrentUser(id=user.id, email=user.email, name=user.name)
+    return CurrentUser(
+        id=user.id, login_session_id=fixture_sid(user.id), email=user.email, name=user.name
+    )
 
 
 def _isolated_app(
@@ -183,7 +185,7 @@ async def test_pinned_summary_http_round_trip_survives_reload(
     await db.commit()
     app = _isolated_app(db, [_current_user(user)], bypass_csrf=False)
     transport = ASGITransport(app=app)
-    csrf = create_csrf_token(user.id)
+    csrf = fixture_csrf(user.id)
 
     public_id = str(uuid.uuid5(uuid.NAMESPACE_URL, message_id))
     selection = (

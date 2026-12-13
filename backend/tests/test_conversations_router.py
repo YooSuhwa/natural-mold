@@ -23,7 +23,6 @@ from app.agent_runtime.offload_storage import OffloadIdentity, ScopedOffloadStor
 from app.agent_runtime.protocol_events import stored_protocol_event
 from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY
 from app.agent_runtime.streaming import StreamErrorRecord
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.credentials.creation import CredentialCreation
 from app.dependencies import CurrentUser
@@ -44,6 +43,7 @@ from tests.authz.unit_scope_fixture import (
     unit_context,
 )
 from tests.conftest import TEST_USER_ID, TestSession
+from tests.login_fixture import fixture_access
 
 
 def test_conversation_routes_registered_from_facade():
@@ -822,7 +822,7 @@ def _run_frames(response: Response) -> list[dict[str, Any]]:
 
 
 async def _send_chat(client: AsyncClient, cid: uuid.UUID | str, text: str) -> Response:
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     async with asyncio.timeout(10):
         return await client.post(
             f"/api/conversations/{cid}/ag-ui/runs",

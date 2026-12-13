@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import clear_auth_cookies, set_active_org_cookie, set_auth_cookies
 from app.auth.sso.link_pending import clear_link_cookie, pending_link_method
+from app.auth.sso.logout import provider_logout_url
 from app.auth.sso.session_gate import login_gate
 from app.authz.membership_apply import apply_for_request
 from app.authz.policies import PUBLIC, SELF, authz_policy
@@ -184,9 +185,11 @@ async def login_endpoint(
         )
         await db.commit()
         raise
-    method = await pending_link_method(db, request, user)
+    method, connection_id, fingerprint = await pending_link_method(db, request, user)
     await login_gate(db, user, request, method)
-    access, refresh, csrf = await auth_service.issue_tokens(db, user, request, method)
+    access, refresh, csrf = await auth_service.issue_tokens(
+        db, user, request, method, sso_connection_id=connection_id, oidc_config_hash=fingerprint
+    )
     await user_service.record_login_success(db, user, ip=auth_service.client_ip(request))
     await audit_service.record_event(
         db,
@@ -214,7 +217,7 @@ async def login_endpoint(
     return AuthResponse(user=UserResponse.model_validate(user), csrf_token=csrf)
 
 
-@router.post("/logout", response_model=LogoutResponse)
+@router.post("/logout", response_model=LogoutResponse, response_model_exclude_none=True)
 @authz_policy(SELF)
 async def logout_endpoint(
     request: Request,
@@ -223,15 +226,21 @@ async def logout_endpoint(
     _user: CurrentUser = Depends(get_current_user),
     _csrf: None = Depends(verify_csrf),
 ) -> LogoutResponse:
-    """Revoke the active refresh row + clear cookies.
+    """End the authenticated login and its refresh chain.
 
     CSRF-checked so a malicious site can't log the user out via a
     cross-origin POST.
     """
 
     refresh = request.cookies.get(settings.cookie_name_refresh)
-    if refresh:
-        await auth_service.revoke_refresh(db, refresh)
+    await auth_service.end_login(
+        db,
+        _user.id,
+        _user.session_version,
+        _user.login_session_id,
+        refresh,
+        request.headers.get("X-Logout-Context"),
+    )
     await audit_service.record_event(
         db,
         actor_type="user",
@@ -248,7 +257,8 @@ async def logout_endpoint(
     )
     await db.commit()
     clear_auth_cookies(response)
-    return LogoutResponse(ok=True)
+    url = await provider_logout_url(db, _user.id, _user.login_session_id)
+    return LogoutResponse(ok=True, idp_logout_url=url)
 
 
 @router.post("/refresh", response_model=RefreshResponse)
@@ -292,6 +302,7 @@ async def refresh_endpoint(
 @router.get("/me", response_model=UserResponse)
 @authz_policy(SELF)
 async def me_endpoint(
+    response: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
 ) -> UserResponse:
@@ -304,6 +315,9 @@ async def me_endpoint(
     db_user = await user_service.get_by_id(db, user.id)
     if db_user is None:
         raise AppError(code="not_authenticated", message="인증이 필요합니다", status=401)
+    response.headers["Cache-Control"] = "private, no-store"
+    if user.login_session_id:
+        response.headers["X-Logout-Context"] = auth_service.logout_context(user.login_session_id)
     return UserResponse.model_validate(db_user)
 
 
@@ -420,7 +434,6 @@ async def get_avatar_image_endpoint(
     return FileResponse(
         path,
         media_type="image/webp",
-        headers={"Cache-Control": "private, max-age=300"},
     )
 
 

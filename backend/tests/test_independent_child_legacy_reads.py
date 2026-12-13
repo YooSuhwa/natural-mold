@@ -8,7 +8,6 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_access_token
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.models.agent_subagent import AgentSubAgentLink
@@ -19,6 +18,7 @@ from app.models.message_event import MessageEvent
 from app.services.chat_resource_context_errors import ResourceContextNotFoundError
 from app.services.chat_resource_context_sources import ResourceContextScope, owned_conversation
 from tests.authz.test_independent_job_authority import delegation as delegation
+from tests.login_fixture import fixture_access
 
 pytestmark = pytest.mark.asyncio
 Delegation = tuple[OrgContext, ConversationRun, ConversationRun, IndependentChatJob]
@@ -50,7 +50,7 @@ async def test_direct_child_reads_recheck_delegation(
         )
     await db.commit()
     assert await db.scalar(select(Conversation.id).where(Conversation.id == child_id)) == child_id
-    client.cookies.set(settings.cookie_name_access, create_access_token(context.user_id))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(context.user_id))
     for route in (
         base,
         f"{base}/messages",
@@ -136,7 +136,7 @@ async def test_run_metadata_and_replays_are_bound_to_the_registered_child_run(
         )
     await db.commit()
     base = f"/api/conversations/{job.child_conversation_id}"
-    client.cookies.set(settings.cookie_name_access, create_access_token(context.user_id))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(context.user_id))
     for run_id, expected in ((child_run.id, 200), (unrelated_run.id, 404)):
         for path in (
             f"{base}/runs/{run_id}",

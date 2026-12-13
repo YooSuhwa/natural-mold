@@ -85,6 +85,7 @@ class ModelResponse(BaseModel):
     default_credential_id: uuid.UUID | None = None
     rankings: dict[str, Any] | None = None
     agent_count: int = 0
+    agent_count_scope: Literal["company"] | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

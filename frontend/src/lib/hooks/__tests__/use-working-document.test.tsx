@@ -69,3 +69,42 @@ it('keeps the working generation when asking for a second format of the same fil
   menu.unmount()
   cache.clear()
 })
+
+it.each(['session', 'organization'])(
+  'discards a late document link after changing %s',
+  async (change) => {
+    const { beginOrgSwitch, finishOrgSwitch } = await import('@moldy/room-client/org-scope-signal')
+    const { notifyAccessChange } = await import('@moldy/room-client/access-change')
+    const pending = Promise.withResolvers<unknown>()
+    const cache = new QueryClient()
+    const key = workingKey('chat')
+    load
+      .mockReset()
+      .mockImplementation((_path, opts) =>
+        opts.method === 'PUT'
+          ? pending.promise
+          : Promise.resolve({ generation: 1, document: null }),
+      )
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={cache}>{children}</QueryClientProvider>
+    )
+    const menu = renderHook(() => useWorkingDocument('chat'), { wrapper })
+    await waitFor(() => expect(menu.result.current.loaded).toBe(true))
+    const saving = menu.result.current.action.mutateAsync({ id: 'file', version_id: 'v2' })
+    await waitFor(() =>
+      expect(load.mock.calls.some(([, opts]) => opts.method === 'PUT')).toBe(true),
+    )
+    menu.unmount()
+    if (change === 'organization') {
+      beginOrgSwitch()
+      cache.clear()
+      finishOrgSwitch()
+    } else {
+      notifyAccessChange()
+      cache.clear()
+    }
+    pending.resolve({ generation: 2, document: { name: 'previous-organization.pdf' } })
+    await saving
+    expect(cache.getQueryData(key)).toBeUndefined()
+  },
+)

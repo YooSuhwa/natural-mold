@@ -98,6 +98,7 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/authz/test_company_administration_http_integration.py",
     "tests/integration/test_tenant_session_scope_postgres.py",
     "tests/integration/test_refresh_company_exit_race.py",
+    "tests/integration/test_catalog_access_boundary.py",
     "tests/authz/test_authz_core_migration_integration.py",
     "tests/authz/test_i06_rls_postgres_integration.py",
     "tests/authz/test_i06_checkpoint_audit_integration.py",

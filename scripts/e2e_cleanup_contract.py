@@ -11,7 +11,12 @@ HEX_64: Final = re.compile(r"[0-9a-f]{64}")
 RUN_ID: Final = re.compile(r"[0-9a-f]{24}")
 PORTS: Final = {"scripted": (3100, 8101), "live": (3200, 8201)}
 PROJECTS: Final = {
-    "scripted": {"scripted-smoke", "scripted-full", "scripted-capture"},
+    "scripted": {
+        "scripted-smoke",
+        "scripted-full",
+        "scripted-capture",
+        "scripted-protected-webkit",
+    },
     "live": {"live-manual"},
 }
 CLEANUP_FIELDS: Final = (

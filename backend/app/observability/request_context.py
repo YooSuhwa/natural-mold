@@ -5,7 +5,7 @@ from uuid import uuid4
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.security.conversation_access_log import room_response_headers
+from app.security.protected_responses import response_cache_headers
 
 
 class RequestContextMiddleware:
@@ -23,7 +23,7 @@ class RequestContextMiddleware:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers["X-Request-Id"] = request_id
-                headers.update(room_response_headers(scope["path"]))
+                headers.update(response_cache_headers(scope))
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

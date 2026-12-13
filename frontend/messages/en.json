@@ -264,6 +264,8 @@
       "rateLimit": "Please try again in a moment.",
       "network": "Check your network connection.",
       "serverError": "Please try again in a moment. If the problem persists, contact an administrator.",
+      "logoutFailed": "Could not log out. Please try again.",
+      "confirmLogout": "We checked your current sign-in. Select Log out again to confirm.",
       "sessionExpired": "Session expired",
       "sessionExpiredDesc": "Please log in again.",
       "invalidEmail": "Enter a valid email address.",
@@ -1153,6 +1155,7 @@
         "test": "Test login",
         "testPassed": "Test login passed.",
         "activate": "Activate",
+        "providerLogout": "Sign out of the company account when signing out of Moldy",
         "activateHint": "Pass a test login before activating.",
         "remove": "Remove",
         "status": {
@@ -1181,6 +1184,7 @@
         },
         "startTls": "Use StartTLS (required for ldap:// URLs)",
         "jit": "Create members on first sign-in (JIT)",
+        "providerLogout": "Sign out of the company account when signing out of Moldy",
         "trustEmail": "Trust the email even without an email_verified claim (links existing accounts)",
         "save": "Save as draft",
         "saved": "Connection saved as a draft.",
@@ -6228,6 +6232,7 @@
         "disabled": "Item disabled",
         "disableFailed": "Failed to disable the item.",
         "approved": "Published to the catalog",
+        "unavailable": "This item is no longer available for approval.",
         "approveFailed": "Failed to approve the item."
       }
     },
@@ -6662,7 +6667,7 @@
         "benchmarks": "Benchmarks",
         "source": "Source",
         "status": "Status",
-        "agents": "Agents"
+        "agents": "Agents in this company"
       },
       "actions": {
         "checkNow": "Check Now",
@@ -6848,7 +6853,7 @@
         "reasoning": "Reasoning",
         "setDefault": "Set Default"
       },
-      "usage": "Used by {count} agents",
+      "usage": "Used by {count} agents in this company",
       "delete": "Delete",
       "deleteConfirm": "Delete this model?",
       "cancel": "Cancel",
@@ -6969,6 +6974,9 @@
       "madeWith": "Made With"
     },
     "error": {
+      "unavailable": "Could not load the shared conversation",
+      "tryLater": "Check your connection and try again.",
+      "retry": "Try again",
       "title": "Error",
       "description": "The link may have expired or sharing may have been disabled. Ask the author for a new link.",
       "home": "Home"

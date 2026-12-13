@@ -7,8 +7,8 @@ restoring disabled items; general reads lose it. When ``marketplace_item`` is en
   no organization/company): that was the operator's whole legacy reach on these routes
   (``load_catalog_management_candidate`` is owner-or-platform). Organization items are
   decided by OpenFGA like for anyone else.
-* ``listing``: the SUPER ``/admin/items/{id}/listed`` route reads back the item it just
-  changed (it already loaded it by id under ``require_super_user``).
+* ``listing`` only reaches public organization items in the active company. The
+  mutation locks and projects the authorized item within its own transaction.
 
 Every moderation decision records a ``marketplace.super_moderation`` audit event (the
 route's own read-backs pass ``record=False``). Open question for
@@ -23,6 +23,8 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.authz.marketplace_listing import listing_scope
+from app.authz.org_context import OrgContext
 from app.dependencies import CurrentUser
 from app.models.marketplace import MarketplaceItem
 from app.services import audit_service
@@ -31,9 +33,9 @@ ModerationAction = Literal["disable", "enable", "listing"]
 AUDIT_ACTION = "marketplace.super_moderation"
 
 
-def _scope(action: ModerationAction):
+def _scope(action: ModerationAction, context: OrgContext):
     if action == "listing":
-        return None
+        return listing_scope(context)
     return and_(
         MarketplaceItem.is_system.is_(True),
         MarketplaceItem.org_id.is_(None),
@@ -47,6 +49,7 @@ async def super_moderation(
     item_id: UUID,
     action: ModerationAction,
     *,
+    context: OrgContext,
     record: bool = True,
 ) -> MarketplaceItem | None:
     """The item when ``user`` is an operator and ``action`` reaches it; else ``None``.
@@ -56,9 +59,7 @@ async def super_moderation(
     if not user.is_super_user:
         return None
     query = select(MarketplaceItem).where(MarketplaceItem.id == item_id)
-    scope = _scope(action)
-    if scope is not None:
-        query = query.where(scope)
+    query = query.where(_scope(action, context))
     row = await db.scalar(
         query.options(
             selectinload(MarketplaceItem.latest_version),

@@ -15,5 +15,6 @@ export const sharesApi = {
       method: 'DELETE',
     }),
 
-  getPublic: (shareToken: string) => apiFetch<SharedConversationView>(`/api/shares/${shareToken}`),
+  getPublic: (shareToken: string, signal?: AbortSignal) =>
+    apiFetch<SharedConversationView>(`/api/shares/${shareToken}`, { signal, cache: 'no-store' }),
 }

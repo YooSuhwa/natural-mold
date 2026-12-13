@@ -149,3 +149,58 @@ async def test_email_verified_false_is_refused(raw_client: AsyncClient, db: Asyn
         response = await oidc_login(raw_client, idp, connection)
     assert sso_error_of(response) == "sso_email_missing"
     assert await _user(f"alice@{DOMAIN}") is None
+
+
+@pytest.mark.parametrize(
+    "mode", ["enabled", "disabled", "changed", "deleted", "other_host", "outage"]
+)
+async def test_oidc_logout_is_optional_after_local_revocation(raw_client, db, monkeypatch, mode):
+    from urllib.parse import parse_qs, urlsplit
+
+    from app.auth.sso import oidc
+    from app.models.organization_identity import SsoConnection
+    from tests.authz.h08_support import CLIENT_ID
+
+    monkeypatch.setattr(settings, "cors_allowed_origins", "https://app.example.test")
+    connection = await seed_connection(db, jit_enabled=True, idp_logout_enabled=mode != "disabled")
+    provider = MockIdp()
+    with idp_installed(provider):
+        response = await oidc_login(raw_client, provider, connection)
+        assert response.status_code == 302
+        original = response.cookies[settings.cookie_name_access]
+        endpoint = ISSUER + "/end"
+        if mode == "other_host":
+            endpoint = "https://other.example.test/end"
+        if mode in {"changed", "deleted"}:
+            row = await db.get(SsoConnection, connection)
+            if mode == "changed":
+                row.client_id = "replacement"
+            else:
+                await db.delete(row)
+            await db.commit()
+        if mode == "outage":
+
+            async def offline(*a, **kw):
+                raise TimeoutError
+
+            monkeypatch.setattr(oidc, "discover", offline)
+        else:
+            monkeypatch.setattr(provider, "end_session_endpoint", endpoint, raising=False)
+            oidc.clear_cache()
+        result = await raw_client.post(
+            "/api/auth/logout",
+            headers={"X-CSRF-Token": response.cookies[settings.cookie_name_csrf]},
+        )
+        assert result.status_code == 200
+    raw_client.cookies.clear()
+    denied = await raw_client.get("/api/auth/me", headers={"Authorization": "Bearer " + original})
+    assert denied.status_code == 401
+    link = result.json().get("idp_logout_url")
+    if mode == "enabled":
+        assert link and link.startswith(ISSUER + "/end?")
+        assert parse_qs(urlsplit(link).query) == {
+            "client_id": [CLIENT_ID],
+            "post_logout_redirect_uri": ["https://app.example.test/login"],
+        }
+    else:
+        assert link is None

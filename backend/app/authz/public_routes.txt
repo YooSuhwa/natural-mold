@@ -1,0 +1,22 @@
+GET /.well-known/oauth-client/{deployment} | 클라이언트 메타데이터 | 배포 식별자 검증
+GET /api/auth/sso/{connection_id}/start | 로그인 시작 | 유효한 연결과 트랜잭션
+GET /api/credential-types | 카탈로그 | 공개 정의만 반환
+GET /api/credential-types/{key} | 카탈로그 | 공개 정의만 반환
+GET /api/health | 상태 확인 | 공개 응답 필드만
+GET /api/mcp-server-types | 카탈로그 | 공개 정의만 반환
+GET /api/mcp-server-types/{key} | 카탈로그 | 공개 정의만 반환
+GET /api/middlewares | 카탈로그 | 공개 정의만 반환
+GET /api/oauth2-credential/callback | 자격 연결 복귀 | state 검증
+GET /api/tool-types | 카탈로그 | 공개 정의만 반환
+GET /api/tool-types/{key} | 카탈로그 | 공개 정의만 반환
+GET /auth/callback/{connection_id} | 로그인 복귀 | 트랜잭션과 state
+GET /v1/health | 상태 확인 | 공개 응답 필드만
+POST /api/auth/ldap/{connection_id}/login | 회사 로그인 | 연결과 LDAP 자격
+POST /api/auth/login | 로그인 | 계정 자격 검사
+POST /api/auth/password-reset/confirm | 복구 확정 | 일회용 자격
+POST /api/auth/password-reset/request | 복구 요청 | 발급 제한과 계정 비노출
+POST /api/auth/refresh | 갱신 | 갱신 쿠키와 토큰 행
+POST /api/auth/register | 가입 신청 | 입력과 발급 제한
+POST /api/auth/register/confirm | 가입 확정 | 일회용 코드
+POST /api/auth/register/resend | 가입 재발송 | 발급 제한
+POST /api/auth/sso/discover | 회사 로그인 탐색 | 허용 정보만 반환

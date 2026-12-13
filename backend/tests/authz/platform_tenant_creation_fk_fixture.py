@@ -19,13 +19,13 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.config import settings
 from app.database import Base
 from app.dependencies import get_db
 from app.main import create_app
 from app.models.user import User
 from app.services import audit_service
+from tests.login_fixture import fixture_access, fixture_csrf
 
 FK_ACTOR_ID = UUID("23232323-2323-4323-8323-232323232323")
 
@@ -94,14 +94,14 @@ async def fk_tenant_creation_case(
                 yield db
 
         app.dependency_overrides[get_db] = database_session
-        csrf = create_csrf_token(FK_ACTOR_ID)
+        csrf = fixture_csrf(FK_ACTOR_ID)
         async with AsyncClient(
             transport=ASGITransport(app=app, raise_app_exceptions=False),
             base_url="http://fk-test",
         ) as client:
             client.cookies.set(
                 settings.cookie_name_access,
-                create_access_token(FK_ACTOR_ID, is_super_user=True),
+                await fixture_access(FK_ACTOR_ID, is_super_user=True, sessions=primary),
             )
             client.cookies.set(settings.cookie_name_csrf, csrf)
             yield ForeignKeyTenantCreationCase(client, observer, FK_ACTOR_ID, csrf)

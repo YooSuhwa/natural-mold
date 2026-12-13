@@ -300,7 +300,7 @@ async def test_revoke_receipt_replay_requires_current_permission_and_original_me
     route = f"/api/rooms/{room.id}/files/{item.id}"
     headers = {
         "X-Client-Request-Id": str(command),
-        "X-CSRF-Token": _authorize_client(raw_client, manager),
+        "X-CSRF-Token": await _authorize_client(raw_client, manager),
     }
     monkeypatch.setitem(raw_test_app.dependency_overrides, get_authz, lambda: full)
     assert (await raw_client.delete(route, headers=headers)).status_code == 204

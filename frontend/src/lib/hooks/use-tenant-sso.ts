@@ -54,6 +54,11 @@ export function useTenantSsoMutations(tenantId: string) {
     createConnection: useSsoMutation(tenantId, (input: OidcConnectionInput | LdapConnectionInput) =>
       tenantSsoApi.createConnection(tenantId, input),
     ),
+    setProviderLogout: useSsoMutation(
+      tenantId,
+      ({ id, enabled }: { id: string; enabled: boolean }) =>
+        tenantSsoApi.setProviderLogout(tenantId, id, enabled),
+    ),
     testConnection: useSsoMutation(
       tenantId,
       (input: { id: string; account?: { username: string; password: string } }) =>

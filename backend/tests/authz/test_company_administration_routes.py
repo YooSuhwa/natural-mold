@@ -10,7 +10,6 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import JsonValue, TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.authz.policies import LEGACY, SUPER, authz_policy
 from app.config import settings
 from app.dependencies import get_db, get_org_context, require_saas_platform_operator
@@ -26,6 +25,7 @@ from tests.authz.company_route_inventory import (
 )
 from tests.authz.tenant_organizations_fixture import seed_task7_case
 from tests.conftest import TestSession
+from tests.login_fixture import fixture_access, fixture_csrf
 
 pytest_plugins = ["tests.authz.tenant_organizations_fixture"]
 SCHEMAS = TypeAdapter(dict[str, JsonValue])
@@ -164,11 +164,11 @@ async def operator_client(
         yield db
 
     app.dependency_overrides[get_db] = current_session
-    csrf = create_csrf_token(operator.id)
+    csrf = fixture_csrf(operator.id)
     transport = ASGITransport(app=app, raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         client.cookies.set(
-            settings.cookie_name_access, create_access_token(operator.id, is_super_user=True)
+            settings.cookie_name_access, await fixture_access(operator.id, is_super_user=True)
         )
         client.cookies.set(settings.cookie_name_csrf, csrf)
         yield client, {"X-CSRF-Token": csrf}

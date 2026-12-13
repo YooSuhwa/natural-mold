@@ -39,6 +39,7 @@ export interface SsoConnection {
   bind_dn: string | null
   user_base_dn: string | null
   user_filter: string | null
+  idp_logout_enabled: boolean
   jit_enabled: boolean
   trust_email_claim: boolean
   default_role: SsoRole
@@ -63,6 +64,7 @@ export type OidcConnectionInput = {
   issuer: string
   client_id: string
   client_secret: string
+  idp_logout_enabled: boolean
   jit_enabled: boolean
   trust_email_claim: boolean
   default_role: SsoRole

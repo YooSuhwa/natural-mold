@@ -19,9 +19,11 @@ from tests.test_conversation_gate_snapshot_projection import (
 
 pytestmark = pytest.mark.asyncio
 
-_CHECKPOINT = "1fa7bead-a123-6456-8456-abcdefabcdef"
+_CHECKPOINT = "1fa7bead-a123-5456-8456-abcdefabcdef"
 _SAFE_CHECKPOINT = "1fa7bead-abcd-6ace-8fed-abcdefabcdef"
-_THREAD = "abcdefab-1234-4567-890a-abcdefabcdef"
+_THREAD = "abcdefab-1234-5567-890a-abcdefabcdef"
+_RANDOM_CHECKPOINT = "1fa7bead-a123-6456-8456-abcdefabcdef"
+_RANDOM_THREAD = "abcdefab-1234-4567-890a-abcdefabcdef"
 
 
 @pytest.fixture
@@ -215,3 +217,35 @@ async def test_runtime_credential_equal_to_authorized_thread_uuid_still_blocks(
             secret_values={_THREAD},
         )
     assert exc.value.reason == GateReason.POLICY_BLOCKED
+
+
+@pytest.mark.parametrize(
+    "minimum", [None, CompanyMinimum("egress", ("kr_model",), ("ACCOUNT",), "block")]
+)
+async def test_server_random_checkpoint_and_thread_are_not_read_as_content(
+    checkpoint_policy: GatePolicy,
+    minimum: CompanyMinimum | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+
+    async def required(text: str, _: str) -> list[Finding]:
+        seen.append(text)
+        if text in (_RANDOM_CHECKPOINT, _RANDOM_THREAD):
+            return [Finding("ACCOUNT", 9, 22, 0.99, "kr_model")]
+        return []
+
+    monkeypatch.setattr(ingress, "required_findings", required)
+    policy = replace(
+        checkpoint_policy,
+        minimums=(minimum,) if minimum else (),
+        entity_actions=(("ACCOUNT", "block"),),
+    )
+    safe = await protect_snapshot(
+        AgUiSnapshot(thread_id=_RANDOM_THREAD, checkpoint_id=_RANDOM_CHECKPOINT),
+        policy,
+        verified_checkpoint_ids={_RANDOM_CHECKPOINT},
+        verified_server_ids={_RANDOM_THREAD},
+    )
+    assert (safe.thread_id, safe.checkpoint_id) == (_RANDOM_THREAD, _RANDOM_CHECKPOINT)
+    assert not {_RANDOM_CHECKPOINT, _RANDOM_THREAD} & set(seen)

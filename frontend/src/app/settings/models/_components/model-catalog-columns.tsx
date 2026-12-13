@@ -155,7 +155,10 @@ export function useModelCatalogColumns({
         id: 'agent_count',
         accessorKey: 'agent_count',
         header: t('catalog.columns.agents'),
-        cell: ({ row }) => <span className="text-xs tabular-nums">{row.original.agent_count}</span>,
+        cell: ({ row }) =>
+          row.original.agent_count_scope === 'company' ? (
+            <span className="text-xs tabular-nums">{row.original.agent_count}</span>
+          ) : null,
       },
       {
         id: 'actions',

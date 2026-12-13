@@ -1,3 +1,4 @@
+import { withProtectedFileVersion } from '@/lib/protected-url'
 import { useState, type ReactNode } from 'react'
 import Image from 'next/image'
 import { BotIcon, CircleUserRoundIcon, CogIcon } from 'lucide-react'
@@ -67,7 +68,7 @@ function RoomPhoto({
   if (failed) return fallback
   return (
     <Image
-      src={`${API_BASE}${source}`}
+      src={withProtectedFileVersion(`${API_BASE}${source}`)}
       alt={label}
       width={28}
       height={28}

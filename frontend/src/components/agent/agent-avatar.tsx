@@ -1,5 +1,6 @@
 'use client'
 
+import { withProtectedFileVersion } from '@/lib/protected-url'
 import { useState } from 'react'
 import Image from 'next/image'
 import { BotIcon } from 'lucide-react'
@@ -13,11 +14,6 @@ const sizeMap = {
   lg: { container: 'size-14', icon: 'size-7', px: 56 },
   xl: { container: 'size-44 sm:size-52', icon: 'size-16', px: 208 },
 } as const
-
-function appendPreviewVariant(src: string): string {
-  if (src.includes('variant=')) return src
-  return `${src}${src.includes('?') ? '&' : '?'}variant=preview`
-}
 
 interface AgentAvatarProps {
   imageUrl: string | null
@@ -43,7 +39,12 @@ export function AgentAvatar({
   }
 
   if (imageUrl && !hasError) {
-    const src = publicAsset ? imageUrl : appendPreviewVariant(`${API_BASE}${imageUrl}`)
+    const src = publicAsset
+      ? imageUrl
+      : withProtectedFileVersion(
+          imageUrl.startsWith('/') ? API_BASE + imageUrl : imageUrl,
+          'preview',
+        )
     return (
       <Image
         src={src}

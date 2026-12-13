@@ -11,7 +11,7 @@ if [[ $# -lt 5 || "$2" != "--project" || "$4" != "--manifest" ]]; then
 fi
 
 case "$1:$3" in
-  scripted:scripted-smoke|scripted:scripted-full|scripted:scripted-capture|live:live-manual) ;;
+  scripted:scripted-smoke|scripted:scripted-full|scripted:scripted-protected-webkit|scripted:scripted-capture|live:live-manual) ;;
   *) usage ;;
 esac
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { use, useMemo } from 'react'
+import { use, useMemo, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { AlertCircleIcon, ArrowLeftIcon, MessageSquareIcon } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
@@ -8,9 +8,10 @@ import { useLocale, useTranslations } from 'next-intl'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
 import { MoldyChat } from '@/components/chat/moldy-chat'
 import { isVisibleInPublic } from '@/components/chat/moldy-shared-transcript'
+import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { usePublicShare } from '@/lib/hooks/use-share'
+import { isPublicShareUnavailable, usePublicShare } from '@/lib/hooks/use-share'
 import { formatLongDate, formatMediumDate } from '@/lib/utils/format-relative-time'
 import type { Message } from '@/lib/types'
 import type { SharedConversationView } from '@/lib/types/share'
@@ -19,16 +20,34 @@ interface PageProps {
   params: Promise<{ shareId: string }>
 }
 
+function onVisibilityChange(check: () => void) {
+  document.addEventListener('visibilitychange', check)
+  return () => document.removeEventListener('visibilitychange', check)
+}
+
 export default function SharedConversationPage({ params }: PageProps) {
   const { shareId } = use(params)
-  const { data, isLoading, isError } = usePublicShare(shareId)
+  const visible = useSyncExternalStore(
+    onVisibilityChange,
+    () => !document.hidden,
+    () => false,
+  )
+  return visible ? <VisibleShare key={shareId} shareId={shareId} /> : <SharedSkeleton />
+}
 
-  if (isLoading) return <SharedSkeleton />
-  if (isError || !data) return <SharedError />
+function VisibleShare({ shareId }: { shareId: string }) {
+  const { data, isLoading, isError, isFetching, error, refetch } = usePublicShare(shareId)
+
+  if (isLoading || isFetching) return <SharedSkeleton />
+  if (isError || !data) {
+    if (isPublicShareUnavailable(error)) return <SharedError />
+    return <SharedError retry={() => void refetch()} />
+  }
   return <SharedArticle data={data} />
 }
 
-function SharedArticle({ data }: { data: SharedConversationView }) {
+function SharedArticle({ data: view }: { data: SharedConversationView }) {
+  const data = useMemo(() => ({ ...view, agent: { ...view.agent, image_url: null } }), [view])
   const visibleMessages = useMemo(() => data.messages.filter(isVisibleInPublic), [data.messages])
 
   return (
@@ -211,15 +230,24 @@ function SharedSkeleton() {
   )
 }
 
-function SharedError() {
+function SharedError({ retry }: { retry?: () => void }) {
   const t = useTranslations('sharedConversation')
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-background px-6 text-center">
       <div className="moldy-error-icon mb-4 size-14">
         <AlertCircleIcon className="size-6" />
       </div>
-      <h1 className="text-lg font-semibold text-foreground">{t('error.title')}</h1>
-      <p className="mt-2 max-w-sm text-sm text-muted-foreground">{t('error.description')}</p>
+      <h1 className="text-lg font-semibold text-foreground">
+        {retry ? t('error.unavailable') : t('error.title')}
+      </h1>
+      <p className="mt-2 max-w-sm text-sm text-muted-foreground">
+        {retry ? t('error.tryLater') : t('error.description')}
+      </p>
+      {retry && (
+        <Button className="mt-6" onClick={retry}>
+          {t('error.retry')}
+        </Button>
+      )}
       <Link href="/" data-variant="solid" className="moldy-action-pill moldy-status-success mt-6">
         <ArrowLeftIcon className="size-4" />
         {t('error.home')}

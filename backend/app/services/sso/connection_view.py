@@ -35,6 +35,7 @@ def connection_view(request: Request, row: SsoConnection) -> SsoConnectionRead:
             "attribute_mapping": dict(row.ldap_attribute_mapping or {}),
             "has_ca_certificate": bool(row.ldap_ca_certificate),
             "group_role_mapping": dict(row.group_role_mapping or {}),
+            "idp_logout_enabled": oidc and row.idp_logout_enabled,
             "jit_enabled": row.jit_enabled,
             "trust_email_claim": row.trust_email_claim,
             "default_role": row.default_role,

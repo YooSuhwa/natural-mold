@@ -150,6 +150,9 @@ async def test_scoped_role_history_survives_upgrade_and_role_revocation(
                     lab, {company.tenant_id: expected, other.tenant_id: {scoped.id}}, all_ids
                 )
                 await asyncio.to_thread(command.upgrade, config, "head")
+                assert (await admin.get("/api/auth/me")).status_code == 401
+                csrf = await login(admin, company.actors[0])
+                await login(auditor, company.actors[1])
                 visible = {str(i) for i in expected}
                 assert await _visible(admin, company) == await _visible(auditor, company) == visible
                 async with native_clients(sessions) as (foreign, _):
@@ -189,6 +192,8 @@ async def test_scoped_role_history_survives_upgrade_and_role_revocation(
                         lab, {company.tenant_id: expected, other.tenant_id: {scoped.id}}, all_ids
                     )
                 await asyncio.to_thread(command.upgrade, config, "head")
+                assert (await admin.get("/api/auth/me")).status_code == 401
+                await login(admin, company.actors[0])
                 assert await _visible(admin, company) >= visible
         finally:
             await engine.dispose()

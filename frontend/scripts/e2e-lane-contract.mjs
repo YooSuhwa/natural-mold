@@ -71,6 +71,11 @@ export function getPlaywrightArtifactsDirectory(lane, environment, project) {
 
 export function buildLaneEnvironment(lane, inheritedEnvironment, project) {
   const e2eProject = resolveE2EProject(lane, project ?? inheritedEnvironment.E2E_PROJECT)
+  const protectedHttps = inheritedEnvironment.E2E_PROTECTED_HTTPS
+  if ((protectedHttps !== undefined || e2eProject === 'scripted-protected-webkit') &&
+    (protectedHttps !== '1' || !['scripted-full','scripted-protected-webkit'].includes(e2eProject))) {
+    throw new Error('Protected browser requires HTTPS and an explicit scripted project.')
+  }
   validateCaptureTour(lane, e2eProject, inheritedEnvironment)
   validateOrgAuthzOptIn(lane, e2eProject, inheritedEnvironment)
   const environment = copySafeEnvironment(inheritedEnvironment, lane)

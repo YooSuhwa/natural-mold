@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from e2e_runner_contract import Lane, Project
+from e2e_runner_contract import Lane, Project, lane_ports
 from e2e_runner_process import ports_have_no_listener
 from e2e_runner_runtime import REPO_ROOT, E2eResources
 from postgres_runner_runtime import (
@@ -114,7 +114,7 @@ def cleanup_resources(
         foreign_preserved: bool | None = resources.before_containers.issubset(current)
     except BaseException:  # noqa: BLE001 - teardown must return conservative facts
         foreign_preserved = None
-    ports = (3100, 8101) if lane == "scripted" else (3200, 8201)
+    ports = lane_ports(lane)
     lane_ports_removed = _wait_for_ports_removed(ports)
     return {
         "cleanup_container_removed": container_removed and identity_absent,
@@ -143,7 +143,14 @@ def _wait_for_ports_removed(ports: tuple[int, ...]) -> bool:
 def cleanup_partial_run_root(run_root: Path, device: int, inode: int) -> bool:
     helper = REPO_ROOT / "scripts/cleanup-isolated-root.py"
     result = run_command(
-        [sys.executable, str(helper), "cleanup", str(run_root), str(device), str(inode)],
+        [
+            sys.executable,
+            str(helper),
+            "cleanup",
+            str(run_root),
+            str(device),
+            str(inode),
+        ],
         timeout=30,
     )
     return result.returncode == 0

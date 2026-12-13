@@ -28,6 +28,7 @@ from app.authz.policies import CANDIDATES, RES, SELF, SUPER, authz_policy
 from app.authz.resource_gate import gate_list, org_context_when_consulted
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
+from app.database import session_tenant
 from app.dependencies import (
     CurrentUser,
     get_company_db,
@@ -76,8 +77,15 @@ async def list_models(
 ):
     if include_hidden and not user.is_super_user:
         raise super_user_required()
+    company = session_tenant(db) if user.is_super_user else None
+    if context is not None and context.tenant_id != company:
+        company = None
     rows = await model_service.list_models(
-        db, include_hidden=include_hidden, context=context, kind=None if kind == "all" else kind
+        db,
+        include_hidden=include_hidden,
+        context=context,
+        kind=None if kind == "all" else kind,
+        count_tenant_id=company,
     )
     if context is None or include_hidden:
         return rows

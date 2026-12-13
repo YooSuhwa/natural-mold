@@ -1,6 +1,8 @@
 'use client'
 
+import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError } from '@/lib/api/errors'
 import { sharesApi } from '@/lib/api/shares'
 
 export const shareKeys = {
@@ -37,13 +39,30 @@ export function useRevokeShare(conversationId: string) {
   })
 }
 
+export function isPublicShareUnavailable(error: unknown) {
+  return error instanceof ApiError && error.status === 404
+}
+
 export function usePublicShare(shareToken: string) {
-  return useQuery({
+  const query = useQuery({
     queryKey: shareKeys.public(shareToken),
-    queryFn: () => sharesApi.getPublic(shareToken),
+    queryFn: ({ signal }) => sharesApi.getPublic(shareToken, signal),
     enabled: !!shareToken,
-    refetchOnWindowFocus: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
+    refetchOnWindowFocus: 'always',
+    networkMode: 'always',
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: 'always',
   })
+  const { refetch } = query
+  useEffect(() => {
+    if (!shareToken) return
+    const check = () => {
+      if (!document.hidden) void refetch({ cancelRefetch: false })
+    }
+    window.addEventListener('focus', check)
+    return () => window.removeEventListener('focus', check)
+  }, [refetch, shareToken])
+  return query
 }

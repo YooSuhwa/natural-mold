@@ -86,6 +86,7 @@ def _final_selection(
         return None
     f3 = {
         "scripted-full": ("scripted", "scripted", ()),
+        "scripted-protected-webkit": ("scripted", "scripted", ()),
         "scripted-capture": ("scripted", "capture", FINAL_CAPTURE_SPECS),
         "live-manual": ("live", "live", ()),
     }.get(project)

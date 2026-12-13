@@ -1,5 +1,6 @@
 'use client'
 
+import { notifyAccessChange } from '@moldy/room-client/access-change'
 import { useConfirmDialog } from '@/components/shared/confirm-dialog'
 import { useQueryClient } from '@tanstack/react-query'
 import { createStore, Provider as JotaiProvider } from 'jotai'
@@ -70,6 +71,7 @@ export function OrgContextProvider({ children }: { readonly children: ReactNode 
       const result = await mutateAsync(orgId)
       const landing = orgSwitchLandingPath(pathname)
 
+      notifyAccessChange('organization')
       beginOrgSwitch()
       flushSync(() => setPhase({ kind: 'purging' }))
       await purgeOrgClientState(queryClient)

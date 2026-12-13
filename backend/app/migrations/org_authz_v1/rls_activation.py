@@ -9,15 +9,15 @@ not an owner, not ``BYPASSRLS``, DML grants only.
 m92 always installs the (inert) policies; ``ENABLE``/``FORCE ROW LEVEL
 SECURITY`` happens only when ``DB_RLS_ENABLED=true`` at migration time, or
 later with ``python -m app.migrations.org_authz_v1.rls_activation enable``.
-Order: set ``DB_RLS_ENABLED=true`` for the app, restart it (sessions start
-issuing transaction settings; nothing is enforced yet), then ``enable``. The
-CLI refuses ``enable`` while its own environment has the flag off.
+Drain writers and enable RLS in the migration environment before starting
+the API and workers. The CLI requires the flag in its own environment.
 """
 
 from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+from pathlib import Path
 
 import anyio
 import sqlalchemy as sa
@@ -109,17 +109,32 @@ def set_rls(connection: Connection, *, enabled: bool) -> tuple[str, ...]:
     return tables
 
 
-async def _run(action: str, lock_timeout: str) -> int:
+async def _run(action: str, lock_timeout: str, reference: Path | None = None) -> int:
     url = settings.migration_database_url or settings.database_url
     if make_url(url).get_backend_name() != "postgresql":
         print("RLS is only supported on PostgreSQL")
         return 2
     if action == "enable" and not settings.db_rls_enabled:
-        print("Refusing to enable: set DB_RLS_ENABLED=true for the app and restart it first")
+        print("Refusing to enable: set DB_RLS_ENABLED=true in the migration environment first")
         return 2
     engine = create_async_engine(url)
     try:
         async with engine.begin() as connection:
+            if action in {"audit", "reference"}:
+                from app.migrations.org_authz_v1.rls_audit import audit, check_reference
+
+                await connection.execute(sa.text("SET TRANSACTION READ ONLY"))
+                role = await connection.run_sync(app_role)
+                if role is None or reference is None:
+                    raise RlsRoleError("Supply a separate app role and --file")
+                await connection.run_sync(require_app_role_not_owner, role)
+                try:
+                    signatures = await connection.run_sync(audit, role)
+                    check_reference(signatures, reference, write=action == "reference")
+                except (OSError, ValueError) as exc:
+                    raise RlsRoleError(str(exc)) from None
+                print(f"RLS {action} completed for {len(signatures)} tables")
+                return 0
             await connection.execute(
                 sa.text("SELECT set_config('lock_timeout', :t, true)"), {"t": lock_timeout}
             )
@@ -133,12 +148,13 @@ async def _run(action: str, lock_timeout: str) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Enable or disable m92 company RLS.")
-    parser.add_argument("action", choices=("enable", "disable"))
+    parser = argparse.ArgumentParser(description="Configure or compare company RLS and grants.")
+    parser.add_argument("action", choices=("enable", "disable", "reference", "audit"))
+    parser.add_argument("--file", type=Path)
     parser.add_argument("--lock-timeout", default="5s", help="per-table ALTER wait (default 5s)")
     args = parser.parse_args(argv)
     try:
-        return anyio.run(_run, args.action, args.lock_timeout)
+        return anyio.run(_run, args.action, args.lock_timeout, args.file)
     except RlsRoleError as exc:
         print(exc)
         return 1

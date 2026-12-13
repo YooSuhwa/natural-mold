@@ -40,6 +40,7 @@ async function persistedAssistantContent(
 
 test('follows a bounded instruction through a live model chat', async ({
   page,
+  browser,
   request,
   errors,
 }) => {
@@ -99,6 +100,28 @@ test('follows a bounded instruction through a live model chat', async ({
     if (!(await assistantMessage.isVisible())) await page.reload()
     await expect(assistantMessage).toBeVisible({ timeout: 30_000 })
     for (const word of REQUIRED_WORDS) await expect(assistantMessage).toContainText(word)
+    const device = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+    try {
+      const headers = await loginApi(device.request)
+      const endpoint = `${API_BASE}/api/conversations/${conversationId}/runs/${runId}/documents?cv=2`
+      const before = await device.request.get(endpoint)
+      expect(before.status()).toBe(200)
+      expect(before.headers()['cache-control']).toBe('private, no-store')
+      const access = (await device.cookies()).find((cookie) => cookie.name === 'moldy_at')
+      if (!access) throw new Error('Missing signed-in device session')
+      const ended = await device.request.post(`${API_BASE}/api/auth/logout`, { headers })
+      expect(ended.status()).toBe(200)
+      const denied = await device.request.get(endpoint, {
+        headers: { Authorization: 'Bearer ' + access.value },
+      })
+      expect(denied.status()).toBe(401)
+      expect(denied.headers()['cache-control']).toBe('private, no-store')
+      expect((await page.request.get(endpoint)).status()).toBe(200)
+      await page.reload()
+      await expect(assistantMessage).toBeVisible({ timeout: 30_000 })
+    } finally {
+      await device.close()
+    }
     expect(errors.console).toEqual([])
     expect(errors.network).toEqual([])
   } finally {

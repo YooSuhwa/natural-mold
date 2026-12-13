@@ -14,7 +14,6 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.authz.fake import FakeAuthz
 from app.authz.org_context import OrgContext
 from app.authz.runtime import get_authz
@@ -30,14 +29,15 @@ from app.storage.object_store import DEFAULT_CHUNK, LocalObjectStore
 from tests.authz.d04_support import OTHER_USER_ID, allow
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession
+from tests.login_fixture import fixture_access, fixture_csrf
 from tests.rooms.direct_work_fixture import direct_work_authz, make_direct_work
 from tests.rooms.member_period_fixture import seed_confirmed_membership
 
 
-def _authorize_client(client: AsyncClient, actor: OrgContext) -> str:
-    csrf = create_csrf_token(actor.user_id)
+async def _authorize_client(client: AsyncClient, actor: OrgContext) -> str:
+    csrf = fixture_csrf(actor.user_id)
     client.cookies.set(settings.cookie_name_csrf, csrf)
-    client.cookies.set(settings.cookie_name_access, create_access_token(actor.user_id))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(actor.user_id))
     client.cookies.set(ACTIVE_ORG_COOKIE, str(actor.org_id))
     return csrf
 
@@ -57,7 +57,7 @@ async def test_browser_upload_preview_download_and_revoke(
     monkeypatch.setitem(raw_test_app.dependency_overrides, get_authz, lambda: authz)
     monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
     monkeypatch.setattr(room_file_objects, "get_object_store", lambda: LocalObjectStore(tmp_path))
-    csrf = _authorize_client(raw_client, work.actor)
+    csrf = await _authorize_client(raw_client, work.actor)
     base = f"/api/rooms/{work.room.id}/files"
     origin = settings.cors_origins_list[0]
     headers = {
@@ -170,7 +170,7 @@ async def test_rejoin_during_file_io_requires_a_new_request(
     data = b"material for current recipients"
 
     monkeypatch.setitem(raw_test_app.dependency_overrides, get_authz, lambda: authz)
-    csrf = _authorize_client(raw_client, editor)
+    csrf = await _authorize_client(raw_client, editor)
     base = f"/api/rooms/{room_id}/files"
 
     async def register(content: bytes | AsyncIterator[bytes] = data) -> Response:
@@ -287,7 +287,7 @@ async def test_cancel_during_object_put_leaves_a_recoverable_private_lease(
     monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
     monkeypatch.setattr(room_file_objects, "get_object_store", lambda: store)
     monkeypatch.setattr(store, "put_bytes", delayed_put)
-    csrf = _authorize_client(raw_client, work.actor)
+    csrf = await _authorize_client(raw_client, work.actor)
     route = f"/api/rooms/{work.room.id}/files"
     request = asyncio.create_task(
         raw_client.post(
@@ -342,7 +342,7 @@ async def test_storage_outage_keeps_the_lease_and_original_error(
     monkeypatch.setitem(raw_test_app.dependency_overrides, get_authz, lambda: authz)
     monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
     monkeypatch.setattr(room_file_objects, "get_object_store", lambda: store)
-    csrf = _authorize_client(raw_client, work.actor)
+    csrf = await _authorize_client(raw_client, work.actor)
     route = f"/api/rooms/{work.room.id}/files"
     headers = {
         "Content-Type": "text/plain",
@@ -402,7 +402,7 @@ async def test_file_revocation_for_shared_editors_and_personal_room_owners(
     route = f"/api/rooms/{work.room.id}/files"
 
     async def upload(actor: OrgContext) -> UUID:
-        csrf = _authorize_client(raw_client, actor)
+        csrf = await _authorize_client(raw_client, actor)
         response = await raw_client.post(
             route,
             headers={
@@ -417,7 +417,7 @@ async def test_file_revocation_for_shared_editors_and_personal_room_owners(
         return UUID(response.json()["id"])
 
     async def revoke(actor: OrgContext, version: UUID, command: UUID | None = None) -> int:
-        csrf = _authorize_client(raw_client, actor)
+        csrf = await _authorize_client(raw_client, actor)
         return (
             await raw_client.delete(
                 f"{route}/{version}",

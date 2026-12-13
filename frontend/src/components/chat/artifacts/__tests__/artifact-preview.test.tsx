@@ -264,7 +264,7 @@ describe('ArtifactPreview data viewers', () => {
     await screen.findByTestId('pdf-page')
     expect(container.querySelector('iframe')).toBeNull()
     expect(apiFetchBinary).toHaveBeenCalledWith(
-      'http://localhost:8001' + pdf.preview_url,
+      'http://localhost:8001' + pdf.preview_url + '&cv=2',
       expect.any(AbortSignal),
     )
     expect(new TextDecoder().decode(pdfEngine.getDocument.mock.calls[0][0].data)).toEqual(
@@ -287,7 +287,7 @@ describe('ArtifactPreview data viewers', () => {
     await waitFor(() => expect(getPage).toHaveBeenLastCalledWith(1))
     expect(pdfEngine.destroy).toHaveBeenCalledTimes(1)
     expect(apiFetchBinary).toHaveBeenLastCalledWith(
-      'http://localhost:8001/api/artifacts/artifact-1/content?version_id=v2',
+      'http://localhost:8001/api/artifacts/artifact-1/content?version_id=v2&cv=2',
       expect.any(AbortSignal),
     )
     unmount()
@@ -323,7 +323,7 @@ describe('ArtifactPreview data viewers', () => {
       />,
     )
     expect(container.querySelector('video')?.getAttribute('src')).toBe(
-      'http://localhost:8001/api/artifacts/artifact-1/content',
+      'http://localhost:8001/api/artifacts/artifact-1/content?cv=2',
     )
 
     rerender(
@@ -338,7 +338,7 @@ describe('ArtifactPreview data viewers', () => {
       />,
     )
     expect(container.querySelector('audio')?.getAttribute('src')).toBe(
-      'http://localhost:8001/api/artifacts/artifact-1/content',
+      'http://localhost:8001/api/artifacts/artifact-1/content?cv=2',
     )
   })
 })

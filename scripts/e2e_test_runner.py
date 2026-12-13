@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 
 from e2e_cleanup_contract import preexecution_failure_reason
+from e2e_protected_browser import start_browser
 from e2e_runner_cleanup import cleanup_resources
 from e2e_runner_cli import run_cli
 from e2e_runner_contract import (
@@ -12,6 +13,7 @@ from e2e_runner_contract import (
     Lane,
     Project,
     SelfTest,
+    lane_ports,
     parse_e2e_dsns,
 )
 from e2e_runner_environment import assert_pinned_node, build_lane_environment
@@ -68,6 +70,7 @@ def _run(
     resources: E2eResources | None = None
     proxy = None
     inbox = None
+    browser = None
     selected_ids: tuple[str, ...] = ()
     executed_ids: tuple[str, ...] = ()
     skipped_ids: tuple[str, ...] = ()
@@ -86,7 +89,7 @@ def _run(
 
     try:
         assert_pinned_node()
-        assert_ports_available((3100, 8101) if lane == "scripted" else (3200, 8201))
+        assert_ports_available(lane_ports(lane))
         if lane == "live" and any(
             not inherited.get(name, "").strip()
             for name in ("E2E_LLM_BASE_URL", "E2E_LLM_API_KEY", "E2E_LLM_MODEL")
@@ -97,6 +100,10 @@ def _run(
         ownership["database"] = True
         run_id = resources.run_id
         env = build_lane_environment(lane, project, resources.dsns, resources.run_root)
+        if env.get("E2E_PROTECTED_HTTPS") == "1":
+            assert_ports_available((8443,))
+            browser = OwnedContainer(resources.owner.owner_token, run_id, f"moldy-browser-{run_id}")
+            env.update(start_browser(browser, resources.run_root))
         if self_test == "dsn-failure":
             parse_e2e_dsns(
                 E2eDsns(
@@ -235,6 +242,13 @@ def _run(
             egress = read_proxy_receipt(proxy, proxy_stopped)
             process_stopped = process_stopped and proxy_stopped
             if resources is not None:
+                if browser is not None:
+                    try:
+                        removed = cleanup_container(browser)
+                        assert_ports_available((8443,))
+                        process_stopped = process_stopped and removed
+                    except BaseException:
+                        process_stopped = False
                 inbox_removed = True
                 if inbox is not None:
                     try:

@@ -19,6 +19,8 @@ from app.security.production_check import (
 _LONG_ENOUGH_SECRET = "a" * 48
 _PROD_OVERRIDES = {
     "app_env": "production",
+    "deployment_mode": "single_tenant",
+    "db_rls_enabled": False,
     "jwt_secret": _LONG_ENOUGH_SECRET,
     "api_key_hash_secret": _LONG_ENOUGH_SECRET,
     "cookie_secure": True,

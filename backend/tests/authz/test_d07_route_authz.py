@@ -42,7 +42,7 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
 pytestmark = pytest.mark.asyncio
-BEARER = {"Authorization": f"Bearer {create_access_token(TEST_USER_ID)}"}
+BEARER = {"Authorization": f"Bearer {create_access_token(TEST_USER_ID, sid=TEST_USER_ID)}"}
 DRAFT = {"name": "Bot", "name_ko": "봇", "system_prompt": "p", "tools": [], "middlewares": []}
 
 

@@ -118,7 +118,7 @@ async def materials(
         agent.id,
         work.actor,
         authz,
-        _authorize_client(raw_client, work.actor),
+        await _authorize_client(raw_client, work.actor),
     )
 
 

@@ -31,7 +31,6 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import event_names
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.credentials.creation import CredentialCreation
 from app.models.agent import Agent
@@ -56,6 +55,7 @@ from tests.authz.unit_scope_fixture import (
     unit_context,
 )
 from tests.conftest import TEST_USER_ID
+from tests.login_fixture import fixture_access
 
 OPAQUE_SECRET = "Zt4hWp7QmD2sLx9KbearerlessVAL"
 
@@ -601,7 +601,7 @@ async def test_ag_ui_snapshot_route_masks_collected_secret(
         lambda: _FakeCheckpointer([checkpoint]),
     )
 
-    client.cookies.set(settings.cookie_name_access, create_access_token(conversation.user_id))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(conversation.user_id))
     resp = await client.get(f"/api/conversations/{conversation.id}/ag-ui/snapshot")
     assert resp.status_code == 200, resp.text
     body = resp.text

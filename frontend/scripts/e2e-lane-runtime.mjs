@@ -11,7 +11,7 @@ export const REQUIRED_LIVE_LLM_VARIABLES = Object.freeze([
 ])
 
 const LANE_PROJECTS = Object.freeze({
-  scripted: Object.freeze(['scripted-smoke', 'scripted-full', 'scripted-capture']),
+  scripted: Object.freeze(['scripted-smoke', 'scripted-full', 'scripted-capture', 'scripted-protected-webkit']),
   live: Object.freeze(['live-manual']),
 })
 
@@ -24,7 +24,7 @@ const SAFE_ENVIRONMENT_NAMES = Object.freeze(
 )
 
 const LAUNCHER_ENVIRONMENT_NAMES = Object.freeze(
-  'CI E2E_CAPTURE_TOUR E2E_CHAT_GOAL_NOTIFICATIONS E2E_EXPORT_SLUG E2E_FIXTURE_LOCALE E2E_ORG_AUTHZ E2E_RUN_MANIFEST E2E_SKILL_EVALUATION_ENABLED E2E_TEST_TIMEOUT_MS HOME LANG LC_ALL LOGNAME MOLDY_GATE_DOCKER MOLDY_GATE_DOCKER_IDENTITY PATH BUN_INSTALL TEMP TMP TMPDIR TZ USER XDG_RUNTIME_DIR'.split(
+  'CI E2E_PROTECTED_HTTPS E2E_CAPTURE_TOUR E2E_CHAT_GOAL_NOTIFICATIONS E2E_EXPORT_SLUG E2E_FIXTURE_LOCALE E2E_ORG_AUTHZ E2E_RUN_MANIFEST E2E_SKILL_EVALUATION_ENABLED E2E_TEST_TIMEOUT_MS HOME LANG LC_ALL LOGNAME MOLDY_GATE_DOCKER MOLDY_GATE_DOCKER_IDENTITY PATH BUN_INSTALL TEMP TMP TMPDIR TZ USER XDG_RUNTIME_DIR'.split(
     ' ',
   ),
 )
@@ -34,6 +34,7 @@ export const E2E_PROJECTS = Object.freeze([
   'scripted-full',
   'scripted-capture',
   'live-manual',
+  'scripted-protected-webkit',
 ])
 
 export const LIVE_E2E_CASES = Object.freeze([
@@ -239,6 +240,7 @@ export const JOB_WORKER_READY = /job worker \S+ started/
 /** @returns {PlaywrightProjectUse} */
 export function buildPlaywrightProjectUse(project) {
   if (project === 'scripted-capture') return { browserName: 'chromium' }
+  if (project === 'scripted-protected-webkit') return {browserName:'webkit',trace:'off',screenshot:'off'}
   return { browserName: 'chromium', trace: 'off', screenshot: 'off' }
 }
 
@@ -260,6 +262,8 @@ export function validateCaptureTour(lane, project, environment) {
   }
 }
 
+const protectedNames = 'ARTIFACT_REVISIONS COOKIE_SECURE CORS_ALLOWED_ORIGINS DEPLOYMENT_MODE DOCUMENT_READ_V2 DOCUMENT_RANGE_TOOLS DOCUMENT_PARSE_FORMATS E2E_BROWSER_WS E2E_PROTECTED_HTTPS NEXT_PUBLIC_API_BASE_URL NODE_EXTRA_CA_CERTS'.split(' ')
+
 export function copySafeEnvironment(inheritedEnvironment, lane) {
   const environment = {}
   const allowedNames =
@@ -268,6 +272,11 @@ export function copySafeEnvironment(inheritedEnvironment, lane) {
       : SAFE_ENVIRONMENT_NAMES
   for (const name of allowedNames) {
     if (hasNonEmptyValue(inheritedEnvironment, name)) environment[name] = inheritedEnvironment[name]
+  }
+  if (lane === 'scripted' && inheritedEnvironment.E2E_PROTECTED_HTTPS === '1') {
+    for (const key of protectedNames) {
+      if (hasNonEmptyValue(inheritedEnvironment, key)) environment[key] = inheritedEnvironment[key]
+    }
   }
   return environment
 }

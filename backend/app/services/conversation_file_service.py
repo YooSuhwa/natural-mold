@@ -15,7 +15,6 @@ from app.storage.artifact_paths import is_document_work_path
 class ResolvedConversationFile:
     path: Path
     media_type: str | None
-    cache_control: str
 
 
 async def resolve_conversation_file(
@@ -47,11 +46,9 @@ async def resolve_conversation_file(
             return ResolvedConversationFile(
                 path=preview,
                 media_type="image/webp",
-                cache_control="public, max-age=31536000, immutable",
             )
 
     return ResolvedConversationFile(
         path=target,
         media_type=None,
-        cache_control="public, max-age=3600",
     )

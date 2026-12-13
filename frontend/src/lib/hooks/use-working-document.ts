@@ -1,5 +1,7 @@
 'use client'
 
+import { accessRevision } from '@moldy/room-client/access-change'
+import { currentOrgScope, isOrgScopeCurrent } from '@moldy/room-client/org-scope-signal'
 import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api/client'
@@ -52,8 +54,12 @@ export function useWorkingDocument(cid: string, running = false) {
   }, [enabled, running, cid, cache])
   const data = enabled && !state.isError ? state.data : null
   const doc = data?.document
+  const scope = currentOrgScope()
+  const revision = accessRevision()
+  const hasAccess = () => isOrgScopeCurrent(scope) && revision === accessRevision()
   const action = useMutation({
     mutationFn: async (input: Bind | 'detach' | 'confirm' | 'cancel') => {
+      if (!hasAccess()) return
       if (!data) throw Error('Missing working version')
       if (
         typeof input === 'object' &&
@@ -68,9 +74,12 @@ export function useWorkingDocument(cid: string, running = false) {
       if (input === 'confirm' || input === 'cancel') {
         if (!doc?.proposal) throw Error('Missing draft')
         const saved = await finishRevision(doc.id, doc.proposal, input === 'confirm')
+        if (!hasAccess()) return
         await cache.invalidateQueries({ queryKey: conversationKeys.files(cid) })
+        if (!hasAccess()) return
         await cache.invalidateQueries({ queryKey: artifactKeys.all })
         if (
+          hasAccess() &&
           saved &&
           input === 'confirm' &&
           doc.proposal.validation?.operation === 'agent_convert' &&
@@ -100,10 +109,10 @@ export function useWorkingDocument(cid: string, running = false) {
                 }),
               },
         )
-        cache.setQueryData(key, next)
+        if (hasAccess()) cache.setQueryData(key, next)
       }
     },
-    onSettled: () => cache.invalidateQueries({ queryKey: key }),
+    onSettled: () => (hasAccess() ? cache.invalidateQueries({ queryKey: key }) : undefined),
   })
   const reference: ResourceContextReference | undefined =
     doc && data

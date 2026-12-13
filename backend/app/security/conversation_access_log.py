@@ -24,10 +24,6 @@ def room_log_route(path: str) -> str | None:
     return None
 
 
-def room_response_headers(path: str) -> dict[str, str]:
-    return {"Cache-Control": "private, no-store"} if room_log_route(path) is not None else {}
-
-
 def private_log_route(template: str) -> bool:
     return (
         template in (COMPANY_POLICY, COMPANY_PREVIEW)

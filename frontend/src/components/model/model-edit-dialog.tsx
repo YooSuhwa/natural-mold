@@ -357,7 +357,9 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
               <Separator />
 
               <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>{te('usage', { count: model.agent_count })}</span>
+                {model.agent_count_scope === 'company' && (
+                  <span>{te('usage', { count: model.agent_count })}</span>
+                )}
                 {!confirmDelete ? (
                   <Button
                     variant="outline"

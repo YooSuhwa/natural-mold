@@ -7,9 +7,7 @@
 기본 운영 수칙(`APP_ENV=production` 부팅 검증, 첫 운영자 계정)은 [운영 환경 셋업](operator-setup.md)에
 있습니다. 이 문서는 그 위에 조직·권한 기능에 필요한 것만 다룹니다.
 
-> **상태**: 이 PR(PR 1)은 `AUTHZ_MODE=legacy`, `DB_RLS_ENABLED=false` 기본값으로 머지됩니다.
-> 머지만으로는 권한 판정 동작이 바뀌지 않습니다. 아래 전환 절차는 배포 후 운영자가 설정을 바꿔
-> 진행합니다. 부하·보안 점검(I-05 앞부분)은 아직 하지 않았습니다([9절](#9-부하보안-점검-i-05--미완료)).
+> 다중 회사 운영에서는 PostgreSQL과 강제 RLS가 필요합니다. OpenFGA 판정 모드와 무관하게 최초 기동 전에 2.5절을 적용합니다.
 
 ---
 
@@ -21,7 +19,7 @@
 | 1. shadow | `AUTHZ_MODE=shadow` | 기존 판정으로 응답, OpenFGA 판정은 기록만 (`authz_shadow_diffs`) | `AUTHZ_MODE=legacy` |
 | 2. 유형별 enforce | `AUTHZ_MODE=enforce` + `AUTHZ_ENFORCE_TYPES=<유형,...>` | 목록에 있는 유형만 OpenFGA 판정 | 해당 유형을 목록에서 빼거나 `AUTHZ_MODE=shadow` |
 | 3. 전체 enforce | `AUTHZ_MODE=enforce` + `AUTHZ_ENFORCE_TYPES` 전 유형 나열 또는 빈 값 | 모든 유형 OpenFGA 판정 | 2단계와 같음 |
-| 4. RLS | `DB_RLS_ENABLED=true` + `rls_activation enable` | DB 행 단위 회사 경계 추가 | `rls_activation disable` 후 `DB_RLS_ENABLED=false` |
+| 4. RLS | `DB_RLS_ENABLED=true` + `rls_activation enable` | DB 행 단위 회사 경계 추가 | 트래픽 차단 후 역할과 강제 정책 복구 |
 
 **주의**: `AUTHZ_ENFORCE_TYPES`가 빈 값이면 enforce 모드에서 **모든 유형을 한 번에 강제**합니다
 (`app/authz/service_core.py` `enforces`). 2단계에서는 반드시 유형을 명시합니다. 모르는 유형 이름은
@@ -113,18 +111,11 @@ enforce에서는 OpenFGA 장애 시 판정이 차단(fail closed)됩니다. 사�
 
 RLS 활성화, 앱·마이그레이션 DB 역할 분리, `REASSIGN OWNED` 처리는
 [운영 환경 셋업 8절](operator-setup.md#8-회사-기준-rls와-db-역할-분리-i-06-m92)의 절차를 그대로 따릅니다.
-순서만 요약하면 다음과 같습니다.
 
-1. 앱 역할(`NOBYPASSRLS`, 테이블 소유자 아님)과 마이그레이션 역할을 나눕니다.
-2. `MIGRATION_DATABASE_URL`(마이그레이션 역할), `DATABASE_URL`·`DATABASE_URL_SYNC`(앱 역할) 설정 후
-   `alembic upgrade head`.
-3. `DB_RLS_ENABLED=true`로 앱 재시작(세션이 회사 값을 설정하기 시작, 정책은 아직 꺼짐).
-4. 마이그레이션 역할 환경에서 `python -m app.migrations.org_authz_v1.rls_activation enable`.
-5. `python -m app.tenancy.checkpoint_audit --json`으로 체크포인트 회사 대조(불일치 시 종료 코드 1).
-
-RLS는 네이티브 PostgreSQL 레인 검증을 아직 돌리지 않았으므로(아래 9절) **스테이징에서 먼저** 켭니다.
-SaaS로 운영하려면 그 뒤 `DEPLOYMENT_MODE=multi_tenant`로 바꾸고 회사를 추가합니다. 외부 비밀 저장소를
-쓰면 회사별 OpenBao 네임스페이스를 만들고 `tenants.secrets_namespace`에 기록합니다.
+1. 스테이징 복제본에서 백업과 체크포인트를 확인하고, 트래픽과 작업을 중지합니다.
+2. 소유자와 앱 역할을 나눕니다. 이관 작업에만 `MIGRATION_DATABASE_URL`을 넣고 앱 URL 두 개와 `DB_RLS_ENABLED=true`를 설정해 `alembic upgrade head`를 실행합니다.
+3. 기존·기본 권한과 정책을 대조한 뒤 이관 환경에서 `python -m app.migrations.org_authz_v1.rls_activation enable`을 실행합니다.
+4. 이관 비밀 없이 API와 두 워커를 시작합니다. 회사 격리와 작업 재개, `python -m app.tenancy.checkpoint_audit --json` 결과를 확인하고 트래픽을 엽니다. 실패 시 차단을 유지하고 역할과 정책을 복구합니다.
 
 ---
 

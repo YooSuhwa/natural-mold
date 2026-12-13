@@ -763,7 +763,7 @@ test.describe('Document artifact viewers', () => {
       const previews: number[] = []
       page.on('response', (response) => {
         if (
-          /\/proposals\/[^/]+\/preview$/.test(response.url()) &&
+          /\/proposals\/[^/]+\/preview$/.test(new URL(response.url()).pathname) &&
           response.request().method() === 'GET'
         )
           previews.push(response.status())
@@ -873,7 +873,9 @@ test.describe('Document artifact viewers', () => {
     const review = page.getByRole('button', { name: '변환 검토' })
     await expect(review).toBeVisible({ timeout: 25000 })
     const [previewResponse] = await Promise.all([
-      page.waitForResponse((r) => r.url().includes('/proposals/') && r.url().endsWith('/preview')),
+      page.waitForResponse(
+        (r) => r.url().includes('/proposals/') && new URL(r.url()).pathname.endsWith('/preview'),
+      ),
       review.click(),
     ])
     if (expected.endsWith('.pdf')) {
@@ -1958,11 +1960,15 @@ test.describe('Document artifact viewers', () => {
         page.waitForResponse(
           (response) =>
             response.request().method() === 'GET' &&
-            response.url().endsWith('/conversations/' + review.id + '/working-document'),
+            new URL(response.url()).pathname.endsWith(
+              '/conversations/' + review.id + '/working-document',
+            ),
         ),
         page.goto('/agents/' + setup.agentId + '/conversations/' + review.id),
       ])
       expect(working.status()).toBe(200)
+      expect(new URL(working.url()).searchParams.get('cv')).toBe('2')
+      expect(working.headers()['cache-control']).toBe('private, no-store')
       await expect(composer).toBeEnabled()
       await expect(composer).toHaveValue('')
       await composer.click()
@@ -2117,7 +2123,7 @@ test.describe('Document artifact viewers', () => {
     const layout = dialog.getByRole('img', { name })
     const toggle = dialog.getByRole('button', { name: '추출한 글 보기' })
     await expect(layout).toBeVisible({ timeout: 20000 })
-    const endpoint = /\/api\/uploads\/[^/]+\/content$/
+    const endpoint = /\/api\/uploads\/[^/]+\/content\?cv=2$/
     let status = 503
     await page.route(endpoint, (route) =>
       route.fulfill({ status, json: { detail: 'unavailable' } }),

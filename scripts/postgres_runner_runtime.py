@@ -156,8 +156,8 @@ def cleanup_run_root(run_root: Path, device: int, inode: int) -> bool:
     return result.returncode == 0 and result.stdout.strip() == "removed"
 
 
-def mapped_port(container_id: str) -> int:
-    result = run_command(["docker", "port", container_id, "5432/tcp"], timeout=20)
+def mapped_port(container_id: str, target: int = 5432) -> int:
+    result = run_command(["docker", "port", container_id, f"{target}/tcp"], timeout=20)
     match = re.fullmatch(r"127\.0\.0\.1:(\d+)\n?", result.stdout)
     if result.returncode != 0 or match is None:
         raise RunnerError("unsafe_port_mapping")

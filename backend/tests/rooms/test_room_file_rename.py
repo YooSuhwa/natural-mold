@@ -96,7 +96,7 @@ async def files(
     store = LocalObjectStore(tmp_path / "objects")
     monkeypatch.setattr(room_file_objects, "get_object_store", lambda: store)
     monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
-    csrf = _authorize_client(raw_client, work.actor)
+    csrf = await _authorize_client(raw_client, work.actor)
     return Files(raw_client, work, csrf, store)
 
 

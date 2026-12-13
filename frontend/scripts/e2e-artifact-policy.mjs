@@ -3,6 +3,7 @@ export const E2E_EXPORT_PROJECTS = Object.freeze([
   'scripted-full',
   'scripted-capture',
   'live-manual',
+  'scripted-protected-webkit',
 ])
 
 const RESULT_ROOT_FILES = new Set([

@@ -26,6 +26,7 @@ const CHAT_COMPOSER_TIMEOUT_MS = 45_000
 const ARTIFACT_INDEX_TIMEOUT_MS = 75_000
 
 export interface LangGraphV3Setup {
+  readonly installationId: string
   readonly parentAgentId: string
   readonly childAgentId: string
   readonly childRuntimeName: string
@@ -58,7 +59,9 @@ export async function submitSteer(
   await expect(apply).toBeEnabled({ timeout: 15_000 })
   if (status === 'held') {
     await expect(apply).toHaveAccessibleName('승인 후 반영')
-    await expect(page.getByText('승인 요청을 처리할 때까지 보충 지시를 보류해요.', { exact: true })).toBeVisible()
+    await expect(
+      page.getByText('승인 요청을 처리할 때까지 보충 지시를 보류해요.', { exact: true }),
+    ).toBeVisible()
     await expect(page.locator('[data-moldy-queue-send-now-new]')).toHaveCount(0)
   } else {
     await apply.click()
@@ -68,7 +71,9 @@ export async function submitSteer(
   const [response] = await Promise.all([
     page.waitForResponse(
       (res) =>
-        res.request().method() === 'POST' && res.url() === controlUrl && !!steerControls(res.request()),
+        res.request().method() === 'POST' &&
+        res.url() === controlUrl &&
+        !!steerControls(res.request()),
       { timeout: 15_000 },
     ),
     send.click({ timeout: 15_000 }),
@@ -83,8 +88,7 @@ export async function submitSteer(
   )
   if (!receipt) throw new Error('Missing accepted steer receipt')
   expect(receipt).toMatchObject({
-    status:
-      status === 'pending' ? expect.stringMatching(/^(pending|applied)$/) : status,
+    status: status === 'pending' ? expect.stringMatching(/^(pending|applied)$/) : status,
     text,
     client_request_id: controls.requestId,
   })
@@ -110,10 +114,7 @@ async function docxMarketplaceItem(request: APIRequestContext): Promise<Record<s
   return item
 }
 
-async function installDocxSkill(
-  request: APIRequestContext,
-  csrfHeaders: CsrfHeaders,
-): Promise<string> {
+async function installDocxSkill(request: APIRequestContext, csrfHeaders: CsrfHeaders) {
   const item = await docxMarketplaceItem(request)
   const installed = await apiPostJson(
     request,
@@ -125,7 +126,7 @@ async function installDocxSkill(
   if (!isRecord(installed)) throw new Error('skill install did not return an object')
   const id = typeof installed.installed_skill_id === 'string' ? installed.installed_skill_id : null
   if (!id) throw new Error('skill install did not return a skill id')
-  return id
+  return { skillId: id, installationId: stringField(installed, 'id', 'installation') }
 }
 
 async function createAgent(
@@ -138,10 +139,13 @@ async function createAgent(
   return agent
 }
 
-export async function setupLangGraphV3Agent(request: APIRequestContext): Promise<LangGraphV3Setup> {
-  const csrfHeaders = await loginApi(request)
+export async function setupLangGraphV3Agent(
+  request: APIRequestContext,
+  signedIn?: CsrfHeaders,
+): Promise<LangGraphV3Setup> {
+  const csrfHeaders = signedIn ?? (await loginApi(request))
   const modelId = await scriptedModelId(request)
-  const skillId = await installDocxSkill(request, csrfHeaders)
+  const { skillId, installationId } = await installDocxSkill(request, csrfHeaders)
   const child = await createAgent(request, csrfHeaders, {
     name: '자료 조사원',
     description: '보고서에 필요한 자료를 조사하고 출처를 정리합니다.',
@@ -156,9 +160,10 @@ export async function setupLangGraphV3Agent(request: APIRequestContext): Promise
   const parent = await createAgent(request, csrfHeaders, {
     name: '보고서 작성 도우미',
     description: '조사한 내용을 바탕으로 주간 보고서를 작성합니다.',
-    system_prompt: process.env.E2E_CAPTURE_TOUR === '1'
-      ? '자료 조사는 ' + stringField(child, 'runtime_name', 'child agent') + '에게 맡기세요.'
-      : 'Use write_todos, the delegated child subagent, and execute_in_skill.',
+    system_prompt:
+      process.env.E2E_CAPTURE_TOUR === '1'
+        ? '자료 조사는 ' + stringField(child, 'runtime_name', 'child agent') + '에게 맡기세요.'
+        : 'Use write_todos, the delegated child subagent, and execute_in_skill.',
     model_id: modelId,
     tool_ids: [],
     mcp_tool_ids: [],
@@ -174,6 +179,7 @@ export async function setupLangGraphV3Agent(request: APIRequestContext): Promise
   )
   if (!isRecord(conversation)) throw new Error('conversation create did not return an object')
   return {
+    installationId,
     parentAgentId: stringField(parent, 'id', 'parent agent'),
     childAgentId: stringField(child, 'id', 'child agent'),
     childRuntimeName: stringField(child, 'runtime_name', 'child agent'),
@@ -278,7 +284,9 @@ export async function waitForArtifact(
 }
 
 export async function normalizeArtifactList(page: Page, reportFile: string, notesFile: string) {
-  const artifactRail = page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
+  const artifactRail = page
+    .getByRole('complementary')
+    .and(page.locator('[data-slot="chat-right-rail"]'))
   const reportArtifactButton = artifactRail
     .getByRole('button', { name: new RegExp(reportFile) })
     .last()

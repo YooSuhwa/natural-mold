@@ -270,7 +270,7 @@ async def test_public_share_artifacts_respect_revoke(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("leaving", ["creator", "recipient"])
+@pytest.mark.parametrize("leaving", ["creator", "recipient", "disabled"])
 async def test_public_snapshot_and_file_recheck_creator_membership(
     client, tmp_path, monkeypatch, leaving
 ):
@@ -316,11 +316,16 @@ async def test_public_snapshot_and_file_recheck_creator_membership(
         result = await client.get(path)
         assert result.status_code == 200, path
         assert "no-store" in result.headers.get("cache-control", ""), path
-    who = TEST_USER_ID if leaving == "creator" else recipient
+    who = recipient if leaving == "recipient" else TEST_USER_ID
     async with TestSession() as session:
-        membership = await session.get(OrganizationMember, (TEST_ORG_ID, who))
-        assert membership
-        membership.status = "removed"
+        if leaving == "disabled":
+            from app.models.user import User
+
+            account = await session.get_one(User, who)
+            account.is_active = False
+        else:
+            membership = await session.get_one(OrganizationMember, (TEST_ORG_ID, who))
+            membership.status = "removed"
         await session.commit()
     async with TestSession() as session:
         with pytest.raises(AppError):
@@ -328,7 +333,9 @@ async def test_public_snapshot_and_file_recheck_creator_membership(
                 session, viewer if leaving == "recipient" else unit_context(TEST_USER_ID)
             )
     for path in paths:
-        assert (await client.get(path)).status_code == (404 if leaving == "creator" else 200), path
+        assert (await client.get(path)).status_code == (200 if leaving == "recipient" else 404), (
+            path
+        )
     if leaving == "recipient":
         assert (await client.delete(f"/api/conversations/{cid}/share")).status_code == 204
         for path in paths:

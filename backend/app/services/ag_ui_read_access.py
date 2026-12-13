@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.authz.conversation_scope import can_read_conversation_run_id, require_private_conversation
 from app.authz.org_context import OrgContext
-from app.dependencies import get_current_user
+from app.dependencies import authenticated_actor
 from app.error_codes import conversation_not_found, resume_not_found
 from app.exceptions import AppError
 from app.models.conversation import Conversation
@@ -22,7 +22,7 @@ async def require_read_conversation(
 ) -> Conversation:
     """Recheck the original HTTP credential and pinned organization in a fresh session."""
     with db.no_autoflush:
-        user = await get_current_user(request, db)
+        user = await authenticated_actor(request, db, expected_actor=context.user_id)
         if user.id != context.user_id or user.is_super_user != context.is_super_user:
             raise conversation_not_found()
         return await require_private_conversation(db, conversation_id, context)
