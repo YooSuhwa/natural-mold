@@ -14,7 +14,7 @@ import type { SubagentPayload } from '@/lib/stores/chat-right-rail'
 import { chatSubagentNamesAtom, resolveSubagentDisplayName } from '@/lib/stores/chat-subagent-names'
 
 import { useChildTasks } from '@/lib/hooks/use-child-tasks'
-import { AgUiSubagentDetails } from '../ag-ui-subagent-details'
+import { AgUiSubagentDetails, childDisplayStatus } from '../ag-ui-subagent-details'
 import { ManagedChildTask } from './managed-child-task'
 
 interface Props {
@@ -49,6 +49,7 @@ function StreamSubagentPanel({ payload }: Props) {
   const projected = selected?.id === payload.toolCallId ? selected : null
   const subagent = projected ?? runtime?.subagentsByToolCallId.get(payload.toolCallId) ?? null
   const subagentNames = useAtomValue(chatSubagentNamesAtom)
+  const fallback = useTranslations('chat.toolUi.subAgent')('fallbackName')
   const tChildren = useTranslations('chat.childTasks')
   if (
     (payload.subagentRunId || runtime?.subagentsByRunId) &&
@@ -59,6 +60,7 @@ function StreamSubagentPanel({ payload }: Props) {
   const agentName = resolveSubagentDisplayName(
     payload.conversationId ? subagentNames[payload.conversationId] : undefined,
     subagent?.name ?? payload.agentName,
+    projected ? fallback : undefined,
   )
   const input = subagent?.taskInput ?? payload.input
   const hasInput = Boolean(input && input.trim().length > 0)
@@ -71,8 +73,9 @@ function StreamSubagentPanel({ payload }: Props) {
         </h3>
         <p className="text-sm font-medium text-foreground">{agentName}</p>
         {subagent ? (
-          <p className="mt-1 font-mono text-xs text-muted-foreground">
-            {subagent.namespace.join('/')}
+          <p className="mt-1 text-xs text-muted-foreground">
+            {tChildren(`status.${childDisplayStatus(subagent)}`)}
+            {!projected && <span className="ml-2 font-mono">{subagent.namespace.join('/')}</span>}
           </p>
         ) : null}
       </section>

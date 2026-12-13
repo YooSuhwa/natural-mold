@@ -1,25 +1,27 @@
 'use client'
 
+import { useId } from 'react'
 import { NetworkIcon } from 'lucide-react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
-import type { SubagentDiscoverySnapshot } from '@langchain/react'
-import { isAgUiSubagentSnapshot } from '@/components/chat/ag-ui-subagent-details'
-import { useChatConversationId } from '@/components/chat/conversation-context'
 import {
-  summarizeSubagentProgress,
-  useSubagentSnapshots,
-} from '@/lib/chat/langgraph-runtime/subagent-runtime'
+  childDisplayStatus,
+  isAgUiSubagentSnapshot,
+} from '@/components/chat/ag-ui-subagent-details'
+import { useChatConversationId } from '@/components/chat/conversation-context'
+import { useSubagentSnapshots } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
 import { chatSubagentNamesAtom, resolveSubagentDisplayName } from '@/lib/stores/chat-subagent-names'
 import { childTaskLabels } from '@/lib/chat/child-task-labels'
 import { cn } from '@/lib/utils'
-import { isActiveChildTask, type ChildTask } from '@/lib/hooks/use-child-tasks'
+import { type ChildTask } from '@/lib/hooks/use-child-tasks'
 
-const STATUS_DOT_CLASS: Record<SubagentDiscoverySnapshot['status'], string> = {
+const STATUS_DOT_CLASS: Record<ChildTask['status'], string> = {
   running: 'bg-status-info animate-pulse',
-  complete: 'bg-status-success',
-  error: 'bg-status-danger',
+  completed: 'bg-status-success',
+  awaiting_approval: 'bg-status-info',
+  cancelled: 'bg-muted-foreground',
+  failed: 'bg-status-danger',
 }
 
 function TeamChip({
@@ -30,7 +32,7 @@ function TeamChip({
   displayName,
   onOpen,
 }: {
-  readonly status: SubagentDiscoverySnapshot['status']
+  readonly status: ChildTask['status']
   readonly nested?: boolean
   readonly title?: string
   readonly showBrief?: boolean
@@ -38,13 +40,16 @@ function TeamChip({
   readonly onOpen: () => void
 }) {
   const t = useTranslations('chat.teamStrip')
+  const statusId = useId()
+  const state = useTranslations('chat.childTasks')
   return (
     <button
       type="button"
       onClick={onOpen}
       title={title || displayName}
       aria-label={t('chipLabel', { name: displayName })}
-      data-moldy-team-chip={status}
+      aria-describedby={statusId}
+      data-moldy-team-chip={status === 'completed' ? 'complete' : status}
       className={cn(
         'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border border-border/60',
         'bg-background px-2.5 py-0.5 text-xs text-foreground/85 transition-colors',
@@ -61,6 +66,9 @@ function TeamChip({
         className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT_CLASS[status])}
       />
       <span className="truncate">{displayName}</span>
+      <span id={statusId} className="shrink-0 text-muted-foreground">
+        {state(`status.${status}`)}
+      </span>
       {showBrief && title && <span className="truncate text-muted-foreground">{title}</span>}
     </button>
   )
@@ -74,6 +82,7 @@ export function SubagentTeamStrip({
   readonly allowLegacy?: boolean
 } = {}) {
   const t = useTranslations('chat.teamStrip')
+  const fallback = useTranslations('chat.toolUi.subAgent')('fallbackName')
   const snapshots = useSubagentSnapshots()
   const conversationId = useChatConversationId()
   const subagentNames = useAtomValue(chatSubagentNamesAtom)
@@ -82,7 +91,7 @@ export function SubagentTeamStrip({
   if ((!allowLegacy || snapshots.length === 0) && tasks.length === 0) return null
 
   const names = conversationId ? subagentNames[conversationId] : undefined
-  const labels = childTaskLabels(tasks, names)
+  const labels = childTaskLabels(tasks, names, fallback)
   const taskIds = new Set(tasks.map((task) => task.id))
   const legacyCalls = new Set(tasks.map((task) => task.tool_call_id))
   const transient = allowLegacy
@@ -92,9 +101,10 @@ export function SubagentTeamStrip({
           : !legacyCalls.has(snapshot.id),
       )
     : []
-  const summary = summarizeSubagentProgress(transient)
-  const running = summary.running + tasks.filter(isActiveChildTask).length
-  const total = transient.length + tasks.length
+  const states = [...transient.map(childDisplayStatus), ...tasks.map((task) => task.status)]
+  const running = states.filter((status) => status === 'running').length
+  const done = states.filter((status) => status === 'completed').length
+  const total = states.length
 
   return (
     <div
@@ -112,16 +122,13 @@ export function SubagentTeamStrip({
             return (
               <TeamChip
                 key={task.id}
-                status={
-                  isActiveChildTask(task)
-                    ? 'running'
-                    : task.status === 'completed'
-                      ? 'complete'
-                      : 'error'
-                }
+                status={task.status}
                 displayName={displayName}
                 title={task.brief ?? undefined}
-                showBrief={displayName !== resolveSubagentDisplayName(names, task.role)}
+                showBrief={
+                  displayName !== task.brief &&
+                  displayName !== resolveSubagentDisplayName(names, task.role)
+                }
                 onOpen={() =>
                   setRail({
                     mode: 'subagent',
@@ -137,12 +144,16 @@ export function SubagentTeamStrip({
             )
           })}
           {transient.map((snapshot) => {
-            const displayName = resolveSubagentDisplayName(names, snapshot.name)
+            const displayName = resolveSubagentDisplayName(
+              names,
+              snapshot.name,
+              isAgUiSubagentSnapshot(snapshot) ? fallback : undefined,
+            )
             const runId = isAgUiSubagentSnapshot(snapshot) ? snapshot.subagentRunId : undefined
             return (
               <TeamChip
                 key={runId ?? snapshot.id}
-                status={snapshot.status}
+                status={childDisplayStatus(snapshot)}
                 nested={snapshot.depth > 1}
                 title={snapshot.taskInput ?? undefined}
                 displayName={displayName}
@@ -163,9 +174,7 @@ export function SubagentTeamStrip({
           })}
         </div>
         <span className="shrink-0 text-xs text-muted-foreground">
-          {running > 0
-            ? t('runningMeta', { count: running })
-            : t('doneMeta', { done: total, total })}
+          {running > 0 ? t('runningMeta', { count: running }) : t('doneMeta', { done, total })}
         </span>
       </div>
     </div>

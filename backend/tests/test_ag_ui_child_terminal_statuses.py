@@ -16,7 +16,10 @@ from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation import Conversation
 from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRun
-from app.services.ag_ui_child_terminal_statuses import proven_child_terminal_statuses
+from app.services.ag_ui_child_terminal_statuses import (
+    live_child_snapshot_statuses,
+    proven_child_terminal_statuses,
+)
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.child_task_read_bindings import readable_child_task_visibility
 from app.services.conversation_run_state import transition_run
@@ -88,8 +91,13 @@ async def siblings(
         return child_id
 
     alpha = await start_child("call-alpha", ALPHA, "awaiting_approval")
-    beta = await start_child("call-beta", BETA, getattr(request, "param", "completed"))
-    await transition_run(db, run, "interrupted", interrupt_id="approval-alpha")
+    outcome = getattr(request, "param", "completed")
+    parent, sibling = outcome if isinstance(outcome, tuple) else ("interrupted", outcome)
+    beta = await start_child("call-beta", BETA, sibling)
+    if parent == "completed":
+        await transition_run(db, run, "completed")
+    elif parent == "interrupted":
+        await transition_run(db, run, "interrupted", interrupt_id="approval-alpha")
     await db.commit()
     visibility = await readable_child_task_visibility(db, conversation, context, run.id)
     assert visibility.bindings == {
@@ -201,3 +209,21 @@ async def test_same_binding_from_a_later_resume_does_not_close_a_historical_sibl
     )
     assert ("call-alpha", ALPHA, str(siblings.alpha)) in fresh.bindings
     assert await siblings.outcomes(db) == {BETA: "completed"}
+
+
+@pytest.mark.parametrize("siblings", [("completed", "failed")], indirect=True)
+async def test_parent_success_keeps_failed_sibling_and_atomic_cancellation(
+    db: AsyncSession, siblings: Siblings
+) -> None:
+    assert await siblings.outcomes(db) == {ALPHA: "cancelled", BETA: "failed"}
+
+
+@pytest.mark.parametrize("siblings", [("running", "cancelled")], indirect=True)
+async def test_child_pause_during_parallel_work_is_display_only(
+    db: AsyncSession, siblings: Siblings
+) -> None:
+    assert await siblings.outcomes(db) == {}
+    assert await live_child_snapshot_statuses(
+        db, siblings.conversation, siblings.context, siblings.run, siblings.visibility
+    ) == {(ALPHA, str(siblings.alpha)): "interrupted", (BETA, str(siblings.beta)): "cancelled"}
+    assert siblings.run.status == "running" and siblings.run.interrupt_id is None

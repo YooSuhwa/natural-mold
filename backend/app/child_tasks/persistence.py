@@ -18,6 +18,7 @@ from app.authz.conversation_run_scope import owned_run_predicate, private_run_pr
 from app.authz.execution_transaction_tracker import claimed_locks
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.chat_recovery.fence import lock_current_output
 from app.child_tasks.errors import ChildTaskStopped
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
@@ -149,6 +150,7 @@ async def begin_child_task(
     if run.conversation_id != conversation_id:
         raise ChildTaskStopped("revoked")
 
+    await lock_current_output(db, conversation_id=conversation_id, run_id=run_id)
     query = select(ConversationChildTask).where(ConversationChildTask.tool_call_id == tool_call_id)
     with claimed_locks(db):
         child = await db.scalar(
@@ -227,8 +229,11 @@ async def _locked_child(
     ).one_or_none()
     if ref is None or ref.current_run_id != run_id:
         raise ChildTaskStopped("revoked")
-    await authorize_child_target(
+    run = await authorize_child_target(
         db, context, ref.current_run_id, ref.child_agent_id, require_active=require_active
+    )
+    await lock_current_output(
+        db, conversation_id=run.conversation_id, run_id=run_id, allow_canceling=not require_active
     )
     with claimed_locks(db):
         child = await db.scalar(

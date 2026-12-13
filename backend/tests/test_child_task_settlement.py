@@ -237,3 +237,57 @@ async def test_workflow_pins_follow_delegation_config_independently_of_chat_invo
     updated = await agent_fingerprints(db, agents)
     assert updated[graph.agent_id] != published[graph.agent_id]
     assert updated[child_case.child_id] == published[child_case.child_id]
+
+
+async def test_same_run_takeover_rejects_late_child_output(
+    db: AsyncSession,
+    child_case: ChildCase,  # noqa: F811
+) -> None:
+    from app.chat_recovery.fence import RunOwnershipLost, claim_run_owner, run_fence_scope
+    from app.child_tasks.persistence import record_child_checkpoint, set_child_task_status
+
+    run = await db.get(ConversationRun, child_case.run_id, with_for_update=True)
+    assert run is not None
+    old = claim_run_owner(run, "same-worker-name")
+    await db.commit()
+    context = child_case.graph.context
+    with run_fence_scope(old):
+        task_id = await begin_child_task(
+            db,
+            context=context,
+            conversation_id=run.conversation_id,
+            run_id=run.id,
+            tool_call_id="dispatch",
+            child_agent_id=child_case.child_id,
+            role="Researcher",
+            checkpoint_ns="task:one",
+        )
+    assert task_id is not None
+    await db.commit()
+    await db.refresh(run, with_for_update=True)
+    new = claim_run_owner(run, "same-worker-name")
+    await db.commit()
+    run_id = run.id
+    with run_fence_scope(old):
+        with pytest.raises(RunOwnershipLost):
+            await record_child_checkpoint(
+                db, context=context, child_id=task_id, run_id=run_id, checkpoint_id="late"
+            )
+        await db.rollback()
+        with pytest.raises(RunOwnershipLost):
+            await set_child_task_status(
+                db,
+                context=context,
+                child_id=task_id,
+                run_id=run_id,
+                status="completed",
+                result="late",
+            )
+        await db.rollback()
+    with run_fence_scope(new):
+        await set_child_task_status(
+            db, context=context, child_id=task_id, run_id=run_id, status="completed", result="new"
+        )
+        await db.commit()
+    child = await db.get(ConversationChildTask, task_id)
+    assert child and child.result == "new" and child.checkpoint_id is None

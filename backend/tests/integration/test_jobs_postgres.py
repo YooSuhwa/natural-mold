@@ -70,10 +70,10 @@ def _jobs(lab: RlsLab, tenant: UUID, org: UUID, count: int) -> list[UUID]:
                 sa.text(
                     "INSERT INTO jobs (id, tenant_id, org_id, type, payload, state, progress, "
                     "attempts, max_attempts, cancel_requested, run_after, created_at, updated_at) "
-                    "VALUES (:id, :tenant, :org, 'test.pg', '{}', 'queued', 0, 0, 3, false, "
+                    "VALUES (:id, :tenant, :org, :kind, '{}', 'queued', 0, 0, 3, false, "
                     "now() - interval '1 second', now(), now())"
                 ),
-                {"id": job_id, "tenant": tenant, "org": org},
+                {"id": job_id, "tenant": tenant, "org": org, "kind": f"test.pg.{org.hex}"},
             )
     return ids
 
@@ -87,7 +87,7 @@ async def test_two_workers_never_take_the_same_job(lab: RlsLab, app_maker: Maker
         while True:
             async with platform_session("jobs.worker", maker=app_maker) as db:
                 claims, full_batch = await service.claim_batch(
-                    db, worker_id=worker, types=("test.pg",), lease={}, limit=2
+                    db, worker_id=worker, types=(f"test.pg.{org.hex}",), lease={}, limit=2
                 )
             assert len(claims) <= 2
             taken.extend(claim.job_id for claim in claims)
@@ -96,6 +96,7 @@ async def test_two_workers_never_take_the_same_job(lab: RlsLab, app_maker: Maker
 
     first, second = await asyncio.gather(take("w1"), take("w2"))
 
+    assert len(first) + len(second) == len(created)
     assert set(first) | set(second) == created
     assert not set(first) & set(second)
 
