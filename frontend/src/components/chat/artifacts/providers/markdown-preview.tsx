@@ -70,7 +70,7 @@ const PagedMarkdown = memo(function PagedMarkdown({ text }: { text: string }) {
           </Button>
         </div>
       )}
-      <div key={page} className="max-h-[60vh] overflow-auto [overflow-wrap:anywhere]">
+      <div key={page} className="max-h-96 overflow-auto wrap-anywhere sm:max-h-128">
         <MarkdownContent content={pages[page] ?? ''} />
       </div>
     </div>
