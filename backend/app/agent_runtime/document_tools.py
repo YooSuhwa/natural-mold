@@ -138,6 +138,16 @@ class DocumentTools:
         remaining = input_limit(window, request)
         receipts = []
         seen = set()
+        supplied: dict[tuple[str, str, int | None, str | None, bool], str] = {}
+
+        def segment(
+            file: AttachmentFile,
+            page: int | None,
+            selection: str | None = None,
+            image: bool = False,
+        ) -> tuple[str, str, int | None, str | None, bool]:
+            return (file.digest or file.id, file.mime_type, page, selection, image)
+
         latest = next(
             (
                 attachment_question(m.content)
@@ -164,7 +174,13 @@ class DocumentTools:
                 )
                 if key not in files or not remaining:
                     continue
-                await self.file(self.aliases[key])
+                current = await self.file(self.aliases[key])
+                token = segment(current, location, selection, image)
+                if (location or selection) and token in supplied:
+                    expanded[index] = original.model_copy(
+                        update={"content": f"[Already supplied by {supplied[token]}]"}
+                    )
+                    continue
                 if image:
                     if (
                         self.inputs.supports_vision is not True
@@ -191,6 +207,8 @@ class DocumentTools:
                     expanded[index] = original.model_copy(
                         update={"content": excerpt + (" (partial)" if partial else "")}
                     )
+                if location or selection:
+                    supplied[token] = self.aliases[key]
                 if key in sources and (location or selection):
                     receipts.append(
                         {
@@ -236,6 +254,13 @@ class DocumentTools:
                     blocks[offset + position] = {"type": "text", "text": f"[{alias}]"}
                     continue
                 seen.add(key)
+                token = segment(file, page if file.mime_type == "application/pdf" else None)
+                if token in supplied:
+                    blocks[offset + position] = {
+                        "type": "text",
+                        "text": f"[{alias}: same input as {supplied[token]}]",
+                    }
+                    continue
                 locator = None
                 if page and file.mime_type == "application/pdf":
                     try:
@@ -259,6 +284,7 @@ class DocumentTools:
                         "text": f"[{alias}: document budget unavailable]",
                     }
                     continue
+                supplied[token] = alias
                 truncated = len(data) > allocation or "앞부분 50000자만" in text
                 blocks[offset + position] = {
                     "type": "text",

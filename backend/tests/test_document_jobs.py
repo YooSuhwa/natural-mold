@@ -231,3 +231,54 @@ async def test_job_reclaims_expired_attempt_and_discards_old_results(monkeypatch
         assert run and run.metadata_json
         assert run.metadata_json["document_jobs"]["other"]["attempt"] == 2
         assert run.metadata_json["document_jobs"]["other"]["status"] == "ready"
+
+
+@pytest.mark.asyncio
+async def test_pdf_body_is_sent_once_for_two_ids_and_repeated_page_reads(tmp_path):
+    import asyncio
+    import hashlib
+    from types import SimpleNamespace
+
+    from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
+
+    from app.agent_runtime.attachment_inputs import AttachmentFile, AttachmentInputs
+    from app.agent_runtime.document_tools import DocumentTools
+    from tests.test_attachment_inputs import _pdf
+
+    data = _pdf("first", "", "LAST-ONLY")
+    files = {}
+    for key in ("direct", "previous"):
+        path = tmp_path / key
+        await asyncio.to_thread(path.write_bytes, data)
+        files[key] = AttachmentFile(
+            key, "same.pdf", "application/pdf", path, hashlib.sha256(data).hexdigest()
+        )
+
+    async def load(ids):
+        return {key: files[key] for key in ids}
+
+    tools = DocumentTools(AttachmentInputs(files, False, load=load))
+    human = HumanMessage(
+        "3쪽",
+        additional_kwargs={"moldy_attachments": [{"id": key, "form": "pdf"} for key in files]},
+    )
+    raw = human.model_copy(
+        update={
+            "content": [{"type": "text", "text": "3쪽"}]
+            + [{"type": "text", "text": "file\n```\ntext"} for _ in files]
+        }
+    )
+    for repeat in (False, True):
+        request = SimpleNamespace(messages=[human])
+        expanded: list[BaseMessage] = [raw]
+        if repeat:
+            for key in files:
+                handle = await tools.tools()[1].ainvoke(
+                    {"alias": tools.alias(key), "first": 3, "last": 3}
+                )
+                msg = ToolMessage(content=handle, tool_call_id=key)
+                request.messages.append(msg)
+                expanded.append(msg)
+        receipts = await tools.fit(request, expanded, files, 8192)
+        assert len(receipts) == 1 and receipts[0]["page"] == 3
+        assert str([m.content for m in expanded]).count("LAST-ONLY") == 1
