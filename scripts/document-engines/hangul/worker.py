@@ -36,6 +36,48 @@ def edit(changes):
             dst.writestr(entry, body)
 
 
+def reserve_picture_lines():
+    section = "Contents/section0.xml"
+    with zipfile.ZipFile("result.hwpx") as src:
+        parser = etree.XMLParser(resolve_entities=False, no_network=True)
+        root = etree.fromstring(src.read(section), parser=parser)
+        if root.find(".//{*}pic") is None:
+            return
+        for paragraph in root.findall("{*}p"):
+            pic = paragraph.find("{*}run/{*}pic")
+            if pic is None:
+                continue
+            bounds = pic.find("{*}sz")
+            if bounds is None or paragraph.find("{*}linesegarray") is not None:
+                raise ValueError("Unexpected picture line")
+            height = int(bounds.attrib["height"])
+            if not 0 < height <= 720 * 75:
+                raise ValueError("Invalid picture height")
+            ns = etree.QName(paragraph).namespace
+            array = etree.SubElement(paragraph, etree.QName(ns, "linesegarray"))
+            size = str(max(height, 1000))
+            etree.SubElement(
+                array,
+                etree.QName(ns, "lineseg"),
+                textpos="0",
+                vertpos="0",
+                vertsize=size,
+                textheight=size,
+                baseline=size,
+                spacing="600",
+                horzpos="0",
+                horzsize="42520",
+                flags="393216",
+            )
+        with zipfile.ZipFile("spaced.hwpx", "w") as out:
+            for entry in src.infolist():
+                body = src.read(entry)
+                if entry.filename == section:
+                    body = etree.tostring(root, encoding="UTF-8", xml_declaration=True)
+                out.writestr(entry, body)
+    Path("spaced.hwpx").replace("result.hwpx")
+
+
 def call(*args):
     subprocess.run(
         args,
@@ -83,6 +125,7 @@ def main():
         elif action == "convert" and job.get("source") == "docx" and job.get("target") == "hwpx":
             Path("input.html").write_bytes(data)
             call("node", "/engine/import-word.mjs")
+            reserve_picture_lines()
         elif action == "convert":
             Path("input.hwp").write_bytes(data)
             call(sys.executable, STUDIO / "hwp2hwpx.py", "input.hwp", "result.hwpx")

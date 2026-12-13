@@ -780,6 +780,8 @@ async def test_report_keeps_pictures_in_order_through_both_importers(upload, cli
         (b"image1", b"image2"),
         (b'right="24000"', b'right="17000"'),
         (b'width="24000"', b'width="12345"'),
+        (b'vertsize="4125"', b'vertsize="1000"'),
+        (b'textheight="4125"', b'textheight="1000"'),
     ]:
         with pytest.raises(ValueError, match="picture|image|Content"):
             word_hangul.verify(

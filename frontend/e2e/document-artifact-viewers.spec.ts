@@ -1246,9 +1246,31 @@ test.describe('Document artifact viewers', () => {
       const meta = { ...receipt, display_name: published.display_name }
       expect(meta.display_name.endsWith('.' + to.toLowerCase())).toBe(true)
       if (to === 'HWPX') {
-        await expect(dialog.getByRole('img', { name: meta.display_name })).toBeVisible({
-          timeout: 15000,
+        const preview = dialog.getByRole('img', { name: meta.display_name })
+        await expect(preview).toBeVisible({ timeout: 15000 })
+        const overlap = await preview.evaluate(async (el: HTMLImageElement) => {
+          const result = await fetch(el.src)
+          const doc = new DOMParser().parseFromString(await result.text(), 'image/svg+xml')
+          const pictures = [...doc.querySelectorAll('image')]
+          const letters = [...doc.querySelectorAll('text')].filter((t) => t.textContent?.trim())
+          return {
+            count: pictures.length,
+            text: letters.map((t) => t.textContent).join(''),
+            covered: pictures.flatMap((pic) => {
+              const top = Number(pic.getAttribute('y'))
+              const bottom = top + Number(pic.getAttribute('height'))
+              return letters
+                .filter((t) => {
+                  const baseline = Number(t.getAttribute('y'))
+                  return baseline > top && baseline < bottom
+                })
+                .map((t) => t.textContent)
+            }),
+          }
         })
+        expect(overlap.count).toBe(2)
+        expect(overlap.text.replace(/\s/g, '')).toMatch(/서울.*두번째지점.*대전.*검토완료/)
+        expect(overlap.covered).toEqual([])
       } else {
         await expect(wordText(dialog, '대전')).toBeVisible({ timeout: 15000 })
         if (config.word) {

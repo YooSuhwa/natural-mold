@@ -127,6 +127,13 @@ def verify(source: Element, images: list[bytes] | None, result: bytes) -> None:
         or report_layout.hangul_images(actual, parts) != (images or [])
     ):
         raise ValueError("Content changed")
+    for block in actual.findall("{*}p"):
+        picture_node = block.find("{*}run/{*}pic")
+        if picture_node is not None:
+            height = report_layout.dimensions(picture_node)[1]
+            line = report_layout.single(report_layout.single(block, "linesegarray"), "lineseg")
+            if int(line.attrib["vertsize"]) < height or int(line.attrib["textheight"]) < height:
+                raise ValueError("Insufficient picture line height")
     for pic, extent in zip(
         actual.findall(".//{*}pic"), source.findall(".//{*}inline/{*}extent"), strict=True
     ):

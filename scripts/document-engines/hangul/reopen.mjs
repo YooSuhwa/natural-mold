@@ -3,8 +3,8 @@ import { imageEvidence } from './image-evidence.mjs'
 import { HwpDocument, initSync } from './rhwp/rhwp.js'
 initSync({ module: readFileSync(new URL('./rhwp/rhwp_bg.wasm', import.meta.url)) })
 
-function checkPrintArea(svg) {
-  let count = 0
+function checkPrintArea(svg, runs) {
+  const pictures = []
   for (const [tag] of svg.matchAll(/<image\b[^>]*>/g)) {
     const [x,y,w,h] = ['x','y','width','height'].map(key =>
       Number(tag.match(new RegExp(' ' + key + '="([0-9.]+)"'))?.[1]))
@@ -12,9 +12,18 @@ function checkPrintArea(svg) {
           x+w <= (59528-8504)/75 && y+h <= (84186-4252-4252)/75)) {
       throw Error('Image outside print area')
     }
-    count++
+    for (const item of [...pictures, ...runs]) {
+      if (item.text !== undefined && !item.text.trim()) continue
+      if (![item.x, item.y, item.w, item.h].every(Number.isFinite)) {
+        throw Error('Missing layout bounds')
+      }
+      if (x < item.x + item.w && item.x < x + w && y < item.y + item.h && item.y < y + h) {
+        throw Error('Picture overlaps content')
+      }
+    }
+    pictures.push({ x, y, w, h })
   }
-  return count
+  return pictures.length
 }
 
 function inspect(path, exportHwp=false) {
@@ -27,8 +36,9 @@ function inspect(path, exportHwp=false) {
     for (let i = 0; i < pages; i++) {
       const svg=doc.renderPageSvg(i)
       if (!svg.includes('<svg')) throw Error('empty page')
-      const text=JSON.parse(doc.getPageTextLayout(i)).runs.map(r=>r.text).join('').replace(/\s/g,'')
-      const images = existsSync('input.html') ? checkPrintArea(svg) : imageEvidence(svg)
+      const { runs } = JSON.parse(doc.getPageTextLayout(i))
+      const text=runs.map(r=>r.text).join('').replace(/\s/g,'')
+      const images = existsSync('input.html') ? checkPrintArea(svg, runs) : imageEvidence(svg)
       content.push({text,images})
     }
     if (exportHwp) writeFileSync('result.hwp',doc.exportHwp())
