@@ -93,7 +93,6 @@ export function useDecideApproval() {
     },
     onSuccess: () => notifyApprovals('decision'),
     onSettled: () => {
-      // Waiting for every refetch can unmount the row before its confirmation callback.
       void qc.invalidateQueries({ queryKey: approvalQueryKeys.all })
     },
   })
