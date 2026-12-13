@@ -1359,6 +1359,164 @@ test.describe('Document artifact viewers', () => {
     ).toEqual(buffer)
   })
 
+  test('opens the same originals through messages, files and references without creating copies', async ({
+    page,
+  }) => {
+    test.setTimeout(180000)
+    page.setDefaultTimeout(12000)
+    const config = test.info().config.metadata
+    const base = randomUUID().replaceAll('-', '').slice(0, 10)
+    const samples: { kind: string; mimeType: string; buffer: Buffer }[] = [
+      { kind: 'md', mimeType: 'text/markdown', buffer: Buffer.from('# 봄 일정') },
+      { kind: 'html', mimeType: 'text/html', buffer: Buffer.from('<h1>봄 일정</h1>') },
+    ]
+    const make = async (path: string, input: Record<string, unknown>) => {
+      const response = await api.post(API_BASE + '/api/documents/' + path, {
+        headers: setup.csrfHeaders,
+        data: { request_id: randomUUID(), target_conversation_id: setup.conversationId, ...input },
+      })
+      expect(response.status(), await response.text()).toBe(201)
+      const result = await response.json()
+      const file = await api.get(API_BASE + '/api/artifacts/' + result.artifact_id + '/download')
+      expect(file.status()).toBe(200)
+      return { result, buffer: await file.body() }
+    }
+    if (config.requireEngines) {
+      const office = 'application/vnd.openxmlformats-officedocument.'
+      for (const [kind, mime, body] of [
+        ['docx', 'wordprocessingml.document', { paragraphs: ['봄 일정'] }],
+        [
+          'xlsx',
+          'spreadsheetml.sheet',
+          {
+            sheet: '접수',
+            rows: [
+              ['행사', '수량'],
+              ['봄 일정', 36],
+            ],
+          },
+        ],
+        [
+          'pptx',
+          'presentationml.presentation',
+          { slides: [{ title: '봄 일정', lines: ['4월 3일'] }] },
+        ],
+      ] as const) {
+        const { buffer } = await make('generate-office', {
+          title: '신청 안내',
+          document: { kind, ...body },
+        })
+        samples.push({ kind, mimeType: office + mime, buffer })
+      }
+      const { result, buffer } = await make('generate-hwpx', {
+        title: '한글 신청 안내',
+        paragraphs: ['봄 일정'],
+      })
+      samples.push({ kind: 'hwpx', mimeType: 'application/x-hwpx', buffer })
+      for (const kind of config.hangulPdf ? ['hwp', 'pdf'] : ['hwp']) {
+        const converted = await make('convert', {
+          source: 'artifact',
+          source_id: result.artifact_id,
+          source_version_id: result.version_id,
+          source_sha256: createHash('sha256').update(buffer).digest('hex'),
+          target_format: kind,
+          accept_layout_changes: true,
+        })
+        samples.push({
+          kind,
+          mimeType: kind === 'pdf' ? 'application/pdf' : 'application/x-hwp',
+          buffer: converted.buffer,
+        })
+      }
+    }
+    const room = await postJson<{ id: string }>(
+      api,
+      API_BASE + '/api/agents/' + setup.agentId + '/conversations',
+      setup.csrfHeaders,
+      { title: '첨부 열람 검사' },
+    )
+    const url = '/agents/' + setup.agentId + '/conversations/' + room.id
+    const originals = samples.map((sample) => ({
+      ...sample,
+      name: base + sample.kind + '.' + sample.kind,
+    }))
+    await page.goto(url)
+    const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
+    for (let i = 0; i < originals.length; i += 4) {
+      const batch = originals.slice(i, i + 4)
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        page.getByRole('button', { name: '파일 첨부' }).click(),
+      ])
+      await chooser.setFiles(
+        batch.map(({ name, mimeType, buffer }) => ({ name, mimeType, buffer })),
+      )
+      for (const { name } of batch)
+        await expect(page.getByText(name, { exact: true }).first()).toBeVisible()
+      const id = await waitForAcceptedRunStart(page, room.id, () =>
+        sendMessage(page, '첨부한 파일의 이름을 알려 주세요.'),
+      )
+      await waitForRunStatus(api, room.id, id, 'completed')
+    }
+    await page.reload()
+    await expect(composer).toBeEnabled()
+    const verify = async ({ kind, name }: (typeof originals)[number]) => {
+      const dialog = page.getByRole('dialog', { name, exact: true })
+      await expect(dialog).toHaveCount(1)
+      await expect(dialog.getByText(/\bv0\b|GenOffice|rhwp/i)).toHaveCount(0)
+      if (kind === 'docx') {
+        await expect(wordText(dialog, '봄 일정')).toBeVisible({ timeout: 20000 })
+        await page.setViewportSize({ width: 390, height: 850 })
+        const actual = dialog.getByRole('button', { name: '원래 크기', exact: true })
+        await actual.click()
+        await dialog.getByRole('button', { name: '너비에 맞추기' }).click()
+        await expect(actual).toBeVisible()
+        await expect(wordText(dialog, '봄 일정')).toBeVisible()
+        await page.setViewportSize({ width: 1440, height: 850 })
+      } else if (kind === 'html')
+        await expect(dialog.frameLocator('iframe').getByText('봄 일정')).toBeVisible()
+      else if (kind === 'pdf') await expect(dialog.locator('iframe[src]')).toBeVisible()
+      else if (kind === 'pptx')
+        await expect
+          .poll(() => visibleCanvasPixelCount(dialog.getByTestId('pptx-preview-canvas')))
+          .toBeGreaterThan(100)
+      else if (kind.startsWith('hwp'))
+        await expect(dialog.getByRole('img', { name })).toBeVisible({ timeout: 20000 })
+      else await expect(dialog.getByText('봄 일정').first()).toBeVisible()
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      await page.keyboard.press('Escape')
+      await expect(dialog).not.toBeVisible()
+    }
+    const message = page.locator('[data-moldy-message-role="user"]')
+    for (const sample of originals) {
+      await message.getByRole('button', { name: sample.name + ' 파일 열기' }).click()
+      await verify(sample)
+    }
+    await page.getByRole('button', { name: '파일 패널', exact: true }).click()
+    const rail = page.locator('[data-slot="chat-right-rail"]')
+    for (const sample of originals) {
+      await rail.getByRole('button', { name: sample.name + ' 파일 열기' }).click()
+      await verify(sample)
+    }
+    const review = await postJson<{ id: string }>(
+      api,
+      API_BASE + '/api/agents/' + setup.agentId + '/conversations',
+      setup.csrfHeaders,
+      { title: '첨부 참조 검사' },
+    )
+    for (const sample of originals) {
+      await page.goto('/agents/' + setup.agentId + '/conversations/' + review.id)
+      await expect(composer).toBeEnabled()
+      await composer.pressSequentially('@' + base + sample.kind)
+      await page.getByText(sample.name, { exact: true }).first().click()
+      await page.getByRole('button', { name: '문서 열기 · ' + sample.name, exact: true }).click()
+      await verify(sample)
+    }
+    for (const id of [room.id, review.id]) {
+      expect(await getJson(api, API_BASE + '/api/conversations/' + id + '/artifacts')).toEqual([])
+    }
+  })
+
   test('limits access to uploaded Hangul pages when text extraction fails', async ({ page }) => {
     const name = '추출 권한 확인.hwpx'
     const generated = await api.post(API_BASE + '/api/documents/generate-hwpx', {

@@ -393,6 +393,19 @@ describe('ChatRightRail', () => {
     await waitFor(() => {
       expect(aside).toHaveStyle({ '--chat-right-rail-width': '580px' })
     })
+    const viewer = screen.getByTestId('artifact-panel-content')
+    splitParentWidth = 800
+    act(() => {
+      notifySplitParentResize(splitParent)
+    })
+    expect(container.querySelector('[role="dialog"]')).toContainElement(viewer)
+    expect(screen.getByTestId('artifact-panel-content')).toBe(viewer)
+    splitParentWidth = 1100
+    act(() => {
+      notifySplitParentResize(splitParent)
+    })
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(screen.getByTestId('artifact-panel-content')).toBe(viewer)
     expect(resizeObservers).toHaveLength(1)
     expect(resizeObservers[0]?.observe).toHaveBeenCalledExactlyOnceWith(splitParent)
 
@@ -425,7 +438,7 @@ describe('ChatRightRail', () => {
     const { container } = renderInSplitParent(store)
 
     await waitFor(() => {
-      expect(container.querySelector('aside')).toHaveClass('hidden')
+      expect(container.querySelector('aside')).toHaveClass('fixed', 'inset-0')
       expect(container.querySelector('aside')).not.toHaveClass('xl:block')
       expect(container.querySelector('[role="dialog"]')).not.toHaveClass('xl:hidden')
     })
