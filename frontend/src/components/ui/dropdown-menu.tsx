@@ -7,8 +7,38 @@ import { useDesignScope } from './design-scope'
 import { cn } from '@/lib/utils'
 import { ChevronRightIcon, CheckIcon } from 'lucide-react'
 
-function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
-  return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+function DropdownMenu({ onOpenChange, onOpenChangeComplete, ...props }: MenuPrimitive.Root.Props) {
+  const escapeTrigger = React.useRef<HTMLElement | null>(null)
+  return (
+    <MenuPrimitive.Root
+      data-slot="dropdown-menu"
+      {...props}
+      onOpenChange={(open, details) => {
+        onOpenChange?.(open, details)
+        if (details.isCanceled || (!open && details.reason === 'trigger-hover')) return
+        escapeTrigger.current =
+          !open && details.reason === 'escape-key' && details.trigger instanceof HTMLElement
+            ? details.trigger
+            : null
+      }}
+      onOpenChangeComplete={(open) => {
+        onOpenChangeComplete?.(open)
+        if (open) return
+        const trigger = escapeTrigger.current
+        escapeTrigger.current = null
+        if (!trigger) return
+        requestAnimationFrame(() => {
+          const doc = trigger.ownerDocument
+          if (
+            trigger.isConnected &&
+            doc.activeElement === doc.body &&
+            trigger.getAttribute('aria-expanded') !== 'true'
+          )
+            trigger.focus({ preventScroll: true })
+        })
+      }}
+    />
+  )
 }
 
 function DropdownMenuPortal({ ...props }: MenuPrimitive.Portal.Props) {

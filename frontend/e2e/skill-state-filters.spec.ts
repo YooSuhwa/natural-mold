@@ -112,6 +112,11 @@ test.describe('Skill state filters', () => {
       return route.fulfill({ status: 404, json: { detail: url.pathname } })
     })
 
+    await page.route('**/api/resources/skill/permissions', (route) =>
+      route.fulfill({
+        json: { items: skills.map(({ id }) => ({ id, my_permissions: ['can_view', 'can_edit'] })) },
+      }),
+    )
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/skills')
 
@@ -134,6 +139,26 @@ test.describe('Skill state filters', () => {
       await selectAll.tap()
       await expect(selectAll).toHaveAttribute('aria-checked', 'false')
     }
+    await page.setViewportSize({ width: 320, height: 900 })
+    const more = page.getByRole('button', { name: 'Credential Setup 추가 작업' })
+    await more.focus()
+    await page.keyboard.press('Enter')
+    const item = page.getByRole('menuitem').first()
+    await expect(item).toBeVisible()
+    await item.scrollIntoViewIfNeeded()
+    const rect = await item.boundingBox()
+    if (!rect) throw new Error('Missing menu bounds')
+    await page.keyboard.press('Escape')
+    await expect(more).toBeFocused()
+    await expect(item).toBeHidden()
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    await page.keyboard.press('Enter')
+    await expect(item).toBeVisible()
+    await expect(item).toBeFocused()
+    await item.hover()
+    await expect.poll(() => item.evaluate((el) => el.matches(':hover'))).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(more).toBeFocused()
     if (viewport) await page.setViewportSize(viewport)
     await page.getByRole('button', { name: '자격증명 필요 1개' }).click()
 
