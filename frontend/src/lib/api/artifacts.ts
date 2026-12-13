@@ -45,8 +45,11 @@ export function getArtifactTextContent(
   )
 }
 
-export async function getArtifactArrayBuffer(url: string): Promise<ArrayBuffer> {
-  const blob = await apiFetchBinary(url)
+export async function getArtifactArrayBuffer(
+  url: string,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer> {
+  const blob = await apiFetchBinary(url, signal)
   return blob.arrayBuffer()
 }
 

@@ -326,6 +326,20 @@ describe('fileItemToBrief', () => {
 })
 
 describe('MessageAttachmentItem', () => {
+  it.each([
+    ['hml', 'application/x-hwpml'],
+    ['odt', 'application/vnd.oasis.opendocument.text'],
+    ['ppt', 'application/vnd.ms-powerpoint'],
+  ])('keeps %s uploads text-only', async (extension, mime_type) => {
+    const user = userEvent.setup()
+    render(
+      <MessageAttachmentItem brief={brief({ filename: 'attachment.' + extension, mime_type })} />,
+    )
+    await user.click(screen.getByRole('button', { name: /attachment/ }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText('hello from a text attachment')).toBeVisible()
+    expect(dialog.queryByRole('button', { name: '문서 보기' })).toBeNull()
+  })
   it('renders an image attachment via the shared ChatImage viewer', () => {
     render(<MessageAttachmentItem brief={brief()} />)
 

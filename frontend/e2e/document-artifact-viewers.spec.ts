@@ -1176,6 +1176,58 @@ test.describe('Document artifact viewers', () => {
     }
   })
 
+  test('limits access to uploaded Hangul pages when text extraction fails', async ({ page }) => {
+    const name = '추출 권한 확인.hwpx'
+    const generated = await api.post(API_BASE + '/api/documents/generate-hwpx', {
+      headers: setup.csrfHeaders,
+      data: {
+        request_id: randomUUID(),
+        target_conversation_id: setup.conversationId,
+        title: '추출 권한 확인',
+        paragraphs: ['담당자 김하늘'],
+      },
+    })
+    if (!test.info().config.metadata.requireEngines && generated.status() === 503) return
+    expect(generated.status(), await generated.text()).toBe(201)
+    const original = await api.get(
+      API_BASE + '/api/artifacts/' + (await generated.json()).artifact_id + '/download',
+    )
+    expect(original.status()).toBe(200)
+    await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
+    await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: '파일 첨부' }).click(),
+    ])
+    await chooser.setFiles({ name, mimeType: 'application/x-hwpx', buffer: await original.body() })
+    await expect(page.getByText(name).first()).toBeVisible()
+    await waitForAcceptedRunStart(page, setup.conversationId, () =>
+      sendMessage(page, '이 첨부 문서 제목을 알려 주세요.'),
+    )
+    const message = page.locator('[data-moldy-message-role="user"]').last()
+    await message.getByRole('button', { name: name + ' 파일 열기' }).click({ timeout: 25000 })
+    const dialog = page.getByRole('dialog', { name })
+    const layout = dialog.getByRole('img', { name })
+    const toggle = dialog.getByRole('button', { name: '추출한 글 보기' })
+    await expect(layout).toBeVisible({ timeout: 20000 })
+    const endpoint = /\/api\/uploads\/[^/]+\/content$/
+    let status = 503
+    await page.route(endpoint, (route) =>
+      route.fulfill({ status, json: { detail: 'unavailable' } }),
+    )
+    await toggle.click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    const restore = dialog.getByRole('button', { name: '문서 보기' })
+    await restore.click()
+    await expect(layout).toBeVisible()
+    status = 404
+    await toggle.click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await expect(restore).toHaveCount(0)
+    await expect(layout).toHaveCount(0)
+    await page.unroute(endpoint)
+  })
+
   test('highlights one line in a rotated PDF copy and preserves uploaded bytes', async ({
     page,
   }) => {

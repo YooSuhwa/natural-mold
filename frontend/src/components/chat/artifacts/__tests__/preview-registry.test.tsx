@@ -92,6 +92,15 @@ describe('getArtifactPreviewProvider', () => {
   it('selects document viewer providers for office and HWP artifacts', () => {
     expect(
       getArtifactPreviewProvider(
+        artifact({
+          artifact_kind: 'data',
+          extension: 'xls',
+          mime_type: 'application/vnd.ms-excel',
+        }),
+      ).id,
+    ).toBe('xlsx')
+    expect(
+      getArtifactPreviewProvider(
         artifact({ artifact_kind: 'document', mime_type: 'application/x-hwpx', extension: 'hwpx' }),
       ).id,
     ).toBe('hwp-hwpx')

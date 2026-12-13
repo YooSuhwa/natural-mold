@@ -4,12 +4,14 @@ import { resolveImageUrl } from '@/lib/utils'
 import type { ArtifactSummary } from '@/lib/types'
 
 export function useArtifactArrayBuffer(artifact: ArtifactSummary) {
-  return useQuery({
+  const privateUpload = !artifact.version_id && !artifact.conversation_id
+  const query = useQuery({
     queryKey: artifactKeys.binary(artifact.id, artifact.version_id),
-    queryFn: async () => {
+    queryFn: async (ctx) => {
       const url = resolveImageUrl(artifact.preview_url) ?? artifact.preview_url
-      return getArtifactArrayBuffer(url)
+      return getArtifactArrayBuffer(url, privateUpload ? ctx.signal : undefined)
     },
-    staleTime: 30_000,
+    ...(privateUpload ? { gcTime: 0, retry: false, staleTime: 0 } : { staleTime: 30_000 }),
   })
+  return privateUpload && query.isFetching ? { ...query, data: undefined, isLoading: true } : query
 }
