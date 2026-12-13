@@ -184,7 +184,10 @@ async def test_refresh_logout_serialized(maker, monkeypatch, first):
         await auth_service.rotate_refresh(db, other, _request())
 
 
-async def test_legacy_refresh_race_attaches_one_login_and_preserves_the_other(maker, monkeypatch):
+@pytest.mark.parametrize("tabs", [2, 3])
+async def test_legacy_refresh_race_attaches_one_login_and_preserves_the_other(
+    maker, monkeypatch, tabs
+):
     from app.auth import jwt
     from app.models.login_session import LoginSession
 
@@ -197,7 +200,7 @@ async def test_legacy_refresh_race_attaches_one_login_and_preserves_the_other(ma
         await db.commit()
     monkeypatch.setattr(jwt, "_now", lambda: now)
     assert jwt.decode_token(legacy, expected_type="refresh").sid is None
-    start = asyncio.Barrier(2)
+    start = asyncio.Barrier(tabs)
 
     async def renew():
         async with maker() as db:
@@ -209,8 +212,9 @@ async def test_legacy_refresh_race_attaches_one_login_and_preserves_the_other(ma
             assert jwt.decode_token(csrf, expected_type="csrf").sid == sid
             return sid
 
-    one, two = await asyncio.wait_for(asyncio.gather(renew(), renew()), 15)
-    assert one == two
+    logins = await asyncio.wait_for(asyncio.gather(*(renew() for _ in range(tabs))), 15)
+    assert len(set(logins)) == 1
+    one = logins[0]
     async with maker() as db:
         assert (
             await db.scalar(

@@ -213,9 +213,9 @@ def _invalid_refresh() -> AppError:
 async def _find_race_chain_head(
     db: AsyncSession, row: RefreshToken, request: Request, now: datetime
 ) -> RefreshToken | None:
-    """Resolve a revoked row to its live chain head if this is a tab-race.
+    """Follow one eligible link in a concurrent refresh chain.
 
-    Returns the active replacement when ALL of the following hold; the
+    Returns the next replacement when ALL of the following hold; the
     caller chain-rotates from it instead of triggering mass-revoke:
 
     1. ``row.replaced_by_id`` is set (row was *rotated*, not logged out
@@ -225,7 +225,8 @@ async def _find_race_chain_head(
        binding that blocks a stolen-cookie attacker on a different
        browser. Not cryptographic, but materially raises the bar over
        "any presenter of the stale token wins".
-    4. The replacement row itself is still active and unexpired.
+    4. The replacement is unexpired and either active or itself rotated.
+       The caller locks each link and repeats these checks until an active row.
 
     Any other revoked-row presentation returns ``None`` ⇒ caller treats
     it as a replay attack and burns the user's whitelist.
@@ -243,10 +244,17 @@ async def _find_race_chain_head(
     replacement = (
         await db.execute(select(RefreshToken).where(RefreshToken.id == row.replaced_by_id))
     ).scalar_one_or_none()
-    if replacement is None or replacement.revoked_at is not None:
+    if replacement is None or (
+        replacement.revoked_at is not None and replacement.replaced_by_id is None
+    ):
         return None
-    if replacement.user_id != row.user_id or (
-        row.login_session_id is not None and replacement.login_session_id != row.login_session_id
+    if (
+        replacement.user_id != row.user_id
+        or replacement.auth_method != row.auth_method
+        or (
+            row.login_session_id is not None
+            and replacement.login_session_id != row.login_session_id
+        )
     ):
         return None
     if _aware(replacement.expires_at) <= now:
@@ -321,7 +329,7 @@ async def rotate_refresh(
 
     * **Live** — normal path: revoke the locked row, mint replacement,
       link ``old.replaced_by_id``.
-    * **Race** — row is revoked but its replacement is still active and
+    * **Race** — row is revoked but its rotation chain is intact and
       the request looks like a tab-race (see :func:`_find_race_chain_head`).
       Follow the chain forward and retry. Bounded by ``_MAX_CHAIN_FOLLOW``.
     * **Replay** — row is revoked with no eligible race chain. Burn the
