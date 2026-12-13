@@ -6,7 +6,6 @@ import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test
 import { getE2EAuthStatePath } from '../../scripts/e2e-lane-contract.mjs'
 import { expect, API_BASE, apiGetJson, apiPostJson, isRecord, type CsrfHeaders } from '../fixtures'
 
-
 export const CAPTURE_ROOT = path.join('..', 'output', 'captures')
 export const DESKTOP_VIEWPORT = { width: 1440, height: 960 } as const
 
@@ -138,7 +137,6 @@ export async function settle(page: Page, ms = 800): Promise<void> {
   await page.waitForTimeout(ms)
 }
 
-
 export async function installDocxSkill(
   request: APIRequestContext,
   csrfHeaders: CsrfHeaders,
@@ -179,7 +177,7 @@ export async function createRichAgent(
   const toolIds = await systemToolIds(request, 3)
   const child = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
     name: '예약 처리 보조',
-    description: '수업 예약/취소 전용 서브에이전트',
+    description: '수업 예약/취소 전용 하위 에이전트',
     system_prompt: '예약과 취소만 전담합니다.',
     model_id: modelId,
   })
@@ -214,7 +212,7 @@ export async function createConfiguredAgent(
   const toolIds = await systemToolIds(request, 3)
   const child = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
     name: '예약 처리 보조',
-    description: '수업 예약/취소 전용 서브에이전트',
+    description: '수업 예약/취소 전용 하위 에이전트',
     system_prompt: '예약과 취소만 전담합니다.',
     model_id: modelId,
   })

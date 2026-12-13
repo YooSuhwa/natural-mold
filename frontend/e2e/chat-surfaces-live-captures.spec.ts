@@ -179,12 +179,12 @@ test.describe('Live chat surface captures', () => {
     test.setTimeout(120_000)
     const prompt = 'Create an agent named SurfaceBot that summarizes product feedback.'
     await page.goto(`/agents/new/conversational?initialMessage=${encodeURIComponent(prompt)}`)
-    await expect(page.getByText(/세션 #/)).toBeVisible({ timeout: 30_000 })
+    await expect(page).toHaveURL(/[?&]sessionId=[\da-f-]+/i, { timeout: 30_000 })
     await expect(userMessageBubble(page, prompt).first()).toBeVisible()
 
     await waitForBodySignal(
       page,
-      /진행 상황|프로젝트 초기화|오류|error|quota|rate|한도|System LLM/,
+      /\/8 단계 완료|프로젝트 초기화|오류|error|quota|rate|한도|System LLM/,
       75_000,
     )
     await waitForStreamToSettle(page)

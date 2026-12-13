@@ -1,3 +1,5 @@
+import { checkDesignSurface } from './helpers/design-baseline'
+import { designRoutes } from './helpers/design-routes'
 import { scriptedModelId } from './helpers/scripted-model'
 import { E2E_USER_NAME, expect, isRecord, loginApi, test } from './fixtures'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
@@ -26,6 +28,26 @@ test.beforeEach(async ({ page }) => {
 })
 
 test.describe('Smoke Test - Static Pages', () => {
+  for (const entry of designRoutes) {
+    test(
+      entry.route + ' retains accessible controls and readable type at 1440px and 320px',
+      async ({ page }) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await checkDesignSurface(page, entry)
+      },
+    )
+  }
+
+  test('an unavailable public conversation has a single main region with a way home', async ({
+    page,
+  }) => {
+    await page.goto('/shared/unavailable-example')
+    const main = page.getByRole('main')
+    await expect(main).toHaveCount(1)
+    await expect(main.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(main.getByRole('link')).toHaveAttribute('href', '/')
+  })
+
   test('/ - dashboard loads without errors', async ({ page, errors }) => {
     await page.goto('/')
     await page.waitForLoadState('domcontentloaded')
@@ -183,7 +205,8 @@ test.describe('Smoke Test - Dynamic Pages', () => {
     await expect(page.locator('header input').first()).toHaveValue('업무 정리 도우미')
     await expect(main.getByText('시스템 프롬프트')).toBeVisible()
     await expect(main.getByRole('button', { name: '저장' })).toBeVisible()
-    await expect(main.getByRole('button', { name: '에이전트 삭제' })).toBeVisible()
+    await expect(main.getByRole('button', { name: '에이전트 더 보기' })).toBeVisible()
+    await expect(main.getByRole('button', { name: '에이전트 삭제' })).toHaveCount(0)
 
     expect(errors.console).toEqual([])
     expect(errors.network).toEqual([])
@@ -413,7 +436,7 @@ test.describe('Smoke Test - Dialogs', () => {
     await page.goto(`/agents/${agentId}/settings`)
     await page.waitForLoadState('domcontentloaded')
 
-    await expect(page.getByRole('tab', { name: 'Fix 에이전트' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: '말로 고치기' })).toBeVisible()
     await expect(page.getByRole('heading', { name: '일정 관리 도우미 수정' })).toBeVisible()
     await expect(page.getByText('자연어로 에이전트를 수정하세요')).toBeVisible()
 
@@ -425,7 +448,8 @@ test.describe('Smoke Test - Dialogs', () => {
     await page.goto(`/agents/${agentId}/settings`)
     await page.waitForLoadState('domcontentloaded')
 
-    await page.getByRole('button', { name: '에이전트 삭제' }).click()
+    await page.getByRole('button', { name: '에이전트 더 보기' }).click()
+    await page.getByRole('menuitem', { name: '에이전트 삭제' }).click()
     const dialog = page.getByRole('alertdialog')
     await expect(dialog.getByText('에이전트를 삭제하시겠습니까?')).toBeVisible()
     await expect(
@@ -461,7 +485,7 @@ test.describe('Smoke Test - Conversational Creation', () => {
     await page.goto('/agents/new/conversational')
     await page.waitForLoadState('domcontentloaded')
 
-    await expect(page.getByRole('heading', { name: '에이전트 만들기' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '새 에이전트 만들기', level: 1 })).toBeVisible()
     await expect(page.getByRole('heading', { name: '자연어로 에이전트 만들기' })).toBeVisible()
     await expect(page.getByPlaceholder('메시지 입력...')).toBeVisible()
     await expect(page.getByRole('button', { name: '전송' })).toBeVisible()

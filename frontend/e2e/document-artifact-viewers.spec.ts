@@ -285,7 +285,7 @@ async function openArtifactViewer(page: Page, filename: string): Promise<void> {
 
 function artifactViewerPanel(page: Page, filename: string): Locator {
   return page
-    .getByRole('complementary')
+    .getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
     .filter({ has: page.getByRole('heading', { name: filename }) })
     .first()
 }

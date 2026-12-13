@@ -64,7 +64,7 @@ test.describe('Chat streaming render integrity', () => {
       await sendMessage(page, prompt)
 
       await expect(page.getByText('승인이 필요합니다').last()).toBeVisible({ timeout: 30_000 })
-      await expect(page.getByText('docx-document').last()).toBeVisible({ timeout: 15_000 })
+      await expect(page.getByTestId('approval-action-0').getByText('문서 만들기', { exact: true })).toBeVisible({ timeout: 15_000 })
       await expect(approveButton).toHaveCount(1)
 
       await installUserTextStabilityObserver(page, [prompt])
@@ -89,9 +89,9 @@ test.describe('Chat streaming render integrity', () => {
     test.setTimeout(180_000)
     const setup = await setupLangGraphV3Agent(request)
 
-    const GROUPED_TOOL = 'current_datetime'
+    const GROUPED_TOOL = '현재 시각 확인'
     const GROUPED_COUNT = 3
-    const SEPARATE_TOOL = 'resolve_relative_date'
+    const SEPARATE_TOOL = '날짜 계산'
     const FINAL_TEXT = 'E2E tool group rendering complete.'
     const COUNT_META = `${GROUPED_COUNT}회`
 
@@ -120,7 +120,7 @@ test.describe('Chat streaming render integrity', () => {
       await expect(separatePill).toContainText(SEPARATE_TOOL)
       await expect(groupContainer.locator('.moldy-tool-pill')).toHaveCount(0)
 
-      const groupToggle = groupContainer.getByRole('button', { name: 'Expand' })
+      const groupToggle = groupContainer.getByRole('button', { name: '펼치기' })
       await expect(groupToggle).toHaveCount(1)
       await expect(groupToggle).toHaveAttribute('aria-expanded', 'false')
 
@@ -189,7 +189,7 @@ test.describe('Chat streaming render integrity', () => {
         expect(ALL_DOMAINS).toContain(title)
       }
 
-      const groupToggle = groupContainer.getByRole('button', { name: 'Expand' }).first()
+      const groupToggle = groupContainer.getByRole('button', { name: '펼치기' }).first()
       await expect(groupToggle).toHaveAttribute('aria-expanded', 'false')
 
       await groupToggle.click()
@@ -254,10 +254,10 @@ test.describe('Chat streaming render integrity', () => {
         '2',
       )
       await expect(
-        page.getByTestId('approval-action-0').getByText('docx-document', { exact: true }),
+        page.getByTestId('approval-action-0').getByText('문서 만들기', { exact: true }),
       ).toBeVisible()
       await expect(
-        page.getByTestId('approval-action-1').getByText('docx-document', { exact: true }),
+        page.getByTestId('approval-action-1').getByText('문서 만들기', { exact: true }),
       ).toBeHidden()
       await expect(userBubbles).toHaveCount(1, { timeout: 15_000 })
 
@@ -279,11 +279,15 @@ test.describe('Chat streaming render integrity', () => {
       await expect(page.getByText(FINAL_TEXT_PARTIAL)).toHaveCount(0)
       expect(resumeCommands, 'resume must not fire after only one of two approvals').toEqual([])
 
+      await approveCard(1)
+      await expect(page.getByRole('button', { name: '1번 선택 바꾸기' })).toBeVisible()
+      await expect(page.getByRole('button', { name: '2번 선택 바꾸기' })).toBeVisible()
+      expect(resumeCommands, 'nothing is sent before explicit confirmation').toEqual([])
       const continuation = page.waitForResponse(
         (response) => Boolean(readAgUiRunInput(response.request(), setup.conversationId)?.resume?.length),
         { timeout: 60_000 },
       )
-      await approveCard(1)
+      await page.getByRole('button', { name: '결정 보내기', exact: true }).click()
       const physical = await acceptedPhysicalRun(request, await continuation)
       await waitForRunStatus(request, setup.conversationId, physical, 'completed')
       const persisted = (await apiGetJson(
@@ -299,7 +303,7 @@ test.describe('Chat streaming render integrity', () => {
       expect(persistedCallIds).toEqual(new Set(['call_e2e_hitl_multi_0', 'call_e2e_hitl_multi_1']))
       await expect(approveButtons).toHaveCount(0, { timeout: 30_000 })
       await expect(page.getByText(FINAL_TEXT_PARTIAL).last()).toBeVisible({ timeout: 60_000 })
-      const toolGroup = page.getByRole('button', { name: 'execute_in_skill 2회', exact: true })
+      const toolGroup = page.getByRole('button', { name: '스킬 실행 2회', exact: true })
       await expect(
         page.getByText('모든 액션을 결정했습니다', { exact: true }).or(toolGroup).first(),
       ).toBeVisible()

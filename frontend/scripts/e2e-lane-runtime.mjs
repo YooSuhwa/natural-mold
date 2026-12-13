@@ -195,6 +195,7 @@ export function independentJobBackendEnvironment(project, arguments_) {
     throw new Error('Run the independent chat job spec alone in scripted-full.')
   }
   return {
+    E2E_INDEPENDENT_JOBS_ENABLED: 'true',
     INDEPENDENT_CHAT_JOBS_ENABLED: 'true',
     CHAT_WORK_NOTIFICATIONS_ENABLED: 'true',
     CREDENTIAL_HTTP_ALLOWED_HOSTS: '127.0.0.1',

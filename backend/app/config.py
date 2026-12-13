@@ -255,6 +255,7 @@ class Settings(AuthzSettings):
     e2e_user_name: str = ""
     e2e_scripted_model_enabled: bool = False
     e2e_test_helpers_enabled: bool = False
+    e2e_independent_jobs_enabled: bool = False
     e2e_llm_base_url: str = ""
     e2e_llm_api_key: str = ""
     e2e_llm_model: str = ""

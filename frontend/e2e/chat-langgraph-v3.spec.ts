@@ -36,13 +36,13 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 
 async function expectRestoredSubagentResult(page: Page): Promise<void> {
   const details = page
-    .getByRole('button', { name: /서브 에이전트 세부 정보 열기|Open sub-agent details/ })
+    .getByRole('button', { name: /하위 에이전트 세부 정보 열기|Open sub-agent details/ })
     .first()
   await expect(details).toBeVisible({ timeout: 15_000 })
   await details.click()
-  const childRail = page.getByRole('complementary')
+  const childRail = page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
   await expect(childRail.getByText('E2E subagent scoped result ready.').first()).toBeVisible()
-  await childRail.getByRole('button', { name: 'Close panel' }).click()
+  await childRail.getByRole('button', { name: '패널 닫기' }).click()
 }
 
 test.describe('AG-UI chat runtime', () => {
@@ -82,7 +82,9 @@ test.describe('AG-UI chat runtime', () => {
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
         timeout: 30_000,
       })
-      await expect(page.getByText('docx-document').last()).toBeVisible({ timeout: 30_000 })
+      const card = page.getByTestId('approval-action-0')
+      await expect(card.getByText('문서 만들기', { exact: true })).toBeVisible({ timeout: 30_000 })
+      await expect(card).not.toContainText(/docx-document|execute_in_skill|skill_directory/)
       expect(runStartCommands).toHaveLength(1)
 
       const resumeRunId = await approveExecuteInSkill(page)
@@ -90,7 +92,8 @@ test.describe('AG-UI chat runtime', () => {
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
       await waitForArtifact(request, setup.conversationId, NOTES_FILE)
       await expectFinalTextVisible(page)
-      await test.step('open the restored subagent details', () => expectRestoredSubagentResult(page))
+      await test.step('open the restored subagent details', () =>
+        expectRestoredSubagentResult(page))
 
       await page.setViewportSize(MOBILE_VIEWPORT)
       await expectNoHorizontalOverflow(page)
@@ -116,7 +119,7 @@ test.describe('AG-UI chat runtime', () => {
         last_opened_at: expect.any(String),
       })
       await expect(
-        page.getByRole('complementary').getByText('LangGraph v3 E2E Report'),
+        page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]')).getByText('LangGraph v3 E2E Report'),
       ).toBeVisible({ timeout: 20_000 })
       await page.setViewportSize(MOBILE_VIEWPORT)
       await expectNoHorizontalOverflow(page)
@@ -133,7 +136,7 @@ test.describe('AG-UI chat runtime', () => {
 
       await page.reload()
       await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 30_000 })
-      const reloadedArtifactRail = page.getByRole('complementary')
+      const reloadedArtifactRail = page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
       const reloadedReportButton = reloadedArtifactRail
         .getByRole('button', { name: new RegExp(REPORT_FILE) })
         .last()
@@ -149,8 +152,7 @@ test.describe('AG-UI chat runtime', () => {
         .poll(reportArtifactIsOpenOrListed, { timeout: 20_000, intervals: [500, 1000] })
         .toBe(true)
       await test.step('restore the delegated result after a completed conversation reload', () =>
-        expectRestoredSubagentResult(page),
-      )
+        expectRestoredSubagentResult(page))
       expect(runStartCommands).toHaveLength(1)
 
       const history = await apiGetJson(
@@ -177,7 +179,10 @@ test.describe('AG-UI chat runtime', () => {
         })
         await publicPage.goto(`${FRONTEND}/shared/${stringField(share, 'share_token', 'share')}`)
         await expect(publicPage.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 20_000 })
-        const sharedChildChip = publicPage.getByRole('button', { name: setup.childRuntimeName, exact: true })
+        const sharedChildChip = publicPage.getByRole('button', {
+          name: setup.childRuntimeName,
+          exact: true,
+        })
         await expect(sharedChildChip).toBeVisible()
         await expect(publicPage.getByText('E2E subagent scoped result ready.')).toHaveCount(0)
         await expect(publicPage.locator('textarea[data-moldy-composer-input]')).toHaveCount(0)
@@ -232,7 +237,9 @@ test.describe('AG-UI chat runtime', () => {
       const cancelResponsePromise = page.waitForResponse(
         (response) =>
           response.request().method() === 'POST' &&
-          response.url().includes(`/api/conversations/${setup.conversationId}/runs/${runId}/cancel`),
+          response
+            .url()
+            .includes(`/api/conversations/${setup.conversationId}/runs/${runId}/cancel`),
       )
 
       cancelClicked = true
