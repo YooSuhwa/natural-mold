@@ -270,7 +270,9 @@ class DocumentJobs:
             previous = (run.metadata_json or {}).get("document_evidence", [])
             unique = {}
             for item in [*previous, *items]:
-                unique[(item["ref"]["id"], item.get("page"), item.get("selection"))] = item
+                key = (item["ref"]["id"], item.get("page"), item.get("selection"))
+                if key not in unique or not item.get("omitted_reason"):
+                    unique[key] = item
             run.metadata_json = {
                 **(run.metadata_json or {}),
                 "document_evidence": list(unique.values())[-100:],

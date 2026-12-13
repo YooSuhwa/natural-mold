@@ -282,3 +282,32 @@ async def test_pdf_body_is_sent_once_for_two_ids_and_repeated_page_reads(tmp_pat
         receipts = await tools.fit(request, expanded, files, 8192)
         assert len(receipts) == 1 and receipts[0]["page"] == 3
         assert str([m.content for m in expanded]).count("LAST-ONLY") == 1
+
+
+@pytest.mark.asyncio
+async def test_budget_omission_cannot_create_citation(tmp_path):
+    import uuid
+    from types import SimpleNamespace
+
+    from app.agent_runtime.attachment_inputs import AttachmentFile, AttachmentInputs
+    from app.agent_runtime.document_tools import DocumentTools
+    from app.services.chat.document_inputs import evidence_for_run
+    from tests.test_attachment_inputs import _human, _ref
+
+    file = AttachmentFile(str(uuid.uuid4()), "a.txt", "text/plain", tmp_path / "a.txt")
+    tools = DocumentTools(AttachmentInputs({}, False))
+    human = _human("질문", [_ref(file, "text")])
+    expanded = [
+        human.model_copy(update={"content": [{"type": "text", "text": "file\n```\nSECRET"}]})
+    ]
+    receipts = await tools.fit(SimpleNamespace(messages=[human]), expanded, {file.id: file}, 512)
+    assert "SECRET" not in str(expanded)
+    assert receipts[0]["omitted_reason"] == "budget"
+    run = SimpleNamespace(
+        id=uuid.uuid4(),
+        metadata_json={"document_evidence": [{**receipts[0], "citation_id": "forged"}]},
+    )
+    [item] = await evidence_for_run(None, None, run)
+    assert set(item) == {"citation_id", "omitted_reason"}
+    assert item["citation_id"] != "forged"
+    assert item["omitted_reason"] == "budget"

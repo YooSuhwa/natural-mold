@@ -15,11 +15,13 @@ for(let r=range.s.r;r<=range.e.r;r++){
   const row = []
   for(let c=range.s.c;c<=range.e.c;c++){
     const cell=sheet[XLSX.utils.encode_cell({r,c})]
-    if (cell?.f && (cell.v == null || cell.t==='z' || cell.v==='')) formulas++
+    const pending = cell?.f && (cell.v == null || cell.t==='z' || cell.v==='')
+    if (pending) formulas++
     else if (cell?.t === 'e') errors++
     else if (cell?.v == null || cell.t==='z') blanks++
     else if (cell.t==='n' && Number.isFinite(cell.v)) {numbers++; sum+=cell.v}
-    if (row.length<16) row.push(String(cell?.v??'').slice(0,100))
+    if (row.length<16) row.push(pending ? {status:'uncalculated'} :
+      cell?.t === 'e' ? {status:'error'} : String(cell?.v??'').slice(0,100))
   }
   if(values.length<10 || r === range.e.r) values.push({row:r+1,values:row})
 }

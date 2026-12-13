@@ -172,6 +172,9 @@ async def evidence_for_run(
         key = ref["id"]
         selection = item.get("selection")
         citation_id = str(uuid.uuid5(run.id, f"{key}:{item.get('page')}:{selection}"))
+        if reason := item.get("omitted_reason"):
+            items.append({"citation_id": citation_id, "omitted_reason": reason})
+            continue
         try:
             if ref.get("document_kind"):
                 await resolve_documents(db, context, [ref])

@@ -136,7 +136,21 @@ class DocumentTools:
         }
         images = sum(ref.get("form") == "image" for ref in sources.values())
         remaining = input_limit(window, request)
-        receipts = []
+        receipts: list[dict[str, Any]] = []
+
+        def omit(
+            key: str, reason: str, location: int | None = None, selection: str | None = None
+        ) -> None:
+            if key in sources:
+                receipts.append(
+                    {
+                        "ref": sources[key],
+                        "page": location,
+                        "selection": selection,
+                        "omitted_reason": reason,
+                    }
+                )
+
         seen = set()
         supplied: dict[tuple[str, str, int | None, str | None, bool], str] = {}
 
@@ -172,7 +186,10 @@ class DocumentTools:
                 expanded[index] = original.model_copy(
                     update={"content": "[document result unavailable]"}
                 )
-                if key not in files or not remaining:
+                if key not in files:
+                    continue
+                if not remaining:
+                    omit(key, "budget", location, selection)
                     continue
                 current = await self.file(self.aliases[key])
                 token = segment(current, location, selection, image)
@@ -187,6 +204,12 @@ class DocumentTools:
                         or images >= MAX_IMAGES_PER_CALL
                         or remaining < 2048
                     ):
+                        omit(
+                            key,
+                            "vision" if self.inputs.supports_vision is not True else "budget",
+                            location,
+                            selection,
+                        )
                         continue
                     images += 1
                     remaining -= 2048
@@ -232,6 +255,16 @@ class DocumentTools:
                 block = blocks[offset + position]
                 if (
                     file
+                    and ref.get("form") in {"image", "image_no_vision"}
+                    and isinstance(block, dict)
+                    and block.get("type") != "image"
+                ):
+                    omit(
+                        key, "vision" if self.inputs.supports_vision is not True else "unavailable"
+                    )
+                    continue
+                if (
+                    file
                     and isinstance(block, dict)
                     and block.get("type") == "image"
                     and key not in seen
@@ -269,6 +302,7 @@ class DocumentTools:
                         )
                         locator = page
                     except ValueError:
+                        omit(key, "unavailable", page)
                         blocks[offset + position] = {
                             "type": "text",
                             "text": f"[{alias}: requested page unavailable]",
@@ -279,6 +313,7 @@ class DocumentTools:
                 excerpt = data[:allocation].decode(errors="ignore")
                 remaining -= len(excerpt.encode())
                 if not excerpt:
+                    omit(key, "budget", locator)
                     blocks[offset + position] = {
                         "type": "text",
                         "text": f"[{alias}: document budget unavailable]",
