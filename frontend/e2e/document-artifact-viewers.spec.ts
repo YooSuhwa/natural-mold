@@ -1737,22 +1737,23 @@ test.describe('Document artifact viewers', () => {
       page.getByRole('button', { name: '파일 첨부' }).click(),
     ])
     const name = '주문 자료.xlsx'
-    const uploading = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/uploads',
-    )
     await chooser.setFiles({
       name,
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       buffer,
     })
-    const uploaded = await uploading
+    await expect(page.getByText(name, { exact: true }).first()).toBeVisible()
+    const [uploaded, run] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/uploads',
+      ),
+      waitForAcceptedRunStart(page, room.id, () =>
+        sendMessage(page, '이 파일의 시트 이름을 알려 주세요.'),
+      ),
+    ])
     expect(uploaded.status()).toBe(201)
     const attachment = await uploaded.json()
     expect(attachment.id).toBeTruthy()
-    await expect(page.getByText(name, { exact: true }).first()).toBeVisible()
-    const run = await waitForAcceptedRunStart(page, room.id, () =>
-      sendMessage(page, '이 파일의 시트 이름을 알려 주세요.'),
-    )
     await waitForRunStatus(api, room.id, run, 'completed')
     await page
       .locator('[data-moldy-message-role="user"]')
