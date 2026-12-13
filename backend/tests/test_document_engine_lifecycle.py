@@ -73,3 +73,70 @@ async def test_cancel_does_not_return_partial_bytes_and_releases_slot(configured
     assert len(names) == 2
     assert await asyncio.wait_for(engine.run("create", "md", "docx", b"input"), timeout=3) == b"ok"
     assert names[2] != names[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["docx", "hwpx"])
+async def test_switch_after_validation_needs_retry_before_first_publication(
+    kind, client, monkeypatch, configured, tmp_path
+):
+    import uuid
+
+    from app.services.artifacts import hangul, office_generation
+    from tests.artifact_test_helpers import seed_artifact_conversation
+
+    cid, _ = await seed_artifact_conversation()
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "objects"))
+    word = kind == "docx"
+    attr = "document_engine_image" if word else "document_hangul_image"
+    old, new = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+    monkeypatch.setattr(settings, attr, old)
+    api = "/api/documents/generate-" + ("office" if word else "hwpx")
+    spec = {"paragraphs": ["서울"]}
+    body = {
+        "title": "출고",
+        "target_conversation_id": str(cid),
+        "request_id": str(uuid.uuid4()),
+        **({"document": {"kind": kind, **spec}} if word else spec),
+    }
+    builds = []
+
+    async def build(_):
+        builds.append(engine.image(kind))
+        if len(builds) == 1:
+            monkeypatch.setattr(settings, attr, new)
+            return b"interrupted"
+        return b"verified"
+
+    monkeypatch.setattr(office_generation if word else hangul, "build_document", build)
+    stopped = await client.post(api, json=body)
+    assert stopped.status_code == 503 and "DOCUMENT_ENGINE_CHANGED" in stopped.text
+    monkeypatch.setattr(settings, attr, old)
+    retry = await client.post(api, json=body)
+    assert retry.status_code == 201 and retry.json()["version_number"] == 1
+    monkeypatch.setattr(settings, attr, new)
+    replay = await client.post(api, json=body)
+    assert replay.status_code == 200 and replay.json() == retry.json()
+    assert builds == [old, old]
+    url = "/api/artifacts/" + retry.json()["artifact_id"] + "/download"
+    assert (await client.get(url)).content == b"verified"
+
+
+@pytest.mark.asyncio
+async def test_skill_discards_new_output_if_engine_switched(configured, monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    from app.services import verified_skill
+
+    async def build(_):
+        monkeypatch.setattr(settings, "document_engine_image", "sha256:" + "b" * 64)
+        return b"interrupted"
+
+    monkeypatch.setattr(settings, "document_hangul_image", "sha256:" + "d" * 64)
+    monkeypatch.setattr(verified_skill.office_generation, "build_document", build)
+    persist = Mock()
+    monkeypatch.setattr(verified_skill, "persist", persist)
+    draft = '{"title":"출고","document":{"kind":"docx","paragraphs":["서울"]}}'
+    result = await verified_skill.publish(tmp_path, "new", draft)
+    persist.assert_not_called()
+    assert result.startswith("Error")

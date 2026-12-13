@@ -325,5 +325,6 @@ async def generate(db: AsyncSession, context: OrgContext, body: OfficeRequest):
         name=f"{body.title}.{ext}",
         mime=DOCUMENT_MIMES[ext],
         build=lambda: build_document(body),
+        generation_target=ext,
         metadata={"engine": settings.document_engine_image, "spec_revision": 1},
     )

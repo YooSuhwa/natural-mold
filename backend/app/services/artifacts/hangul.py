@@ -149,5 +149,6 @@ async def generate(db: AsyncSession, context: OrgContext, body: HangulRequest):
         name=body.title + ".hwpx",
         mime=DOCUMENT_MIMES["hwpx"],
         build=lambda: build_document(body),
+        generation_target="hwpx",
         metadata={"engine": document_engine.image("hwpx"), "spec_revision": 1},
     )

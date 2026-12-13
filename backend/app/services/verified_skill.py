@@ -121,11 +121,12 @@ async def publish(root: Path, run: str, draft: str) -> str:
         ext, body = parse(draft)
         path = root / (body.title + "." + ext)
         if not await asyncio.to_thread(recover, path, run, draft):
+            pinned = document_engine.image(ext)
             if isinstance(body, hangul.HangulRequest):
                 data = await hangul.build_document(body)
             else:
                 data = await office_generation.build_document(body)
-            if not supported():
+            if not supported() or pinned != document_engine.image(ext):
                 raise ValueError
             await asyncio.to_thread(persist, data, path, run, draft)
         return json.dumps({"file": path.name, "checked": True}, ensure_ascii=False)

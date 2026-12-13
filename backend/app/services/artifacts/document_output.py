@@ -12,7 +12,7 @@ from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.config import settings
 from app.models.document_editing import DocumentCopyRequest
 from app.schemas.document_editing import EditorInput
-from app.services.artifacts import proposals, working_copies
+from app.services.artifacts import document_engine, proposals, working_copies
 
 
 class OutputRequest(EditorInput):
@@ -30,6 +30,7 @@ async def publish(
     mime: str,
     build: Callable[[], Awaitable[bytes]],
     metadata: dict,
+    generation_target: str | None = None,
     recheck: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[dict, bool]:
     digest = hashlib.sha256((operation + "\0" + body.model_dump_json()).encode()).hexdigest()
@@ -52,6 +53,8 @@ async def publish(
             return working_copies.version_result(
                 await proposals.version(db, item, prior.version_id)
             ), False
+        if generation_target and document_engine.image(generation_target) != metadata["engine"]:
+            raise HTTPException(503, "DOCUMENT_ENGINE_CHANGED")
         if not lock:
             data = await build()
     if not data:
