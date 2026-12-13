@@ -228,6 +228,7 @@ async def _find_race_chain_head(
     4. The replacement is unexpired and either active or itself rotated.
        The caller locks each link and repeats these checks until an active row.
 
+    A legacy predecessor of a signed-out login fails only that login.
     Any other revoked-row presentation returns ``None`` ⇒ caller treats
     it as a replay attack and burns the user's whitelist.
     """
@@ -244,18 +245,19 @@ async def _find_race_chain_head(
     replacement = (
         await db.execute(select(RefreshToken).where(RefreshToken.id == row.replaced_by_id))
     ).scalar_one_or_none()
-    if replacement is None or (
-        replacement.revoked_at is not None and replacement.replaced_by_id is None
-    ):
-        return None
     if (
-        replacement.user_id != row.user_id
+        replacement is None
+        or replacement.user_id != row.user_id
         or replacement.auth_method != row.auth_method
         or (
             row.login_session_id is not None
             and replacement.login_session_id != row.login_session_id
         )
     ):
+        return None
+    if replacement.revoked_at is not None and replacement.replaced_by_id is None:
+        if row.login_session_id is None and replacement.login_session_id is not None:
+            await _locked_session(db, row.user_id, replacement.login_session_id)
         return None
     if _aware(replacement.expires_at) <= now:
         return None
@@ -472,9 +474,30 @@ async def end_login(
         )
         if token is None or _aware(token.expires_at) <= datetime.now(UTC):
             return
-        if token.login_session_id is None:
-            if token.revoked_at is not None:
+        predecessors: list[RefreshToken] = []
+        while token.login_session_id is None and token.revoked_at is not None:
+            if token.replaced_by_id is None:
                 return
+            if len(predecessors) >= _MAX_CHAIN_FOLLOW:
+                raise _invalid_refresh()
+            successor = await db.scalar(
+                _lock_select(
+                    select(RefreshToken).where(
+                        RefreshToken.id == token.replaced_by_id,
+                        refresh_owned_by(user_id),
+                    ),
+                    db,
+                )
+            )
+            if (
+                successor is None
+                or successor.auth_method != token.auth_method
+                or _aware(successor.expires_at) <= datetime.now(UTC)
+            ):
+                raise _invalid_refresh()
+            predecessors.append(token)
+            token = successor
+        if token.login_session_id is None:
             login = LoginSession(
                 user_id=user_id, auth_method=token.auth_method, expires_at=token.expires_at
             )
@@ -484,6 +507,10 @@ async def end_login(
             token.revoked_at = datetime.now(UTC)
         else:
             login = await _locked_session(db, user_id, token.login_session_id)
+            if login.auth_method != token.auth_method:
+                raise _invalid_refresh()
+        for previous in predecessors:
+            previous.login_session_id = login.id
     else:
         login = await _locked_session(db, user_id, sid)
     login.revoked_at = datetime.now(UTC)
