@@ -24,7 +24,7 @@ from app.models.document_editing import DocumentCopyRequest, DocumentWorkingCopy
 from app.models.message_attachment import MessageAttachment
 from app.schemas.document_editing import MAX_EDIT_BYTES, EditorInput, Sha256
 from app.services.artifact_paths import artifact_kind_for
-from app.services.artifacts import document_engine, document_resources, hangul, proposals
+from app.services.artifacts import document_engine, document_resources, proposals, structured_edits
 from app.services.artifacts.proposal_objects import persist_bytes
 from app.services.document_jobs import DOCUMENT_MIMES
 from app.storage.paths import ForeignTenantPathError, upload_file_path
@@ -144,7 +144,7 @@ async def create_working_copy(
         raise file_not_found()
     name = Path(attachment.filename).name
     ext = Path(name).suffix.lower()[1:]
-    binary = ext == "hwpx" and document_engine.enabled(ext)
+    binary = ext in {"hwpx", "docx", "pptx", "xlsx", "pdf"} and document_engine.enabled(ext)
     if (not binary and ext not in {"md", "markdown", "html", "htm"}) or any(
         ord(c) < 32 or c == "\\" for c in name
     ):
@@ -155,7 +155,7 @@ async def create_working_copy(
             if (
                 body.resources
                 or len(data) > 4 * 1024**2
-                or not await asyncio.to_thread(hangul.fields, data)
+                or not await structured_edits.get_fields(data, ext)
             ):
                 raise ValueError("Unsupported form")
         except (ValueError, KeyError):
@@ -204,7 +204,9 @@ async def create_working_copy(
             target.id,
             target.agent_id,
             name=name,
-            mime=DOCUMENT_MIMES[ext]
+            mime="application/pdf"
+            if ext == "pdf"
+            else DOCUMENT_MIMES[ext]
             if binary
             else "text/html"
             if name.lower().endswith((".html", ".htm"))

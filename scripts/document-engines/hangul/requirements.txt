@@ -7,3 +7,4 @@ python-hwpx==7.3.1
 qrcode==8.2
 resvg_py==0.5.0
 xlrd==2.0.2
+pypdfium2==5.15.2

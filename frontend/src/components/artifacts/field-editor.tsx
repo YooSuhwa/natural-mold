@@ -22,12 +22,13 @@ import type { ArtifactSummary } from '@/lib/types'
 
 type Field = {
   index: number
-  kind: 'cell'
-  table: number
-  row: number
-  column: number
   value: string
-}
+} & (
+  | { kind: 'pdf'; page: number }
+  | { kind: 'cell'; table: number; row: number; column: number }
+  | { kind: 'word' | 'slide'; run: number; slide: number }
+  | { kind: 'number'; sheet: string; address: string }
+)
 type Draft = { id: string; version_id: string; sha256: string; fields: Field[] }
 type Props = {
   artifact: ArtifactSummary
@@ -134,11 +135,13 @@ export function FieldEditor({ artifact, target, upload, onSaved }: Props) {
   )
     return null
   const error =
-    action.error instanceof ApiError && action.error.status === 409
-      ? t('conflict')
-      : draft
-        ? t('saveFailed')
-        : t('openFailed')
+    action.error instanceof ApiError && action.error.message === 'PDF_NO_TEXT'
+      ? t('pdfNoText')
+      : action.error instanceof ApiError && action.error.status === 409
+        ? t('conflict')
+        : draft
+          ? t('saveFailed')
+          : t('openFailed')
   return (
     <>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => action.mutate('open')}>
@@ -162,9 +165,37 @@ export function FieldEditor({ artifact, target, upload, onSaved }: Props) {
               (review ? edited : draft.fields).map((f) => (
                 <label key={f.index} className="grid gap-1 text-sm">
                   <span className="text-muted-foreground">
-                    {t('cellAddress', { table: f.table, row: f.row, column: f.column })}
+                    {f.kind === 'pdf'
+                      ? t('pageLine', { page: f.page, content: f.value })
+                      : f.kind === 'number'
+                        ? t('numericAddress', { sheet: f.sheet, address: f.address })
+                        : f.kind === 'word'
+                          ? t('wordAddress', { run: f.run })
+                          : f.kind === 'slide'
+                            ? t('slideAddress', { slide: f.slide, run: f.run })
+                            : f.kind === 'cell'
+                              ? t('cellAddress', { table: f.table, row: f.row, column: f.column })
+                              : null}
                   </span>
-                  {review ? (
+                  {f.kind === 'pdf' ? (
+                    review ? (
+                      <strong>{t('highlight')}</strong>
+                    ) : (
+                      <input
+                        aria-label={t('pageLine', { page: f.page, content: f.value })}
+                        type="checkbox"
+                        disabled={busy}
+                        checked={changes[f.index] === 'highlight'}
+                        onChange={(e) => {
+                          key.current = null
+                          setChanges({
+                            ...changes,
+                            [f.index]: e.target.checked ? 'highlight' : f.value,
+                          })
+                        }}
+                      />
+                    )
+                  ) : review ? (
                     <span className="break-words">
                       <del>{f.value || t('emptyCell')}</del> →{' '}
                       <strong>{changes[f.index] || t('emptyCell')}</strong>
@@ -172,7 +203,9 @@ export function FieldEditor({ artifact, target, upload, onSaved }: Props) {
                   ) : (
                     <Input
                       disabled={busy}
-                      maxLength={45}
+                      maxLength={
+                        f.kind === 'cell' ? 45 : f.kind === 'slide' ? f.value.length : 1000
+                      }
                       value={changes[f.index] ?? f.value}
                       onChange={(e) => {
                         key.current = null

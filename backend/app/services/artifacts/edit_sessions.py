@@ -37,8 +37,10 @@ def capabilities() -> dict:
         for ext in TEXT_FORMATS
     }
 
-    if document_engine.enabled("hwpx"):
-        result["hwpx"] = {
+    for filetype in ("hwpx", "docx", "pptx", "xlsx", "pdf"):
+        if not document_engine.enabled(filetype):
+            continue
+        result[filetype] = {
             "view": True,
             "select": True,
             "edit": True,

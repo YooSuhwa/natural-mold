@@ -22,13 +22,23 @@ def main():
         ("convert", "md", "docx"),
         *(("convert", ext, "pdf") for ext in ("docx", "pptx", "xlsx", "md", "html")),
         ("render", "pptx", "png"),
+        ("check", "docx", "docx"),
+        ("check", "pptx", "pptx"),
+        ("edit", "xlsx", "xlsx"),
     }:
         raise ValueError("Invalid operation")
     with tempfile.TemporaryDirectory() as folder:
         os.chdir(folder)
         src, dst = Path(f"input.{source}"), Path(f"result.{target}")
         src.write_bytes(base64.b64decode(request["data"], validate=True))
-        if verb == "render":
+        if verb == "check":
+            dst = src
+            args = ["docs", "check", str(src)] if source=="docx" else ["slides", "audit", str(src)]
+        elif verb == "edit":
+            ops = [{"op":"set_cell","address":i["address"],"expectedValue":int(i["before"]),"value":int(i["after"])} for i in request["changes"]]
+            Path("ops.json").write_text(json.dumps(ops))
+            args = ["sheet", "apply", str(src), "--ops", "ops.json", "--out", str(dst)]
+        elif verb == "render":
             args = ["render", str(src), "--out", "pages"]
             dst = Path("pages/input-01.png")
         elif verb == "create" or target == "pdf":

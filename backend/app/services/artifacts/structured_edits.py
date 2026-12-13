@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import json
 import uuid
 from datetime import timedelta
 
@@ -14,7 +15,7 @@ from sqlalchemy.orm import undefer
 from app.authz.org_context import OrgContext
 from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
 from app.schemas.document_editing import EditorInput, Sha256
-from app.services.artifacts import document_engine, file_proposals, hangul, proposals
+from app.services.artifacts import document_engine, file_proposals, hangul, office_fields, proposals
 
 
 class FieldEdit(EditorInput):
@@ -40,16 +41,29 @@ class Request(EditorInput):
 
 def engine(artifact: ConversationArtifact) -> str:
     ext = artifact.extension or ""
-    if ext != "hwpx" or not document_engine.enabled(ext):
+    if ext not in {"hwpx", "docx", "pptx", "xlsx", "pdf"} or not document_engine.enabled(ext):
         raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
     if artifact.size_bytes > 4 * 1024**2:
         raise HTTPException(413, "DOCUMENT_TOO_LARGE")
     return document_engine.image(ext)
 
 
+async def get_fields(data: bytes, ext: str) -> list[dict]:
+    if ext == "pdf":
+        if not data.startswith(b"%PDF-"):
+            raise ValueError("Invalid PDF")
+        items = json.loads(await document_engine.run("fields", "pdf", "pdf", data))
+        if not items:
+            raise HTTPException(422, "PDF_NO_TEXT")
+        return items
+    if ext == "hwpx":
+        return await asyncio.to_thread(hangul.fields, data)
+    return await asyncio.to_thread(office_fields.fields, data, ext)
+
+
 async def read(artifact: ConversationArtifact, data: bytes) -> list[dict]:
     try:
-        fields = await asyncio.to_thread(hangul.fields, data)
+        fields = await get_fields(data, artifact.extension or "")
         if len(fields) > 500 or not fields:
             raise ValueError("Unsupported targets")
         return fields
@@ -72,11 +86,33 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
         field = indexed.get(change.index)
         if field is None or field["value"] != change.before:
             raise HTTPException(409, "TARGET_CHANGED")
-        if len(change.after) > 45:
+        if field["kind"] == "number" and not office_fields.INTEGER.fullmatch(change.after):
+            raise HTTPException(422, "INVALID_NUMBER")
+        if field["kind"] == "slide" and len(change.after) > len(change.before):
+            raise HTTPException(422, "SLIDE_TEXT_OVERFLOW")
+        if field["kind"] == "cell" and len(change.after) > 45:
             raise HTTPException(422, "CELL_TOO_LONG")
     changes = [c.model_dump() for c in body.changes]
-    after = await document_engine.run("edit", "hwpx", "hwpx", data, changes=changes)
+    ext = artifact.extension or ""
     try:
+        if ext == "pdf":
+            if any(c.after != "highlight" for c in body.changes):
+                raise ValueError("Only highlight is supported")
+            result = await document_engine.run("edit", ext, ext, data, changes=changes)
+            if not result.startswith(data):
+                raise ValueError("PDF source changed")
+            return result
+        if ext in {"docx", "pptx", "xlsx"}:
+            edits = [{**indexed[c.index], **c.model_dump()} for c in body.changes]
+            if ext == "xlsx":
+                result = await document_engine.run("edit", ext, ext, data, changes=edits)
+                await asyncio.to_thread(office_fields.verify_sheet, data, result, edits)
+                return result
+            result = await asyncio.to_thread(office_fields.replace_runs, data, ext, edits)
+            if await document_engine.run("check", ext, ext, result) != result:
+                raise ValueError("Unexpected result")
+            return result
+        after = await document_engine.run("edit", "hwpx", "hwpx", data, changes=changes)
         await asyncio.to_thread(hangul.check_edit, data, after, changes)
     except (ValueError, IndexError, KeyError) as exc:
         raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED") from exc

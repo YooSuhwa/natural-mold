@@ -119,3 +119,47 @@ async def test_real_generation(client, request_body, monkeypatch, spec):
     if spec["kind"] == "docx":
         with pytest.raises(HTTPException, match="DOCUMENT_RENDERER_UNAVAILABLE"):
             await document_engine.run("convert", "docx", "pdf", data)
+
+
+@pytest.mark.skipif(
+    not os.getenv("TEST_DOCUMENT_ENGINE_IMAGE"), reason="Requires isolated GenOffice image"
+)
+@pytest.mark.parametrize(
+    ("spec", "original", "replacement"),
+    [
+        (SPECS[0], "확인일 12월 18일", "확인일 12월 21일"),
+        (SPECS[1], "12월 18일", "12월 21일"),
+        (SPECS[2], "120", "130"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_real_structured_edit(client, request_body, monkeypatch, spec, original, replacement):
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_engine_image", os.environ["TEST_DOCUMENT_ENGINE_IMAGE"])
+    result = (await client.post(PATH, json={**request_body, "document": spec})).json()
+    url = f"/api/artifacts/{result['artifact_id']}"
+    response = await client.get(url + "/edit-fields", params={"version_id": result["version_id"]})
+    assert response.status_code == 200, response.text
+    slot = next(f for f in response.json()["fields"] if f["value"] == original)
+    req = {
+        "request_id": str(uuid.uuid4()),
+        "base_sha256": result["sha256"],
+        "base_version_id": result["version_id"],
+        "changes": [{"index": slot["index"], "before": original, "after": replacement}],
+    }
+    proposed = await client.post(url + "/field-proposals", json=req)
+    assert proposed.status_code == 202, proposed.text
+    row = proposed.json()
+    confirmation = {k: row[k] for k in ("base_version_id", "request_id", "digest")}
+    commit = await client.post(url + f"/proposals/{row['proposal_id']}/commit", json=confirmation)
+    assert commit.status_code == 201, commit.text
+    fresh = await client.get(
+        url + "/edit-fields", params={"version_id": commit.json()["version_id"]}
+    )
+    assert fresh.json()["fields"] == [
+        {**f, "value": replacement} if f == slot else f for f in response.json()["fields"]
+    ]
+    if spec["kind"] == "xlsx":
+        data = (await client.get(url + "/download")).content
+        _, numbers, _ = office_checks.sheet_values(office_checks.check_office(data, "xlsx"))
+        assert (numbers["B5"], numbers["D5"]) == ("251", "251000")

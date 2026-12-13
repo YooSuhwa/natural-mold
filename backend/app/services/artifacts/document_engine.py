@@ -16,7 +16,11 @@ LIMIT = asyncio.Semaphore(2)
 
 
 def image(target: str) -> str:
-    return settings.document_hangul_image if target == "hwpx" else settings.document_engine_image
+    return (
+        settings.document_hangul_image
+        if target in {"hwpx", "pdf"}
+        else settings.document_engine_image
+    )
 
 
 def enabled(target: str = "docx") -> bool:
@@ -32,7 +36,8 @@ def enabled(target: str = "docx") -> bool:
 async def run(
     action: str, source: str, target: str, data: bytes, *, changes: list[dict] | None = None
 ) -> bytes:
-    if not enabled(target):
+    engine_key = source if target == "pdf" and action == "convert" else target
+    if not enabled(engine_key):
         raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
     if len(data) > MAX_EDIT_BYTES:
         raise HTTPException(413, "DOCUMENT_TOO_LARGE")
@@ -64,7 +69,7 @@ async def run(
             "--cpus=2",
             "--pids-limit=128",
             "--user=1001:1001",
-            image(target),
+            image(engine_key),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,

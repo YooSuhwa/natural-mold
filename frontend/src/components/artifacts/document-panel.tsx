@@ -68,7 +68,10 @@ function ActiveEditor({
 
 export function DocumentPanel(props: Props) {
   const { artifact, target, children } = props
-  if (target && artifact.extension?.toLowerCase() === 'hwpx') {
+  if (
+    target &&
+    ['hwpx', 'docx', 'pptx', 'xlsx', 'pdf'].includes(artifact.extension?.toLowerCase() ?? '')
+  ) {
     return (
       <>
         <FieldEditor

@@ -45,6 +45,10 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         os.chdir(work)
         action=job["action"]
+        if job.get("target")=="pdf":
+            from pdf_fields import process
+            sys.stdout.buffer.write(process(job,data))
+            return
         if action=="create":
             Path("input.json").write_bytes(data)
             call(sys.executable,STUDIO/"build.py","input.json","result.hwpx")

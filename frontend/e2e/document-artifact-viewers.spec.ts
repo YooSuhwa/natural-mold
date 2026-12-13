@@ -681,6 +681,23 @@ test.describe('Document artifact viewers', () => {
         ).toBeVisible({ timeout: 30000 })
       }
       await screenshot(page, captureDir, 'genoffice-' + document.kind + '.png')
+      const open = panel.getByRole('button', { name: '항목 편집' })
+      const modal = page.getByRole('dialog').last()
+      const [before, after] =
+        document.kind === 'xlsx'
+          ? ['120', '130']
+          : document.kind === 'pptx'
+            ? ['120건', '130건']
+            : ['서울 120건', '서울 130건']
+      await open.click()
+      await modal.locator('input[value="' + before + '"]').fill(after)
+      await modal.getByRole('button', { name: '변경 검토' }).click()
+      await expect(modal.getByText(after, { exact: true })).toBeVisible({ timeout: 30000 })
+      await modal.getByRole('button', { name: '저장 확정' }).click()
+      await expect(modal).not.toBeVisible()
+      await open.click()
+      await expect(modal.locator('input[value="' + after + '"]')).toBeVisible()
+      await modal.getByRole('button', { name: '취소', exact: true }).click()
     }
   })
 
@@ -739,6 +756,72 @@ test.describe('Document artifact viewers', () => {
     await expect(second).toHaveValue('박지수')
     await expect(dialog.getByRole('textbox', { name: '표 1 · 4행 3열' })).toHaveValue('')
     await dialog.getByRole('button', { name: '취소', exact: true }).click()
+  })
+
+  test('highlights one line in a rotated PDF copy and preserves uploaded bytes', async ({
+    page,
+  }) => {
+    const flags = await getJson<{ editors?: Record<string, unknown> }>(
+      api,
+      API_BASE + '/api/documents/capabilities',
+    )
+    const name = 'quarterly-review.pdf'
+    const stream = 'BT /F1 18 Tf 50 90 Td (Review date) Tj ET'
+    const objects = [
+      '<</Type/Catalog/Pages 2 0 R>>',
+      '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+      '<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 220]/Rotate 90/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>',
+      '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+      `<</Length ${stream.length}>>\nstream\n${stream}\nendstream`,
+    ]
+    let text = '%PDF-1.4\n'
+    let xref = 'xref\n0 6\n0000000000 65535 f \n'
+    objects.forEach((o, i) => {
+      xref += String(text.length).padStart(10, '0') + ' 00000 n \n'
+      text += `${i + 1} 0 obj\n${o}\nendobj\n`
+    })
+    const buffer = Buffer.from(
+      text + xref + 'trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n' + text.length + '\n%%EOF\n',
+    )
+    const response = await api.post(API_BASE + '/api/uploads', {
+      headers: setup.csrfHeaders,
+      multipart: { file: { name, mimeType: 'application/pdf', buffer } },
+    })
+    expect(response.status()).toBe(201)
+    const id = (await response.json()).id
+    const copy = await api.post(API_BASE + '/api/documents/working-copies', {
+      headers: setup.csrfHeaders,
+      data: {
+        source_attachment_id: id,
+        expected_sha256: createHash('sha256').update(buffer).digest('hex'),
+        target_conversation_id: setup.conversationId,
+        request_id: randomUUID(),
+        intent: 'resume',
+      },
+    })
+    if (!flags.editors?.pdf) {
+      expect(copy.status()).toBe(422)
+      return
+    }
+    expect(copy.status(), await copy.text()).toBe(201)
+    const { artifact_id } = await copy.json()
+    await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
+    await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
+    await openArtifactViewer(page, name)
+    const panel = artifactViewerPanel(page, name)
+    await panel.getByRole('button', { name: '항목 편집' }).click()
+    const modal = page.getByRole('dialog').last()
+    await modal.getByRole('checkbox', { name: /Review date/ }).check()
+    await modal.getByRole('button', { name: '변경 검토' }).click()
+    await expect(modal.getByText('강조 표시')).toBeVisible()
+    await modal.getByRole('button', { name: '저장 확정' }).click()
+    await expect(modal).not.toBeVisible()
+    const after = await (
+      await api.get(API_BASE + '/api/artifacts/' + artifact_id + '/download')
+    ).body()
+    expect(after.subarray(0, buffer.length)).toEqual(buffer)
+    expect(after.toString('latin1')).toContain('/Highlight')
+    expect(await (await api.get(API_BASE + '/api/uploads/' + id)).body()).toEqual(buffer)
   })
 
   test('opens long HTML with approved assets and keeps document code isolated', async ({
