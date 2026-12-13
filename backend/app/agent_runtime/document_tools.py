@@ -73,11 +73,42 @@ def sheet_range(data: bytes, sheet: str, address: str) -> str:
     return result.stdout.decode()
 
 
+def requested_page(messages: list[Any]) -> int | None:
+    from app.agent_runtime.attachment_contract import attachment_question
+
+    latest = next(
+        (attachment_question(m.content) for m in reversed(messages) if m.type == "human"),
+        "",
+    )
+    page_match = re.search(
+        r"(?:page\s+([1-9]\d{0,4})|([1-9]\d{0,4})\s*(?:쪽|페이지))", latest, re.I
+    )
+    return int(page_match.group(1) or page_match.group(2)) if page_match else None
+
+
+def image_budget(encoded: str) -> int:
+    import base64
+    import io
+
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as image:
+            width, height = image.size
+    except (ValueError, OSError, Image.DecompressionBombError):
+        return 2048
+    return 256 + ((width + 511) // 512) * ((height + 511) // 512) * 256
+
+
 def input_limit(window: int | None, request: Any) -> int:
     if window is None:
         return 0
     from langchain_core.messages.utils import count_tokens_approximately
 
+    profile = getattr(getattr(request, "model", None), "profile", None) or {}
+    model_limit = profile.get("max_input_tokens")
+    if isinstance(model_limit, int):
+        window = min(window, model_limit)
     history = list(request.messages)
     if getattr(request, "system_message", None):
         history.insert(0, request.system_message)
@@ -124,13 +155,16 @@ class Delivery:
     receipts: list[dict[str, Any]] = field(default_factory=list)
     supplied: dict[tuple[str, str, int | None, str | None, bool], str] = field(default_factory=dict)
 
-    def allow_image(self) -> bool:
+    async def allow_image(self, encoded: str) -> bool:
         from app.agent_runtime.attachment_contract import MAX_IMAGES_PER_CALL
 
-        if self.images >= MAX_IMAGES_PER_CALL or self.remaining < 2048:
+        if self.images >= MAX_IMAGES_PER_CALL:
+            return False
+        cost = await asyncio.to_thread(image_budget, encoded)
+        if self.remaining < cost:
             return False
         self.images += 1
-        self.remaining -= 2048
+        self.remaining -= cost
         return True
 
     def omit(
@@ -218,7 +252,6 @@ class DocumentTools:
     ) -> list[dict[str, Any]]:
         from app.agent_runtime.attachment_contract import (
             _refs_of,
-            attachment_question,
         )
 
         sources = {
@@ -230,18 +263,9 @@ class DocumentTools:
             0,
         )
         seen = set()
-        latest = next(
-            (
-                attachment_question(m.content)
-                for m in reversed(request.messages)
-                if m.type == "human"
-            ),
-            "",
-        )
-        page_match = re.search(
-            r"(?:page\s+([1-9]\d{0,4})|([1-9]\d{0,4})\s*(?:쪽|페이지))", latest, re.I
-        )
-        page = int(page_match.group(1) or page_match.group(2)) if page_match else None
+        image_notes: dict[str, str] = {}
+        image_results: set[str] = set()
+        page = requested_page(request.messages)
         total = sum(len(_refs_of(m)) for m in request.messages)
         for index in reversed(range(len(expanded))):
             original = request.messages[index]
@@ -268,11 +292,10 @@ class DocumentTools:
                     and isinstance(block, dict)
                     and block.get("type") != "image"
                 ):
-                    if key in seen:
-                        continue
-                    state.omit(
-                        key, "vision" if self.inputs.supports_vision is not True else "unavailable"
-                    )
+                    if ref["form"] == "image" and self.inputs.supports_vision is True:
+                        image_notes[file.digest or key] = key
+                    else:
+                        state.omit(key, "vision")
                     continue
                 if (
                     file
@@ -280,7 +303,8 @@ class DocumentTools:
                     and block.get("type") == "image"
                     and key not in seen
                 ):
-                    if not state.allow_image():
+                    image_results.add(file.digest or key)
+                    if not await state.allow_image(block["base64"]):
                         state.omit(key, "budget")
                         blocks[offset + position] = {
                             "type": "text",
@@ -351,6 +375,9 @@ class DocumentTools:
                     {"ref": dict(ref), "alias": alias, "page": locator, "partial": truncated}
                 )
             expanded[index] = message.model_copy(update={"content": blocks})
+        for identity, key in image_notes.items():
+            if identity not in image_results:
+                state.omit(key, "unavailable")
         return state.receipts
 
     async def _restore_result(
@@ -378,7 +405,7 @@ class DocumentTools:
             )
             return
         if image:
-            if self.inputs.supports_vision is not True or not state.allow_image():
+            if self.inputs.supports_vision is not True or not await state.allow_image(result):
                 state.omit(
                     key,
                     "vision" if self.inputs.supports_vision is not True else "budget",

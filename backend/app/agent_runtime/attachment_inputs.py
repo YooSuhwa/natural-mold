@@ -53,7 +53,12 @@ from app.agent_runtime.attachment_contract import (
 from app.agent_runtime.attachment_contract import (
     attachment_question as attachment_question,
 )
-from app.agent_runtime.document_tools import OCR_FAILURES, DocumentTools, verify_citations
+from app.agent_runtime.document_tools import (
+    OCR_FAILURES,
+    DocumentTools,
+    requested_page,
+    verify_citations,
+)
 from app.agent_runtime.model_input_receipt import content_digest
 from app.config import settings
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
@@ -443,6 +448,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
         await self._load_new_files(request.messages)
         if self._recognize:
+            page = requested_page(request.messages)
             pdfs = {
                 str(r["id"])
                 for m in request.messages
@@ -451,7 +457,9 @@ class AttachmentInputMiddleware(AgentMiddleware):
             }
             for key in pdfs - self._documents.scans.keys() - self._skipped:
                 if (pdf := self._files.get(key)) and pdf.digest:
-                    self._documents.scans[key] = await self._recognize(key, pdf.path, pdf.digest)
+                    self._documents.scans[key] = await self._recognize(
+                        key, pdf.path, pdf.digest, page
+                    )
             if pdfs:
                 await self._load_new_files(request.messages)
         if self._parse:
@@ -577,7 +585,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
                         key = item["ref"]["id"]
                         missing[key] = sorted({*missing.get(key, []), item["page"]})
                 await self._hold(list(active), choices, missing)
-            message = "필요한 문서를 모두 읽지 못해 답변을 보류했습니다. "
+            message = "필요한 문서를 모두 읽지 못해 답변을 보류했어요. "
             if not self._window:
                 message += "모델의 입력 한도를 설정한 뒤 다시 시도해 주세요."
             elif choices and settings.document_read_v2:

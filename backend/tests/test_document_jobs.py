@@ -138,6 +138,12 @@ async def test_missing_ocr_model_does_not_fabricate_text(tmp_path, monkeypatch):
     }
     assert record.await_args is not None
     assert record.await_args.args == ("id", "ocr_unavailable", 1)
+    monkeypatch.setattr(document_jobs, "scan_pages", lambda _: [*range(1, 9), 101])
+    parser = AsyncMock(return_value=('{"101":"last","1":"first"}', 0))
+    monkeypatch.setattr(document_jobs, "parse_document", parser)
+    scans = await jobs.recognize("id", path, hashlib.sha256(data).hexdigest(), 101)
+    parser.assert_awaited_once_with(data, ".pdf", [101, *range(1, 8)])
+    assert scans[101] == "last" and scans[8] == "OCR limit reached" and scans[1] == "first"
     with pytest.raises(ValueError, match="changed"):
         await jobs.recognize("id", path, "bad")
 

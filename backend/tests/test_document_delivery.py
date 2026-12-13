@@ -152,8 +152,9 @@ async def test_equal_images_with_distinct_ids_reach_model_once(tmp_path):
     )
     other = replace(f, id=str(uuid.uuid4()), filename="two.png")
     files = {f.id: f, other.id: other}
+    receipt = AsyncMock()
     mid = AttachmentInputMiddleware(
-        AttachmentInputs(files, True, load=AsyncMock(return_value=files), receipt=AsyncMock()),
+        AttachmentInputs(files, True, load=AsyncMock(return_value=files), receipt=receipt),
         context_window=64000,
     )
     handler = AsyncMock(return_value=AIMessage(content="ok"))
@@ -166,6 +167,9 @@ async def test_equal_images_with_distinct_ids_reach_model_once(tmp_path):
         handler,
     )
     assert handler.await_args
+    assert receipt.await_args
+    entries = receipt.await_args.args[0]
+    assert len(entries) == 1 and not entries[0].get("omitted_reason")
     assert (
         sum(b.get("type") == "image" for b in handler.await_args.args[0].messages[0].content) == 1
     )
@@ -188,3 +192,41 @@ async def test_all_unread_locations_survive_explicit_page_request(tmp_path):
     )
     handler.assert_not_awaited()
     assert hold.await_args and hold.await_args.args[2][f.id] == [2, 3]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("size", "profile_limit", "delivers"), [(64, 4096, True), (1568, 4096, False), (64, 900, False)]
+)
+async def test_active_model_limit_and_image_resolution(tmp_path, size, profile_limit, delivers):
+    from tests.test_attachment_inputs import _png
+
+    f = _file(tmp_path, "image.png", "image/png", _png((size, size)))
+    files = {f.id: f}
+    mid = AttachmentInputMiddleware(
+        AttachmentInputs(files, True, load=AsyncMock(return_value=files), receipt=AsyncMock()),
+        context_window=64000,
+    )
+    handler = AsyncMock(return_value=AIMessage(content="ok"))
+    model = FakeMessagesListChatModel(responses=[])
+    model.profile = {"max_input_tokens": profile_limit}
+    await mid.awrap_model_call(
+        ModelRequest(
+            model=model, messages=[_human("compare", [_ref(f, "image")])], system_message=None
+        ),
+        handler,
+    )
+    assert handler.await_count == int(delivers)
+
+
+@pytest.mark.asyncio
+async def test_page_request_reaches_ocr_before_selection(tmp_path):
+    data = _pdf("native", "")
+    f = replace(
+        _file(tmp_path, "scan.pdf", "application/pdf", data),
+        digest=hashlib.sha256(data).hexdigest(),
+    )
+    recognize = AsyncMock(return_value={2: "scanned"})
+    handler, _ = await call(f, "pdf", question="2쪽을 읽어줘", recognize=recognize)
+    assert handler.await_args and "scanned" in str(handler.await_args.args[0].messages)
+    recognize.assert_awaited_once_with(f.id, f.path, f.digest, 2)

@@ -513,7 +513,9 @@ class DocumentJobs:
                     await asyncio.gather(task, return_exceptions=True)
         raise ValueError("Document worker exhausted retries")
 
-    async def recognize(self, key: str, path: Path, digest: str | None) -> dict[int, str]:
+    async def recognize(
+        self, key: str, path: Path, digest: str | None, requested: int | None = None
+    ) -> dict[int, str]:
         data = await asyncio.to_thread(path.read_bytes)
         if not digest or hashlib.sha256(data).hexdigest() != digest:
             raise ValueError("Document changed")
@@ -525,6 +527,8 @@ class DocumentJobs:
         if not pages:
             await self.record(key, "ready")
             return {}
+        if requested is not None and requested in pages:
+            pages = [requested, *(number for number in pages if number != requested)]
         if not await asyncio.to_thread(ocr_available):
             await self.record(key, "ocr_unavailable", len(pages))
             return dict.fromkeys(pages, "OCR unavailable")

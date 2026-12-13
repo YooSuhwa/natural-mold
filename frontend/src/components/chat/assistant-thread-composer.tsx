@@ -417,6 +417,7 @@ export function ThreadComposer({
               <input
                 key={conversationId}
                 hidden
+                aria-label={tMsg('attach')}
                 ref={uploadPicker}
                 type="file"
                 accept={agUi.attachmentAdapter.accept}
