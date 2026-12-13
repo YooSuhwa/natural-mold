@@ -6,7 +6,14 @@ export function useOfficeIdentifierGaze(): DOMAttributes<HTMLInputElement> | und
   const measure = useRef<CanvasRenderingContext2D | null>(null)
   const caret = useRef({ offset: 0, length: 0 })
 
-  function aim(input: HTMLInputElement, pointerX?: number, navigation?: string) {
+  function aim(
+    input: HTMLInputElement,
+    {
+      pointerX,
+      navigation,
+      typing,
+    }: { pointerX?: number; navigation?: string; typing?: boolean } = {},
+  ) {
     if (
       !sprout ||
       !(input.type === 'email' || (input.type === 'text' && input.autocomplete === 'username'))
@@ -19,7 +26,7 @@ export function useOfficeIdentifierGaze(): DOMAttributes<HTMLInputElement> | und
     measure.current ??= document.createElement('canvas').getContext('2d')
     const ctx = measure.current
     if (!ctx) {
-      sprout.lookAt(left, box.top + box.height / 2)
+      sprout.lookAt(left, box.top + box.height / 2, typing)
       return
     }
     ctx.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily
@@ -49,17 +56,18 @@ export function useOfficeIdentifierGaze(): DOMAttributes<HTMLInputElement> | und
     sprout.lookAt(
       Math.min(right, Math.max(left, left + advance(offset) - input.scrollLeft)),
       box.top + box.height / 2,
+      typing,
     )
   }
 
   if (!sprout) return undefined
   return {
     onFocus: (event) => aim(event.currentTarget),
-    onInput: (event) => aim(event.currentTarget),
-    onPointerUp: (event) => aim(event.currentTarget, event.clientX),
+    onInput: (event) => aim(event.currentTarget, { typing: true }),
+    onPointerUp: (event) => aim(event.currentTarget, { pointerX: event.clientX }),
     onKeyUp: (event) => {
       if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key))
-        aim(event.currentTarget, undefined, event.key)
+        aim(event.currentTarget, { navigation: event.key })
     },
   }
 }

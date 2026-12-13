@@ -20,13 +20,14 @@ export function OfficeSproutFrame({
   const frame = useRef<HTMLDivElement>(null)
   const mascot = useRef<HTMLDivElement>(null)
   const [pose, setPose] = useState<SproutPose>({ mode: 'idle' })
-  const lookAt = useCallback((x: number, y: number) => {
+  const lookAt = useCallback((x: number, y: number, typing = false) => {
     const bounds = mascot.current?.getBoundingClientRect()
     if (!bounds?.width) return
     const reach = Math.max(260, bounds.width * 2.5)
     const normalized = (v: number) => Math.max(-1, Math.min(1, v / reach))
     setPose({
       mode: 'email',
+      typing,
       x: normalized(x - bounds.left - bounds.width / 2),
       y: normalized(y - bounds.top - bounds.height / 2),
     })

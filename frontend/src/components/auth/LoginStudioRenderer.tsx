@@ -52,7 +52,12 @@ export function LoginStudioRenderer({
     if (state !== 'ready') return
     frame.current?.contentWindow?.postMessage(
       pose.mode === 'email'
-        ? { type: 'moldy-login-pose', pose: pose.mode, x: pose.x, y: pose.y }
+        ? {
+            type: 'moldy-login-pose',
+            pose: pose.typing ? 'typing' : pose.mode,
+            x: pose.x,
+            y: pose.y,
+          }
         : { type: 'moldy-login-pose', pose: pose.mode },
       window.location.origin,
     )

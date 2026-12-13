@@ -1,5 +1,6 @@
-import { act } from '@testing-library/react'
+import { act, fireEvent } from '@testing-library/react'
 
+import { LoginForm } from '@/components/auth/LoginForm'
 import { LoginStudioRenderer } from '@/components/auth/LoginStudioRenderer'
 import { OfficeSproutFrame } from '@/components/auth/OfficeSproutFrame'
 
@@ -73,6 +74,47 @@ describe('Login mascot', () => {
     reply('moldy-login-unavailable')
     expect(renderer).toHaveAttribute('data-renderer', 'fallback')
     expect(container.querySelector('iframe')).toBeNull()
+  })
+
+  it('sends typing only for identifier edits, with no field values in the messages', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 250, 250),
+    )
+    const { container } = render(
+      <OfficeSproutFrame>
+        <LoginForm onSubmit={vi.fn()} isLoading={false} error={null} />
+      </OfficeSproutFrame>,
+    )
+    await waitFor(() => expect(container.querySelector('iframe')).toBeInTheDocument())
+    const child = container.querySelector('iframe')?.contentWindow
+    const email = container.querySelector<HTMLInputElement>('#login-email')
+    const password = container.querySelector<HTMLInputElement>('#login-password')
+    if (!child || !email || !password) throw new Error('Missing login controls')
+    const post = vi.spyOn(child, 'postMessage')
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: child,
+          origin: location.origin,
+          data: { type: 'moldy-login-ready' },
+        }),
+      )
+    })
+    email.style.paddingInlineStart = '10px'
+    const gaze = { type: 'moldy-login-pose', x: -115 / 625, y: 0 }
+    fireEvent.input(email, { target: { value: 'demo@example.invalid' } })
+    expect(post).toHaveBeenLastCalledWith({ ...gaze, pose: 'typing' }, location.origin)
+    fireEvent.keyUp(email, { key: 'Home' })
+    expect(post).toHaveBeenLastCalledWith({ ...gaze, pose: 'email' }, location.origin)
+    act(() => password.focus())
+    expect(post).toHaveBeenLastCalledWith(
+      { type: 'moldy-login-pose', pose: 'covered' },
+      location.origin,
+    )
+    post.mockClear()
+    fireEvent.input(password, { target: { value: 'sample' } })
+    expect(post).not.toHaveBeenCalled()
   })
 
   it('does not replay a past error when the 3D render finishes loading', async () => {
