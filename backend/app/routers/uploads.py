@@ -32,6 +32,7 @@ from app.dependencies import get_db, get_org_context, verify_csrf
 from app.error_codes import file_not_found
 from app.models.message_attachment import MessageAttachment
 from app.schemas.artifact import ArtifactTextContent
+from app.schemas.document_editing import EDITOR_PROTOCOL
 from app.schemas.upload import UploadResponse
 from app.services.document_jobs import (
     DOCUMENT_MIMES,
@@ -252,7 +253,7 @@ async def get_upload_content(
 @authz_policy(PRIVATE("message_attachments"))
 async def document_capabilities(context: OrgContext = Depends(get_org_context)) -> dict:
     formats = enabled_formats() if await asyncio.to_thread(worker_available) else {}
-    return {
+    capabilities: dict = {
         "formats": formats,
         "read_v2": settings.document_read_v2,
         "revisions": settings.artifact_revisions,
@@ -261,3 +262,6 @@ async def document_capabilities(context: OrgContext = Depends(get_org_context)) 
         "document_max_bytes": min(settings.upload_max_bytes, MAX_WORKER_BYTES),
         "ocr": await asyncio.to_thread(ocr_available),
     }
+    if settings.document_editor_enabled and settings.artifact_revisions:
+        capabilities.update(editor_protocol=EDITOR_PROTOCOL, editors={})
+    return capabilities
