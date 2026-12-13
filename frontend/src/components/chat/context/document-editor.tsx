@@ -87,7 +87,7 @@ export function DocumentEditor({ conversationId, selected, add, update }: Props)
             if (!open) setOpened(null)
           }}
         >
-          <DialogContent className="max-h-[85dvh] grid-cols-1 overflow-y-auto sm:max-w-4xl">
+          <DialogContent className="max-h-5/6 grid-cols-1 overflow-y-auto sm:max-w-4xl">
             <DialogHeader>
               <DialogTitle>{opened.label ?? t('version')}</DialogTitle>
               <DialogDescription>
