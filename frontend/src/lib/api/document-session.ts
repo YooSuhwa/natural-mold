@@ -28,7 +28,7 @@ export function decodeSource(bytes: ArrayBuffer) {
 export async function loadTextEngine(signal: AbortSignal) {
   const response = await fetch('/document-engines/' + pin.build + '/text.js', {
     signal,
-    credentials: 'omit',
+    credentials: 'same-origin',
     redirect: 'error',
   })
   if (!response.ok) throw Error('Editor unavailable')

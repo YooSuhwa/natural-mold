@@ -2984,6 +2984,12 @@
   },
   "chat": {
     "documentRevision": {
+      "conflict": "다른 버전이 저장됐어요. 최신본을 열어 변경 내용을 확인해 주세요.",
+      "expired": "편집 시간이 끝났어요. 수정 내용을 복사한 뒤 다시 열어 주세요.",
+      "tooLarge": "편집 가능한 파일 크기를 넘었어요.",
+      "saveFailed": "저장 결과를 확인하지 못했어요. 다시 시도해 주세요.",
+      "originalText": "변경 전",
+      "editedText": "변경 후",
       "editSource": "원문 편집",
       "editCopy": "작업본 편집",
       "newCopy": "새 사본 만들기",

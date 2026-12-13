@@ -49,6 +49,7 @@ import type { ArtifactSummary } from '@/lib/types'
 import { SubagentPanelContent } from './subagent-panel-content'
 import { ToolResultPanelContent } from './tool-result-panel-content'
 import { OutlinePanelContent } from './outline-panel-content'
+import { DocumentEditorHost } from '@/components/artifacts/document-panel'
 import { ArtifactPanelContent } from './artifact-panel-content'
 
 interface Props {
@@ -142,7 +143,7 @@ export function ChatRightRail({ className, conversationId }: Props) {
   }, [])
 
   return (
-    <>
+    <DocumentEditorHost key={conversationId ?? stateConversationId}>
       <aside
         ref={rightRailRef}
         data-slot="chat-right-rail"
@@ -203,7 +204,7 @@ export function ChatRightRail({ className, conversationId }: Props) {
           )}
         </div>
       ) : null}
-    </>
+    </DocumentEditorHost>
   )
 }
 

@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
+import { useFileProposal } from '@/lib/hooks/use-file-proposal'
 import { artifactKeys } from '@/lib/api/artifacts'
 import { editorFor, receiveEditorEvents, EDITOR_PROTOCOL } from '@/lib/api/document-editing'
 import { closeSession, openDocument, type OpenDocument } from '@/lib/api/document-session'
@@ -17,6 +18,50 @@ type Props = {
   upload?: boolean
   onSaved?: (id: string, version: string, number: number) => void
   children: ReactNode
+}
+
+const EditorContext = createContext<((doc: OpenDocument) => void) | null>(null)
+
+// Keep the active editor alive as the desktop rail switches to its mobile overlay.
+export function DocumentEditorHost({ children }: { children: ReactNode }) {
+  const [current, setCurrent] = useState<OpenDocument | null>(null)
+  return (
+    <EditorContext.Provider value={setCurrent}>
+      {children}
+      <ActiveEditor current={current} setCurrent={setCurrent} />
+    </EditorContext.Provider>
+  )
+}
+
+function ActiveEditor({
+  current,
+  setCurrent,
+  onSaved,
+}: {
+  current: OpenDocument | null
+  setCurrent: (doc: OpenDocument | null) => void
+  onSaved?: Props['onSaved']
+}) {
+  useEffect(() => {
+    if (!current) return
+    return () => {
+      void closeSession(current.artifact.id, current.session.session_id)
+    }
+  }, [current])
+  return (
+    <>
+      {current && (
+        <Editor
+          current={current}
+          close={() => setCurrent(null)}
+          saved={(latest) => {
+            setCurrent(null)
+            onSaved?.(latest.id, latest.version_id, latest.version_number)
+          }}
+        />
+      )}
+    </>
+  )
 }
 
 export function DocumentPanel(props: Props) {
@@ -32,10 +77,11 @@ export function DocumentPanel(props: Props) {
   )
 }
 
-function Panel({ artifact, target, children, upload }: Props & { target: string }) {
+function Panel({ artifact, target, children, upload, onSaved }: Props & { target: string }) {
   const t = useTranslations('chat.documentRevision')
   const flags = editorFor(useDocumentCapabilities(true).data, artifact.extension ?? '')
   const cache = useQueryClient()
+  const host = useContext(EditorContext)
   const [current, setCurrent] = useState<OpenDocument | null>(null)
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const request = useRef<{
@@ -44,12 +90,6 @@ function Panel({ artifact, target, children, upload }: Props & { target: string 
     controller: AbortController
   } | null>(null)
   useEffect(() => () => request.current?.controller.abort(), [])
-  useEffect(() => {
-    if (!current) return
-    return () => {
-      void closeSession(current.artifact.id, current.session.session_id)
-    }
-  }, [current])
   async function open(intent: 'resume' | 'new' | null) {
     if (status === 'loading') return
     const previous = request.current
@@ -62,7 +102,8 @@ function Panel({ artifact, target, children, upload }: Props & { target: string 
       const result = await openDocument(artifact, target, intent, id, controller.signal)
       if (controller.signal.aborted) return
       request.current = null
-      setCurrent(result)
+      if (host) host(result)
+      else setCurrent(result)
       setStatus('idle')
       if (upload) void cache.invalidateQueries({ queryKey: artifactKeys.all })
     } catch {
@@ -105,18 +146,27 @@ function Panel({ artifact, target, children, upload }: Props & { target: string 
         )}
       </div>
       {children}
-      {current && <Editor current={current} close={() => setCurrent(null)} />}
+      {!host && <ActiveEditor current={current} onSaved={onSaved} setCurrent={setCurrent} />}
     </>
   )
 }
 
-function Editor({ current, close }: { current: OpenDocument; close: () => void }) {
+function Editor({
+  current,
+  close,
+  saved,
+}: {
+  current: OpenDocument
+  close: () => void
+  saved: (latest: ArtifactSummary) => void
+}) {
   const t = useTranslations('chat.documentRevision')
   const [dirty, setDirty] = useState(false)
   const [discard, setDiscard] = useState(false)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const frame = useRef<HTMLIFrameElement>(null)
   const port = useRef<MessagePort | null>(null)
+  const { review, receive, run, isPending, error } = useFileProposal(current, port, saved)
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault()
@@ -139,6 +189,7 @@ function Editor({ current, close }: { current: OpenDocument; close: () => void }
     port.current = channel.port1
     const session_id = current.session.session_id
     const receiver = receiveEditorEvents(session_id, (event) => {
+      receive(event)
       if (event.type === 'READY') setStatus('ready')
       if (event.type === 'DIRTY') setDirty(event.payload)
       if (event.type === 'ERROR') setStatus('error')
@@ -168,7 +219,11 @@ function Editor({ current, close }: { current: OpenDocument; close: () => void }
       size="xl"
       height="tall"
       onOpenChange={(open) => {
-        if (!open) {
+        if (!open && !isPending) {
+          if (review) {
+            run('cancel')
+            return
+          }
           if (dirty) setDiscard(true)
           else close()
         }
@@ -182,7 +237,39 @@ function Editor({ current, close }: { current: OpenDocument; close: () => void }
         <div className="flex flex-wrap items-center gap-2">
           {status === 'loading' && <span role="status">{t('preparing')}</span>}
           {status === 'error' && <span role="alert">{t('openFailed')}</span>}
-          {dirty && <span className="text-sm text-muted-foreground">{t('dirty')}</span>}
+          {error && (
+            <span role="alert" className="text-sm text-destructive">
+              {t(error)}
+            </span>
+          )}
+          {review ? (
+            <>
+              <Button type="button" size="sm" disabled={isPending} onClick={() => run('confirm')}>
+                {t('confirm')}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isPending}
+                onClick={() => run('cancel')}
+              >
+                {t('cancel')}
+              </Button>
+            </>
+          ) : (
+            !discard && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={isPending || !dirty || status !== 'ready'}
+                onClick={() => run('review')}
+              >
+                {t('review')}
+              </Button>
+            )
+          )}
+          {!review && dirty && <span className="text-sm text-muted-foreground">{t('dirty')}</span>}
           {discard && (
             <>
               <Button type="button" variant="outline" size="sm" onClick={() => setDiscard(false)}>
@@ -194,7 +281,26 @@ function Editor({ current, close }: { current: OpenDocument; close: () => void }
             </>
           )}
         </div>
+        {review && (
+          <div className="grid min-h-0 flex-1 gap-3 overflow-auto md:grid-cols-2">
+            {(
+              [
+                ['originalText', current.source.text],
+                ['editedText', review.text],
+              ] as const
+            ).map(([key, text]) => (
+              <section key={key} className="flex min-h-0 flex-col gap-2">
+                <h4 className="text-sm font-semibold">{t(key)}</h4>
+                <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-sm">
+                  {text}
+                </pre>
+              </section>
+            ))}
+          </div>
+        )}
         <iframe
+          hidden={!!review}
+          inert={isPending || !!review || discard}
           ref={frame}
           className="min-h-64 w-full flex-1 rounded-md border border-border"
           sandbox="allow-scripts"

@@ -2984,6 +2984,12 @@
   },
   "chat": {
     "documentRevision": {
+      "conflict": "A newer version was saved. Check the latest version.",
+      "expired": "This edit session expired. Copy your changes before reopening.",
+      "tooLarge": "The edited file exceeds the size limit.",
+      "saveFailed": "Could not verify the save. Try again.",
+      "originalText": "Before",
+      "editedText": "After",
       "editSource": "Edit source",
       "editCopy": "Edit working copy",
       "newCopy": "Create new copy",

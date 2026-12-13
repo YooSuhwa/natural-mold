@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -16,9 +17,10 @@ from app.schemas.artifact import (
     ArtifactLibraryStats,
     ArtifactSummary,
 )
+from app.schemas.document_editing import DirectEdit
 from app.services import artifact_service, documents
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
-from app.services.artifacts import edit_sessions, proposals
+from app.services.artifacts import edit_sessions, file_proposals, proposals
 from app.services.artifacts.library import _get_owned_artifact_with_version
 from app.services.artifacts.summary import _summary_from_artifact_with_version
 from app.services.documents import list_attachments, list_versions
@@ -506,3 +508,30 @@ async def close_edit_session(
 ) -> Response:
     await edit_sessions.close_session(db, context, artifact_id, session_id)
     return Response(status_code=204)
+
+
+@router.post(
+    "/api/artifacts/{artifact_id}/file-proposals",
+    status_code=202,
+    responses={200: {"description": "Unchanged"}},
+)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def propose_file_change(
+    artifact_id: uuid.UUID,
+    response: Response,
+    file: UploadFile,
+    meta: str = Form(max_length=2048),
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    try:
+        request = DirectEdit.model_validate_json(meta)
+    except ValidationError:
+        raise HTTPException(422, "INVALID_EDIT") from None
+    result = await file_proposals.propose_file(
+        db, context, artifact_id, request, await file.read(edit_sessions.TEXT_LIMIT + 1)
+    )
+    if result["status"] == "unchanged":
+        response.status_code = 200
+    return result

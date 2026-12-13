@@ -316,6 +316,9 @@ async def confirm(
         raise HTTPException(503, "ARTIFACT_REVISIONS_DISABLED")
     if row.preview is None or hashlib.sha256(row.preview).hexdigest() != body.digest:
         raise HTTPException(409, "PROPOSAL_MISMATCH")
+    from app.services.artifacts.file_proposals import check_confirmation
+
+    await check_confirmation(db, artifact, row)
     if row.mode == "copy":
         artifact = ConversationArtifact(
             id=proposal_objects.copy_id(row),

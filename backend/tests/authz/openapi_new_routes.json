@@ -4191,6 +4191,64 @@
         ]
       }
     },
+    "/api/artifacts/{artifact_id}/file-proposals": {
+      "post": {
+        "operationId": "propose_file_change_api_artifacts__artifact_id__file_proposals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_propose_file_change_api_artifacts__artifact_id__file_proposals_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Unchanged"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Propose File Change Api Artifacts  Artifact Id  File Proposals Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose File Change",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
     "/api/artifacts/{artifact_id}/opened": {
       "post": {
         "operationId": "record_artifact_opened_api_artifacts__artifact_id__opened_post",
@@ -41036,6 +41094,26 @@
         "file"
       ],
       "title": "Body_create_upload_api_uploads_post",
+      "type": "object"
+    },
+    "Body_propose_file_change_api_artifacts__artifact_id__file_proposals_post": {
+      "properties": {
+        "file": {
+          "contentMediaType": "application/octet-stream",
+          "title": "File",
+          "type": "string"
+        },
+        "meta": {
+          "maxLength": 2048,
+          "title": "Meta",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "meta"
+      ],
+      "title": "Body_propose_file_change_api_artifacts__artifact_id__file_proposals_post",
       "type": "object"
     },
     "Body_upload_avatar_image_endpoint_api_auth_me_avatar_image_post": {

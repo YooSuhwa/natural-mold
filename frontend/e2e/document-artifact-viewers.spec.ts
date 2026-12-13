@@ -1,4 +1,5 @@
 import { isSeededScriptedModel } from './helpers/scripted-model'
+import editorPin from '../src/lib/api/text-engine.json'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -287,7 +288,8 @@ async function openArtifactViewer(page: Page, filename: string): Promise<void> {
 
 function artifactViewerPanel(page: Page, filename: string): Locator {
   return page
-    .getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
+    .getByRole('complementary')
+    .and(page.locator('[data-slot="chat-right-rail"]'))
     .filter({ has: page.getByRole('heading', { name: filename }) })
     .first()
 }
@@ -474,9 +476,7 @@ test.describe('Document artifact viewers', () => {
 
     await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
     await page.waitForLoadState('domcontentloaded')
-    await expect(
-      page.getByRole('heading', { name: AGENT_NAME }).first(),
-    ).toBeVisible()
+    await expect(page.getByRole('heading', { name: AGENT_NAME }).first()).toBeVisible()
     await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
 
     for (const item of cases) {
@@ -502,7 +502,9 @@ test.describe('Document artifact viewers', () => {
     expect(errors.network).toEqual([])
   })
 
-  test('concurrent copy requests produce one working file and keep its source', async ({ page }) => {
+  test('concurrent copy requests produce one working file and keep its source', async ({
+    page,
+  }) => {
     const name = 'working-copy.md'
     const bytes = Buffer.from('# 원본 보존 확인\r\n\r\n담당자 이서준\r\n')
     const upload = await api.post(API_BASE + '/api/uploads', {
@@ -531,6 +533,54 @@ test.describe('Document artifact viewers', () => {
     await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
     await openArtifactViewer(page, name)
     await expect(artifactViewerPanel(page, name).getByText('원본 보존 확인')).toBeVisible()
+    const edit = page.getByRole('button', { name: '원문 편집', exact: true })
+    await expect(edit).toBeVisible()
+    const available = await fs
+      .access(path.resolve('public', 'document-engines', editorPin.build, 'text.js'))
+      .then(
+        () => true,
+        () => false,
+      )
+    await edit.click()
+    if (available) {
+      const modal = page.getByRole('dialog', { name })
+      const input = modal.frameLocator('iframe').getByRole('textbox')
+      await expect(input).toContainText('담당자 이서준')
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 850 })
+        await expect(input).toBeVisible()
+        expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+        await screenshot(page, captureDir, 'edit-' + width + '.png')
+      }
+      await input.click()
+      await input.press('ControlOrMeta+a')
+      await page.keyboard.insertText('# 원본 보존 확인\n\n담당자 김하늘 · 12월 21일\n')
+      const review = modal.getByRole('button', { name: '변경 검토' })
+      await expect(review).toBeEnabled()
+      await review.click()
+      await expect(modal.getByText('변경 후')).toBeVisible()
+      await modal.getByRole('button', { name: '취소', exact: true }).click()
+      await expect(input).toContainText('김하늘')
+      await input.press('ControlOrMeta+s')
+      await modal.getByRole('button', { name: '저장 확정' }).click()
+      await expect(modal).toBeHidden()
+      await expect(
+        artifactViewerPanel(page, name).getByText('담당자 김하늘 · 12월 21일'),
+      ).toBeVisible()
+      const versions = await getJson<{ items: unknown[]; current: { version_number: number } }>(
+        api,
+        API_BASE + '/api/artifacts/' + left.artifact_id + '/versions',
+      )
+      expect(versions.items).toHaveLength(2)
+      expect(versions.current.version_number).toBe(2)
+      const saved = await api.get(API_BASE + '/api/artifacts/' + left.artifact_id + '/download')
+      expect((await saved.body()).toString()).toBe(
+        '# 원본 보존 확인\r\n\r\n담당자 김하늘 · 12월 21일\r\n',
+      )
+    } else {
+      await expect(page.getByText('편집기를 열지 못했어요. 문서를 다시 열어 주세요.')).toBeVisible()
+      await expect(artifactViewerPanel(page, name).getByText('원본 보존 확인')).toBeVisible()
+    }
     expect(await (await api.get(API_BASE + source.url)).body()).toEqual(bytes)
   })
 

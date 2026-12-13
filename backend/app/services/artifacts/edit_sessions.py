@@ -29,9 +29,9 @@ def capabilities() -> dict:
         ext: {
             "view": True,
             "select": False,
-            "edit": False,
+            "edit": True,
             "max_bytes": TEXT_LIMIT,
-            "operations": [],
+            "operations": ["direct_edit"],
             "conversions": [],
         }
         for ext in TEXT_FORMATS
