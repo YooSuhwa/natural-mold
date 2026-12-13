@@ -30,7 +30,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
-from langchain_core.messages import AnyMessage, BaseMessage, HumanMessage
+from langchain.agents.middleware.types import ModelResponse
+from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage
 from langgraph.types import Overwrite
 
 from app.agent_runtime.attachment_contract import (
@@ -290,6 +291,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
         self._recognize = inputs.recognize
         self._parse = inputs.parse
         self._skipped = inputs.skipped
+        self._incomplete: set[str] = set()
         self._files = dict(inputs.files)
         self._supports_vision = inputs.supports_vision
         self._blocks: dict[str, dict[str, Any]] = {}
@@ -312,6 +314,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
             for key in invalid:
                 self._files.pop(key, None)
                 self._blocks.pop(key, None)
+                self._incomplete.discard(key)
                 self._documents.scans.pop(key, None)
                 self._documents.documents.pop(key, None)
             if invalid:
@@ -326,6 +329,8 @@ class AttachmentInputMiddleware(AgentMiddleware):
         attachment = self._files.get(str(ref["id"]))
         form = ref.get("form")
         if attachment is None:
+            if ref.get("document_kind"):
+                return {"type": "text", "text": "[사용할 수 없는 자료]"}
             return _note(ref, "파일을 찾을 수 없어 전달하지 못했습니다")
         if attachment.id in self._skipped:
             return _note(ref, "지난번에 읽지 못한 파일입니다. 다시 시도하려면 파일을 선택하세요")
@@ -334,7 +339,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
         if form == "image_no_vision" or (form == "image" and self._supports_vision is not True):
             return _note(ref, "현재 모델이 이미지를 지원하지 않아 내용을 전달하지 못했습니다")
         if form == "image" and not image_allowed:
-            return _note(ref, f"이미지가 {MAX_IMAGES_PER_CALL}개를 넘어 이전 이미지는 생략했습니다")
+            return _note(ref, f"이미지가 중복되거나 {MAX_IMAGES_PER_CALL}개를 넘어 생략했습니다")
         if form not in {"image", "text", "pdf", "document"}:
             return _note(ref, f"{attachment.mime_type} 형식은 아직 모델에 전달하지 않습니다")
         if not attachment.path.is_file():
@@ -395,10 +400,14 @@ class AttachmentInputMiddleware(AgentMiddleware):
         tagged = [(index, refs) for index, refs in tagged if refs]
         if not tagged:
             return None
-        image_ids = [
-            str(ref["id"]) for _, refs in tagged for ref in refs if ref.get("form") == "image"
-        ]
-        allowed_images = set(image_ids[-MAX_IMAGES_PER_CALL:])
+        latest: dict[str, tuple[int, int]] = {}
+        for index, refs in tagged:
+            for pos, ref in enumerate(refs):
+                if ref.get("form") == "image":
+                    key = str(ref["id"])
+                    image = self._files.get(key)
+                    latest[(image.digest if image else None) or key] = (index, pos)
+        allowed_images = set(sorted(latest.values())[-MAX_IMAGES_PER_CALL:])
         expanded = list(messages)
         for index, refs in tagged:
             message = messages[index]
@@ -406,7 +415,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
             blocks += [
                 _note(ref, descriptions[index, position])
                 if descriptions and (index, position) in descriptions
-                else self._block(ref, image_allowed=str(ref["id"]) in allowed_images)
+                else self._block(ref, image_allowed=(index, position) in allowed_images)
                 for position, ref in enumerate(refs)
             ]
             metadata = (
@@ -450,11 +459,14 @@ class AttachmentInputMiddleware(AgentMiddleware):
                         text = await self._parse(
                             key, file.path, file.filename, file.mime_type, file.digest
                         )
+                        if getattr(text, "partial", False) or not text.strip():
+                            self._incomplete.add(key)
                         self._documents.documents[key] = text
                         self._blocks[key] = _text_block(
                             file.filename, text[:MAX_TEXT_CHARS], len(text) > MAX_TEXT_CHARS
                         )
                     except (ValueError, OSError, TimeoutError):
+                        self._incomplete.add(key)
                         self._blocks[key] = _note(
                             {"filename": file.filename}, "문서를 분석하지 못했습니다"
                         )
@@ -482,6 +494,52 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 request if expanded is None else request.override(messages=expanded)
             )
         evidence = await self._documents.fit(request, expanded, self._files, self._window)
+        latest = next((m for m in reversed(request.messages) if m.type == "human"), None)
+        if latest is not None and _refs_of(latest):
+            question = attachment_question(latest.content)
+            issues = set(self._incomplete)
+            for ref in _refs_of(latest):
+                key = str(ref["id"])
+                if ref["form"] not in ("document", "pdf", "text"):
+                    continue
+                block = self._blocks.get(key, {})
+                if key not in self._files or "\n```\n" not in block.get("text", ""):
+                    issues.add(key)
+                if ref["form"] == "pdf":
+                    scans = self._documents.scans.get(key, {})
+                    for item in evidence:
+                        if item["ref"]["id"] != key:
+                            continue
+                        page = item.get("page")
+                        values = [scans.get(page, "")] if page else scans.values()
+                        if item.get("omitted_reason") == "unavailable" or any(
+                            x in {"OCR unavailable", "OCR failed", "OCR limit reached"}
+                            for x in values
+                        ):
+                            issues.add(key)
+            if (
+                issues.intersection(str(r["id"]) for r in _refs_of(latest))
+                and "읽힌 범위만 사용" not in question
+            ):
+                return ModelResponse(
+                    result=[
+                        AIMessage(
+                            content=(
+                                "필요한 문서를 모두 읽지 못해 답변을 보류했습니다. "
+                                "파일 상태를 확인하고 다시 시도해 주세요. "
+                                "읽은 내용으로만 답변을 받으려면 ‘읽힌 범위만 사용’이라고 "
+                                "입력하거나 필요한 파일만 다시 선택해 주세요."
+                            )
+                        )
+                    ]
+                )
+        for message in expanded:
+            projection = message.response_metadata.get(STEER_ATTACHMENT_PROJECTION)
+            if projection:
+                message.response_metadata[STEER_ATTACHMENT_PROJECTION] = (
+                    projection[0],
+                    content_digest(message.content),
+                )
         result = await handler(request.override(messages=expanded))
         if evidence:
             await self._receipt(evidence)

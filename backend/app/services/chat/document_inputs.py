@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.attachment_inputs import AttachmentFile, attachment_form, attachment_ref
-from app.authz.artifact_scope import private_artifact_predicate
+from app.authz.artifact_scope import readable_artifact_predicate
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
@@ -140,7 +140,9 @@ async def resolve_documents(
                     select(ConversationArtifact, ArtifactVersion)
                     .join(ArtifactVersion, ArtifactVersion.artifact_id == ConversationArtifact.id)
                     .where(
-                        private_artifact_predicate(context),
+                        await readable_artifact_predicate(
+                            db, context, ConversationArtifact.id == source_id
+                        ),
                         ConversationArtifact.id == source_id,
                         ConversationArtifact.conversation_id == cid,
                         ConversationArtifact.status == "ready",

@@ -244,7 +244,7 @@ class DocumentTools:
                     )
                 continue
             refs = _refs_of(original)
-            if not refs or original.response_metadata.get("moldy_steer_input"):
+            if not refs:
                 continue
             message = expanded[index]
             blocks = list(message.content)
@@ -259,6 +259,8 @@ class DocumentTools:
                     and isinstance(block, dict)
                     and block.get("type") != "image"
                 ):
+                    if key in seen:
+                        continue
                     omit(
                         key, "vision" if self.inputs.supports_vision is not True else "unavailable"
                     )

@@ -294,7 +294,8 @@ async def test_references_are_frozen_then_authorized_again_when_the_run_takes_th
     row = await _send(db, run, "이 자료 기준으로", resources=resources)
 
     assert row.resource_context is not None
-    assert row.resource_context["resources"][0]["text"] == "reference"
+    assert row.resource_context["resources"][0]["text"] == ""
+    assert row.resource_context["resources"][0]["document"]
     receipt = ConversationRunSteerResponse.model_validate(row)
     assert receipt.resources == [{"kind": "file", "id": str(source.id)}]
 
@@ -307,11 +308,12 @@ async def test_references_are_frozen_then_authorized_again_when_the_run_takes_th
         model_id=None,
         message_ids={claimed.id: steer_message_id(claimed.id)},
     )
-    text = staged[row.id].context_text
-    assert text is not None
-    assert "untrusted reference data" in text and "<resource-context-json>" in text
-    assert "reference" in text
+    assert staged[row.id].context_text is None
+    [ref] = staged[row.id].refs
+    assert ref["id"] == str(source.id)
+    assert ref["content_sha256"] == row.resource_context["resources"][0]["content_sha256"]
 
+    await db.commit()
     later = await _send(db, run, "다음 지시", resources=resources)
     await db.delete(source)
     await db.commit()
@@ -615,6 +617,7 @@ async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
     from app.tenancy.checkpoint_audit import run_configurable
     from tests.sqlite_test_engine import TestSession
 
+    monkeypatch.setattr("app.services.document_jobs.tenant_sessions", lambda _: TestSession)
     monkeypatch.setattr(steer, "tenant_session", lambda _: TestSession())
     run = await _running(db)
     model_id = await _vision(db, run, True)
@@ -648,8 +651,16 @@ async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
         async def awrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
             messages = []
             for message in request.messages:
-                if change == "drop_reference" and "pinned reference text" in message.text:
-                    continue
+                if change == "drop_reference" and isinstance(message.content, list):
+                    message = message.model_copy(
+                        update={
+                            "content": [
+                                block
+                                for block in message.content
+                                if "pinned reference text" not in str(block)
+                            ]
+                        }
+                    )
                 if isinstance(message.content, list) and any(
                     "the supplier list from the file" in str(block) for block in message.content
                 ):
@@ -692,7 +703,7 @@ async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
             "list[Any]",
             [
                 steer.RunSteerMiddleware(CONVERSATION_STEERS, config=config_for_run),
-                AttachmentInputMiddleware(inputs),
+                AttachmentInputMiddleware(inputs, context_window=64000),
                 ChangeProjectedInput(),
             ],
         ),

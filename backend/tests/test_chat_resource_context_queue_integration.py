@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import uuid
 from pathlib import Path
 
@@ -79,7 +80,8 @@ async def test_interrupt_retry_does_not_repeat_cancel_or_refresh_context(
     assert queued.id == accepted_input
     frozen = frozen_resource_context_from_payload(queued.input_payload)
     assert frozen is not None
-    assert frozen.resources[0].text == "enqueue snapshot"
+    assert frozen.resources[0].document and not frozen.resources[0].text
+    assert frozen.resources[0].content_sha256 == hashlib.sha256(b"enqueue snapshot").hexdigest()
     steer_audits = (
         await db.scalars(
             select(AuditEvent).where(AuditEvent.action == "conversation.run_steer_request")
@@ -174,7 +176,8 @@ async def test_queue_edit_refreezes_refs_and_never_accepts_internal_snapshot(
     assert queued is not None
     frozen = frozen_resource_context_from_payload(queued.input_payload)
     assert frozen is not None
-    assert frozen.resources[0].text == "edited snapshot"
+    assert frozen.resources[0].document and not frozen.resources[0].text
+    assert frozen.resources[0].content_sha256 == hashlib.sha256(b"edited snapshot").hexdigest()
     assert queued.revision == 2
 
 

@@ -47,6 +47,7 @@ from app.services.chat.document_inputs import (
     resolve_documents,
 )
 from app.services.chat.image_descriptions import DescriptionRun, pin_description
+from app.services.chat_resource_context_errors import ResourceContextNotFoundError
 from app.services.document_jobs import DocumentJobs, render_pdf_page
 from app.storage.paths import ForeignTenantPathError, upload_file_path
 
@@ -180,6 +181,18 @@ async def prepare_attachment_inputs(
     failed.difference_update(ref["id"] for ref in docs)
     prior.update({ref["id"]: ref for ref in docs})
     resolved = await resolve_documents(db, context, docs)
+    required = set(resolved)
+    if not tag_input and prior:
+        manifest = await db.scalar(
+            select(ConversationRun.metadata_json[RUN_METADATA_KEY]).where(
+                ConversationRun.id == run_id,
+                ConversationRun.conversation_id == conversation_id,
+                private_run_predicate(context),
+            )
+        )
+        required.update(
+            item["id"] for item in (manifest or {}).get("items", []) if item.get("document_kind")
+        )
     if tag_input:
         by_id = {row.id: row for row in rows}
         refs = [
@@ -233,7 +246,14 @@ async def prepare_attachment_inputs(
     if steerable and supports_vision is None:
         supports_vision = await model_supports_vision(db, model_id)
     return input_payload, scoped_attachment_loader(
-        context, conversation_id, run_id, supports_vision, files, prior, skipped=frozenset(failed)
+        context,
+        conversation_id,
+        run_id,
+        supports_vision,
+        files,
+        prior,
+        required=frozenset(required),
+        skipped=frozenset(failed),
     )
 
 
@@ -245,6 +265,7 @@ def scoped_attachment_loader(
     files: dict[str, AttachmentFile] | None = None,
     prior: dict[str, dict[str, str]] | None = None,
     *,
+    required: frozenset[str] = frozenset(),
     skipped: frozenset[str] = frozenset(),
 ) -> AttachmentInputs:
     """Rebuild the scoped reader without treating later uploads as the initial snapshot."""
@@ -253,7 +274,7 @@ def scoped_attachment_loader(
         files or {},
         supports_vision,
         resolver.model_note,
-        load=_later_uploads(context, conversation_id, prior),
+        load=_later_uploads(context, conversation_id, prior, required),
         skipped=skipped,
         receipt=DocumentJobs(context, conversation_id, run_id).receipt,
         render=render_pdf_page,
@@ -263,7 +284,10 @@ def scoped_attachment_loader(
 
 
 def _later_uploads(
-    context: OrgContext, conversation_id: uuid.UUID, prior: dict[str, dict[str, str]] | None = None
+    context: OrgContext,
+    conversation_id: uuid.UUID,
+    prior: dict[str, dict[str, str]] | None = None,
+    required: frozenset[str] = frozenset(),
 ):
     """Uploads an instruction linked to this conversation while the run was working."""
 
@@ -290,9 +314,21 @@ def _later_uploads(
                 if prior is not None
                 else await previous_documents(db, context, conversation_id)
             )
-            external = await resolve_documents(
-                db, context, [known[key] for key in ids if key in known]
-            )
-        return {**_files(rows), **external}
+            if (
+                prior is not None
+                and settings.chat_steer_attachments_enabled
+                and set(ids) - known.keys()
+            ):
+                known.update(await previous_documents(db, context, conversation_id))
+            external = {}
+            local = _files(rows)
+            for key in set(ids).intersection(known):
+                local.pop(key, None)
+                try:
+                    external.update(await resolve_documents(db, context, [known[key]]))
+                except (ResourceContextNotFoundError, OSError, ValueError):
+                    if key in required:
+                        raise
+        return {**local, **external}
 
     return load

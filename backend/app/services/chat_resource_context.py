@@ -182,8 +182,7 @@ class ChatResourceContextResolver:
 
     async def _freeze_loaded(self, loaded: LoadedResource) -> FrozenChatResource:
         document = self._dependencies.defer_documents and (
-            loaded.reference.kind == "artifact"
-            or (loaded.reference.kind == "file" and (loaded.verified_upload or loaded.path is None))
+            loaded.reference.kind in {"artifact", "file"}
         )
         content_available = loaded.path is not None
         if document:

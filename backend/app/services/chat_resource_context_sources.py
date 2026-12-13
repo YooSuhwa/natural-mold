@@ -48,7 +48,6 @@ class LoadedResource:
     path: Path | None
     binary_size: int | None = None
     source_conversation: uuid.UUID | None = None
-    verified_upload: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,7 +87,6 @@ async def load_file_source(
         path=path if is_textual_mime(attachment.mime_type) else None,
         binary_size=attachment.size_bytes,
         source_conversation=attachment.conversation_id,
-        verified_upload=bool(attachment.content_sha256),
     )
 
 

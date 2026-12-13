@@ -248,6 +248,10 @@ class DocumentLeaseLost(asyncio.CancelledError):
     """The owning chat or document attempt is no longer current."""
 
 
+class ExtractedText(str):
+    partial: bool
+
+
 class DocumentJobs:
     def __init__(self, context: OrgContext, conversation_id: uuid.UUID, run_id: uuid.UUID):
         self.context = context
@@ -425,5 +429,7 @@ class DocumentJobs:
         except (OSError, ValueError, TimeoutError):
             await self.record(key, "failed")
             raise
-        text, _ = await self.consume(key, data, Path(filename).suffix.lower())
-        return text
+        text, warnings = await self.consume(key, data, Path(filename).suffix.lower())
+        result = ExtractedText(text)
+        result.partial = bool(warnings)
+        return result

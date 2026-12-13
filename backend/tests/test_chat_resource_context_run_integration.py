@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -64,7 +65,8 @@ async def test_run_start_persists_dispatches_and_replays_frozen_context(
     assert queued.run_id is not None
     frozen = frozen_resource_context_from_payload(queued.input_payload)
     assert frozen is not None
-    assert frozen.resources[0].text == "enqueue snapshot"
+    assert frozen.resources[0].document and not frozen.resources[0].text
+    assert frozen.resources[0].content_sha256 == hashlib.sha256(b"enqueue snapshot").hexdigest()
     assert len(dispatch_capture.payloads) == 1
     assert INTERNAL_RESOURCE_CONTEXT_KEY not in dispatch_capture.payloads[0]
     assert dispatch_capture.payloads[0]["messages"][0]["role"] == "user"
@@ -79,7 +81,8 @@ async def test_run_start_persists_dispatches_and_replays_frozen_context(
     await db.refresh(queued)
     replayed = frozen_resource_context_from_payload(queued.input_payload)
     assert replayed is not None
-    assert replayed.resources[0].text == "enqueue snapshot"
+    assert replayed.resources[0].document and not replayed.resources[0].text
+    assert replayed.resources[0].content_sha256 == hashlib.sha256(b"enqueue snapshot").hexdigest()
 
     listed = await client.get(f"/api/conversations/{conversation_id}/run-inputs")
     item = listed.json()["items"][0]
@@ -109,12 +112,13 @@ async def test_direct_run_start_injects_context_only_as_user_input(
     runtime_payload = dispatch_capture.payloads[0]
     assert INTERNAL_RESOURCE_CONTEXT_KEY not in runtime_payload
     assert runtime_payload["messages"][0]["role"] == "user"
-    assert runtime_payload["messages"][1]["content"] == "use context"
+    assert runtime_payload["messages"][0]["content"] == "use context"
     persisted = await input_for_command(db, conversation_id, body["runId"])
     assert persisted.run_id is not None
     frozen = frozen_resource_context_from_payload(persisted.input_payload)
     assert frozen is not None
-    assert frozen.resources[0].text == "enqueue snapshot"
+    assert frozen.resources[0].document and not frozen.resources[0].text
+    assert frozen.resources[0].content_sha256 == hashlib.sha256(b"enqueue snapshot").hexdigest()
 
 
 @pytest.mark.asyncio
@@ -169,8 +173,9 @@ async def test_context_edit_preserves_checkpoint_and_submitted_message(
     assert response.status_code == 200
     (payload,) = dispatch_capture.payloads
     assert isinstance(payload["messages"], Overwrite)
-    prior, excerpt, edited = payload["messages"].value
+    prior, edited = payload["messages"].value
     assert prior.content == "prior turn"
-    assert "enqueue snapshot" in excerpt.content and excerpt.type == "human"
+    assert "enqueue snapshot" not in str(payload)
+    assert payload["_moldy_runtime_documents"]["resources"][0]["document"]
     assert edited.content == "use context"
-    assert payload[FORK_APPEND_COUNT] == 2
+    assert payload[FORK_APPEND_COUNT] == 1
