@@ -1,7 +1,7 @@
 'use client'
 
 import { notifyAccessChange } from '@moldy/room-client/access-change'
-import { clearRoomLocations } from '@/lib/rooms/room-view-location'
+import { clearDocumentHandoffs, clearOrgScopedStorage } from '@/lib/org-scope/org-scoped-storage'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { forgetLogin, logoutDestination } from '@/lib/api/logout'
@@ -33,6 +33,7 @@ export function isSafeCallback(url: string | null | undefined): url is string {
 
 export function persistAuth(res: AuthResponse, queryClient: ReturnType<typeof useQueryClient>) {
   forgetLogin()
+  clearDocumentHandoffs()
   notifyAccessChange()
   queryClient.clear()
   csrfStore.set(res.csrf_token)
@@ -126,6 +127,7 @@ export function useLogout() {
     onError: (error) => {
       if (error instanceof ApiError && error.code === 'logout_context_mismatch') {
         forgetLogin()
+        clearOrgScopedStorage()
         queryClient.clear()
         csrfStore.clear()
         window.location.reload()
@@ -147,7 +149,7 @@ export function useLogout() {
       forgetLogin()
       notifyAccessChange()
       rememberOfficeReturn(null)
-      clearRoomLocations()
+      clearOrgScopedStorage()
       csrfStore.clear()
       resetRefreshBackoff()
       resetSessionExpiredFlag()

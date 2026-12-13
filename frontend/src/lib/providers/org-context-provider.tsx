@@ -71,7 +71,7 @@ export function OrgContextProvider({ children }: { readonly children: ReactNode 
       const result = await mutateAsync(orgId)
       const landing = orgSwitchLandingPath(pathname)
 
-      notifyAccessChange()
+      notifyAccessChange('organization')
       beginOrgSwitch()
       flushSync(() => setPhase({ kind: 'purging' }))
       await purgeOrgClientState(queryClient)

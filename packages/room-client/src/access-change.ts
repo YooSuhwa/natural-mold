@@ -18,8 +18,8 @@ function accessChannel() {
   }
 }
 
-export function notifyAccessChange() {
-  revision++
+export function notifyAccessChange(change: 'session' | 'organization' = 'session') {
+  if (change === 'session') revision++
   const bus = accessChannel()
   if (bus) {
     bus.postMessage('changed')

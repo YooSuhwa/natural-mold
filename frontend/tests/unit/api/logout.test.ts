@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../setup'
+import { notifyAccessChange } from '@moldy/room-client/access-change'
 import { authApi } from '@/lib/api/auth'
 import { resetRefreshBackoff, resetSessionExpiredFlag } from '@/lib/api/client'
 import { csrfStore } from '@/lib/auth/csrf'
@@ -69,6 +70,38 @@ describe('session-bound logout', () => {
       code: 'logout_context_mismatch',
     })
     expect(calls).toEqual(['me', 'logout', 'refresh', 'me'])
+  })
+  it('can immediately end the current login after switching organizations', async () => {
+    const { calls } = scenario(401, 'expired')
+    const actor = await authApi.me()
+    notifyAccessChange('organization')
+    await expect(authApi.logout(actor.id)).resolves.toEqual({ ok: true })
+    expect(calls).toEqual(['me', 'logout', 'refresh', 'me', 'logout'])
+  })
+  it('still stops logout after a new login notification', async () => {
+    const { calls } = scenario(401, 'expired')
+    const actor = await authApi.me()
+    notifyAccessChange()
+    await expect(authApi.logout(actor.id)).rejects.toMatchObject({ code: 'logout_context_mismatch' })
+    expect(calls).toEqual(['me'])
+  })
+  it('requires another explicit action when the session has no logout context', async () => {
+    const calls: string[] = []
+    server.use(
+      http.get(root + '/me', () => {
+        calls.push('me')
+        return HttpResponse.json({ id: 'person' })
+      }),
+      http.post(root + '/logout', () => {
+        calls.push('logout')
+        return HttpResponse.json({ ok: true })
+      }),
+    )
+    const actor = await authApi.me()
+    await expect(authApi.logout(actor.id)).rejects.toMatchObject({ code: 'confirm_logout' })
+    expect(calls).toEqual(['me', 'me'])
+    await expect(authApi.logout(actor.id)).resolves.toEqual({ ok: true })
+    expect(calls).toEqual(['me', 'me', 'logout'])
   })
   it('does not retry after server failure during refresh', async () => {
     const { calls } = scenario(401, 'expired', undefined, 503)

@@ -42,6 +42,7 @@ export function QueryProvider({ children }: { children: ReactNode }) {
     const handler = () => {
       try {
         queryClient.clear()
+        clearOrgScopedStorage()
       } catch {}
       showSessionExpiredToast({
         title: t('sessionExpired'),

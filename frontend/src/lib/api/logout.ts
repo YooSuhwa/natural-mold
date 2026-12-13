@@ -10,7 +10,7 @@ import {
   throwApiError,
 } from './client'
 
-type Login = { user: string; context: string | null; revision: number }
+type Login = { user: string; context: string | null; revision: number; confirmed?: boolean }
 let login: Login | null = null
 export function forgetLogin() {
   login = null
@@ -65,13 +65,13 @@ export function logoutDestination(value?: string | null) {
 export async function logout(userId?: string) {
   const start = login
   const revision = accessRevision()
-  if (!start) {
+  if (start && (start.user !== userId || start.revision !== revision)) changed()
+  if (!start || (!start.context && !start.confirmed)) {
     const verified = await recheck(revision)
-    if (verified.user !== userId) changed()
-    login = verified
+    if (verified.user !== userId || revision !== accessRevision() || start !== login) changed()
+    login = { ...verified, confirmed: true }
     throw new ApiError(409, 'confirm_logout', 'Confirm current login')
   }
-  if (start.user !== userId || start.revision !== revision) changed()
   const send = async () => {
     if (accessRevision() !== revision) changed()
     const result = await apiFetch<{ ok: boolean; idp_logout_url?: string | null }>(
