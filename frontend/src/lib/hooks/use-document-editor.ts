@@ -96,7 +96,6 @@ export function useEditorBridge(current: OpenDocument, saved: (latest: ArtifactS
   const [dirty, setDirty] = useState(false)
   const [discard, setDiscard] = useState(false)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const frame = useRef<HTMLIFrameElement>(null)
   const port = useRef<MessagePort | null>(null)
   const { review, receive, run, isPending, error } = useFileProposal(current, port, saved)
   useEffect(() => {
@@ -114,9 +113,14 @@ export function useEditorBridge(current: OpenDocument, saved: (latest: ArtifactS
       port.current?.close()
     }
   }, [])
-  function connect() {
-    const element = frame.current
-    if (!element?.contentWindow || port.current) return
+  function frame(element: HTMLIFrameElement | null) {
+    if (!element) return
+    const onLoad = () => connect(element)
+    element.addEventListener('load', onLoad, { once: true })
+    return () => element.removeEventListener('load', onLoad)
+  }
+  function connect(element: HTMLIFrameElement) {
+    if (!element.contentWindow || port.current) return
     const channel = new MessageChannel()
     port.current = channel.port1
     const session_id = current.session.session_id
@@ -157,6 +161,5 @@ export function useEditorBridge(current: OpenDocument, saved: (latest: ArtifactS
     run,
     isPending,
     error,
-    connect,
   }
 }

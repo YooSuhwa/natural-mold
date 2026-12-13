@@ -10,6 +10,7 @@ import { useTranslations } from 'next-intl'
 import { ApiErrorState } from '@/components/shared/api-error-state'
 import { artifactKeys, getArtifactTextContent } from '@/lib/api/artifacts'
 import type { ArtifactSummary, ArtifactTextContent } from '@/lib/types'
+import { DocumentPreviewShell } from './providers/document-preview-shell'
 import { ArtifactCodeBlock } from './artifact-code-block'
 import { getArtifactPreviewProvider } from './preview-registry'
 import { canShowArtifactSource } from './source-capabilities'
@@ -71,12 +72,22 @@ export function ArtifactPreview({
         </div>
       )
     }
-    return provider.render({
+    const content = provider.render({
       artifact,
       textContent: data,
       isLoadingText: textQuery.isLoading,
       largeText: textQuery.data?.truncated,
     })
+    if (!['markdown', 'html', 'pdf'].includes(provider.id)) return content
+    return (
+      <DocumentPreviewShell
+        artifact={artifact}
+        title={artifact.display_name}
+        isLoading={textQuery.isLoading}
+      >
+        {content}
+      </DocumentPreviewShell>
+    )
   }
 
   if (textQuery.data?.truncated) {

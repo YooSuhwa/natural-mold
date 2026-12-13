@@ -5,6 +5,13 @@ import { Button } from '@/components/ui/button'
 import { resolveImageUrl } from '@/lib/utils'
 import type { ArtifactSummary } from '@/lib/types'
 
+const zoomClasses: Record<number, string> = {
+  75: '[zoom:0.75] w-3/4',
+  100: '[zoom:1] w-full',
+  125: '[zoom:1.25] w-5/4',
+  150: '[zoom:1.5] w-3/2',
+}
+
 interface DocumentPreviewShellProps {
   artifact: ArtifactSummary
   title: string
@@ -93,7 +100,7 @@ function DocumentBody({
         {toolbar ? <div className="flex shrink-0 items-center gap-1">{toolbar}</div> : null}
       </div>
       <div className="overflow-auto">
-        <div className="mx-auto w-full" style={{ zoom: String(zoom / 100) }}>
+        <div data-slot="document-body" className={`mx-auto ${zoomClasses[zoom]}`}>
           {children}
         </div>
       </div>

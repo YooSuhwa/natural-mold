@@ -346,7 +346,7 @@ describe('Common Office and Hangul viewer', () => {
     const view = render(preview('v1'))
     await user.click(screen.getByRole('button', { name: '확대' }))
     expect(screen.getByText('125%')).toBeVisible()
-    expect(screen.getByText('본문').style.zoom).toBe('1.25')
+    expect(screen.getByText('본문')).toHaveClass('[zoom:1.25]')
     view.rerender(preview('v2'))
     expect(screen.getByText('100%')).toBeVisible()
   })

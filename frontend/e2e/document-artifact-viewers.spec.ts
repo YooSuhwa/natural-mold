@@ -294,6 +294,23 @@ async function openArtifactViewer(page: Page, filename: string): Promise<void> {
   ).toBeVisible()
 }
 
+async function checkPreviewZoom(view: Locator) {
+  const body = view.locator('[data-slot="document-body"]')
+  await expect(body).toBeVisible()
+  const before = await body.evaluate((el) => el.getBoundingClientRect().width)
+  const zoomIn = view.getByRole('button', { name: '확대', exact: true })
+  await expect(view.getByText('100%', { exact: true })).toBeVisible()
+  await zoomIn.focus()
+  await zoomIn.press('Enter')
+  await expect(view.getByText('125%', { exact: true })).toBeVisible()
+  await expect(view.locator('[data-slot="document-body"]')).toHaveCSS('zoom', '1.25')
+  expect(await body.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(
+    before * 1.15,
+  )
+  await view.getByRole('button', { name: '축소', exact: true }).click()
+  await expect(view.getByText('100%', { exact: true })).toBeVisible()
+}
+
 function artifactViewerPanel(page: Page, filename: string): Locator {
   return page
     .getByRole('complementary')
@@ -504,14 +521,7 @@ test.describe('Document artifact viewers', () => {
       await openArtifactViewer(page, item.filename)
       await item.verify(page)
       if (['docx', 'pptx', 'xlsx', 'hwpx'].includes(item.extension)) {
-        const view = artifactViewerPanel(page, item.filename)
-        const zoomIn = view.getByRole('button', { name: '확대', exact: true })
-        await expect(view.getByText('100%', { exact: true })).toBeVisible()
-        await zoomIn.focus()
-        await page.keyboard.press('Enter')
-        await expect(view.getByText('125%', { exact: true })).toBeVisible()
-        await view.getByRole('button', { name: '축소', exact: true }).click()
-        await expect(view.getByText('100%', { exact: true })).toBeVisible()
+        await checkPreviewZoom(artifactViewerPanel(page, item.filename))
       }
       await screenshot(page, captureDir, `${item.extension}-viewer.png`)
     }
@@ -591,6 +601,7 @@ test.describe('Document artifact viewers', () => {
     await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
     await openArtifactViewer(page, name)
     await expect(artifactViewerPanel(page, name).getByText('원본 보존 확인')).toBeVisible()
+    await checkPreviewZoom(artifactViewerPanel(page, name))
     const edit = page.getByRole('button', { name: '원문 편집', exact: true })
     await expect(edit).toBeVisible()
     const available = await fs
@@ -1108,6 +1119,7 @@ test.describe('Document artifact viewers', () => {
       await expect(
         artifactViewerPanel(page, legacy).getByRole('img', { name: legacy, exact: true }),
       ).toBeVisible({ timeout: 30000 })
+      await checkPreviewZoom(artifactViewerPanel(page, legacy))
       const restored = await convertWorkingFile(
         page,
         legacy,
@@ -1174,6 +1186,7 @@ test.describe('Document artifact viewers', () => {
     await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
     await openArtifactViewer(page, name)
     const panel = artifactViewerPanel(page, name)
+    await checkPreviewZoom(panel)
     await panel.getByRole('button', { name: '항목 편집' }).click()
     const modal = page.getByRole('dialog').last()
     await modal.getByRole('checkbox', { name: /Review date/ }).check()
@@ -1377,6 +1390,7 @@ test.describe('Document artifact viewers', () => {
     await rail.getByRole('button', { name: '전체 보기' }).click()
     const body = rail.frameLocator('iframe')
     await expect(body.getByText('전체 문서 마지막 줄')).toBeVisible()
+    await checkPreviewZoom(rail)
     expect(
       await body.getByAltText('도표').evaluate((node) => (node as HTMLImageElement).naturalWidth),
     ).toBe(1)

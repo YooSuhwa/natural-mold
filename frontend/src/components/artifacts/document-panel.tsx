@@ -223,7 +223,6 @@ function Editor({
     run,
     isPending,
     error,
-    connect,
   } = useEditorBridge(current, saved)
   return (
     <DialogShell
@@ -341,7 +340,6 @@ function Editor({
           sandbox="allow-scripts"
           title={t('editSource')}
           srcDoc={current.frame}
-          onLoad={connect}
         />
       </DialogShell.Body>
     </DialogShell>
