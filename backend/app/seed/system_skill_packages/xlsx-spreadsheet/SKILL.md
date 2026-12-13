@@ -17,6 +17,11 @@ Prepare a JSON file with:
 
 Use `examples/e2e-xlsx.json` when the user asks for a sample or E2E workbook.
 
+For custom content use `write_file` to prepare the JSON at
+`/conversations/<thread_id>/.moldy-work/<unique-name>.json`. Pass it as
+`--input "$OUTPUTS_DIR/.moldy-work/<unique-name>.json"`. Keep intermediate
+images in that same directory. Save final deliverables outside it.
+
 ## Run
 
 Read this `SKILL.md` first, then run:

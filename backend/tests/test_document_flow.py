@@ -5,6 +5,7 @@ import hashlib
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +15,7 @@ from app.agent_runtime.attachment_inputs import (
     AttachmentInputMiddleware,
     AttachmentInputs,
 )
+from app.exceptions import NotFoundError
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
 from app.schemas.chat_resource_context import (
@@ -33,6 +35,7 @@ from app.services.chat_resource_context_payload import (
     resource_context_user_message,
 )
 from app.services.chat_resource_context_sources import ResourceContextScope
+from app.services.conversation_file_service import resolve_conversation_file
 from tests.artifact_test_helpers import seed_artifact_conversation
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID
@@ -225,7 +228,7 @@ async def test_version_readback(db: AsyncSession, tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_work_files_in_output_snapshot(tmp_path: Path) -> None:
     cid, aid = await seed_artifact_conversation()
-    root = tmp_path / "out"
+    root = tmp_path / str(cid)
     await asyncio.to_thread(root.mkdir)
     r = ArtifactDeltaRecorder(
         session_factory=SessionFactory,
@@ -239,6 +242,16 @@ async def test_work_files_in_output_snapshot(tmp_path: Path) -> None:
         storage=LocalArtifactStorageBackend(tmp_path / "storage"),
     )
     await r.prepare()
+    work = root / ".moldy-work"
+    await asyncio.to_thread(work.mkdir)
+    await asyncio.to_thread((work / "input.json").write_text, "{}")
+    await asyncio.to_thread((work / "preview.png").write_bytes, b"test")
+    assert not await r.collect_after_tool_result(tool_name="write_file", tool_call_id="scratch")
+    variants: tuple[Literal["original"], Literal["preview"]] = ("original", "preview")
+    for variant in variants:
+        with pytest.raises(NotFoundError) as denied:
+            await resolve_conversation_file(tmp_path, cid, ".moldy-work/input.json", variant)
+        assert denied.value.status == 404
     await asyncio.to_thread((root / "input.json").write_text, "{}")
     await asyncio.to_thread((root / "result.md").write_text, "sample")
     rows = await r.collect_after_tool_result(
@@ -270,6 +283,11 @@ async def test_version_routes(client, tmp_path: Path, monkeypatch: pytest.Monkey
         events = await recorder.collect_after_tool_result(tool_name="write_file", tool_call_id=text)
         if text == "first":
             first = events[0]
+    await asyncio.to_thread((tmp_path / "other.md").write_text, "unrelated")
+    foreign = (
+        await recorder.collect_after_tool_result(tool_name="write_file", tool_call_id="foreign")
+    )[0]
+    assert foreign["id"] != first["id"]
     aid = first["id"]
     versions = await client.get(f"/api/artifacts/{aid}/versions?limit=1")
     assert versions.json()["items"][0]["version_number"] == 2
@@ -283,4 +301,5 @@ async def test_version_routes(client, tmp_path: Path, monkeypatch: pytest.Monkey
                 assert (
                     response.json()["text"] if action == "content" else response.text
                 ) == expected
-            assert (await client.get(url + f"?version_id={uuid.uuid4()}")).status_code == 404
+            for wrong in (uuid.uuid4(), foreign["version_id"]):
+                assert (await client.get(url + f"?version_id={wrong}")).status_code == 404
