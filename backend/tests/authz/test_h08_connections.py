@@ -179,3 +179,21 @@ async def test_failed_oidc_test_is_reported_and_keeps_draft(
     assert started.json()["authorize_url"] is None
     assert started.json()["result"]["error"] == "sso_issuer_mismatch"
     assert started.json()["connection"]["status"] == "draft"
+
+
+async def test_logout_setting_is_opt_in_and_only_for_oidc(client: AsyncClient, db: AsyncSession):
+    await make_admin(db)
+    created = await client.post(CONNECTIONS, json=OIDC)
+    assert created.status_code == 201 and created.json()["idp_logout_enabled"] is False
+    target = CONNECTIONS + "/" + created.json()["id"]
+    for value in (True, False):
+        updated = await client.patch(target, json={"idp_logout_enabled": value})
+        assert updated.status_code == 200
+        assert (await client.get(target)).json()["idp_logout_enabled"] is value
+    ldap = await client.post(CONNECTIONS, json=LDAP)
+    assert ldap.status_code == 201
+    denied = await client.patch(
+        CONNECTIONS + "/" + ldap.json()["id"], json={"idp_logout_enabled": True}
+    )
+    assert denied.status_code == 422
+    assert denied.json()["error"]["code"] == "sso_config_invalid"

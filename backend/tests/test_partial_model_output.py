@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.dependencies import CurrentUser
 from app.models.conversation import Conversation
@@ -28,6 +27,7 @@ from app.services.thread_branch_service import _CheckpointSlim
 from tests.authz.run_fixture_config import run_fixture_config
 from tests.authz.unit_scope_fixture import ensure_unit_scope
 from tests.conftest import TEST_USER_ID, TestSession
+from tests.login_fixture import fixture_access
 from tests.test_conversation_agent_protocol_router import _seed_conversation
 from tests.test_conversation_run_finishing_cancel import _queued_run
 
@@ -44,7 +44,7 @@ def _delta(text: str) -> dict[str, Any]:
 async def authenticated_client(client: AsyncClient, db: AsyncSession) -> AsyncClient:
     await ensure_unit_scope(db, CurrentUser(id=TEST_USER_ID, email="owner@test", name="Owner"))
     await db.commit()
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     return client
 
 

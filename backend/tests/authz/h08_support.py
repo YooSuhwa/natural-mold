@@ -38,6 +38,7 @@ class MockIdp:
 
     issuer: str = ISSUER
     discovery_issuer: str | None = None
+    end_session_endpoint: str | None = None
     claims: dict[str, Any] = field(default_factory=dict)
     token_overrides: dict[str, Any] = field(default_factory=dict)
     sign_with_other_key: bool = False
@@ -57,6 +58,7 @@ class MockIdp:
                 200,
                 json={
                     "issuer": self.discovery_issuer or self.issuer,
+                    "end_session_endpoint": self.end_session_endpoint,
                     "authorization_endpoint": f"{self.issuer}/authorize",
                     "token_endpoint": f"{self.issuer}/token",
                     "jwks_uri": f"{self.issuer}/jwks",

@@ -110,7 +110,7 @@ async def test_office_only_returns_the_authorized_pinned_result_and_material(
     store = LocalObjectStore(tmp_path)
     monkeypatch.setattr(room_file_objects, "get_object_store", lambda: store)
     base = f"/api/rooms/{scene.room.id}"
-    csrf = _authorize_client(raw_client, scene.actor)
+    csrf = await _authorize_client(raw_client, scene.actor)
     content = b"Published input for the handoff"
     uploaded = await raw_client.post(
         f"{base}/files",
@@ -232,7 +232,7 @@ async def test_office_only_returns_the_authorized_pinned_result_and_material(
             wire = work.model_dump(mode="json", by_alias=True, exclude_none=True)
             request_policy = policy
             await bind_request_authz(policy)
-            _authorize_client(raw_client, actor)
+            await _authorize_client(raw_client, actor)
             response = await raw_client.get(
                 f"{base}/office-collaboration", params={"assignment_ids": str(successor.id)}
             )

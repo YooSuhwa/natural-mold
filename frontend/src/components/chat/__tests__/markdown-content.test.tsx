@@ -24,13 +24,13 @@ describe('ChatImage', () => {
   it('uses lightweight previews for conversation image files', () => {
     expect(
       getChatImagePreviewSrc('http://localhost:8001/api/conversations/c1/files/generated.png'),
-    ).toBe('http://localhost:8001/api/conversations/c1/files/generated.png?variant=preview')
+    ).toBe('http://localhost:8001/api/conversations/c1/files/generated.png?variant=preview&cv=2')
     expect(
       getChatImagePreviewSrc(
         'http://localhost:8001/api/conversations/c1/files/generated.png?download=1',
       ),
     ).toBe(
-      'http://localhost:8001/api/conversations/c1/files/generated.png?download=1&variant=preview',
+      'http://localhost:8001/api/conversations/c1/files/generated.png?download=1&variant=preview&cv=2',
     )
     expect(getChatImagePreviewSrc('data:image/png;base64,abc')).toBe('data:image/png;base64,abc')
   })

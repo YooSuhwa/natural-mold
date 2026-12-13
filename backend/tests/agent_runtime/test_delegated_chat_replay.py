@@ -147,7 +147,7 @@ async def test_delegated_chat_keeps_root_message_links_and_child_identity_on_rep
     assert {event["event"] for event in tools} == {"tool-started", "tool-finished"}
     assert messages[0]["data"]["tool_calls"][0]["id"] == "call-research"
 
-    _sign_in(client)
+    await _sign_in(client)
     events_url = f"/api/conversations/{conversation.id}/ag-ui/events"
     params = {"runId": str(_RUN_ID)}
     restored = await client.get(events_url, params=params)

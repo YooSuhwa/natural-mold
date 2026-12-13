@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import decode_transaction, encode_transaction
+from app.auth.sso.logout import config_hash
 from app.auth.sso.membership import Join, ensure_membership
 from app.auth.sso.profile import SsoProfile
 from app.auth.sso.provisioning import domain_verified_by
@@ -35,11 +36,17 @@ _TTL: Final = timedelta(minutes=10)
 
 
 def set_link_cookie(
-    response: Response, user_id: UUID, connection_id: UUID, profile: SsoProfile
+    response: Response,
+    user_id: UUID,
+    connection_id: UUID,
+    profile: SsoProfile,
+    *,
+    login_hash: str | None = None,
 ) -> None:
     claims: dict[str, object] = {
         "uid": str(user_id),
         "cid": str(connection_id),
+        "login_hash": login_hash,
         "iss_": profile.issuer,
         "sub_": profile.subject,
         "grp": list(profile.groups[:50]),
@@ -66,26 +73,38 @@ def _claims(request: Request) -> dict[str, object] | None:
     return decode_transaction(cookie, audience=_AUDIENCE)
 
 
-async def pending_link_method(db: AsyncSession, request: Request, user: User) -> str:
+async def pending_link_method(
+    db: AsyncSession, request: Request, user: User
+) -> tuple[str, UUID | None, str | None]:
     """Attach the pending identity for ``user`` → ``sso:<tenant>``; otherwise ``password``."""
     claims = _claims(request)
     if claims is None or claims.get("uid") != str(user.id):
-        return PASSWORD
+        return PASSWORD, None, None
     try:
         connection = await db.get(SsoConnection, UUID(str(claims["cid"])))
     except (KeyError, ValueError):
-        return PASSWORD
+        return PASSWORD, None, None
     tenant = await db.get(Tenant, connection.tenant_id) if connection else None
     if connection is None or connection.status != "active" or tenant is None:
-        return PASSWORD
+        return PASSWORD, None, None
     if tenant.status != "active" or not await domain_verified_by(db, tenant.id, user.email):
-        return PASSWORD
+        return PASSWORD, None, None
     issuer, subject = str(claims.get("iss_")), str(claims.get("sub_"))
+    if issuer != connection.issuer:
+        return PASSWORD, None, None
+    fingerprint = config_hash(connection)
+    if fingerprint != claims.get("login_hash"):
+        return PASSWORD, None, None
+    linked = (sso_method(tenant.id), connection.id, fingerprint)
     taken = await db.scalar(
         select(UserIdentity).where(UserIdentity.issuer == issuer, UserIdentity.subject == subject)
     )
     if taken is not None:
-        return sso_method(tenant.id) if taken.user_id == user.id else PASSWORD
+        return (
+            linked
+            if taken.user_id == user.id and taken.connection_id == connection.id
+            else (PASSWORD, None, None)
+        )
     await auth_service.revoke_all_refresh_tokens(db, user.id)
     db.add(
         UserIdentity(
@@ -114,4 +133,4 @@ async def pending_link_method(db: AsyncSession, request: Request, user: User) ->
         metadata={"tenant_id": str(tenant.id), "protocol": connection.protocol},
     )
     await db.flush()
-    return sso_method(tenant.id)
+    return linked

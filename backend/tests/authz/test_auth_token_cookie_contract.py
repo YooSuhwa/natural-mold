@@ -24,7 +24,7 @@ from app.auth.cookies import (
 )
 from app.config import settings
 
-_IDENTITY = {"sub", "type", "iat", "exp", "jti", "session_version"}
+_IDENTITY = {"sub", "type", "iat", "exp", "jti", "session_version", "sid"}
 EXPECTED_CLAIMS = {
     "access": _IDENTITY | {"is_super_user"},
     "refresh": _IDENTITY,
@@ -41,10 +41,11 @@ def _claims(token: str) -> set[str]:
 
 def test_token_claim_sets_are_pinned() -> None:
     user_id = uuid4()
+    sid = uuid4()
     tokens = {
-        "access": app_jwt.create_access_token(user_id, is_super_user=True),
-        "refresh": app_jwt.create_refresh_token(user_id)[0],
-        "csrf": app_jwt.create_csrf_token(user_id),
+        "access": app_jwt.create_access_token(user_id, sid=sid, is_super_user=True),
+        "refresh": app_jwt.create_refresh_token(user_id, sid=sid)[0],
+        "csrf": app_jwt.create_csrf_token(user_id, sid=sid),
     }
     assert {kind: _claims(token) for kind, token in tokens.items()} == EXPECTED_CLAIMS
     assert set(app_jwt.TokenPayload.model_fields) == EXPECTED_CLAIMS["access"]
@@ -175,7 +176,7 @@ def test_application_reads_only_identity_claims() -> None:
             reads := _claim_reads(
                 path.read_text(),
                 readable=(
-                    READABLE_CLAIMS | {"session_version"}
+                    READABLE_CLAIMS | {"session_version", "sid"}
                     if path.relative_to(APP_ROOT).as_posix() in SESSION_VERSION_READERS
                     else READABLE_CLAIMS
                 ),

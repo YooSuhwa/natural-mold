@@ -15,8 +15,10 @@ from app.config import settings
 from app.database import ShieldedAsyncSession, tenant_session
 from app.exceptions import AppError
 from app.models import Conversation, Organization, OrganizationMember, TenantMember, User
+from app.models.login_session import LoginSession
 from app.services.ag_ui_read_access import require_read_conversation
 from tests.authz.i06_rls_lab import async_url, rls_lab
+from tests.login_fixture import fixture_login, fixture_sid
 
 pytestmark = pytest.mark.integration
 
@@ -66,6 +68,13 @@ async def test_polls_use_captured_scope_and_observe_committed_revocation(
                     )
                 )
                 admin.execute(
+                    sa.insert(LoginSession).values(
+                        id=fixture_sid(user_id),
+                        user_id=user_id,
+                        expires_at=fixture_login(user_id).expires_at,
+                    )
+                )
+                admin.execute(
                     sa.insert(TenantMember).values(tenant_id=lab.tenant_a, user_id=user_id)
                 )
             admin.execute(sa.insert(TenantMember).values(tenant_id=lab.tenant_b, user_id=owner))
@@ -85,7 +94,7 @@ async def test_polls_use_captured_scope_and_observe_committed_revocation(
             connect_args={"server_settings": {"default_transaction_read_only": "on"}},
         )
         sessions = async_sessionmaker(engine, class_=ShieldedAsyncSession, expire_on_commit=False)
-        request = _request(create_access_token(owner))
+        request = _request(create_access_token(owner, sid=fixture_sid(owner)))
 
         async def poll(
             context: OrgContext, conversation_id: UUID, incoming: Request = request
@@ -110,7 +119,9 @@ async def test_polls_use_captured_scope_and_observe_committed_revocation(
                     await poll(first, hidden)
                 assert (denied.value.status, denied.value.code) == (404, "CONVERSATION_NOT_FOUND")
             with pytest.raises(AppError) as wrong_actor:
-                await poll(first, first_chat, _request(create_access_token(peer)))
+                await poll(
+                    first, first_chat, _request(create_access_token(peer, sid=fixture_sid(peer)))
+                )
             assert wrong_actor.value.status == 404
             with pytest.raises(AppError) as invalid_token:
                 await poll(first, first_chat, _request("invalid"))

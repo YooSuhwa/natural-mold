@@ -15,7 +15,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_csrf_token
 from app.config import settings
 from app.main import create_app
 from app.models.conversation import Conversation
@@ -26,6 +25,7 @@ from app.services.ag_ui_start_input import parse_start_input
 from app.services.chat_resource_context_payload import extract_resource_context_request
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
+from tests.login_fixture import fixture_csrf
 from tests.test_ag_ui_start import _wire
 from tests.test_ag_ui_v1_read_recovery import _sign_in
 
@@ -207,8 +207,8 @@ async def test_private_http_projection_and_writes_require_an_eligible_conversati
 ) -> None:
     cid = await seed_conversation_with_agent()
     client = raw_client
-    _sign_in(client)
-    csrf = create_csrf_token(TEST_USER_ID)
+    await _sign_in(client)
+    csrf = fixture_csrf(TEST_USER_ID)
     client.cookies.set(settings.cookie_name_csrf, csrf)
     client.headers["X-CSRF-Token"] = csrf
     base = f"/api/conversations/{cid}"
@@ -275,8 +275,8 @@ async def test_real_room_execution_is_absent_from_personal_http(
 
     rows = await seed_unit_room_execution(db)
     await db.commit()
-    _sign_in(raw_client)
-    csrf = create_csrf_token(rows.actor.user_id)
+    await _sign_in(raw_client)
+    csrf = fixture_csrf(rows.actor.user_id)
     raw_client.cookies.set(settings.cookie_name_csrf, csrf)
     raw_client.headers["X-CSRF-Token"] = csrf
 

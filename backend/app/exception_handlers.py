@@ -21,8 +21,8 @@ from app.security.conversation_access_log import (
     COMPANY_PREVIEW,
     private_log_route,
     room_log_route,
-    room_response_headers,
 )
+from app.security.protected_responses import response_cache_headers
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ def _internal_error_response(request: Request) -> JSONResponse:
     return JSONResponse(
         status_code=500,
         content={"error": {"code": "INTERNAL_ERROR", "message": "서버 오류가 발생했습니다"}},
-        headers=room_response_headers(request.scope["path"]),
+        headers=response_cache_headers(request.scope),
     )
 
 

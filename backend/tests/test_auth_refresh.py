@@ -329,6 +329,22 @@ async def test_refresh_unknown_token_returns_401(raw_client: AsyncClient):
 
     from app.auth.jwt import create_refresh_token
 
-    bogus, _, _ = create_refresh_token(uuid.uuid4())
+    bogus, _, _ = create_refresh_token(uuid.uuid4(), sid=uuid.uuid4())
     resp = await _post_refresh(raw_client, bogus)
     assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_three_tabs_rotate_from_one_cookie_with_one_active_head(raw_client: AsyncClient):
+    original, _, headers = await _register_and_first_rotate(raw_client, "ThreeTabs")
+    second = await _post_refresh(raw_client, original, headers=headers)
+    assert second.status_code == 200
+    third = await _post_refresh(raw_client, original, headers=headers)
+    assert third.status_code == 200
+    async with TestSession() as db:
+        rows = (await db.scalars(select(RefreshToken))).all()
+        assert len({row.login_session_id for row in rows}) == 1
+        assert len(rows) == 4
+        assert [row.token_hash for row in rows if not row.revoked_at] == [
+            hash_refresh_token(third.cookies[settings.cookie_name_refresh])
+        ]

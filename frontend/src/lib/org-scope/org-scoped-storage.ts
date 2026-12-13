@@ -13,6 +13,11 @@ export function clearOrgScopedStorage(): void {
   clearRoomLocations()
   removeKeys(() => window.localStorage, ORG_SCOPED_LOCAL_STORAGE_KEYS)
   removeKeys(() => window.sessionStorage, ORG_SCOPED_SESSION_STORAGE_KEYS, 'moldy.independent-job:')
+  clearDocumentHandoffs()
+}
+
+export function clearDocumentHandoffs(): void {
+  removeKeys(() => window.sessionStorage, [], 'document:')
 }
 
 function removeKeys(getStorage: () => Storage, keys: readonly string[], prefix?: string): void {

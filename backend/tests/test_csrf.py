@@ -56,7 +56,7 @@ async def test_mutation_with_mismatched_header_returns_403(raw_client: AsyncClie
     await _login(raw_client)
     import uuid
 
-    other_token = create_csrf_token(uuid.uuid4())
+    other_token = create_csrf_token(uuid.uuid4(), sid=uuid.uuid4())
     resp = await raw_client.post(
         "/api/auth/logout",
         headers={"X-CSRF-Token": other_token},
@@ -76,7 +76,7 @@ async def test_mutation_with_wrong_subject_csrf_returns_403(raw_client: AsyncCli
     await _login(raw_client)
     import uuid
 
-    other_token = create_csrf_token(uuid.uuid4())
+    other_token = create_csrf_token(uuid.uuid4(), sid=uuid.uuid4())
     raw_client.cookies.set(settings.cookie_name_csrf, other_token)
     resp = await raw_client.post(
         "/api/auth/logout",

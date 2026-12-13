@@ -13,7 +13,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.config import settings
 from app.dependencies import get_db
 from app.main import create_app
@@ -30,6 +29,7 @@ from app.models.tenant_invitation import TenantInvitation
 from app.models.user import User
 from app.services import audit_service
 from tests.conftest import TestSession
+from tests.login_fixture import fixture_access, fixture_csrf
 
 ACTOR_ID = UUID("12121212-1212-4121-8121-121212121212")
 
@@ -169,11 +169,11 @@ async def platform_tenant_creation_case(
         yield db
 
     app.dependency_overrides[get_db] = current_session
-    csrf = create_csrf_token(actor.id)
+    csrf = fixture_csrf(actor.id)
     transport = ASGITransport(app=app, raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         client.cookies.set(
-            settings.cookie_name_access, create_access_token(actor.id, is_super_user=True)
+            settings.cookie_name_access, await fixture_access(actor.id, is_super_user=True)
         )
         client.cookies.set(settings.cookie_name_csrf, csrf)
         yield PlatformTenantCreationCase(client, db, actor.id, csrf)

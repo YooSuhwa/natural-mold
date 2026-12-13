@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import ag_ui_v1_issuance, checkpointer
 from app.agent_runtime.protocol_events import stored_protocol_event
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token
 from app.child_tasks.persistence import begin_child_task
 from app.config import settings
 from app.models.agent_subagent import AgentSubAgentLink
@@ -20,6 +19,7 @@ from app.services import trace_storage
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.test_child_task_authorization import ChildCase
 from tests.authz.test_child_task_authorization import child_case as child_case
+from tests.login_fixture import fixture_access
 
 
 @pytest.mark.asyncio
@@ -109,7 +109,7 @@ async def test_snapshot_removes_child_handle_and_messages_when_link_is_revoked(
         events_chunk=[dict(frame) for frame in frames],
     )
     await db.commit()
-    raw_client.cookies.set(settings.cookie_name_access, create_access_token(ctx.user_id))
+    raw_client.cookies.set(settings.cookie_name_access, await fixture_access(ctx.user_id))
     raw_client.cookies.set(ACTIVE_ORG_COOKIE, str(ctx.org_id))
     endpoint = f"/api/conversations/{conversation_id}/ag-ui/snapshot"
     params = {"runId": str(child_case.run_id)}

@@ -347,7 +347,11 @@ async def serve(worker: Worker) -> None:
     from app.agent_runtime.checkpointer import init_checkpointer, shutdown_checkpointer
     from app.config import settings
     from app.hooks import register_default_hooks
+    from app.security.production_check import enforce_production_safety
+    from app.security.rls_role_check import enforce_rls_role_safety
 
+    enforce_production_safety(settings)
+    await enforce_rls_role_safety(settings)
     await init_checkpointer(
         settings.database_url_sync,
         min_size=settings.checkpointer_pool_min_size,

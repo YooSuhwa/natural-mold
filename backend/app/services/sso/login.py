@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import set_active_org_cookie, set_auth_cookies
 from app.auth.sso.errors import sso_error
+from app.auth.sso.logout import config_hash
 from app.auth.sso.oidc import OidcClient, discover, exchange_code, verify_id_token
 from app.auth.sso.profile import SsoProfile, oidc_profile
 from app.auth.sso.secret_box import open_secret
@@ -110,7 +111,9 @@ async def finish_login(
     """
     method = sso_method(row.tenant_id)
     await login_gate(db, user, request, method)
-    access, refresh, csrf = await auth_service.issue_tokens(db, user, request, method)
+    access, refresh, csrf = await auth_service.issue_tokens(
+        db, user, request, method, sso_connection_id=row.id, oidc_config_hash=config_hash(row)
+    )
     await user_service.record_login_success(db, user, ip=auth_service.client_ip(request))
     await audit_login(db, request, connection_ref(row), (user, None))
     active_org = user.last_active_org_id

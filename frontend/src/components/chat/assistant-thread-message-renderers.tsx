@@ -125,7 +125,7 @@ function VisibleUserMessage() {
   if (isBuilder) {
     return (
       <Suspense fallback={<BuilderMessageFallback />}>
-        <BuilderUserMessage metaRow={metaRow} />
+        <BuilderUserMessage metaRow={metaRow} messageId={messageId} wireId={wireId} />
       </Suspense>
     )
   }

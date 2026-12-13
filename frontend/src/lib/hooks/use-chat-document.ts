@@ -1,5 +1,7 @@
 'use client'
 
+import { accessRevision } from '@moldy/room-client/access-change'
+import { currentOrgScope, isOrgScopeCurrent } from '@moldy/room-client/org-scope-signal'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -24,7 +26,10 @@ export function useNewDocumentChat(selected: ArtifactSummary) {
     mutationFn: async () => {
       const agent = selected.agent_id
       if (!agent) return
+      const scope = currentOrgScope()
+      const revision = accessRevision()
       const chat = await conversationsApi.create(agent)
+      if (!isOrgScopeCurrent(scope) || revision !== accessRevision()) return
       sessionStorage.setItem(
         'document:' + chat.id,
         JSON.stringify({ kind: 'artifact', id: selected.id, version_id: selected.version_id }),
@@ -42,6 +47,8 @@ export function useChatDocument(
   const [failedChat, setFailedChat] = useState<string | null>(null)
   useEffect(() => {
     const key = 'document:' + conversationId
+    const scope = currentOrgScope()
+    const revision = accessRevision()
     const controller = new AbortController()
     async function restore() {
       const json = sessionStorage.getItem(key)
@@ -51,7 +58,13 @@ export function useChatDocument(
       const data = await listArtifactVersions(ref.id, controller.signal)
       const item = data.items.find((v) => v.version_id === ref.version_id)
       if (!item || !data.read_enabled) throw new Error()
-      if (controller.signal.aborted) return
+      if (
+        controller.signal.aborted ||
+        !isOrgScopeCurrent(scope) ||
+        revision !== accessRevision() ||
+        sessionStorage.getItem(key) !== json
+      )
+        return
       sessionStorage.removeItem(key)
       setFailedChat(null)
       add({ ...ref, label: versionLabel(item.original_filename, item.version_number) })

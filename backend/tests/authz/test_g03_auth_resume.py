@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.connection_guard_policy import CredentialState
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.models.conversation import Conversation
 from app.routers import conversation_ag_ui_commands
@@ -42,13 +41,14 @@ from tests.authz.g03_support import (
     seed_conversation,
     seed_native_interrupt,
 )
+from tests.login_fixture import fixture_access
 
 DONE = AIMessage(content="done")
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
 
 async def _active_prompt(client: AsyncClient, conversation: Conversation) -> dict[str, Any]:
-    client.cookies.set(settings.cookie_name_access, create_access_token(conversation.user_id))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(conversation.user_id))
     client.cookies.set(ACTIVE_ORG_COOKIE, str(conversation.org_id))
     state = await client.get(f"/api/conversations/{conversation.id}/ag-ui/snapshot")
     assert state.status_code == 200, state.text

@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -94,25 +94,27 @@ async def list_models(
     include_hidden: bool = False,
     context: OrgContext | None = None,
     kind: str | None = "chat",
+    count_tenant_id: uuid.UUID | None = None,
 ) -> list[dict]:
-    """List models with agent_count. Filters hidden rows by default — only
-    super_user surfaces (the ``/models`` admin page) should pass
-    ``include_hidden=True``. Platform models plus the caller company's models (E-07).
-    ``kind``: chat models by default (every model picker); ``None`` lists every kind."""
-
+    """Keep catalog visibility independent of the operator's company usage totals."""
     stmt = (
-        select(Model, func.count(Agent.id).label("agent_count"))
-        .outerjoin(Agent, Agent.model_id == Model.id)
-        .group_by(Model.id)
+        select(Model)
+        .where(model_scope(None if include_hidden or not context else context.tenant_id))
         .order_by(Model.is_default.desc(), Model.display_name)
     )
     if not include_hidden:
         stmt = stmt.where(Model.is_visible.is_(True))
     if kind is not None:
         stmt = stmt.where(Model.kind == kind)
-    stmt = stmt.where(model_scope(None if include_hidden or not context else context.tenant_id))
-    result = await db.execute(stmt)
-    return [serialize_model(row[0], agent_count=row[1]) for row in result.all()]
+    if count_tenant_id is None:
+        return [serialize_model(model) for model in await db.scalars(stmt)]
+
+    counted = (
+        stmt.add_columns(func.count(Agent.id))
+        .outerjoin(Agent, and_(Agent.model_id == Model.id, Agent.tenant_id == count_tenant_id))
+        .group_by(Model.id)
+    )
+    return [serialize_model(model, agent_count=count) for model, count in await db.execute(counted)]
 
 
 async def get_model(db: AsyncSession, model_id: uuid.UUID) -> Model | None:
@@ -141,7 +143,7 @@ async def load_model(
     return require_company_model(model, context.tenant_id)
 
 
-def serialize_model(model: Model, *, agent_count: int = 0) -> dict:
+def serialize_model(model: Model, *, agent_count: int | None = None) -> dict:
     payload: dict = {
         "id": model.id,
         "provider": model.provider,
@@ -163,7 +165,8 @@ def serialize_model(model: Model, *, agent_count: int = 0) -> dict:
         "supports_reasoning": model.supports_reasoning,
         "source": model.source,
         "default_credential_id": model.default_credential_id,
-        "agent_count": agent_count,
+        "agent_count": agent_count or 0,
+        "agent_count_scope": "company" if agent_count is not None else None,
         "created_at": model.created_at,
     }
     try:
@@ -264,7 +267,7 @@ async def ensure_model_unused(db: AsyncSession, model_id: uuid.UUID) -> None:
     if count > 0:
         raise HTTPException(
             status_code=409,
-            detail=f"model is used by {count} agent(s); rebind them before deleting",
+            detail="사용 중인 모델이라 변경하거나 삭제할 수 없습니다.",
         )
     from app.services import memory_vectors
 

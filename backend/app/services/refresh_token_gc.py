@@ -15,17 +15,16 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete
+from sqlalchemy import delete, exists
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.login_session import LoginSession
 from app.models.refresh_token import RefreshToken
 
 logger = logging.getLogger(__name__)
 
 
-async def gc_expired_refresh_tokens(
-    db: AsyncSession, *, retention_days: int
-) -> int:
+async def gc_expired_refresh_tokens(db: AsyncSession, *, retention_days: int) -> int:
     """Delete refresh-token rows older than the retention cutoff.
 
     Returns the number of rows deleted. Retention is measured from
@@ -38,8 +37,14 @@ async def gc_expired_refresh_tokens(
         raise ValueError(f"retention_days must be >= 0, got {retention_days}")
 
     cutoff = datetime.now(UTC) - timedelta(days=retention_days)
-    result = await db.execute(
-        delete(RefreshToken).where(RefreshToken.expires_at < cutoff)
+    result = await db.execute(delete(RefreshToken).where(RefreshToken.expires_at < cutoff))
+    await db.execute(
+        delete(LoginSession)
+        .where(
+            LoginSession.expires_at < cutoff,
+            ~exists().where(RefreshToken.login_session_id == LoginSession.id),
+        )
+        .execution_options(synchronize_session=False)
     )
     await db.commit()
     deleted = int(getattr(result, "rowcount", 0) or 0)

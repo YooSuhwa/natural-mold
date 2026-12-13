@@ -70,7 +70,7 @@ async def test_keyed_create_waits_for_committed_owner_confirmation(
         try:
             async with (
                 open_client(live_config) as fga,
-                _client(raw_test_app, ctx.user_id, super_user=False) as client,
+                _client(workers, raw_test_app, ctx.user_id, super_user=False) as client,
             ):
                 await fga.write(
                     [RelationTuple(f"user:{ctx.user_id}", "member", f"organization:{ctx.org_id}")]

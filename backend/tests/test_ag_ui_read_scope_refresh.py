@@ -18,7 +18,6 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_protocol_event
-from app.auth.jwt import create_access_token
 from app.child_tasks.persistence import begin_child_task
 from app.exceptions import ConflictError
 from app.models.agent_subagent import AgentSubAgentLink
@@ -28,6 +27,7 @@ from app.services import ag_ui_read, conversation_run_service, trace_storage
 from app.services.ag_ui_read_pending import CurrentReadInterrupts
 from tests.authz.test_child_task_authorization import ChildCase
 from tests.authz.test_child_task_authorization import child_case as child_case
+from tests.login_fixture import fixture_access
 
 pytestmark = pytest.mark.asyncio
 
@@ -167,7 +167,7 @@ class LiveTurn:
 
     async def attach(self) -> AsyncIterator[dict[str, Any]]:
         ctx = self.case.graph.context
-        token = create_access_token(ctx.user_id)
+        token = await fixture_access(ctx.user_id)
 
         async def receive() -> dict[str, Any]:
             await anyio.sleep_forever()

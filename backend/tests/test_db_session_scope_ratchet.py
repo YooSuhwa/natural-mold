@@ -5,7 +5,8 @@ be read as the ``maker=`` of a scoped factory, as a module-level patch-surface
 alias, or in an identity comparison. Every platform-scoped session names a
 reason pinned below to plan 8.8/8.9 (or an owning follow-up task), and direct
 engine connections are limited to the advisory-lock leaders and the
-migration-role CLI. Transaction settings are only ever transaction-local.
+migration-role CLI and the synchronous startup role probe.
+Transaction settings are only ever transaction-local.
 """
 
 from __future__ import annotations
@@ -120,6 +121,7 @@ UNBOUND_TENANT_SITES: Counter[str] = Counter(
 
 ENGINE_ALLOWLIST: Counter[tuple[str, str]] = Counter(
     {
+        ("security/rls_role_check.py", "engine.connect"): 1,
         ("scheduler.py", "engine.connect"): 1,
         ("jobs/wake.py", "engine.connect"): 1,
         ("services/skill_evaluation_worker_leader.py", "engine.connect"): 1,

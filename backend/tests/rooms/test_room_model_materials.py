@@ -273,7 +273,7 @@ async def test_instruction_selects_immutable_v1_with_no_files_on_message(
         content=b"Newer version two",
         authz=authz,
     )
-    headers = {"X-CSRF-Token": _authorize_client(raw_client, work.actor)}
+    headers = {"X-CSRF-Token": await _authorize_client(raw_client, work.actor)}
     command = {
         "operation": "room_instructions",
         "clientRequestId": str(uuid4()),

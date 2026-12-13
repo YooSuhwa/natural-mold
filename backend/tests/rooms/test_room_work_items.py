@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import database
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.models.room_work import RoomTask
 from app.schemas.room_work_items import RoomWorkItem, WorkKind
@@ -19,6 +18,7 @@ from app.services.room_work_items import work_items
 from tests.authz.d04_support import OTHER_USER_ID
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession
+from tests.login_fixture import fixture_access
 from tests.rooms.direct_work_fixture import direct_work_authz
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.rooms.test_room_work_audience import add_reader
@@ -78,7 +78,7 @@ async def test_approval_filter_precedes_count_deduplication_and_pagination_over_
     await admit_room_execution_text(db, rows)
     await project_room_statuses(db, rows.actor, rows.room.id)
     await db.commit()
-    raw_client.cookies.set(settings.cookie_name_access, create_access_token(rows.actor.user_id))
+    raw_client.cookies.set(settings.cookie_name_access, await fixture_access(rows.actor.user_id))
     raw_client.cookies.set(ACTIVE_ORG_COOKIE, str(rows.actor.org_id))
 
     def item(kind: WorkKind, target: UUID) -> RoomWorkItem:

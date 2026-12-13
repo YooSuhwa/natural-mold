@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import ACTIVE_ORG_COOKIE
+from app.auth.jwt import decode_token
 from app.dependencies import CurrentUser
 from app.models.organization import (
     Organization,
@@ -84,7 +85,11 @@ async def org_fixture(raw_client: AsyncClient, db: AsyncSession) -> OrgFixture:
     await db.commit()
     return OrgFixture(
         user=CurrentUser(
-            id=user.id, email=user.email, name=user.name, is_super_user=user.is_super_user
+            id=user.id,
+            email=user.email,
+            name=user.name,
+            is_super_user=user.is_super_user,
+            login_session_id=decode_token(login.csrf, expected_type="csrf").sid,
         ),
         session=login,
         first=organizations[0].id,

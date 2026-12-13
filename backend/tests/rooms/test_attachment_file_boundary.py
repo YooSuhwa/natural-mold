@@ -10,7 +10,6 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_csrf_token
 from app.authz.attachment_scope import private_attachment_predicate
 from app.config import settings
 from app.models.conversation import ROOM_SOURCE, Conversation
@@ -20,6 +19,7 @@ from app.schemas.chat_resource_context import ChatResourceContextRequest, ChatRe
 from app.services.chat_resource_context_errors import ResourceContextNotFoundError
 from app.services.room_work import admit_room_request
 from tests.authz.unit_scope_fixture import unit_context
+from tests.login_fixture import fixture_csrf
 from tests.rooms.direct_work_fixture import make_direct_work
 from tests.test_ag_ui_v1_read_recovery import _sign_in
 from tests.test_chat_resource_context_support import (
@@ -44,8 +44,8 @@ async def test_personal_file_paths_skip_working_files_of_an_admitted_room_task(
         )
     ).one()
     await db.commit()
-    _sign_in(raw_client)
-    csrf = create_csrf_token(work.actor.user_id)
+    await _sign_in(raw_client)
+    csrf = fixture_csrf(work.actor.user_id)
     raw_client.cookies.set(settings.cookie_name_csrf, csrf)
     created = await raw_client.post(
         f"/api/agents/{agent_id}/conversations",
@@ -85,8 +85,8 @@ async def test_private_file_paths_distinguish_unlinked_personal_and_room_uploads
     )
     db.add(room)
     await db.commit()
-    _sign_in(raw_client)
-    csrf = create_csrf_token(context.user_id)
+    await _sign_in(raw_client)
+    csrf = fixture_csrf(context.user_id)
     raw_client.cookies.set(settings.cookie_name_csrf, csrf)
     ids: dict[str, UUID] = {}
     for label in ("draft", "personal", "room"):

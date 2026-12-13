@@ -45,7 +45,7 @@ async def test_historical_checkpoint_reprojected_across_web_read_endpoints(
         WEB_PUBLISHED_KEY: True,
     }
     await db.commit()
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     stem = "history-gate-fixture"
     user = HumanMessage(
         id="historical-user-message",
@@ -79,7 +79,7 @@ async def test_empty_snapshot_discards_response_if_policy_changes_during_assembl
 ) -> None:
     _, conversation = await _seed_conversation(db)
     await db.commit()
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     old = None
     stronger = GatePolicy(TEST_TENANT_ID, "enforce")
     resolve = AsyncMock(side_effect=[old, stronger])
@@ -99,7 +99,7 @@ async def test_first_policy_publication_while_reading_legacy_history_requires_a_
 ) -> None:
     _, conversation = await _seed_conversation(db)
     await db.commit()
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     monkeypatch.setattr(
         "app.agent_runtime.checkpointer.get_checkpointer", lambda: _FakeCheckpointer([])
     )
@@ -141,7 +141,7 @@ async def test_export_does_not_recover_an_unfinished_checkpoint_after_failure(
     }
     conversation.title = "Stored title opaque-credential-fixture"
     await db.commit()
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     saver = _FakeCheckpointer(
         [
             _CheckpointSlim(

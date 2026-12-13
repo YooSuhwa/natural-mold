@@ -1,6 +1,7 @@
 """H-04 operator sync screen API (plan 14.3, S27): gate, status, failures, actions."""
 
 from collections.abc import AsyncGenerator, AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -10,7 +11,6 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_csrf_token
 from app.authz import audit_actions, ops_health
 from app.authz.outbox import TupleOp, enqueue
 from app.authz.reconcile_launch import get_reconcile_launcher
@@ -24,6 +24,7 @@ from app.models.authz import AuthzOutbox, AuthzRevocation, AuthzShadowDiff
 from app.models.authz_reconcile_run import AuthzReconcileRun
 from app.routers.admin_authz import get_ops_db, router
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
+from tests.login_fixture import fixture_csrf, fixture_sid
 
 BASE = "/api/admin/authz"
 NOW = datetime.now(UTC)
@@ -74,13 +75,13 @@ async def _client(
         yield db
 
     async def current_user() -> CurrentUser:
-        return actor
+        return replace(actor, login_session_id=fixture_sid(actor.id))
 
     app.dependency_overrides[get_ops_db] = session
     app.dependency_overrides[get_current_user] = current_user
     app.dependency_overrides[get_reconcile_launcher] = lambda: launched.append
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        token = create_csrf_token(actor.id)
+        token = fixture_csrf(actor.id)
         client.cookies.set(settings.cookie_name_csrf, token)
         client.headers["X-CSRF-Token"] = token
         yield client

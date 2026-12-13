@@ -17,7 +17,6 @@ from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.dependencies import get_db
@@ -29,6 +28,7 @@ from app.services import audit_service
 from app.services.tenants.versioning import etag
 from tests import conftest as shared
 from tests.authz.registration_fixture import seed_registration_default
+from tests.login_fixture import fixture_access, fixture_csrf
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,14 +94,14 @@ async def lifecycle_case(
     )
     db.add(operator)
     await db.commit()
-    operator_csrf = create_csrf_token(operator.id)
+    operator_csrf = fixture_csrf(operator.id)
     try:
         async with (
             AsyncClient(transport=_transport(app), base_url="http://test") as op_client,
             AsyncClient(transport=_transport(app), base_url="http://test") as member,
         ):
             op_client.cookies.set(
-                settings.cookie_name_access, create_access_token(operator.id, is_super_user=True)
+                settings.cookie_name_access, await fixture_access(operator.id, is_super_user=True)
             )
             op_client.cookies.set(settings.cookie_name_csrf, operator_csrf)
             login = await shared.register_session(

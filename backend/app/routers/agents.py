@@ -490,7 +490,6 @@ async def get_agent_image(
             return FileResponse(
                 preview,
                 media_type="image/webp",
-                headers={"Cache-Control": "public, max-age=31536000, immutable"},
             )
     media_map = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
     media = media_map.get(target.suffix, "image/png")

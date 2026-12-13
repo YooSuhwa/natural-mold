@@ -65,7 +65,9 @@ from app.services import (
     memory_vectors,
     memory_writes,
 )
+from app.services.agent_memory_settings import peek_agent_settings
 from app.services.memory_policy import effective_mode, mode_axes, tenant_kind, tenant_memory_policy
+from app.services.memory_settings_reads import peek_user_settings
 from app.tenancy.admin_context import TenantAdminTarget, load_tenant_admin_context
 
 router = APIRouter(tags=["memory"])
@@ -77,7 +79,7 @@ async def get_user_memory_settings(
     db: AsyncSession = Depends(dependencies.get_company_db),
     user: CurrentUser = Depends(get_current_user),
 ) -> UserMemorySettingsOut:
-    settings = await memory_service.get_user_settings(db, user.id)
+    settings = await peek_user_settings(db, user.id)
     return UserMemorySettingsOut.model_validate(settings)
 
 
@@ -110,7 +112,7 @@ async def get_memory_policy(
     """Plan 15 (5.11, Q9): the mode in force and the tenant's allowed modes."""
     raw = await memory_writes.tenant_settings_for(db, context.tenant_id)
     tenant = tenant_memory_policy(raw)
-    settings = await memory_service.get_user_settings(db, user.id)
+    settings = await peek_user_settings(db, user.id)
     mode = effective_mode(
         memory_enabled=settings.memory_enabled,
         approval_mode=settings.approval_mode,
@@ -138,7 +140,7 @@ async def get_agent_memory_settings(
     authz: AuthzService = Depends(get_authz),
 ) -> AgentMemorySettingsOut:
     scope = await agent_edit_context(db, authz, context, agent_id)
-    settings = await memory_service.get_agent_settings(db, agent_id, scope)
+    settings = await peek_agent_settings(db, agent_id, scope)
     if settings is None:
         raise agent_not_found()
     return await _agent_settings_out(db, settings, scope)

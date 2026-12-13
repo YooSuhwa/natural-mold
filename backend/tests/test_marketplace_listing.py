@@ -417,3 +417,154 @@ class TestCatalogDefaultView:
         assert resp.status_code == 200, resp.text
         assert resp.json()["slug"] == "public-unlisted"
         assert resp.json()["is_listed"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("regular_owned_private", 404),
+        ("system", 404),
+        ("unlisted_vis", 404),
+        ("public_unlisted", 200),
+    ],
+)
+async def test_listing_commits_only_authorized_changes(seeded, key, expected, monkeypatch):
+    from sqlalchemy import func, select
+
+    from app.models.audit_event import AuditEvent
+
+    monkeypatch.setattr("app.services.audit_service.async_session", TestSession)
+    item = seeded[key]
+    assert isinstance(item, MarketplaceItem)
+    assert item.is_listed is False
+    async with await _client_for_user(_user(SUPER_ID, is_super=True)) as client:
+        response = await client.post(
+            f"/api/marketplace/admin/items/{item.id}/listed", json={"is_listed": True}
+        )
+    async with TestSession() as db:
+        saved = await db.get_one(MarketplaceItem, item.id)
+        assert saved is not None
+        changes = await db.scalar(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(AuditEvent.action == "marketplace.admin_set_listed")
+        )
+        extra = await db.scalar(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(AuditEvent.action == "marketplace.super_moderation")
+        )
+        assert (response.status_code, saved.is_listed, changes, extra) == (
+            expected,
+            expected == 200,
+            int(expected == 200),
+            0,
+        )
+
+
+@pytest.mark.parametrize(
+    ("target", "state", "decision", "allowed"),
+    [
+        ("other_company", "published", True, False),
+        ("other_company", "published", False, False),
+        ("same_company", "published", True, False),
+        ("approved", "published", True, True),
+        ("approved", "draft", True, False),
+        ("approved", "draft", False, True),
+        ("same_org", "disabled", True, False),
+        ("same_org", "disabled", False, True),
+        ("same_org", "deprecated", True, False),
+        ("same_org", "deprecated", False, True),
+    ],
+)
+async def test_listing_scope(seeded, target, state, decision, allowed, monkeypatch):
+    from sqlalchemy import select
+
+    from app.models.audit_event import AuditEvent
+
+    monkeypatch.setattr("app.services.audit_service.async_session", TestSession)
+    item = seeded["public_unlisted"]
+    assert isinstance(item, MarketplaceItem)
+    async with TestSession() as db:
+        row = await db.get_one(MarketplaceItem, item.id)
+        row.status = state
+        row.is_listed = not decision
+        if target != "same_org":
+            row.org_id = uuid.uuid4()
+        if target == "other_company":
+            row.tenant_id = uuid.uuid4()
+        if target in {"approved", "other_company"}:
+            row.tenant_publication = "approved"
+        await db.commit()
+    async with await _client_for_user(_user(SUPER_ID, is_super=True)) as http:
+        for _ in range(2):
+            res = await http.post(
+                f"/api/marketplace/admin/items/{item.id}/listed", json={"is_listed": decision}
+            )
+            assert res.status_code == (200 if allowed else 404)
+            if allowed:
+                assert res.json()["is_listed"] is decision
+    async with TestSession() as db:
+        row = await db.get_one(MarketplaceItem, item.id)
+        assert row.is_listed is (decision if allowed else not decision)
+        events = list(
+            await db.scalars(
+                select(AuditEvent.action).where(
+                    AuditEvent.action.in_(
+                        ["marketplace.admin_set_listed", "marketplace.super_moderation"]
+                    )
+                )
+            )
+        )
+        assert events == ["marketplace.admin_set_listed"] * (2 if allowed else 0)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "app.marketplace.service._project_item",
+        "app.routers.marketplace._record_marketplace_item_audit",
+    ],
+)
+async def test_listing_failure_rolls_back(seeded, monkeypatch, failure):
+    from sqlalchemy import select
+
+    from app.models.audit_event import AuditEvent
+
+    item = seeded["public_unlisted"]
+    assert isinstance(item, MarketplaceItem)
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("projection or audit failed")
+
+    monkeypatch.setattr(failure, broken)
+    async with await _client_for_user(_user(SUPER_ID, is_super=True)) as http:
+        with pytest.raises(RuntimeError, match="projection or audit failed"):
+            await http.post(
+                f"/api/marketplace/admin/items/{item.id}/listed", json={"is_listed": True}
+            )
+    async with TestSession() as db:
+        row = await db.get_one(MarketplaceItem, item.id)
+        assert row.is_listed is False
+        assert (
+            await db.scalar(
+                select(AuditEvent).where(AuditEvent.action == "marketplace.admin_set_listed")
+            )
+            is None
+        )
+
+
+async def test_listing_requires_csrf(raw_client, seeded):
+    item = seeded["public_unlisted"]
+    registered = await raw_client.post(
+        "/api/auth/register",
+        json={"name": "Operator", "email": "operator@example.com", "password": str(uuid.uuid4())},
+    )
+    assert registered.status_code == 201
+    response = await raw_client.post(
+        f"/api/marketplace/admin/items/{item.id}/listed", json={"is_listed": True}
+    )
+    assert response.status_code == 403 and "csrf" in response.text.lower()
+    async with TestSession() as db:
+        assert (await db.get_one(MarketplaceItem, item.id)).is_listed is False

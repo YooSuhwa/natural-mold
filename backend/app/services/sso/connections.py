@@ -47,7 +47,11 @@ LDAP_FIELDS: Final = {
     "ca_certificate": "ldap_ca_certificate",
 }
 OWN_FIELDS: Final = {
-    "oidc": {**OIDC_FIELDS, "claim_mapping": "claim_mapping"},
+    "oidc": {
+        **OIDC_FIELDS,
+        "claim_mapping": "claim_mapping",
+        "idp_logout_enabled": "idp_logout_enabled",
+    },
     "ldap": LDAP_FIELDS,
 }
 SECRET_KEYS: Final = {"oidc": "client_secret", "ldap": "bind_password"}
@@ -97,6 +101,7 @@ def _new_row(tenant: Tenant, payload: OidcConnectionCreate | LdapConnectionCreat
         return SsoConnection(
             **common,
             protocol="oidc",
+            idp_logout_enabled=payload.idp_logout_enabled,
             issuer=payload.issuer,
             client_id=payload.client_id,
             scopes=list(dict.fromkeys(["openid", *payload.scopes])),
@@ -180,7 +185,7 @@ async def update_connection(
             value = list(dict.fromkeys(["openid", *value]))
         if value != getattr(row, column):
             setattr(row, column, value)
-            retest = retest or field != "claim_mapping"
+            retest = retest or field not in {"claim_mapping", "idp_logout_enabled"}
     if payload.group_role_mapping is not None:
         await validate_mapping(db, tenant.id, payload.group_role_mapping)
         row.group_role_mapping = payload.group_role_mapping

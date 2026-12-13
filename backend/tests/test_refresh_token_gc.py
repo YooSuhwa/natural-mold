@@ -114,3 +114,29 @@ async def test_gc_handles_chain_links_via_set_null() -> None:
             await db.execute(select(RefreshToken).where(RefreshToken.id == survivor_id))
         ).scalar_one()
         assert row is not None
+
+
+async def test_parent_survives_until_the_last_refresh_reference_is_gone():
+    from app.models.login_session import LoginSession
+
+    now = datetime.now(UTC)
+    past = now - timedelta(days=4)
+    async with TestSession() as db:
+        user = await make_user(db)
+        parent = LoginSession(user_id=user.id, expires_at=past, revoked_at=past)
+        active = LoginSession(user_id=user.id, expires_at=now + timedelta(days=2))
+        db.add_all([parent, active])
+        await db.flush()
+        older = await make_refresh_token(db, user.id, expires_at=past, revoked=True)
+        latest = await make_refresh_token(
+            db, user.id, expires_at=now - timedelta(hours=2), revoked=True
+        )
+        older.login_session_id = latest.login_session_id = parent.id
+        await db.commit()
+        assert await gc_expired_refresh_tokens(db, retention_days=1) == 1
+    async with TestSession() as db:
+        assert await db.get(LoginSession, parent.id)
+        assert await gc_expired_refresh_tokens(db, retention_days=0) == 1
+    async with TestSession() as db:
+        assert await db.get(LoginSession, parent.id) is None
+        assert await db.get(LoginSession, active.id) is not None

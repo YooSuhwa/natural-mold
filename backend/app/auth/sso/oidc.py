@@ -39,6 +39,7 @@ class OidcProvider:
     token_endpoint: str
     jwks_uri: str
     token_auth_methods: tuple[str, ...]
+    end_session_endpoint: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +92,9 @@ async def discover(issuer: str) -> OidcProvider:
     methods = document.get("token_endpoint_auth_methods_supported")
     return OidcProvider(
         issuer=issuer,
+        end_session_endpoint=document.get("end_session_endpoint")
+        if isinstance(document.get("end_session_endpoint"), str)
+        else None,
         authorization_endpoint=_https(document, "authorization_endpoint"),
         token_endpoint=_https(document, "token_endpoint"),
         jwks_uri=_https(document, "jwks_uri"),

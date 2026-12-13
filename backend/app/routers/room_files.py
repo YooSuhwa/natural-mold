@@ -18,6 +18,7 @@ from app.schemas.room_files import (
     RoomPublishedFilePage,
     RoomPublishedFileView,
 )
+from app.security.protected_responses import NO_STORE
 from app.services import room_file_candidates as candidates
 from app.services import room_file_publications as files
 from app.services.room_file_access import access_file_room
@@ -25,7 +26,6 @@ from app.services.room_file_names import rename_file
 
 router = APIRouter(prefix="/api/rooms/{room_id}/files", tags=["room-files"])
 CommandId = Annotated[UUID, Header(alias="X-Client-Request-Id")]
-NO_STORE = "private, no-store"
 FILE_MEDIA = ("text/plain", "text/markdown")
 FILE_BYTES = {media: {"schema": {"type": "string", "format": "binary"}} for media in FILE_MEDIA}
 READ_RESPONSES: dict[int | str, dict[str, Any]] = {

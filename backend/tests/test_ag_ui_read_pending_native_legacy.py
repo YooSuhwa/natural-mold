@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import checkpointer
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.dependencies import get_db
 from app.main import create_app
@@ -28,6 +27,7 @@ from tests.authz.unit_scope_fixture import unit_context
 from tests.integration.ag_ui_legacy_checks import OldRun
 from tests.integration.test_ag_ui_archived_child_approval import _archived_run
 from tests.integration.test_ag_ui_archived_child_approval import old_run as old_run
+from tests.login_fixture import fixture_access
 
 pytestmark = pytest.mark.integration
 
@@ -67,7 +67,7 @@ async def _reader_client(
         transport=ASGITransport(app=app),
         base_url="http://test",
         cookies={
-            settings.cookie_name_access: create_access_token(case.user_id),
+            settings.cookie_name_access: await fixture_access(case.user_id, sessions=case.db),
             ACTIVE_ORG_COOKIE: str(unit_context(case.user_id).org_id),
         },
     ) as client:

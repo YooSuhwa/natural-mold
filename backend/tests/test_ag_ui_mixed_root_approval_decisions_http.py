@@ -95,7 +95,7 @@ async def test_mixed_root_tool_decisions_restore_only_exact_source_issuances(
         interrupt_on={"record_note": {"allowed_decisions": ["approve", "edit", "reject"]}},
     )
     monkeypatch.setattr(checkpointer, "_checkpointer", saver)
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     url = f"/api/conversations/{conversation.id}/ag-ui/snapshot"
     state = await _journal_graph(
         db, graph, source, {"messages": [("user", "Review both notes.")]}, "interrupted"
