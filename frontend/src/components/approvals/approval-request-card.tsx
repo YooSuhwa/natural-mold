@@ -158,12 +158,28 @@ function RequestFields({
   })
   if (checkingAccess) return <Skeleton className="h-24 w-full" />
   const href = approvalHref(request, conversationLink)
+  const heading = title ?? (request.agent_name || t(room ? 'roomRequest' : 'unknownAgent'))
+
+  function confirmation(decisions: InboxDecision[]) {
+    if (decisions.length > 1) {
+      const counts = { approve: 0, edit: 0, reject: 0 }
+      for (const decision of decisions) counts[decision.type]++
+      return t('toast.batch', counts)
+    }
+    const choice = decisions[0].type
+    if (room) return t(choice === 'reject' ? 'toast.roomRejected' : 'toast.roomApproved')
+    if (choice === 'edit') return t('toast.edited')
+    if (onlyAction?.name === 'write_file')
+      return t(choice === 'reject' ? 'toast.fileRejected' : 'toast.fileApproved')
+    if (onlyAction?.name === 'workflow_ask' && choice === 'approve') return t('toast.answered')
+    return t(choice === 'reject' ? 'toast.rejected' : 'toast.approved')
+  }
 
   function submit(decisions: InboxDecision[]) {
     if (decisions.some((d, i) => !actions[i]?.allowed_decisions.includes(d.type))) return
     decide.submit(decisions, {
       onSuccess: () => {
-        toast.success(t(room ? 'toast.roomDecided' : 'toast.decided'))
+        toast.success(confirmation(decisions))
         onDecided?.()
       },
       onError: (error) => {
@@ -205,9 +221,7 @@ function RequestFields({
         validField(field, field.value),
     )
   return (
-    <SettingsSectionCard
-      title={title ?? (request.agent_name || t(room ? 'roomRequest' : 'unknownAgent'))}
-    >
+    <SettingsSectionCard title={heading}>
       <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <Badge variant="outline">{t(`source.${request.source}`)}</Badge>
         <Badge variant={pending ? 'secondary' : 'outline'}>{t(`status.${request.status}`)}</Badge>
@@ -309,7 +323,13 @@ function RequestFields({
                         single && value === 'reject' ? (
                           <ConfirmRejection
                             key={value}
-                            subject={review.title}
+                            subject={[
+                              heading,
+                              review.title,
+                              ...review.fields
+                                .filter(({ field }) => field === 'path' || field === 'file_path')
+                                .map(({ value }) => value),
+                            ].join('\n')}
                             reason={decide.rejectionReason}
                             label={t('decision.reject')}
                             busy={decide.isPending}

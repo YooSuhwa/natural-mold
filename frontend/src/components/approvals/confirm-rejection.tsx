@@ -54,7 +54,9 @@ export function ConfirmRejection({
       <AlertDialogContent initialFocus={cancel} className="max-h-dvh overflow-y-auto wrap-anywhere">
         <AlertDialogHeader>
           <AlertDialogTitle>{approval(endRun ? 'confirmEnd' : 'confirmReject')}</AlertDialogTitle>
-          <AlertDialogDescription>{subject}</AlertDialogDescription>
+          <AlertDialogDescription className="min-w-0 whitespace-pre-line break-keep">
+            {subject}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         {reason && (
           <Textarea

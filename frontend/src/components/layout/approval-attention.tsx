@@ -38,6 +38,7 @@ function PendingAttention() {
     count || (pending.isSuccess && pending.isFetchedAfterMount ? completed.length : 0)
   const clocks = usePendingClocks(count > 0)
   const target = useRef<HTMLSpanElement>(null)
+  const previous = useRef<typeof clocks>(undefined)
   const seen = useRef(new Map<string, number>())
   useEffect(() => {
     if (!titleCount) return
@@ -71,8 +72,17 @@ function PendingAttention() {
   }, [client])
   useEffect(() => {
     const node = target.current
-    if (!count || !node) return
+    if (!node) return
+    if (!count) {
+      previous.current = undefined
+      node.textContent = ''
+      return
+    }
     if (!clocks) return
+    const pendingIds = new Set(clocks.map((clock) => clock.id))
+    if (previous.current?.some((clock) => !pendingIds.has(clock.id))) node.textContent = ''
+    previous.current = clocks
+    if (!clocks.length) return
     const tick = () => {
       if (document.hidden) return
       const notices = approvalNotices(seen.current, clocks, Date.now())
@@ -85,10 +95,7 @@ function PendingAttention() {
     }
     tick()
     const timer = setInterval(tick, 1000)
-    return () => {
-      clearInterval(timer)
-      node.textContent = ''
-    }
+    return () => clearInterval(timer)
   }, [client, count, clocks, t])
   return <span ref={target} role="status" aria-atomic="true" className="sr-only" />
 }

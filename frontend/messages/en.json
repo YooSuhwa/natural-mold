@@ -8808,8 +8808,15 @@
     "roomActionPrivacy": "Tool names and arguments are hidden in this view.",
     "openRoom": "View in room",
     "toast": {
-      "decided": "Decision sent. The run continues",
-      "roomDecided": "Your decision for the room task has been sent"
+      "approved": "Request approved.",
+      "rejected": "Request rejected.",
+      "edited": "Request edited and approved.",
+      "answered": "Answer sent.",
+      "fileApproved": "File write request approved.",
+      "fileRejected": "File write request rejected.",
+      "roomApproved": "Room task request approved.",
+      "roomRejected": "Room task request rejected.",
+      "batch": "{approve} approved · {edit} edited and approved · {reject} rejected"
     },
     "errors": {
       "approval_stale": "This request was already handled or no longer waits",

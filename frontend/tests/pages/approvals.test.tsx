@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { ApprovalsPageClient } from '@/app/approvals/_components/approvals-page-client'
 import { ApprovalRequestCard } from '@/components/approvals/approval-request-card'
 import { ApiError } from '@/lib/api/client'
+import { usePendingApprovalCount } from '@/lib/hooks/use-approvals'
 import type { ApprovalView, EmergencyStopView } from '@/lib/types/approval'
 import { render, screen, userEvent, waitFor, within } from '../test-utils'
 
@@ -90,6 +91,82 @@ describe('ApprovalsPageClient', () => {
     stops.list.mockResolvedValue({ items: [stop()] })
   })
 
+  it('identifies the visible request in the dialog without copying the path or file content', async () => {
+    const item = request({
+      agent_name: '고객 문의 도우미',
+      actions: [
+        {
+          name: 'write_file',
+          args: { path: '/private/folder/주간보고서.docx', content: '비공개 본문' },
+          description: null,
+          allowed_decisions: ['approve', 'reject'],
+        },
+      ],
+    })
+    approvals.list.mockResolvedValue({ items: [item] })
+    approvals.decide.mockResolvedValue({ ...item, status: 'rejected' })
+    render(<ApprovalsPageClient />)
+    await userEvent.click(await screen.findByRole('button', { name: '거절' }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveAccessibleDescription(/^고객 문의 도우미\s+파일 쓰기\s+주간보고서\.docx$/)
+    expect(dialog).not.toHaveTextContent(/private|비공개 본문|write_file/)
+    expect(approvals.decide).not.toHaveBeenCalled()
+    await userEvent.click(within(dialog).getByRole('button', { name: '거절 확인' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('파일 쓰기 요청을 거절했어요.'))
+    expect(approvals.decide).toHaveBeenCalledExactlyOnceWith(item.id, [{ type: 'reject' }])
+  })
+
+  it('confirms file approval without claiming execution or revealing the filename in the toast', async () => {
+    const item = request({
+      actions: [
+        {
+          name: 'write_file',
+          args: { file_path: '기록.docx' },
+          description: null,
+          allowed_decisions: ['approve', 'reject'],
+        },
+      ],
+    })
+    approvals.list.mockResolvedValue({ items: [item] })
+    approvals.decide.mockResolvedValue({ ...item, status: 'approved' })
+    render(<ApprovalsPageClient />)
+    await userEvent.click(await screen.findByRole('button', { name: '승인' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('파일 쓰기 요청을 승인했어요.'))
+  })
+
+  it('reports a confirmed rejection even if the row disappears before the pending count refreshes', async () => {
+    const item = request({ actions: [request().actions[0]] })
+    approvals.list.mockResolvedValueOnce({ items: [item] }).mockResolvedValue({ items: [] })
+    approvals.decide.mockResolvedValue({ ...item, status: 'rejected' })
+    let release!: () => void
+    const refresh = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    approvals.pendingCount.mockResolvedValueOnce({ count: 1 }).mockImplementation(async () => {
+      await refresh
+      return { count: 0 }
+    })
+    function Inbox() {
+      usePendingApprovalCount()
+      return <ApprovalsPageClient />
+    }
+    render(<Inbox />)
+    await userEvent.click(await screen.findByRole('button', { name: '거절' }))
+    await userEvent.click(screen.getByRole('button', { name: '거절 확인' }))
+    try {
+      await waitFor(() => expect(screen.queryByText('메일 비서')).not.toBeInTheDocument())
+      await waitFor(() => expect(approvals.pendingCount).toHaveBeenCalledTimes(2))
+    } finally {
+      await act(async () => {
+        release()
+        await refresh
+      })
+      approvals.pendingCount.mockReset()
+    }
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith('요청을 거절했어요.'))
+    expect(approvals.decide).toHaveBeenCalledTimes(1)
+  })
+
   it('requires an explicit decision for a document without exposing the internal command', async () => {
     const command = 'node scripts/create_docx.cjs --output weekly-report.docx'
     const action = {
@@ -144,7 +221,7 @@ describe('ApprovalsPageClient', () => {
         { type: 'reject' },
       ]),
     )
-    expect(toast.success).toHaveBeenCalledWith('결정을 보냈어요. 실행이 이어서 진행돼요')
+    expect(toast.success).toHaveBeenCalledWith('승인 0건 · 수정 후 승인 1건 · 거절 1건')
   })
 
   it('blocks unchanged and invalid recipient edits and restores the original on cancel', async () => {
@@ -304,7 +381,7 @@ describe('ApprovalsPageClient', () => {
     await waitFor(() =>
       expect(approvals.decide).toHaveBeenCalledWith('apr-1', [{ type: 'approve' }]),
     )
-    expect(toast.success).toHaveBeenCalledWith('룸 작업에 대한 결정을 보냈어요')
+    expect(toast.success).toHaveBeenCalledWith('룸 작업 요청을 승인했어요.')
   })
 
   it('never opens a personal conversation for an incomplete room destination', async () => {

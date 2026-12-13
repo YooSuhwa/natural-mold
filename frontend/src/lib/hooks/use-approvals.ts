@@ -62,7 +62,8 @@ export function usePendingClocks(enabled: boolean) {
     refetchInterval: PENDING_POLL_MS,
     refetchOnWindowFocus: 'always',
   })
-  return enabled && query.isSuccess && !query.isFetching ? query.data : undefined
+  if (!enabled || query.isFetching) return undefined
+  return query.isError ? [] : query.data
 }
 
 export function usePendingApprovalCount(enabled = true) {
@@ -91,7 +92,10 @@ export function useDecideApproval() {
       return result
     },
     onSuccess: () => notifyApprovals('decision'),
-    onSettled: () => qc.invalidateQueries({ queryKey: approvalQueryKeys.all }),
+    onSettled: () => {
+      // Waiting for every refetch can unmount the row before its confirmation callback.
+      void qc.invalidateQueries({ queryKey: approvalQueryKeys.all })
+    },
   })
 }
 
