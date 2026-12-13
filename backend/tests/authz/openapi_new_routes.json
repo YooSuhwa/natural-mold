@@ -59976,6 +59976,51 @@
       "title": "PinnedConversationSummaryResponse",
       "type": "object"
     },
+    "PlacedWordTable": {
+      "additionalProperties": false,
+      "properties": {
+        "after_paragraph": {
+          "maximum": 100.0,
+          "minimum": 1.0,
+          "title": "After Paragraph",
+          "type": "integer"
+        },
+        "headers": {
+          "items": {
+            "maxLength": 120,
+            "pattern": "^[^\\x00-\\x1f|\\[\\]<>*_~`\\\\]*$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Headers",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "maxLength": 120,
+              "pattern": "^[^\\x00-\\x1f|\\[\\]<>*_~`\\\\]*$",
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxItems": 49,
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "headers",
+        "rows",
+        "after_paragraph"
+      ],
+      "title": "PlacedWordTable",
+      "type": "object"
+    },
     "PlatformTenantCreate": {
       "additionalProperties": false,
       "properties": {
@@ -77782,6 +77827,22 @@
               "type": "null"
             }
           ]
+        },
+        "tables": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/PlacedWordTable"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tables"
         }
       },
       "required": [

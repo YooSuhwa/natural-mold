@@ -13,7 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.schemas.document_editing import EditorInput
-from app.services.artifacts import document_engine, document_output, office_checks, slide_layout
+from app.services.artifacts import (
+    document_engine,
+    document_output,
+    office_checks,
+    report_layout,
+    slide_layout,
+)
 from app.services.artifacts.slide_charts import SlideChart
 from app.services.document_jobs import DOCUMENT_MIMES, document_mime
 
@@ -44,10 +50,39 @@ class WordTable(EditorInput):
         return "\n".join("| " + " | ".join(row) + " |" for row in rows)
 
 
+class PlacedWordTable(WordTable):
+    after_paragraph: int = Field(strict=True, ge=1, le=100)
+
+
 class Word(EditorInput):
     kind: Literal["docx"]
     paragraphs: list[Text] = Field(min_length=1, max_length=100)
     table: WordTable | None = Field(default=None, exclude_if=lambda value: value is None)
+    tables: list[PlacedWordTable] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=report_layout.MAX_TABLES,
+        exclude_if=lambda value: value is None,
+    )
+
+    @model_validator(mode="after")
+    def positioned(self):
+        if self.tables:
+            indices = [t.after_paragraph for t in self.tables]
+            if self.table or indices != sorted(set(indices)) or indices[-1] > len(self.paragraphs):
+                raise ValueError("Use one table per paragraph in document order")
+        return self
+
+    def content(self) -> list[str | WordTable]:
+        placed: dict[int, WordTable] = {t.after_paragraph: t for t in self.tables or []}
+        if self.table:
+            placed[len(self.paragraphs)] = self.table
+        items: list[str | WordTable] = []
+        for index, paragraph in enumerate(self.paragraphs, 1):
+            items.append(paragraph)
+            if index in placed:
+                items.append(placed[index])
+        return items
 
 
 class Slide(EditorInput):
@@ -165,9 +200,8 @@ def prepare(req: OfficeRequest) -> tuple[str, bytes]:
     if isinstance(doc, Word):
         if any(re.search(r"[\[\]<>*_~`\\]|^\s*(?:[#>+-]|\d+\.)", p) for p in doc.paragraphs):
             raise HTTPException(422, "UNSUPPORTED_MARKUP")
-        blocks = ["# " + req.title, *doc.paragraphs]
-        if doc.table:
-            blocks.append(doc.table.markdown())
+        blocks = ["# " + req.title]
+        blocks.extend(item if isinstance(item, str) else item.markdown() for item in doc.content())
         return "md", "\n\n".join(blocks).encode()
     if isinstance(doc, Slides):
         spec = {"pages": [page(s) for s in doc.slides]}
@@ -183,17 +217,23 @@ def verify(req: OfficeRequest, data: bytes) -> None:
     document_mime("result." + ext, DOCUMENT_MIMES[ext], data)
     parts = office_checks.check_office(data, ext)
 
-    def texts(path):
-        return [t.text for t in ElementTree.fromstring(parts[path]).findall(".//{*}t") if t.text]
-
     if isinstance(doc, Word):
         root = ElementTree.fromstring(parts["word/document.xml"])
-        expected = [doc.table.headers, *doc.table.rows] if doc.table else []
-        office_checks.check_word_tables(root, [expected] if doc.table else [])
-        if texts("word/document.xml") != [
-            req.title,
-            *doc.paragraphs,
-            *(value for row in expected for value in row if value),
+        content = doc.content()
+        grids = [[v.headers, *v.rows] for v in content if isinstance(v, WordTable)]
+        office_checks.check_word_tables(root, grids)
+        expected_text = [req.title]
+        for item in content:
+            if isinstance(item, str):
+                expected_text.append(item)
+            else:
+                expected_text.extend(v for row in [item.headers, *item.rows] for v in row if v)
+        actual_text = [t.text for t in root.findall(".//{*}t") if t.text]
+        if actual_text != expected_text:
+            raise ValueError("Word content mismatch")
+        if doc.tables and [k for k, _ in report_layout.blocks(root)] != [
+            "paragraph",
+            *("paragraph" if isinstance(v, str) else "table" for v in content),
         ]:
             raise ValueError("Word content mismatch")
     elif isinstance(doc, Slides):

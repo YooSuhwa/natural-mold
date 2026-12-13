@@ -41,6 +41,14 @@ SPECS = [
             "rows": [["00123", "김하늘", ""], ["00124", "", "12월 21일"]],
         },
     },
+    {
+        "kind": "docx",
+        "paragraphs": ["서울 출고", "대전 출고", "검토 완료"],
+        "tables": [
+            {"after_paragraph": 1, "headers": ["코드", "담당"], "rows": [["00123", ""]]},
+            {"after_paragraph": 2, "headers": ["지역", "수량"], "rows": [["대전", "85"]]},
+        ],
+    },
 ]
 
 
@@ -58,6 +66,43 @@ async def test_word_table_preserves_cells_and_legacy_request(request_body):
             office_generation.Word.model_validate(
                 {**SPECS[3], "table": {"headers": ["A", "B", "C"], "rows": [row]}}
             )
+
+
+@pytest.mark.asyncio
+async def test_word_sections_keep_positions_and_do_not_change_legacy_requests(request_body):
+    import json
+
+    from app.services import verified_skill
+
+    doc = SPECS[4]
+    req = office_generation.OfficeRequest.model_validate({**request_body, "document": doc})
+    _, raw = office_generation.prepare(req)
+    blocks = raw.decode().split("\n\n")
+    assert blocks[1::2] == doc["paragraphs"]
+    assert "| 00123 |  |" in blocks[2] and "| 대전 | 85 |" in blocks[4]
+    draft = json.dumps({"title": req.title, "document": doc})
+    assert verified_skill.parse(draft)[1].model_dump()["document"] == doc
+    assert office_generation.Word.model_validate(SPECS[3]).model_dump() == SPECS[3]
+    a, b = doc["tables"]
+    for tables in (
+        [],
+        [b, a],
+        [b, b],
+        [dict(a, after_paragraph=4)],
+        [dict(a, after_paragraph=True)],
+    ):
+        with pytest.raises(ValidationError):
+            office_generation.Word.model_validate({**doc, "tables": tables})
+    with pytest.raises(ValidationError, match="at most 8"):
+        office_generation.Word.model_validate(
+            {
+                **doc,
+                "paragraphs": ["자료"] * 9,
+                "tables": [dict(a, after_paragraph=i) for i in range(1, 10)],
+            }
+        )
+    with pytest.raises(ValidationError, match="one table per paragraph"):
+        office_generation.Word.model_validate({**doc, "table": SPECS[3]["table"]})
 
 
 def book(chart="130", total="251", second="900"):
@@ -141,6 +186,20 @@ async def test_real_generation(client, request_body, monkeypatch, spec):
     repeat = await client.post(PATH, json=body)
     assert repeat.status_code == 200 and repeat.json() == result
     assert (await client.post(PATH, json={**body, "title": "다른 문서"})).status_code == 409
+    if spec.get("tables"):
+        import json
+
+        from app.services import verified_skill
+
+        check = {"title": body["title"], "document": spec}
+        verified_skill.check(data, body["title"] + ".docx", json.dumps(check))
+        a, b = spec["tables"]
+        moved = {**spec, "tables": [a, dict(b, after_paragraph=3)]}
+        with pytest.raises(ValueError, match="Word content mismatch"):
+            verified_skill.check(
+                data, body["title"] + ".docx", json.dumps({**check, "document": moved})
+            )
+        assert (await client.post(PATH, json={**body, "document": moved})).status_code == 409
     if spec.get("table"):
         body["document"] = {
             **spec,

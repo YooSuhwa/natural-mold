@@ -1114,8 +1114,11 @@ test.describe('Document artifact viewers', () => {
         title: '거래 명세',
         document: {
           kind: 'docx',
-          paragraphs: ['집계 결과'],
-          table: { headers: ['지역', '담당자'], rows: [['서울', '김하늘']] },
+          paragraphs: ['첫 번째 지점', '두 번째 지점', '검토 완료'],
+          tables: [
+            { after_paragraph: 1, headers: ['지역', '담당자'], rows: [['서울', '김하늘']] },
+            { after_paragraph: 2, headers: ['지역', '담당자'], rows: [['대전', '김하늘']] },
+          ],
         },
       },
     })
@@ -1149,8 +1152,18 @@ test.describe('Document artifact viewers', () => {
       rel = 'word/_rels/document.xml.rels',
       types = '[Content_Types].xml'
     const body = await requiredPart(zip, xml).async('string')
-    const table = body.match(/<w:tbl[ >][\s\S]+?<\/w:tbl>/)?.[0]
-    if (!table) throw Error('Missing table')
+    expect(body).toMatch(/첫 번째 지점[\s\S]+서울[\s\S]+두 번째 지점[\s\S]+대전[\s\S]+검토 완료/)
+    expect(body.match(/<w:tbl[ >]/g)).toHaveLength(2)
+    await openArtifactViewer(page, '거래 명세.docx')
+    const generated = artifactViewerPanel(page, '거래 명세.docx')
+    await expect(wordText(generated, '검토 완료')).toBeVisible({ timeout: 15000 })
+    if (config.word) {
+      const tables = generated.getByTestId('word-body').contentFrame().locator('table')
+      await expect(tables).toHaveCount(2)
+      await expect(tables.nth(0)).toContainText('서울')
+      await expect(tables.nth(1)).toContainText('대전')
+    }
+    await screenshot(page, captureDir, 'placed-word-tables.png')
     let links = await requiredPart(zip, rel).async('string')
     const ct = await requiredPart(zip, types).async('string')
     if (!ct.includes('Extension="png"'))
@@ -1164,12 +1177,13 @@ test.describe('Document artifact viewers', () => {
         '</Relationships>',
         `<Relationship Id="rPic${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/mark${i}.png"/></Relationships>`,
       )
-      return (
-        table.replace('서울', i ? '대전' : '서울') +
-        `<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><wp:extent cx="1524000" cy="400050"/><wp:docPr id="${99 + i}" name="Mark"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${99 + i}" name="Mark"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rPic${i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1524000" cy="400050"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
-      )
+      return `<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><wp:extent cx="1524000" cy="400050"/><wp:docPr id="${99 + i}" name="Mark"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${99 + i}" name="Mark"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rPic${i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1524000" cy="400050"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
     })
-    zip.file(xml, body.replace(table, items.join('')))
+    let index = 0
+    zip.file(
+      xml,
+      body.replace(/<\/w:tbl>/g, (end) => end + items[index++]),
+    )
     zip.file(rel, links)
     const buffer = await zip.generateAsync({ type: 'nodebuffer' })
     const name = '지역별 보고서.docx'

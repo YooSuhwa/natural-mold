@@ -142,7 +142,7 @@ async def test_reject_invalid_or_canceled_publish(tmp_path, failure):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["docx", "pptx", "xlsx", "hwpx"])
+@pytest.mark.parametrize("kind", ["docx", "pptx", "xlsx", "hwpx", "word_tables"])
 async def test_verified_skill_recovers_binary_once(tmp_path, client, monkeypatch, kind):
     from app.config import settings
     from app.models.document_generation_output import DocumentGenerationOutput
@@ -175,6 +175,9 @@ async def test_verified_skill_recovers_binary_once(tmp_path, client, monkeypatch
     document = next(
         (d for d in SPECS if d["kind"] == kind), {"kind": "hwpx", "paragraphs": ["문서 확인"]}
     )
+    if kind == "word_tables":
+        kind = "docx"
+        document = next(d for d in SPECS if d.get("tables"))
     draft = json.dumps({"title": "검수 문서", "document": document})
     assert not (await verified_skill.publish(out, "my-run", draft)).startswith("Error")
     target = out / ("검수 문서." + kind)
