@@ -4468,6 +4468,61 @@
         ]
       }
     },
+    "/api/artifacts/{artifact_id}/versions/{version_id}/fields": {
+      "get": {
+        "operationId": "editable_version_fields_api_artifacts__artifact_id__versions__version_id__fields_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Editable Version Fields Api Artifacts  Artifact Id  Versions  Version Id  Fields Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Editable Version Fields",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
     "/api/audit-events": {
       "get": {
         "operationId": "list_audit_events_api_audit_events_get",
@@ -41466,15 +41521,35 @@
       "additionalProperties": false,
       "properties": {
         "before": {
-          "maxLength": 4000,
-          "minLength": 1,
-          "title": "Before",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Before"
         },
         "op": {
           "const": "replace",
           "title": "Op",
           "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Path"
         },
         "value": {
           "maxLength": 4000,
@@ -41484,7 +41559,6 @@
       },
       "required": [
         "op",
-        "before",
         "value"
       ],
       "title": "Change",

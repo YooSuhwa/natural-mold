@@ -193,6 +193,7 @@ class ArtifactProposal(Base):
     mode: Mapped[str] = mapped_column(String(10))
     request_hash: Mapped[str] = mapped_column(String(64))
     digest: Mapped[str] = mapped_column(String(64))
+    validation: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     preview: Mapped[bytes | None] = mapped_column(deferred=True)
     expires_at: Mapped[datetime]
     result: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))

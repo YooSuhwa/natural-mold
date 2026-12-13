@@ -2,15 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import io
-import re
 import tempfile
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
-from xml.sax.saxutils import escape
-from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -25,13 +21,15 @@ from app.error_codes import file_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactProposal, ArtifactVersion, ConversationArtifact
 from app.services.artifact_storage import get_artifact_storage_backend
+from app.services.artifacts.docx_revision import edit_docx, read_spec
 from app.services.document_jobs import document_mime
 
 
 class Change(BaseModel):
     model_config = ConfigDict(extra="forbid")
     op: Literal["replace"]
-    before: str = Field(min_length=1, max_length=4000)
+    before: str | None = Field(default=None, min_length=1, max_length=4000)
+    path: str | None = Field(default=None, min_length=1, max_length=120)
     value: str = Field(max_length=4000)
 
 
@@ -57,45 +55,28 @@ def now() -> datetime:
 
 
 def replace_once(text: str, change: Change) -> str:
-    if text.count(change.before) != 1 or change.before == change.value:
+    if (
+        not change.before
+        or change.path
+        or text.count(change.before) != 1
+        or change.before == change.value
+    ):
         raise HTTPException(422, "Expected one unambiguous text replacement")
     return text.replace(change.before, change.value, 1)
 
 
-def revise(data: bytes, name: str, mime: str, changes: list[Change]) -> bytes:
+def revise(data: bytes, name: str, mime: str, changes: list[Change]) -> tuple[bytes, dict]:
     if not changes:
-        return data
+        return data, {}
     if mime.startswith("text/"):
         text = data.decode()
         for change in changes:
             text = replace_once(text, change)
-        return text.encode()
+        return text.encode(), {}
     if not name.lower().endswith(".docx"):
         raise HTTPException(422, "Unsupported edit format")
     document_mime(name, mime, data)
-    target = io.BytesIO()
-    with ZipFile(io.BytesIO(data)) as src, ZipFile(target, "w", ZIP_DEFLATED) as dst:
-        xml = src.read("word/document.xml").decode()
-        for change in changes:
-            if re.search(r"[\x00-\x1f]", change.value):
-                raise HTTPException(422, "Invalid text")
-            old = escape(change.before)
-            matches = [
-                m for m in re.finditer(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>", xml) if old in m[1]
-            ]
-            if len(matches) != 1 or matches[0][1].count(old) != 1:
-                raise HTTPException(422, "Select unique text within a single Word run")
-            match = matches[0]
-            xml = (
-                xml[: match.start(1)]
-                + match[1].replace(old, escape(change.value))
-                + xml[match.end(1) :]
-            )
-        for item in src.infolist():
-            dst.writestr(
-                item, xml.encode() if item.filename == "word/document.xml" else src.read(item)
-            )
-    return target.getvalue()
+    return edit_docx(data, [(change.path, change.before, change.value) for change in changes])
 
 
 async def source(
@@ -141,6 +122,37 @@ async def version(
     return v
 
 
+async def editable_fields(
+    db: AsyncSession, context: OrgContext, artifact_id: uuid.UUID, version_id: uuid.UUID
+) -> dict:
+    artifact = await source(db, context, artifact_id)
+    chosen = await version(db, artifact, version_id)
+    if chosen.size_bytes > 20 * 1024**2 or not chosen.original_filename.lower().endswith(".docx"):
+        raise file_not_found()
+    path = await get_artifact_storage_backend().local_path(
+        object_key=chosen.object_key, tenant_id=artifact.tenant_id
+    )
+
+    def extract() -> dict:
+        data = path.read_bytes()
+        if len(data) != chosen.size_bytes or hashlib.sha256(data).hexdigest() != chosen.sha256:
+            raise file_not_found()
+        document_mime(chosen.original_filename, chosen.media_type(artifact), data)
+        _, fields, _ = read_spec(data)
+        return {
+            "items": [
+                {"path": key, "value": value}
+                for key, value in fields.items()
+                if 0 < len(value) <= 4000
+            ]
+        }
+
+    try:
+        return await asyncio.to_thread(extract)
+    except (ValueError, OSError, KeyError) as exc:
+        raise file_not_found() from exc
+
+
 def describe(row: ArtifactProposal) -> dict:
     return {
         "proposal_id": row.id,
@@ -151,6 +163,7 @@ def describe(row: ArtifactProposal) -> dict:
         "mode": row.mode,
         "expires_at": row.expires_at,
         "result": row.result,
+        "validation": row.validation,
         "preview_url": f"/api/artifacts/{row.artifact_id}/proposals/{row.id}/preview",
     }
 
@@ -226,7 +239,7 @@ async def propose(
         data = await asyncio.to_thread(path.read_bytes)
         if len(data) != chosen.size_bytes or hashlib.sha256(data).hexdigest() != chosen.sha256:
             raise file_not_found()
-        preview = await asyncio.to_thread(
+        preview, validation = await asyncio.to_thread(
             revise, data, chosen.original_filename, artifact.mime_type, request.changes
         )
     except (OSError, ValueError, KeyError) as exc:
@@ -242,6 +255,7 @@ async def propose(
         request_hash=fingerprint,
         digest=hashlib.sha256(preview).hexdigest(),
         preview=preview,
+        validation={**validation, "source_version_id": str(chosen.id)},
         expires_at=now() + timedelta(hours=24),
     )
     db.add(row)
@@ -345,7 +359,13 @@ async def confirm(
             original_filename=artifact.display_name,
             size_bytes=len(row.preview),
             sha256=row.digest,
-            metadata_json={"mime_type": artifact.mime_type, "proposal_id": str(row.id)},
+            metadata_json={
+                "mime_type": artifact.mime_type,
+                "proposal_id": str(row.id),
+                "parent_version_id": str(row.base_version_id) if row.mode != "copy" else None,
+                "mode": row.mode,
+                **(row.validation or {}),
+            },
         )
     )
     artifact.current_version_id = vid

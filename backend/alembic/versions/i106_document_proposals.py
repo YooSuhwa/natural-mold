@@ -33,6 +33,7 @@ def upgrade() -> None:
         sa.Column("mode", sa.String(10), nullable=False),
         sa.Column("request_hash", sa.String(64), nullable=False),
         sa.Column("digest", sa.String(64), nullable=False),
+        sa.Column("validation", sa.JSON, nullable=True),
         sa.Column("preview", sa.LargeBinary, nullable=True),
         sa.Column("expires_at", sa.DateTime, nullable=False),
         sa.Column("result", sa.JSON, nullable=True),

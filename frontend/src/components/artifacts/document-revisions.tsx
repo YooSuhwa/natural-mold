@@ -25,6 +25,9 @@ export function DocumentRevisions({
     setEdit,
     before,
     setBefore,
+    fields,
+    fieldPath,
+    setFieldPath,
     value,
     setValue,
     proposal,
@@ -48,6 +51,9 @@ export function DocumentRevisions({
               onChange={(e) => {
                 setPin(e.target.value)
                 setEdit(false)
+                setFieldPath('')
+                setBefore('')
+                setValue('')
                 action.reset()
               }}
             >
@@ -85,13 +91,39 @@ export function DocumentRevisions({
           </div>
           {edit && !proposal ? (
             <>
+              {fields.data?.items.length ? (
+                <select
+                  className="h-9 max-w-full rounded-md border border-border bg-background px-2 text-sm"
+                  aria-label={t('field')}
+                  value={fieldPath}
+                  disabled={action.isPending}
+                  onChange={(event) => {
+                    const path = event.target.value
+                    setFieldPath(path)
+                    setBefore(fields.data.items.find((item) => item.path === path)?.value ?? '')
+                    setValue('')
+                    action.reset()
+                  }}
+                >
+                  <option value="">{t('field')}</option>
+                  {fields.data.items.map((field, index) => (
+                    <option value={field.path} key={field.path}>
+                      {index + 1} · {field.value.slice(0, 90)}
+                    </option>
+                  ))}
+                </select>
+              ) : fields.isError ? (
+                <p className="text-sm">{t('copyOnly')}</p>
+              ) : null}
               <Input
+                disabled={action.isPending || !!fieldPath}
                 placeholder={t('before')}
                 aria-label={t('before')}
                 value={before}
                 onChange={(e) => setBefore(e.target.value)}
               />
               <Input
+                disabled={action.isPending}
                 placeholder={t('after')}
                 aria-label={t('after')}
                 value={value}
@@ -99,7 +131,7 @@ export function DocumentRevisions({
               />
               <Button
                 size="sm"
-                disabled={!before || before === value || action.isPending}
+                disabled={!before || before === value || action.isPending || fields.isError}
                 onClick={() => action.mutate('edit')}
               >
                 {t('review')}
@@ -113,6 +145,9 @@ export function DocumentRevisions({
                 <span className="break-all">
                   <del>{before}</del> → <ins>{value}</ins>
                 </span>
+              ) : null}
+              {proposal.validation?.preserved_fields !== undefined ? (
+                <span>{t('preserved', { count: proposal.validation.preserved_fields })}</span>
               ) : null}
               <a
                 className="underline"

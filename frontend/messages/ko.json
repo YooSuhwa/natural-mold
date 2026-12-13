@@ -1658,6 +1658,9 @@
   },
   "artifacts": {
     "revision": {
+      "field": "수정할 항목 선택",
+      "preserved": "나머지 {count}개 항목이 원본과 일치합니다.",
+      "copyOnly": "이 문서는 작성 형식을 확인할 수 없어 사본만 만들 수 있습니다.",
       "version": "문서 버전",
       "number": "v{number}",
       "download": "선택한 버전 다운로드",

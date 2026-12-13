@@ -39,7 +39,7 @@ def sheet_range(data: bytes, sheet: str, address: str) -> str:
         or not 1 <= len(sheet) <= 31
     ):
         raise ValueError("Invalid sheet selection")
-    script = Path(__file__).resolve().parents[2] / "skill-node/read-sheet.cjs"
+    script = Path(settings.skill_node_modules_dir).absolute().parent / "read-sheet.cjs"
     result = subprocess.run(  # noqa: S603
         [settings.skill_node_binary, "--max-old-space-size=256", str(script), sheet, address],
         env={"PATH": os.environ["PATH"]},

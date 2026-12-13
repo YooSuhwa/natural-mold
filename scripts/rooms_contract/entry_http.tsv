@@ -33,6 +33,7 @@ GET	/api/artifacts/{artifact_id}/proposals/{proposal_id}	related	deny-related-ro
 POST	/api/artifacts/{artifact_id}/proposals/{proposal_id}/commit	related	deny-related-row
 GET	/api/artifacts/{artifact_id}/proposals/{proposal_id}/preview	related	deny-related-row
 GET	/api/artifacts/{artifact_id}/versions	related	deny-related-row
+GET	/api/artifacts/{artifact_id}/versions/{version_id}/fields	related	deny-related-row
 GET	/api/audit-events	query.run_id,related	safe-room-audit
 POST	/api/builder	related	separate-resource
 GET	/api/builder/{session_id}	related	separate-resource

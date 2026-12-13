@@ -118,6 +118,13 @@ export function listArtifactVersions(id: string, signal: AbortSignal) {
   )
 }
 
+export function getRevisionFields(id: string, version: string, signal: AbortSignal) {
+  return apiFetch<{ items: Array<{ path: string; value: string }> }>(
+    `/api/artifacts/${id}/versions/${version}/fields`,
+    { signal },
+  )
+}
+
 export type RevisionMode = 'edit' | 'restore' | 'copy'
 export interface RevisionProposal {
   proposal_id: string
@@ -126,6 +133,7 @@ export interface RevisionProposal {
   digest: string
   mode: RevisionMode
   preview_url: string
+  validation?: { paths?: string[]; preserved_fields?: number }
 }
 
 export function requestRevision(
@@ -134,6 +142,7 @@ export function requestRevision(
   mode: RevisionMode,
   before: string,
   value: string,
+  path?: string,
 ) {
   return apiFetch<RevisionProposal>(`/api/artifacts/${current.id}/proposals`, {
     method: 'POST',
@@ -143,7 +152,7 @@ export function requestRevision(
       base_version_id: mode === 'copy' ? selected.version_id : current.version_id,
       mode,
       restore_version_id: mode === 'restore' ? selected.version_id : undefined,
-      changes: mode === 'edit' ? [{ op: 'replace', before, value }] : [],
+      changes: mode === 'edit' ? [{ op: 'replace', before, value, path: path || undefined }] : [],
     }),
   })
 }

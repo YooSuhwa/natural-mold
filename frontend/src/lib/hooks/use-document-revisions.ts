@@ -6,6 +6,7 @@ import type { ArtifactSummary } from '@/lib/types'
 import {
   artifactKeys,
   listArtifactVersions,
+  getRevisionFields,
   requestRevision,
   finishRevision,
   type RevisionMode,
@@ -20,6 +21,14 @@ export function useDocumentRevisions(
 ) {
   const cache = useQueryClient()
   const [edit, setEdit] = useState(false)
+  const [fieldPath, setFieldPath] = useState('')
+  const fields = useQuery({
+    queryKey: documentKeys.versions(current.id, current.version_id, 'fields'),
+    enabled: edit && current.extension === 'docx' && !!current.version_id,
+    queryFn: ({ signal }) => getRevisionFields(current.id, current.version_id, signal),
+    retry: false,
+    gcTime: 0,
+  })
   const [before, setBefore] = useState('')
   const [value, setValue] = useState('')
   const [proposal, setProposal] = useState<RevisionProposal | null>(null)
@@ -49,12 +58,13 @@ export function useDocumentRevisions(
         if (saved) {
           setPin('')
           setBefore('')
+          setFieldPath('')
           setValue('')
           await cache.invalidateQueries({ queryKey: artifactKeys.all })
           onSaved(saved.artifact_id)
         }
       } else {
-        setProposal(await requestRevision(current, selected, mode, before, value))
+        setProposal(await requestRevision(current, selected, mode, before, value, fieldPath))
       }
     },
   })
@@ -63,6 +73,9 @@ export function useDocumentRevisions(
     setEdit,
     before,
     setBefore,
+    fields,
+    fieldPath,
+    setFieldPath,
     value,
     setValue,
     proposal,

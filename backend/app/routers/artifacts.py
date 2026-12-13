@@ -392,6 +392,17 @@ async def message_evidence(
     return await documents.message_evidence(db, context, conversation_id, message_id)
 
 
+@router.get("/api/artifacts/{artifact_id}/versions/{version_id}/fields")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def editable_version_fields(
+    artifact_id: uuid.UUID,
+    version_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    return await proposals.editable_fields(db, context, artifact_id, version_id)
+
+
 @router.post("/api/artifacts/{artifact_id}/proposals", status_code=202)
 @authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
 async def propose_version(

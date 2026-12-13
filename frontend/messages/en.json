@@ -1658,6 +1658,9 @@
   },
   "artifacts": {
     "revision": {
+      "field": "Choose a field to edit",
+      "preserved": "The other {count} fields match the original.",
+      "copyOnly": "The original template could not be verified. You can still make a copy.",
       "version": "Document version",
       "number": "v{number}",
       "download": "Download selected version",

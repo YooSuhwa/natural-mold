@@ -81,6 +81,7 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
     proposal = artifact + "/proposals/{proposal_id}"
     private_artifacts = {
         ("GET", artifact + "/versions"),
+        ("GET", artifact + "/versions/{version_id}/fields"),
         ("POST", artifact + "/proposals"),
         ("GET", proposal),
         ("DELETE", proposal),
@@ -101,7 +102,7 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
         assert policies[operation] == PRIVATE("conversation_artifacts", param="artifact_id")
     for operation in documents:
         assert policies[operation] == PRIVATE("message_attachments")
-    assert len(routes) == 117
+    assert len(routes) == 118
     conversation = "/api/conversations/{conversation_id}"
     protocol = conversation + "/ag-ui"
     scoped_routes = {
