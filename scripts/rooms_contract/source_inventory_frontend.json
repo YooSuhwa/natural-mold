@@ -658,5 +658,10 @@
     "file": "packages/room-client/src/org-scope-signal.ts",
     "expression": "return signalForOrgScope(currentOrgScope(), path, signal)",
     "rooms": "Authenticated Room requests inherit the current organization generation and abort when it changes."
+  },
+  {
+    "file": "packages/room-client/src/protected-urls.ts",
+    "expression": "if (url.origin !== base.origin || url.username || url.password) return input",
+    "rooms": "Only version same-origin protected file URLs. Leave external URLs and credentials untouched. Room access still depends on the server membership check."
   }
 ]
