@@ -21,6 +21,7 @@ def main():
         ("create", "json", "xlsx"),
         ("create", "json", "pptx"),
         ("convert", "md", "docx"),
+        ("convert", "hwpx", "docx"),
         *(("convert", ext, "pdf") for ext in ("docx", "pptx", "xlsx", "md", "html")),
         ("render", "pptx", "png"),
         ("check", "docx", "docx"),

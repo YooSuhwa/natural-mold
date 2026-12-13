@@ -39,3 +39,33 @@ it('shares the active version read when the conversion menu opens and refreshes 
   composer.unmount()
   cache.clear()
 })
+
+it('keeps the working generation when asking for a second format of the same file', async () => {
+  const cache = new QueryClient()
+  const link = { id: 'form', version_id: 'v2' }
+  const current = {
+    generation: 7,
+    document: {
+      ...link,
+      name: '신청서.hwpx',
+      version_number: 2,
+      current: true,
+      policy: 'follow',
+      edit_target_id: null,
+    },
+  }
+  load.mockReset().mockResolvedValue(current)
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={cache}>{children}</QueryClientProvider>
+  )
+  const menu = renderHook(() => useWorkingDocument('forms'), { wrapper })
+  await waitFor(() => expect(menu.result.current.loaded).toBe(true))
+  await menu.result.current.action.mutateAsync(link)
+  const writes = () => load.mock.calls.filter(([, options]) => options.method === 'PUT')
+  expect(writes()).toHaveLength(0)
+  expect(menu.result.current.reference?.working_generation).toBe(7)
+  await menu.result.current.action.mutateAsync({ ...link, version_id: 'v3' })
+  expect(writes()).toHaveLength(1)
+  menu.unmount()
+  cache.clear()
+})

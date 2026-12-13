@@ -279,7 +279,7 @@ async def document_capabilities(context: OrgContext = Depends(get_org_context)) 
         capabilities.setdefault("generation", []).append("hwpx")
     if settings.document_editor_enabled and settings.artifact_revisions:
         capabilities["conversions"] = {
-            ext: [fmt] for ext, fmt in conversions.ROUTES.items() if conversions.enabled(ext)
+            ext: formats for ext in conversions.ROUTES if (formats := conversions.targets(ext))
         }
     return capabilities
 

@@ -3013,6 +3013,7 @@
       "csvLoss": "Only cell values are saved. Formulas, charts and formatting are excluded. The original stays unchanged.",
       "incompleteText": "Conversion stopped because text could not be verified on every page. Check for blank or scanned pages.",
       "textLoss": "Only extracted text is saved in Markdown. Images, table layout and scans may be missing. The original stays unchanged.",
+      "formLoss": "Copy text and up to one simple table into a new Word file. Images, merged cells or page numbers prevent conversion. Fonts and line breaks may change.",
       "layoutLoss": "Create a separate copy. Fonts, spacing, line breaks and page layout may change.",
       "stopConversion": "Stop conversion",
       "conversionStopped": "Conversion stopped. No file was created.",

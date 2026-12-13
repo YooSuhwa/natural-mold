@@ -94,22 +94,25 @@ async def stage(
         raise ValueError
     before = await file_proposals.read_base(db, artifact, version, ref["content_sha256"])
     if changes is None:
-        from app.services.artifacts import conversions, document_engine, document_resources
+        from app.services.artifacts import conversions, document_resources
 
         if (
             row.target_id
             or not artifact.extension
-            or conversions.ROUTES.get(artifact.extension) != output
+            or output not in conversions.targets(artifact.extension)
             or row.policy != "follow"
         ):
             raise ValueError
         images = await document_resources.read_resources(db, context, artifact.id, version)
-        after = await conversions.build_with_deadline(artifact.extension, before, images)
+        engine = conversions.engine_id(artifact.extension, output)
+        after = await conversions.build_with_deadline(artifact.extension, before, images, output)
+        if engine != conversions.engine_id(artifact.extension, output):
+            raise ValueError
         validation = {
             "operation": "agent_convert",
             "target_format": output,
             "filename": conversions.result_name(artifact.display_name, output),
-            "engine": document_engine.image(artifact.extension),
+            "engine": engine,
         }
     else:
         after = await asyncio.to_thread(

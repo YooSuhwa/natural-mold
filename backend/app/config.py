@@ -142,6 +142,7 @@ class Settings(AuthzSettings):
     document_editor_enabled: bool = False
     document_engine_image: str = ""
     document_hangul_image: str = ""
+    document_word_import_enabled: bool = False
     document_worker_socket: str = ""
     document_worker_image: str = ""
     document_ocr_enabled: bool = False

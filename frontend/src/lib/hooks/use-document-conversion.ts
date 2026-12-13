@@ -1,5 +1,5 @@
 'use client'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useQueryClient, useMutation } from '@tanstack/react-query'
 import { useDocumentCapabilities } from '@/lib/chat/use-document-uploads'
 import { apiFetch } from '@/lib/api/client'
@@ -12,13 +12,15 @@ export function useDocumentConversion(artifact: ArtifactSummary, target: string,
   const cache = useQueryClient()
   const ext = artifact.extension?.toLowerCase() ?? ''
   const caps = useDocumentCapabilities(true).data
-  const format = caps?.conversions?.[ext]?.[0]
-  const request = useRef<string | null>(null)
+  const formats = caps?.conversions?.[ext] ?? []
+  const [choice, select] = useState('')
+  const format = choice || formats[0]
+  const requests = useRef(new Map<string, string>())
   const convert = useMutation({
     mutationFn: async () => {
-      if (!format) throw Error('Unsupported conversion')
-      const id = request.current ?? crypto.randomUUID()
-      request.current = id
+      if (!format || !formats.includes(format)) throw Error('Unsupported conversion')
+      const id = requests.current.get(format) ?? crypto.randomUUID()
+      requests.current.set(format, id)
       const source_sha256 = upload
         ? await sha256(await readDocumentBytes(artifact, true))
         : artifact.sha256
@@ -48,14 +50,14 @@ export function useDocumentConversion(artifact: ArtifactSummary, target: string,
   })
   const cancel = useMutation({
     mutationFn: async () => {
-      const id = request.current
+      const id = requests.current.get(format)
       if (!id) throw Error('Missing conversion')
       const { canceled } = await apiFetch<{ canceled: boolean }>('/api/documents/convert/cancel', {
         method: 'POST',
         body: JSON.stringify({ target_conversation_id: target, request_id: id }),
       })
-      if (canceled && request.current === id) {
-        request.current = null
+      if (canceled && requests.current.get(format) === id) {
+        requests.current.delete(format)
         convert.reset()
       }
       return canceled
@@ -63,8 +65,8 @@ export function useDocumentConversion(artifact: ArtifactSummary, target: string,
   })
   function resetConversion() {
     cancel.reset()
-    if (convert.data) request.current = null
+    if (convert.data) requests.current.delete(format)
     convert.reset()
   }
-  return { caps, ext, format, convert, cancel, resetConversion }
+  return { caps, ext, formats, format, select, convert, cancel, resetConversion }
 }

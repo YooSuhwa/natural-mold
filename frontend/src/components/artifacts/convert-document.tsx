@@ -2,6 +2,7 @@
 
 import { ApiError } from '@/lib/api/client'
 import { useDocumentConversion } from '@/lib/hooks/use-document-conversion'
+import { conversionNotice } from '@/lib/chat/document-conversion-notice'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { useWorkingDocument } from '@/lib/hooks/use-working-document'
@@ -40,12 +41,9 @@ export function ConvertDocument({
 }) {
   const [open, setOpen] = useState(false)
   const t = useTranslations('chat.documentRevision')
-  const { caps, ext, format, convert, cancel, resetConversion } = useDocumentConversion(
-    artifact,
-    target,
-    upload,
-  )
-  if (!format || artifact.size_bytes > 4 * 1024 ** 2) return null
+  const { caps, ext, formats, format, select, convert, cancel, resetConversion } =
+    useDocumentConversion(artifact, target, upload)
+  if (!formats.length || artifact.size_bytes > 4 * 1024 ** 2) return null
   const label = t('convertTo', { format: format.toUpperCase() })
   const result = convert.data
   const close = () => {
@@ -53,13 +51,22 @@ export function ConvertDocument({
     resetConversion()
     setOpen(false)
   }
-  const warning =
-    format === 'csv' ? t('csvLoss') : format === 'md' ? t('textLoss') : t('layoutLoss')
+  const warning = t(conversionNotice(artifact.display_name, format))
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        {label}
-      </Button>
+      {formats.map((output) => (
+        <Button
+          key={output}
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            select(output)
+            setOpen(true)
+          }}
+        >
+          {t('convertTo', { format: output.toUpperCase() })}
+        </Button>
+      ))}
       {!upload &&
         target === artifact.conversation_id &&
         caps?.read_v2 &&

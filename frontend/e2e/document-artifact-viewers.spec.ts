@@ -1103,6 +1103,19 @@ test.describe('Document artifact viewers', () => {
     await expect(dialog.getByRole('textbox', { name: '표 1 · 4행 3열' })).toHaveValue('')
     await dialog.getByRole('button', { name: '취소', exact: true }).click()
     if (test.info().config.metadata.requireEngines) {
+      await expect(panel.getByRole('button', { name: '변환 · DOCX' })).toBeVisible()
+      const word = await convertWorkingFile(
+        page,
+        name,
+        2,
+        'E2E_WORKING_FORMWORD 이 한글 양식을 Word로 바꿔 주세요.',
+        data.title + '.docx',
+      )
+      const wordZip = await JSZip.loadAsync(word)
+      const body = await requiredPart(wordZip, 'word/document.xml').async('string')
+      expect(body).toContain('김하늘')
+      expect(body).toContain('박지수')
+      expect(body.match(/<w:tc>/g)).toHaveLength(16)
       const legacy = data.title + '.hwp'
       const hwp = await convertWorkingFile(
         page,

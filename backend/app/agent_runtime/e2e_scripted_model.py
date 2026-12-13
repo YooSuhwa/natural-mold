@@ -1457,8 +1457,14 @@ class E2EScriptedChatModel(BaseChatModel):
             message = AIMessage(content="", tool_calls=[tool_call])
             return ChatResult(generations=[ChatGeneration(message=message)])
 
-        if request := re.search(r"E2E_WORKING_(PDF|SHEET|HANGUL|LEGACY)", human_text):
-            output = {"PDF": "md", "SHEET": "csv", "HANGUL": "hwp", "LEGACY": "hwpx"}[request[1]]
+        if request := re.search(r"E2E_WORKING_(PDF|SHEET|HANGUL|LEGACY|FORMWORD)", human_text):
+            output = {
+                "PDF": "md",
+                "SHEET": "csv",
+                "HANGUL": "hwp",
+                "LEGACY": "hwpx",
+                "FORMWORD": "docx",
+            }[request[1]]
             version = 1 if output == "hwpx" else 2
             alias = re.search(r"\[(doc\d+)[^\]]*Working document v" + str(version), human_text)
             if not alias:

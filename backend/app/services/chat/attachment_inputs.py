@@ -277,12 +277,13 @@ def scoped_attachment_loader(
     from pathlib import Path
 
     from app.services.artifacts.agent_edits import converter, editor
-    from app.services.artifacts.conversions import ROUTES, enabled
+    from app.services.artifacts.conversions import targets
     from app.services.artifacts.edit_sessions import TEXT_FORMATS
 
     source = next(iter(files.values())) if allow_edit and files and len(files) == 1 else None
     ext = Path(source.filename).suffix.lower().lstrip(".") if source else ""
-    output = ROUTES.get(ext) if enabled(ext) else None
+    formats = targets(ext)
+    output = formats[0] if formats else None
 
     jobs = DocumentJobs(context, conversation_id, run_id)
     return AttachmentInputs(
@@ -294,6 +295,9 @@ def scoped_attachment_loader(
         hold=jobs.hold,
         receipt=jobs.receipt,
         conversion_format=output,
+        propose_word_import=converter(context, conversation_id, run_id, "docx")
+        if ext == "hwpx" and "docx" in formats
+        else None,
         propose_conversion=converter(context, conversation_id, run_id, output) if output else None,
         propose_edit=editor(context, conversation_id, run_id)
         if allow_edit and ext in TEXT_FORMATS

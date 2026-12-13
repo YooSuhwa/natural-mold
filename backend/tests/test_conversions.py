@@ -317,3 +317,92 @@ async def test_conversion_queue_deadline(client, upload, monkeypatch):
     monkeypatch.setattr(conversions, "build", queued)
     response = await client.post(PATH, json=upload)
     assert response.status_code == 503 and "CONVERSION_TIMEOUT" in response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not (os.getenv("TEST_DOCUMENT_ENGINE_IMAGE") and os.getenv("TEST_HANGUL_IMAGE")),
+    reason="Requires both engines",
+)
+async def test_simple_form_word_copy(upload, client, monkeypatch):
+    from app.services.artifacts import hangul_word
+
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    monkeypatch.setattr(settings, "document_word_import_enabled", False)
+    doc = await client.post(
+        "/api/documents/generate-hwpx",
+        json={
+            "target_conversation_id": upload["target_conversation_id"],
+            "title": "접수 대장",
+            "paragraphs": ["12월 18일"],
+            "headers": ["담당자", "건수"],
+            "rows": [["김하늘", "120"], ["김하늘", ""]],
+            "request_id": str(uuid.uuid4()),
+        },
+    )
+    assert doc.status_code == 201
+    source = doc.json()
+    body = {
+        **upload,
+        "source": "artifact",
+        "source_id": source["artifact_id"],
+        "source_version_id": source["version_id"],
+        "source_sha256": source["sha256"],
+    }
+    assert (await client.post(PATH, json=body)).status_code == 422
+    monkeypatch.setattr(settings, "document_word_import_enabled", True)
+    assert conversions.targets("hwpx") == ["hwp", "docx"]
+
+    def download(row):
+        return "/api/artifacts/" + row["artifact_id"] + "/download"
+
+    base = (await client.get(download(source))).content
+    result = await client.post(PATH, json=body)
+    assert result.status_code == 201, result.text
+    assert (await client.post(PATH, json=body)).json() == result.json()
+    assert source["artifact_id"] != result.json()["artifact_id"]
+    assert base == (await client.get(download(source))).content
+    data = (await client.get(download(result.json()))).content
+    root = hangul_word.form(base)
+    hangul_word.compare(root, data)
+    cells = root.findall(".//{*}tc")
+    assert len(cells) == 6
+    cells[-1].findall(".//{*}t")[0].text = "누락된 값"
+    with pytest.raises(ValueError, match="content changed"):
+        hangul_word.compare(root, data)
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        "<pageNum/>",
+        "<pic/>",
+        '<cellSpan rowSpan="1" colSpan="2"/>',
+        '<p pageBreak="1"/>',
+        "<tbl/><tbl/>",
+    ],
+)
+def test_word_import_rejects_unverified_layout(monkeypatch, markup):
+    from defusedxml import ElementTree
+
+    from app.services.artifacts import hangul_word
+
+    root = ElementTree.fromstring(f"<sec>{markup}</sec>")
+    monkeypatch.setattr(hangul_word.hangul, "section", lambda data: (root, {}))
+    with pytest.raises(ValueError, match="Unsupported form"):
+        hangul_word.form(b"form")
+
+
+def test_word_import_rejects_moving_text_between_cells(monkeypatch):
+    from defusedxml import ElementTree
+
+    from app.services.artifacts import hangul_word
+
+    def form(a, b):
+        return f"<tbl><tr><tc><t>{a}</t></tc><tc><t>{b}</t></tc></tr></tbl>"
+
+    source = ElementTree.fromstring(f"<sec>{form('12', '34')}</sec>")
+    parts = {"word/document.xml": f"<doc>{form('1', '234')}</doc>".encode()}
+    monkeypatch.setattr(hangul_word.office_checks, "check_office", lambda raw, ext: parts)
+    with pytest.raises(ValueError, match="Converted content changed"):
+        hangul_word.compare(source, b"word")

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.attachment_scope import load_private_attachment
 from app.authz.org_context import OrgContext
+from app.config import settings
 from app.error_codes import file_not_found
 from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
 from app.models.document_editing import DocumentConversionCancellation, DocumentCopyRequest
@@ -55,6 +56,19 @@ class Conversion(document_output.OutputRequest):
 
 def enabled(ext: str) -> bool:
     return ext in ROUTES and document_engine.enabled(ext)
+
+
+def targets(ext: str) -> list[str]:
+    if not enabled(ext):
+        return []
+    formats = [ROUTES[ext]]
+    if ext == "hwpx" and settings.document_word_import_enabled and document_engine.enabled("docx"):
+        formats.append("docx")
+    return formats
+
+
+def engine_id(ext: str, target: str) -> str:
+    return document_engine.image("docx" if target == "docx" else ext)
 
 
 def result_name(name: str, target: str) -> str:
@@ -206,9 +220,17 @@ async def build(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
 CONVERSION_SECONDS = 80
 
 
-async def build_with_deadline(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
+async def build_with_deadline(
+    ext: str, data: bytes, resources: dict[str, str], target: str
+) -> bytes:
     try:
         async with asyncio.timeout(CONVERSION_SECONDS):
+            if target not in targets(ext):
+                raise HTTPException(422, "UNSUPPORTED_CONVERSION")
+            if ext == "hwpx" and target == "docx":
+                from app.services.artifacts.hangul_word import import_word
+
+                return await import_word(data)
             return await build(ext, data, resources)
     except TimeoutError as error:
         raise HTTPException(503, "CONVERSION_TIMEOUT") from error
@@ -261,7 +283,7 @@ async def convert(db: AsyncSession, context: OrgContext, body: Conversion):
                 db, context, item.id, body.source_version_id
             )
         ext = Path(name).suffix.lower()[1:]
-        if not enabled(ext) or ROUTES[ext] != target:
+        if target not in targets(ext):
             raise HTTPException(422, "UNSUPPORTED_CONVERSION")
         return name, ext, data, images
 
@@ -275,11 +297,13 @@ async def convert(db: AsyncSession, context: OrgContext, body: Conversion):
 
     await ensure_active()
     original, ext, data, resources = await load(False)
-    metadata["engine"] = document_engine.image(ext)
+    metadata["engine"] = engine_id(ext, target)
 
     async def check():
         await ensure_active()
-        if await load(True) != (original, ext, data, resources):
+        if await load(True) != (original, ext, data, resources) or metadata["engine"] != engine_id(
+            ext, target
+        ):
             raise HTTPException(409, "SOURCE_CHANGED")
 
     return await document_output.publish(
@@ -289,7 +313,7 @@ async def convert(db: AsyncSession, context: OrgContext, body: Conversion):
         operation="convert",
         name=result_name(original, target),
         mime=MIMES[target],
-        build=lambda: build_with_deadline(ext, data, resources),
+        build=lambda: build_with_deadline(ext, data, resources, target),
         metadata=metadata,
         recheck=check,
     )
@@ -305,10 +329,9 @@ async def commit_agent(
     meta = row.validation or {}
     ext = item.extension or ""
     if (
-        not enabled(ext)
-        or ROUTES[ext] != meta["target_format"]
+        meta["target_format"] not in targets(ext)
         or not row.preview
-        or document_engine.image(ext) != meta["engine"]
+        or engine_id(ext, meta["target_format"]) != meta["engine"]
     ):
         raise HTTPException(409, "CONVERSION_CHANGED")
     await document_resources.read_resources(db, context, item.id, row.base_version_id)

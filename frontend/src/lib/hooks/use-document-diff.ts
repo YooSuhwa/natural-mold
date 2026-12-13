@@ -16,7 +16,7 @@ export function useDocumentDiff(doc: ReturnType<typeof useWorkingDocument>['doc'
     queryFn: async ({ signal }) => {
       if (!doc || !proposal) throw Error('Missing proposal')
       const before =
-        converting && proposal.validation?.target_format !== 'docx'
+        converting && !/\.(md|markdown)$/i.test(doc.name)
           ? null
           : await apiFetchBinary(
               '/api/artifacts/' + doc.id + '/content?full_text=true&version_id=' + doc.version_id,

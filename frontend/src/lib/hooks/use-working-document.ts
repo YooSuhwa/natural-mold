@@ -55,6 +55,16 @@ export function useWorkingDocument(cid: string, running = false) {
   const action = useMutation({
     mutationFn: async (input: Bind | 'detach' | 'confirm' | 'cancel') => {
       if (!data) throw Error('Missing working version')
+      if (
+        typeof input === 'object' &&
+        !input.selection &&
+        doc?.current &&
+        doc.policy === 'follow' &&
+        !doc.edit_target_id &&
+        doc.id === input.id &&
+        doc.version_id === input.version_id
+      )
+        return
       if (input === 'confirm' || input === 'cancel') {
         if (!doc?.proposal) throw Error('Missing draft')
         await finishRevision(doc.id, doc.proposal, input === 'confirm')

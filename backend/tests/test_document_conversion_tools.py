@@ -32,12 +32,22 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
 
     assert load({key: file}, False).propose_conversion is None
     assert load({key: file, "another": file}, True).propose_conversion is None
+    monkeypatch.setattr(settings, "document_word_import_enabled", False)
+    assert load({key: file}, True).propose_word_import is None
+    monkeypatch.setattr(settings, "document_word_import_enabled", True)
     inputs = load({key: file}, True)
+    assert bool(inputs.propose_word_import) == (ext == "hwpx")
     assert inputs.conversion_format == target and inputs.propose_conversion
     assert bool(inputs.propose_edit) == (ext == "md")
     submit = AsyncMock(return_value="staged")
+    word = AsyncMock(return_value="word")
     mid = AttachmentInputMiddleware(
-        replace(inputs, propose_conversion=submit, load=AsyncMock(return_value={key: file}))
+        replace(
+            inputs,
+            propose_conversion=submit,
+            propose_word_import=word if inputs.propose_word_import else None,
+            load=AsyncMock(return_value={key: file}),
+        )
     )
     mid._documents.aliases[key] = "doc1"
     name = "propose_word_conversion" if ext == "md" else "propose_document_conversion"
@@ -47,6 +57,12 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
         wrong = "md" if target != "md" else "csv"
         assert "Unsupported" in await tool.ainvoke({**args, "target_format": wrong})
         submit.assert_not_called()
+        if ext == "hwpx":
+            assert await tool.ainvoke({**args, "target_format": "docx"}) == "word"
+            word.assert_awaited_once_with(key)
+            submit.assert_not_called()
+        else:
+            assert "Unsupported" in await tool.ainvoke({**args, "target_format": "docx"})
         args["target_format"] = target
     assert await tool.ainvoke(args) == "staged"
     submit.assert_awaited_once_with(key)

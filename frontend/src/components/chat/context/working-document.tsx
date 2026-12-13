@@ -1,4 +1,5 @@
 'use client'
+import { conversionNotice } from '@/lib/chat/document-conversion-notice'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
@@ -52,13 +53,7 @@ export function WorkingDocumentBar({
           />
           <DialogShell.Body>
             {converting && (
-              <p>
-                {proposal.validation?.target_format === 'md'
-                  ? t('textLoss')
-                  : proposal.validation?.target_format === 'csv'
-                    ? t('csvLoss')
-                    : t('layoutLoss')}
-              </p>
+              <p>{t(conversionNotice(doc.name, proposal.validation?.target_format))}</p>
             )}
             {diff.isError || action.isError ? <span role="alert">{t('error')}</span> : null}
             {diff.data && !diff.isError && (
