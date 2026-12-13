@@ -185,10 +185,12 @@ class ItemGate:
         if self.moderation is not None:
             record = self.permission == "can_manage"
             moderated = await super_moderation(
-                self.db, self.user, item_id, self.moderation, record=record
+                self.db, self.user, item_id, self.moderation, context=self.ctx, record=record
             )
             if moderated is not None:
                 return moderated
+            if self.moderation == "listing":
+                raise marketplace_item_not_found()
         row = await self._load(item_id, scope=_reachable(self.ctx))
         await self._require(item_id, row, Verdict.NOT_FOUND)
         if row is None or not await self._status_ok(item_id, row):

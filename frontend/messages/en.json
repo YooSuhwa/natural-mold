@@ -6145,6 +6145,7 @@
         "disabled": "Item disabled",
         "disableFailed": "Failed to disable the item.",
         "approved": "Published to the catalog",
+        "unavailable": "This item is no longer available for approval.",
         "approveFailed": "Failed to approve the item."
       }
     },

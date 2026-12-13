@@ -6145,6 +6145,7 @@
         "disabled": "비활성화 완료",
         "disableFailed": "비활성화에 실패했어요",
         "approved": "카탈로그에 게시했어요",
+        "unavailable": "이 항목은 더 이상 승인할 수 없습니다.",
         "approveFailed": "승인에 실패했어요"
       }
     },

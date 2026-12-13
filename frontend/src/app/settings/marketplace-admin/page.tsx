@@ -72,7 +72,13 @@ export default function MarketplaceAdminPage() {
       await setListed.mutateAsync({ itemId, isListed: true })
       toast.success(t('toast.approved'))
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : t('toast.approveFailed'))
+      toast.error(
+        err instanceof ApiError && err.status === 404
+          ? t('toast.unavailable')
+          : err instanceof ApiError
+            ? err.message
+            : t('toast.approveFailed'),
+      )
     }
   }
 

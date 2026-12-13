@@ -1073,7 +1073,6 @@ async def admin_set_item_listed(
     user: CurrentUser = Depends(require_super_user),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
-    authz: AuthzService = Depends(get_authz),
 ) -> MarketplaceItemOut:
     """Spec §10.5 — super_user가 public item의 ``is_listed``를 토글한다.
 
@@ -1082,13 +1081,9 @@ async def admin_set_item_listed(
     pending moderation에서 approve할 때 사용한다. CSRF 검증 필수.
     """
 
-    item = await db.get(MarketplaceItem, item_id)
-    if item is None:
-        raise marketplace_item_not_found()
-
-    item.is_listed = body.is_listed
-    await db.flush()
-    await db.refresh(item)
+    item, projection = await catalog_service.stage_listing(
+        db, user=user, context=context, item_id=item_id, listed=body.is_listed
+    )
     await _record_marketplace_item_audit(
         db,
         user=user,
@@ -1098,16 +1093,7 @@ async def admin_set_item_listed(
         metadata={"is_listed": body.is_listed},
     )
     await db.commit()
-
-    view = item_gate(db, authz, context, user, "can_view", moderation="listing")
-    loaded = await catalog_service.get_item(
-        db, user=user, context=context, item_id=item_id, authorize=view
-    )
-    if loaded is None:
-        raise marketplace_item_not_found()
-    return await catalog_service.project_item(
-        db, item=loaded, user=user, context=context, authorize=view
-    )
+    return projection
 
 
 @router.post("/admin/k-skill/sync")
