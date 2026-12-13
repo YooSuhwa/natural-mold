@@ -394,8 +394,10 @@ class DocumentJobs:
         try:
             pages = await asyncio.to_thread(scan_pages, data)
         except Exception:
+            await self.record(key, "failed")
             return {}
         if not pages:
+            await self.record(key, "ready")
             return {}
         if not await asyncio.to_thread(ocr_available):
             await self.record(key, "ocr_unavailable", len(pages))

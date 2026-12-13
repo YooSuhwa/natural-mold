@@ -75,11 +75,11 @@ async def previous_documents(
             key = item["id"]
             if item.get("document_kind"):
                 prior[key] = item
-            if failed is not None and item.get("form") == "document":
+            if failed is not None and item.get("form") in {"document", "pdf"}:
                 state = (jobs or {}).get(key, {}).get("status")
                 if state == "failed":
                     failed.add(key)
-                elif state in {"ready", "partial"}:
+                elif state in {"ready", "partial", "ocr_ready", "ocr_partial", "ocr_unavailable"}:
                     failed.discard(key)
     return prior
 

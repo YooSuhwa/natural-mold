@@ -316,6 +316,8 @@ class AttachmentInputMiddleware(AgentMiddleware):
         form = ref.get("form")
         if attachment is None:
             return _note(ref, "파일을 찾을 수 없어 전달하지 못했습니다")
+        if attachment.id in self._skipped:
+            return _note(ref, "지난번에 읽지 못한 파일입니다. 다시 시도하려면 파일을 선택하세요")
         if form == "image_description":
             return _note(ref, "이전 이미지 설명은 생략했습니다")
         if form == "image_no_vision" or (form == "image" and self._supports_vision is not True):
@@ -419,7 +421,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 for r in _refs_of(m)
                 if r.get("form") == "pdf"
             }
-            for key in pdfs - self._documents.scans.keys():
+            for key in pdfs - self._documents.scans.keys() - self._skipped:
                 if (pdf := self._files.get(key)) and pdf.digest:
                     self._documents.scans[key] = await self._recognize(key, pdf.path, pdf.digest)
             if pdfs:

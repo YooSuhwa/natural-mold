@@ -1,12 +1,10 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useHangulText } from '@/lib/hooks/use-hangul-text'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { ApiErrorState } from '@/components/shared/api-error-state'
-import { documentKeys } from '@/lib/api/document-keys'
-import { getAttachmentTextPreview } from '@/lib/chat/attachment-preview'
 
 export function HangulAttachmentPreview({ id, children }: { id: string; children: ReactNode }) {
   const t = useTranslations('chat.rightRail.artifacts')
@@ -26,13 +24,7 @@ export function HangulAttachmentPreview({ id, children }: { id: string; children
 
 function ExtractedText({ id }: { id: string }) {
   const t = useTranslations('chat.rightRail.artifacts')
-  const query = useQuery({
-    queryKey: documentKeys.hangulText(id),
-    queryFn: () => getAttachmentTextPreview(id),
-    gcTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-  })
+  const query = useHangulText(id)
   if (query.isError)
     return <ApiErrorState error={query.error} onRetry={() => void query.refetch()} />
   if (!query.data) return <p role="status">{t('documentPreview.loading')}</p>
