@@ -300,20 +300,20 @@ async function checkPreviewZoom(view: Locator) {
   const relativeWidth = () =>
     body.evaluate((el) => {
       const viewport = el.parentElement
-      if (!viewport || !viewport.clientWidth) throw Error('Missing document viewport')
+      if (!el.isConnected || !viewport?.clientWidth) return 0
       return el.getBoundingClientRect().width / viewport.clientWidth
     })
-  const before = await relativeWidth()
-  expect(before).toBeCloseTo(1, 2)
+  await expect.poll(relativeWidth).toBeCloseTo(1, 2)
   const zoomIn = view.getByRole('button', { name: '확대', exact: true })
   await expect(view.getByText('100%', { exact: true })).toBeVisible()
   await zoomIn.focus()
   await zoomIn.press('Enter')
   await expect(view.getByText('125%', { exact: true })).toBeVisible()
   await expect(view.locator('[data-slot="document-body"]')).toHaveCSS('zoom', '1.25')
-  await expect.poll(relativeWidth).toBeGreaterThan(before * 1.15)
+  await expect.poll(relativeWidth).toBeCloseTo(1.25, 2)
   await view.getByRole('button', { name: '축소', exact: true }).click()
   await expect(view.getByText('100%', { exact: true })).toBeVisible()
+  await expect.poll(relativeWidth).toBeCloseTo(1, 2)
 }
 
 function artifactViewerPanel(page: Page, filename: string): Locator {

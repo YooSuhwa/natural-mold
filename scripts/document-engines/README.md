@@ -178,7 +178,7 @@ python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-sheet-charts 
 
 ### 발표 자료의 단일 계열 세로 막대 차트
 
-기본값은 꺼짐입니다. GenOffice 발표 자료 뷰어를 설치하고 후보 검사에 `--with-slides`를 포함합니다. 격리 브라우저 시험에서는 두 엔진 이미지와 `E2E_DOCUMENT_SLIDES=enabled`를 함께 지정합니다. 두 번째 장의 막대 세 개를 확인한 뒤 해당 조합에서만 `NEXT_PUBLIC_MOLDY_SLIDES=true`로 웹을 빌드하고 서버와 워커에 `DOCUMENT_SLIDE_CHARTS_ENABLED=true`를 설정합니다. 이전 조합으로 복구하기 전에 서버와 워커의 이 옵션을 끕니다. `candidate.py`가 저장하는 뷰어 정보만으로 서버 옵션이 켜지지는 않습니다.
+기본값은 꺼짐입니다. GenOffice 발표 자료 뷰어를 설치하고 후보 검사에 `--with-slides --with-slide-charts`를 포함합니다. 격리 브라우저 시험에서는 두 엔진 이미지와 `E2E_DOCUMENT_SLIDES=enabled`를 함께 지정합니다. 두 번째 장의 막대 세 개를 확인한 뒤 해당 조합에서만 `NEXT_PUBLIC_MOLDY_SLIDES=true`로 웹을 빌드하고 서버와 워커에 `DOCUMENT_SLIDE_CHARTS_ENABLED=true`를 설정합니다. 이전 조합으로 복구하기 전에 서버와 워커의 이 옵션을 끕니다. 후보 설정에서 `slide_charts`가 true이고 웹에 `slides`가 있을 때만 켤 수 있습니다. 키가 없는 예전 후보나 false인 후보를 복구할 때는 꺼 둡니다. 후보 검사 스크립트는 서버 설정을 바꾸지 않습니다.
 
 ```json
 {

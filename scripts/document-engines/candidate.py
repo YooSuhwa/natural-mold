@@ -39,6 +39,7 @@ def require_images(*pins):
             raise SystemExit("Local immutable image IDs required")
         inspected = subprocess.run(
             ["docker", "image", "inspect", "--format", "{{.Id}}", pin],
+            check=False,
             capture_output=True,
             text=True,
             timeout=15,
@@ -48,7 +49,13 @@ def require_images(*pins):
 
 
 def qualify(
-    office, hangul, previous_office, previous_hangul, hangul_import, hangul_pdf, sheet_charts
+    office,
+    hangul,
+    previous_office,
+    previous_hangul,
+    hangul_import,
+    hangul_pdf,
+    sheet_charts,
 ):
     if not all(
         re.fullmatch("sha256:[a-f0-9]{64}", v)
@@ -112,7 +119,10 @@ def main():
     parser.add_argument("--with-word", action="store_true")
     parser.add_argument("--with-slides", action="store_true")
     parser.add_argument("--with-sheet-charts", action="store_true")
+    parser.add_argument("--with-slide-charts", action="store_true")
     args = parser.parse_args()
+    if args.with_slide_charts and not args.with_slides:
+        parser.error("Slide charts require --with-slides")
     if (args.with_word or args.with_slides or args.with_sheet_charts) and args.rollback:
         parser.error("Rollback derives features from the previous candidate")
     args.directory.mkdir(parents=True, exist_ok=True)
@@ -121,8 +131,12 @@ def main():
     old = current.read_bytes() if current.exists() else None
     if args.rollback:
         candidate = json.loads(previous.read_text())
+        if candidate.get("slide_charts") is True and "slides" not in candidate["web"]:
+            raise SystemExit("Cannot restore slide charts without the slides viewer")
         web = check_web(
-            "slides" in candidate["web"], "word" in candidate["web"], "chart" in candidate["web"]
+            "slides" in candidate["web"],
+            "word" in candidate["web"],
+            "chart" in candidate["web"],
         )
         if candidate["web"] != web:
             raise SystemExit("Install the matching pinned web package before rollback")
@@ -135,6 +149,7 @@ def main():
             "hangul_import": True,
             "hangul_pdf": args.with_hangul_pdf,
             "sheet_charts": args.with_sheet_charts,
+            "slide_charts": args.with_slide_charts,
         }
     prior = json.loads(old) if old else candidate
     pins = [candidate["office"], candidate["hangul"]]
