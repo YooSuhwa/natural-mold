@@ -80,6 +80,12 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
     artifact = "/api/artifacts/{artifact_id}"
     proposal = artifact + "/proposals/{proposal_id}"
     private_artifacts = {
+        ("POST", artifact + "/edit-sessions"),
+        ("DELETE", artifact + "/edit-sessions/{session_id}"),
+        ("POST", artifact + "/file-proposals"),
+        ("GET", artifact + "/versions/{version_id}/resources"),
+        ("GET", artifact + "/edit-fields"),
+        ("POST", artifact + "/field-proposals"),
         ("GET", artifact + "/versions"),
         ("GET", artifact + "/versions/{version_id}/fields"),
         ("POST", artifact + "/proposals"),
@@ -89,6 +95,7 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
         ("POST", proposal + "/commit"),
     }
     documents = {
+        ("POST", "/api/documents/working-copies"),
         ("GET", "/api/documents/capabilities"),
         ("GET", "/api/documents/attachments"),
     }
@@ -102,7 +109,16 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
         assert policies[operation] == PRIVATE("conversation_artifacts", param="artifact_id")
     for operation in documents:
         assert policies[operation] == PRIVATE("message_attachments")
-    assert len(routes) == 118
+    assert policies["GET", "/api/uploads/{upload_id}/metadata"] == PRIVATE(
+        "message_attachments", param="upload_id"
+    )
+    for operation in ("generate-office", "generate-hwpx", "convert"):
+        assert policies["POST", f"/api/documents/{operation}"] == PRIVATE("conversations")
+    for verb in ("GET", "PUT", "DELETE"):
+        assert policies[verb, "/api/conversations/{conversation_id}/working-document"] == PRIVATE(
+            "conversations", param="conversation_id"
+        )
+    assert len(routes) == 132
     conversation = "/api/conversations/{conversation_id}"
     protocol = conversation + "/ag-ui"
     scoped_routes = {

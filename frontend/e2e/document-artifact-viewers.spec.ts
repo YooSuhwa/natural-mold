@@ -562,8 +562,24 @@ test.describe('Document artifact viewers', () => {
       await modal.getByRole('button', { name: '취소', exact: true }).click()
       await expect(input).toContainText('김하늘')
       await input.press('ControlOrMeta+s')
-      await modal.getByRole('button', { name: '저장 확정' }).click()
+      const commitCodes: number[] = []
+      const endpoint = '**/api/artifacts/*/proposals/*/commit'
+      await page.route(endpoint, async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        const response = await route.fetch()
+        commitCodes.push(response.status())
+        if (commitCodes.length === 1) await route.abort('connectionreset')
+        else await route.fulfill({ response })
+      })
+      const confirm = modal.getByRole('button', { name: '저장 확정' })
+      await confirm.click()
+      await expect(
+        modal.getByText('저장 결과를 확인하지 못했어요. 다시 시도해 주세요.'),
+      ).toBeVisible()
+      await confirm.press('Enter')
       await expect(modal).toBeHidden()
+      await page.unroute(endpoint)
+      expect(commitCodes).toEqual([201, 200])
       await expect(
         artifactViewerPanel(page, name).getByText('담당자 김하늘 · 12월 21일'),
       ).toBeVisible()

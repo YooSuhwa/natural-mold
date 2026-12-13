@@ -186,3 +186,43 @@ async def test_hangul_conversion_both_directions(upload, monkeypatch, client):
         assert (await client.post(PATH, json=request)).json() == response.json()
         assert response.json()["artifact_id"] != source["artifact_id"]
         source = response.json()
+
+
+@pytest.mark.asyncio
+async def test_check_access_again_after_engine_returns(client, upload, monkeypatch):
+    from app.models.message_attachment import MessageAttachment
+    from tests.conftest import TestSession
+
+    monkeypatch.setattr(conversions, "enabled", lambda ext: ext == "md")
+
+    async def revoke(*args, **kwargs):
+        async with TestSession() as db:
+            row = await db.get(MessageAttachment, uuid.UUID(upload["source_id"]))
+            assert row
+            await db.delete(row)
+            await db.commit()
+        return b"must never be published"
+
+    monkeypatch.setattr(conversions, "build", revoke)
+    response = await client.post(PATH, json=upload)
+    assert response.status_code == 404
+    items = await client.get(f"/api/conversations/{upload['target_conversation_id']}/artifacts")
+    assert not any(item["display_name"] == "안내.docx" for item in items.json())
+
+
+@pytest.mark.asyncio
+async def test_disabled_flag_at_publication(client, upload, monkeypatch):
+    from app.services.artifacts import working_copies
+
+    async def block(*args, **kwargs):
+        monkeypatch.setattr(settings, "document_editor_enabled", False)
+        return b"unexpected"
+
+    async def no_publish(*args, **kwargs):
+        pytest.fail("A disabled conversion must never publish bytes")
+
+    monkeypatch.setattr(conversions, "build", block)
+    monkeypatch.setattr(working_copies, "register_document", no_publish)
+    monkeypatch.setattr(conversions, "enabled", lambda ext: ext == "md")
+    response = await client.post(PATH, json=upload)
+    assert response.status_code == 503

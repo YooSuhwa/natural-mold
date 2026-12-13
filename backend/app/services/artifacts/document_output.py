@@ -32,12 +32,12 @@ async def publish(
     metadata: dict,
     recheck: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[dict, bool]:
-    if not settings.document_editor_enabled or not settings.artifact_revisions:
-        raise HTTPException(503, "DOCUMENT_EDITOR_DISABLED")
     digest = hashlib.sha256((operation + "\0" + body.model_dump_json()).encode()).hexdigest()
     target_id = body.target_conversation_id
     data = None
     for lock in (False, True):
+        if not settings.document_editor_enabled or not settings.artifact_revisions:
+            raise HTTPException(503, "DOCUMENT_EDITOR_DISABLED")
         await resolve_private_actor(
             db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
         )

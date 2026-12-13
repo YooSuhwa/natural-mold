@@ -422,3 +422,95 @@ async def test_html_full_document_and_approved_relative_image(client, attachment
         assert resources.json()["assets/card.png"].startswith("data:image/png;base64,")
     assert (await client.get(url + "/download")).content == after
     assert (await client.get(upload.json()["url"])).content == data
+
+
+@pytest.mark.asyncio
+async def test_read_scope_and_replay_when_writes_disabled(client, editor, monkeypatch):
+    from app.authz.org_context import OrgContext
+    from app.exceptions import NotFoundError
+    from app.services.artifacts import proposals
+    from tests.authz.unit_scope_fixture import unit_context
+    from tests.conftest import TEST_USER_ID
+
+    url, meta = editor
+    user = unit_context(TEST_USER_ID)
+    first = (await stage(client, url, meta, CONTENT + b"v2")).json()
+    other = (
+        await stage(client, url, {**meta, "request_id": str(uuid.uuid4())}, CONTENT + b"cancel")
+    ).json()
+    aid = uuid.UUID(url.rsplit("/", 1)[-1])
+    for actor in [
+        unit_context(uuid.uuid4()),
+        OrgContext(org_id=uuid.uuid4(), user_id=user.user_id, tenant_id=user.tenant_id),
+        OrgContext(org_id=user.org_id, user_id=user.user_id, tenant_id=uuid.uuid4()),
+    ]:
+        async with TestSession() as db:
+            for write in (False, True):
+                with pytest.raises(NotFoundError) as err:
+                    await proposals.lookup(
+                        db, actor, aid, uuid.UUID(first["proposal_id"]), lock=write
+                    )
+                assert err.value.status == 404
+    saved = await commit(client, url, first)
+    assert saved.status_code == 201
+    monkeypatch.setattr(settings, "document_editor_enabled", False)
+    monkeypatch.setattr(settings, "artifact_revisions", False)
+    replay = await commit(client, url, first)
+    assert replay.status_code == 200 and replay.json() == saved.json()
+    assert (await commit(client, url, other)).status_code == 503
+    assert (await client.get(url + "/download")).content == CONTENT + b"v2"
+    assert (await client.delete(url + "/proposals/" + other["proposal_id"])).status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_session_rejected_after_revision_expires(client, editor):
+    from datetime import timedelta
+
+    from app.models.document_editing import DocumentEditSession
+    from app.services.artifacts.proposals import now
+
+    url, meta = editor
+    proposal = (await stage(client, url, meta, CONTENT + b"after")).json()
+    async with TestSession() as db:
+        session = await db.get(DocumentEditSession, uuid.UUID(meta["session_id"]))
+        assert session
+        session.expires_at = now() - timedelta(seconds=1)
+        await db.commit()
+    assert (await commit(client, url, proposal)).status_code == 410
+    assert (await client.get(url + "/download")).content == CONTENT
+
+
+@pytest.mark.asyncio
+async def test_copy_survives_source_removal(client, attachment):
+    result = await client.post(PATH, json=attachment)
+    assert result.status_code == 201
+    aid = result.json()["artifact_id"]
+    async with TestSession() as db:
+        row = await db.get(MessageAttachment, uuid.UUID(attachment["source_attachment_id"]))
+        assert row
+        await db.delete(row)
+        await db.commit()
+    assert (await client.post(PATH, json=attachment)).status_code == 404
+    assert (await client.get(f"/api/artifacts/{aid}/download")).content == CONTENT
+
+
+@pytest.mark.asyncio
+async def test_outage_after_proposal_does_not_publish_partial(client, editor, monkeypatch):
+    from app.services.artifacts import proposal_objects
+
+    url, meta = editor
+    row = (await stage(client, url, meta, CONTENT + b"edited")).json()
+    original = proposal_objects.persist_preview
+
+    async def interrupted(*args, **kwargs):
+        await original(*args, **kwargs)
+        raise OSError("worker interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(proposal_objects, "persist_preview", interrupted)
+        with pytest.raises(OSError, match="worker interrupted"):
+            await commit(client, url, row)
+    assert (await client.get(url + "/download")).content == CONTENT
+    assert (await commit(client, url, row)).status_code == 201
+    assert (await commit(client, url, row)).status_code == 200
+    assert len((await client.get(url + "/versions")).json()["items"]) == 2
