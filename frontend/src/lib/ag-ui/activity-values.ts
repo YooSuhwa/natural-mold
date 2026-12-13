@@ -106,10 +106,11 @@ export function fileActivitySummary(
   const file = parsed.data
   if (conversationId !== undefined && file.conversation_id !== conversationId) return null
   const url = `/api/conversations/${file.conversation_id}/artifacts/${file.id}`
+  const suffix = file.preview_url === `${url}/content` ? '' : `?version_id=${file.version_id}`
   if (
     file.url !== url ||
-    file.preview_url !== `${url}/content` ||
-    file.download_url !== `${url}/download`
+    file.preview_url !== `${url}/content${suffix}` ||
+    file.download_url !== `${url}/download${suffix}`
   ) {
     return null
   }

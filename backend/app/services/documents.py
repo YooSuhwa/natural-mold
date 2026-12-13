@@ -1,11 +1,12 @@
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select, tuple_
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.artifact_scope import private_artifact_predicate
 from app.authz.org_context import OrgContext
+from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
 from app.error_codes import file_not_found
 from app.models.conversation import Conversation
@@ -17,6 +18,7 @@ from app.services.artifacts.library import _decode_library_cursor
 async def list_attachments(
     db: AsyncSession, context: OrgContext, q: str, cursor: str | None, limit: int
 ) -> dict:
+    await require_private_actor(db, context)
     file = MessageAttachment
     stmt = (
         select(file, Conversation.title)
@@ -33,7 +35,9 @@ async def list_attachments(
         after = _decode_library_cursor(cursor)
         if not after or not after[1]:
             raise HTTPException(422, "Invalid cursor")
-        stmt = stmt.where(tuple_(file.created_at, file.id) < tuple_(*after))
+        stmt = stmt.where(
+            or_(file.created_at < after[0], and_(file.created_at == after[0], file.id < after[1]))
+        )
     rows = (
         await db.execute(stmt.order_by(file.created_at.desc(), file.id.desc()).limit(limit + 1))
     ).all()
@@ -59,6 +63,7 @@ async def list_attachments(
 async def list_versions(
     db: AsyncSession, context: OrgContext, artifact_id: UUID, cursor: int | None, limit: int
 ) -> dict:
+    await require_private_actor(db, context)
     artifact = await db.scalar(
         select(ConversationArtifact).where(
             private_artifact_predicate(context),

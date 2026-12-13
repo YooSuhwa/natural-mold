@@ -1657,6 +1657,21 @@
     "toggleSidebar": "사이드바 열기/닫기"
   },
   "artifacts": {
+    "revision": {
+      "version": "문서 버전",
+      "number": "v{number}",
+      "download": "선택한 버전 다운로드",
+      "copy": "사본 만들기",
+      "restore": "이 버전 복원",
+      "edit": "문구 수정",
+      "before": "기존 문구를 정확히 입력하세요",
+      "after": "새 문구",
+      "review": "변경 검토",
+      "inspect": "변경본 다운로드",
+      "confirm": "저장 확정",
+      "cancel": "취소",
+      "error": "저장할 수 없습니다. 최신 버전과 문구가 한 번만 나오는지 확인하세요."
+    },
     "title": "파일",
     "description": "에이전트가 생성한 파일을 검색하고 다시 열어볼 수 있습니다.",
     "listTitle": "생성된 파일",

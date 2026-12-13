@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -18,6 +18,7 @@ from app.schemas.artifact import (
 )
 from app.services import artifact_service
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
+from app.services.artifacts import proposals
 from app.services.artifacts.library import _get_owned_artifact_with_version
 from app.services.artifacts.summary import _summary_from_artifact_with_version
 from app.services.documents import list_attachments, list_versions
@@ -439,3 +440,82 @@ async def message_evidence(
     if not run:
         raise file_not_found()
     return {"items": await evidence_for_run(db, context, run)}
+
+
+@router.post("/api/artifacts/{artifact_id}/proposals", status_code=202)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def propose_version(
+    artifact_id: uuid.UUID,
+    body: proposals.ProposalRequest,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    return await proposals.propose(db, context, artifact_id, body)
+
+
+@router.get("/api/artifacts/{artifact_id}/proposals/{proposal_id}")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def get_proposal(
+    artifact_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    row, _, _ = await proposals.lookup(db, context, artifact_id, proposal_id)
+    return proposals.describe(row)
+
+
+@router.get("/api/artifacts/{artifact_id}/proposals/{proposal_id}/preview")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def proposal_preview(
+    artifact_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> Response:
+    row, artifact, _ = await proposals.lookup(db, context, artifact_id, proposal_id)
+    if row.preview is None:
+        raise file_not_found()
+    return Response(
+        content=row.preview,
+        media_type=artifact.mime_type,
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "attachment",
+        },
+    )
+
+
+@router.post("/api/artifacts/{artifact_id}/proposals/{proposal_id}/commit", status_code=201)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def commit_proposal(
+    artifact_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    body: proposals.Confirmation,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    result, created = await proposals.confirm(db, context, artifact_id, proposal_id, body)
+    response.status_code = 201 if created else 200
+    return result
+
+
+@router.delete("/api/artifacts/{artifact_id}/proposals/{proposal_id}", status_code=204)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def cancel_proposal(
+    artifact_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> Response:
+    row, _, _ = await proposals.lookup(db, context, artifact_id, proposal_id, lock=True)
+    if row.result:
+        raise HTTPException(409, "Proposal committed")
+    row.preview = None
+    await db.commit()
+    return Response(status_code=204)

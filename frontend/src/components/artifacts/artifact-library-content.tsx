@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ArtifactPreview } from '@/components/chat/artifacts/artifact-preview'
+import { DocumentRevisions } from './document-revisions'
 import { ApiErrorState } from '@/components/shared/api-error-state'
 import { ArtifactLibraryFilters } from './artifact-library-filters'
 import { ArtifactLibraryStatsView } from './artifact-library-stats'
@@ -204,7 +205,11 @@ export function ArtifactLibraryContent() {
             ) : null}
           </div>
           <div className="max-h-[680px] overflow-y-auto p-4">
-            <ArtifactPreview artifact={selected} />
+            {selected ? (
+              <DocumentRevisions key={selected.id} current={selected} onSaved={setSelectedId} />
+            ) : (
+              <ArtifactPreview artifact={null} />
+            )}
           </div>
         </section>
       </div>

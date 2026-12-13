@@ -117,3 +117,43 @@ export function listArtifactVersions(id: string, signal: AbortSignal) {
     { signal },
   )
 }
+
+export type RevisionMode = 'edit' | 'restore' | 'copy'
+export interface RevisionProposal {
+  proposal_id: string
+  request_id: string
+  base_version_id: string
+  digest: string
+  mode: RevisionMode
+  preview_url: string
+}
+
+export function requestRevision(
+  current: ArtifactSummary,
+  selected: ArtifactSummary,
+  mode: RevisionMode,
+  before: string,
+  value: string,
+) {
+  return apiFetch<RevisionProposal>(`/api/artifacts/${current.id}/proposals`, {
+    method: 'POST',
+    body: JSON.stringify({
+      request_id: crypto.randomUUID(),
+      target_conversation_id: current.conversation_id,
+      base_version_id: mode === 'copy' ? selected.version_id : current.version_id,
+      mode,
+      restore_version_id: mode === 'restore' ? selected.version_id : undefined,
+      changes: mode === 'edit' ? [{ op: 'replace', before, value }] : [],
+    }),
+  })
+}
+
+export function finishRevision(id: string, proposal: RevisionProposal, commit: boolean) {
+  const url = `/api/artifacts/${id}/proposals/${proposal.proposal_id}`
+  if (!commit) return apiFetch<void>(url, { method: 'DELETE' })
+  const { request_id, base_version_id, digest } = proposal
+  return apiFetch<{ artifact_id: string }>(url + '/commit', {
+    method: 'POST',
+    body: JSON.stringify({ request_id, base_version_id, digest }),
+  })
+}

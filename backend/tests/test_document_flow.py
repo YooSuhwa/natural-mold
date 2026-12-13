@@ -152,9 +152,10 @@ async def test_storage_identical_version(tmp_path: Path) -> None:
     await asyncio.to_thread(p.write_text, "A")
     a = await store.put_file(**params, source_path=p)
     await asyncio.to_thread(p.write_text, "B")
-    b = await store.put_file(**params, source_path=p)
+    with pytest.raises(FileExistsError):
+        await store.put_file(**params, source_path=p)
     assert a.path
-    assert a.object_key == b.object_key and (await asyncio.to_thread(a.path.read_text)) == "B"
+    assert (await asyncio.to_thread(a.path.read_text)) == "A"
 
 
 @pytest.mark.asyncio

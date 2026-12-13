@@ -3,6 +3,11 @@ import { render, screen, userEvent } from '../../../../tests/test-utils'
 import type { ArtifactSummary } from '@/lib/types'
 import { ArtifactLibraryContent } from '../artifact-library-content'
 
+vi.mock('@/lib/api/artifacts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/artifacts')>()),
+  listArtifactVersions: vi.fn(async () => ({ items: [], next_cursor: null })),
+}))
+
 const mocks = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
   mutate: vi.fn(),

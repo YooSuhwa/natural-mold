@@ -209,7 +209,9 @@ def _summary_from_artifact_with_version(
         tool_call_id=artifact.tool_call_id,
         source_tool_name=artifact.source_tool_name,
         path=artifact.logical_path,
-        display_name=version.original_filename,
+        display_name=artifact.display_name
+        if artifact.current_version_id == version.id
+        else version.original_filename,
         mime_type=version.media_type(artifact),
         extension=artifact.extension,
         artifact_kind=cast(ArtifactKind, artifact.artifact_kind),

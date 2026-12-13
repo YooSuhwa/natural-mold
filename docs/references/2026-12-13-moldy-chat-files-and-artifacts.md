@@ -25,10 +25,10 @@
 
 | 진입점 | 모델에 들어가는 정보 | 다음 질문에서의 동작 |
 |---|---|---|
-| 📎 새 첨부 | [업로드 API](../../backend/app/routers/uploads.py#L129)가 MIME과 크기를 확인해 원본을 저장한다. [표준 채팅 미들웨어](../../backend/app/agent_runtime/attachment_inputs.py#L230)가 텍스트·JSON·PDF는 파일당 앞 5만 자, 이미지 입력 가능 모델은 최근 이미지 최대 8개를 요청에 넣는다. PDF는 pypdf 텍스트 추출이다. | 체크포인트에 남은 참조를 각 모델 요청에서 확장한다. 원래 메시지가 이력에 있으면 같은 내용이 다시 들어갈 수 있다. 실행 내부 변환 캐시는 입력 토큰을 없애지는 않는다. |
-| @ 기존 첨부·생성물 | [입력창](../../frontend/src/lib/chat/context/resource-context-candidates.ts#L39)에서 첨부 ID나 생성물 ID·버전을 지정한다. [서버](../../backend/app/services/chat_resource_context_sources.py#L97)가 접근 범위와 버전을 확인한다. [추출 단계](../../backend/app/services/chat_resource_context.py#L163)에서 텍스트·JSON·XML 계열 이외의 자료는 이름·형식·크기·해시와 `content_available=false`를 전달한다. | [8건, 건당 32KiB, 합계 128KiB](../../backend/app/schemas/chat_resource_context.py#L11) 제한이다. [별도 사용자 메시지](../../backend/app/services/chat_resource_context_payload.py#L86)로 발췌문을 앞에 붙인다. 대기열에서는 승인된 시점의 발췌문을 보존하고 실행 전 접근을 재확인한다. |
-| 작업 파일 읽기 | [파일 백엔드](../../backend/app/agent_runtime/runtime_filesystem_secure_backend.py#L82)가 확장자별로 UTF-8 또는 Base64를 반환한다. [대화별 권한](../../backend/app/agent_runtime/filesystem_permissions.py#L181)을 적용한다. | 작업본과 라이브러리의 특정 버전은 다를 수 있다. PPTX 바이너리 반환만으로 슬라이드 해석까지 보장하지 못한다. |
-| 아티팩트 생성·표시 | [도구 실행 후 변경 감지](../../backend/app/services/artifacts/recorder.py#L93)로 작업본을 별도 저장하고 [브라우저 뷰어](../../frontend/src/components/chat/artifacts/preview-registry.tsx)에서 표시한다. | [기존 파일 조회](../../backend/app/services/artifacts/recorder.py#L179)에 실행 ID와 논리 경로가 들어간다. 다음 실행에서 같은 이름을 다시 쓰면 문서 이력이 갈라질 수 있다. |
+| 📎 새 첨부 | [업로드 API](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/routers/uploads.py#L129)가 MIME과 크기를 확인해 원본을 저장한다. [표준 채팅 미들웨어](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/agent_runtime/attachment_inputs.py#L230)가 텍스트·JSON·PDF는 파일당 앞 5만 자, 이미지 입력 가능 모델은 최근 이미지 최대 8개를 요청에 넣는다. PDF는 pypdf 텍스트 추출이다. | 체크포인트에 남은 참조를 각 모델 요청에서 확장한다. 원래 메시지가 이력에 있으면 같은 내용이 다시 들어갈 수 있다. 실행 내부 변환 캐시는 입력 토큰을 없애지는 않는다. |
+| @ 기존 첨부·생성물 | [입력창](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/frontend/src/lib/chat/context/resource-context-candidates.ts#L39)에서 첨부 ID나 생성물 ID·버전을 지정한다. [서버](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/services/chat_resource_context_sources.py#L97)가 접근 범위와 버전을 확인한다. [추출 단계](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/services/chat_resource_context.py#L163)에서 텍스트·JSON·XML 계열 이외의 자료는 이름·형식·크기·해시와 `content_available=false`를 전달한다. | [8건, 건당 32KiB, 합계 128KiB](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/schemas/chat_resource_context.py#L11) 제한이다. [별도 사용자 메시지](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/services/chat_resource_context_payload.py#L86)로 발췌문을 앞에 붙인다. 대기열에서는 승인된 시점의 발췌문을 보존하고 실행 전 접근을 재확인한다. |
+| 작업 파일 읽기 | [파일 백엔드](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/agent_runtime/runtime_filesystem_secure_backend.py#L82)가 확장자별로 UTF-8 또는 Base64를 반환한다. [대화별 권한](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/agent_runtime/filesystem_permissions.py#L181)을 적용한다. | 작업본과 라이브러리의 특정 버전은 다를 수 있다. PPTX 바이너리 반환만으로 슬라이드 해석까지 보장하지 못한다. |
+| 아티팩트 생성·표시 | [도구 실행 후 변경 감지](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/services/artifacts/recorder.py#L93)로 작업본을 별도 저장하고 [브라우저 뷰어](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/frontend/src/components/chat/artifacts/preview-registry.tsx)에서 표시한다. | [기존 파일 조회](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/services/artifacts/recorder.py#L179)에 실행 ID와 논리 경로가 들어간다. 다음 실행에서 같은 이름을 다시 쓰면 문서 이력이 갈라질 수 있다. |
 
 같은 대화의 PDF 후속 질문이 성공해도 기존 파일 참조가 성공했다고 판단하면 안 된다. 원래 첨부가 이력에서 다시 확장됐을 수 있다. 검증할 때는 원래 대화 이력이 없는 새 대화에서 해당 버전만 선택하는 경우를 분리한다.
 
@@ -50,7 +50,7 @@
 
 ## 3. LangChain Managed Deep Agents 패키지 조사
 
-현재 문서의 제품명은 LangSmith Managed Agents다. [PyPI 배포본 0.11.1](https://pypi.org/project/managed-deepagents/0.11.1/)의 저장소 메타데이터에 적힌 GitHub 주소는 인증 없이 복제할 수 없었다. Python 3.12 임시 환경에 설치해 CLI와 모듈을 직접 확인했다. CLI는 `mda 0.11.1 (95c4935 2026-12-11)`, 의존성은 `deepagents 0.7.49`였다. 몰디의 [고정 버전 0.7.32](../../backend/uv.lock#L506)와 다르다.
+현재 문서의 제품명은 LangSmith Managed Agents다. [PyPI 배포본 0.11.1](https://pypi.org/project/managed-deepagents/0.11.1/)의 저장소 메타데이터에 적힌 GitHub 주소는 인증 없이 복제할 수 없었다. Python 3.12 임시 환경에 설치해 CLI와 모듈을 직접 확인했다. CLI는 `mda 0.11.1 (95c4935 2026-12-11)`, 의존성은 `deepagents 0.7.49`였다. 몰디의 [고정 버전 0.7.32](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/uv.lock#L506)와 다르다.
 
 ### 3.1 Slack에서 파일이 들어오고 나가는 과정
 
@@ -117,7 +117,7 @@ Slack 메시지와 스레드 이력
 
 ## 5. 몰디가 직접 만든 문서를 다시 읽은 결과
 
-[DOCX](../../backend/app/seed/system_skill_packages/docx-document/SKILL.md), [PPTX](../../backend/app/seed/system_skill_packages/pptx-presentation/SKILL.md), [XLSX](../../backend/app/seed/system_skill_packages/xlsx-spreadsheet/SKILL.md), [HWPX](../../backend/app/seed/system_skill_packages/patent-hwpx-generator/SKILL.md) 패키지의 예제 JSON과 생성 스크립트를 사용했다. 각 파일의 ZIP 무결성과 원본 XML에 확인 문구가 있는지 먼저 검사했다. 그다음 모델 입력용 변환 결과에 그 문구가 남는지 확인했다.
+[DOCX](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/seed/system_skill_packages/docx-document/SKILL.md), [PPTX](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/seed/system_skill_packages/pptx-presentation/SKILL.md), [XLSX](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/seed/system_skill_packages/xlsx-spreadsheet/SKILL.md), [HWPX](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/seed/system_skill_packages/patent-hwpx-generator/SKILL.md) 패키지의 예제 JSON과 생성 스크립트를 사용했다. 각 파일의 ZIP 무결성과 원본 XML에 확인 문구가 있는지 먼저 검사했다. 그다음 모델 입력용 변환 결과에 그 문구가 남는지 확인했다.
 
 | 샘플과 확인 문구 | 몰디의 현행 @ 참조 | Google ADK 2.16.1 기본값 | ADK 시트 파싱 활성화 | MarkItDown 0.1.10 |
 |---|---|---|---|---|
@@ -128,7 +128,7 @@ Slack 메시지와 스레드 이력
 
 - ADK는 `as_safe_part_for_llm`을 호출하고 `enable_spreadsheet_parsing`을 바꿔 비교했다. Markdown 변환은 `MarkItDown(enable_plugins=False).convert_local`을 사용했다. 몰디 열은 앞서 확인한 동일 커밋의 참조 처리 결과다.
 - **행 잘림 검증**에서 헤더와 120개 데이터 행이 있는 별도 XLSX를 만들었다. ADK에서 시트 파싱을 켜면 100행은 있고 101·120행은 없었다. 출력에는 총 120행이라는 표시가 있었다. MarkItDown에서는 세 행이 모두 검색됐다. 이를 근거로 긴 표의 계산이 정확하다고 판단할 수는 없다. 전체 집계는 실제 시트 데이터로 실행해야 한다.
-- **HWPX 추가 검증**에는 몰디 [미리보기](../../frontend/src/components/chat/artifacts/providers/hwp-preview.tsx#L29)에 쓰는 [@rhwp/core 0.7.15](https://www.npmjs.com/package/@rhwp/core/v/0.7.15)를 사용했다. Node에서 WASM을 초기화하고 `searchAllText(검색어, false, true)`로 표 셀을 포함해 검색했다. 제목은 두 위치에서 확인했고 ‘본 발명은’ 검색 결과의 셀 좌표를 `getTextInCell`에 전달해 실제 첫 문장을 읽었다. 파일에 없는 대조 문구는 0건이었다. 글자 너비는 모의 함수로 대체했다. 화면 레이아웃, HWP 바이너리, 임의의 외부 문서, 모든 중첩 표의 추출 품질은 검증하지 않았다.
+- **HWPX 추가 검증**에는 몰디 [미리보기](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/frontend/src/components/chat/artifacts/providers/hwp-preview.tsx#L29)에 쓰는 [@rhwp/core 0.7.15](https://www.npmjs.com/package/@rhwp/core/v/0.7.15)를 사용했다. Node에서 WASM을 초기화하고 `searchAllText(검색어, false, true)`로 표 셀을 포함해 검색했다. 제목은 두 위치에서 확인했고 ‘본 발명은’ 검색 결과의 셀 좌표를 `getTextInCell`에 전달해 실제 첫 문장을 읽었다. 파일에 없는 대조 문구는 0건이었다. 글자 너비는 모의 함수로 대체했다. 화면 레이아웃, HWP 바이너리, 임의의 외부 문서, 모든 중첩 표의 추출 품질은 검증하지 않았다.
 - 이 실험은 각 포맷의 특정 문구가 남는지를 확인한 것이다. 전체 표 구조, 수식, 차트, 주석, 원본과의 시각적 일치, LLM 답변 정확도를 평가한 벤치마크는 아니다. ADK GitHub 기본 브랜치와 실행한 릴리스 버전도 구분한다.
 
 ## 6. 몰디 적용 제안
@@ -144,10 +144,10 @@ Slack 메시지와 스레드 이력
              모델 요청에 포함                         목차·위치 제공 후 선택 조회
 ```
 
-- [신규 첨부 준비](../../backend/app/services/chat/attachment_inputs.py#L105)와 [기존 버전 조회](../../backend/app/services/chat_resource_context_sources.py#L97)의 권한 검증은 각각 유지한다. 두 경로가 접근을 허용한 다음부터 같은 읽기 서비스를 사용한다. 원본 경로를 모델에 노출할 필요는 없다.
+- [신규 첨부 준비](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/services/chat/attachment_inputs.py#L105)와 [기존 버전 조회](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/services/chat_resource_context_sources.py#L97)의 권한 검증은 각각 유지한다. 두 경로가 접근을 허용한 다음부터 같은 읽기 서비스를 사용한다. 원본 경로를 모델에 노출할 필요는 없다.
 - 기존 `@` 참조의 버전 고정과 대기열 재인가를 보존한다. 캐시는 테넌트·원본 버전 또는 해시·파서 버전·추출 옵션 단위로 분리한다. 캐시 조회 전에도 현재 접근 권한을 확인한다. 삭제·권한 회수 시 파생 텍스트와 이미지에도 같은 정책을 적용한다.
 - 모델 요청에 이미 같은 파일과 버전이 들어 있다면 중복 삽입을 피한다. 파일별 상한과 전체 요청의 토큰 예산을 함께 본다. 이번 턴에 선택한 자료, 질문이 지정한 위치, 과거 첨부 순으로 배정한다.
-- 파일 상태는 업로드 성공, 내용 추출 성공, 일부만 읽음, 본문 없음, 지원하지 않는 형식, 읽기 실패를 구분한다. 현재 [실행 기록의 form](../../backend/app/services/chat/attachment_inputs.py#L132)은 처리 예정 형식이다. PDF에 실제 텍스트가 있었는지까지 증명하지 않는다. 모델이 받은 범위와 누락 사유를 별도로 기록한다.
+- 파일 상태는 업로드 성공, 내용 추출 성공, 일부만 읽음, 본문 없음, 지원하지 않는 형식, 읽기 실패를 구분한다. 현재 [실행 기록의 form](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/services/chat/attachment_inputs.py#L132)은 처리 예정 형식이다. PDF에 실제 텍스트가 있었는지까지 증명하지 않는다. 모델이 받은 범위와 누락 사유를 별도로 기록한다.
 
 ### 2단계. 원본과 함께 위치가 있는 변환본 제공
 
@@ -162,7 +162,7 @@ Slack 메시지와 스레드 이력
 
 ### 3단계. 다음 대화에서도 같은 문서를 안전하게 편집
 
-- [실행 ID와 경로를 이용하는 변경 감지](../../backend/app/services/artifacts/recorder.py#L179)는 유지하되, 편집 요청에는 별도 논리 문서 ID와 기준 버전을 명시한다. 다른 대화에서 원본을 편집할 권한이 없으면 새 사본 생성만 허용한다. 파일명이 같다는 이유로 합치지 않는다.
+- [실행 ID와 경로를 이용하는 변경 감지](https://github.com/YooSuhwa/natural-mold/blob/3150631dc9256a712d6022b0b5485382516ca714/backend/app/services/artifacts/recorder.py#L179)는 유지하되, 편집 요청에는 별도 논리 문서 ID와 기준 버전을 명시한다. 다른 대화에서 원본을 편집할 권한이 없으면 새 사본 생성만 허용한다. 파일명이 같다는 이유로 합치지 않는다.
 - 생성 스킬이 쓴 구조화된 입력, 템플릿 버전, 스킬 버전, 사용자용 결과물, 검색용 파생본을 연결한다. 중간 JSON과 추출용 이미지는 사용자에게 배포할 파일에서 제외한다.
 - 기준 버전이 바뀌었으면 최신판에 대한 재검토 또는 사본 생성을 제안한다. 같은 실행의 재시도는 새 카드나 중복 버전을 만들지 않는다. 원본 재생성이 가능한 문서와 외부에서 받은 바이너리의 부분 수정 가능 여부를 구분한다.
 
