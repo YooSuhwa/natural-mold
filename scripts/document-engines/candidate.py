@@ -56,6 +56,7 @@ def qualify(
     hangul_import,
     hangul_pdf,
     sheet_charts,
+    printer=None,
 ):
     if not all(
         re.fullmatch("sha256:[a-f0-9]{64}", v)
@@ -74,6 +75,18 @@ def qualify(
         TEST_SHEET_CHARTS="enabled" if sheet_charts else "disabled",
         TEST_HANGUL_PDF="enabled" if hangul_pdf else "disabled",
     )
+    env.pop("DOCUMENT_PRINT_IMAGE", None)
+    env.pop("TEST_DOCUMENT_PRINT_IMAGE", None)
+    if printer:
+        env["TEST_DOCUMENT_PRINT_IMAGE"] = printer
+        reader = ROOT / "backend/document-worker"
+        subprocess.run(
+            [str(reader / ".venv/bin/python"), "-m", "unittest", "test_engine.WorkerTests"],
+            env=env,
+            cwd=reader,
+            check=True,
+            timeout=180,
+        )
     subprocess.run(
         [
             str(ROOT / "backend/.venv/bin/python"),
@@ -94,6 +107,7 @@ def qualify(
             "tests/test_document_conversion_tools.py",
             "tests/test_document_working_copy.py",
             "tests/authz/test_new_route_contract.py",
+            *(["tests/test_printed_documents.py"] if printer else []),
         ],
         env=env,
         cwd=ROOT / "backend",
@@ -110,6 +124,30 @@ def write(path, payload):
     os.replace(tmp, path)
 
 
+def reader_hash():
+    folder = ROOT / "backend/document-worker"
+    digests = {}
+    for name in (
+        "engine.mjs",
+        "figures.mjs",
+        "parse.py",
+        "serve.py",
+        "package-lock.json",
+        "ocr.sha256",
+    ):
+        digests[name] = hashlib.sha256((folder / name).read_bytes()).hexdigest()
+    return hashlib.sha256(json.dumps(digests, sort_keys=True).encode()).hexdigest()
+
+
+def printer_pin(candidate):
+    if "print" not in candidate:
+        return None
+    pin = candidate["print"]
+    if not isinstance(pin, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", pin):
+        raise SystemExit("Immutable local print image ID required")
+    return pin
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -120,10 +158,13 @@ def main():
     parser.add_argument("--with-slides", action="store_true")
     parser.add_argument("--with-sheet-charts", action="store_true")
     parser.add_argument("--with-slide-charts", action="store_true")
+    parser.add_argument("--with-office-pdf", action="store_true")
     args = parser.parse_args()
     if args.with_slide_charts and not args.with_slides:
         parser.error("Slide charts require --with-slides")
-    if (args.with_word or args.with_slides or args.with_sheet_charts) and args.rollback:
+    if (
+        args.with_word or args.with_slides or args.with_sheet_charts or args.with_office_pdf
+    ) and args.rollback:
         parser.error("Rollback derives features from the previous candidate")
     args.directory.mkdir(parents=True, exist_ok=True)
     current = args.directory / "candidate.json"
@@ -151,10 +192,20 @@ def main():
             "sheet_charts": args.with_sheet_charts,
             "slide_charts": args.with_slide_charts,
         }
+        if args.with_office_pdf:
+            candidate["print"] = os.environ.get("DOCUMENT_PRINT_IMAGE")
+            candidate["reader"] = reader_hash()
+    printer = printer_pin(candidate)
+    if args.rollback and printer and candidate.get("reader") != reader_hash():
+        raise SystemExit("Install the matching document reader before rollback")
     prior = json.loads(old) if old else candidate
     pins = [candidate["office"], candidate["hangul"]]
+    if printer:
+        pins.append(printer)
     if not args.rollback:
         pins.extend([prior["office"], prior["hangul"]])
+        if prior_pin := printer_pin(prior):
+            pins.append(prior_pin)
     require_images(*pins)
     qualify(
         candidate["office"],
@@ -164,8 +215,11 @@ def main():
         candidate.get("hangul_import") is True,
         candidate.get("hangul_pdf") is True,
         candidate.get("sheet_charts") is True,
+        printer,
     )
     require_images(*pins)
+    if printer and candidate.get("reader") != reader_hash():
+        raise SystemExit("Document reader changed during validation")
     if check_web("slides" in web, "word" in web, "chart" in web) != web:
         raise SystemExit("Web package changed during validation")
     payload = (json.dumps(candidate, indent=2, sort_keys=True) + "\n").encode()

@@ -230,3 +230,33 @@ MOLDY_DISABLE_ENV_FILE=true PYTHON_DOTENV_DISABLED=1 \
   TEST_DOCUMENT_PRINT_IMAGE="$DOCUMENT_PRINT_IMAGE" TEST_DOCUMENT_ENGINE_IMAGE="$DOCUMENT_ENGINE_IMAGE" \
   TEST_HANGUL_IMAGE="$DOCUMENT_HANGUL_IMAGE" .venv/bin/python -m pytest -q tests/test_printed_documents.py
 ```
+
+### PDF를 포함하는 로컬 후보 검사
+
+위 세 이미지를 고정하고 문서 읽기 워커를 준비합니다. 출력용 옵션을 선택하면 읽기 코드와 의존성 잠금 파일, OCR 해시 목록도 함께 확인합니다. 새 옵션 없이 만든 직전 후보는 저장했던 설정 그대로 복구할 수 있습니다. 이 명령은 로컬 후보 명세를 작성합니다. 실행 중인 서비스를 변경하거나 레지스트리에 올리지는 않습니다.
+
+```bash
+python3 scripts/document-engines/candidate.py "$CANDIDATES" \
+  --with-word --with-slides --with-slide-charts --with-sheet-charts \
+  --with-hangul-pdf --with-office-pdf
+E2E_DOCUMENT_ENGINE_IMAGE="$DOCUMENT_ENGINE_IMAGE" \
+E2E_DOCUMENT_HANGUL_IMAGE="$DOCUMENT_HANGUL_IMAGE" \
+E2E_DOCUMENT_PRINT_IMAGE="$DOCUMENT_PRINT_IMAGE" \
+E2E_DOCUMENT_WORD=enabled E2E_DOCUMENT_SLIDES=enabled \
+E2E_DOCUMENT_HANGUL_PDF=enabled E2E_DOCUMENT_SHEET_CHARTS=enabled \
+bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
+  --manifest ".omo/evidence/project-restart-consolidated-roadmap/print-$(date +%s).json" \
+  -- e2e/document-artifact-viewers.spec.ts
+```
+
+복구할 때는 대상 버전과 일치하는 웹 자산, 문서 읽기 코드와 이미지를 준비합니다. 후보 검사 중에는 이전 이미지에도 접근할 수 있어야 합니다. 복구 명령에는 기능 옵션을 추가하지 않습니다. 출력 이미지가 없는 버전으로 돌아간 경우 새 프로세스의 `DOCUMENT_PRINT_IMAGE`도 비웁니다. 요청 대기·변환·검사·게시 시점에 기준이 달라진 작업은 승인 전에 다시 검토합니다.
+
+복구 뒤 전체 옵션을 켠 후보에서 형식별 검수 자료가 필요하면 다음을 실행합니다. 위의 브라우저 검사와 같은 파일을 새 DB로 다시 실행합니다. 단독으로 실행해 다른 테스트와 앱 포트가 겹치지 않게 합니다. 저장소 루트에서 잠금 파일로 의존성을 설치한 뒤 PDF.js 워커와 글꼴을 준비합니다. Playwright의 Chromium에서 표와 차트가 실제로 그려지고 여러 쪽의 본문이 선택되는지 검사합니다.
+
+```bash
+bun install --frozen-lockfile
+(cd frontend && bun run prepare:assets)
+python3 scripts/document-engines/review.py "$CANDIDATES"
+```
+
+실행 전후에 같은 후보, 브라우저 패키지, 읽기 코드와 세 이미지가 확인되고 실제 앱 시나리오와 자원 정리가 모두 통과하면 `reviews/<후보 SHA-256>/<실행별 ID>.json`이 생깁니다. 이전 검수 자료는 덮어쓰지 않습니다. 파일에는 후보 명세, PDF.js 버전과 모듈·정적 자산·의존성 잠금 파일의 해시, 증거 묶음의 SHA-256, 실행 기록 위치와 8개 형식별 검사 목록이 들어 있습니다. `pending`은 담당자가 검수하기 전 상태입니다. 이 기록만으로 사내 배포나 운영 승인이 처리되지는 않습니다.

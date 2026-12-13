@@ -63,3 +63,38 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "slides viewer"):
             self.select("--rollback")
         self.assertEqual(self.active.read_bytes(), original)
+
+    def test_print_candidate_and_legacy_restore(self):
+        self.select()
+        legacy = self.active.read_bytes()
+        pin = "sha256:" + "a" * 64
+        with patch.dict(os.environ, DOCUMENT_PRINT_IMAGE=pin):
+            self.select("--with-office-pdf")
+            current = self.active.read_bytes()
+            self.assertEqual(json.loads(current)["print"], pin)
+            self.select("--rollback")
+            self.assertEqual(self.active.read_bytes(), legacy)
+            self.select("--rollback")
+            self.assertEqual(self.active.read_bytes(), current)
+
+    def test_unpinned_print_candidate_is_not_installed(self):
+        self.select()
+        original = self.active.read_bytes()
+        with patch.dict(os.environ, DOCUMENT_PRINT_IMAGE="latest"):
+            with self.assertRaisesRegex(SystemExit, "print image"):
+                self.select("--with-office-pdf")
+        self.previous.write_text(json.dumps({"web": {}, "print": None}))
+        with self.assertRaisesRegex(SystemExit, "print image"):
+            self.select("--rollback")
+        self.assertEqual(self.active.read_bytes(), original)
+
+    def test_printer_stops_if_reader_changes_during_checks(self):
+        self.select()
+        original = self.active.read_bytes()
+        with (
+            patch.dict(os.environ, DOCUMENT_PRINT_IMAGE="sha256:" + "c" * 64),
+            patch.object(candidate, "reader_hash", side_effect=["reader-1", "reader-2"]),
+            self.assertRaisesRegex(SystemExit, "reader"),
+        ):
+            self.select("--with-office-pdf")
+        self.assertEqual(self.active.read_bytes(), original)

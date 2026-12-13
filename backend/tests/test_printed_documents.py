@@ -188,3 +188,58 @@ async def test_changed_auditor_does_not_receive_pdf_from_prior_build(printing, m
     monkeypatch.setattr(document_engine, "run", switch)
     with pytest.raises(HTTPException, match="DOCUMENT_ENGINE_CHANGED"):
         await printed_documents.export("html", b"<p>old</p>", {})
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not os.environ.get("TEST_DOCUMENT_PRINT_IMAGE"), reason="Requires the isolated print image"
+)
+async def test_cancel_running_guest_and_invalidate_queued_work(monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(settings, "artifact_revisions", True)
+    monkeypatch.setattr(settings, "document_print_image", os.environ["TEST_DOCUMENT_PRINT_IMAGE"])
+    monkeypatch.setattr(document_engine, "PRINT_LIMIT", asyncio.Semaphore(1))
+    spawn = asyncio.create_subprocess_exec
+    names = []
+
+    async def launch(*args, **kwargs):
+        if args[:2] == ("docker", "run"):
+            names.append(args[args.index("--name") + 1])
+        return await spawn(*args, **kwargs)
+
+    async def running(name):
+        proc = await spawn(
+            "docker",
+            "ps",
+            "-a",
+            "--filter",
+            "name=^/" + name + "$",
+            "--format",
+            "{{.Names}} {{.State}}",
+            stdout=asyncio.subprocess.PIPE,
+        )
+        data, _ = await proc.communicate()
+        assert proc.returncode == 0
+        return data.decode().strip()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", launch)
+    active = asyncio.create_task(document_engine.run("print", "md", "pdf", b"# Synthetic test"))
+    try:
+        async with asyncio.timeout(20):
+            while not names or await running(names[0]) != names[0] + " running":
+                if active.done():
+                    pytest.fail("Print guest did not start")
+                await asyncio.sleep(0.2)
+        pending = asyncio.create_task(document_engine.run("print", "md", "pdf", b"# Waiting"))
+        await asyncio.sleep(0)
+        assert not pending.done()
+        monkeypatch.setattr(settings, "document_print_image", "")
+    finally:
+        active.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await active
+    with pytest.raises(HTTPException, match="DOCUMENT_ENGINE_CHANGED"):
+        await pending
+    assert len(names) == 1 and not await running(names[0])
+    assert not document_engine.PRINT_LIMIT.locked()
