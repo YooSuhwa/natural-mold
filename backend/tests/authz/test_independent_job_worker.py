@@ -147,6 +147,7 @@ async def aged_handoff(db: AsyncSession, handoff: Handoff) -> Handoff:
     return handoff
 
 
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 @pytest.mark.parametrize("revoke", [False, True])
 async def test_stale_sweep_then_restart_claims_aged_child_only_once_after_parent_finished(
     db: AsyncSession, aged_handoff: Handoff, revoke: bool
@@ -415,6 +416,7 @@ async def test_recovered_child_rechecks_new_spend_cap_before_its_first_send(
     assert not kit.SENDS
 
 
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_active_child_stops_before_another_send_when_parent_delegation_is_revoked(
     db: AsyncSession, handoff: Handoff, monkeypatch: pytest.MonkeyPatch
 ) -> None:
