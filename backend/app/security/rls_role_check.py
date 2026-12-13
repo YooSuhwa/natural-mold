@@ -41,6 +41,7 @@ _TABLES = text(
     "c.relrowsecurity AND c.relforcerowsecurity AS forced, "
     "EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid "
     "AND p.polname = 'tenant_boundary' AND p.polcmd='*' "
+    "AND p.polpermissive AND p.polroles = ARRAY[0::oid] "
     "AND p.polqual IS NOT NULL AND p.polwithcheck IS NOT NULL) "
     "AND (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) = 1 AS policed, "
     "has_table_privilege(c.oid, 'SELECT') AND has_table_privilege(c.oid, 'INSERT') "
@@ -61,6 +62,7 @@ class RoleFacts:
     missing: tuple[str, ...] = ()
     ungranted: tuple[str, ...] = ()
     unknown: tuple[str, ...] = ()
+    unexpected_update: tuple[str, ...] = ()
 
 
 def _sample(names: Iterable[str]) -> str:
@@ -77,6 +79,8 @@ def rls_role_issues(facts: RoleFacts) -> list[str]:
         issues.append("Unclassified RLS tables: " + _sample(facts.unknown))
     if facts.ungranted:
         issues.append("Missing DML grants: " + _sample(facts.ungranted))
+    if facts.unexpected_update:
+        issues.append("Unexpected UPDATE grants: " + _sample(facts.unexpected_update))
     if facts.superuser:
         issues.append(
             "DATABASE_URL role is (or is a member of) a superuser; superusers bypass RLS."
@@ -95,7 +99,9 @@ def rls_role_issues(facts: RoleFacts) -> list[str]:
         )
     if facts.unpoliced:
         issues.append(
-            "The tenant_boundary policy is missing on " + _sample(facts.unpoliced) + "; run "
+            "The tenant_boundary policy is missing or misconfigured on "
+            + _sample(facts.unpoliced)
+            + "; run "
             "`python -m app.migrations.org_authz_v1.rls_activation enable` to install it."
         )
     if facts.unforced:
@@ -140,6 +146,11 @@ def _facts(role, rows) -> RoleFacts:
                     not r.writable
                     or (not r.updatable and r.relname not in ROOM_TABLES_WITHOUT_UPDATE)
                 )
+            )
+        ),
+        unexpected_update=tuple(
+            sorted(
+                r.relname for r in rows if r.relname in ROOM_TABLES_WITHOUT_UPDATE and r.updatable
             )
         ),
         superuser=bool(role.rolsuper),

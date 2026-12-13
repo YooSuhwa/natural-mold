@@ -205,3 +205,37 @@ def test_compare_migrated_reference_and_grants(lab, tmp_path, monkeypatch):
         )
         with pytest.raises(ValueError, match="default S SELECT"):
             audit(db, lab.role)
+
+
+@pytest.mark.parametrize("mismatch", ["role", "immutable"])
+async def test_startup_checks_use_the_same_policy_roles_and_update_grants_as_the_audit(
+    lab: RlsLab, app_maker: Maker, mismatch: str
+) -> None:
+    from app.security.rls_role_check import verify_targets
+
+    role = lab.admin.dialect.identifier_preparer.quote(lab.role)
+    config = settings.model_copy(
+        update={
+            "database_url": async_url(lab.app_url),
+            "database_url_sync": lab.app_url.render_as_string(hide_password=False),
+        }
+    )
+    if mismatch == "role":
+        change = "ALTER POLICY tenant_boundary ON login_sessions TO CURRENT_USER"
+        reset = "ALTER POLICY tenant_boundary ON login_sessions TO PUBLIC"
+        expected = "login_sessions"
+    else:
+        change = f"GRANT UPDATE ON room_file_publications TO {role}"
+        reset = f"REVOKE UPDATE ON room_file_publications FROM {role}"
+        expected = "room_file_publications"
+    with lab.admin.begin() as conn:
+        conn.execute(sa.text(change))
+    try:
+        async with platform_session("startup.rls_role_check", maker=app_maker) as db:
+            primary = rls_role_issues(await read_role_facts(db))
+            secondary = await verify_targets(db, config)
+            assert any(expected in issue for issue in primary)
+            assert any(expected in issue for issue in secondary)
+    finally:
+        with lab.admin.begin() as conn:
+            conn.execute(sa.text(reset))
