@@ -21,6 +21,7 @@ from sqlalchemy.engine import URL, Engine, make_url
 
 from alembic import command
 from app.config import settings
+from tests.authz.head_template_database import create_pre_rls_database
 
 BACKEND = Path(__file__).resolve().parents[2]
 
@@ -70,9 +71,14 @@ def rls_lab(*, revision: str = "head") -> Iterator[RlsLab]:
     admin = sa.create_engine(target)
     created = False
     try:
+        if revision == "head":
+            create_pre_rls_database(root, source, database)
+        else:
+            # Historical migration tests own the complete path to their starting revision.
+            with root.connect() as connection:
+                connection.execute(sa.text(f'CREATE DATABASE "{database}"'))
+        created = True
         with root.connect() as connection:
-            connection.execute(sa.text(f'CREATE DATABASE "{database}"'))
-            created = True
             connection.execute(
                 sa.text(f"CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}' NOBYPASSRLS")
             )

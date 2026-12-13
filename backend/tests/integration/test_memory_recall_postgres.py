@@ -207,8 +207,18 @@ async def test_vector_timeout_preserves_caller_and_keyword_fallback(
     monkeypatch.setattr(settings, "memory_recall_statement_timeout_ms", 100)
     monkeypatch.setattr(memory_recall, "_vector_scores", observe)
 
+    query = memory_recall.Query.of(["cobalt"])
+    filters = memory_recall.Filters("user", None)
+
     async def rank() -> memory_recall.Ranked:
         async with tenant_session(who, maker=app_maker) as db:
+            # Establish the keyword baseline on this connection before testing the
+            # caller's vector budget. A cold candidate plan can itself take 25ms.
+            await memory_recall._set_statement_timeout(db)
+            keyword = await memory_recall.rank(db, who, query, filters, embedder=None)
+            assert not keyword.vector_used and keyword.fallback is None
+            assert [item.record.id for item in keyword.items] == [record_id]
+
             await db.execute(
                 sa.text("SELECT set_config('statement_timeout', :prior, true)"), {"prior": prior}
             )
@@ -217,8 +227,8 @@ async def test_vector_timeout_preserves_caller_and_keyword_fallback(
                 result = await memory_recall.rank(
                     db,
                     who,
-                    memory_recall.Query.of(["cobalt"]),
-                    memory_recall.Filters("user", None),
+                    query,
+                    filters,
                     embedder=model,
                     query_vectors=[vector],
                     candidate_floor=0.8,

@@ -1,4 +1,4 @@
-"""Clone empty head-migrated lab databases from one cached PostgreSQL template.
+"""Clone empty lab databases from revision-specific PostgreSQL templates.
 
 Upgrading an empty database through the whole Alembic chain costs several seconds, and many
 native tests need exactly that state. The first such test in a lane process migrates one
@@ -6,8 +6,8 @@ template database; every later one gets ``CREATE DATABASE ... TEMPLATE``. The te
 in the runner-owned container, so removing the container removes it.
 
 The template name carries a digest of every input that shapes the migrated schema, so a
-changed migration can never be served from a stale template. Tests that need a specific
-revision, seed rows before upgrading, or run the migration role (I-06) keep real migrations.
+changed migration can never be served from a stale template. Role-separated labs can share only the
+prefix before I-06. Each clone runs the real grants and RLS activation with a fresh login.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ SCHEMA_INPUTS = (
 )
 
 _lock = threading.Lock()
-_ready: set[str] = set()
+PRE_RLS = "i07_tenant_exports"  # down_revision of i06_company_rls
 
 
 def schema_inputs_digest(paths: tuple[Path, ...], root: Path = BACKEND) -> str:
@@ -68,9 +68,9 @@ def _head(config: Config) -> str:
     return head
 
 
-def _upgrade_head(config: Config) -> None:
+def _upgrade(config: Config, revision: str) -> None:
     with ThreadPoolExecutor(1) as pool:
-        pool.submit(command.upgrade, config, "head").result()
+        pool.submit(command.upgrade, config, revision).result()
 
 
 def _quote(name: str) -> str:
@@ -88,7 +88,7 @@ def _terminate(connection: sa.Connection, database: str) -> None:
     )
 
 
-def _build_template(admin: sa.Engine, source: URL, template: str, head: str) -> None:
+def _build_template(admin: sa.Engine, source: URL, template: str, revision: str) -> None:
     build = template + "_build"
     with admin.connect() as connection:
         for stale in (build, template):
@@ -96,14 +96,14 @@ def _build_template(admin: sa.Engine, source: URL, template: str, head: str) -> 
         connection.execute(sa.text(f"CREATE DATABASE {_quote(build)}"))
     try:
         target = source.set(database=build)
-        _upgrade_head(alembic_config(target))
+        _upgrade(alembic_config(target), revision)
         probe = sa.create_engine(target, poolclass=sa.NullPool)
         try:
             with probe.connect() as connection:
                 current = connection.scalar(sa.text("SELECT version_num FROM alembic_version"))
         finally:
             probe.dispose()
-        assert current == head, (current, head)
+        assert current == revision, (current, revision)
         with admin.connect() as connection:
             _terminate(connection, build)
             connection.execute(
@@ -120,24 +120,32 @@ def _build_template(admin: sa.Engine, source: URL, template: str, head: str) -> 
         raise
 
 
-def _ensure_template(admin: sa.Engine, source: URL) -> str:
+def _ensure_template(admin: sa.Engine, source: URL, revision: str) -> str:
     rls_enabled = bool(settings.db_rls_enabled)
-    config = alembic_config(source)
-    head = _head(config)
     digest = schema_inputs_digest(SCHEMA_INPUTS)
-    template = template_name(head, digest, rls_enabled=rls_enabled)
+    template = template_name(revision, digest, rls_enabled=rls_enabled)
     with _lock:
-        if template in _ready:
-            return template
         with admin.connect() as connection:
             ready = connection.scalar(
                 sa.text("SELECT datistemplate FROM pg_database WHERE datname = :name"),
                 {"name": template},
             )
         if ready is not True:
-            _build_template(admin, source, template, head)
-        _ready.add(template)
+            _build_template(admin, source, template, revision)
         return template
+
+
+def _clone(admin: sa.Engine, source: URL, database: str, revision: str) -> None:
+    template = _ensure_template(admin, source, revision)
+    with admin.connect() as connection:
+        connection.execute(
+            sa.text(f"CREATE DATABASE {_quote(database)} TEMPLATE {_quote(template)}")
+        )
+
+
+def create_pre_rls_database(admin: sa.Engine, source: URL, database: str) -> None:
+    """Clone only the part of the empty schema that has no per-login grants."""
+    _clone(admin, source, database, PRE_RLS)
 
 
 def create_head_database(source: URL, database: str) -> None:
@@ -145,10 +153,6 @@ def create_head_database(source: URL, database: str) -> None:
     assert not settings.migration_database_url, "migration-role labs must run real migrations"
     admin = sa.create_engine(source, isolation_level="AUTOCOMMIT", poolclass=sa.NullPool)
     try:
-        template = _ensure_template(admin, source)
-        with admin.connect() as connection:
-            connection.execute(
-                sa.text(f"CREATE DATABASE {_quote(database)} TEMPLATE {_quote(template)}")
-            )
+        _clone(admin, source, database, _head(alembic_config(source)))
     finally:
         admin.dispose()
