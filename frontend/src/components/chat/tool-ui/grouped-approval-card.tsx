@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CheckIcon, ShieldCheckIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useApprovalNavigation } from '../approval-navigation'
@@ -70,6 +70,25 @@ function ApprovalGroup({
   const remainingCount = Math.max(count - resolvedActionIndexes.size, 0)
   const allActionsCompleted = remainingCount === 0
 
+  const heading = useRef<HTMLHeadingElement>(null)
+  const step = allActionsCompleted ? count : activeActionIndex
+  const previousStep = useRef(step)
+  useEffect(() => {
+    if (step !== previousStep.current && canRespond && !completed) heading.current?.focus()
+    previousStep.current = step
+  }, [step, canRespond, completed])
+
+  const [blocked, setBlockedIndexes] = useState<ReadonlySet<number>>(() => new Set())
+  const setBlocked = useCallback((index: number, value: boolean) => {
+    setBlockedIndexes((current) => {
+      if (current.has(index) === value) return current
+      const next = new Set(current)
+      if (value) next.add(index)
+      else next.delete(index)
+      return next
+    })
+  }, [])
+  const canSubmit = canRespond && !blocked.size
   const [stagedIds, setStagedIds] = useState<Record<number, string | null | undefined>>({})
   const [submittedIndexes, setSubmittedIndexes] = useState<ReadonlySet<number>>(new Set())
   const times = Object.entries(stagedIds).flatMap(([index, id]) => {
@@ -105,7 +124,7 @@ function ApprovalGroup({
   )
 
   const sendBatch = async () => {
-    if (!canRespond || sendingRef.current || completed || stagedRef.current.size !== count) return
+    if (!canSubmit || sendingRef.current || completed || stagedRef.current.size !== count) return
     const batch = [...stagedRef.current.entries()].sort(([left], [right]) => left - right)
     for (const [index, item] of batch) {
       if (confirmed.current.has(index)) continue
@@ -185,6 +204,7 @@ function ApprovalGroup({
     () => ({
       completed,
       sending,
+      setBlocked,
       confirmed: (index) => submittedIndexes.has(index),
       revision: (index) => revisions[index] ?? 0,
       retryReason: (index, id) => {
@@ -231,20 +251,21 @@ function ApprovalGroup({
       revisions,
       retryReasons,
       submittedIndexes,
+      setBlocked,
       count,
       submitDecision,
     ],
   )
 
   const approveAll = useCallback(async () => {
-    if (!canRespond || approvingAll || allActionsCompleted) return
+    if (!canSubmit || approvingAll || allActionsCompleted) return
     setApprovingAll(true)
     const approvals = [...approversRef.current.entries()]
       .filter(([idx]) => !resolvedActionIndexes.has(idx))
       .map(([, approve]) => approve())
     await Promise.allSettled(approvals)
     setApprovingAll(false)
-  }, [allActionsCompleted, approvingAll, canRespond, resolvedActionIndexes])
+  }, [allActionsCompleted, approvingAll, canSubmit, resolvedActionIndexes])
 
   return (
     <MultiApprovalContext.Provider value={contextValue}>
@@ -262,23 +283,25 @@ function ApprovalGroup({
       >
         <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-3">
           <ShieldCheckIcon className="moldy-status-icon size-4" />
-          <span className="text-sm font-medium">
-            {completed
-              ? t('allActionsCompleted')
-              : allActionsCompleted
-                ? t('reviewBatch')
-                : t('pendingCount', { count: remainingCount })}
-          </span>
-          {!allActionsCompleted ? (
-            <span className="text-xs text-muted-foreground">
-              {t('actionN', { index: activeActionIndex + 1, total: count })}
+          <h3 ref={heading} tabIndex={-1} className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">
+              {completed
+                ? t('allActionsCompleted')
+                : allActionsCompleted
+                  ? t('reviewBatch')
+                  : t('pendingCount', { count: remainingCount })}
             </span>
-          ) : null}
+            {!allActionsCompleted ? (
+              <span className="text-xs text-muted-foreground">
+                {t('actionN', { index: activeActionIndex + 1, total: count })}
+              </span>
+            ) : null}
+          </h3>
           <button
             type="button"
             onClick={() => void approveAll()}
             disabled={
-              !canRespond ||
+              !canSubmit ||
               ((hitl?.canRespond !== undefined || hitl?.canRespondTo !== undefined) &&
                 !hasApprovers) ||
               approvingAll ||
@@ -304,7 +327,7 @@ function ApprovalGroup({
             <div className="mt-3 flex justify-end">
               <Button
                 data-testid="approval-send-batch"
-                disabled={!canRespond || sending || expired}
+                disabled={!canSubmit || sending || expired}
                 onClick={() => void sendBatch()}
               >
                 {t('submitBatch')}

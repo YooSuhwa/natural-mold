@@ -4,7 +4,9 @@ import { useApprovalNavigation } from '../approval-navigation'
 import { ConversationRecipient } from '@/components/shared/conversation-recipient'
 import { escapeWithin } from '@/lib/display/escape-within'
 
-import { useState, useCallback, useEffect, useId, useMemo, useRef } from 'react'
+import { z } from 'zod'
+import { useVerifiedConversationTitle } from '@/lib/hooks/use-verified-conversation-title'
+import { useState, useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef } from 'react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { ShieldCheckIcon, CheckIcon, XIcon, PencilIcon, Loader2Icon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -178,13 +180,28 @@ export function ApprovalForm(props: ApprovalFormProps) {
   const generation = useApprovalGeneration(canRespond ? hitl : null)
   const multi = useMultiApproval()
   const revision = multi?.revision(props.args?.hitl_action_index ?? -1)
-  return (
-    <ApprovalFields
-      key={JSON.stringify([generation, revision])}
-      {...props}
-      canRespond={canRespond}
-    />
-  )
+  const key = JSON.stringify([generation, revision])
+  if (
+    canRespond &&
+    multi &&
+    !multi.completed &&
+    typeof props.args?.hitl_action_index === 'number' &&
+    props.args.tool_name === 'send_to_conversation' &&
+    props.status.type !== 'complete' &&
+    props.status.type !== 'running' &&
+    props.result == null
+  ) {
+    const id = z.uuid().safeParse(redactSensitiveRecord(props.args.tool_args ?? {}).conversation_id)
+    if (id.success) return <RecipientFields key={key} {...props} id={id.data} />
+    return <ApprovalFields key={key} {...props} canRespond recipient={null} />
+  }
+  return <ApprovalFields key={key} {...props} canRespond={canRespond} />
+}
+
+function RecipientFields({ id, ...props }: ApprovalFormProps & { id: string }) {
+  const title = useVerifiedConversationTitle(id)
+  const recipient = useMemo(() => (title ? { id, title } : null), [id, title])
+  return <ApprovalFields {...props} canRespond recipient={recipient} />
 }
 
 function ApprovalFields({
@@ -194,7 +211,9 @@ function ApprovalFields({
   addResult,
   showConversationGrant = true,
   canRespond: permitted,
-}: ApprovalFormProps & { canRespond: boolean }) {
+  recipient,
+}: ApprovalFormProps & { canRespond: boolean; recipient?: { id: string; title: string } | null }) {
+  const inbox = useTranslations('chat.inboxMessage')
   const t = useTranslations('chat.approval')
   const styles = useDecisionStyles()
   const navigation = useApprovalNavigation()
@@ -238,6 +257,36 @@ function ApprovalFields({
   const canRespond = permitted && !expired
   const grouped = Boolean(multi) && typeof args?.hitl_action_index === 'number'
   const actionIndex = args?.hitl_action_index
+  const [reviewed, setReviewed] = useState<typeof recipient>()
+  const recipientBlocked =
+    grouped &&
+    isPending &&
+    args.tool_name === 'send_to_conversation' &&
+    !multi?.completed &&
+    !multi?.confirmed(actionIndex ?? -1) &&
+    localResult?.decision !== 'rejected' &&
+    (!recipient ||
+      (reviewed && (reviewed.id !== recipient.id || reviewed.title !== recipient.title)))
+  const setBlocked = multi?.setBlocked
+  useLayoutEffect(() => {
+    if (!recipientBlocked || !setBlocked || typeof actionIndex !== 'number') return
+    setBlocked(actionIndex, true)
+    return () => setBlocked(actionIndex, false)
+  }, [actionIndex, recipientBlocked, setBlocked])
+  const destination =
+    grouped && args.tool_name === 'send_to_conversation' && permitted ? (
+      <div className="wrap-anywhere text-sm font-medium">
+        {recipient && <p>{inbox('destination', { title: recipient.title })}</p>}
+        {recipientBlocked && (
+          <p role="status">
+            {t('recipientUnavailable')}{' '}
+            <Link className="underline" href="/approvals">
+              {t('reviewInbox')}
+            </Link>
+          </p>
+        )}
+      </div>
+    ) : null
   const groupedActive = !grouped || multi?.isActive(actionIndex ?? -1) === true
   const cardTestId = typeof actionIndex === 'number' ? `approval-action-${actionIndex}` : undefined
   const totalActions =
@@ -296,6 +345,7 @@ function ApprovalFields({
       if (!canRespond || !isPending || submitting || localResult !== null) return false
       if (locked.current || (expiresAt !== undefined && !(parseDeadline(expiresAt) > Date.now())))
         return false
+      if (d !== 'rejected' && recipientBlocked) return false
       if (d === 'modified' && !draft) return false
       locked.current = true
       setResumeError(null)
@@ -331,6 +381,7 @@ function ApprovalFields({
       }
       if (!grouped && hitl) navigation?.announce(styles[d].label)
       if (!grouped && addResult) addApprovalResultIfSupported(addResult, response)
+      if (recipient && d !== 'rejected') setReviewed(recipient)
       setLocalResult(response)
       setSubmitting(false)
       return true
@@ -345,6 +396,8 @@ function ApprovalFields({
       isPending,
       submitting,
       localResult,
+      recipient,
+      recipientBlocked,
       rejectReason,
       draft,
       t,
@@ -376,7 +429,9 @@ function ApprovalFields({
   )
   const noReviewConfig = Array.isArray(args?.allowed_decisions) && allowedDecisions.size === 0
   const canApprove =
-    !noReviewConfig && (allowedDecisions.size === 0 || allowedDecisions.has('approve'))
+    !recipientBlocked &&
+    !noReviewConfig &&
+    (allowedDecisions.size === 0 || allowedDecisions.has('approve'))
   const canReject =
     !noReviewConfig && (allowedDecisions.size === 0 || allowedDecisions.has('reject'))
 
@@ -426,6 +481,7 @@ function ApprovalFields({
           : 'reject'
     return (
       <div className="space-y-2 border-b py-3" data-testid={cardTestId} hidden={!groupedActive}>
+        {destination}
         <ApprovalSummary
           title={label.display_name}
           description={label.description}
@@ -511,7 +567,8 @@ function ApprovalFields({
       className="space-y-3 p-4"
       {...escapeWithin(reviewing && !submitting ? cancelReview : undefined)}
     >
-      {permitted && args?.tool_name === 'send_to_conversation' && (
+      {destination}
+      {!grouped && permitted && args?.tool_name === 'send_to_conversation' && (
         <ConversationRecipient id={toolArgs.conversation_id} />
       )}
       <ApprovalSummary

@@ -1,5 +1,6 @@
 'use client'
 
+import { useId } from 'react'
 import { useTranslations } from 'next-intl'
 import { validField, type ReviewField } from '@/lib/display/tool-labels'
 import { Input } from '@/components/ui/input'
@@ -13,6 +14,7 @@ interface SummaryProps {
 }
 
 export function ApprovalSummary({ title, description, fields, edits, onChange }: SummaryProps) {
+  const errorPrefix = useId()
   const t = useTranslations('chat.approval')
   return (
     <div className="min-w-0 space-y-2 wrap-anywhere">
@@ -20,7 +22,8 @@ export function ApprovalSummary({ title, description, fields, edits, onChange }:
       {description && <p className="text-sm text-muted-foreground">{description}</p>}
       {fields.length > 0 && (
         <dl className="grid gap-2">
-          {fields.map((field) => {
+          {fields.map((field, index) => {
+            const errorId = `${errorPrefix}-${index}`
             const value = edits?.[field.field] ?? field.value
             const invalid = !validField(field, value)
             return (
@@ -33,12 +36,13 @@ export function ApprovalSummary({ title, description, fields, edits, onChange }:
                         aria-label={field.label}
                         value={value}
                         aria-invalid={invalid}
+                        aria-describedby={invalid ? errorId : undefined}
                         onChange={(event) =>
                           onChange({ ...edits, [field.field]: event.target.value })
                         }
                       />
                       {invalid && (
-                        <span role="alert" className="text-xs text-destructive">
+                        <span id={errorId} role="alert" className="text-xs text-destructive">
                           {t('invalidField')}
                         </span>
                       )}

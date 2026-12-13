@@ -10,7 +10,7 @@ import { GroupedApprovalCard } from '../grouped-approval-card'
 import { useApprovalForm } from '../use-approval-form'
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: { title?: string }) => values?.title ?? key,
 }))
 
 type ToolUiRender = {
@@ -52,7 +52,82 @@ function PendingApproval({ index = 0, count = 1 }: { index?: number; count?: num
   })
 }
 
+const verified = vi.hoisted(() => vi.fn<(id: string) => string | null>())
+vi.mock('@/lib/hooks/use-verified-conversation-title', () => ({
+  useVerifiedConversationTitle: verified,
+}))
+
 describe('ApprovalCard', () => {
+  it('keeps recipients visible through final review and blocks stale or unverified destinations', async () => {
+    const registerDecision = vi.fn()
+    const id = (i: number) => '12345678-1234-4321-8234-12345678900' + i
+    const view = () => (
+      <HiTLContext.Provider value={{ registerDecision, onResumeDecisions: vi.fn() }}>
+        <GroupedApprovalCard count={2}>
+          {[0, 1].map((index) => (
+            <div key={index}>
+              {renderApproval({
+                args: {
+                  approval_id: 'intr:' + index,
+                  tool_name: 'send_to_conversation',
+                  tool_args: { conversation_id: id(index), message: 'private-body' },
+                  hitl_interrupt_id: 'intr',
+                  hitl_action_index: index,
+                  hitl_total_actions: 2,
+                  allowed_decisions: ['approve', 'reject'],
+                },
+                status: { type: 'requires-action' },
+              })}
+            </div>
+          ))}
+        </GroupedApprovalCard>
+      </HiTLContext.Provider>
+    )
+    verified.mockImplementation((key) => (key === id(0) ? 'Room A' : null))
+    const { rerender } = render(view())
+    expect(screen.getByText('Room A')).toBeVisible()
+    const all = screen.getByTestId('approval-approve-all-button')
+    expect(all).toBeDisabled()
+    verified.mockImplementation((key) => (key === id(0) ? 'Room A' : 'Room B'))
+    rerender(view())
+    fireEvent.click(all)
+    const send = await screen.findByTestId('approval-send-batch')
+    expect(send).toBeEnabled()
+    expect(screen.getByText('Room A')).toBeVisible()
+    expect(screen.getByText('Room B')).toBeVisible()
+    expect(document.body).not.toHaveTextContent('private-body')
+    expect(document.body).not.toHaveTextContent(id(1))
+    verified.mockImplementation((key) => (key === id(0) ? 'Room A' : 'Room C'))
+    rerender(view())
+    expect(send).toBeDisabled()
+    expect(screen.getByText('Room C')).toBeVisible()
+    verified.mockReturnValue(null)
+    rerender(view())
+    expect(send).toBeDisabled()
+    expect(screen.queryByText('Room B')).toBeNull()
+    fireEvent.click(send)
+    expect(registerDecision).not.toHaveBeenCalled()
+  })
+
+  it('moves focus to the next step and review without stealing focus on arrival', async () => {
+    render(
+      <HiTLContext.Provider value={{ registerDecision: vi.fn(), onResumeDecisions: vi.fn() }}>
+        <GroupedApprovalCard count={2}>
+          <PendingApproval index={0} count={2} />
+          <PendingApproval index={1} count={2} />
+        </GroupedApprovalCard>
+      </HiTLContext.Provider>,
+    )
+    const first = screen.getByRole('button', { name: 'approve' })
+    first.focus()
+    fireEvent.click(first)
+    await waitFor(() => expect(screen.getByRole('heading')).toHaveFocus())
+    fireEvent.click(screen.getByRole('button', { name: 'approve' }))
+    await screen.findByTestId('approval-send-batch')
+    expect(screen.getByRole('heading')).toHaveFocus()
+    expect(screen.getByRole('heading')).toHaveTextContent('reviewBatch')
+  })
+
   it.each(['signed', 'signed group', 'legacy'] as const)(
     'handles an elapsed approval deadline in a %s chat',
     async (mode) => {
@@ -590,7 +665,10 @@ describe('ApprovalCard', () => {
     expect(screen.queryByRole('button', { name: 'approve' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'reject' })).toBeNull()
     expect(screen.getByRole('button', { name: 'editAndApprove' })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('fields.file_path'), {
+    const path = screen.getByLabelText('fields.file_path')
+    fireEvent.change(path, { target: { value: '../invalid' } })
+    expect(path).toHaveAccessibleDescription('invalidField')
+    fireEvent.change(path, {
       target: { value: 'updated.md' },
     })
     fireEvent.click(screen.getByText('editAndApprove'))

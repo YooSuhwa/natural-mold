@@ -10,6 +10,7 @@ export interface MultiApprovalContextValue {
   revision: (index: number) => number
   retryReason?: (index: number, id?: string | null) => string | undefined
   changeChoice: (index: number) => void
+  setBlocked: (index: number, blocked: boolean) => void
   register: (actionIndex: number, approve: () => Promise<boolean>) => void
   unregister: (actionIndex: number) => void
   resolve: (actionIndex: number) => void
