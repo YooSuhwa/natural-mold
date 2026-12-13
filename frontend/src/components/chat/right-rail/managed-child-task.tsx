@@ -115,7 +115,7 @@ function TaskDetails({
   return (
     <section aria-label={label} className="space-y-3">
       <h3 className="text-sm font-semibold">{label}</h3>
-      <p className="moldy-ui-caption text-muted-foreground" role="status">
+      <p className="text-xs text-muted-foreground" role="status">
         {t(`status.${task.status}`)} ·{' '}
         <time dateTime={task.created_at}>{formatDisplayDateTime(task.created_at, { locale })}</time>
       </p>
@@ -138,7 +138,7 @@ function TaskDetails({
           {task.instructions.map((item) => (
             <li className="moldy-muted-panel px-3 py-2" key={item.id}>
               <p className="whitespace-pre-wrap break-words text-sm">{item.text}</p>
-              <span className="moldy-ui-caption text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {t(`delivery.${item.status}`)}
                 {item.applied_at && (
                   <>

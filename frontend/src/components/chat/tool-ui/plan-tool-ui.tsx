@@ -25,7 +25,7 @@ const STATUS_MAP = {
   },
   in_progress: {
     Icon: CircleDotIcon,
-    color: 'text-primary-strong',
+    color: 'text-primary-strong-text',
     bg: 'bg-primary/10',
     labelKey: 'inProgress',
   },
@@ -91,13 +91,7 @@ function PlanToolView({ args, statusType }: { args: WriteTodosArgs; statusType: 
                 >
                   {item.content}
                 </span>
-                <span
-                  className={cn(
-                    'shrink-0 rounded-full px-1.5 py-0.5 moldy-ui-micro',
-                    s.bg,
-                    s.color,
-                  )}
-                >
+                <span className={cn('shrink-0 rounded-full px-1.5 py-0.5 text-xs', s.bg, s.color)}>
                   {t(s.labelKey)}
                 </span>
               </div>

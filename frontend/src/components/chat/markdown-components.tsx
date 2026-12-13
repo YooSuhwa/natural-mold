@@ -54,7 +54,7 @@ export function buildMarkdownComponents({ isStreaming }: { isStreaming: boolean 
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-primary-strong underline underline-offset-2 hover:text-primary-strong/80"
+        className="text-primary-strong-text underline underline-offset-2 hover:decoration-2"
       >
         {children}
       </a>

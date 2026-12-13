@@ -91,6 +91,13 @@ it.each([
     }
     expect(screen.queryByRole('dialog')).toBeNull()
     await u.click(screen.getByRole('button', { name: action }))
+    if (type === 'reject') {
+      expect(fetch).not.toHaveBeenCalled()
+      expect(screen.queryByRole('textbox')).toBeNull()
+      await u.keyboard('{Escape}')
+      await u.click(screen.getByRole('button', { name: action }))
+      await u.click(screen.getByRole('button', { name: '거절 확인' }))
+    }
     expect(await screen.findByText('결정을 보냈습니다.')).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledTimes(1)
     const [url, init] = fetch.mock.calls[0]

@@ -1,5 +1,9 @@
 'use client'
 
+import {
+  isMoldyBranchSwitchedEvent,
+  MOLDY_BRANCH_SWITCHED_EVENT,
+} from '@/lib/chat/branch-switch-events'
 import { useAui, useAuiState } from '@assistant-ui/react'
 import { useCallback, useEffect, useState } from 'react'
 
@@ -31,6 +35,24 @@ export function useResourceContextComposer(
     readonly refs: readonly ResourceContextReference[]
   }>(() => ({ resetKey, refs: initialReferences }))
   const references = Object.is(selection.resetKey, resetKey) ? selection.refs : EMPTY_REFERENCES
+  useEffect(() => {
+    function dropOldQuotes(event: Event) {
+      if (!isMoldyBranchSwitchedEvent(event)) return
+      setSelection((previous) => {
+        const refs = previous.refs.filter(
+          (ref) =>
+            !(
+              ref.kind === 'conversation' &&
+              ref.message_id &&
+              ref.id === event.detail.conversationId
+            ),
+        )
+        return refs.length === previous.refs.length ? previous : { ...previous, refs }
+      })
+    }
+    window.addEventListener(MOLDY_BRANCH_SWITCHED_EVENT, dropOldQuotes)
+    return () => window.removeEventListener(MOLDY_BRANCH_SWITCHED_EVENT, dropOldQuotes)
+  }, [])
   const runConfigCustom = useAuiState((state) => state.composer.runConfig.custom ?? EMPTY_CUSTOM)
   const selectedKey = JSON.stringify(
     references.length ? resourceContextMetadata(references).resource_context : [],

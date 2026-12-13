@@ -26,7 +26,7 @@ export function AttachmentChip() {
         <AttachmentPrimitive.Name />
       </span>
       {isUploading && (
-        <span className="moldy-ui-micro text-muted-foreground">{tMsg('attachmentUploading')}</span>
+        <span className="text-xs text-muted-foreground">{tMsg('attachmentUploading')}</span>
       )}
       <AttachmentPrimitive.Remove asChild>
         <button

@@ -110,6 +110,7 @@ vi.mock('@assistant-ui/react', () => {
         composer: { dictation: null, isEditing: true, runConfig: {}, text: '', attachments: [] },
         message: {
           id: 'assistant-message-1',
+          parts: [{ type: 'text', text: '메시지' }],
           content: [{ type: 'text', text: '메시지' }],
         },
         thread: { isDisabled: false, messages: [{ id: 'assistant-message-1' }] },

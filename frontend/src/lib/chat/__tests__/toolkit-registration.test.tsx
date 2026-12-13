@@ -131,8 +131,9 @@ describe('assistant-ui toolkit registration', () => {
       </Provider>,
     )
 
-    await waitFor(() => expect(screen.getByText('unknown_backend_tool')).toBeInTheDocument())
-    view.getByRole('button', { name: 'Expand to panel' }).click()
+    await waitFor(() => expect(screen.getByText('도구 실행')).toBeInTheDocument())
+    expect(screen.queryByText('unknown_backend_tool')).toBeNull()
+    view.getByRole('button', { name: '패널에서 열기' }).click()
     expect(store.get(chatRightRailAtom)).toMatchObject({
       mode: 'tool-result',
       toolResult: {

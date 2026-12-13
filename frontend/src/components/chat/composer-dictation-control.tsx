@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import { ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
 import { MicIcon, MicOffIcon, SquareIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/shared/icon-button'
 import type { DictationAvailability } from './use-browser-dictation'
 
 interface ComposerDictationControlProps {
@@ -32,17 +32,16 @@ export function ComposerDictationControl({
   if (availability === 'unsupported') {
     return (
       <span className="flex items-center gap-1">
-        <Button
+        <IconButton
           type="button"
           size="icon-sm"
           variant="ghost"
           disabled
           className="text-muted-foreground"
-          aria-label={t('unsupported')}
-          title={t('unsupported')}
+          label={t('unsupported')}
         >
           <MicOffIcon className="size-4" />
-        </Button>
+        </IconButton>
         <span className="text-xs text-muted-foreground" role="status">
           {t('unsupported')}
         </span>
@@ -57,30 +56,28 @@ export function ComposerDictationControl({
     >
       {isDictating ? (
         <ComposerPrimitive.StopDictation asChild>
-          <Button
+          <IconButton
             type="button"
             size="icon-sm"
             variant="ghost"
-            className="text-primary-strong"
-            aria-label={t('stop')}
-            title={t('stop')}
+            className="text-primary-strong-text"
+            label={t('stop')}
           >
             <SquareIcon className="size-4" />
-          </Button>
+          </IconButton>
         </ComposerPrimitive.StopDictation>
       ) : (
         <ComposerPrimitive.Dictate asChild>
-          <Button
+          <IconButton
             type="button"
             size="icon-sm"
             variant="ghost"
             className="text-muted-foreground"
-            aria-label={t('start')}
-            title={t('start')}
+            label={t('start')}
             onClick={onStart}
           >
             <MicIcon className="size-4" />
-          </Button>
+          </IconButton>
         </ComposerPrimitive.Dictate>
       )}
       {isDictating ? (

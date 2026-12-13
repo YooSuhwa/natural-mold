@@ -28,7 +28,7 @@ import { MemoryRecallChip } from '@/components/chat/memory-recall-chip'
 import { ExcludedCapabilitiesBanner } from '@/components/chat/excluded-capabilities-banner'
 import { ConversationToolGrantChips } from '@/features/tool-approval/components/conversation-tool-grants'
 import { ReconnectIndicator } from '@/components/chat/reconnect-indicator'
-import { ChatConversationContext } from '@/components/chat/conversation-context'
+import { ThreadScope } from '@/components/chat/approval-navigation'
 import {
   AssistantThreadDynamicContext,
   type AssistantThreadDynamicContextValue,
@@ -216,7 +216,7 @@ export function AssistantThread({
 
   return (
     <AssistantThreadDynamicContext.Provider value={dynamicContextValue}>
-      <ChatConversationContext.Provider value={conversationId ?? null}>
+      <ThreadScope conversationId={conversationId ?? null}>
         <ThreadPrimitive.Root
           className="flex h-full min-h-0 flex-col"
           data-chat-selection-thread={sideChat && !isBuilder ? conversationId : undefined}
@@ -378,7 +378,7 @@ export function AssistantThread({
                 </div>
               )))}
         </ThreadPrimitive.Root>
-      </ChatConversationContext.Provider>
+      </ThreadScope>
     </AssistantThreadDynamicContext.Provider>
   )
 }

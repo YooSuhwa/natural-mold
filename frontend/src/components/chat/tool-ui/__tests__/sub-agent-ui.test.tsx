@@ -88,7 +88,7 @@ describe('SubAgentToolCard', () => {
 
     expect(screen.getByText('researcher')).toBeInTheDocument()
     expect(screen.getByText('시장 자료를 조사해줘')).toBeInTheDocument()
-    expect(screen.getByText('tools:exec-1')).toBeInTheDocument()
+    expect(screen.queryByText('tools:exec-1')).not.toBeInTheDocument()
     expect(mocks.useMessages).not.toHaveBeenCalled()
     expect(mocks.useToolCalls).not.toHaveBeenCalled()
   })

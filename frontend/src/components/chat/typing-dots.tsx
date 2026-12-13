@@ -6,7 +6,7 @@ export interface TypingDotsProps {
 
 export function TypingDots({ label }: TypingDotsProps) {
   return (
-    <div className="moldy-typing-dots flex items-center gap-2 moldy-ui-compact">
+    <div className="moldy-typing-dots flex items-center gap-2 text-xs">
       <span className="moldy-typing-dots-track">
         {[0, 1, 2].map((i) => (
           <span key={i} className="moldy-typing-dot" />

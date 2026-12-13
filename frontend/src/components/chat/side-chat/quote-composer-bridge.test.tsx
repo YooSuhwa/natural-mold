@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { dispatchMoldyBranchSwitched } from '@/lib/chat/branch-switch-events'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useRef } from 'react'
 import { AssistantRuntimeProvider, ComposerPrimitive, useLocalRuntime } from '@assistant-ui/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -63,6 +64,16 @@ function Harness({ value, run }: { value: SideChatContextValue; run?: (custom: u
 }
 
 describe('quote delivery through official composer', () => {
+  it('drops obsolete excerpts only for the switched branch and retains typed text', async () => {
+    render(<Harness value={workspace()} />)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '남길 초안' } })
+    fireEvent.click(screen.getByText('add reference'))
+    act(() => dispatchMoldyBranchSwitched({ conversationId: 'different', checkpointId: 'other' }))
+    expect(screen.getByTestId('refs')).toHaveTextContent(quote.quote)
+    act(() => dispatchMoldyBranchSwitched({ conversationId: quote.id, checkpointId: 'next' }))
+    await waitFor(() => expect(screen.getByTestId('refs')).not.toHaveTextContent(quote.quote))
+    expect(screen.getByRole('textbox')).toHaveValue('남길 초안')
+  })
   it('sends More detail with the quoted context instead of an empty reference payload', async () => {
     const run = vi.fn()
     const value = workspace()
