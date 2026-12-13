@@ -1,0 +1,153 @@
+import { redactSensitiveText } from '@/lib/chat/sensitive-display'
+
+type Catalog = (key: string) => string
+
+// Only these fields may be previewed for a personal request.
+// Project requests use a separate allowlist and never display arguments.
+const fields = {
+  send_to_conversation: [],
+  gmail_send: ['to', 'subject'],
+  send_email: ['to', 'subject'],
+  write_file: ['file_path', 'path'],
+  google_calendar_event: ['title', 'start_time', 'end_time'],
+  google_chat_message: [],
+  http_request: ['method'],
+  current_datetime: [],
+  resolve_relative_date: [],
+  research_search: ['query'],
+  tavily_search: ['query'],
+  web_search: ['query'],
+  execute_in_skill: [],
+  document: [],
+  spreadsheet: [],
+  presentation: [],
+  patentDocument: [],
+  naver_search_blog: ['query'],
+  naver_search_news: ['query'],
+  naver_search_image: ['query'],
+  naver_search_shop: ['query'],
+  naver_search_local: ['query'],
+  google_search_web: ['query'],
+  google_search_news: ['query'],
+  google_search_image: ['query'],
+} as const
+
+type Action = keyof typeof fields
+
+function actionKey(name?: string): Action | 'unknown' {
+  if (name === 'builtin:current_datetime') return 'current_datetime'
+  if (name === 'docx-document') return 'document'
+  return name && Object.hasOwn(fields, name) ? (name as Action) : 'unknown'
+}
+
+// Keep administrator-defined names distinct when changing permissions.
+export function permissionToolName(name: string, t: Catalog): string {
+  return actionKey(name) === 'unknown' ? name : describeTool(name, t).display_name
+}
+
+export function describeTool(name: string | undefined, t: Catalog) {
+  const key = actionKey(name)
+  return { display_name: t(`builtins.${key}.name`), description: t(`builtins.${key}.description`) }
+}
+
+export function toolResultTitle(payload: { toolName: string; args?: unknown }, t: Catalog) {
+  const args =
+    payload.args && typeof payload.args === 'object' && !Array.isArray(payload.args)
+      ? (payload.args as Record<string, unknown>)
+      : undefined
+  return displayAction(payload.toolName, args, t).display_name
+}
+
+export function displayAction(
+  name: string | undefined,
+  args: Record<string, unknown> | undefined,
+  t: Catalog,
+) {
+  const skill = args?.skill_directory ?? args?.skill ?? args?.skill_name
+  if (name === 'execute_in_skill' && typeof skill === 'string') {
+    switch (skill.split('/').filter(Boolean).at(-1)) {
+      case 'docx-document':
+        return describeTool('document', t)
+      case 'xlsx-spreadsheet':
+        return describeTool('spreadsheet', t)
+      case 'pptx-presentation':
+        return describeTool('presentation', t)
+      case 'patent-hwpx-generator':
+        return describeTool('patentDocument', t)
+    }
+  }
+  return describeTool(name, t)
+}
+
+export function publicArguments(
+  name: string | undefined,
+  args: Record<string, unknown> | undefined,
+  t: Catalog,
+) {
+  const key = actionKey(name)
+  if (!args || key === 'unknown') return []
+  return fields[key].flatMap((field) => {
+    const value = Object.hasOwn(args, field) ? args[field] : undefined
+    if (typeof value !== 'string' || !value.trim()) return []
+    const file = field === 'file_path' || field === 'path'
+    const offset = file ? Math.max(value.lastIndexOf('/'), value.lastIndexOf('\\')) + 1 : 0
+    const text = redactSensitiveText(value.slice(offset))
+    if (!text || text.includes('<redacted>')) return []
+    return [
+      {
+        field,
+        label: t(`fields.${file ? 'file_path' : field}`),
+        value: text,
+        editable:
+          file || field === 'subject' || field === 'query' || field === 'title' || field === 'to',
+      },
+    ]
+  })
+}
+
+export type ReviewField = ReturnType<typeof publicArguments>[number]
+
+export function validField(field: ReviewField, value: string) {
+  if (!value.trim() || /[\x00-\x1f]/.test(value) || value.includes('<redacted>')) return false
+  if (field.field === 'to') return /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(value)
+  if (field.field === 'file_path' || field.field === 'path')
+    return !/[\\/]/.test(value) && value !== '.' && value !== '..'
+  return true
+}
+
+export function editedArguments(
+  original: Record<string, unknown>,
+  fields: ReviewField[],
+  changes: Record<string, string>,
+) {
+  const result = { ...original }
+  let changed = false
+  for (const field of fields) {
+    const updated = changes[field.field]
+    if (!field.editable || updated === undefined || field.value === updated) continue
+    if (!validField(field, updated)) return null
+    const old = original[field.field]
+    if (typeof old !== 'string' || !old.endsWith(field.value)) return null
+    result[field.field] = old.slice(0, old.length - field.value.length) + updated
+    changed = true
+  }
+  return changed ? result : null
+}
+
+export function toolCategory(value: string, t: Catalog) {
+  switch (value) {
+    case 'all':
+    case 'general':
+    case 'search':
+    case 'productivity':
+    case 'communication':
+    case 'automation':
+    case 'http':
+    case 'calendar':
+    case 'email':
+    case 'messaging':
+      return t(`categories.${value}`)
+    default:
+      return t('categories.other')
+  }
+}

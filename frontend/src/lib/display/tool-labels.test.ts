@@ -1,0 +1,35 @@
+import { it, expect } from 'vitest'
+import { createTranslator } from 'next-intl'
+import ko from '../../../messages/ko.json'
+import en from '../../../messages/en.json'
+import { describeTool, displayAction, toolCategory, publicArguments } from './tool-labels'
+
+it.each([
+  ['ko', ko],
+  ['en', en],
+] as const)('labels catalog entries and omits non-public fields in %s', (locale, messages) => {
+  const translate = createTranslator({ locale, messages, namespace: 'tool.catalog' })
+  const t = (key: string) => translate(key as Parameters<typeof translate>[0])
+  const tool = (skill: string) =>
+    displayAction('execute_in_skill', { skill_directory: '/isolated/' + skill }, t)
+  const kinds = ['docx-document', 'xlsx-spreadsheet', 'pptx-presentation', 'patent-hwpx-generator']
+  expect(new Set(kinds.map((slug) => tool(slug).display_name)).size).toBe(4)
+  for (const slug of kinds) {
+    expect(tool(slug)).not.toEqual(describeTool('execute_in_skill', t))
+    expect(JSON.stringify(tool(slug))).not.toContain(slug)
+  }
+  expect(tool('not-registered')).toEqual(describeTool('execute_in_skill', t))
+  const gmail = describeTool('gmail_send', t)
+  expect(gmail.display_name).toContain('Gmail')
+  expect(gmail.description).not.toContain('gmail_send')
+  expect(toolCategory('email', t)).toBe(locale === 'ko' ? '이메일' : 'Email')
+  for (const unknown of ['new_internal_function', 'constructor', '__proto__', 'a'.repeat(5000)]) {
+    expect(describeTool(unknown, t)).toEqual(describeTool(undefined, t))
+    expect(publicArguments(unknown, { title: '내부' }, t)).toEqual([])
+  }
+  const args = { title: '회의', location: '내부', attendees: ['내부'], extra: '내부' }
+  const rows = publicArguments('google_calendar_event', args, t)
+  expect(rows.map((row) => row.value)).toEqual(['회의'])
+  expect(JSON.stringify(rows)).not.toContain('내부')
+  expect(args.extra).toBe('내부')
+})

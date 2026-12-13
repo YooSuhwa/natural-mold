@@ -31,13 +31,11 @@ export function CountedTabs({ value, onValueChange, tabs, ariaLabel }: CountedTa
               value={tab.value}
               disabled={tab.disabled}
               aria-label={countLabel ? `${tab.label} ${countLabel}` : tab.label}
-              className="px-4 py-2.5 after:bg-primary-strong data-active:text-primary-strong"
+              className="px-4 py-2.5 after:bg-primary-strong data-active:text-primary-strong-text"
             >
               <span>{tab.label}</span>
               {countLabel ? (
-                <span className="moldy-ui-caption tabular-nums text-muted-foreground">
-                  {countLabel}
-                </span>
+                <span className="text-xs tabular-nums text-muted-foreground">{countLabel}</span>
               ) : null}
             </TabsTrigger>
           )
