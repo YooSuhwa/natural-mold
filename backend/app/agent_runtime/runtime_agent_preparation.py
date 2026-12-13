@@ -339,7 +339,12 @@ async def _prepare_agent(
     if cfg.attachment_inputs is not None and cfg.runtime_profile == "standard":
         from app.agent_runtime.attachment_inputs import AttachmentInputMiddleware
 
-        attachments.append(AttachmentInputMiddleware(cfg.attachment_inputs))
+        attachments.append(
+            AttachmentInputMiddleware(
+                cfg.attachment_inputs,
+                context_window=128000 if cfg.provider == "e2e_scripted" else cfg.context_window,
+            )
+        )
     middleware = root_input_stack(
         room_instructions=RoomInstructionMiddleware.for_config(cfg),
         delegated_dispatch=delegated,

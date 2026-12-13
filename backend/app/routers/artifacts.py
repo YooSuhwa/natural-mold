@@ -389,3 +389,53 @@ async def run_documents(
     if not run:
         raise file_not_found()
     return {"items": list((run.metadata_json or {}).get("document_jobs", {}).values())}
+
+
+@router.get(
+    "/api/conversations/{conversation_id}/messages/{message_id}/evidence",
+    dependencies=[Depends(owned_conversation)],
+)
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def message_evidence(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    from sqlalchemy import select
+
+    from app.authz.conversation_run_scope import private_run_predicate
+    from app.models.conversation_run import ConversationRun
+    from app.models.message_event import MessageEvent
+    from app.services.chat.document_inputs import evidence_for_run
+
+    run = await db.scalar(
+        select(ConversationRun).where(
+            ConversationRun.id == message_id,
+            ConversationRun.conversation_id == conversation_id,
+            private_run_predicate(context),
+        )
+    )
+    if not run:
+        rows = await db.execute(
+            select(MessageEvent.assistant_msg_id, MessageEvent.linked_message_ids).where(
+                MessageEvent.conversation_id == conversation_id
+            )
+        )
+        matches = [rid for rid, ids in rows if str(message_id) in (ids or [])]
+        if len(matches) != 1:
+            raise file_not_found()
+        try:
+            rid = uuid.UUID(matches[0])
+        except ValueError as exc:
+            raise file_not_found() from exc
+        run = await db.scalar(
+            select(ConversationRun).where(
+                ConversationRun.id == rid,
+                ConversationRun.conversation_id == conversation_id,
+                private_run_predicate(context),
+            )
+        )
+    if not run:
+        raise file_not_found()
+    return {"items": await evidence_for_run(db, context, run)}

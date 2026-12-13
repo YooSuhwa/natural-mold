@@ -153,6 +153,22 @@ class DocumentJobs:
         self.conversation_id = conversation_id
         self.run_id = run_id
 
+    async def receipt(self, items: list[dict]) -> None:
+        async with tenant_sessions(self.context)() as db:
+            run = await db.scalar(
+                select(ConversationRun)
+                .where(
+                    ConversationRun.id == self.run_id,
+                    ConversationRun.conversation_id == self.conversation_id,
+                    private_run_predicate(self.context),
+                )
+                .with_for_update()
+            )
+            if run is None or run.cancel_requested_at:
+                return
+            run.metadata_json = {**(run.metadata_json or {}), "document_evidence": items}
+            await db.commit()
+
     async def record(self, key: str, status: str, warning_count: int = 0) -> None:
         async with tenant_sessions(self.context)() as db:
             run = await db.scalar(

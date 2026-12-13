@@ -120,3 +120,44 @@ async def resolve_documents(
             ref["id"], ref["filename"], mime, path, ref["content_sha256"]
         )
     return files
+
+
+async def evidence_for_run(
+    db: AsyncSession, context: OrgContext, run: ConversationRun
+) -> list[dict]:
+    items = []
+    for item in (run.metadata_json or {}).get("document_evidence", []):
+        ref = item["ref"]
+        key = ref["id"]
+        citation_id = str(uuid.uuid5(run.id, key))
+        try:
+            if ref.get("document_kind"):
+                await resolve_documents(db, context, [ref])
+            else:
+                from app.authz.attachment_scope import load_private_attachment
+
+                row = await load_private_attachment(db, uuid.UUID(key), context)
+                if not row or row.conversation_id != run.conversation_id:
+                    raise ResourceContextNotFoundError()
+                path = upload_file_path(row.storage_path, row.tenant_id)
+                if await _sha256_file(path) != ref.get("content_sha256"):
+                    raise ResourceContextNotFoundError()
+        except (OSError, ValueError, ResourceContextNotFoundError):
+            items.append({"citation_id": citation_id, "omitted_reason": "unavailable"})
+            continue
+        url = f"/api/uploads/{key}"
+        if ref.get("document_kind") == "artifact":
+            url = f"/api/artifacts/{ref['source_id']}/download?version_id={key}"
+        if item["page"]:
+            url += f"#page={item['page']}"
+        items.append(
+            {
+                "citation_id": citation_id,
+                "label": ref["filename"],
+                "locator": item["page"],
+                "form": ref["form"],
+                "partial": item["partial"],
+                "url": url,
+            }
+        )
+    return items

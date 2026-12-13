@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { useChatHistoryDisplay } from '@/lib/ag-ui/use-chat-history-display'
+import { resolveImageUrl } from '@/lib/utils'
 import { useSession } from '@/lib/auth/session'
 import { useDocumentUploads } from '@/lib/chat/use-document-uploads'
 import { useQuery } from '@tanstack/react-query'
@@ -106,6 +107,22 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
       }>(`/api/conversations/${conversationId}/runs/${runId}/documents`),
     refetchInterval: envelope?.active_run ? 2000 : false,
   })
+  const evidence = useQuery({
+    queryKey: ['document-evidence', conversationId, runId],
+    enabled: conversation && !readOnly && !!runId && !envelope?.active_run,
+    queryFn: () =>
+      apiFetch<{
+        items: Array<{
+          citation_id: string
+          label?: string
+          locator?: number
+          url?: string
+          partial?: boolean
+        }>
+      }>(`/api/conversations/${conversationId}/messages/${runId}/evidence`),
+    gcTime: 0,
+    retry: false,
+  })
   const steer = props.features?.steer ?? preset !== 'skillBuilder'
   const composerHint = props.skillSession ? (
     <>
@@ -115,9 +132,25 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
       />
       <SkillBuilderTryHint />
     </>
-  ) : jobs.data?.items.length ? (
+  ) : jobs.data?.items.length || evidence.data?.items.length ? (
     <div role="status" className="text-xs text-muted-foreground">
-      {jobs.data.items.map((job) => (
+      {evidence.data?.items.map((source) =>
+        source.url ? (
+          <a
+            className="mr-2 underline"
+            key={source.citation_id}
+            href={resolveImageUrl(source.url) ?? undefined}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {source.label} {source.locator ? tDocuments('page', { page: source.locator }) : null}{' '}
+            {source.partial ? tDocuments('partial') : null}
+          </a>
+        ) : (
+          <span key={source.citation_id}>{tDocuments('unavailable')}</span>
+        ),
+      )}
+      {jobs.data?.items.map((job) => (
         <span className="mr-2" key={job.job_id}>
           {tDocuments(job.status)}
         </span>

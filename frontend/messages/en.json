@@ -2908,6 +2908,8 @@
   },
   "chat": {
     "documentJobs": {
+      "page": "Page {page}",
+      "unavailable": "Source unavailable",
       "ready": "Document ready",
       "failed": "Document analysis failed",
       "partial": "Some content could not be read",

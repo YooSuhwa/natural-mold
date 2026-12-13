@@ -2908,6 +2908,8 @@
   },
   "chat": {
     "documentJobs": {
+      "page": "{page}쪽",
+      "unavailable": "사용할 수 없는 자료",
       "ready": "문서 분석 완료",
       "failed": "문서 분석 실패",
       "partial": "일부 내용만 읽었습니다",

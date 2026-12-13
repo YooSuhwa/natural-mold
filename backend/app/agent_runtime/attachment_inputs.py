@@ -34,6 +34,7 @@ from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_core.messages import AnyMessage, BaseMessage, HumanMessage
 from langgraph.types import Overwrite
 
+from app.agent_runtime.document_tools import DocumentTools
 from app.agent_runtime.model_input_receipt import content_digest
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 from app.services.artifact_paths import DOCUMENT_MIMES
@@ -76,6 +77,7 @@ class AttachmentInputs:
     describe_image: Callable[[Mapping[str, Any], str], Awaitable[str]] | None = None
     load: Callable[[Collection[str]], Awaitable[Mapping[str, AttachmentFile]]] | None = None
 
+    receipt: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None
     parse: Callable[[str, Path, str, str, str | None], Awaitable[str]] | None = None
 
 
@@ -310,9 +312,12 @@ def _content_blocks(content: Any) -> list[Any]:
 class AttachmentInputMiddleware(AgentMiddleware):
     """Expand attachment references into model content blocks for each call."""
 
-    def __init__(self, inputs: AttachmentInputs):
+    def __init__(self, inputs: AttachmentInputs, *, context_window: int | None = None):
         super().__init__()
-        self.tools = []
+        self._documents = DocumentTools(inputs)
+        self._window = context_window
+        self._receipt = inputs.receipt
+        self.tools = self._documents.tools() if inputs.load and inputs.receipt else []
         self._parse = inputs.parse
         self._files = dict(inputs.files)
         self._supports_vision = inputs.supports_vision
@@ -447,6 +452,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
                         text = await self._parse(
                             key, file.path, file.filename, file.mime_type, file.digest
                         )
+                        self._documents.documents[key] = text
                         self._blocks[key] = _text_block(
                             file.filename, text[:MAX_TEXT_CHARS], len(text) > MAX_TEXT_CHARS
                         )
@@ -473,7 +479,15 @@ class AttachmentInputMiddleware(AgentMiddleware):
                     note if len(note) <= text_limit else note[: text_limit - 1] + "…"
                 )
         expanded = await asyncio.to_thread(self._expand, request.messages, descriptions)
-        return await handler(request if expanded is None else request.override(messages=expanded))
+        if not expanded or not self._receipt:
+            return await handler(
+                request if expanded is None else request.override(messages=expanded)
+            )
+        evidence = await self._documents.fit(request, expanded, self._files, self._window)
+        result = await handler(request.override(messages=expanded))
+        if evidence:
+            await self._receipt(evidence)
+        return result
 
 
 def attachment_manifest(refs: Iterable[Mapping[str, str]], *, supports_vision: bool | None) -> dict:
