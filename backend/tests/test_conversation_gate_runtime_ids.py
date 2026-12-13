@@ -17,6 +17,7 @@ pytestmark = pytest.mark.asyncio
 _POLICY = GatePolicy(UUID("feedaabb-abcd-4abc-8fed-abcdefabcdef"), "enforce")
 _POSTAL_UUID = "82e5f813-c579-409d-b322-edef0a98dd7c"
 _PHONE_UUID = "deadcafe-abcd-4bad-8fac-a01012345678"
+_DERIVED_PHONE_UUID = "deadcafe-abcd-5bad-8fac-a01012345678"
 
 
 @pytest.mark.parametrize("template", ["{}", "lc_run--{}", "lc_run--{}-0", "chatcmpl-{}"])
@@ -71,13 +72,15 @@ async def test_client_chosen_uuid_can_contain_a_real_phone_span() -> None:
 
 async def test_server_owned_id_is_a_distinct_trust_decision() -> None:
     assert (
-        await ingress.inspect_text(_POLICY, _PHONE_UUID, identifier="server", direction="egress")
-        == _PHONE_UUID
+        await ingress.inspect_text(
+            _POLICY, _DERIVED_PHONE_UUID, identifier="server", direction="egress"
+        )
+        == _DERIVED_PHONE_UUID
     )
     with pytest.raises(GateRejected) as exc:
         await ingress.inspect_text(
             replace(_POLICY, minimums=(CompanyMinimum("egress", ("kr",), ("PHONE",), "block"),)),
-            _PHONE_UUID,
+            _DERIVED_PHONE_UUID,
             identifier="server",
             direction="egress",
         )

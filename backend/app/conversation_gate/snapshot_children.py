@@ -135,7 +135,8 @@ async def _authorized_children(
                 continue
             await identifiers(mid, runtime=True)
             await identifiers(physical, runtime=True, server=True)
-            await identifiers(public)
+            if public != physical:
+                await identifiers(public)
             safe_child = SnapshotSubagent(
                 subagent_run_id=owner,
                 parent_tool_call_id=call_id,
@@ -181,7 +182,8 @@ async def project_snapshot_children(
             if safe_calls:
                 await identifiers(message.id, runtime=True)
                 await identifiers(link.physical_run_id, runtime=True, server=True)
-                await identifiers(link.run_id)
+                if link.run_id != link.physical_run_id:
+                    await identifiers(link.run_id)
                 result.root_calls[message.id] = safe_calls
             continue
         child = children.get(owner)
