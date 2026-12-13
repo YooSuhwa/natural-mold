@@ -130,7 +130,7 @@ describe('marketplace Korean copy', () => {
 
     expect(card).toHaveClass('moldy-resource-card')
     expect(card?.className).toMatch(/\bmoldy-tone-card-violet\b/)
-    expect(iconShell?.className).toMatch(/\bmoldy-tone-icon-violet\b/)
+    expect(iconShell?.className).toMatch(/\bmoldy-tone-card-violet\b/)
   })
 
   it('renders Korean filter placeholders and actions', () => {

@@ -88,9 +88,7 @@ function TreeItem({
         )}
         {node.isDir ? <Folder className="size-3" /> : null}
         <span>{node.name}</span>
-        {!node.isDir && (
-          <span className="ml-auto moldy-ui-micro text-muted-foreground">{node.size}b</span>
-        )}
+        {!node.isDir && <span className="ml-auto text-xs text-muted-foreground">{node.size}b</span>}
       </button>
       {node.isDir && node.children.length > 0 && (
         <ul className="space-y-0.5">

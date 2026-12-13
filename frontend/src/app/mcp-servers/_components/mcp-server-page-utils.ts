@@ -22,9 +22,9 @@ export const MCP_STATUS_TABS: readonly McpStatusTab[] = [
   'unknown',
 ]
 
-export function formatMcpDate(value: string | null): string {
+export function formatMcpDate(value: string | null, locale: string): string {
   if (!value) return ''
-  return formatDisplayDate(value, { fallback: '' })
+  return formatDisplayDate(value, { locale, fallback: '' })
 }
 
 export function normalizeMcpStatus(value: string | null | undefined): Exclude<McpStatusTab, 'all'> {

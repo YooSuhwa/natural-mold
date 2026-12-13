@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl'
 import { useApiErrorMessage } from '@/components/shared/api-error-state'
 import { announceHealthResult } from '@/lib/health-check-toast'
 import { useMcpHealth, useRunHealthCheck } from '@/lib/hooks/use-health'
-import type { HealthCheckEntry } from '@/lib/types/health'
+import type { HealthSummaryEntry } from '@/lib/types/health'
 
 export function useMcpHealthCheck() {
   const t = useTranslations('mcp.page')
@@ -16,7 +16,7 @@ export function useMcpHealthCheck() {
   const runHealthCheck = useRunHealthCheck()
 
   const healthByServer = useMemo(() => {
-    const map = new Map<string, HealthCheckEntry>()
+    const map = new Map<string, HealthSummaryEntry>()
     ;(healthEntries ?? []).forEach((h) => map.set(h.target_id, h))
     return map
   }, [healthEntries])

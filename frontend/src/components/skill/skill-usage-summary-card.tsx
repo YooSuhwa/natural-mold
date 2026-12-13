@@ -45,20 +45,18 @@ export function SkillUsageSummaryCard({ skillId }: { readonly skillId: string })
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{t('title')}</h3>
-        <span className="moldy-ui-micro text-muted-foreground">
-          {t('window', { days: usage.days })}
-        </span>
+        <span className="text-xs text-muted-foreground">{t('window', { days: usage.days })}</span>
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {stats.map((stat) => (
           <div key={stat.key} className="rounded-lg bg-muted/40 p-2">
-            <dt className="moldy-ui-micro text-muted-foreground">{stat.label}</dt>
+            <dt className="text-xs text-muted-foreground">{stat.label}</dt>
             <dd className="mt-1 text-sm font-semibold tabular-nums">{stat.value}</dd>
           </div>
         ))}
       </dl>
       {usage.unpriced_token_event_count > 0 ? (
-        <p className="mt-2 moldy-ui-micro text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           {t('unpricedHint', { count: usage.unpriced_token_event_count })}
         </p>
       ) : null}

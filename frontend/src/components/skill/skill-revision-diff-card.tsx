@@ -55,7 +55,7 @@ export function SkillRevisionDiffCard({
         <FileCode2 className="size-4 text-muted-foreground" />
         <h3 className="text-sm font-semibold">{t('diffTitle')}</h3>
         {parentRevisionId === null && detail ? (
-          <Badge variant="secondary" className="moldy-ui-micro">
+          <Badge variant="secondary" className="text-xs">
             {t('initialRevision')}
           </Badge>
         ) : null}

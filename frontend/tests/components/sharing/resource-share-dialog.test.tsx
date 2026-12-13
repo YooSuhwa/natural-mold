@@ -362,7 +362,7 @@ describe('ResourceShareDialog', () => {
         keep_manager: true,
       }),
     )
-    expect(await screen.findByText('실행 중인 스케줄 2개')).toBeInTheDocument()
+    expect(await screen.findByText('실행 중인 예약 실행 2개')).toBeInTheDocument()
     expect(toast.error).toHaveBeenCalledWith('아직 소유권을 이전할 수 없어요.')
   })
 

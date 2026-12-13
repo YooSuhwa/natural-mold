@@ -56,7 +56,7 @@ export function SkillFeedbackCard({ skillId }: { readonly skillId: string }) {
     <section className="rounded-lg border border-border/70 p-3" data-testid="skill-feedback-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{t('title')}</h3>
-        <span className="moldy-ui-micro text-muted-foreground">{t('displayOnly')}</span>
+        <span className="text-xs text-muted-foreground">{t('displayOnly')}</span>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button
@@ -103,7 +103,7 @@ export function SkillFeedbackCard({ skillId }: { readonly skillId: string }) {
             maxLength={2000}
             data-testid="skill-feedback-comment"
           />
-          <p className="moldy-ui-micro text-muted-foreground">{t('commentHint')}</p>
+          <p className="text-xs text-muted-foreground">{t('commentHint')}</p>
         </div>
       ) : null}
       {mine?.comment ? (

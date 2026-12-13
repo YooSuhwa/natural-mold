@@ -1,4 +1,5 @@
 'use client'
+import resourceStyle from '@/components/shared/resource-card.module.css'
 
 import { useCanPublishMarketplace } from '@/components/marketplace/use-marketplace-publish'
 import { Activity, ChevronRight, Server } from 'lucide-react'
@@ -16,13 +17,13 @@ import {
   ResourceListCard,
 } from '@/components/shared/resource-layout'
 import { getResourceTone, resourceStatusChipClassName } from '@/lib/resource-tones'
-import type { HealthCheckEntry } from '@/lib/types/health'
+import type { HealthSummaryEntry } from '@/lib/types/health'
 import type { McpServer } from '@/lib/types/mcp'
 import { cn } from '@/lib/utils'
 
 type McpServerCardProps = {
   readonly server: McpServer
-  readonly healthEntry: HealthCheckEntry | undefined
+  readonly healthEntry: HealthSummaryEntry | undefined
   readonly toolCountLabel: string
   readonly endpointLabel: string
   readonly lastResponseLabel: string
@@ -71,7 +72,7 @@ export function McpServerCard({
       aria-label={`${server.name} ${toolCountLabel}`}
     >
       <ResourceListCard.Header>
-        <span className={cn('moldy-resource-icon', tone.icon)}>
+        <span className={cn(resourceStyle.icon, tone.icon)}>
           <Server className="size-4.5" />
         </span>
         <ResourceBadge tone={tone}>{server.transport}</ResourceBadge>

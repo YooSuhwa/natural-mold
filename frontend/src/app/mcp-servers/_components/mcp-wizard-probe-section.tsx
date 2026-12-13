@@ -95,12 +95,12 @@ export function McpWizardProbeSection({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate font-mono text-xs font-medium">{tool.name}</span>
-                  <span className="rounded-full bg-muted px-1.5 py-0.5 moldy-ui-micro text-muted-foreground">
+                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                     {t('params', { count: paramCount })}
                   </span>
                 </div>
                 {tool.description ? (
-                  <p className="mt-0.5 line-clamp-2 moldy-ui-caption text-muted-foreground">
+                  <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
                     {tool.description}
                   </p>
                 ) : null}

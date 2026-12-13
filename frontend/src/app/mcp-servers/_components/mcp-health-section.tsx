@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { Activity, Loader2 } from 'lucide-react'
@@ -14,6 +15,8 @@ import { useMcpHealth, useRunHealthCheck } from '@/lib/hooks/use-health'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
 export function McpHealthSection({ serverId, canCheck }: { serverId: string; canCheck: boolean }) {
+  const locale = useLocale()
+
   const t = useTranslations('mcp.detail')
   const { data: healthEntries } = useMcpHealth()
   const runHealthCheck = useRunHealthCheck()
@@ -58,14 +61,14 @@ export function McpHealthSection({ serverId, canCheck }: { serverId: string; can
           </Button>
         ) : null}
       </div>
-      {latest ? (
+      {latest?.status && latest.checked_at ? (
         <div className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/30 p-2 text-xs">
           <StatusChip variant={latest.status} />
           {typeof latest.latency_ms === 'number' ? (
             <span className="text-muted-foreground">{latest.latency_ms} ms</span>
           ) : null}
-          <span className="moldy-ui-micro text-muted-foreground">
-            {formatDisplayDateTime(latest.checked_at)}
+          <span className="text-xs text-muted-foreground">
+            {formatDisplayDateTime(latest.checked_at, { locale })}
           </span>
         </div>
       ) : null}

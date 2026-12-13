@@ -30,7 +30,7 @@ const SPECS: Record<SupportLevel, Spec> = {
     className: 'bg-status-warn/10 text-status-warn',
   },
   disabled: {
-    className: 'bg-destructive/10 text-destructive',
+    className: 'bg-status-danger-bg text-status-danger-text',
   },
 }
 

@@ -26,7 +26,7 @@ export function SkillDetailPackageFooter({
 
   return (
     <>
-      <span className="moldy-ui-micro mr-auto text-muted-foreground">
+      <span className="text-xs mr-auto text-muted-foreground">
         {t('usedBy', {
           bytes: sizeBytes,
           version: version ?? '—',

@@ -35,7 +35,7 @@ const SPECS: Record<InstallationStatus, Spec> = {
   disabled: {
     labelKey: 'disabled',
     icon: BanIcon,
-    className: 'bg-destructive/10 text-destructive',
+    className: 'bg-status-danger-bg text-status-danger-text',
   },
   uninstalled: {
     labelKey: 'uninstalled',

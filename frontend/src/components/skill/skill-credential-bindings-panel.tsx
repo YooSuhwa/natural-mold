@@ -101,7 +101,7 @@ export function SkillCredentialBindingsPanel({
                 </Badge>
               </div>
               {requirement.description ? (
-                <p className="line-clamp-2 moldy-ui-caption leading-4 text-muted-foreground">
+                <p className="line-clamp-2 text-xs leading-4 text-muted-foreground">
                   {requirement.description}
                 </p>
               ) : null}
@@ -112,7 +112,7 @@ export function SkillCredentialBindingsPanel({
                 disabled={pending}
                 placeholder={t('credentialPlaceholder')}
               />
-              <p className="font-mono moldy-ui-micro text-muted-foreground/80">
+              <p className="font-mono text-xs text-muted-foreground/80">
                 {requirement.definition_key}
               </p>
             </div>

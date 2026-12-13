@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 
 import { DeleteConfirmDialog } from '@/components/shared/delete-confirm-dialog'
@@ -32,6 +33,8 @@ export function SkillHistoryTab({
   readonly children: SkillDetailTabRender
   readonly skillId: string
 }) {
+  const locale = useLocale()
+
   const t = useTranslations('skill.detailDialog.history')
   const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(null)
   const [rollbackRevision, setRollbackRevision] = useState<SkillRevisionSummary | null>(null)
@@ -90,12 +93,12 @@ export function SkillHistoryTab({
                           {t('revision', { number: revision.revision_number })}
                         </h3>
                         {revision.id === currentRevisionId ? (
-                          <Badge variant="secondary" className="moldy-ui-micro">
+                          <Badge variant="secondary" className="text-xs">
                             {t('current')}
                           </Badge>
                         ) : null}
                         {revision.id === selectedRevision?.id ? (
-                          <Badge variant="outline" className="moldy-ui-micro">
+                          <Badge variant="outline" className="text-xs">
                             {t('selected')}
                           </Badge>
                         ) : null}
@@ -107,7 +110,7 @@ export function SkillHistoryTab({
                           return (
                             <Badge
                               variant="secondary"
-                              className="moldy-ui-micro tabular-nums"
+                              className="text-xs tabular-nums"
                               data-testid="revision-pass-rate"
                             >
                               {t('passRate', {
@@ -117,9 +120,9 @@ export function SkillHistoryTab({
                           )
                         })()}
                       </div>
-                      <p className="mt-1 moldy-ui-micro text-muted-foreground">
+                      <p className="mt-1 text-xs text-muted-foreground">
                         {t(`operation.${revision.operation}`)} ·{' '}
-                        {formatDisplayDateTime(revision.created_at)}
+                        {formatDisplayDateTime(revision.created_at, { locale })}
                       </p>
                     </div>
                     <Button
@@ -137,13 +140,13 @@ export function SkillHistoryTab({
                   </p>
                   <dl className="mt-3 grid gap-2 sm:grid-cols-2">
                     <div>
-                      <dt className="moldy-ui-micro text-muted-foreground">{t('contentHash')}</dt>
+                      <dt className="text-xs text-muted-foreground">{t('contentHash')}</dt>
                       <dd className="font-mono text-xs">
                         {revision.content_hash?.slice(0, 12) ?? '--------'}
                       </dd>
                     </div>
                     <div>
-                      <dt className="moldy-ui-micro text-muted-foreground">{t('fileCount')}</dt>
+                      <dt className="text-xs text-muted-foreground">{t('fileCount')}</dt>
                       <dd className="text-xs font-medium">
                         {t('files', { count: revision.file_count })}
                       </dd>

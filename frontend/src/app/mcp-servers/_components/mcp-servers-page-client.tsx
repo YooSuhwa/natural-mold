@@ -4,9 +4,10 @@ import { PermissionsLoadError } from '@/components/shared/permissions-load-error
 import { useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Download, Plus, Server, Upload } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations, useLocale } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
+import { ApiErrorState } from '@/components/shared/api-error-state'
 import { EmptyState } from '@/components/shared/empty-state'
 import { SearchInput } from '@/components/shared/search-input'
 import {
@@ -41,10 +42,11 @@ import { useMcpHealthCheck } from './use-mcp-health-check'
 
 export function McpServersPageClient() {
   const t = useTranslations('mcp.page')
+  const locale = useLocale()
   const router = useRouter()
   const searchParams = useSearchParams()
   const deepLinkDetailId = searchParams.get('detailId')
-  const { data: servers, isLoading } = useMcpServers()
+  const { data: servers, isLoading, isError, error, refetch } = useMcpServers()
   const health = useMcpHealthCheck()
   const [wizardOpen, setWizardOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
@@ -104,17 +106,26 @@ export function McpServersPageClient() {
       action={
         <div className="flex flex-wrap items-center gap-2">
           {canCreate ? (
-            <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <Button
+              className="pointer-coarse:min-h-11"
+              variant="outline"
+              onClick={() => setImportOpen(true)}
+            >
               <Download className="size-4" />
               {t('actions.import')}
             </Button>
           ) : null}
-          <Button variant="outline" onClick={exporter.handleExport} disabled={exporter.isPending}>
+          <Button
+            className="pointer-coarse:min-h-11"
+            variant="outline"
+            onClick={exporter.handleExport}
+            disabled={exporter.isPending}
+          >
             <Upload className="size-4" />
             {t('actions.export')}
           </Button>
-          {canCreate ? (
-            <Button onClick={() => setWizardOpen(true)}>
+          {canCreate && !isInitialEmpty ? (
+            <Button className="pointer-coarse:min-h-11" onClick={() => setWizardOpen(true)}>
               <Plus className="size-4" />
               {t('actions.new')}
             </Button>
@@ -123,8 +134,12 @@ export function McpServersPageClient() {
       }
     >
       <PermissionsLoadError error={access.error} onRetry={() => void access.refetch()} />
-      <ResourcePanel>
-        {isInitialEmpty ? (
+      <ResourcePanel tabbed>
+        {isError ? (
+          <ResourcePanel.Body>
+            <ApiErrorState error={error} onRetry={() => void refetch()} />
+          </ResourcePanel.Body>
+        ) : isInitialEmpty ? (
           <ResourcePanel.Body>
             <EmptyState
               icon={<Server className="size-6" />}
@@ -133,7 +148,7 @@ export function McpServersPageClient() {
               className="bg-card/50"
               action={
                 canCreate ? (
-                  <Button onClick={() => setWizardOpen(true)}>
+                  <Button className="pointer-coarse:min-h-11" onClick={() => setWizardOpen(true)}>
                     <Plus className="size-4" />
                     {t('empty.action')}
                   </Button>
@@ -182,9 +197,11 @@ export function McpServersPageClient() {
                           count: server.last_tool_count ?? 0,
                         })}
                         endpointLabel={formatMcpEndpoint(server)}
-                        lastResponseLabel={formatMcpDate(server.last_pinged_at)}
+                        lastResponseLabel={formatMcpDate(server.last_pinged_at, locale)}
                         checkedAtLabel={
-                          healthEntry ? formatMcpRelativeTime(healthEntry.checked_at, t) : null
+                          healthEntry?.checked_at
+                            ? formatMcpRelativeTime(healthEntry.checked_at, t)
+                            : null
                         }
                         checkNowLabel={t('actions.checkNow')}
                         checkNowAriaLabel={t('actions.checkNowFor', { name: server.name })}

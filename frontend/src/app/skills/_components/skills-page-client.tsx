@@ -8,13 +8,10 @@ import { useTranslations } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/shared/empty-state'
-import { SearchInput } from '@/components/shared/search-input'
-import {
-  CountedLineTabs,
-  ResourcePage,
-  ResourcePanel,
-  ResourceToolbar,
-} from '@/components/shared/resource-layout'
+import { SearchFilterBar } from '@/components/shared/search-filter-bar'
+import { ApiErrorState } from '@/components/shared/api-error-state'
+import { useSkillListState } from './use-skill-list-state'
+import { ResourcePage, ResourcePanel } from '@/components/shared/resource-layout'
 import { useBuilderSessionLauncher } from '@/lib/hooks/use-skill-builder'
 import { useSkills } from '@/lib/hooks/use-skills'
 import { useCapability } from '@/lib/hooks/use-resource-permissions'
@@ -26,7 +23,7 @@ import {
   type SkillKindFilter,
   type SkillStateFilter,
 } from '@/lib/skill-state-filters'
-import type { Skill, SkillKind } from '@/lib/types/skill'
+import type { Skill } from '@/lib/types/skill'
 import { SkillListTable } from './skill-list-table'
 import { SkillPageDialogs } from './skill-page-dialogs'
 import { SkillStateFilterChips } from './skill-state-filter-chips'
@@ -36,27 +33,18 @@ type SkillTab = SkillKindFilter
 
 const SKILL_TABS: readonly SkillTab[] = [ALL_SKILL_FILTER, 'text', 'package']
 
-function isSkillTab(value: string): value is SkillTab {
-  return value === ALL_SKILL_FILTER || value === 'text' || value === 'package'
-}
-
 export function SkillsPageClient() {
   const t = useTranslations('skill')
   const router = useRouter()
   const launcher = useBuilderSessionLauncher()
   const [createOpen, setCreateOpen] = useState(false)
   const [createTab, setCreateTab] = useState<CreateTab>('chat')
-  const [activeTab, setActiveTab] = useState<SkillTab>(ALL_SKILL_FILTER)
-  const [stateFilter, setStateFilter] = useState<SkillStateFilter>(ALL_SKILL_FILTER)
-  const [search, setSearch] = useState('')
-  const normalizedSearch = search.trim().toLowerCase()
-  const skillQueryParams = useMemo(() => {
-    const params: { kind?: SkillKind; q?: string } = {}
-    if (activeTab !== ALL_SKILL_FILTER) params.kind = activeTab
-    if (normalizedSearch) params.q = normalizedSearch
-    return Object.keys(params).length > 0 ? params : undefined
-  }, [activeTab, normalizedSearch])
-  const { data: skills, isLoading } = useSkills(skillQueryParams)
+  const { view, update, input, setInput, setComposing, remember, reset } = useSkillListState()
+  const { kind: activeTab, state: stateFilter } = view
+  const normalizedSearch = view.search.trim().toLowerCase()
+  // Both lists are unpaginated. Server q matches names only, so apply the same
+  // full-text predicate to counts and rows within the user's visible set.
+  const { data: skills, isLoading, isError, error, refetch, isFetching } = useSkills()
   const [publishSkill, setPublishSkill] = useState<Skill | null>(null)
 
   function openCreate(tab: CreateTab) {
@@ -118,22 +106,28 @@ export function SkillsPageClient() {
     countLabel: t('count', { count: countStateSkills(value) }),
   }))
 
-  const isInitialEmpty = !isLoading && data.length === 0
+  const filtered = activeTab !== 'all' || stateFilter !== 'all' || !!normalizedSearch
+  const isInitialEmpty =
+    !isError && !isLoading && !!skills && !data.length && !filtered && !input.trim()
 
   return (
     <ResourcePage
+      pilot="skills"
+      contentClassName="px-4 md:px-6"
       title={t('title')}
       description={t('description')}
       action={
         canCreate ? (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={() => openCreate('package')}>
               {t('studio.list.uploadPackage')}
             </Button>
-            <Button onClick={() => openCreate('chat')}>
-              <Plus className="size-4" />
-              {t('new')}
-            </Button>
+            {!isInitialEmpty && (
+              <Button data-primary-action="" onClick={() => openCreate('chat')}>
+                <Plus className="size-4" />
+                {t('new')}
+              </Button>
+            )}
           </div>
         ) : undefined
       }
@@ -144,12 +138,13 @@ export function SkillsPageClient() {
           <ResourcePanel.Body>
             <EmptyState
               icon={<BookOpen className="size-6" />}
+              kind="first-use"
               title={t('empty.title')}
               description={t('empty.description')}
               className="bg-card/50"
               action={
                 canCreate ? (
-                  <Button onClick={() => openCreate('chat')}>
+                  <Button data-primary-action="" onClick={() => openCreate('chat')}>
                     <Plus className="size-4" />
                     {t('firstSkill')}
                   </Button>
@@ -160,41 +155,76 @@ export function SkillsPageClient() {
         ) : (
           <>
             <ResourcePanel.Toolbar>
-              <CountedLineTabs
-                ariaLabel={t('viewMode.label')}
-                value={activeTab}
-                tabs={tabs}
-                onValueChange={(value) => {
-                  if (isSkillTab(value)) setActiveTab(value)
-                }}
+              <SearchFilterBar
+                value={input}
+                onValueChange={setInput}
+                onComposing={setComposing}
+                searchLabel={t('searchPlaceholder')}
+                placeholder={t('searchPlaceholder')}
+                resetLabel={t('clearFilters')}
+                onReset={filtered || input ? reset : undefined}
+                actions={
+                  <div
+                    role="group"
+                    aria-label={t('viewMode.label')}
+                    className="flex flex-wrap gap-1.5"
+                  >
+                    {tabs.map((tab) => (
+                      <Button
+                        key={tab.value}
+                        size="sm"
+                        variant={tab.value === activeTab ? 'soft' : 'outline'}
+                        aria-pressed={tab.value === activeTab}
+                        onClick={() => update({ kind: tab.value })}
+                      >
+                        {tab.label} {tab.countLabel}
+                      </Button>
+                    ))}
+                  </div>
+                }
               />
-              <ResourceToolbar>
-                <SkillStateFilterChips
-                  ariaLabel={t('stateFilter.label')}
-                  value={stateFilter}
-                  filters={stateFilters}
-                  onValueChange={setStateFilter}
-                  className="flex-1"
-                />
-                <SearchInput
-                  containerClassName="flex-1 sm:max-w-sm"
-                  placeholder={t('searchPlaceholder')}
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </ResourceToolbar>
+              <SkillStateFilterChips
+                ariaLabel={t('stateFilter.label')}
+                value={stateFilter}
+                filters={stateFilters}
+                onValueChange={(state) => update({ state })}
+              />
+              {!isError && !isLoading && (
+                <p className="text-sm text-muted-foreground" role="status">
+                  {t('resultCount', { count: filteredSkills.length })}
+                </p>
+              )}
             </ResourcePanel.Toolbar>
 
             <ResourcePanel.Body className="bg-background/30">
-              <SkillListTable
-                skills={filteredSkills}
-                isLoading={isLoading}
-                emptyTitle={t('empty.filtered')}
-                can={access.can}
-                onImprove={openBuilderImprove}
-                improvePending={launcher.pending}
-                onPublish={setPublishSkill}
-              />
+              {isError ? (
+                <ApiErrorState
+                  error={error}
+                  onRetry={isFetching ? undefined : () => void refetch()}
+                />
+              ) : isLoading ? (
+                <p role="status">{t('loadingList')}</p>
+              ) : !filteredSkills.length ? (
+                <EmptyState
+                  kind="no-results"
+                  title={t('empty.filtered')}
+                  description={t('changeFilters')}
+                />
+              ) : (
+                <SkillListTable
+                  key={JSON.stringify([activeTab, stateFilter, normalizedSearch])}
+                  initialPage={view.page}
+                  focusId={view.focusId}
+                  remember={remember}
+                  skills={filteredSkills}
+                  isLoading={isLoading}
+                  emptyTitle={t('empty.filtered')}
+                  can={access.can}
+                  onImprove={openBuilderImprove}
+                  improvePending={launcher.pending}
+                  onPublish={setPublishSkill}
+                />
+              )}
             </ResourcePanel.Body>
           </>
         )}

@@ -132,7 +132,7 @@ export function ModelConnectionTest(props: Props) {
       data-testid="model-connection-test"
     >
       {showCostBanner && (
-        <p className="moldy-status-surface moldy-status-warn rounded p-2 moldy-ui-caption">
+        <p className="moldy-status-surface moldy-status-warn rounded p-2 text-xs">
           {t('costBanner')}
         </p>
       )}
@@ -215,7 +215,7 @@ function SuccessCard({ result, modelLabel }: { result: ModelTestResponse; modelL
             </p>
           )}
 
-          <ul className="moldy-status-muted-text grid grid-cols-1 gap-1 moldy-ui-caption sm:grid-cols-3">
+          <ul className="moldy-status-muted-text grid grid-cols-1 gap-1 text-xs sm:grid-cols-3">
             <li>
               <span className="font-medium">{t('metrics.latency')}</span>{' '}
               {formatDisplayNumber(result.latency_ms, { fallback: '0', maximumFractionDigits: 0 })}{' '}
@@ -320,7 +320,7 @@ function DetailsPanel({ result }: { result: ModelTestResponse }) {
 
 function CodeBlock({ code }: { code: string }) {
   return (
-    <pre className="max-h-64 overflow-auto rounded border bg-muted p-3 font-mono moldy-ui-caption leading-relaxed">
+    <pre className="max-h-64 overflow-auto rounded border bg-muted p-3 font-mono text-xs leading-relaxed">
       {code}
     </pre>
   )

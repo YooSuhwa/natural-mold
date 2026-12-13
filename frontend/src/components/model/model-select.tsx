@@ -82,7 +82,7 @@ export function ModelSelect({
 
     return (
       <div className={className}>
-        <p className="mb-2 moldy-ui-caption text-muted-foreground">{t('customHint')}</p>
+        <p className="mb-2 text-xs text-muted-foreground">{t('customHint')}</p>
         <div className="flex gap-2">
           <Input
             value={customProvider}
@@ -122,7 +122,10 @@ export function ModelSelect({
               onValueChange={(v) => v && setCustomTestCredId(v)}
             >
               <SelectTrigger className="w-full">
-                <SelectValue placeholder={t('selectCredential')} />
+                <SelectValue placeholder={t('selectCredential')}>
+                  {llmCredentials.find((c) => c.id === effectiveCustomCredId)?.name ??
+                    t('selectCredential')}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {llmCredentials.map((c) => (
@@ -148,7 +151,7 @@ export function ModelSelect({
               }}
             />
             {lastTestResult && !lastTestResult.success && (
-              <p className="moldy-ui-caption text-destructive">{t('testFailed')}</p>
+              <p className="text-xs text-destructive">{t('testFailed')}</p>
             )}
           </div>
         )}
@@ -167,9 +170,7 @@ export function ModelSelect({
               {selectedModel ? (
                 <span className="flex items-center gap-2">
                   <span>{selectedModel.display_name}</span>
-                  <span className="moldy-ui-micro text-muted-foreground">
-                    {selectedModel.provider}
-                  </span>
+                  <span className="text-xs text-muted-foreground">{selectedModel.provider}</span>
                 </span>
               ) : null}
             </SelectValue>
@@ -179,7 +180,7 @@ export function ModelSelect({
               <SelectItem key={m.id} value={m.id}>
                 <span className="flex items-center gap-2">
                   <span>{m.display_name}</span>
-                  <span className="moldy-ui-micro text-muted-foreground">{m.provider}</span>
+                  <span className="text-xs text-muted-foreground">{m.provider}</span>
                 </span>
               </SelectItem>
             ))}
