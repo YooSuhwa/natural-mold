@@ -8,11 +8,10 @@ import { useLocale, useTranslations } from 'next-intl'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
 import { MoldyChat } from '@/components/chat/moldy-chat'
 import { isVisibleInPublic } from '@/components/chat/moldy-shared-transcript'
-import { ApiError } from '@/lib/api/errors'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { usePublicShare } from '@/lib/hooks/use-share'
+import { isPublicShareUnavailable, usePublicShare } from '@/lib/hooks/use-share'
 import { formatLongDate, formatMediumDate } from '@/lib/utils/format-relative-time'
 import type { Message } from '@/lib/types'
 import type { SharedConversationView } from '@/lib/types/share'
@@ -41,7 +40,7 @@ function VisibleShare({ shareId }: { shareId: string }) {
 
   if (isLoading || isFetching) return <SharedSkeleton />
   if (isError || !data) {
-    if (error instanceof ApiError && error.status === 404) return <SharedError />
+    if (isPublicShareUnavailable(error)) return <SharedError />
     return <SharedError retry={() => void refetch()} />
   }
   return <SharedArticle data={data} />

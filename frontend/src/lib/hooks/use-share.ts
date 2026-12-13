@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError } from '@/lib/api/errors'
 import { sharesApi } from '@/lib/api/shares'
 
 export const shareKeys = {
@@ -36,6 +37,10 @@ export function useRevokeShare(conversationId: string) {
     mutationFn: () => sharesApi.revoke(conversationId),
     onSuccess: () => qc.setQueryData(shareKeys.active(conversationId), null),
   })
+}
+
+export function isPublicShareUnavailable(error: unknown) {
+  return error instanceof ApiError && error.status === 404
 }
 
 export function usePublicShare(shareToken: string) {
