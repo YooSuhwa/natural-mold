@@ -201,7 +201,10 @@ export async function verifyAccountMail({
     await tabTo(resetPage, resetPage.locator('#login-email'))
     await resetPage.keyboard.type(email)
     await tabTo(resetPage, resetPage.getByRole('link', { name: '비밀번호 찾기' }))
-    await resetPage.keyboard.press('Enter')
+    await Promise.all([
+      resetPage.waitForURL('**/forgot-password', { waitUntil: 'domcontentloaded' }),
+      resetPage.keyboard.press('Enter'),
+    ])
     await expect(resetPage).toHaveURL(/\/forgot-password$/)
     await expect(resetPage.getByRole('link', { name: '계정 복구 문의' })).toHaveAttribute(
       'href',

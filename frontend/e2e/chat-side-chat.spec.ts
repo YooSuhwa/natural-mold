@@ -67,7 +67,7 @@ test('quotes, comments, independent side run and return to main', async ({ page,
       .getByTestId('chat-selection-actions')
       .getByRole('button', { name: '채팅에 추가', exact: true })
       .click()
-    const note = main.getByRole('button', { name: '주석 1', exact: true })
+    const note = main.getByRole('button', { name: `주석 1 ${fixtureAnswer}`, exact: true })
     await expect(note).toBeVisible()
     await note.click()
     const comment = page.getByRole('textbox', { name: '내 댓글' })

@@ -396,6 +396,7 @@ function RequestFields({
             )}
           <Button
             size="sm"
+            variant="outline"
             disabled={decide.isPending || !built}
             onClick={() => {
               if (built) submit(built)
@@ -407,7 +408,10 @@ function RequestFields({
       ) : null}
       {href ? (
         <div className="mt-3 text-xs">
-          <Link className="text-muted-foreground underline" href={href}>
+          <Link
+            className="inline-flex min-h-11 items-center text-muted-foreground underline"
+            href={href}
+          >
             {t(room ? 'openRoom' : 'openConversation')}
           </Link>
         </div>

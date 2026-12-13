@@ -19,6 +19,10 @@ it.each([
     expect(JSON.stringify(tool(slug))).not.toContain(slug)
   }
   expect(tool('not-registered')).toEqual(describeTool('execute_in_skill', t))
+  expect(describeTool('finalize_skill', t).display_name).toBe(
+    locale === 'ko' ? '스킬 저장' : 'Save skill',
+  )
+  expect(publicArguments('finalize_skill', { content: 'private' }, t)).toEqual([])
   const gmail = describeTool('gmail_send', t)
   expect(gmail.display_name).toContain('Gmail')
   expect(gmail.description).not.toContain('gmail_send')

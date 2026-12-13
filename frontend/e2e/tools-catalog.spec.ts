@@ -33,6 +33,11 @@ test.describe('Tools catalog', () => {
     await page.route(/\/api\/tools(\?.*)?$/, (route) => {
       if (route.request().method() === 'POST') {
         const body = route.request().postDataJSON() as Record<string, unknown>
+        expect(body).toMatchObject({
+          definition_key: 'http_request',
+          name: 'Webhook',
+          parameters: { url: 'https://example.com/hook' },
+        })
         const created = {
           id: 'tool-1',
           user_id: 'user-1',
@@ -54,13 +59,11 @@ test.describe('Tools catalog', () => {
 
     await page.goto('/tools')
 
-    await expect(page.getByText(/http request/i).first()).toBeVisible()
-    await page
-      .getByRole('button', { name: /http request/i })
-      .first()
-      .click()
+    const tool = page.getByRole('button', { name: /HTTP 요청 보내기/ })
+    await expect(tool).toBeVisible()
+    await tool.click()
 
-    await expect(page.getByRole('heading', { name: '새 HTTP Request' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '새 HTTP 요청 보내기' })).toBeVisible()
     await page.getByLabel(/이름/).fill('Webhook')
     await page.getByRole('textbox', { name: 'URL *' }).fill('https://example.com/hook')
 

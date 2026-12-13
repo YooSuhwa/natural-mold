@@ -1,7 +1,7 @@
 import { userMessageBubble } from './message-bubble'
 import { test, expect, API_BASE, apiDeleteOk, apiGetJson, failWithBody, isRecord } from './fixtures'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import { expectPlainReplyForRun, sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
 import { waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 
 interface ConversationRow {
@@ -928,9 +928,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       })
       expect(accepted.conversationId).toBe(promotedConversationId)
       await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
-      await expect(
-        page.locator(`[data-testid="run-summary"][data-run-id="${accepted.runId}"]`).first(),
-      ).toBeVisible()
+      await expectPlainReplyForRun(page, request, promotedConversationId, accepted.runId)
 
       await page.goBack()
       await expect(page).toHaveURL(

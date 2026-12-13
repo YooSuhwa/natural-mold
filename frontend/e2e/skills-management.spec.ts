@@ -116,7 +116,7 @@ test.describe('Skills page', () => {
       await page
         .getByRole('row')
         .filter({ hasText: name })
-        .getByRole('checkbox', { name: '행 선택' })
+        .getByRole('checkbox', { name: `${name} 선택`, exact: true })
         .check()
     }
     await expect(page).toHaveURL(/\/skills$/)

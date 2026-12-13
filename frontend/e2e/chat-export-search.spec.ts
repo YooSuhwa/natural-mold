@@ -1,5 +1,6 @@
 import { API_BASE, apiPostJson, expect, isRecord, test } from './fixtures'
-import { sendMessageForRun, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import { text as streamText } from 'node:stream/consumers'
+import { expectPlainReplyForRun, sendMessageForRun, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
 
 test.describe('Chat export + in-conversation search (G5/G6)', () => {
   test('export downloads a markdown file and search finds a match', async ({ page, request }) => {
@@ -26,12 +27,11 @@ test.describe('Chat export + in-conversation search (G5/G6)', () => {
       .last()
       .waitFor({ state: 'visible', timeout: 90_000 })
 
-    for (const text of ['E2E 회의 내용을 정리해줘', 'E2E 회의 안건도 알려줘']) {
+    const prompts = ['E2E 회의 내용을 정리해줘', 'E2E 회의 안건도 알려줘']
+    for (const text of prompts) {
       const runId = await sendMessageForRun(page, conversationId, text)
       await waitForRunStatus(request, conversationId, runId, 'completed')
-      await expect(
-        page.locator(`[data-testid="run-summary"][data-run-id="${runId}"]`).first(),
-      ).toBeVisible()
+      await expectPlainReplyForRun(page, request, conversationId, runId)
     }
 
     const row = page.locator(
@@ -43,6 +43,10 @@ test.describe('Chat export + in-conversation search (G5/G6)', () => {
     await page.getByRole('button', { name: 'Markdown (.md)' }).click()
     const download = await downloadPromise
     expect(download.suggestedFilename()).toMatch(/^conversation-.*\.md$/)
+
+    const markdown = await streamText(await download.createReadStream())
+    for (const prompt of prompts) expect(markdown).toContain(prompt)
+    expect(markdown.match(/E2E scripted document model is ready\./g)).toHaveLength(2)
 
     await page.locator('textarea[data-moldy-composer-input="true"]').last().click()
     await page.keyboard.press('ControlOrMeta+f')

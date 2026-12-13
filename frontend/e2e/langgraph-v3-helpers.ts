@@ -237,6 +237,30 @@ export async function waitForActiveRun(
   return runId
 }
 
+export async function expectPlainReplyForRun(
+  page: Page,
+  request: APIRequestContext,
+  conversationId: string,
+  runId: string,
+) {
+  const reply = page.locator('[data-moldy-message-role="assistant"]').last()
+  await expect(reply.getByText('E2E scripted document model is ready.', { exact: true })).toBeVisible()
+  await expect.poll(async () => {
+    const id = await reply.getAttribute('data-moldy-message-id')
+    if (!id) return null
+    const links = records(
+      await apiGetJson(
+        request,
+        `${API_BASE}/api/conversations/${conversationId}/run-message-links?message_id=${encodeURIComponent(id)}`,
+      ),
+      'message links',
+    )
+    return links.find((link) => link.message_id === id)?.run_id
+  }).toBe(runId)
+  await expect(reply.locator('[data-chat-streaming="true"]')).toHaveCount(0)
+  await expect(reply.getByTestId('run-summary')).toHaveCount(0)
+}
+
 export async function waitForRunStatus(
   request: APIRequestContext,
   conversationId: string,

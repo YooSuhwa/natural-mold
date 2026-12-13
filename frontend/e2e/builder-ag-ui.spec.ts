@@ -93,7 +93,16 @@ for (const failures of [1, 3]) {
       }
       await route.fulfill({ response })
     })
-    await page.getByRole('button', { name: '최종 승인', exact: true }).click()
+    const [finalResume] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === `/api/conversations/${sessionId}/ag-ui/runs`,
+      ),
+      page.getByRole('button', { name: '최종 승인', exact: true }).click(),
+    ])
+    expect(finalResume.ok()).toBe(true)
+    expect(await finalResume.finished()).toBeNull()
     if (failures === 3) {
       const retry = page.getByRole('alert').getByRole('button', { name: '다시 시도', exact: true })
       await expect(retry).toBeVisible({ timeout: 15_000 })

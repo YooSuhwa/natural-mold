@@ -4407,6 +4407,10 @@
           "name": "Web search",
           "description": "Find relevant web pages."
         },
+        "finalize_skill": {
+          "name": "Save skill",
+          "description": "Save the draft to create a skill or update the existing one."
+        },
         "execute_in_skill": {
           "name": "Run a skill",
           "description": "Perform an operation in a skill."

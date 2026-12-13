@@ -267,7 +267,7 @@ async def test_history_loads_when_the_conversation_id_reads_as_personal_data(
         monkeypatch.setattr(ingress, "required_findings", no_model_findings)
         monkeypatch.setattr(settings, "guardrail_pii_model_url", "http://127.0.0.1:8095")
     await _publish_gate(db, guardrails=guardrails, kr_model=kr_model)
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     _history(monkeypatch)
     for path in _PATHS:
         response = await raw_client.get(f"/api/conversations/{conversation.id}{path}")
@@ -283,7 +283,7 @@ async def test_history_keeps_a_lineage_checkpoint_that_reads_as_a_card_number(
         db, conversation_id=UUID("cdefabcd-fabc-4abc-bcad-abcdefabedca")
     )
     await _publish_gate(db)
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     _history(monkeypatch, checkpoint_id)
     for path in _PATHS:
         response = await raw_client.get(f"/api/conversations/{conversation.id}{path}")
@@ -316,7 +316,7 @@ async def test_run_without_a_receipt_is_listed_by_its_physical_id(
         )
     )
     await _publish_gate(db)
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     _history(monkeypatch)
     response = await raw_client.get(
         f"/api/conversations/{conversation.id}/ag-ui/snapshot?display=true"
