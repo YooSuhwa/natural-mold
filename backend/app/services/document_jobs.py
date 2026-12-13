@@ -279,6 +279,9 @@ class DocumentJobs:
                 return
             previous = (run.metadata_json or {}).get("document_evidence", [])
             unique = {}
+            for item in previous:
+                item.pop("unverified_citation", None)
+                item.pop("cited", None)
             for item in [*previous, *items]:
                 key = (item["ref"]["id"], item.get("page"), item.get("selection"))
                 if key not in unique or not item.get("omitted_reason"):

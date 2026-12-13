@@ -14,6 +14,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
 from app.models.message_attachment import MessageAttachment
 from app.services.artifacts.library import _decode_library_cursor
+from app.services.artifacts.summary import _summary_from_artifact
 
 
 async def list_attachments(
@@ -94,6 +95,8 @@ async def list_versions(
             }
             for v in rows[:limit]
         ],
+        "current": (await _summary_from_artifact(db, artifact)).model_dump(mode="json"),
+        "read_enabled": settings.document_read_v2,
         "revisions_enabled": settings.artifact_revisions,
         "next_cursor": str(rows[limit - 1].version_number) if len(rows) > limit else None,
     }
@@ -166,4 +169,10 @@ async def message_evidence(
         )
     if not run:
         raise file_not_found()
-    return {"items": await evidence_for_run(db, context, run)}
+    return {
+        "items": await evidence_for_run(db, context, run),
+        "unverified_citation": any(
+            item.get("unverified_citation")
+            for item in (run.metadata_json or {}).get("document_evidence", [])
+        ),
+    }

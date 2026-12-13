@@ -52,7 +52,7 @@ from app.agent_runtime.attachment_contract import (
 from app.agent_runtime.attachment_contract import (
     attachment_question as attachment_question,
 )
-from app.agent_runtime.document_tools import DocumentTools
+from app.agent_runtime.document_tools import DocumentTools, verify_citations
 from app.agent_runtime.model_input_receipt import content_digest
 from app.config import settings
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
@@ -547,6 +547,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 )
         result = await handler(request.override(messages=expanded))
         if evidence:
+            verify_citations(result, evidence)
             await self._receipt(evidence)
         return result
 

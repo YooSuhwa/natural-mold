@@ -72,7 +72,7 @@ async def test_document_tools_only_expand_an_authorized_alias(tmp_path):
     )
     expanded = list(request.messages)
     await tools.fit(request, expanded, {file.id: file}, 16000)
-    assert expanded[1].content == "[3쪽] last"
+    assert expanded[1].content == "Cite [doc1:p3] when used.\n[3쪽] last"
     assert request.messages[1].content == handle
     valid = False
     with pytest.raises(ValueError, match="Document unavailable"):
@@ -314,3 +314,21 @@ async def test_budget_omission_cannot_create_citation(tmp_path, db):
     assert set(item) == {"citation_id", "omitted_reason"}
     assert item["citation_id"] != "forged"
     assert item["omitted_reason"] == "budget"
+
+
+def test_answer_citations_require_the_exact_delivered_page_or_range():
+    from langchain_core.messages import AIMessage
+
+    from app.agent_runtime.document_tools import verify_citations
+
+    evidence = [
+        {"alias": "doc1", "page": 3},
+        {"alias": "doc2", "selection": "Second!A2:A121"},
+        {"alias": "doc3", "omitted_reason": "budget"},
+    ]
+    verify_citations(AIMessage(content="결과 [doc1:p3] [doc2:Second!A2:A121]"), evidence)
+    assert evidence[0]["cited"] and evidence[1]["cited"]
+    assert not any(x.get("unverified_citation") for x in evidence)
+    verify_citations(AIMessage(content="잘못된 위치 [doc1:p7] [doc2:A1] [doc3] [doc99]"), evidence)
+    assert not any(x.get("cited") for x in evidence)
+    assert evidence[0]["unverified_citation"]

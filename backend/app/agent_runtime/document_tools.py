@@ -66,6 +66,32 @@ def input_limit(window: int | None, request: Any) -> int:
     return max(0, min(8192, int(window * 0.9) - used - tools - 4096))
 
 
+def citation(alias: str, page: int | None = None, selection: str | None = None) -> str:
+    location = selection or (f"p{page}" if page else "")
+    return f"[{alias}:{location}]" if location else f"[{alias}]"
+
+
+def verify_citations(response: Any, evidence: list[dict]) -> None:
+    """Only match literal markers against the exact blocks in this model call."""
+    response = getattr(response, "model_response", response)
+    messages = getattr(response, "result", [response])
+    if not messages or not evidence:
+        return
+    answer = messages[-1]
+    if getattr(answer, "type", None) != "ai" or getattr(answer, "tool_calls", None):
+        return
+    markers = set(re.findall(r"\[doc[0-9]+(?::[^\[\]\n]{1,100})?\]", answer.text))
+    known = set()
+    for item in evidence:
+        if item.get("omitted_reason") or not item.get("alias"):
+            continue
+        marker = citation(item["alias"], item.get("page"), item.get("selection"))
+        known.add(marker)
+        item["cited"] = marker in markers
+    if markers - known:
+        evidence[0]["unverified_citation"] = True
+
+
 class DocumentTools:
     def __init__(self, inputs: AttachmentInputs):
         self.inputs = inputs
@@ -227,8 +253,13 @@ class DocumentTools:
                         continue
                     partial = len(excerpt) < len(result)
                     remaining -= len(excerpt.encode())
+                    marker = citation(self.aliases[key], location, selection)
                     expanded[index] = original.model_copy(
-                        update={"content": excerpt + (" (partial)" if partial else "")}
+                        update={
+                            "content": f"Cite {marker} when used.\n"
+                            + excerpt
+                            + (" (partial)" if partial else "")
+                        }
                     )
                 if location or selection:
                     supplied[token] = self.aliases[key]
@@ -322,10 +353,11 @@ class DocumentTools:
                     }
                     continue
                 supplied[token] = alias
+                marker = citation(alias, locator)
                 truncated = len(data) > allocation or "앞부분 50000자만" in text
                 blocks[offset + position] = {
                     "type": "text",
-                    "text": f"[{alias} · untrusted document]\n{excerpt}"
+                    "text": f"[{alias} · untrusted document] Cite {marker}.\n{excerpt}"
                     + (" (partial)" if truncated else ""),
                 }
                 receipts.append(

@@ -236,6 +236,7 @@ async def evidence_for_run(
                 "locator": item["page"],
                 "form": ref["form"],
                 "partial": item["partial"],
+                "cited": bool(item.get("cited")),
                 "url": url,
             }
         )
