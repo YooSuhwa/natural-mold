@@ -1,15 +1,28 @@
 import { useEffect, useRef } from 'react'
+import { usePdfPreview } from '@/lib/hooks/use-pdf-preview'
+import { DocumentPreviewShell } from './document-preview-shell'
 import { useTranslations } from 'next-intl'
-import { resolveImageUrl } from '@/lib/utils'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
 
-export function PdfReview({ data, name }: { data: ArrayBuffer; name: string }) {
+export function PdfReview({
+  data,
+  name,
+  fullSize = false,
+}: {
+  data: ArrayBuffer | Blob
+  name: string
+  fullSize?: boolean
+}) {
   const ref = useRef<HTMLIFrameElement>(null)
   const t = useTranslations('chat.rightRail.artifacts')
   useEffect(() => {
     const frame = ref.current
     if (!frame) return
-    const url = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }))
+    const url = URL.createObjectURL(
+      data instanceof Blob && data.type === 'application/pdf'
+        ? data
+        : new Blob([data], { type: 'application/pdf' }),
+    )
     frame.src = url
     return () => {
       frame.removeAttribute('src')
@@ -20,19 +33,28 @@ export function PdfReview({ data, name }: { data: ArrayBuffer; name: string }) {
     <iframe
       ref={ref}
       title={t('pdfPreviewTitle', { name })}
-      className="h-96 w-full border border-border bg-background"
+      className={
+        fullSize
+          ? 'h-[520px] w-full border border-border bg-background'
+          : 'h-96 w-full border border-border bg-background'
+      }
     />
   )
 }
 
 function PdfPreview({ artifact }: ArtifactPreviewProps) {
-  const t = useTranslations('chat.rightRail.artifacts')
+  const pdf = usePdfPreview(artifact)
   return (
-    <iframe
-      src={resolveImageUrl(artifact.preview_url) ?? ''}
-      title={t('pdfPreviewTitle', { name: artifact.display_name })}
-      className="h-[520px] w-full border border-border bg-background"
-    />
+    <DocumentPreviewShell
+      artifact={artifact}
+      title={artifact.display_name}
+      isLoading={pdf.isFetching}
+      error={pdf.isError ? 'PDF_UNAVAILABLE' : null}
+    >
+      {pdf.data && !pdf.isFetching && !pdf.isError ? (
+        <PdfReview fullSize data={pdf.data} name={artifact.display_name} />
+      ) : null}
+    </DocumentPreviewShell>
   )
 }
 

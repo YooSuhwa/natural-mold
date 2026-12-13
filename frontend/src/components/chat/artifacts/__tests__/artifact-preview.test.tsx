@@ -11,8 +11,20 @@ vi.mock('@/lib/api/client', async (importOriginal) => ({
   apiFetchBinary: vi.fn(),
 }))
 
+vi.mock('@rhwp/core', () => ({
+  default: vi.fn(),
+  HwpDocument: class {
+    setDpi = vi.fn()
+    free = vi.fn()
+    pageCount = () => 3
+    renderPageSvg = (index: number) => '<svg>' + index + '</svg>'
+  },
+}))
+
 vi.mock('@/lib/api/artifacts', () => ({
+  getArtifactArrayBuffer: vi.fn(async () => new ArrayBuffer(8)),
   artifactKeys: {
+    binary: (id: string, version: string) => ['binary', id, version],
     content: (artifactId: string | null | undefined, versionId: string | null | undefined) =>
       ['artifacts', 'content', artifactId ?? 'none', versionId ?? 'none'] as const,
   },
@@ -67,7 +79,44 @@ function content(text: string): ArtifactTextContent {
 describe('ArtifactPreview data viewers', () => {
   beforeEach(() => {
     mockedGetArtifactTextContent.mockReset()
+    vi.mocked(apiFetchBinary).mockReset()
   })
+
+  it.each([{ id: 'second' }, { version_id: 'version-2' }])(
+    'starts Hangul previews on the first page after changing %o',
+    async (change) => {
+      const user = userEvent.setup()
+      const file = artifact({
+        extension: 'hwpx',
+        mime_type: 'application/x-hwpx',
+        display_name: '문서.hwpx',
+        artifact_kind: 'document',
+      })
+      vi.stubGlobal('measureTextWidth', vi.fn())
+      vi.stubGlobal(
+        'URL',
+        class extends URL {
+          static createObjectURL = vi.fn(() => 'blob:test')
+          static revokeObjectURL = vi.fn()
+        },
+      )
+      try {
+        const { rerender, unmount } = render(<ArtifactPreview artifact={file} />)
+        await screen.findByRole('img', { name: file.display_name })
+        const next = () => screen.getByRole('button', { name: '다음 페이지' })
+        const previous = () => screen.getByRole('button', { name: '이전 페이지' })
+        await user.click(next())
+        await waitFor(() => expect(previous()).toBeEnabled())
+        rerender(<ArtifactPreview artifact={{ ...file, ...change, display_name: '다음.hwpx' }} />)
+        await screen.findByRole('img', { name: '다음.hwpx' })
+        await waitFor(() => expect(previous()).toBeDisabled())
+        expect(next()).toBeEnabled()
+        unmount()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    },
+  )
 
   it('renders csv content as a table preview', async () => {
     mockedGetArtifactTextContent.mockResolvedValue(content('name,score\nAda,10\nLinus,8'))
@@ -154,24 +203,61 @@ describe('ArtifactPreview data viewers', () => {
     await waitFor(() => expect(screen.getByText('const answer = 42')).toBeInTheDocument())
   })
 
-  it('uses preview urls for embeddable pdf and media artifacts', () => {
+  const pdf = artifact({
+    artifact_kind: 'pdf',
+    extension: 'pdf',
+    mime_type: 'application/pdf',
+    preview_url: '/api/artifacts/artifact-1/content?version_id=version-1',
+  })
+
+  it.each(['denied', 'wrong type', 'missing header'])(
+    'keeps %s responses out of the PDF frame',
+    async (reason) => {
+      const api = vi.mocked(apiFetchBinary)
+      if (reason === 'denied') api.mockRejectedValueOnce(new Error('rhwp internal'))
+      else
+        api.mockResolvedValueOnce(
+          new Blob([reason === 'wrong type' ? '%PDF-1.7' : 'rhwp internal'], {
+            type: reason === 'wrong type' ? 'text/html' : 'application/pdf',
+          }),
+        )
+      const { container } = render(<ArtifactPreview artifact={pdf} />)
+      await screen.findByRole('alert')
+      expect(screen.queryByText(/rhwp/i)).not.toBeInTheDocument()
+      expect(container.querySelector('iframe')).toBeNull()
+    },
+  )
+
+  it('checks the versioned PDF before opening it and releases it on close', async () => {
+    const revoke = vi.fn()
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = vi.fn(() => 'blob:checked')
+        static revokeObjectURL = revoke
+      },
+    )
+    try {
+      vi.mocked(apiFetchBinary).mockResolvedValueOnce(
+        new Blob(['%PDF-1.7'], { type: 'application/pdf' }),
+      )
+      const { container, unmount } = render(<ArtifactPreview artifact={pdf} />)
+      await waitFor(() =>
+        expect(container.querySelector('iframe')).toHaveAttribute('src', 'blob:checked'),
+      )
+      expect(apiFetchBinary).toHaveBeenCalledWith(
+        'http://localhost:8001' + pdf.preview_url,
+        expect.any(AbortSignal),
+      )
+      unmount()
+      expect(revoke).toHaveBeenCalledWith('blob:checked')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('uses preview urls for embeddable media artifacts', () => {
     const { container, rerender } = render(
-      <ArtifactPreview
-        artifact={artifact({
-          artifact_kind: 'pdf',
-          extension: 'pdf',
-          mime_type: 'application/pdf',
-          preview_url: '/api/artifacts/artifact-1/content',
-          download_url: '/api/artifacts/artifact-1/download',
-        })}
-      />,
-    )
-
-    expect(container.querySelector('iframe')?.getAttribute('src')).toBe(
-      'http://localhost:8001/api/artifacts/artifact-1/content',
-    )
-
-    rerender(
       <ArtifactPreview
         artifact={artifact({
           artifact_kind: 'video',

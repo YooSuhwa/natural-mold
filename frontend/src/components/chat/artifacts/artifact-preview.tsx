@@ -77,7 +77,7 @@ export function ArtifactPreview({
       isLoadingText: textQuery.isLoading,
       largeText: textQuery.data?.truncated,
     })
-    if (!['markdown', 'html', 'pdf'].includes(provider.id)) return content
+    if (!['markdown', 'html'].includes(provider.id)) return content
     return (
       <DocumentPreviewShell
         artifact={artifact}
@@ -89,10 +89,15 @@ export function ArtifactPreview({
     )
   }
 
+  const previewKey = JSON.stringify([
+    !!textLoader,
+    artifact.id,
+    artifact.version_id ?? artifact.sha256,
+  ])
   if (textQuery.data?.truncated) {
     return (
       <PartialPreview
-        key={JSON.stringify([!!textLoader, artifact.id, artifact.version_id])}
+        key={previewKey}
         artifact={artifact}
         upload={!!textLoader}
         preview={textQuery.data}
@@ -100,7 +105,11 @@ export function ArtifactPreview({
       />
     )
   }
-  return <div className="space-y-3">{renderContent(textQuery.data ?? null)}</div>
+  return (
+    <div key={previewKey} className="space-y-3">
+      {renderContent(textQuery.data ?? null)}
+    </div>
+  )
 }
 
 function PartialPreview({

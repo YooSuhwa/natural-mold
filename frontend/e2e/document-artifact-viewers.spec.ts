@@ -1403,13 +1403,13 @@ test.describe('Document artifact viewers', () => {
         ],
       ] as const) {
         const { buffer } = await make('generate-office', {
-          title: '신청 안내',
+          title: base,
           document: { kind, ...body },
         })
         samples.push({ kind, mimeType: office + mime, buffer })
       }
       const { result, buffer } = await make('generate-hwpx', {
-        title: '한글 신청 안내',
+        title: base,
         paragraphs: ['봄 일정'],
       })
       samples.push({ kind: 'hwpx', mimeType: 'application/x-hwpx', buffer })
@@ -1460,8 +1460,7 @@ test.describe('Document artifact viewers', () => {
     }
     await page.reload()
     await expect(composer).toBeEnabled()
-    const verify = async ({ kind, name }: (typeof originals)[number]) => {
-      const dialog = page.getByRole('dialog', { name, exact: true })
+    const verifyBody = async (dialog: Locator, { kind, name }: (typeof originals)[number]) => {
       await expect(dialog).toHaveCount(1)
       await expect(dialog.getByText(/\bv0\b|GenOffice|rhwp/i)).toHaveCount(0)
       if (kind === 'docx') {
@@ -1475,8 +1474,16 @@ test.describe('Document artifact viewers', () => {
         await page.setViewportSize({ width: 1440, height: 850 })
       } else if (kind === 'html')
         await expect(dialog.frameLocator('iframe').getByText('봄 일정')).toBeVisible()
-      else if (kind === 'pdf') await expect(dialog.locator('iframe[src]')).toBeVisible()
-      else if (kind === 'pptx')
+      else if (kind === 'pdf') {
+        const frame = dialog.locator('iframe[src^="blob:"]')
+        await expect(frame).toBeVisible()
+        expect(
+          await frame.evaluate(async (element: HTMLIFrameElement) => {
+            const file = await (await fetch(element.src)).blob()
+            return [file.type, await file.slice(0, 5).text()]
+          }),
+        ).toEqual(['application/pdf', '%PDF-'])
+      } else if (kind === 'pptx')
         await expect
           .poll(() => visibleCanvasPixelCount(dialog.getByTestId('pptx-preview-canvas')))
           .toBeGreaterThan(100)
@@ -1484,6 +1491,10 @@ test.describe('Document artifact viewers', () => {
         await expect(dialog.getByRole('img', { name })).toBeVisible({ timeout: 20000 })
       else await expect(dialog.getByText('봄 일정').first()).toBeVisible()
       expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    }
+    const verify = async (sample: (typeof originals)[number]) => {
+      const dialog = page.getByRole('dialog', { name: sample.name, exact: true })
+      await verifyBody(dialog, sample)
       await page.keyboard.press('Escape')
       await expect(dialog).not.toBeVisible()
     }
@@ -1515,6 +1526,80 @@ test.describe('Document artifact viewers', () => {
     for (const id of [room.id, review.id]) {
       expect(await getJson(api, API_BASE + '/api/conversations/' + id + '/artifacts')).toEqual([])
     }
+    const attached = await getJson<{ id: string; name: string }[]>(
+      api,
+      API_BASE + '/api/conversations/' + room.id + '/files',
+    )
+    const names: typeof originals = []
+    for (const sample of originals) {
+      if (sample.kind === 'md' || sample.kind === 'html') {
+        const file = attached.find((f) => f.name === sample.name)
+        if (!file) throw Error('Missing original')
+        await postJson(api, API_BASE + '/api/documents/working-copies', setup.csrfHeaders, {
+          source_attachment_id: file.id,
+          expected_sha256: createHash('sha256').update(sample.buffer).digest('hex'),
+          request_id: randomUUID(),
+          target_conversation_id: room.id,
+          intent: 'resume',
+        })
+        names.push(sample)
+      } else names.push({ ...sample, name: base + '.' + sample.kind })
+    }
+    await page.goto('/artifacts')
+    const show = async (sample: (typeof names)[number]) => {
+      const title = page.getByRole('heading', { name: sample.name, exact: true })
+      const target = page
+        .getByRole('button')
+        .filter({ has: page.getByText(sample.name, { exact: true }) })
+        .last()
+      await expect(target).toBeVisible({ timeout: 20000 })
+      await target.click()
+      await expect(title).toBeVisible()
+      const panel = page.locator('section').filter({ has: title }).last()
+      return panel
+    }
+    for (const sample of names) {
+      const panel = await show(sample)
+      await verifyBody(panel, sample)
+      await checkPreviewZoom(panel)
+      const smaller = panel.getByRole('button', { name: '축소', exact: true })
+      await smaller.focus()
+      await page.keyboard.press('Tab')
+      await expect(panel.getByRole('button', { name: '확대', exact: true })).toBeFocused()
+      await panel
+        .locator('[data-slot="document-body"]')
+        .click({ button: 'right', position: { x: 3, y: 3 } })
+      await expect(page.getByRole('menu')).toHaveCount(0)
+      await expect(panel.getByText(/genoffice|rhwp/i)).toHaveCount(0)
+    }
+    const contents = /\/api\/(?:conversations\/[^/]+\/)?artifacts\/[^/]+\/content(?:\?.*)?$/
+    await page.route(contents, (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ status: 404, json: { detail: 'GenOffice rhwp internal' } })
+        : route.continue(),
+    )
+    await page.reload()
+    for (const sample of names) {
+      const panel = await show(sample)
+      await expect(panel.getByRole('alert').first()).toBeVisible({ timeout: 15000 })
+      await expect(panel.getByText(/genoffice|rhwp|봄 일정/i)).toHaveCount(0)
+      await expect(panel.locator('[data-slot="document-body"]')).toHaveCount(0)
+    }
+    await page.unroute(contents)
+    await page.reload()
+    for (const sample of names) {
+      await verifyBody(await show(sample), sample)
+    }
+    expect(
+      (await getJson<ArtifactRow[]>(api, API_BASE + '/api/conversations/' + room.id + '/artifacts'))
+        .map((row) => row.display_name)
+        .sort(),
+    ).toEqual(
+      originals
+        .slice(0, 2)
+        .map((x) => x.name)
+        .sort(),
+    )
   })
 
   test('limits access to uploaded Hangul pages when text extraction fails', async ({ page }) => {
