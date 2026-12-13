@@ -238,6 +238,31 @@ async def test_create_run_translates_active_unique_race_to_conflict(
 
 
 @pytest.mark.asyncio
+async def test_completion_does_not_mark_a_transferred_conversation_unread(db: AsyncSession) -> None:
+    agent, conv = await _seed_agent_and_conversation(db)
+    run = await conversation_run_service.create_run(
+        db,
+        conversation_id=conv.id,
+        agent_id=agent.id,
+        context=unit_context(agent.user_id),
+        source="chat",
+        input_preview="hello",
+    )
+    run.run_source = "CHAT"
+    await conversation_run_service.transition_run(db, run, "running")
+    new_owner = User(id=uuid.uuid4(), email="recipient@example.com", name="Recipient")
+    db.add(new_owner)
+    await db.flush()
+    conv.user_id = new_owner.id
+    await db.flush()
+
+    await conversation_run_service.transition_run(db, run, "completed")
+    await db.refresh(conv)
+    assert conv.unread_count == 0
+    assert conv.last_unread_at is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("status", "source", "expected"),
     [

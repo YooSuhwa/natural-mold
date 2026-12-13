@@ -50,8 +50,6 @@ class ToolResultIndex:
             key = event["thread_id"], event["run_id"], tuple(event["namespace"]), call
             data = (source or event)["data"]
             failed = data.get("status") == "error" or data.get("event") == "tool-error"
-            # A native finish may carry a structured result before the final tool
-            # message supplies its display text. Never register files a second time.
             if source is None:
                 if failed or not output or self._awaiting_text.get(key) != name:
                     return [], next_seq

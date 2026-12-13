@@ -13,6 +13,7 @@ from sqlalchemy import inspect, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.base import NO_VALUE
 
+from app.authz.conversation_run_scope import origin_conversation_scope
 from app.jobs import wake
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, RUN_TERMINAL_STATUSES, ConversationRun
@@ -100,7 +101,6 @@ async def transition_run(
         await clear_private_delivery(db, run)
     await project_owned_envelopes(db, run, api_answer=api_answer)
     await db.flush()
-    # A terminal transition holds the run lock. Replaying a stream must not create another notice.
     if (
         status == "completed"
         and run.run_source == "CHAT"
@@ -111,11 +111,7 @@ async def transition_run(
         await db.execute(
             update(Conversation)
             .where(
-                Conversation.id == run.conversation_id,
-                Conversation.user_id == run.user_id,
-                Conversation.agent_id == run.agent_id,
-                Conversation.org_id == run.org_id,
-                Conversation.tenant_id == run.tenant_id,
+                origin_conversation_scope(run),
                 Conversation.source == "ui",
                 Conversation.last_activity_source == "user",
                 Conversation.agent_lifecycle_state != "purged",
