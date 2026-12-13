@@ -11,6 +11,7 @@ from collections.abc import AsyncGenerator, Callable
 from functools import partial
 from typing import Any
 
+from app.agent_runtime.attachment_contract import watch_document_hold
 from app.agent_runtime.goal_sandbox_scope import goal_sandbox_scope
 from app.agent_runtime.journal_continuity import committed_journal_scope
 from app.agent_runtime.openai_prompt_cache import conversation_prompt_cache
@@ -255,6 +256,7 @@ async def _run_conversation(
             goal_sandbox_scope(str(run_id), run_goal_sandbox),
             stream_attempt_owner(_execution_target(run_id, conversation_id, cfg), registry),
             watch_refused_input() as refused_input,
+            watch_document_hold() as document_errors,
         ):
             async for chunk in (start.executor or executor_fn)(
                 cfg,
@@ -277,6 +279,10 @@ async def _run_conversation(
             record = ctx.error_sink[0]
             error_code = run_error_code(record.error, "stream_error")
             error_message = _redact_run_error_message(record.message or "", cfg.secret_values)
+        elif document_errors:
+            final_status = "failed"
+            error_code = "document_input_incomplete"
+            error_message = document_errors[0]
         elif worker_attr("has_interrupt_events")(ctx.trace_sink):
             final_status = "interrupted"
             interrupt_id = worker_attr("interrupt_id_from_events")(ctx.trace_sink)

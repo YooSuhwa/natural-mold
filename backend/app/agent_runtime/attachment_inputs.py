@@ -48,6 +48,7 @@ from app.agent_runtime.attachment_contract import (
 )
 from app.agent_runtime.attachment_contract import (
     _refs_of,
+    note_document_hold,
 )
 from app.agent_runtime.attachment_contract import (
     attachment_question as attachment_question,
@@ -544,17 +545,15 @@ class AttachmentInputMiddleware(AgentMiddleware):
         if unavailable:
             if self._hold:
                 await self._hold(list(active), choices)
-            return ModelResponse(
-                result=[
-                    AIMessage(
-                        content=(
-                            "필요한 문서를 모두 읽지 못해 답변을 보류했습니다. "
-                            "파일 상태와 입력 한도를 확인해 주세요. "
-                            "읽힌 범위만 사용하려면 아래에서 자료를 선택하고 다시 질문해 주세요."
-                        )
-                    )
-                ]
-            )
+            message = "필요한 문서를 모두 읽지 못해 답변을 보류했습니다. "
+            if not self._window:
+                message += "모델의 입력 한도를 설정한 뒤 다시 시도해 주세요."
+            elif choices and settings.document_read_v2:
+                message += "읽힌 범위만 사용하려면 아래에서 자료를 선택하고 다시 질문해 주세요."
+            else:
+                message += "파일 상태와 입력 한도를 확인하고 다시 시도해 주세요."
+            note_document_hold(message)
+            return ModelResponse(result=[AIMessage(content=message)])
         for message in expanded:
             projection = message.response_metadata.get(STEER_ATTACHMENT_PROJECTION)
             if projection:

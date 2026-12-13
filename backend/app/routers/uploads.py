@@ -35,6 +35,7 @@ from app.schemas.artifact import ArtifactTextContent
 from app.schemas.upload import UploadResponse
 from app.services.document_jobs import (
     DOCUMENT_MIMES,
+    MAX_WORKER_BYTES,
     document_mime,
     enabled_formats,
     ocr_available,
@@ -145,6 +146,8 @@ async def create_upload(
         mime = await asyncio.to_thread(document_mime, file.filename or "", mime, contents)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="invalid document") from exc
+    if mime in enabled_formats().values() and len(contents) > MAX_WORKER_BYTES:
+        raise HTTPException(status_code=413, detail="document exceeds reader limit")
     if not _is_allowed(mime) and not (
         mime in enabled_formats().values() and await asyncio.to_thread(worker_available)
     ):
@@ -254,5 +257,6 @@ async def document_capabilities(context: OrgContext = Depends(get_org_context)) 
         "revisions": settings.artifact_revisions,
         "range_tools": settings.document_range_tools,
         "max_bytes": settings.upload_max_bytes,
+        "document_max_bytes": min(settings.upload_max_bytes, MAX_WORKER_BYTES),
         "ocr": await asyncio.to_thread(ocr_available),
     }

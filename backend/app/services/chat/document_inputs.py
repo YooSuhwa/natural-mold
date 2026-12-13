@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import re
+import subprocess
 import uuid
 from collections.abc import Collection, Mapping
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -233,7 +238,16 @@ async def _available(
             if not row or row.conversation_id != run.conversation_id:
                 raise ResourceContextNotFoundError()
             path = upload_file_path(row.storage_path, row.tenant_id)
-            if await _sha256_file(path) != ref.get("content_sha256"):
+            expected = ref.get("content_sha256") or row.content_sha256
+            actual = await _sha256_file(path)
+            if (expected and actual != expected) or (
+                not expected
+                and (
+                    row.filename != ref.get("filename")
+                    or row.mime_type != ref.get("mime_type")
+                    or (await asyncio.to_thread(path.stat)).st_size != row.size_bytes
+                )
+            ):
                 raise ResourceContextNotFoundError()
     except (OSError, ValueError, ResourceContextNotFoundError):
         return False
@@ -284,17 +298,92 @@ async def interrupted_documents_available(
     verified = set()
     for ref in refs:
         digest = ref.get("content_sha256")
-        if not digest:
-            continue
-        key = (ref["id"], digest)
+        key = (
+            ref["id"],
+            digest,
+            ref.get("document_kind"),
+            ref.get("source_id"),
+            ref.get("source_conversation"),
+        )
         if key not in verified and not await _available(db, context, run, ref):
             return False
         verified.add(key)
     return True
 
 
+def _citation_id(run: ConversationRun, item: dict) -> str:
+    return str(
+        uuid.uuid5(run.id, f"{item['ref']['id']}:{item.get('page')}:{item.get('selection')}")
+    )
+
+
+async def read_evidence_excerpt(
+    db: AsyncSession,
+    context: OrgContext,
+    run: ConversationRun,
+    records: list[dict],
+    citation_id: uuid.UUID,
+) -> str:
+    from app.agent_runtime.document_tools import sheet_range
+    from app.error_codes import file_not_found
+    from app.services.document_jobs import document_mime, parse_document
+
+    item = next((i for i in records if _citation_id(run, i) == str(citation_id)), None)
+    if (
+        not item
+        or not item.get("range_sha256")
+        or item.get("partial")
+        or item.get("omitted_reason")
+    ):
+        raise file_not_found()
+    ref = item["ref"]
+    key = ref["id"]
+    selected = item["selection"]
+    source = {
+        "source_id": key,
+        "source_conversation": str(run.conversation_id),
+        "document_kind": "file",
+        **ref,
+    }
+    try:
+        file = (await resolve_documents(db, context, [source]))[key]
+        data = await asyncio.to_thread(file.path.read_bytes)
+        if hashlib.sha256(data).hexdigest() != ref["content_sha256"]:
+            raise file_not_found()
+        if match := re.fullmatch(r"L([1-9]\d*)–([1-9]\d*)", selected):
+            first, last = map(int, match.groups())
+            if ref["form"] == "document":
+                await asyncio.to_thread(document_mime, file.filename, file.mime_type, data)
+                text, _ = await parse_document(data, Path(file.filename).suffix.lower())
+            else:
+                text = data.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+            excerpt = "\n".join(text.splitlines()[first - 1 : last])
+        elif file.filename.lower().endswith(".xlsx") and "!" in selected:
+            sheet, address = selected.rsplit("!", 1)
+            excerpt = await asyncio.to_thread(sheet_range, data, sheet, address)
+        else:
+            raise file_not_found()
+    except (
+        ValueError,
+        OSError,
+        TimeoutError,
+        subprocess.SubprocessError,
+        ResourceContextNotFoundError,
+    ) as exc:
+        raise file_not_found() from exc
+    if hashlib.sha256(excerpt.encode()).hexdigest() != item["range_sha256"] or not await _available(
+        db, context, run, ref
+    ):
+        raise file_not_found()
+    return excerpt
+
+
 async def evidence_for_run(
-    db: AsyncSession, context: OrgContext, run: ConversationRun, records: list[dict] | None = None
+    db: AsyncSession,
+    context: OrgContext,
+    run: ConversationRun,
+    records: list[dict] | None = None,
+    message_id: uuid.UUID | None = None,
 ) -> list[dict]:
     items = []
     if records is None:
@@ -303,7 +392,7 @@ async def evidence_for_run(
         ref = item["ref"]
         key = ref["id"]
         selection = item.get("selection")
-        citation_id = str(uuid.uuid5(run.id, f"{key}:{item.get('page')}:{selection}"))
+        citation_id = _citation_id(run, item)
         if reason := item.get("omitted_reason"):
             items.append({"citation_id": citation_id, "omitted_reason": reason})
             continue
@@ -313,6 +402,11 @@ async def evidence_for_run(
         url = f"/api/uploads/{key}"
         if ref.get("document_kind") == "artifact":
             url = f"/api/artifacts/{ref['source_id']}/download?version_id={key}"
+        if selection and item.get("range_sha256") and not item["page"]:
+            url = (
+                f"/api/conversations/{run.conversation_id}/messages/{message_id or run.id}"
+                f"/evidence?citation_id={citation_id}"
+            )
         if item["page"]:
             url += f"#page={item['page']}"
         items.append(

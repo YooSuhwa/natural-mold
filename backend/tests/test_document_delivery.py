@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AnyMessage, ToolMessage
 
 from app.agent_runtime.document_tools import DocumentTools, verify_citations
 from app.services.document_jobs import ExtractedText
@@ -30,7 +30,7 @@ async def call(file, form, *, window=64000, question="비교", later=None, **kwa
         ),
         context_window=window,
     )
-    messages = [_human(question, [_ref(file, form)])]
+    messages: list[AnyMessage] = [_human(question, [_ref(file, form)])]
     if later:
         messages.extend([AIMessage(content="보류"), _human(later, [])])
     handler = AsyncMock(return_value=AIMessage(content="ok [doc1]"))
@@ -48,10 +48,11 @@ async def call(file, form, *, window=64000, question="비교", later=None, **kwa
 async def test_exact_text_or_no_call(tmp_path, window):
     f = _file(tmp_path, "ok.txt", "text/plain", b"ACTUAL-669")
     handler, _ = await call(f, "text", window=window)
-    if window == 512:
+    if window in {None, 512}:
         handler.assert_not_awaited()
     else:
-        assert handler.await_count == 1
+        assert handler.await_count == 1 and handler.await_args
+        assert "use as evidence" in str(handler.await_args.args[0].messages[0].content)
         assert "ACTUAL-669" in str(handler.await_args.args[0].messages[0].content)
 
 
@@ -74,6 +75,7 @@ async def test_partial_never_uses_natural_language_as_consent(tmp_path, later):
         parse=AsyncMock(return_value=text),
     )
     if later:
+        assert handler.await_args
         assert "PARTIAL-669" not in str(handler.await_args.args[0].messages[0].content)
     else:
         handler.assert_not_awaited()
@@ -106,3 +108,10 @@ async def test_full_range_must_reach_model_before_citation(tmp_path):
     assert "Cite [doc1:L1–2]" not in expanded[-1].content
     verify_citations(AIMessage(content="answer [doc1:L1–2]"), receipts)
     assert receipts[0]["unverified_citation"] and not receipts[0].get("cited")
+
+
+@pytest.mark.asyncio
+async def test_requested_blank_page_must_not_be_cited(tmp_path):
+    f = _file(tmp_path, "two.pdf", "application/pdf", _pdf("first", ""))
+    handler, _ = await call(f, "pdf", question="2쪽을 읽어줘")
+    handler.assert_not_awaited()

@@ -337,6 +337,7 @@ export function buildAgUiChatRepository(
     (!snapshot.selectedPhysicalRunId || snapshot.selectedPhysicalRunId === failed) &&
     snapshot.runStatus === 'failed' &&
     snapshot.errorCode !== 'model_refused' &&
+    snapshot.errorCode !== 'document_input_incomplete' &&
     !snapshot.activeRunId &&
     !snapshot.interruptRunId
   ) {

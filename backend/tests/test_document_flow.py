@@ -341,10 +341,12 @@ async def test_failed_document_reselection_requires_original_digest(
     await asyncio.to_thread(Path(rec.storage_path).write_text, "different")
     status = (await run_documents(db, context, cid, rid))["items"][0]
     assert not status["retryable"] and "retry_reference" not in status
+    assert "ref_key" not in status and "job_id" not in status
     await db.delete(rec)
     await db.flush()
     status = (await run_documents(db, context, cid, rid))["items"][0]
     assert not status["retryable"] and "retry_reference" not in status
+    assert "ref_key" not in status and "job_id" not in status
 
 
 @pytest.mark.asyncio
@@ -383,6 +385,7 @@ async def test_selection_is_bound_to_run_revision_and_source(
     run.metadata_json = {"attachment_inputs": {"items": [ref]}}
     await db.commit()
     monkeypatch.setattr(document_jobs, "tenant_sessions", lambda _: TestSession)
+    monkeypatch.setattr(document_jobs.settings, "document_read_v2", True)
     jobs = document_jobs.DocumentJobs(context, cid, rid)
     await jobs.hold([key], {key: "a" * 64})
     await db.refresh(run)
@@ -400,6 +403,19 @@ async def test_selection_is_bound_to_run_revision_and_source(
     snapshot = await resolver.resolve(request)
     assert document_refs(snapshot, False)[0]["approved_block"] == "a" * 64
     assert snapshot.resources[0].to_public_reference() == item
+    from app.services.steer_inputs import same_references
+
+    assert not same_references(
+        snapshot.model_dump(mode="json"),
+        ChatResourceContextRequest.model_validate({"resources": [{"kind": "file", "id": key}]}),
+    )
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "document_read_v2", False)
+    with pytest.raises(ResourceContextNotFoundError):
+        await resolver.resolve(request)
+    await resolver.reauthorize(snapshot)
+    monkeypatch.setattr(settings, "document_read_v2", True)
     for field, value in [("blocks", ["b" * 64]), ("run_id", str(uuid.uuid4())), ("revision", 77)]:
         changed = {**item, "document_selection": {**item["document_selection"], field: value}}
         with pytest.raises(ResourceContextNotFoundError):
@@ -425,3 +441,80 @@ async def test_search_attachment_by_conversation(db: AsyncSession, tmp_path: Pat
     await db.flush()
     result = await list_attachments(db, unit_context(TEST_USER_ID), "출장보고서_5%", None, 10)
     assert [item["id"] for item in result["items"]] == [rec.id]
+
+
+@pytest.mark.asyncio
+async def test_old_approval_checks_the_original_attachment(db: AsyncSession, tmp_path: Path):
+    from app.models.conversation_run import ConversationRun
+    from app.services.chat.document_inputs import interrupted_documents_available
+    from tests.integration._seed import seed_conversation_with_agent
+    from tests.test_attachment_inputs import _seed_run
+
+    cid = await seed_conversation_with_agent()
+    rid = await _seed_run(cid, supports_vision=False)
+    rec = await seed_context_attachment(db, cid, tmp_path)
+    run = await db.get(ConversationRun, rid)
+    assert run
+    context = unit_context(TEST_USER_ID)
+    run.metadata_json = {
+        "attachment_inputs": {
+            "items": [
+                {
+                    "id": str(rec.id),
+                    "form": "text",
+                    "filename": rec.filename,
+                    "mime_type": rec.mime_type,
+                }
+            ]
+        }
+    }
+    await db.flush()
+    assert await interrupted_documents_available(db, context, run)
+    await db.delete(rec)
+    await db.flush()
+    assert not await interrupted_documents_available(db, context, run)
+
+
+@pytest.mark.asyncio
+async def test_range_link_reads_only_the_pinned_excerpt(db: AsyncSession, tmp_path: Path):
+    from app.models.conversation_run import ConversationRun
+    from app.services.documents import message_evidence
+    from tests.integration._seed import seed_conversation_with_agent
+    from tests.test_attachment_inputs import _seed_run
+
+    cid = await seed_conversation_with_agent()
+    rid = await _seed_run(cid, supports_vision=False)
+    rec = await seed_context_attachment(db, cid, tmp_path)
+    path = Path(rec.storage_path)
+    data = b"unrelated\nRIGHT HERE\nother"
+    await asyncio.to_thread(path.write_bytes, data)
+    run = await db.get(ConversationRun, rid)
+    assert run
+    context = unit_context(TEST_USER_ID)
+    ref = {
+        "id": str(rec.id),
+        "form": "text",
+        "filename": rec.filename,
+        "mime_type": rec.mime_type,
+        "content_sha256": hashlib.sha256(data).hexdigest(),
+    }
+    item = {
+        "ref": ref,
+        "partial": False,
+        "selection": "L2–2",
+        "page": None,
+        "cited": True,
+        "range_sha256": hashlib.sha256(b"RIGHT HERE").hexdigest(),
+    }
+    run.metadata_json = {"document_evidence": [item]}
+    await db.flush()
+    source = (await message_evidence(db, context, cid, rid))["items"][0]
+    assert source["url"].endswith("/evidence?citation_id=" + source["citation_id"])
+    assert "RIGHT HERE" not in str(source)
+    assert (await message_evidence(db, context, cid, rid, uuid.UUID(source["citation_id"])))[
+        "excerpt"
+    ] == "RIGHT HERE"
+    await db.delete(rec)
+    await db.flush()
+    with pytest.raises(NotFoundError):
+        await message_evidence(db, context, cid, rid, uuid.UUID(source["citation_id"]))

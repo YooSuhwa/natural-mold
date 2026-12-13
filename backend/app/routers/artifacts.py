@@ -380,20 +380,29 @@ async def run_documents(
 
 @router.get(
     "/api/conversations/{conversation_id}/messages/{message_id}/evidence",
+    response_model=None,
     dependencies=[Depends(owned_conversation)],
 )
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def message_evidence(
     conversation_id: uuid.UUID,
     message_id: str,
+    citation_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
-) -> dict:
+) -> dict | Response:
     from app.agent_runtime.message_utils import parse_msg_id
 
-    return await documents.message_evidence(
-        db, context, conversation_id, parse_msg_id(message_id, conversation_id, 0)
+    payload = await documents.message_evidence(
+        db, context, conversation_id, parse_msg_id(message_id, conversation_id, 0), citation_id
     )
+    if citation_id:
+        return Response(
+            content=payload["excerpt"],
+            media_type="text/plain",
+            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+        )
+    return payload
 
 
 @router.get("/api/artifacts/{artifact_id}/versions/{version_id}/fields")

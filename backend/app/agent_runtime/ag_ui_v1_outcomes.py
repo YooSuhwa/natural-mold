@@ -32,6 +32,7 @@ PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
     "pending_input_unavailable",
     "partial_model_stream",
     "model_refused",
+    "document_input_incomplete",
     "recovery_authority_revoked",
     "recovery_checkpoint_unavailable",
     "recovery_disabled",
@@ -222,6 +223,7 @@ def run_terminal_event(
             "recovery_effect_unconfirmed": "Confirm whether the previous action took effect.",
             "partial_model_stream": "The model response stopped after partial output.",
             "worker_lost": "The worker stopped before this run could finish.",
+            "document_input_incomplete": "Required document input was incomplete.",
             "model_refused": "The model provider declined to answer this request.",
         }
         return RunErrorEvent(

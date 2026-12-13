@@ -17,11 +17,12 @@ export function useDocumentStatus(
     queryFn: () =>
       apiFetch<{
         items: Array<{
-          job_id: string
+          job_id?: string
           retry_reference?: ResourceContextReference
           status:
             | 'ready'
             | 'failed'
+            | 'unavailable'
             | 'partial'
             | 'canceled'
             | 'queued'

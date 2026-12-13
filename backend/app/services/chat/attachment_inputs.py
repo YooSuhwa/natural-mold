@@ -270,17 +270,18 @@ def scoped_attachment_loader(
 ) -> AttachmentInputs:
     """Rebuild the scoped reader without treating later uploads as the initial snapshot."""
     resolver = DescriptionRun.for_run(context, conversation_id, run_id)
+    jobs = DocumentJobs(context, conversation_id, run_id)
     return AttachmentInputs(
         files or {},
         supports_vision,
         resolver.model_note,
         load=_later_uploads(context, conversation_id, prior, required),
         skipped=skipped,
-        hold=DocumentJobs(context, conversation_id, run_id).hold,
-        receipt=DocumentJobs(context, conversation_id, run_id).receipt,
+        hold=jobs.hold,
+        receipt=jobs.receipt,
         render=render_pdf_page,
-        recognize=DocumentJobs(context, conversation_id, run_id).recognize,
-        parse=DocumentJobs(context, conversation_id, run_id).read,
+        recognize=jobs.recognize,
+        parse=jobs.read,
     )
 
 

@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
+from app.config import settings
 from app.guardrails.history import has_refusal_record, model_copy
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.schemas.chat_resource_context import (
@@ -193,7 +194,7 @@ class ChatResourceContextResolver:
         document = self._dependencies.defer_documents and (
             loaded.reference.kind in {"artifact", "file"}
         )
-        if loaded.reference.document_selection and not document:
+        if loaded.reference.document_selection and (not document or not settings.document_read_v2):
             raise ResourceContextNotFoundError()
         await check_selection(
             self._db,

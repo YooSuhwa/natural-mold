@@ -127,20 +127,27 @@ async def run_documents(
     fields = {"job_id", "ref_key", "revision", "attempt", "status", "warnings", "retryable"}
     items = []
     for key, job in (run.metadata_json or {}).get("document_jobs", {}).items():
+        ref = await retry_reference(db, context, run, key)
+        if not ref:
+            items.append({"status": "unavailable", "retryable": False})
+            continue
         item = {k: v for k, v in job.items() if k in fields}
         if job.get("status") == "failed" or key in (run.metadata_json or {}).get(
             "document_hold", {}
         ):
-            ref = await retry_reference(db, context, run, key)
-            item["retryable"] = bool(ref)
-            if ref:
+            item["retryable"] = settings.document_read_v2 or "document_selection" not in ref
+            if item["retryable"]:
                 item["retry_reference"] = ref
         items.append(item)
     return {"items": items}
 
 
 async def message_evidence(
-    db: AsyncSession, context: OrgContext, conversation_id: UUID, message_id: UUID
+    db: AsyncSession,
+    context: OrgContext,
+    conversation_id: UUID,
+    message_id: UUID,
+    citation_id: UUID | None = None,
 ) -> dict:
     from app.authz.conversation_run_scope import private_run_predicate
     from app.models.conversation_run import ConversationRun
@@ -177,7 +184,11 @@ async def message_evidence(
     records = meta.get("document_evidence", [])
     if message_id != run.id:
         records = meta.get("document_answers", {}).get(str(message_id), [])
+    if citation_id:
+        from app.services.chat.document_inputs import read_evidence_excerpt
+
+        return {"excerpt": await read_evidence_excerpt(db, context, run, records, citation_id)}
     return {
-        "items": await evidence_for_run(db, context, run, records),
+        "items": await evidence_for_run(db, context, run, records, message_id),
         "unverified_citation": any(item.get("unverified_citation") for item in records),
     }

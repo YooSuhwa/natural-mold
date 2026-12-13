@@ -184,7 +184,15 @@ async def authorize_queued_extras(
 
 def _identity(item: Any) -> tuple[object, ...]:
     """What the sender chose; the label and role are display fields the server fills."""
-    return (item.kind, item.id, item.version_id, item.message_id, item.quote, item.comment)
+    return (
+        item.kind,
+        item.id,
+        item.version_id,
+        item.message_id,
+        item.quote,
+        item.comment,
+        item.document_selection,
+    )
 
 
 def same_references(
@@ -331,7 +339,7 @@ async def _stage_one(
         supports_vision=supports_vision,
         message_id=message_id,
     )
-    if documents:
+    if documents or refs:
         run = await db.scalar(
             select(ConversationRun)
             .where(
@@ -349,7 +357,7 @@ async def _stage_one(
         for doc in documents:
             if doc["id"] not in (row.attachment_ids or []):
                 refs.append(doc)
-                items[doc["id"]] = doc
+        items.update({ref["id"]: ref for ref in refs})
         run.metadata_json = {
             **meta,
             "attachment_inputs": {**manifest, "items": list(items.values())},

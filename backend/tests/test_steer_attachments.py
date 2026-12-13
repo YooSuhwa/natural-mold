@@ -264,6 +264,8 @@ async def test_the_run_takes_the_attachments_in_the_form_its_model_reads(
     assert staged[row.id].context_text is None
     await db.refresh(upload)
     assert upload.message_id == message_id
+    await db.refresh(run)
+    assert ref in (run.metadata_json or {})["attachment_inputs"]["items"]
 
 
 async def test_a_text_instruction_costs_no_extra_preparation(db: AsyncSession) -> None:

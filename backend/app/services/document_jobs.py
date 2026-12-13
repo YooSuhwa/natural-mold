@@ -25,6 +25,8 @@ from app.models.conversation_run import ConversationRun
 from app.services.document_cache import ParseKey, cache
 from app.storage.document_formats import DOCUMENT_MIMES
 
+MAX_WORKER_BYTES = 20 * 1024**2
+
 ROOT = Path(__file__).resolve().parents[2] / "document-worker"
 PYTHON = ROOT / ".venv/bin/python"
 MAX_EXPANDED = 256 * 1024 * 1024

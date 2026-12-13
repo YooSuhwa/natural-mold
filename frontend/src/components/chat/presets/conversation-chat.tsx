@@ -113,8 +113,8 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
   ) : jobs.data?.items.length || evidence.data?.items.length ? (
     <div role="status" className="text-xs text-muted-foreground">
       <EvidenceLinks evidence={evidence} />
-      {jobs.data?.items.map((job) => (
-        <span className="mr-2" key={job.job_id}>
+      {jobs.data?.items.map((job, index) => (
+        <span className="mr-2" key={job.job_id ?? index}>
           {tDocuments(job.status)}
         </span>
       ))}

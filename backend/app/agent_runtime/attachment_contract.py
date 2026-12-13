@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -10,6 +12,24 @@ from langchain_core.messages import BaseMessage
 ATTACHMENT_REFS_KEY = "moldy_attachments"
 
 MAX_IMAGES_PER_CALL = 8
+
+
+_held: ContextVar[list[str] | None] = ContextVar("document_hold", default=None)
+
+
+@contextmanager
+def watch_document_hold() -> Iterator[list[str]]:
+    errors: list[str] = []
+    token = _held.set(errors)
+    try:
+        yield errors
+    finally:
+        _held.reset(token)
+
+
+def note_document_hold(message: str) -> None:
+    if (errors := _held.get()) is not None:
+        errors.append(message)
 
 
 @dataclass(frozen=True, slots=True)
