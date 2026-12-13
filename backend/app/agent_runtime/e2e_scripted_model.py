@@ -1449,6 +1449,29 @@ class E2EScriptedChatModel(BaseChatModel):
             message = AIMessage(content="", tool_calls=[tool_call])
             return ChatResult(generations=[ChatGeneration(message=message)])
 
+        if "E2E_WORKING_PDF" in human_text:
+            alias = re.search(r"\[(doc\d+)[^\]]*Working document v2", human_text)
+            if not alias:
+                return ChatResult(
+                    generations=[ChatGeneration(message=AIMessage(content="Missing source"))]
+                )
+            return ChatResult(
+                generations=[
+                    ChatGeneration(
+                        message=AIMessage(
+                            content="",
+                            tool_calls=[
+                                {
+                                    "name": "propose_document_conversion",
+                                    "id": "call_pdf_export",
+                                    "args": {"alias": alias.group(1), "target_format": "md"},
+                                }
+                            ],
+                        )
+                    )
+                ]
+            )
+
         if "E2E_WORKING_DOC_CONVERT" in human_text:
             alias = re.search(r"\[(doc\d+)[^\]]*Working document v3", human_text)
             if not alias or "행사 안내" not in human_text:

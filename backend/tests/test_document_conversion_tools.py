@@ -1,0 +1,76 @@
+import uuid
+from dataclasses import replace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app.agent_runtime.attachment_inputs import AttachmentFile, AttachmentInputMiddleware
+from app.config import settings
+from app.services.artifacts import document_engine
+from app.services.chat.attachment_inputs import scoped_attachment_loader
+from tests.authz.unit_scope_fixture import unit_context
+from tests.conftest import TEST_USER_ID
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("ext", "target"),
+    [("pdf", "md"), ("xlsx", "csv"), ("hwpx", "hwp"), ("hwp", "hwpx"), ("md", "docx")],
+)
+async def test_conversion_tool_requires_one_working_document_and_exact_format(
+    tmp_path, monkeypatch, ext, target
+):
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(document_engine, "enabled", lambda _: True)
+    key = str(uuid.uuid4())
+    file = AttachmentFile(key, "문서." + ext, "application/octet-stream", tmp_path / "input")
+
+    def load(files, allow):
+        return scoped_attachment_loader(
+            unit_context(TEST_USER_ID), uuid.uuid4(), uuid.uuid4(), False, files, allow_edit=allow
+        )
+
+    assert load({key: file}, False).propose_conversion is None
+    assert load({key: file, "another": file}, True).propose_conversion is None
+    inputs = load({key: file}, True)
+    assert inputs.conversion_format == target and inputs.propose_conversion
+    assert bool(inputs.propose_edit) == (ext == "md")
+    submit = AsyncMock(return_value="staged")
+    mid = AttachmentInputMiddleware(
+        replace(inputs, propose_conversion=submit, load=AsyncMock(return_value={key: file}))
+    )
+    mid._documents.aliases[key] = "doc1"
+    name = "propose_word_conversion" if ext == "md" else "propose_document_conversion"
+    tool = next(t for t in mid.tools if t.name == name)
+    args = {"alias": "doc1"}
+    if ext != "md":
+        wrong = "md" if target != "md" else "csv"
+        assert "Unsupported" in await tool.ainvoke({**args, "target_format": wrong})
+        submit.assert_not_called()
+        args["target_format"] = target
+    assert await tool.ainvoke(args) == "staged"
+    submit.assert_awaited_once_with(key)
+
+
+@pytest.mark.parametrize("ext", ["pdf", "hwpx", "hwp", "xlsx"])
+def test_binary_binding_requires_chat_reader(monkeypatch, ext):
+    from fastapi import HTTPException
+
+    from app.models.conversation_artifact import ConversationArtifact
+    from app.services.artifacts.working_document import check_binding
+
+    item = ConversationArtifact(extension=ext, size_bytes=20)
+    monkeypatch.setattr(document_engine, "enabled", lambda _: True)
+    monkeypatch.setattr(settings, "document_read_v2", False)
+    with pytest.raises(HTTPException, match="DOCUMENT_READING_DISABLED"):
+        check_binding(item)
+    monkeypatch.setattr(settings, "document_read_v2", True)
+    monkeypatch.setattr(settings, "document_parse_formats", "")
+    if ext != "pdf":
+        with pytest.raises(HTTPException, match="DOCUMENT_READING_DISABLED"):
+            check_binding(item)
+        monkeypatch.setattr(settings, "document_parse_formats", ext)
+    check_binding(item)
+    item.size_bytes = 4 * 1024**2 + 1
+    with pytest.raises(HTTPException, match="DOCUMENT_TOO_LARGE"):
+        check_binding(item)

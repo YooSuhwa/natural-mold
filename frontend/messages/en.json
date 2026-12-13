@@ -3019,6 +3019,7 @@
       "convertFailed": "Could not verify the result. Check the source file and its images.",
       "createCopy": "Create converted copy",
       "closeConversion": "Close",
+      "useForConversion": "Use for conversion in chat",
       "reviewConversion": "Review conversion",
       "editFields": "Edit fields",
       "fieldHelp": "Edit up to 20 fields and review your changes.",

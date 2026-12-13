@@ -27,16 +27,24 @@ export function WorkingDocumentBar({
     enabled: open && !!doc && !!proposal,
     queryFn: async ({ signal }) => {
       if (!doc || !proposal) throw Error('Missing proposal')
-      const before = await apiFetchBinary(
-        '/api/artifacts/' + doc.id + '/content?full_text=true&version_id=' + doc.version_id,
-        signal,
-      )
+      const before =
+        converting && proposal.validation?.target_format !== 'docx'
+          ? null
+          : await apiFetchBinary(
+              '/api/artifacts/' + doc.id + '/content?full_text=true&version_id=' + doc.version_id,
+              signal,
+            )
       const after = await apiFetchBinary(proposal.preview_url, signal)
       const bytes = await after.arrayBuffer()
       if ((await sha256(bytes)) !== proposal.digest) throw Error('Unverified revision')
       return {
-        before: decodeSource(await before.arrayBuffer()).text,
-        after: converting ? proposal.validation?.filename : decodeSource(bytes).text,
+        before: before
+          ? decodeSource(await before.arrayBuffer()).text
+          : doc.name + ' v' + doc.version_number,
+        after:
+          converting && !['csv', 'md'].includes(proposal.validation?.target_format ?? '')
+            ? proposal.validation?.filename
+            : decodeSource(bytes).text,
       }
     },
   })
@@ -74,7 +82,15 @@ export function WorkingDocumentBar({
             description={converting ? t('reviewConversion') : t('agentReview')}
           />
           <DialogShell.Body>
-            {converting && <p>{t('layoutLoss')}</p>}
+            {converting && (
+              <p>
+                {proposal.validation?.target_format === 'md'
+                  ? t('textLoss')
+                  : proposal.validation?.target_format === 'csv'
+                    ? t('csvLoss')
+                    : t('layoutLoss')}
+              </p>
+            )}
             {diff.isError || action.isError ? <span role="alert">{t('error')}</span> : null}
             {diff.data && !diff.isError && (
               <div className="grid gap-3 md:grid-cols-2">

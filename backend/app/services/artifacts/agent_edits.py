@@ -60,6 +60,7 @@ async def stage(
     run_id: uuid.UUID,
     version: uuid.UUID,
     changes: Replacements | None,
+    output: str = "docx",
 ) -> str:
     await require_private_actor(db, context)
     branch, row = await working_document.lookup(db, context, cid, lock=True)
@@ -85,22 +86,30 @@ async def stage(
     ):
         raise ValueError
     artifact = await proposals.source(db, context, row.artifact_id, lock=True)
-    edit_sessions.check_format(artifact)
+    if changes is None:
+        working_document.check_binding(artifact)
+    else:
+        edit_sessions.check_format(artifact)
     if await working_document.effective_version(db, row, artifact) != version:
         raise ValueError
     before = await file_proposals.read_base(db, artifact, version, ref["content_sha256"])
     if changes is None:
         from app.services.artifacts import conversions, document_engine, document_resources
 
-        if row.target_id or artifact.extension not in ("md", "markdown") or row.policy != "follow":
+        if (
+            row.target_id
+            or not artifact.extension
+            or conversions.ROUTES.get(artifact.extension) != output
+            or row.policy != "follow"
+        ):
             raise ValueError
         images = await document_resources.read_resources(db, context, artifact.id, version)
         after = await conversions.build(artifact.extension, before, images)
         validation = {
             "operation": "agent_convert",
-            "target_format": "docx",
-            "filename": conversions.result_name(artifact.display_name, "docx"),
-            "engine": document_engine.image("docx"),
+            "target_format": output,
+            "filename": conversions.result_name(artifact.display_name, output),
+            "engine": document_engine.image(artifact.extension),
         }
     else:
         after = await asyncio.to_thread(
@@ -113,7 +122,7 @@ async def stage(
     digest = hashlib.sha256(after).hexdigest()
     request = uuid.uuid5(run_id, f"{branch}/{row.generation}/{version}/{digest}")
     if changes is None:
-        request = uuid.uuid5(run_id, f"convert/{branch}/{row.generation}/{version}/docx")
+        request = uuid.uuid5(run_id, f"convert/{branch}/{row.generation}/{version}/{output}")
     existing = await db.scalar(
         select(ArtifactProposal)
         .options(undefer(ArtifactProposal.preview))
@@ -160,13 +169,13 @@ async def stage(
     return "Draft staged for user review in the working document. It has not been saved."
 
 
-def converter(context: OrgContext, cid: uuid.UUID, run_id: uuid.UUID):
+def converter(context: OrgContext, cid: uuid.UUID, run_id: uuid.UUID, output: str = "docx"):
     async def convert(key: str) -> str:
         try:
             async with tenant_session(context, maker=async_session) as db:
-                return await stage(db, context, cid, run_id, uuid.UUID(key), None)
+                return await stage(db, context, cid, run_id, uuid.UUID(key), None, output)
         except (HTTPException, ValueError, KeyError):
-            return "Conversion unavailable. Select a complete, current Markdown document."
+            return "Conversion unavailable. Select one complete, current, supported document."
 
     return convert
 

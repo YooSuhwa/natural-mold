@@ -308,8 +308,8 @@ class AttachmentInputMiddleware(AgentMiddleware):
         )
         if settings.document_editor_enabled and inputs.propose_edit:
             self.tools.append(self._documents.edit_tool())
-            if inputs.propose_conversion:
-                self.tools.append(self._documents.conversion_tool())
+        if settings.document_editor_enabled and inputs.propose_conversion:
+            self.tools.append(self._documents.conversion_tool())
         self._recognize = inputs.recognize
         self._parse = inputs.parse
         self._hold = inputs.hold

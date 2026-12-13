@@ -31,6 +31,20 @@ class Bind(EditorInput):
     selection: Selection | None = None
 
 
+def check_binding(artifact: ConversationArtifact) -> None:
+    from app.services.artifacts import conversions
+    from app.storage.document_formats import enabled_formats
+
+    ext = artifact.extension or ""
+    if ext in ("hwpx", "hwp", "xlsx", "pdf") and conversions.enabled(ext):
+        if not settings.document_read_v2 or (ext != "pdf" and ext not in enabled_formats()):
+            raise HTTPException(422, "DOCUMENT_READING_DISABLED")
+        if artifact.size_bytes > edit_sessions.TEXT_LIMIT:
+            raise HTTPException(413, "DOCUMENT_TOO_LARGE")
+        return
+    edit_sessions.check_format(artifact)
+
+
 def selection_range(data: bytes, start: int, end: int) -> tuple[int, int]:
     """CodeMirror offsets are UTF-16 code units over LF text without a BOM."""
     try:
@@ -79,13 +93,14 @@ async def change(
     row.policy = "follow"
     if body:
         artifact = await proposals.source(db, context, body.artifact_id, lock=True)
-        edit_sessions.check_format(artifact)
+        check_binding(artifact)
         version = await proposals.version(db, artifact, body.pinned_version_id)
         if body.policy == "follow" and version.id != artifact.current_version_id:
             raise HTTPException(409, "VERSION_CONFLICT")
         if body.selection and body.policy != "follow":
             raise HTTPException(422, "SELECT_CURRENT_DOCUMENT")
         if body.selection:
+            edit_sessions.check_format(artifact)
             data = await read_base(db, artifact, version.id, version.sha256)
             row.selection_start, row.selection_end = selection_range(
                 data, body.selection.start, body.selection.end
@@ -172,7 +187,7 @@ async def freeze(
     ):
         raise HTTPException(409, "WORKING_DOCUMENT_CHANGED")
     artifact = await proposals.source(db, context, ref.id)
-    edit_sessions.check_format(artifact)
+    check_binding(artifact)
     if ref.version_id != await effective_version(db, row, artifact):
         raise HTTPException(409, "WORKING_DOCUMENT_CHANGED")
     version = await proposals.version(db, artifact, ref.version_id)
@@ -208,7 +223,7 @@ async def check_agent_edit(
         or branch != details["working_branch"]
     ):
         raise HTTPException(409, "WORKING_DOCUMENT_CHANGED")
-    edit_sessions.check_format(artifact)
+    check_binding(artifact)
     await read_base(db, artifact, proposal.base_version_id, details["base_sha256"])
     if row.target_id:
         row.target_id = None

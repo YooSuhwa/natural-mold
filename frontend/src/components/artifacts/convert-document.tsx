@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react'
 import { useQueryClient, useMutation } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
+import { useWorkingDocument } from '@/lib/hooks/use-working-document'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { useDocumentCapabilities } from '@/lib/chat/use-document-uploads'
@@ -14,6 +15,25 @@ import { conversationKeys } from '@/lib/hooks/use-conversations'
 import { ArtifactPreview } from '@/components/chat/artifacts/artifact-preview'
 import type { ArtifactSummary } from '@/lib/types'
 
+function BindForConversion({ cid, artifact }: { cid: string; artifact: ArtifactSummary }) {
+  const t = useTranslations('chat.documentRevision')
+  const { loaded, action } = useWorkingDocument(cid)
+  if (!loaded || !artifact.version_id) return null
+  const version = artifact.version_id
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={action.isPending}
+        onClick={() => action.mutate({ id: artifact.id, version_id: version })}
+      >
+        {t('useForConversion')}
+      </Button>
+      {action.isError && <span role="alert">{t('conflict')}</span>}
+    </>
+  )
+}
 export function ConvertDocument({
   artifact,
   upload,
@@ -27,7 +47,8 @@ export function ConvertDocument({
   const cache = useQueryClient()
   const t = useTranslations('chat.documentRevision')
   const ext = artifact.extension?.toLowerCase() ?? ''
-  const format = useDocumentCapabilities(true).data?.conversions?.[ext]?.[0]
+  const caps = useDocumentCapabilities(true).data
+  const format = caps?.conversions?.[ext]?.[0]
   const request = useRef<string | null>(null)
   const convert = useMutation({
     mutationFn: async () => {
@@ -76,6 +97,12 @@ export function ConvertDocument({
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
         {label}
       </Button>
+      {!upload &&
+        target === artifact.conversation_id &&
+        caps?.read_v2 &&
+        (ext === 'pdf' || (['hwpx', 'hwp', 'xlsx'].includes(ext) && caps.formats[ext])) && (
+          <BindForConversion cid={target} artifact={artifact} />
+        )}
       {open && (
         <DialogShell
           open

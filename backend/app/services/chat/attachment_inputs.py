@@ -274,8 +274,15 @@ def scoped_attachment_loader(
 ) -> AttachmentInputs:
     """Rebuild the scoped reader without treating later uploads as the initial snapshot."""
     resolver = DescriptionRun.for_run(context, conversation_id, run_id)
+    from pathlib import Path
+
     from app.services.artifacts.agent_edits import converter, editor
-    from app.services.artifacts.document_engine import enabled
+    from app.services.artifacts.conversions import ROUTES, enabled
+    from app.services.artifacts.edit_sessions import TEXT_FORMATS
+
+    source = next(iter(files.values())) if allow_edit and files and len(files) == 1 else None
+    ext = Path(source.filename).suffix.lower().lstrip(".") if source else ""
+    output = ROUTES.get(ext) if enabled(ext) else None
 
     jobs = DocumentJobs(context, conversation_id, run_id)
     return AttachmentInputs(
@@ -286,10 +293,11 @@ def scoped_attachment_loader(
         skipped=skipped,
         hold=jobs.hold,
         receipt=jobs.receipt,
-        propose_conversion=converter(context, conversation_id, run_id)
-        if allow_edit and enabled()
+        conversion_format=output,
+        propose_conversion=converter(context, conversation_id, run_id, output) if output else None,
+        propose_edit=editor(context, conversation_id, run_id)
+        if allow_edit and ext in TEXT_FORMATS
         else None,
-        propose_edit=editor(context, conversation_id, run_id) if allow_edit else None,
         render=render_pdf_page,
         figure=render_document_figure,
         recognize=jobs.recognize,

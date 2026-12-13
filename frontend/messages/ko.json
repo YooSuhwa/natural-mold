@@ -3019,6 +3019,7 @@
       "convertFailed": "변환 결과를 확인하지 못했어요. 원본 파일과 포함된 그림을 확인해 주세요.",
       "createCopy": "변환본 만들기",
       "closeConversion": "닫기",
+      "useForConversion": "채팅에서 변환 요청하기",
       "reviewConversion": "변환 검토",
       "editFields": "항목 편집",
       "fieldHelp": "수정할 항목을 최대 20개까지 바꾼 뒤 변경 내용을 검토해 주세요.",

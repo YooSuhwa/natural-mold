@@ -1077,6 +1077,31 @@ test.describe('Document artifact viewers', () => {
     const file = await api.get(API_BASE + '/api/artifacts/' + output.artifact_id + '/download')
     expect(await file.text()).toBe('    Review date\n')
     await expect(sheet.getByText('quarterly-review.md').first()).toBeVisible()
+    await sheet.getByRole('button', { name: '닫기', exact: true }).last().click()
+    await panel.getByRole('button', { name: '채팅에서 변환 요청하기' }).click()
+    await expect(page.getByText('작업 문서 · quarterly-review.pdf v2')).toBeVisible()
+    await waitForAcceptedRunStart(page, setup.conversationId, () =>
+      sendMessage(page, 'E2E_WORKING_PDF 작업 중인 PDF를 Markdown으로 변환해 주세요.'),
+    )
+    const review = page.getByRole('button', { name: '변환 검토' })
+    await expect(review).toBeVisible({ timeout: 25000 })
+    await review.click()
+    const confirmation = page.getByRole('dialog').last()
+    await expect(confirmation.getByText('Review date')).toBeVisible()
+    const [accepted] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/commit') && r.request().method() === 'POST'),
+      confirmation.getByRole('button', { name: '변환본 만들기' }).click(),
+    ])
+    expect(accepted.status()).toBe(201)
+    const agentResult = await accepted.json()
+    expect(agentResult.artifact_id).not.toBe(artifact_id)
+    expect(
+      await (
+        await api.get(API_BASE + '/api/artifacts/' + agentResult.artifact_id + '/download')
+      ).text(),
+    ).toBe('    Review date\n')
+    await expect(review).not.toBeVisible()
+    await expect(page.getByText('작업 문서 · quarterly-review.pdf v2')).toBeVisible()
     expect(
       await (await api.get(API_BASE + '/api/artifacts/' + artifact_id + '/download')).body(),
     ).toEqual(after)

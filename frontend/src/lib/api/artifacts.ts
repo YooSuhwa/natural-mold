@@ -159,6 +159,7 @@ export interface RevisionProposal {
     preserved_fields?: number
     operation?: string
     filename?: string
+    target_format?: string
   }
 }
 

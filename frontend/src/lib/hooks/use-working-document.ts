@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api/client'
 import { artifactKeys, finishRevision, type RevisionProposal } from '@/lib/api/artifacts'
@@ -44,8 +44,13 @@ export function useWorkingDocument(cid: string, running = false) {
     window.addEventListener(MOLDY_BRANCH_SWITCHED_EVENT, refresh)
     return () => window.removeEventListener(MOLDY_BRANCH_SWITCHED_EVENT, refresh)
   }, [cid, cache, enabled])
+  const activeRun = useRef<string | null>(null)
   useEffect(() => {
-    if (enabled && !running) void cache.invalidateQueries({ queryKey: workingKey(cid) })
+    // Mounting another observer already shares the in-flight read. Only a finished run
+    // can have created a new proposal that wasn't in the previous response.
+    const finished = !running && activeRun.current === cid
+    activeRun.current = enabled && running ? cid : null
+    if (enabled && finished) void cache.invalidateQueries({ queryKey: workingKey(cid) })
   }, [enabled, running, cid, cache])
   const data = enabled && !state.isError ? state.data : null
   const doc = data?.document
