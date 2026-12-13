@@ -90,6 +90,32 @@ describe('ApprovalsPageClient', () => {
     stops.list.mockResolvedValue({ items: [stop()] })
   })
 
+  it('requires an explicit decision for a document without exposing the internal command', async () => {
+    const command = 'node scripts/create_docx.cjs --output weekly-report.docx'
+    const action = {
+      ...request().actions[1],
+      args: { skill_directory: '/skills/docx-document', command },
+    }
+    approvals.list.mockResolvedValue({ items: [request({ actions: [action] })] })
+    approvals.decide.mockResolvedValue(request({ actions: [action], status: 'approved' }))
+    render(<ApprovalsPageClient />)
+
+    const choices = await screen.findByRole('group', { name: '문서 만들기 결정' })
+    const approve = within(choices).getByRole('button', { name: '승인' })
+    const submit = screen.getByRole('button', { name: '결정 보내기' })
+    expect(document.body).not.toHaveTextContent(command)
+    expect(approve).toHaveAttribute('aria-pressed', 'false')
+    expect(submit).toBeDisabled()
+    await userEvent.click(approve)
+    expect(approve).toHaveAttribute('aria-pressed', 'true')
+    expect(approvals.decide).not.toHaveBeenCalled()
+    await userEvent.click(submit)
+    await waitFor(() =>
+      expect(approvals.decide).toHaveBeenCalledWith('apr-1', [{ type: 'approve' }]),
+    )
+    expect(approvals.decide).toHaveBeenCalledTimes(1)
+  })
+
   it('shows what to decide and sends one decision per action, edits included', async () => {
     approvals.decide.mockResolvedValue(request({ status: 'edited' }))
     render(<ApprovalsPageClient />)
