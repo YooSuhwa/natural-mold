@@ -9,7 +9,7 @@ from e2e_failure_diagnostics import (
     failure_diagnostics_payload,
     source_rejection_payload,
 )
-from e2e_runner_contract import FinalE2eRun, Lane, Project
+from e2e_runner_contract import FinalE2eRun, Lane, Project, lane_ports
 from e2e_runner_export import ExportReceipt
 
 FINAL_E2E_TOP_KEYS = frozenset(
@@ -146,8 +146,8 @@ def build_manifest(
         "alembic_current": facts.alembic_current,
         "schema_fingerprint": facts.schema_fingerprint,
         "second_upgrade_idempotent": facts.second_upgrade_idempotent,
-        "frontend_port": 3100 if lane == "scripted" else 3200,
-        "backend_port": 8101 if lane == "scripted" else 8201,
+        "frontend_port": lane_ports(lane)[0],
+        "backend_port": lane_ports(lane)[1],
         "selected_ids": list(selected_ids),
         "executed_ids": list(executed_ids),
         "unexpected_failures": failure_diagnostics_payload(unexpected_failures, project),

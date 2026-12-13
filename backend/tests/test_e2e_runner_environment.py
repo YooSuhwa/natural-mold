@@ -134,3 +134,47 @@ def test_localized_captures_do_not_silently_replace_the_full_tour(
     monkeypatch.setenv("E2E_CAPTURE_TOUR", "1")
     with pytest.raises(E2eContractError, match="invalid_capture_tour"):
         _environment(tmp_path, "scripted-capture")
+
+
+@pytest.mark.parametrize("project", ["scripted-full", "scripted-protected-webkit"])
+def test_protected_lane_owns_https_environment(monkeypatch, tmp_path, project):
+    monkeypatch.setenv("E2E_PROTECTED_HTTPS", "1")
+    for name in (
+        "NODE_EXTRA_CA_CERTS",
+        "E2E_BROWSER_WS",
+        "E2E_BASE_URL",
+        "E2E_API_BASE_URL",
+        "CORS_ALLOWED_ORIGINS",
+        "NEXT_PUBLIC_API_BASE_URL",
+        "E2E_FRONTEND_PORT",
+        "DATABASE_URL",
+    ):
+        monkeypatch.setenv(name, "untrusted")
+    env = _environment(tmp_path, project)
+    assert "untrusted" not in env.values()
+    assert env["E2E_FRONTEND_PORT"] == "3154"
+    assert env["E2E_BACKEND_PORT"] == "8154"
+    assert env["E2E_BASE_URL"] == env["E2E_API_BASE_URL"] == "https://127.0.0.1:8443"
+    assert env["CORS_ALLOWED_ORIGINS"] == env["NEXT_PUBLIC_API_BASE_URL"] == env["E2E_BASE_URL"]
+    assert env["COOKIE_SECURE"] == "true"
+    assert env["DEPLOYMENT_MODE"] == "multi_tenant"
+    assert (
+        env["DOCUMENT_READ_V2"]
+        == env["DOCUMENT_RANGE_TOOLS"]
+        == env["ARTIFACT_REVISIONS"]
+        == "true"
+    )
+    assert "NODE_EXTRA_CA_CERTS" not in env and "E2E_BROWSER_WS" not in env
+
+
+def test_protected_https_requires_explicit_project(monkeypatch, tmp_path):
+    with pytest.raises(E2eContractError, match="invalid_protected_https"):
+        _environment(tmp_path, "scripted-protected-webkit")
+    for project, value in [
+        ("scripted-full", "true"),
+        ("scripted-smoke", "1"),
+        ("scripted-capture", "1"),
+    ]:
+        monkeypatch.setenv("E2E_PROTECTED_HTTPS", value)
+        with pytest.raises(E2eContractError, match="invalid_protected_https"):
+            _environment(tmp_path, project)

@@ -1,0 +1,295 @@
+import { createHash, randomUUID } from 'node:crypto'
+import type { Page } from '@playwright/test'
+import {
+  API_BASE,
+  dismissWelcomeDialogs,
+  E2E_USER_NAME,
+  expect,
+  isRecord,
+  loginApi,
+  test,
+} from './fixtures'
+import {
+  approveExecuteInSkill,
+  expectFinalTextVisible,
+  records,
+  REPORT_FILE,
+  sendMessage,
+  setupLangGraphV3Agent,
+  stringField,
+  waitForArtifact,
+} from './langgraph-v3-helpers'
+
+const empty = { cookies: [], origins: [] }
+
+async function read(page: Page, path: string, status: number, previous?: string) {
+  const result = await page.evaluate(async (url) => {
+    const response = await fetch(url)
+    const bytes = await response.arrayBuffer()
+    return {
+      status: response.status,
+      policy: response.headers.get('cache-control'),
+      id: response.headers.get('x-request-id'),
+      hash: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) =>
+        x.toString(16).padStart(2, '0'),
+      ).join(''),
+      leaked:
+        !response.ok &&
+        /LangGraph v3 E2E Report|protected original|주간 보고서 작성/.test(
+          new TextDecoder().decode(bytes),
+        ),
+    }
+  }, path)
+  expect(result.status).toBe(status)
+  expect(result.policy).toBe('private, no-store')
+  expect(result.id).toBeTruthy()
+  expect(result.id).not.toBe(previous)
+  expect(result.leaked).toBe(false)
+  return result
+}
+
+test('F1 F2 logout and account change invalidate an upload in both tabs', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: empty })
+  try {
+    const headers = await loginApi(context.request)
+    const bytes = Buffer.from('protected original')
+    const upload = await context.request.post(API_BASE + '/api/uploads', {
+      headers,
+      multipart: { file: { name: 'report.txt', mimeType: 'text/plain', buffer: bytes } },
+    })
+    expect(upload.status()).toBe(201)
+    const path = (await upload.json()).url + '?cv=2'
+    const page = await context.newPage()
+    const other = await context.newPage()
+    for (const tab of [page, other]) {
+      await dismissWelcomeDialogs(tab)
+      await tab.goto(API_BASE + '/')
+      await expect(tab.getByRole('button', { name: E2E_USER_NAME }).first()).toBeVisible()
+    }
+    const before = await read(other, path, 200)
+    expect(before.hash).toBe(createHash('sha256').update(bytes).digest('hex'))
+    await page.getByRole('button', { name: E2E_USER_NAME }).first().click()
+    await page.getByRole('menuitem', { name: '로그아웃' }).click()
+    for (const tab of [page, other])
+      await expect(tab.locator('#login-email')).toBeVisible({ timeout: 15000 })
+    const denied = await read(other, path, 401, before.id ?? '')
+    const registration = await context.request.post(API_BASE + '/api/auth/register', {
+      data: { name: '준호', email: randomUUID() + '@example.com', password: randomUUID() },
+    })
+    expect(registration.status()).toBe(201)
+    await read(other, path, 404, denied.id ?? '')
+    const own = await context.request.post(API_BASE + '/api/uploads', {
+      headers: { 'X-CSRF-Token': (await registration.json()).csrf_token },
+      multipart: {
+        file: { name: 'report.txt', mimeType: 'text/plain', buffer: Buffer.from('my report') },
+      },
+    })
+    expect(own.status()).toBe(201)
+    expect((await read(other, (await own.json()).url + '?cv=2', 200)).hash).toBe(
+      createHash('sha256').update('my report').digest('hex'),
+    )
+  } finally {
+    await context.close()
+  }
+})
+
+for (const action of ['preview', 'download'] as const) {
+  test('F4 @protected-webkit revoke a shared ' + action, async ({ request, browser, page }) => {
+    test.setTimeout(210000)
+    const setup = await setupLangGraphV3Agent(request)
+    const { conversationId: id, parentAgentId: agent } = setup
+    const route = '/agents/' + agent + '/conversations/' + id
+    await page.goto(route)
+    await sendMessage(page, 'E2E_LANGGRAPH_V3 subagent=' + setup.childRuntimeName)
+    await approveExecuteInSkill(page)
+    await expectFinalTextVisible(page)
+    await waitForArtifact(request, id, REPORT_FILE)
+    const owner = '/api/conversations/' + id
+    const share = await request.post(API_BASE + owner + '/share', { headers: setup.csrfHeaders })
+    expect(share.ok()).toBe(true)
+    const token = (await share.json()).share_token
+    const root = '/api/shares/' + token
+    const guest = await browser.newContext({ storageState: empty })
+    try {
+      const visitor = await guest.newPage()
+      let privateRequests = 0
+      visitor.on('request', (r) => {
+        if (
+          /^\/api\/(agents|artifacts|conversations|uploads|builder)\//.test(
+            new URL(r.url()).pathname,
+          )
+        )
+          privateRequests++
+      })
+      await visitor.goto(API_BASE + '/shared/' + token)
+      await expect(visitor.locator('[data-slot="moldy-shared-transcript"]')).toBeVisible()
+      const list = await guest.request.get(API_BASE + root + '/artifacts')
+      expect(list.status()).toBe(200)
+      const item = records(await list.json(), 'shared files').find(
+        (row) => row.display_name === REPORT_FILE,
+      )
+      if (!isRecord(item)) throw new Error('Missing published report')
+      const aid = stringField(item, 'id', 'shared report')
+      const card = root + '/artifacts/' + aid
+      const paths = [
+        root,
+        root + '/messages',
+        root + '/artifacts',
+        card,
+        card + '/content',
+        card + '/download',
+      ].map((p) => p + '?cv=2')
+      const ids: string[] = []
+      for (const path of paths) ids.push((await read(visitor, path, 200)).id ?? '')
+      const download = owner + '/artifacts/' + aid + '/download?cv=2'
+      const original = await read(page, download, 200)
+      const current = await read(visitor, paths[5], 200, ids[5])
+      expect(current.hash).toBe(original.hash)
+      let ownerHash = original.hash
+      if (action === 'preview') {
+        const preview = await visitor.evaluate(
+          async (url) => (await (await fetch(url)).text()).includes('LangGraph v3 E2E Report'),
+          paths[4],
+        )
+        expect(preview).toBe(true)
+        const headers = setup.csrfHeaders
+        const url = API_BASE + '/api/artifacts/' + aid + '/proposals'
+        const staged = await request.post(url, {
+          headers,
+          data: {
+            mode: 'edit',
+            target_conversation_id: id,
+            request_id: randomUUID(),
+            base_version_id: item.version_id,
+            changes: [
+              { op: 'replace', before: 'LangGraph v3 E2E Report', value: 'Revised report' },
+            ],
+          },
+        })
+        expect(staged.status()).toBe(202)
+        const { proposal_id, request_id, base_version_id, digest } = await staged.json()
+        const committed = await request.post(url + '/' + proposal_id + '/commit', {
+          headers,
+          data: { request_id, base_version_id, digest },
+        })
+        expect(committed.status()).toBe(201)
+        ownerHash = (await read(page, download, 200, original.id ?? '')).hash
+        expect(ownerHash).not.toBe(original.hash)
+        expect((await read(visitor, paths[5], 200, current.id ?? '')).hash).toBe(original.hash)
+      } else {
+        await visitor.evaluate((url) => {
+          const a = document.createElement('a')
+          a.href = url
+          a.download = 'report.txt'
+          a.textContent = '보고서 저장'
+          document.body.append(a)
+        }, paths[5])
+        const [file] = await Promise.all([
+          visitor.waitForEvent('download', { timeout: 15000 }),
+          visitor.getByText('보고서 저장', { exact: true }).click(),
+        ])
+        const stream = await file.createReadStream()
+        const hash = createHash('sha256')
+        for await (const part of stream) hash.update(part)
+        expect(hash.digest('hex')).toBe(original.hash)
+      }
+      expect(privateRequests).toBe(0)
+      const row = page.locator('[data-chat-session-href="' + route + '"]')
+      await row.getByRole('button', { name: '대화 메뉴' }).click()
+      await page.getByRole('menuitem', { name: '공유', exact: true }).click()
+      const revoked = page.waitForResponse(
+        (r) => r.request().method() === 'DELETE' && new URL(r.url()).pathname === owner + '/share',
+      )
+      await page.getByRole('button', { name: '공유 해제', exact: true }).click()
+      expect((await revoked).status()).toBe(204)
+      for (const [i, path] of paths.entries()) await read(visitor, path, 404, ids[i])
+      expect((await read(page, download, 200, original.id ?? '')).hash).toBe(ownerHash)
+      if (action === 'preview') {
+        const republished = await request.post(API_BASE + owner + '/share', {
+          headers: setup.csrfHeaders,
+        })
+        expect(republished.ok()).toBe(true)
+        const next = (await republished.json()).share_token
+        expect(next !== token).toBe(true)
+        expect((await read(visitor, paths[5].replace(token, next), 200)).hash).toBe(ownerHash)
+        await read(visitor, paths[5], 404)
+      }
+      await visitor.goto(API_BASE + '/shared/' + token)
+      await expect(visitor.locator('.moldy-error-icon')).toBeVisible()
+      await expect(visitor.locator('[data-slot="moldy-shared-transcript"]')).toHaveCount(0)
+      expect(privateRequests).toBe(0)
+    } finally {
+      await guest.close()
+    }
+  })
+}
+
+test('F3 a company switch hides the original upload until the owner returns', async ({ page }) => {
+  const api = page.request,
+    headers = await loginApi(api)
+  const me = await (await api.get(API_BASE + '/api/auth/me')).json()
+  const orgs = async () =>
+    records(await (await api.get(API_BASE + '/api/me/organizations')).json(), 'organizations')
+  const home = (await orgs()).find((o) => o.is_active)
+  if (!home) throw new Error('Missing home organization')
+  const company = await api.post(API_BASE + '/api/admin/tenants', {
+    headers,
+    data: {
+      name: '검증물산',
+      slug: 'files-' + randomUUID().slice(0, 8),
+      first_admin_email: me.email,
+      first_organization_name: '기획팀',
+      allow_system_models: true,
+    },
+  })
+  expect(company.status()).toBe(201)
+  const { tenant, invitation } = await company.json()
+  expect(tenant.id).not.toBe(home.tenant_id)
+  const acceptance = await api.post(API_BASE + '/api/invitations/accept', {
+    headers,
+    data: { token: invitation.token },
+  })
+  expect(acceptance.status()).toBe(200)
+  expect((await acceptance.json()).tenant_id).toBe(tenant.id)
+  const created = await api.post(API_BASE + '/api/tenants/' + tenant.id + '/organizations', {
+    headers,
+    data: { name: '자료검토팀', administrator: { user_id: me.id } },
+  })
+  expect(created.status()).toBe(201)
+  const peer = (await created.json()).organization
+  expect(await orgs()).toContainEqual(
+    expect.objectContaining({ id: peer.id, tenant_id: tenant.id }),
+  )
+  const upload = await api.post(API_BASE + '/api/uploads', {
+    headers,
+    multipart: {
+      file: {
+        name: 'company.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('protected original'),
+      },
+    },
+  })
+  expect(upload.status()).toBe(201)
+  const path = (await upload.json()).url + '?cv=2'
+  await page.goto('/agents')
+  const before = await read(page, path, 200)
+  const switchTo = async (name: string, org: string, tenantId: string) => {
+    const trigger = page.getByTestId('organization-switcher-trigger')
+    await trigger.click()
+    const switched = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/me/active-org',
+    )
+    await page.getByRole('menuitem', { name: new RegExp(name) }).click()
+    expect(await (await switched).json()).toMatchObject({ org_id: org, tenant_id: tenantId })
+    await expect(trigger).toContainText(name)
+  }
+  await switchTo(peer.name, peer.id, tenant.id)
+  const blocked = await read(page, path, 404, before.id ?? '')
+  await switchTo(
+    stringField(home, 'name', 'home'),
+    stringField(home, 'id', 'home'),
+    stringField(home, 'tenant_id', 'home'),
+  )
+  expect((await read(page, path, 200, blocked.id ?? '')).hash).toBe(before.hash)
+})

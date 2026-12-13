@@ -20,6 +20,19 @@ jobs:
           - name: scripted-full
             controls: {}
             specs: []
+          - name: protected-chromium
+            controls:
+              E2E_PROTECTED_HTTPS: "1"
+            specs:
+              - e2e/protected-files.spec.ts
+              - e2e/auth.spec.ts
+              - e2e/org-switch-isolation.spec.ts
+          - name: protected-webkit
+            project: scripted-protected-webkit
+            controls:
+              E2E_PROTECTED_HTTPS: "1"
+            specs:
+              - e2e/protected-files.spec.ts
           - name: goal-notifications
             controls:
               E2E_CHAT_GOAL_NOTIFICATIONS: "1"
@@ -44,14 +57,18 @@ jobs:
       - run: uv sync --frozen --all-extras
         working-directory: backend
       - run: bun install --frozen-lockfile
+      - name: Build isolated browser with run-local certificate support
+        if: startsWith(matrix.name, 'protected-')
+        run: docker build -t moldy-protected-browser:1.60.0 - < scripts/protected-browser.Dockerfile
       - name: Install Playwright Chromium
+        if: "!startsWith(matrix.name, 'protected-')"
         run: bun run --cwd frontend playwright install --with-deps chromium
       - name: Govern skips and run deterministic full suite
         env: ${{ matrix.controls }}
         run: |
           bun run --cwd frontend lint:e2e-skips
           E2E_RUN_MANIFEST="$PWD/.omo/evidence/project-restart-consolidated-roadmap/ci-nightly-full.json" \
-            bun run --cwd frontend test:e2e:scripted --project=scripted-full --workers=1 ${{ join(matrix.specs, ' ') }}
+            bun run --cwd frontend test:e2e:scripted --project=${{ matrix.project || 'scripted-full' }} --workers=1 ${{ join(matrix.specs, ' ') }}
       - name: Validate cleanup and redacted artifact contract
         id: nightly_artifact_contract
         if: ${{ always() }}

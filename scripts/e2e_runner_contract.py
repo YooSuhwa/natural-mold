@@ -11,7 +11,13 @@ from urllib.parse import quote
 from sqlalchemy.engine import URL, make_url
 
 Lane = Literal["scripted", "live"]
-Project = Literal["scripted-smoke", "scripted-full", "scripted-capture", "live-manual"]
+Project = Literal[
+    "scripted-smoke",
+    "scripted-full",
+    "scripted-capture",
+    "live-manual",
+    "scripted-protected-webkit",
+]
 SelfTest = Literal["normal", "spec-failure", "server-failure", "dsn-failure", "sigint"]
 
 FINAL_CAPTURE_SPECS = (
@@ -50,6 +56,7 @@ class E2eContractError(RuntimeError):
 PROJECT_LANE: dict[Project, Lane] = {
     "scripted-smoke": "scripted",
     "scripted-full": "scripted",
+    "scripted-protected-webkit": "scripted",
     "scripted-capture": "scripted",
     "live-manual": "live",
 }
@@ -61,6 +68,18 @@ LANE_PORTS: dict[Lane, tuple[int, int]] = {
     "scripted": (3100, 8101),
     "live": (3200, 8201),
 }
+
+
+PROTECTED_PORTS = (3154, 8154)
+PROTECTED_PROXY_PORT = 8443
+
+
+def lane_ports(lane: Lane) -> tuple[int, int]:
+    import os
+
+    if lane == "scripted" and os.environ.get("E2E_PROTECTED_HTTPS") == "1":
+        return PROTECTED_PORTS
+    return LANE_PORTS[lane]
 
 
 def parse_lane(raw: str) -> Lane:
@@ -95,6 +114,8 @@ def parse_project(raw: str, lane: Lane) -> Project:
             project: Project = "scripted-smoke"
         case "scripted-full":
             project = "scripted-full"
+        case "scripted-protected-webkit":
+            project = "scripted-protected-webkit"
         case "scripted-capture":
             project = "scripted-capture"
         case "live-manual":
@@ -166,13 +187,22 @@ def parse_final_e2e_run(
         return FinalE2eRun(attempt_id, head_sha, requested_specs)
     expected = {
         "f3-scripted.json": ("scripted", "scripted-full", (), "scripted"),
-        "f3-capture.json": ("scripted", "scripted-capture", FINAL_CAPTURE_SPECS, "capture"),
+        "f3-capture.json": (
+            "scripted",
+            "scripted-capture",
+            FINAL_CAPTURE_SPECS,
+            "capture",
+        ),
         "f3-live.json": ("live", "live-manual", (), "live"),
     }.get(destination.name)
     if expected is None or head_sha is None:
         raise E2eContractError("final_manifest_name_forbidden")
     expected_lane, expected_project, expected_specs, suffix = expected
-    if (lane, project, requested_specs) != (expected_lane, expected_project, expected_specs):
+    if (lane, project, requested_specs) != (
+        expected_lane,
+        expected_project,
+        expected_specs,
+    ):
         raise E2eContractError("final_manifest_selection_mismatch")
     if export_slug != f"runtime-policy-final-{attempt_id}-{suffix}":
         raise E2eContractError("final_export_slug_mismatch")

@@ -14,9 +14,11 @@ test.describe('Auth — login', () => {
     await page.goto('/login')
     await page.locator('#login-email').fill(EMAIL)
     await page.locator('#login-password').fill('definitely-the-wrong-password')
+    const denied = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/auth/login')
     await page.getByRole('button', { name: '로그인', exact: true }).click()
 
-    await expect(page.getByText('이메일 또는 비밀번호가 올바르지 않습니다')).toBeVisible()
+    expect((await denied).status()).toBe(401)
+    await expect(page.getByText('이메일 또는 비밀번호가 올바르지 않습니다')).toBeVisible({timeout:15000})
     await expect(page).toHaveURL(/\/login(\?|$)/)
   })
 
