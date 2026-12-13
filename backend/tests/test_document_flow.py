@@ -1,0 +1,227 @@
+"""Document flow regressions, starting with the 3ac071c25 baseline."""
+
+import asyncio
+import hashlib
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime.attachment_inputs import (
+    AttachmentFile,
+    AttachmentInputMiddleware,
+    AttachmentInputs,
+)
+from app.models.conversation import Conversation
+from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+from app.schemas.chat_resource_context import (
+    ChatResourceContextRequest,
+    ChatResourceReference,
+)
+from app.services.artifact_service import ArtifactDeltaRecorder, ArtifactRuntimeContext
+from app.services.artifact_storage import LocalArtifactStorageBackend
+from app.services.artifacts.content import (
+    get_artifact_download_path,
+    read_artifact_text_content,
+)
+from app.services.chat.attachment_inputs import conversation_has_attachments
+from app.services.chat_resource_context import ChatResourceContextResolver
+from app.services.chat_resource_context_payload import (
+    apply_frozen_resource_context,
+    resource_context_user_message,
+)
+from app.services.chat_resource_context_sources import ResourceContextScope
+from tests.artifact_test_helpers import seed_artifact_conversation
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
+from tests.conftest import TEST_USER_ID
+from tests.conftest import TestSession as SessionFactory
+from tests.test_attachment_inputs import _call, _human, _pdf, _ref
+from tests.test_chat_resource_context_support import (
+    resource_context_resolver,
+    seed_context_attachment,
+    seed_resource_context,
+    unit_context,
+)
+
+
+@pytest.mark.asyncio
+async def test_conversation_move(db: AsyncSession, tmp_path: Path) -> None:
+    seed = await seed_resource_context(db)
+    rec = await seed_context_attachment(db, seed.conversation.id, tmp_path)
+    p = Path(rec.storage_path)
+    await asyncio.to_thread(p.write_bytes, _pdf("MOLDY-DOC-TRIAL-01", "", "MOLDY-DOC-TRIAL-03"))
+    rec.filename = "sample.pdf"
+    rec.mime_type = "application/pdf"
+    rec.size_bytes = (await asyncio.to_thread(p.stat)).st_size
+    target = Conversation(
+        agent_id=seed.agent.id,
+        title="B",
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+        user_id=seed.user.id,
+        agent_name_snapshot=seed.agent.name,
+        last_activity_at=datetime.now(UTC),
+    )
+    db.add(target)
+    await db.flush()
+    f = AttachmentFile(str(rec.id), rec.filename, rec.mime_type, p)
+    mid = AttachmentInputMiddleware(AttachmentInputs({f.id: f}, True))
+    q = [_human("question", [_ref(f, "pdf")])]
+    digest = hashlib.sha256(await asyncio.to_thread(p.read_bytes)).hexdigest()
+    txt = _call(mid, q)[0].content[1]["text"]
+    ctx = unit_context(seed.user.id)
+    frozen = await ChatResourceContextResolver(
+        db,
+        ResourceContextScope(context=ctx, agent_id=seed.agent.id, conversation_id=target.id),
+    ).resolve(ChatResourceContextRequest(resources=[ChatResourceReference(kind="file", id=rec.id)]))
+    msg = resource_context_user_message(
+        apply_frozen_resource_context(
+            {"messages": [{"role": "user", "content": "question"}]}, frozen
+        )
+    )["messages"][0]["content"]
+    assert "MOLDY-DOC-TRIAL" in txt and "MOLDY-DOC-TRIAL" not in msg
+    assert not frozen.resources[0].content_available
+    assert not await conversation_has_attachments(db, conversation_id=target.id, context=ctx)
+    assert "MOLDY-DOC-TRIAL-01\nMOLDY-DOC-TRIAL-03" in txt
+    assert hashlib.sha256(await asyncio.to_thread(p.read_bytes)).hexdigest() == digest
+    await asyncio.to_thread(p.unlink)
+    assert _call(mid, q)[0].content[1]["text"] == txt
+
+
+@pytest.mark.asyncio
+async def test_cross_run(tmp_path: Path) -> None:
+    cid, aid = await seed_artifact_conversation()
+    root = tmp_path / "work"
+    await asyncio.to_thread(root.mkdir)
+    store = LocalArtifactStorageBackend(tmp_path / "store")
+    pairs = []
+    for key in ["run1", "run2"]:
+        r = ArtifactDeltaRecorder(
+            session_factory=SessionFactory,
+            context=ArtifactRuntimeContext(
+                conversation_id=cid,
+                org_context=unit_context(TEST_USER_ID),
+                agent_id=aid,
+                assistant_msg_id=key,
+                output_dir=root,
+            ),
+            storage=store,
+        )
+        await r.prepare()
+        await asyncio.to_thread((root / "memo.md").write_text, "memo " + key)
+        result = await r.collect_after_tool_result(tool_name="write_file", tool_call_id=key)
+        pairs.append((result[0]["id"], result[0]["op"]))
+    assert pairs[0][0] != pairs[1][0] and [p[1] for p in pairs] == [
+        "created",
+        "created",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_storage_identical_version(tmp_path: Path) -> None:
+    store = LocalArtifactStorageBackend(tmp_path / "store")
+    params = {
+        "conversation_id": uuid.uuid4(),
+        "artifact_id": uuid.uuid4(),
+        "version_number": 2,
+        "display_name": "memo.md",
+        "tenant_id": TEST_TENANT_ID,
+    }
+    p = tmp_path / "memo.md"
+    await asyncio.to_thread(p.write_text, "A")
+    a = await store.put_file(**params, source_path=p)
+    await asyncio.to_thread(p.write_text, "B")
+    b = await store.put_file(**params, source_path=p)
+    assert a.object_key == b.object_key and (await asyncio.to_thread(a.path.read_text)) == "B"
+
+
+@pytest.mark.asyncio
+async def test_version_readback(db: AsyncSession, tmp_path: Path) -> None:
+    seeded = await seed_resource_context(db)
+    artifact = ConversationArtifact(
+        user_id=seeded.user.id,
+        agent_id=seeded.agent.id,
+        conversation_id=seeded.conversation.id,
+        assistant_msg_id=str(uuid.uuid4()),
+        logical_path="report.txt",
+        display_name="report.txt",
+        mime_type="text/plain",
+        artifact_kind="document",
+        size_bytes=3,
+        sha256="old-hash",
+        status="ready",
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+    )
+    db.add(artifact)
+    await db.flush()
+    await asyncio.to_thread((tmp_path / "old.txt").write_text, "old", encoding="utf-8")
+    await asyncio.to_thread((tmp_path / "new.txt").write_text, "new", encoding="utf-8")
+    old = ArtifactVersion(
+        artifact_id=artifact.id,
+        version_number=1,
+        object_key="old.txt",
+        original_filename="report.txt",
+        size_bytes=3,
+        sha256=hashlib.sha256(b"old").hexdigest(),
+    )
+    new = ArtifactVersion(
+        artifact_id=artifact.id,
+        version_number=2,
+        object_key="new.txt",
+        original_filename="report.txt",
+        size_bytes=3,
+        sha256=hashlib.sha256(b"new").hexdigest(),
+    )
+    db.add_all([old, new])
+    await db.flush()
+    artifact.current_version_id = new.id
+    await db.flush()
+
+    frozen = await resource_context_resolver(db, seeded, tmp_path).resolve(
+        ChatResourceContextRequest(
+            resources=[ChatResourceReference(kind="artifact", id=artifact.id, version_id=old.id)]
+        )
+    )
+
+    assert frozen.resources[0].version_id == old.id
+    assert frozen.resources[0].text == "old"
+    params = {
+        "context": unit_context(seeded.user.id),
+        "artifact_id": artifact.id,
+        "storage": LocalArtifactStorageBackend(tmp_path),
+    }
+    preview = await read_artifact_text_content(db, **params)
+    record, version, download = await get_artifact_download_path(db, **params)
+    assert (
+        version.id == new.id
+        and preview.text == (await asyncio.to_thread(download.read_text)) == "new"
+    )
+
+
+@pytest.mark.asyncio
+async def test_work_files_in_output_snapshot(tmp_path: Path) -> None:
+    cid, aid = await seed_artifact_conversation()
+    root = tmp_path / "out"
+    await asyncio.to_thread(root.mkdir)
+    r = ArtifactDeltaRecorder(
+        session_factory=SessionFactory,
+        context=ArtifactRuntimeContext(
+            conversation_id=cid,
+            org_context=unit_context(TEST_USER_ID),
+            agent_id=aid,
+            assistant_msg_id="snapshot-probe",
+            output_dir=root,
+        ),
+        storage=LocalArtifactStorageBackend(tmp_path / "storage"),
+    )
+    await r.prepare()
+    await asyncio.to_thread((root / "input.json").write_text, "{}")
+    await asyncio.to_thread((root / "result.md").write_text, "sample")
+    rows = await r.collect_after_tool_result(
+        tool_name="execute_in_skill", tool_call_id="mock-skill"
+    )
+    paths = sorted(row["path"] for row in rows)
+    assert paths == ["input.json", "result.md"]
