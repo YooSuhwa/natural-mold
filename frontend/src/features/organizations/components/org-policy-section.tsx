@@ -30,7 +30,11 @@ export function OrgPolicySection({ view, canEdit }: { view: OrganizationView; ca
   return (
     <>
       <OrgPolicyForm key={view.id} view={view} canEdit={canEdit} />
-      <OrgImagePolicySection key={view.id} view={view} canEdit={canEdit} />
+      <OrgImagePolicySection
+        key={JSON.stringify([view.id, canEdit])}
+        view={view}
+        canEdit={canEdit}
+      />
     </>
   )
 }

@@ -675,6 +675,9 @@
         "max_cost_usd": "Maximum cost per call (USD)",
         "invalidLimits": "Enter 1–8,388,608 bytes, 1–1,024 output tokens and 1–60 seconds. The cost must be above zero and at most $10, with up to eight decimal places.",
         "budgetTooLow": "The full input context and configured output token limit exceed the maximum cost per call.",
+        "latest": "Current saved policy",
+        "useLatest": "Use current policy",
+        "keepDraft": "Keep my edits",
         "submit": "Save image description policy",
         "saved": "Image description policy saved."
       },
