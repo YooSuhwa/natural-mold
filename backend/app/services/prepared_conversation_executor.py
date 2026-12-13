@@ -34,7 +34,7 @@ from app.agent_runtime.runtime_config import AgentConfig, PreparedRunBinding
 from app.config import settings
 from app.database import tenant_session
 from app.models.conversation_run import ConversationRun
-from app.services.prepared_run_accounting import book_prepared_usage
+from app.services.prepared_run_accounting import book_prepared_usage, prepared_measurements
 
 logger = logging.getLogger(__name__)
 
@@ -142,45 +142,45 @@ def prepared_executor(
             run_id=kwargs.get("run_id"),
             worker_instance_id=worker_instance_id,
         )
-        usage: dict[str, Any] = {}
-        extra = {"resume": True} if runner.resume else None
-        if runner.langgraph:
-            stream = langgraph_agent_stream_runner._run_prepared_langgraph_stream(  # noqa: SLF001
-                metadata,
-                handle,
-                stream_input=stream_input,
-                run_metrics=run_metrics,
-                usage_sink=usage,
-                **kwargs,
-            )
-        else:
-            stream = agent_stream_runner._run_prepared_agent_stream(  # noqa: SLF001
-                metadata,
-                handle,
-                stream_input=stream_input,
-                hook_metadata_extra=extra,
-                usage_sink=usage,
-                **kwargs,
-            )
-        started, error = time.monotonic(), None
-        try:
-            async for chunk in stream:
-                yield chunk
-        except BaseException as exc:
-            error = exc
-            raise
-        finally:
-            if not isinstance(error, GeneratorExit):
-                await asyncio.shield(
-                    book_prepared_usage(
-                        metadata,
-                        handle.binding,
-                        usage=usage,
-                        started=started,
-                        error=error,
-                        stream_errors=kwargs.get("error_sink") or [],
-                        hook_metadata_extra=extra,
-                    )
+        with prepared_measurements(metadata, handle.binding) as usage:
+            extra = {"resume": True} if runner.resume else None
+            if runner.langgraph:
+                stream = langgraph_agent_stream_runner._run_prepared_langgraph_stream(  # noqa: SLF001
+                    metadata,
+                    handle,
+                    stream_input=stream_input,
+                    run_metrics=run_metrics,
+                    usage_sink=usage,
+                    **kwargs,
                 )
+            else:
+                stream = agent_stream_runner._run_prepared_agent_stream(  # noqa: SLF001
+                    metadata,
+                    handle,
+                    stream_input=stream_input,
+                    hook_metadata_extra=extra,
+                    usage_sink=usage,
+                    **kwargs,
+                )
+            started, error = time.monotonic(), None
+            try:
+                async for chunk in stream:
+                    yield chunk
+            except BaseException as exc:
+                error = exc
+                raise
+            finally:
+                if not isinstance(error, GeneratorExit):
+                    await asyncio.shield(
+                        book_prepared_usage(
+                            metadata,
+                            handle.binding,
+                            usage=usage,
+                            started=started,
+                            error=error,
+                            stream_errors=kwargs.get("error_sink") or [],
+                            hook_metadata_extra=extra,
+                        )
+                    )
 
     return execute

@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -375,6 +376,130 @@ async def test_worker_dies_inside_first_tool(monkeypatch: pytest.MonkeyPatch) ->
             await q.recover()
             await q.recover()
             await _verify(sessions, call, [expected])
+        finally:
+            await app.dispose()
+            await admin.dispose()
+
+
+def _interrupt_before_commit(
+    root: Path, entry: SpendEntry, mode: str, ready: Any, release: Any
+) -> None:
+    from app.agent_runtime.runtime_config import PreparedRunBinding
+    from app.agent_runtime.runtime_hydration_guard import post_marker_execution
+    from app.hooks.base import ModelCharge
+    from app.services import spend_writer
+    from app.services.prepared_run_accounting import prepared_measurements
+
+    def crash() -> None:
+        ready.set()
+        assert release.wait(30)
+        os._exit(32)
+
+    async def run() -> None:
+        q = DailySpendUpdateQueue()
+        q.journal_dir = root
+        if mode == "collector":
+            with spend_writer.collect_run_spend(entry.tenant_id, []):
+                await q.add(entry)
+                crash()
+        elif mode == "prepared":
+            assert entry.user_id and entry.agent_id and entry.org_id
+            binding = PreparedRunBinding(
+                entry.tenant_id,
+                entry.org_id,
+                entry.user_id,
+                entry.agent_id,
+                uuid4(),
+                uuid4(),
+                "prepared",
+            )
+            cfg = AgentConfig(
+                "test",
+                "priced",
+                None,
+                None,
+                "",
+                [],
+                "prepared",
+                org_context=OrgContext(
+                    tenant_id=entry.tenant_id, org_id=entry.org_id, user_id=entry.user_id
+                ),
+                user_id=str(entry.user_id),
+                agent_id=str(entry.agent_id),
+                model_id=str(entry.model_id),
+            )
+            call = ModelCharge(
+                entry.event_id,
+                entry.tokens_in,
+                entry.tokens_out,
+                float(entry.cost_usd),
+                entry.model_id,
+                entry.date,
+            )
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(spend_hook, "spend_queue", q)
+                with (
+                    prepared_measurements(cfg, binding) as usage,
+                    post_marker_execution(str(binding.run_id)),
+                ):
+                    await usage.preserve(call)
+                    crash()
+        else:
+            attempts = 0
+
+            async def offline(*args: object) -> None:
+                nonlocal attempts
+                attempts += 1
+                if attempts == 1:
+                    raise ConnectionError("connection lost")
+                crash()
+
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(spend_writer, "stage", offline)
+                await q.add(entry)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("mode", ["disconnected", "collector", "prepared"])
+async def test_loss_before_first_postgres_write(
+    mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with rls_lab() as lab:
+        monkeypatch.setattr(settings, "db_rls_enabled", True)
+        admin = create_async_engine(async_url(lab.admin_url))
+        app = create_async_engine(async_url(lab.app_url))
+        sessions = async_sessionmaker(app, expire_on_commit=False)
+        try:
+            async with AsyncSession(admin) as db:
+                entry = await _company(db, lab.tenant_a)
+                await db.commit()
+            ctx = multiprocessing.get_context("spawn")
+            ready, release = ctx.Event(), ctx.Event()
+            proc = ctx.Process(
+                target=_interrupt_before_commit, args=(tmp_path, entry, mode, ready, release)
+            )
+            q = DailySpendUpdateQueue()
+            q.journal_dir = tmp_path
+            q._session_factory = sessions
+            proc.start()
+            try:
+                assert await asyncio.to_thread(ready.wait, 45)
+                await q.recover()
+                async with AsyncSession(admin) as db:
+                    assert await db.scalar(text("SELECT count(*) FROM spend_events")) == 0
+                    assert await db.scalar(text("SELECT count(*) FROM daily_spend_user")) == 0
+                release.set()
+                await asyncio.to_thread(proc.join, 45)
+                assert proc.exitcode == 32
+            finally:
+                release.set()
+                if proc.is_alive():
+                    proc.terminate()
+                proc.join()
+            await q.recover()
+            await q.recover()
+            await _verify(sessions, entry, [entry])
         finally:
             await app.dispose()
             await admin.dispose()

@@ -9,11 +9,12 @@ from langchain_core.messages import AIMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.runtime_hydration_guard import active_lease_run
 from app.hooks.builtin import spend_hook
 from app.models.daily_spend_model import DailySpendModel
 from app.models.daily_spend_user import DailySpendUser
 from app.models.model import Model
-from app.services import spend_events, spend_writer
+from app.services import spend_events, spend_journal, spend_writer
 from app.services.spend_writer import DailySpendUpdateQueue, SpendEntry
 from app.services.usage_aggregate import get_daily_spend
 from tests.authz import prepared_adapter_testkit as adapter
@@ -44,6 +45,16 @@ async def test_prepared_priced_dispatch(
 ) -> None:
     writer = DailySpendUpdateQueue()
     writer._session_factory = TestSession
+    writer.journal_dir = tmp_path / "journal"
+    inside: list[SpendEntry] = []
+    persist = spend_journal.save
+
+    def observe(root: Path, entry: SpendEntry) -> spend_journal.Ticket:
+        if active_lease_run():
+            inside.append(entry)
+        return persist(root, entry)
+
+    monkeypatch.setattr(spend_journal, "save", observe)
     monkeypatch.setattr(spend_hook, "spend_queue", writer)
     attempts: list[UUID] = []
     if mode in ("trigger_disconnect", "trigger_lost_ack"):
@@ -92,6 +103,9 @@ async def test_prepared_priced_dispatch(
         user = call.key.user_id
         expected = {root.id: (2, Decimal("0.50")), child.id: (1, Decimal("0.50"))}
     await writer.stop()
+    assert len(inside) == len(kit.SENDS)
+    assert all(entry.user_id == user for entry in inside)
+    assert {e.model_id for e in inside} == set(expected)
     async with TestSession() as check:
         actual = {
             r.model_id: (r.request_count, r.total_cost_usd)

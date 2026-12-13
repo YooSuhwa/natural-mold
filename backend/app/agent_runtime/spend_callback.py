@@ -1,5 +1,6 @@
 """Count completed physical model calls, never messages replayed from checkpoints."""
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID, uuid5
@@ -13,6 +14,14 @@ from app.agent_runtime.protocol_usage_normalization import usage_candidate_from_
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.runtime_config import AgentConfig, SpendModel
 from app.hooks.base import HookContext, ModelCharge
+
+
+class PreparedUsage(dict[str, Any]):
+    """A lease-bound sink for measurements with no database write capability."""
+
+    def __init__(self, preserve: Callable[[ModelCharge], Awaitable[None]]) -> None:
+        super().__init__()
+        self.preserve = preserve
 
 
 class SpendCallback(AsyncCallbackHandler):
@@ -89,9 +98,9 @@ class SpendCallback(AsyncCallbackHandler):
                 self.sink.setdefault("_model_charges", {})[key] = charge
                 if self.metrics is not None:
                     self.metrics.record_charge(charge)
-                # Only a registered pre-call hook can grant a write path. A prepared
-                # lease has no hook here and books its measurements after exit.
-                if self.ctx is not None and self.ctx.record_charge is not None:
+                if isinstance(self.sink, PreparedUsage):
+                    await self.sink.preserve(charge)
+                elif self.ctx is not None and self.ctx.record_charge is not None:
                     await self.ctx.record_charge(charge)
 
 

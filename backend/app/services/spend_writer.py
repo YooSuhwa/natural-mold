@@ -11,15 +11,18 @@ import contextlib
 import logging
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date as date_type
 from decimal import Decimal
+from pathlib import Path
 
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
+from app.services import spend_journal
 from app.services.spend_events import pending, pending_tenants, record_failure, stage
 from app.services.spend_flush import flush_by_tenant
 
@@ -51,7 +54,7 @@ class SpendEntry:
             raise TypeError("spend entries require a tenant_id")
 
 
-_terminal_spend: ContextVar[tuple[uuid.UUID, list[SpendEntry]] | None] = ContextVar(
+_terminal_spend: ContextVar[tuple[uuid.UUID, list[SpendEntry], ExitStack] | None] = ContextVar(
     "terminal_spend", default=None
 )
 
@@ -59,11 +62,12 @@ _terminal_spend: ContextVar[tuple[uuid.UUID, list[SpendEntry]] | None] = Context
 @contextmanager
 def collect_run_spend(tenant_id: uuid.UUID, entries: list[SpendEntry]) -> Iterator[None]:
     """The streaming owner commits its company's hook charges with its terminal output."""
-    token = _terminal_spend.set((tenant_id, entries))
-    try:
-        yield
-    finally:
-        _terminal_spend.reset(token)
+    with ExitStack() as owner:
+        token = _terminal_spend.set((tenant_id, entries, owner))
+        try:
+            yield
+        finally:
+            _terminal_spend.reset(token)
 
 
 class DailySpendUpdateQueue:
@@ -85,9 +89,29 @@ class DailySpendUpdateQueue:
         self._flush_interval = flush_interval_sec
         self._batch_size = batch_size
         self._max_queue_size = max_queue_size
+        self.journal_dir: Path | None = None
         self._queue: asyncio.Queue[SpendEntry] | None = None
         self._task: asyncio.Task[None] | None = None
         self._session_factory: Callable[[], AsyncSession] | None = None
+
+    async def retain(self, entry: SpendEntry, owner: ExitStack) -> spend_journal.Ticket | None:
+        """Keep the measurement locked until its owning transaction has finished."""
+        if self.journal_dir is None:
+            return None
+        collector = _terminal_spend.get()
+        if collector is not None:
+            if entry.tenant_id != collector[0]:
+                raise ValueError("spend outside the terminal owner's company")
+            owner = collector[2]
+        try:
+            ticket = await asyncio.to_thread(spend_journal.save, self.journal_dir, entry)
+        except Exception as exc:
+            logger.error(
+                "spend journal unavailable event_id=%s error=%s", entry.event_id, type(exc).__name__
+            )
+            return None
+        owner.callback(ticket.file.close)
+        return ticket
 
     async def add(self, entry: SpendEntry) -> None:
         """Acknowledge only after durable storage or transfer to the terminal owner."""
@@ -95,9 +119,21 @@ class DailySpendUpdateQueue:
         if collector is not None:
             if entry.tenant_id != collector[0]:
                 raise ValueError("spend outside the terminal owner's company")
+            await self.retain(entry, collector[2])
             collector[1].append(entry)
             return
 
+        with ExitStack() as owner:
+            ticket = await self.retain(entry, owner)
+            await self._stage(entry)
+            if ticket is not None:
+                ticket.acknowledge()
+        try:
+            self._ensure_queue().put_nowait(entry)
+        except asyncio.QueueFull:
+            logger.warning("spend queue is full; event saved for recovery")
+
+    async def _stage(self, entry: SpendEntry) -> None:
         try:
             await stage(entry, self._session_factory)
         except (ConnectionError, DBAPIError) as exc:
@@ -108,13 +144,14 @@ class DailySpendUpdateQueue:
             # prepared invocation with no subsequent terminal callback.
             logger.warning("spend connection lost event_id=%s", entry.event_id)
             await stage(entry, self._session_factory)
-        try:
-            self._ensure_queue().put_nowait(entry)
-        except asyncio.QueueFull:
-            logger.warning("spend queue is full; event saved for recovery")
 
     async def recover(self) -> None:
         """One bounded pass per company, including after an unclean process exit."""
+        if self.journal_dir is not None:
+            try:
+                await spend_journal.replay(self.journal_dir, self._stage, self._batch_size)
+            except Exception as exc:
+                logger.error("spend journal scan failed error=%s", type(exc).__name__)
         for tenant in await pending_tenants(self._session_factory):
             try:
                 entries = await pending(tenant, self._session_factory, self._batch_size)
@@ -139,6 +176,8 @@ class DailySpendUpdateQueue:
 
         if self._task is not None and not self._task.done():
             return
+        if self is spend_queue and self.journal_dir is None:
+            self.journal_dir = Path(settings.data_root) / ".spend-journal"
         self._ensure_queue()
         self._task = asyncio.create_task(self._loop(), name="spend_writer_loop")
         logger.info(

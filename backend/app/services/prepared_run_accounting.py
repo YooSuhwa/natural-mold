@@ -17,13 +17,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator, Sequence
+from contextlib import ExitStack, asynccontextmanager, contextmanager
 from typing import Any
 
 from app.agent_runtime.agent_stream_hooks import _hook_ctx_for_agent, _hook_result_from_usage
 from app.agent_runtime.runtime_config import AgentConfig, PreparedRunBinding
+from app.agent_runtime.runtime_hydration_guard import active_lease_run
+from app.agent_runtime.spend_callback import PreparedUsage
 from app.agent_runtime.streaming import StreamErrorRecord
+from app.hooks.base import ModelCharge
+from app.hooks.builtin import spend_hook
 from app.observability.conversation_privacy import private_chat_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -39,6 +43,25 @@ def _matches(cfg: AgentConfig, binding: PreparedRunBinding) -> bool:
     )
 
 
+@contextmanager
+def prepared_measurements(cfg: AgentConfig, binding: PreparedRunBinding) -> Iterator[PreparedUsage]:
+    """Keep exact-run measurements locked until the lease and its booking have exited."""
+    ctx = _hook_ctx_for_agent(cfg)
+    with ExitStack() as owner:
+
+        async def preserve(call: ModelCharge) -> None:
+            if (
+                ctx is not None
+                and ctx.user_id == binding.user_id
+                and _matches(cfg, binding)
+                and active_lease_run() == str(binding.run_id)
+                and (call.tokens_in or call.tokens_out or call.cost_usd)
+            ):
+                await spend_hook.spend_queue.retain(spend_hook.spend_entry(ctx, call), owner)
+
+        yield PreparedUsage(preserve)
+
+
 @asynccontextmanager
 async def prepared_spend(
     cfg: AgentConfig, binding: PreparedRunBinding
@@ -46,14 +69,14 @@ async def prepared_spend(
     """Invoke and API streams lack a chat owner. Write only after leaving the lease."""
     from app.hooks import SpendHook
 
-    usage: dict[str, Any] = {}
-    try:
-        yield usage
-    finally:
-        if usage and _matches(cfg, binding):
-            ctx = _hook_ctx_for_agent(cfg)
-            if ctx is not None:
-                await SpendHook().async_post_call_hook(ctx, _hook_result_from_usage(0, usage))
+    with prepared_measurements(cfg, binding) as usage:
+        try:
+            yield usage
+        finally:
+            if usage and _matches(cfg, binding):
+                ctx = _hook_ctx_for_agent(cfg)
+                if ctx is not None:
+                    await SpendHook().async_post_call_hook(ctx, _hook_result_from_usage(0, usage))
 
 
 async def book_prepared_usage(
