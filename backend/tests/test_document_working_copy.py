@@ -256,6 +256,7 @@ def test_agent_ranges_preserve_offsets_and_reject_ambiguity():
 @pytest.mark.asyncio
 async def test_chat_edit_uses_saved_facts_and_requires_user_commit(client, editor, monkeypatch):
     from langchain.agents.middleware import ModelRequest
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
     from langchain_core.messages import AIMessage, HumanMessage
 
     from app.agent_runtime.attachment_inputs import AttachmentInputMiddleware
@@ -304,6 +305,7 @@ async def test_chat_edit_uses_saved_facts_and_requires_user_commit(client, edito
     )
     async with TestSession() as db:
         chat = await db.get(Conversation, cid)
+        assert chat and chat.agent_id
         scope = ResourceContextScope(context, chat.agent_id, cid)
         run = ConversationRun(
             conversation_id=cid,
@@ -333,6 +335,7 @@ async def test_chat_edit_uses_saved_facts_and_requires_user_commit(client, edito
             input_payload=runtime,
             tag_input=True,
         )
+    assert inputs
     mid = AttachmentInputMiddleware(inputs, context_window=128000)
     seen = []
 
@@ -341,7 +344,9 @@ async def test_chat_edit_uses_saved_facts_and_requires_user_commit(client, edito
         return AIMessage(content="ok")
 
     human = HumanMessage(**tagged["messages"][-1])
-    wrapped = await mid.awrap_model_call(ModelRequest(model=None, messages=[human]), capture)
+    wrapped = await mid.awrap_model_call(
+        ModelRequest(model=FakeListChatModel(responses=["ok"]), messages=[human]), capture
+    )
     assert seen, (str(wrapped), str(mid._blocks)[:220], str(human)[:200])
     rendered = str(seen[0].content)
     assert "정하늘" in rendered and "4월 9일" in rendered and "Working document v2" in rendered
@@ -350,6 +355,30 @@ async def test_chat_edit_uses_saved_facts_and_requires_user_commit(client, edito
     assert "blocked" in await tool.ainvoke(
         {"alias": "doc1", "changes": [{"before": "정하늘", "value": "이서준"}]}
     )
+    # Returning to the source branch should recover the same draft binding.
+    async with TestSession() as db:
+        other = await db.get(Conversation, cid)
+        assert other is not None
+        other.active_branch_checkpoint_id = "sibling"
+        await db.commit()
+    assert (await client.get(binding)).json()["document"] is None
+    assert "blocked" in await tool.ainvoke(args)
+    async with TestSession() as db:
+        previous = await db.get(Conversation, cid)
+        assert previous is not None
+        previous.active_branch_checkpoint_id = None
+        current = await db.get(ConversationRun, run.id)
+        assert current is not None
+        current.status = "canceling"
+        await db.commit()
+    assert (await client.get(binding)).json()["document"]["version_id"] == v2["version_id"]
+    assert "blocked" in await tool.ainvoke(args)
+    assert (await client.get(binding)).json()["document"]["proposal"] is None
+    async with TestSession() as db:
+        active = await db.get(ConversationRun, run.id)
+        assert active is not None
+        active.status = "running"
+        await db.commit()
     assert "staged" in await tool.ainvoke(args)
     assert (await client.get(url + "/download")).content == text.encode()
     proposal = (await client.get(binding)).json()["document"]["proposal"]

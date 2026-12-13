@@ -66,6 +66,8 @@ async def stage(
     manifest = await db.scalar(
         select(ConversationRun.metadata_json["attachment_inputs"]).where(
             ConversationRun.id == run_id,
+            ConversationRun.is_active.is_(True),
+            ConversationRun.status == "running",
             ConversationRun.conversation_id == cid,
             private_run_predicate(context),
         )
@@ -117,6 +119,20 @@ async def stage(
         .options(undefer(ArtifactProposal.preview))
         .where(ArtifactProposal.target_id == cid, ArtifactProposal.request_id == request)
     )
+    # Cancellation can arrive while the isolated converter is building the proposal.
+    active = await db.scalar(
+        select(ConversationRun.id)
+        .where(
+            ConversationRun.id == run_id,
+            ConversationRun.is_active.is_(True),
+            ConversationRun.status == "running",
+            ConversationRun.conversation_id == cid,
+            private_run_predicate(context),
+        )
+        .with_for_update()
+    )
+    if not active:
+        raise ValueError
     if existing:
         proposals.check_active(existing)
     else:
