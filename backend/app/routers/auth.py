@@ -420,7 +420,6 @@ async def get_avatar_image_endpoint(
     return FileResponse(
         path,
         media_type="image/webp",
-        headers={"Cache-Control": "private, max-age=300"},
     )
 
 
