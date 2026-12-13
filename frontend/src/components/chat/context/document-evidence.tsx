@@ -33,19 +33,20 @@ export function EvidenceLinks({ evidence }: { evidence: ReturnType<typeof useDoc
                       key={[box.figure, box.page, box.row].join('-')}
                       className="flex items-center gap-2 py-1"
                     >
-                      <svg
-                        viewBox="0 0 100 100"
+                      <span
                         aria-hidden="true"
-                        className="size-7 shrink-0 rounded-sm border border-border"
+                        className="relative size-7 shrink-0 overflow-hidden rounded-sm border border-border"
                       >
-                        <rect
-                          x={box.x}
-                          y={box.y}
-                          width={Math.max(2, box.w)}
-                          height={Math.max(4, box.h)}
-                          fill="currentColor"
+                        <span
+                          className="absolute min-h-px min-w-px bg-current"
+                          style={{
+                            left: box.x + '%',
+                            top: box.y + '%',
+                            width: box.w + '%',
+                            height: box.h + '%',
+                          }}
                         />
-                      </svg>
+                      </span>
                       <span>
                         {box.figure
                           ? tDocuments('ocrFigure', { number: box.figure })

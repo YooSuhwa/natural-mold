@@ -31,6 +31,12 @@ it('shows OCR positions next to the authorized source and flags uncertain lines'
   await user.click(screen.getByText('답변에 사용한 문서'))
   await user.click(await screen.findByText('OCR 인식 위치와 신뢰도'))
   expect(screen.getByText(/그림 2 · 5번째 줄 · 위에서 22% · 신뢰도 70%/)).toBeVisible()
+  expect(screen.getByRole('list').querySelector('[aria-hidden="true"] > span')).toHaveStyle({
+    left: '10%',
+    top: '22%',
+    width: '58%',
+    height: '4%',
+  })
   expect(screen.getAllByText('확인 필요')).toHaveLength(1)
   expect(screen.getByText('사용할 수 없는 자료')).toBeVisible()
   expect(screen.getAllByRole('link')).toHaveLength(1)
