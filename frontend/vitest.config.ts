@@ -17,7 +17,7 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     globals: true,
     css: false,
-    exclude: ['e2e/**', 'e2e-demo/**', 'node_modules/**'],
+    exclude: ['e2e/**', 'e2e-demo/**', 'node_modules/**', '.next-verify/**'],
     maxWorkers,
     coverage: {
       provider: 'v8',

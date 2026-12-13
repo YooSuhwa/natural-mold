@@ -1,14 +1,18 @@
 import uuid
+from datetime import timedelta
 
 import pytest
+from sqlalchemy import null, select, update
 
 from app.config import settings
+from app.models.share_link import ShareLink
+from tests.conftest import TestSession
 from tests.integration._seed import seed_conversation_with_agent
 from tests.test_share_artifacts_router import _create_artifact, _stub_public_share_messages
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("view", ["public", "card"])
+@pytest.mark.parametrize("view", ["public", "card", "legacy", "predates_file"])
 async def test_share(view, client, raw_client, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "artifacts"))
     msg = str(uuid.uuid4())
@@ -21,6 +25,23 @@ async def test_share(view, client, raw_client, tmp_path, monkeypatch):
     )
     await _stub_public_share_messages(monkeypatch, conversation_id=cid, visible_message_ids=[msg])
     token = (await client.post(f"/api/conversations/{cid}/share")).json()["share_token"]
+    if view in ("legacy", "predates_file"):
+        async with TestSession() as db:
+            published = await db.scalar(
+                select(ShareLink.created_at).where(ShareLink.share_token == token)
+            )
+            assert published is not None
+            await db.execute(
+                update(ShareLink)
+                .where(ShareLink.share_token == token)
+                .values(
+                    artifact_versions=null(),
+                    created_at=published - timedelta(days=1)
+                    if view == "predates_file"
+                    else published,
+                )
+            )
+            await db.commit()
     public = f"/api/shares/{token}/artifacts/{aid}"
     url = f"/api/artifacts/{aid}"
     b, c = (await seed_conversation_with_agent(), await seed_conversation_with_agent())
@@ -30,9 +51,12 @@ async def test_share(view, client, raw_client, tmp_path, monkeypatch):
         r = await raw_client.get(public + "/download")
         t = await raw_client.get(public + "/content")
         items = (await client.get(f"/api/conversations/{b}/artifacts")).json()
+        if view == "predates_file":
+            assert r.status_code == 404 and t.status_code == 404
+            return
         if label == "v1":
             assert r.status_code == 200 and t.status_code == 200
-        if view == "public":
+        if view in ("public", "legacy"):
             assert t.status_code == 200 and t.json().get("text") == "# Shared\n\npublic"
             assert r.status_code == 200 and r.content == b"# Shared\n\npublic"
         if view == "card" and label != "v1":
