@@ -46,7 +46,10 @@ export function useResourceContextCandidates({
     gcTime: 0,
   })
   const files = useConversationFiles(enabled ? conversationId : null)
-  const artifacts = useArtifactLibrary({ limit: 100 }, { enabled })
+  const artifacts = useArtifactLibrary(
+    { limit: 100, ...(active && search?.trim() ? { q: search.trim() } : {}) },
+    { enabled },
+  )
   const conversations = useGlobalConversationPages({ limit: 100 }, { enabled })
   const artifactRows = useMemo(
     () => artifacts.data?.pages.flatMap((page) => page.items) ?? [],
@@ -61,7 +64,10 @@ export function useResourceContextCandidates({
       ? artifactRows
           .filter(
             (a) =>
-              a.version_number > 1 && a.display_name.toLowerCase().includes(search.toLowerCase()),
+              a.version_number > 1 &&
+              `${a.display_name} ${a.conversation_title ?? ''}`
+                .toLowerCase()
+                .includes(search.toLowerCase()),
           )
           .slice(0, 8)
       : []
@@ -79,12 +85,12 @@ export function useResourceContextCandidates({
     () =>
       buildResourceContextCandidates({
         files: [
-          ...(files.data ?? []),
           ...(documents.data?.items ?? []).map((f) => ({
             ...f,
             source: 'attached' as const,
             name: f.filename,
           })),
+          ...(files.data ?? []),
         ],
         artifacts: [...artifactRows, ...historical.flatMap((r) => r.data ?? [])],
         skills: linkedSkills,

@@ -21,6 +21,8 @@ describe('buildResourceContextCandidates', () => {
       display_name: 'report.md',
       mime_type: 'text/markdown',
       status: 'ready',
+      conversation_title: '출장',
+      created_at: '2026-11-05T01:00:00Z',
     } as const
     const skill = { id: crypto.randomUUID(), name: 'Writer' } as const
     const conversation = {
@@ -36,13 +38,13 @@ describe('buildResourceContextCandidates', () => {
         conversations: [conversation],
       }),
     ).toEqual([
-      { kind: 'file', id: attached.id, label: 'notes.txt', description: 'text/plain' },
+      { kind: 'file', id: attached.id, label: 'notes.txt', description: 'text/plain · 2026-09-06' },
       {
         kind: 'artifact',
         id: artifact.id,
         version_id: artifact.version_id,
         label: 'report.md',
-        description: 'text/markdown',
+        description: '출장 · 2026-11-05',
       },
       { kind: 'skill', id: skill.id, label: 'Writer' },
       { kind: 'conversation', id: conversation.id, label: 'Prior chat' },

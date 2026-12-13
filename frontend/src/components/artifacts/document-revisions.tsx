@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ArtifactPreview } from '@/components/chat/artifacts/artifact-preview'
-import { useDocumentRevisions } from '@/lib/hooks/use-document-revisions'
+import { useDocumentRevisions, versionSummary } from '@/lib/hooks/use-document-revisions'
 import { resolveImageUrl } from '@/lib/utils'
 import type { ArtifactSummary } from '@/lib/types'
 
@@ -16,12 +16,14 @@ export function DocumentRevisions({
   setPin,
   onSaved,
   targetConversationId,
+  unavailableVersions,
 }: {
   current: ArtifactSummary
   pin: string
   setPin: (id: string) => void
   onSaved: (id: string, version: string, number: number) => void
   targetConversationId?: string
+  unavailableVersions?: readonly string[]
 }) {
   const [comparison, setComparison] = useState('')
   const t = useTranslations('chat.documentRevision')
@@ -67,7 +69,11 @@ export function DocumentRevisions({
               }}
             >
               {versions.data.items.map((v) => (
-                <option key={v.version_id} value={v.version_id}>
+                <option
+                  disabled={unavailableVersions?.includes(v.version_id)}
+                  key={v.version_id}
+                  value={v.version_id}
+                >
                   {t('number', { number: v.version_number })}
                 </option>
               ))}
@@ -220,16 +226,7 @@ export function DocumentRevisions({
             <h4 className="mb-2 font-semibold">
               {t('number', { number: compare.version_number })}
             </h4>
-            <ArtifactPreview
-              key={compare.version_id}
-              artifact={{
-                ...current,
-                ...compare,
-                display_name: compare.original_filename,
-                preview_url: `/api/artifacts/${current.id}/content?version_id=${compare.version_id}`,
-                download_url: `/api/artifacts/${current.id}/download?version_id=${compare.version_id}`,
-              }}
-            />
+            <ArtifactPreview key={compare.version_id} artifact={versionSummary(current, compare)} />
           </div>
         )}
       </div>

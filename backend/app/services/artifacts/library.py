@@ -255,11 +255,19 @@ async def list_library_artifacts(
     limit = max(1, min(limit, 100))
     filters = [ConversationArtifact.status != "deleted"]
     if q:
-        pattern = f"%{q.lower()}%"
+        titles = (
+            select(Conversation.id)
+            .where(
+                Conversation.title.icontains(q, autoescape=True),
+                private_scope_predicate(Conversation, context),
+            )
+            .correlate(None)
+        )
         filters.append(
             or_(
-                func.lower(ConversationArtifact.display_name).like(pattern),
-                func.lower(ConversationArtifact.logical_path).like(pattern),
+                ConversationArtifact.display_name.icontains(q, autoescape=True),
+                ConversationArtifact.logical_path.icontains(q, autoescape=True),
+                ConversationArtifact.conversation_id.in_(titles),
             )
         )
     if agent_id is not None:

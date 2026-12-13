@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
-import { useChatDocument } from '@/lib/hooks/use-chat-document'
+import { useChatDocument, versionLabel } from '@/lib/hooks/use-chat-document'
 import { DocumentRevisions } from '@/components/artifacts/document-revisions'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
 
@@ -62,10 +62,35 @@ export function DocumentEditor({ conversationId, selected, add, update }: Props)
               <DocumentRevisions
                 current={versions.data.current}
                 pin={pin}
-                setPin={setPin}
+                unavailableVersions={refs.flatMap((r) =>
+                  r.id === opened.id && r.version_id && r.version_id !== opened.version_id
+                    ? [r.version_id]
+                    : [],
+                )}
+                setPin={(id) => {
+                  setPin(id)
+                  const item = versions.data?.items.find((v) => v.version_id === id)
+                  if (!item) return
+                  const next: DocumentRef = {
+                    kind: 'artifact',
+                    id: opened.id,
+                    version_id: id,
+                    label: versionLabel(item.original_filename, item.version_number),
+                  }
+                  update(opened, next)
+                  setOpened(next)
+                }}
                 targetConversationId={conversationId}
-                onSaved={(id, version) => {
-                  update(opened, { kind: 'artifact', id, version_id: version, label: opened.label })
+                onSaved={(id, version, number) => {
+                  update(opened, {
+                    kind: 'artifact',
+                    id,
+                    version_id: version,
+                    label: versionLabel(
+                      versions.data?.current.display_name ?? opened.label ?? t('version'),
+                      number,
+                    ),
+                  })
                   setOpened(null)
                 }}
               />

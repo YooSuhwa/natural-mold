@@ -9,9 +9,20 @@ import {
   getRevisionFields,
   requestRevision,
   finishRevision,
+  type VersionResult,
   type RevisionMode,
   type RevisionProposal,
 } from '@/lib/api/artifacts'
+
+export function versionSummary(current: ArtifactSummary, old: VersionResult) {
+  return {
+    ...current,
+    ...old,
+    display_name: old.original_filename,
+    preview_url: `/api/artifacts/${current.id}/content?version_id=${old.version_id}`,
+    download_url: `/api/artifacts/${current.id}/download?version_id=${old.version_id}`,
+  }
+}
 
 export function useDocumentRevisions(
   current: ArtifactSummary,
@@ -40,15 +51,7 @@ export function useDocumentRevisions(
     gcTime: 0,
   })
   const old = versions.data?.items.find((v) => v.version_id === pin)
-  const selected = old
-    ? {
-        ...current,
-        ...old,
-        display_name: old.original_filename,
-        preview_url: `/api/artifacts/${current.id}/content?version_id=${old.version_id}`,
-        download_url: `/api/artifacts/${current.id}/download?version_id=${old.version_id}`,
-      }
-    : current
+  const selected = old ? versionSummary(current, old) : current
   const action = useMutation({
     mutationFn: async (mode: RevisionMode | 'confirm' | 'cancel') => {
       if (mode === 'confirm' || mode === 'cancel') {

@@ -49,7 +49,7 @@ export function DocumentVersionActions({
           {t('newChat')}
         </Button>
       )}
-      {start.isError && <span role="alert">{t('error')}</span>}
+      {start.isError && <span role="alert">{t('newChatError')}</span>}
     </>
   )
 }

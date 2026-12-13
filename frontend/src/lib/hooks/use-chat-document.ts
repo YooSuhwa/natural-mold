@@ -14,6 +14,10 @@ import {
 
 type DocumentRef = Extract<ResourceContextReference, { kind: 'artifact' }>
 
+export function versionLabel(name: string, number: number) {
+  return `${name.slice(0, 240)} v${number}`
+}
+
 export function useNewDocumentChat(selected: ArtifactSummary) {
   const router = useRouter()
   return useMutation({
@@ -50,7 +54,7 @@ export function useChatDocument(
       if (controller.signal.aborted) return
       sessionStorage.removeItem(key)
       setFailedChat(null)
-      add({ ...ref, label: item.original_filename.slice(0, 255) })
+      add({ ...ref, label: versionLabel(item.original_filename, item.version_number) })
     }
     void restore().catch(() => {
       if (!controller.signal.aborted) setFailedChat(conversationId)
@@ -58,7 +62,7 @@ export function useChatDocument(
     return () => controller.abort()
   }, [conversationId, add])
   const versions = useQuery({
-    queryKey: documentKeys.versions(opened?.id ?? '', opened?.version_id ?? null, 'editor'),
+    queryKey: documentKeys.versions(opened?.id ?? '', null, 'editor'),
     enabled: !!opened,
     gcTime: 0,
     retry: false,

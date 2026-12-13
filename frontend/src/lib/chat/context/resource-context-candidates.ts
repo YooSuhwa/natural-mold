@@ -6,15 +6,18 @@ type FileCandidateSource = {
   readonly title?: string | null
   readonly name: string
   readonly mime_type: string
+  readonly created_at?: string
 }
 
 type ArtifactCandidateSource = {
   readonly status: 'writing' | 'ready' | 'deleted' | 'failed'
   readonly id: string
+  readonly conversation_title?: string | null
   readonly version_id: string
   readonly version_number?: number
   readonly display_name: string
   readonly mime_type: string
+  readonly created_at?: string
 }
 
 type SkillCandidateSource = {
@@ -26,6 +29,10 @@ type SkillCandidateSource = {
 type ConversationCandidateSource = {
   readonly id: string
   readonly title: string | null
+}
+
+function describeSource(title: string | null | undefined, mime: string, created?: string) {
+  return [title || mime, created?.slice(0, 10)].filter(Boolean).join(' · ')
 }
 
 export function buildResourceContextCandidates({
@@ -46,7 +53,7 @@ export function buildResourceContextCandidates({
       kind: 'file',
       id: file.id,
       label: file.name,
-      description: file.title || file.mime_type,
+      description: describeSource(file.title, file.mime_type, file.created_at),
     }))
   const artifactRefs: ResourceContextCandidate[] = artifacts
     .filter((artifact) => artifact.status === 'ready')
@@ -57,7 +64,11 @@ export function buildResourceContextCandidates({
       label: artifact.version_number
         ? `${artifact.display_name.slice(0, 240)} v${artifact.version_number}`
         : artifact.display_name,
-      description: artifact.mime_type,
+      description: describeSource(
+        artifact.conversation_title,
+        artifact.mime_type,
+        artifact.created_at,
+      ),
     }))
   const skillRefs: ResourceContextCandidate[] = skills.map((skill) => ({
     kind: 'skill',

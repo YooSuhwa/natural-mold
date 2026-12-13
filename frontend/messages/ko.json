@@ -2912,6 +2912,7 @@
       "fit": "너비에 맞추기",
       "compare": "비교할 버전",
       "newChat": "이 버전으로 새 대화",
+      "newChatError": "새 대화를 열지 못했습니다. 다시 시도해 주세요.",
       "openDocument": "문서 열기 · {label}",
       "saveHere": "저장하면 이 대화에 새 버전이 연결됩니다.",
       "loadError": "이 버전을 불러오지 못했습니다.",

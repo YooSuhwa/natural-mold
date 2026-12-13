@@ -32,7 +32,12 @@ async def list_attachments(
         )
     )
     if q.strip():
-        stmt = stmt.where(file.filename.icontains(q.strip(), autoescape=True))
+        stmt = stmt.where(
+            or_(
+                file.filename.icontains(q.strip(), autoescape=True),
+                Conversation.title.icontains(q.strip(), autoescape=True),
+            )
+        )
     if cursor is not None:
         after = _decode_library_cursor(cursor)
         if not after or not after[1]:

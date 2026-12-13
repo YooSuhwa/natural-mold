@@ -2912,6 +2912,7 @@
       "fit": "Fit width",
       "compare": "Compare with",
       "newChat": "New chat with this version",
+      "newChatError": "Could not open a new chat. Please try again.",
       "openDocument": "Open document · {label}",
       "saveHere": "Saving links the new version to this chat.",
       "loadError": "Could not load this version.",

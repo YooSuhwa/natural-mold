@@ -410,3 +410,18 @@ async def test_selection_is_bound_to_run_revision_and_source(
     await db.refresh(run)
     with pytest.raises(ResourceContextNotFoundError):
         await resolver.reauthorize(snapshot)
+
+
+@pytest.mark.asyncio
+async def test_search_attachment_by_conversation(db: AsyncSession, tmp_path: Path):
+    from app.services.documents import list_attachments
+    from tests.integration._seed import seed_conversation_with_agent
+
+    cid = await seed_conversation_with_agent()
+    row = await db.get(Conversation, cid)
+    assert row
+    row.title = "출장보고서_5%"
+    rec = await seed_context_attachment(db, cid, tmp_path)
+    await db.flush()
+    result = await list_attachments(db, unit_context(TEST_USER_ID), "출장보고서_5%", None, 10)
+    assert [item["id"] for item in result["items"]] == [rec.id]

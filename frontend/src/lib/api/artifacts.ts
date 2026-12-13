@@ -92,6 +92,7 @@ export function recordArtifactOpened(artifactId: string): Promise<ArtifactSummar
 }
 
 type AttachmentResult = {
+  created_at: string
   id: string
   filename: string
   mime_type: string
@@ -111,14 +112,31 @@ export function searchDocumentAttachments(q: string, signal: AbortSignal) {
   )
 }
 
-export function listArtifactVersions(id: string, signal: AbortSignal) {
+function versionPage(id: string, signal: AbortSignal, cursor?: string) {
   return apiFetch<
     DocumentPage<VersionResult> & {
       current: ArtifactSummary
       revisions_enabled: boolean
       read_enabled: boolean
     }
-  >(withQuery(`/api/artifacts/${id}/versions`, { limit: 100 }), { signal })
+  >(withQuery(`/api/artifacts/${id}/versions`, { limit: 100, cursor }), { signal })
+}
+
+export async function listArtifactVersions(id: string, signal: AbortSignal) {
+  const first = await versionPage(id, signal)
+  let cursor = first.next_cursor
+  const items = [...first.items]
+  while (cursor) {
+    const next = await versionPage(id, signal, cursor)
+    if (
+      next.current.version_id !== first.current.version_id ||
+      (next.next_cursor && !(Number(next.next_cursor) < Number(cursor)))
+    )
+      throw new Error('Version history changed')
+    items.push(...next.items)
+    cursor = next.next_cursor
+  }
+  return { ...first, items, next_cursor: null }
 }
 
 export function getRevisionFields(id: string, version: string, signal: AbortSignal) {
