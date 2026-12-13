@@ -1,9 +1,8 @@
 /* eslint-disable @next/next/no-img-element */
-import { ChevronLeftIcon, ChevronRightIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
+import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
 import { DocumentPreviewShell } from './document-preview-shell'
 import { useArtifactArrayBuffer } from './use-artifact-binary'
@@ -37,20 +36,12 @@ async function loadRhwp() {
   return rhwpInitPromise
 }
 
-function zoomClass(zoom: number): string {
-  if (zoom <= 75) return 'w-3/4'
-  if (zoom >= 150) return 'w-[150%]'
-  if (zoom >= 125) return 'w-[125%]'
-  return 'w-full'
-}
-
 export function HwpPreview({ artifact }: ArtifactPreviewProps) {
   const t = useTranslations('chat.rightRail.artifacts.documentPreview')
   const binary = useArtifactArrayBuffer(artifact)
   const [pageIndex, setPageIndex] = useState(0)
   const [pageCount, setPageCount] = useState(0)
   const [pageUrl, setPageUrl] = useState<string | null>(null)
-  const [zoom, setZoom] = useState(100)
   const [renderError, setRenderError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -119,22 +110,6 @@ export function HwpPreview({ artifact }: ArtifactPreviewProps) {
           >
             <ChevronRightIcon className="size-3.5" />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => setZoom((current) => Math.max(75, current - 25))}
-            aria-label={t('zoomOut')}
-          >
-            <ZoomOutIcon className="size-3.5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => setZoom((current) => Math.min(150, current + 25))}
-            aria-label={t('zoomIn')}
-          >
-            <ZoomInIcon className="size-3.5" />
-          </Button>
         </>
       }
     >
@@ -143,10 +118,7 @@ export function HwpPreview({ artifact }: ArtifactPreviewProps) {
           <img
             src={pageUrl}
             alt={artifact.display_name}
-            className={cn(
-              'mx-auto h-auto max-w-none border border-border bg-paper',
-              zoomClass(zoom),
-            )}
+            className="mx-auto h-auto w-full max-w-none border border-border bg-paper"
           />
         ) : (
           <div className="px-4 py-8 text-center text-sm text-muted-foreground">{t('loading')}</div>

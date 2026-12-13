@@ -493,10 +493,21 @@ test.describe('Document artifact viewers', () => {
         `${API_BASE}/api/conversations/${setup.conversationId}/runs/${resumedRunId}`,
       )
       expect(resumed.parent_run_id).toBe(parentRunId)
+      await waitForRunStatus(api, setup.conversationId, resumedRunId, 'completed')
       const artifact = await waitForArtifactByName(api, setup.conversationId, item.filename)
       expect(artifact.extension).toBe(item.extension)
       await openArtifactViewer(page, item.filename)
       await item.verify(page)
+      if (['docx', 'pptx', 'xlsx', 'hwpx'].includes(item.extension)) {
+        const view = artifactViewerPanel(page, item.filename)
+        const zoomIn = view.getByRole('button', { name: '확대', exact: true })
+        await expect(view.getByText('100%', { exact: true })).toBeVisible()
+        await zoomIn.focus()
+        await page.keyboard.press('Enter')
+        await expect(view.getByText('125%', { exact: true })).toBeVisible()
+        await view.getByRole('button', { name: '축소', exact: true }).click()
+        await expect(view.getByText('100%', { exact: true })).toBeVisible()
+      }
       await screenshot(page, captureDir, `${item.extension}-viewer.png`)
     }
 
@@ -509,7 +520,8 @@ test.describe('Document artifact viewers', () => {
         await waitForAcceptedRunStart(page, setup.conversationId, () =>
           sendMessage(page, marker + ' 예제를 검증한 뒤 새 파일로 만들어 줘.'),
         )
-        await approveExecuteInSkill(page, 'verified-document')
+        const resumedId = await approveExecuteInSkill(page, 'verified-document')
+        await waitForRunStatus(api, setup.conversationId, resumedId, 'completed')
         const created = await waitForArtifactByName(api, setup.conversationId, name)
         expect(created.extension).toBe(name.split('.').pop())
         await page

@@ -1,3 +1,4 @@
+import { DocumentPreviewShell } from '../providers/document-preview-shell'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../../tests/test-utils'
 import { apiFetchBinary } from '@/lib/api/client'
@@ -318,5 +319,35 @@ describe('Large document preview', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '원문 복사' })).toBeEnabled())
     expect(apiFetchBinary).toHaveBeenCalledTimes(1)
     expect(await navigator.clipboard.readText()).toBe('keep')
+  })
+})
+
+describe('Common Office and Hangul viewer', () => {
+  it('keeps renderer errors out of the user interface', () => {
+    render(
+      <DocumentPreviewShell
+        artifact={artifact({})}
+        title="문서"
+        error="rhwp: internal worker failure"
+      >
+        본문
+      </DocumentPreviewShell>,
+    )
+    expect(screen.queryByText(/rhwp/)).not.toBeInTheDocument()
+    expect(screen.getByText('미리보기를 열 수 없습니다')).toBeVisible()
+  })
+  it('zooms the body only and resets on version change', async () => {
+    const user = userEvent.setup()
+    const preview = (version: string) => (
+      <DocumentPreviewShell artifact={artifact({ version_id: version })} title="문서">
+        본문
+      </DocumentPreviewShell>
+    )
+    const view = render(preview('v1'))
+    await user.click(screen.getByRole('button', { name: '확대' }))
+    expect(screen.getByText('125%')).toBeVisible()
+    expect(screen.getByText('본문').style.zoom).toBe('1.25')
+    view.rerender(preview('v2'))
+    expect(screen.getByText('100%')).toBeVisible()
   })
 })

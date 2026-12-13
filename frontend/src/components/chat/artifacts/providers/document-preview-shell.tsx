@@ -1,6 +1,6 @@
-import { DownloadIcon } from 'lucide-react'
+import { DownloadIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { resolveImageUrl } from '@/lib/utils'
 import type { ArtifactSummary } from '@/lib/types'
@@ -14,7 +14,14 @@ interface DocumentPreviewShellProps {
   children: ReactNode
 }
 
-export function DocumentPreviewShell({
+export function DocumentPreviewShell(props: DocumentPreviewShellProps) {
+  const { artifact } = props
+  return (
+    <DocumentBody key={artifact.id + '/' + (artifact.version_id ?? artifact.sha256)} {...props} />
+  )
+}
+
+function DocumentBody({
   artifact,
   title,
   isLoading = false,
@@ -22,12 +29,16 @@ export function DocumentPreviewShell({
   toolbar,
   children,
 }: DocumentPreviewShellProps) {
+  const [zoom, setZoom] = useState(100)
   const t = useTranslations('chat.rightRail.artifacts.documentPreview')
   const downloadUrl = resolveImageUrl(artifact.download_url) ?? artifact.download_url
 
   if (isLoading) {
     return (
-      <div className="moldy-muted-panel px-4 py-8 text-center text-sm text-muted-foreground">
+      <div
+        role="status"
+        className="moldy-muted-panel px-4 py-8 text-center text-sm text-muted-foreground"
+      >
         {t('loading')}
       </div>
     )
@@ -35,10 +46,12 @@ export function DocumentPreviewShell({
 
   if (error) {
     return (
-      <div className="moldy-muted-panel flex flex-col items-center gap-3 px-4 py-8 text-center">
+      <div
+        role="alert"
+        className="moldy-muted-panel flex flex-col items-center gap-3 px-4 py-8 text-center"
+      >
         <div>
           <p className="text-sm font-medium text-foreground">{t('errorTitle')}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{error}</p>
         </div>
         <Button size="sm" render={<a aria-label={t('downloadInstead')} href={downloadUrl} />}>
           <DownloadIcon className="size-4" />
@@ -50,11 +63,40 @@ export function DocumentPreviewShell({
 
   return (
     <div className="overflow-hidden border border-border bg-card">
-      <div className="flex min-h-10 items-center justify-between gap-3 border-b border-border/60 px-3 py-2 text-xs">
-        <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2 text-xs">
+        <span className="min-w-0 flex-1 basis-24 truncate font-medium text-foreground">
+          {title}
+        </span>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            disabled={zoom <= 75}
+            aria-label={t('zoomOut')}
+            onClick={() => setZoom((z) => Math.max(75, z - 25))}
+          >
+            <ZoomOutIcon className="size-3.5" />
+          </Button>
+          <output className="w-10 text-center tabular-nums">{zoom}%</output>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            disabled={zoom >= 150}
+            aria-label={t('zoomIn')}
+            onClick={() => setZoom((z) => Math.min(150, z + 25))}
+          >
+            <ZoomInIcon className="size-3.5" />
+          </Button>
+        </div>
         {toolbar ? <div className="flex shrink-0 items-center gap-1">{toolbar}</div> : null}
       </div>
-      {children}
+      <div className="overflow-auto">
+        <div className="mx-auto w-full" style={{ zoom: String(zoom / 100) }}>
+          {children}
+        </div>
+      </div>
     </div>
   )
 }
