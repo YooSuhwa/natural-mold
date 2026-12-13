@@ -154,7 +154,12 @@ export interface RevisionProposal {
   digest: string
   mode: RevisionMode
   preview_url: string
-  validation?: { paths?: string[]; preserved_fields?: number }
+  validation?: {
+    paths?: string[]
+    preserved_fields?: number
+    operation?: string
+    filename?: string
+  }
 }
 
 export function requestRevision(

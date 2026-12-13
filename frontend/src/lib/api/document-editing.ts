@@ -4,6 +4,7 @@ export const EDITOR_PROTOCOL = 1
 
 export interface DocumentCapabilities {
   formats: Record<string, string>
+  conversions?: Record<string, string[]>
   read_v2?: boolean
   revisions?: boolean
   editor_protocol?: number

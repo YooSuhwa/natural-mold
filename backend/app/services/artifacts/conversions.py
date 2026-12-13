@@ -1,0 +1,300 @@
+"""Private, explicit format changes. Always publish a separate artifact."""
+
+import asyncio
+import base64
+import csv
+import io
+import re
+import uuid
+from pathlib import Path
+from typing import Literal
+
+from defusedxml import ElementTree
+from fastapi import HTTPException
+from markdown_it import MarkdownIt
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.attachment_scope import load_private_attachment
+from app.authz.org_context import OrgContext
+from app.error_codes import file_not_found
+from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
+from app.schemas.document_editing import Sha256
+from app.services.artifacts import (
+    document_engine,
+    document_output,
+    document_resources,
+    file_proposals,
+    hangul,
+    office_checks,
+    proposals,
+    structured_edits,
+    working_copies,
+)
+from app.services.document_jobs import DOCUMENT_MIMES, document_mime
+
+MIMES = {**DOCUMENT_MIMES, "csv": "text/csv", "md": "text/markdown"}
+ROUTES = {
+    "md": "docx",
+    "markdown": "docx",
+    "hwp": "hwpx",
+    "hwpx": "hwp",
+    "xlsx": "csv",
+    "pdf": "md",
+}
+
+
+class Conversion(document_output.OutputRequest):
+    source: Literal["attachment", "artifact"]
+    source_id: uuid.UUID
+    source_version_id: uuid.UUID | None = None
+    source_sha256: Sha256
+    target_format: Literal["docx", "hwpx", "hwp", "csv", "md"]
+    accept_layout_changes: Literal[True]
+
+
+def enabled(ext: str) -> bool:
+    return ext in ROUTES and document_engine.enabled(ext)
+
+
+def result_name(name: str, target: str) -> str:
+    stem = Path(name.replace("\\", "/")).stem
+    if (
+        not stem.strip()
+        or stem.startswith(".")
+        or len(stem.encode()) > 232
+        or any(ord(c) < 32 for c in stem)
+    ):
+        raise HTTPException(422, "INVALID_FILENAME")
+    return stem + "." + target
+
+
+def markdown(raw: bytes, resources: dict[str, str]) -> tuple[bytes, dict[str, str], str, int]:
+    text = raw.decode("utf-8-sig")
+    assets = {}
+    words = []
+    tables = 0
+    for block in MarkdownIt().enable("table").parse(text):
+        if block.type == "table_open":
+            tables += 1
+        if block.type not in {
+            "heading_open",
+            "heading_close",
+            "paragraph_open",
+            "paragraph_close",
+            "inline",
+            "bullet_list_open",
+            "bullet_list_close",
+            "list_item_open",
+            "list_item_close",
+            "ordered_list_open",
+            "ordered_list_close",
+            "table_open",
+            "table_close",
+            "thead_open",
+            "thead_close",
+            "tr_open",
+            "tr_close",
+            "th_open",
+            "th_close",
+            "tbody_open",
+            "tbody_close",
+            "td_open",
+            "td_close",
+        }:
+            raise ValueError("Unsupported Markdown block")
+        for token in block.children or []:
+            if token.type == "image":
+                path = token.attrGet("src")
+                if (
+                    not isinstance(path, str)
+                    or path not in resources
+                    or not re.fullmatch(r"[a-zA-Z0-9._/-]+", path)
+                    or text.count("](" + path + ")") != 1
+                ):
+                    raise ValueError("Missing image")
+                mime, _, encoded = resources[path].partition(",")
+                suffix = {"data:image/png;base64": "png", "data:image/jpeg;base64": "jpg"}[mime]
+                safe = f"asset{len(assets)}.{suffix}"
+                assets[safe] = encoded
+                text = text.replace("](" + path + ")", "](" + safe + ")")
+            elif token.type in {"text", "code_inline"}:
+                words.append(token.content)
+            elif token.type not in {
+                "em_open",
+                "em_close",
+                "strong_open",
+                "strong_close",
+                "softbreak",
+                "hardbreak",
+            }:
+                raise ValueError("Unsupported inline")
+    if text.count("![") != len(assets) or not "".join(words).strip():
+        raise ValueError("Unverified Markdown")
+    return text.encode(), assets, "".join(words), tables
+
+
+def check_word(result: bytes, assets: dict[str, str], expected: str, tables: int):
+    parts = office_checks.check_office(result, "docx")
+    root = ElementTree.fromstring(parts["word/document.xml"])
+    text = "".join(t.text or "" for t in root.findall(".//{*}t"))
+    if (
+        "".join(text.split()) != "".join(expected.split())
+        or len(root.findall(".//{*}tbl")) != tables
+    ):
+        raise ValueError("Lost content")
+    if len(root.findall(".//{*}drawing")) != len(assets) or sorted(
+        b for k, b in parts.items() if k.startswith("word/media/")
+    ) != sorted(base64.b64decode(s) for s in assets.values()):
+        raise ValueError("Image changed")
+
+
+def export_csv(data: bytes) -> bytes:
+    parts = office_checks.check_office(data, "xlsx")
+    _, values, _ = office_checks.sheet_values(parts)
+    rows = {}
+    width = 0
+    for address, value in values.items():
+        match = re.fullmatch("([A-Z])([1-9][0-9]{0,2})", address)
+        if not match or value.lstrip().startswith(("=", "+", "-", "@")):
+            raise ValueError("Unsafe CSV")
+        row, column = int(match[2]), ord(match[1]) - 64
+        rows[row, column] = value
+        width = max(width, column)
+    if not any(v.strip() for v in values.values()):
+        raise ValueError("Empty sheet")
+    out = io.StringIO()
+    writer = csv.writer(out)
+    for i in range(1, max(rows)[0] + 1):
+        writer.writerow([rows.get((i, j), "") for j in range(1, width + 1)])
+    if len(out.getvalue().encode()) > 4 * 1024**2:
+        raise ValueError("Large CSV")
+    return out.getvalue().encode("utf-8-sig")
+
+
+async def build(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
+    if not enabled(ext):
+        raise HTTPException(503, "CONVERSION_UNAVAILABLE")
+    if len(data) > 4 * 1024**2:
+        raise HTTPException(413, "DOCUMENT_TOO_LARGE")
+    try:
+        if ext in ("md", "markdown"):
+            source, assets, expected, tables = await asyncio.to_thread(markdown, data, resources)
+            result = await document_engine.run("convert", "md", "docx", source, assets=assets)
+            await asyncio.to_thread(check_word, result, assets, expected, tables)
+            return result
+        if ext == "xlsx":
+            return await asyncio.to_thread(export_csv, data)
+        if ext == "pdf":
+            fields = await structured_edits.get_fields(data, "pdf")
+            # A literal block prevents extracted markup from activating links or images.
+            return ("\n".join("    " + line["value"] for line in fields) + "\n").encode()
+        target = ROUTES[ext]
+        await asyncio.to_thread(document_mime, "source." + ext, MIMES[ext], data)
+        result = await document_engine.run("convert", ext, target, data)
+        await asyncio.to_thread(document_mime, "result." + target, MIMES[target], result)
+        if target == "hwpx":
+            await asyncio.to_thread(hangul.section, result)
+        return result
+    except (ValueError, KeyError, IndexError, ElementTree.ParseError) as e:
+        raise HTTPException(422, "CONVERSION_LOSS") from e
+
+
+async def convert(db: AsyncSession, context: OrgContext, body: Conversion):
+    target = body.target_format
+    metadata = {
+        "source_kind": body.source,
+        "source_id": str(body.source_id),
+        "source_sha256": body.source_sha256,
+        "source_version_id": str(body.source_version_id) if body.source_version_id else None,
+        "target_format": target,
+    }
+
+    async def load(lock: bool):
+        images = {}
+        if body.source == "attachment":
+            upload = await load_private_attachment(db, body.source_id, context)
+            if upload is None or body.source_version_id is not None:
+                raise file_not_found()
+            if lock:
+                await db.refresh(upload, with_for_update=True)
+                if not await load_private_attachment(db, body.source_id, context):
+                    raise file_not_found()
+            name = upload.filename
+            data = await asyncio.to_thread(working_copies.read_upload, upload, body.source_sha256)
+        else:
+            item = await proposals.source(db, context, body.source_id, lock=lock)
+            if not body.source_version_id:
+                raise file_not_found()
+            name = item.display_name
+            data = await file_proposals.read_base(
+                db, item, body.source_version_id, body.source_sha256
+            )
+            images = await document_resources.read_resources(
+                db, context, item.id, body.source_version_id
+            )
+        ext = Path(name).suffix.lower()[1:]
+        if not enabled(ext) or ROUTES[ext] != target:
+            raise HTTPException(422, "UNSUPPORTED_CONVERSION")
+        return name, ext, data, images
+
+    await proposals.destination(db, context, body.target_conversation_id)
+    original, ext, data, resources = await load(False)
+    metadata["engine"] = document_engine.image(ext)
+
+    async def check():
+        if await load(True) != (original, ext, data, resources):
+            raise HTTPException(409, "SOURCE_CHANGED")
+
+    return await document_output.publish(
+        db,
+        context,
+        body,
+        operation="convert",
+        name=result_name(original, target),
+        mime=MIMES[target],
+        build=lambda: build(ext, data, resources),
+        metadata=metadata,
+        recheck=check,
+    )
+
+
+async def commit_agent(
+    db: AsyncSession,
+    context: OrgContext,
+    item: ConversationArtifact,
+    row: ArtifactProposal,
+    agent_id: uuid.UUID | None,
+):
+    meta = row.validation or {}
+    ext = item.extension or ""
+    if (
+        not enabled(ext)
+        or ROUTES[ext] != meta["target_format"]
+        or not row.preview
+        or document_engine.image(ext) != meta["engine"]
+    ):
+        raise HTTPException(409, "CONVERSION_CHANGED")
+    await document_resources.read_resources(db, context, item.id, row.base_version_id)
+    version = await working_copies.register_document(
+        db,
+        context,
+        row.target_id,
+        agent_id,
+        name=meta["filename"],
+        mime=MIMES[meta["target_format"]],
+        data=row.preview,
+        operation="convert",
+        publication_id=row.id,
+        metadata={
+            **meta,
+            "actor_kind": "agent",
+            "source_id": str(item.id),
+            "source_kind": "artifact",
+            "source_sha256": meta["base_sha256"],
+        },
+    )
+    result = working_copies.version_result(version)
+    row.result = result
+    row.preview = None
+    await db.commit()
+    return result, True

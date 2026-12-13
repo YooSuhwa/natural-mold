@@ -24,7 +24,7 @@ from app.models.document_editing import DocumentCopyRequest, DocumentWorkingCopy
 from app.models.message_attachment import MessageAttachment
 from app.schemas.document_editing import MAX_EDIT_BYTES, EditorInput, Sha256
 from app.services.artifact_paths import artifact_kind_for
-from app.services.artifacts import document_engine, document_resources, proposals, structured_edits
+from app.services.artifacts import document_engine, document_resources, proposals
 from app.services.artifacts.proposal_objects import persist_bytes
 from app.services.document_jobs import DOCUMENT_MIMES
 from app.storage.paths import ForeignTenantPathError, upload_file_path
@@ -151,6 +151,8 @@ async def create_working_copy(
         raise HTTPException(422, "UNSUPPORTED_DOCUMENT")
     data = await asyncio.to_thread(read_upload, attachment, body.expected_sha256)
     if binary:
+        from app.services.artifacts import structured_edits
+
         try:
             if (
                 body.resources

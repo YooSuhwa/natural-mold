@@ -1,0 +1,188 @@
+import hashlib
+import io
+import os
+import uuid
+from zipfile import ZipFile
+
+import pytest
+from fastapi import HTTPException
+
+from app.config import settings
+from app.services.artifacts import conversions
+from tests.artifact_test_helpers import seed_artifact_conversation
+
+PATH = "/api/documents/convert"
+TEXT = "# 행사 안내\n\n담당자 김하늘\n\n| 지역 | 출고 |\n| --- | --- |\n| 부산 | 36 |\n".encode()
+
+
+@pytest.fixture
+async def upload(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "docs"))
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(
+        settings,
+        "document_engine_image",
+        os.getenv("TEST_DOCUMENT_ENGINE_IMAGE", "sha256:" + "a" * 64),
+    )
+    cid, _ = await seed_artifact_conversation()
+    res = await client.post("/api/uploads", files={"file": ("안내.md", TEXT, "text/markdown")})
+    assert res.status_code == 201
+    return {
+        "request_id": str(uuid.uuid4()),
+        "target_conversation_id": str(cid),
+        "source": "attachment",
+        "source_id": res.json()["id"],
+        "source_sha256": hashlib.sha256(TEXT).hexdigest(),
+        "target_format": "docx",
+        "accept_layout_changes": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_guard_conversion(client, upload, monkeypatch):
+    monkeypatch.setattr(conversions, "enabled", lambda ext: ext == "md")
+    for diff, status in [
+        ({"source_sha256": "a" * 64}, 409),
+        ({"accept_layout_changes": False}, 422),
+        ({"source_id": str(uuid.uuid4())}, 404),
+        ({"target_format": "hwp"}, 422),
+    ]:
+        assert (await client.post(PATH, json={**upload, **diff})).status_code == status
+
+    async def fail(*args, **kwargs):
+        raise HTTPException(503, "DOCUMENT_ENGINE_INTERRUPTED")
+
+    monkeypatch.setattr(conversions.document_engine, "run", fail)
+    assert (await client.post(PATH, json=upload)).status_code == 503
+    assert (await client.get("/api/uploads/" + upload["source_id"])).content == TEXT
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEST_DOCUMENT_ENGINE_IMAGE"), reason="Requires GenOffice")
+async def test_convert_upload_and_artifact(client, upload):
+    row = await client.post(PATH, json=upload)
+    assert row.status_code == 201, row.text
+    assert (await client.post(PATH, json=upload)).json() == row.json()
+    assert (await client.get("/api/uploads/" + upload["source_id"])).content == TEXT
+    original = (
+        await client.post(
+            "/api/documents/working-copies",
+            json={
+                "target_conversation_id": upload["target_conversation_id"],
+                "source_attachment_id": upload["source_id"],
+                "expected_sha256": upload["source_sha256"],
+                "request_id": str(uuid.uuid4()),
+                "intent": "resume",
+            },
+        )
+    ).json()
+    body = {
+        **upload,
+        "request_id": str(uuid.uuid4()),
+        "source": "artifact",
+        "source_id": original["artifact_id"],
+        "source_version_id": original["version_id"],
+    }
+    converted = await client.post(PATH, json=body)
+    assert converted.status_code == 201, converted.text
+    result = converted.json()
+    assert result["version_number"] == 1 and result["artifact_id"] != original["artifact_id"]
+    assert (
+        await client.get("/api/artifacts/" + original["artifact_id"] + "/download")
+    ).content == TEXT
+    data = (await client.get("/api/artifacts/" + result["artifact_id"] + "/download")).content
+    assert "부산".encode() in ZipFile(io.BytesIO(data)).read("word/document.xml")
+
+
+def test_block_missing_image():
+    with pytest.raises(ValueError, match="Missing image"):
+        conversions.markdown(b"Title\n\n![figure](assets/chart.png)", {})
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEST_DOCUMENT_ENGINE_IMAGE"), reason="Requires GenOffice")
+async def test_image_manifest_roundtrip(client, upload):
+    import base64
+
+    icon = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC"
+    )
+
+    async def add(name, mime, data):
+        r = await client.post("/api/uploads", files={"file": (name, data, mime)})
+        assert r.status_code == 201
+        return r.json()["id"]
+
+    text = TEXT + b"\n![figure](assets/chart.png)"
+    source = await add("figures.md", "text/markdown", text)
+    image = await add("chart.png", "image/png", icon)
+    digest = hashlib.sha256(text).hexdigest()
+    copy = await client.post(
+        "/api/documents/working-copies",
+        json={
+            "target_conversation_id": upload["target_conversation_id"],
+            "source_attachment_id": source,
+            "expected_sha256": digest,
+            "request_id": str(uuid.uuid4()),
+            "intent": "resume",
+            "resources": [
+                {
+                    "path": "assets/chart.png",
+                    "attachment_id": image,
+                    "sha256": hashlib.sha256(icon).hexdigest(),
+                }
+            ],
+        },
+    )
+    assert copy.status_code == 201
+    source_doc = copy.json()
+    body = {
+        **upload,
+        "source": "artifact",
+        "source_id": source_doc["artifact_id"],
+        "source_version_id": source_doc["version_id"],
+        "source_sha256": digest,
+    }
+    converted = await client.post(PATH, json=body)
+    assert converted.status_code == 201, converted.text
+    raw = (
+        await client.get("/api/artifacts/" + converted.json()["artifact_id"] + "/download")
+    ).content
+    with ZipFile(io.BytesIO(raw)) as z:
+        assert [z.read(n) for n in z.namelist() if n.startswith("word/media/")] == [icon]
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEST_HANGUL_IMAGE"), reason="Requires Hangul engine")
+async def test_hangul_conversion_both_directions(upload, monkeypatch, client):
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    doc = await client.post(
+        "/api/documents/generate-hwpx",
+        json={
+            "target_conversation_id": upload["target_conversation_id"],
+            "title": "접수 대장",
+            "paragraphs": ["12월 18일"],
+            "request_id": str(uuid.uuid4()),
+            "headers": ["항목", "내용"],
+            "rows": [["담당자", "김하늘"], ["지역", "서울"]],
+        },
+    )
+    assert doc.status_code == 201, doc.text
+    source = doc.json()
+    for target in ["hwp", "hwpx"]:
+        request = {
+            **upload,
+            "request_id": str(uuid.uuid4()),
+            "source": "artifact",
+            "source_id": source["artifact_id"],
+            "source_version_id": source["version_id"],
+            "source_sha256": source["sha256"],
+            "target_format": target,
+        }
+        response = await client.post(PATH, json=request)
+        assert response.status_code == 201, response.text
+        assert (await client.post(PATH, json=request)).json() == response.json()
+        assert response.json()["artifact_id"] != source["artifact_id"]
+        source = response.json()

@@ -42,7 +42,7 @@ async def publish(
             db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
         )
         target = await proposals.destination(db, context, target_id, lock=lock)
-        if recheck:
+        if lock and recheck:
             await recheck()
         prior = await db.get(DocumentCopyRequest, (target_id, body.request_id))
         if prior:

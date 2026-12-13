@@ -54,6 +54,7 @@ dependencies = [
     "ko-pii==1.15.2",
     "boto3>=1.40,<2",
     "defusedxml>=0.7.1",
+    "markdown-it-py>=4",
 ]
 
 [project.optional-dependencies]

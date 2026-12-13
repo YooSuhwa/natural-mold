@@ -607,6 +607,40 @@ test.describe('Document artifact viewers', () => {
       expect((await third.body()).toString()).toBe(
         '# 행사 안내\r\n\r\n담당자 김하늘 · 12월 21일\r\n',
       )
+      const caps = await getJson<{ conversions?: Record<string, string[]> }>(
+        api,
+        API_BASE + '/api/documents/capabilities',
+      )
+      if (caps.conversions?.md?.includes('docx')) {
+        await waitForAcceptedRunStart(page, setup.conversationId, () =>
+          sendMessage(page, 'E2E_WORKING_DOC_CONVERT 현재 작업 문서를 Word로 변환해 주세요.'),
+        )
+        const convert = page.getByRole('button', { name: '변환 검토' })
+        await expect(convert).toBeVisible({ timeout: 25000 })
+        await convert.click()
+        await expect(modal.getByText('working-copy.docx')).toBeVisible()
+        await modal.getByRole('button', { name: '변환본 만들기' }).click()
+        await expect(convert).not.toBeVisible()
+        await waitForArtifactByName(api, setup.conversationId, 'working-copy.docx')
+        await expect(page.getByText('작업 문서 · working-copy.md v3')).toBeVisible()
+        const conversion = page.getByRole('dialog').last()
+        const fromMenu = artifactViewerPanel(page, name).getByRole('button', {
+          name: '변환 · DOCX',
+        })
+        await expect(fromMenu).toBeVisible()
+        await fromMenu.click()
+        await expect(conversion.getByText('변환 · DOCX')).toBeVisible()
+        await conversion.getByRole('button', { name: '취소', exact: true }).click()
+        await expect(conversion).not.toBeVisible()
+        await fromMenu.click()
+        await conversion.getByRole('button', { name: '변환본 만들기' }).click()
+        await expect(
+          conversion.getByText('변환본을 새 파일로 저장했어요. 원본은 그대로 남아 있어요.'),
+        ).toBeVisible({ timeout: 20000 })
+        await expect(conversion.getByText('행사 안내').first()).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(conversion).not.toBeVisible()
+      }
       await page.getByRole('button', { name: '연결 해제', exact: true }).click()
       await expect(page.getByText('작업 문서 · working-copy.md v3')).toBeHidden()
     } else {

@@ -34,7 +34,13 @@ from app.models.message_attachment import MessageAttachment
 from app.schemas.artifact import ArtifactTextContent
 from app.schemas.document_editing import EDITOR_PROTOCOL
 from app.schemas.upload import UploadResponse
-from app.services.artifacts import document_engine, edit_sessions, hangul, office_generation
+from app.services.artifacts import (
+    conversions,
+    document_engine,
+    edit_sessions,
+    hangul,
+    office_generation,
+)
 from app.services.artifacts.working_copies import WorkingCopyRequest, create_working_copy
 from app.services.document_jobs import (
     DOCUMENT_MIMES,
@@ -270,6 +276,10 @@ async def document_capabilities(context: OrgContext = Depends(get_org_context)) 
         capabilities["generation"] = ["docx", "pptx", "xlsx"]
     if document_engine.enabled("hwpx"):
         capabilities.setdefault("generation", []).append("hwpx")
+    if settings.document_editor_enabled and settings.artifact_revisions:
+        capabilities["conversions"] = {
+            ext: [fmt] for ext, fmt in conversions.ROUTES.items() if conversions.enabled(ext)
+        }
     return capabilities
 
 
@@ -321,5 +331,19 @@ async def generate_hwpx(
     _csrf: None = Depends(verify_csrf),
 ) -> dict:
     result, created = await hangul.generate(db, context, body)
+    response.status_code = 201 if created else 200
+    return result
+
+
+@router.post("/api/documents/convert", status_code=201)
+@authz_policy(PRIVATE("conversations"))
+async def convert_document(
+    body: conversions.Conversion,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    result, created = await conversions.convert(db, context, body)
     response.status_code = 201 if created else 200
     return result

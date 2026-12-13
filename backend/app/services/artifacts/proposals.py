@@ -333,10 +333,14 @@ async def confirm(
     from app.services.artifacts.file_proposals import check_confirmation
 
     await check_confirmation(db, artifact, row)
-    if (row.validation or {}).get("operation") == "agent_edit":
+    if (row.validation or {}).get("operation") in ("agent_edit", "agent_convert"):
         from app.services.artifacts.working_document import check_agent_edit
 
         await check_agent_edit(db, context, artifact, row)
+    if row.mode == "convert":
+        from app.services.artifacts.conversions import commit_agent
+
+        return await commit_agent(db, context, artifact, row, target.agent_id)
     resource_meta = {}
     if artifact.extension in ("md", "markdown", "html", "htm"):
         source_id = (row.validation or {}).get("source_version_id") or str(row.base_version_id)

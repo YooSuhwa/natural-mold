@@ -274,7 +274,8 @@ def scoped_attachment_loader(
 ) -> AttachmentInputs:
     """Rebuild the scoped reader without treating later uploads as the initial snapshot."""
     resolver = DescriptionRun.for_run(context, conversation_id, run_id)
-    from app.services.artifacts.agent_edits import editor
+    from app.services.artifacts.agent_edits import converter, editor
+    from app.services.artifacts.document_engine import enabled
 
     jobs = DocumentJobs(context, conversation_id, run_id)
     return AttachmentInputs(
@@ -285,6 +286,9 @@ def scoped_attachment_loader(
         skipped=skipped,
         hold=jobs.hold,
         receipt=jobs.receipt,
+        propose_conversion=converter(context, conversation_id, run_id)
+        if allow_edit and enabled()
+        else None,
         propose_edit=editor(context, conversation_id, run_id) if allow_edit else None,
         render=render_pdf_page,
         figure=render_document_figure,

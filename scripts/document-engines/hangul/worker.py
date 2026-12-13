@@ -52,6 +52,16 @@ def main():
         if action=="create":
             Path("input.json").write_bytes(data)
             call(sys.executable,STUDIO/"build.py","input.json","result.hwpx")
+        elif action=="convert" and job.get("target")=="hwp":
+            Path("input.hwpx").write_bytes(data)
+            # rhwp 0.7.15 exports nbSpace as a visible hyphen. Normalize only a
+            # disposable input; compare the result to the original after export.
+            with zipfile.ZipFile("input.hwpx") as src, zipfile.ZipFile("layout.hwpx","w") as out:
+                for name in src.namelist():
+                    part=src.read(name)
+                    if name.startswith("Contents/section") and name.endswith(".xml"):
+                        part=part.replace(b"<hp:nbSpace/>", b" ")
+                    out.writestr(name,part)
         elif action=="convert":
             Path("input.hwp").write_bytes(data)
             call(sys.executable,STUDIO/"hwp2hwpx.py","input.hwp","result.hwpx")
@@ -61,7 +71,7 @@ def main():
         else:
             raise ValueError("Invalid job")
         call("node","/engine/reopen.mjs")
-        dst=Path("result.hwpx")
+        dst=Path("result.hwp" if job.get("target")=="hwp" else "result.hwpx")
         if not dst.is_file() or dst.is_symlink() or not 0<dst.stat().st_size<=20*1024**2:
             raise ValueError("Invalid document")
         sys.stdout.buffer.write(dst.read_bytes())

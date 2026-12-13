@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -31,6 +32,10 @@ def main():
         os.chdir(folder)
         src, dst = Path(f"input.{source}"), Path(f"result.{target}")
         src.write_bytes(base64.b64decode(request["data"], validate=True))
+        for name,encoded in (request.get("assets") or {}).items():
+            if not re.fullmatch(r"asset[0-9]{1,2}\.(png|jpg|gif|webp)",name):
+                raise ValueError("Unsupported image path")
+            Path(name).write_bytes(base64.b64decode(encoded,validate=True))
         if verb == "check":
             dst = src
             args = ["docs", "check", str(src)] if source=="docx" else ["slides", "audit", str(src)]

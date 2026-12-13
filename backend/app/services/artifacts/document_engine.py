@@ -18,7 +18,7 @@ LIMIT = asyncio.Semaphore(2)
 def image(target: str) -> str:
     return (
         settings.document_hangul_image
-        if target in {"hwpx", "pdf"}
+        if target in {"hwpx", "hwp", "pdf"}
         else settings.document_engine_image
     )
 
@@ -34,7 +34,13 @@ def enabled(target: str = "docx") -> bool:
 
 
 async def run(
-    action: str, source: str, target: str, data: bytes, *, changes: list[dict] | None = None
+    action: str,
+    source: str,
+    target: str,
+    data: bytes,
+    *,
+    changes: list[dict] | None = None,
+    assets: dict[str, str] | None = None,
 ) -> bytes:
     engine_key = source if target == "pdf" and action == "convert" else target
     if not enabled(engine_key):
@@ -45,6 +51,7 @@ async def run(
         {
             "action": action,
             "changes": changes,
+            "assets": assets,
             "source": source,
             "target": target,
             "data": base64.b64encode(data).decode(),

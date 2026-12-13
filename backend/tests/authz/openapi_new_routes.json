@@ -10958,6 +10958,49 @@
         ]
       }
     },
+    "/api/documents/convert": {
+      "post": {
+        "operationId": "convert_document_api_documents_convert_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Conversion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Convert Document Api Documents Convert Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Convert Document",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
     "/api/documents/generate-hwpx": {
       "post": {
         "operationId": "generate_hwpx_api_documents_generate_hwpx_post",
@@ -44933,6 +44976,78 @@
         "agent"
       ],
       "title": "ConversationWithAgentResponse",
+      "type": "object"
+    },
+    "Conversion": {
+      "additionalProperties": false,
+      "properties": {
+        "accept_layout_changes": {
+          "const": true,
+          "title": "Accept Layout Changes",
+          "type": "boolean"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "attachment",
+            "artifact"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "source_id": {
+          "format": "uuid",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Source Sha256",
+          "type": "string"
+        },
+        "source_version_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Version Id"
+        },
+        "target_conversation_id": {
+          "format": "uuid",
+          "title": "Target Conversation Id",
+          "type": "string"
+        },
+        "target_format": {
+          "enum": [
+            "docx",
+            "hwpx",
+            "hwp",
+            "csv",
+            "md"
+          ],
+          "title": "Target Format",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_conversation_id",
+        "request_id",
+        "source",
+        "source_id",
+        "source_sha256",
+        "target_format",
+        "accept_layout_changes"
+      ],
+      "title": "Conversion",
       "type": "object"
     },
     "CreateAgentFromBlueprintIn": {

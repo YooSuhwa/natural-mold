@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
+import { ConvertDocument } from './convert-document'
 import { FieldEditor } from './field-editor'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
@@ -67,6 +68,22 @@ function ActiveEditor({
 }
 
 export function DocumentPanel(props: Props) {
+  const { target, artifact } = props
+  if (!target) return props.children
+  return (
+    <>
+      <ConvertDocument
+        key={[target, artifact.id, artifact.version_id].join('/')}
+        artifact={artifact}
+        target={target}
+        upload={props.upload}
+      />
+      <EditPanel {...props} />
+    </>
+  )
+}
+
+function EditPanel(props: Props) {
   const { artifact, target, children } = props
   if (
     target &&

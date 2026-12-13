@@ -689,6 +689,22 @@ class DocumentTools:
                 }
             )
 
+    def conversion_tool(self) -> BaseTool:
+        @tool
+        async def propose_word_conversion(alias: str) -> str:
+            """Only when asked to convert the entire working Markdown document to DOCX.
+            Stage a Word copy for review. The user must approve it before publication.
+            """
+            if self.inputs.propose_conversion:
+                try:
+                    file = await self.file(alias)
+                    return await self.inputs.propose_conversion(file.id)
+                except (ValueError, OSError):
+                    pass
+            return "Conversion unavailable."
+
+        return propose_word_conversion
+
     def edit_tool(self) -> BaseTool:
         @tool
         async def propose_document_edit(alias: str, changes: list[TextReplacement]) -> str:

@@ -19,6 +19,7 @@ export function WorkingDocumentBar({
   const [open, setOpen] = useState(false)
   const t = useTranslations('chat.documentRevision')
   const proposal = doc?.proposal
+  const converting = proposal?.validation?.operation === 'agent_convert'
   const diff = useQuery({
     queryKey: ['working-draft', doc?.id, proposal?.proposal_id],
     gcTime: 0,
@@ -35,7 +36,7 @@ export function WorkingDocumentBar({
       if ((await sha256(bytes)) !== proposal.digest) throw Error('Unverified revision')
       return {
         before: decodeSource(await before.arrayBuffer()).text,
-        after: decodeSource(bytes).text,
+        after: converting ? proposal.validation?.filename : decodeSource(bytes).text,
       }
     },
   })
@@ -53,7 +54,7 @@ export function WorkingDocumentBar({
       )}
       {proposal && (
         <Button type="button" size="sm" onClick={() => setOpen(true)}>
-          {t('agentReview')}
+          {converting ? t('reviewConversion') : t('agentReview')}
         </Button>
       )}
       <Button
@@ -68,8 +69,12 @@ export function WorkingDocumentBar({
       {action.isError && <span role="alert">{t('conflict')}</span>}
       {proposal && open && (
         <DialogShell open size="xl" height="tall" onOpenChange={setOpen}>
-          <DialogShell.Header title={doc.name} description={t('agentReview')} />
+          <DialogShell.Header
+            title={doc.name}
+            description={converting ? t('reviewConversion') : t('agentReview')}
+          />
           <DialogShell.Body>
+            {converting && <p>{t('layoutLoss')}</p>}
             {diff.isError || action.isError ? <span role="alert">{t('error')}</span> : null}
             {diff.data && !diff.isError && (
               <div className="grid gap-3 md:grid-cols-2">
@@ -101,7 +106,7 @@ export function WorkingDocumentBar({
               disabled={!diff.isSuccess || action.isPending}
               onClick={() => action.mutate('confirm', { onSuccess: () => setOpen(false) })}
             >
-              {t('confirm')}
+              {converting ? t('createCopy') : t('confirm')}
             </Button>
           </DialogShell.Footer>
         </DialogShell>

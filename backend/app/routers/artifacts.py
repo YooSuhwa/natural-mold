@@ -452,7 +452,9 @@ async def proposal_preview(
         raise file_not_found()
     return Response(
         content=row.preview,
-        media_type=artifact.mime_type,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        if row.mode == "convert"
+        else artifact.mime_type,
         headers={
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",

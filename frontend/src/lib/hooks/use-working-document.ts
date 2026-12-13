@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api/client'
 import { artifactKeys, finishRevision, type RevisionProposal } from '@/lib/api/artifacts'
+import { conversationKeys } from './use-conversations'
 import { useDocumentCapabilities } from '@/lib/chat/use-document-uploads'
 import { MOLDY_BRANCH_SWITCHED_EVENT } from '@/lib/chat/branch-switch-events'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
@@ -54,6 +55,7 @@ export function useWorkingDocument(cid: string, running = false) {
       if (input === 'confirm' || input === 'cancel') {
         if (!doc?.proposal) throw Error('Missing draft')
         await finishRevision(doc.id, doc.proposal, input === 'confirm')
+        await cache.invalidateQueries({ queryKey: conversationKeys.files(cid) })
         await cache.invalidateQueries({ queryKey: artifactKeys.all })
       } else {
         const next = await apiFetch<State>(
