@@ -1,0 +1,15 @@
+# Document reader
+
+The chat backend sends a single, validated document on standard input. The child process returns Markdown and a warning count over stdout. It receives no service credentials. Models use the existing PDF text reader. OCR is disabled.
+
+For local development use Node 22 on PATH and run these commands in this directory.
+
+```sh
+uv venv --python 3.12
+uv pip install --require-hashes -r requirements.txt
+npm ci --ignore-scripts --no-audit
+```
+
+For a network-isolated parser, build the container with `docker build -t moldy-document-reader:4.25.82 .` and set `DOCUMENT_WORKER_IMAGE=moldy-document-reader:4.25.82` on a backend with an available container runtime. Production does not use the local Python environment. The Docker CLI and the built image must be available to the service account. Do not mount a privileged runtime socket in a web container.
+
+The upload form reads `/api/documents/capabilities`. The service limits concurrency to two per backend process and records transitions in run metadata. A retry starts a fresh parse. There is no durable, shared job queue. Disabling the image in production removes Office and Hangul from the upload list without rewriting saved files.

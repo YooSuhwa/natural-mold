@@ -33,6 +33,7 @@ from app.error_codes import file_not_found
 from app.models.message_attachment import MessageAttachment
 from app.schemas.artifact import ArtifactTextContent
 from app.schemas.upload import UploadResponse
+from app.services.document_jobs import DOCUMENT_MIMES, document_mime, worker_available
 from app.storage.paths import TENANTS_DIR, ForeignTenantPathError, upload_file_path
 
 logger = logging.getLogger(__name__)
@@ -130,17 +131,19 @@ async def create_upload(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     )
     mime = file.content_type or "application/octet-stream"
-    if not _is_allowed(mime):
+    contents = await file.read(settings.upload_max_bytes + 1)
+    if len(contents) > settings.upload_max_bytes:
+        raise HTTPException(status_code=413, detail="file exceeds max size")
+    try:
+        mime = await asyncio.to_thread(document_mime, file.filename or "", mime, contents)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="invalid document") from exc
+    if not _is_allowed(mime) and not (
+        mime in DOCUMENT_MIMES.values() and await asyncio.to_thread(worker_available)
+    ):
         raise HTTPException(
             status_code=422,
             detail=f"unsupported mime type: {mime}",
-        )
-
-    contents = await file.read(settings.upload_max_bytes + 1)
-    if len(contents) > settings.upload_max_bytes:
-        raise HTTPException(
-            status_code=413,
-            detail=f"file exceeds max size {settings.upload_max_bytes} bytes",
         )
 
     upload_id = uuid.uuid4()
@@ -231,3 +234,10 @@ async def get_upload_content(
         mime_type=row.mime_type,
         size_bytes=row.size_bytes,
     )
+
+
+@router.get("/api/documents/capabilities")
+@authz_policy(PRIVATE("message_attachments"))
+async def document_capabilities(context: OrgContext = Depends(get_org_context)) -> dict:
+    formats = DOCUMENT_MIMES if await asyncio.to_thread(worker_available) else {}
+    return {"formats": formats, "max_bytes": settings.upload_max_bytes, "ocr": False}

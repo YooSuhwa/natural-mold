@@ -1,0 +1,6 @@
+{
+  "name": "moldy-document-worker",
+  "private": true,
+  "engines": {"node": "22.x"},
+  "dependencies": {"kordoc": "4.25.82"}
+}

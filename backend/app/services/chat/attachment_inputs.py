@@ -46,6 +46,7 @@ from app.services.chat.document_inputs import (
     resolve_documents,
 )
 from app.services.chat.image_descriptions import DescriptionRun, pin_description
+from app.services.document_jobs import DocumentJobs
 from app.storage.paths import ForeignTenantPathError, upload_file_path
 
 RUN_METADATA_KEY = "attachment_inputs"
@@ -247,6 +248,7 @@ def scoped_attachment_loader(
         supports_vision,
         resolver.model_note,
         load=_later_uploads(context, conversation_id, prior),
+        parse=DocumentJobs(context, conversation_id, run_id).read,
     )
 
 

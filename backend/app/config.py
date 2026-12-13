@@ -135,6 +135,7 @@ class Settings(AuthzSettings):
     conversation_output_dir: str = "./data/conversations"
 
     upload_dir: str = "./data/uploads"
+    document_worker_image: str = ""
     upload_max_bytes: int = 20 * 1024 * 1024
 
     artifact_storage_backend: Literal["local", "s3"] = "local"

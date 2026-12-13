@@ -36,6 +36,7 @@ from langgraph.types import Overwrite
 
 from app.agent_runtime.model_input_receipt import content_digest
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
+from app.services.artifact_paths import DOCUMENT_MIMES
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ FORK_APPEND_COUNT = "_moldy_attachment_append_count"
 MAX_DESCRIPTION_INPUT_CHARS = 8000
 
 AttachmentForm = Literal[
-    "image", "image_no_vision", "image_description", "text", "pdf", "unsupported"
+    "image", "image_no_vision", "image_description", "text", "pdf", "document", "unsupported"
 ]
 
 MAX_IMAGE_BYTES = 3_750_000
@@ -75,6 +76,8 @@ class AttachmentInputs:
     describe_image: Callable[[Mapping[str, Any], str], Awaitable[str]] | None = None
     load: Callable[[Collection[str]], Awaitable[Mapping[str, AttachmentFile]]] | None = None
 
+    parse: Callable[[str, Path, str, str, str | None], Awaitable[str]] | None = None
+
 
 def _base_mime(mime: str) -> str:
     return mime.split(";", 1)[0].strip().lower()
@@ -89,6 +92,8 @@ def attachment_form(mime_type: str, *, supports_vision: bool | None) -> Attachme
         return "image" if supports_vision is True else "image_no_vision"
     if base.startswith("text/") or base == "application/json":
         return "text"
+    if base in DOCUMENT_MIMES.values():
+        return "document"
     if base == "application/pdf":
         return "pdf"
     return "unsupported"
@@ -308,6 +313,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
     def __init__(self, inputs: AttachmentInputs):
         super().__init__()
         self.tools = []
+        self._parse = inputs.parse
         self._files = dict(inputs.files)
         self._supports_vision = inputs.supports_vision
         self._blocks: dict[str, dict[str, Any]] = {}
@@ -338,6 +344,8 @@ class AttachmentInputMiddleware(AgentMiddleware):
             return _note(ref, "현재 모델이 이미지를 지원하지 않아 내용을 전달하지 못했습니다")
         if form == "image" and not image_allowed:
             return _note(ref, f"이미지가 {MAX_IMAGES_PER_CALL}개를 넘어 이전 이미지는 생략했습니다")
+        if form == "document":
+            return self._blocks.get(attachment.id) or _note(ref, "문서를 분석하지 못했습니다")
         if form not in {"image", "text", "pdf"}:
             return _note(ref, f"{attachment.mime_type} 형식은 아직 모델에 전달하지 않습니다")
         if not attachment.path.is_file():
@@ -426,6 +434,28 @@ class AttachmentInputMiddleware(AgentMiddleware):
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
         await self._load_new_files(request.messages)
+        if self._parse:
+            pending = {
+                str(r["id"])
+                for m in request.messages
+                for r in _refs_of(m)
+                if r.get("form") == "document"
+            }
+            for key in pending - self._blocks.keys():
+                if file := self._files.get(key):
+                    try:
+                        text = await self._parse(
+                            key, file.path, file.filename, file.mime_type, file.digest
+                        )
+                        self._blocks[key] = _text_block(
+                            file.filename, text[:MAX_TEXT_CHARS], len(text) > MAX_TEXT_CHARS
+                        )
+                    except (ValueError, OSError, TimeoutError):
+                        self._blocks[key] = _note(
+                            {"filename": file.filename}, "문서를 분석하지 못했습니다"
+                        )
+            if pending:
+                await self._load_new_files(request.messages)
         descriptions = {}
         if self._describe_image is not None:
             recent = [

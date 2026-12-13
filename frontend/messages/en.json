@@ -2907,6 +2907,13 @@
     }
   },
   "chat": {
+    "documentJobs": {
+      "ready": "Document ready",
+      "failed": "Document analysis failed",
+      "partial": "Some content could not be read",
+      "canceled": "Analysis canceled",
+      "parsing": "Reading document"
+    },
     "independentJobs": {
       "runtimeUnavailable": "This agent’s runtime settings do not support separate jobs.",
       "targetUnavailable": "This job cannot be started. Reopen the chat to check which agents are available.",

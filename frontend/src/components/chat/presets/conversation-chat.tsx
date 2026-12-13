@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { useChatHistoryDisplay } from '@/lib/ag-ui/use-chat-history-display'
 import { useSession } from '@/lib/auth/session'
-import { moldyAttachmentAdapter } from '@/lib/chat/attachment-adapter'
+import { useDocumentUploads } from '@/lib/chat/use-document-uploads'
+import { useQuery } from '@tanstack/react-query'
+import { apiFetch } from '@/lib/api/client'
 import { useLangGraphDraftConversation } from '@/lib/chat/langgraph-runtime/use-langgraph-draft-conversation'
 import { useAgent } from '@/lib/hooks/use-agents'
 import { useConversationDetail, useMessagesEnvelope } from '@/lib/hooks/use-conversations'
@@ -90,6 +92,20 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
     (conversation && !draft && (failed || !source)),
   )
   const attachments = preset !== 'quote' && (props.features?.attachments ?? true)
+  const uploadAdapter = useDocumentUploads(attachments && conversation && !readOnly)
+  const tDocuments = useTranslations('chat.documentJobs')
+  const jobs = useQuery({
+    queryKey: ['document-jobs', conversationId, runId],
+    enabled: conversation && !readOnly && !!runId,
+    queryFn: () =>
+      apiFetch<{
+        items: Array<{
+          job_id: string
+          status: 'ready' | 'failed' | 'partial' | 'canceled' | 'parsing'
+        }>
+      }>(`/api/conversations/${conversationId}/runs/${runId}/documents`),
+    refetchInterval: envelope?.active_run ? 2000 : false,
+  })
   const steer = props.features?.steer ?? preset !== 'skillBuilder'
   const composerHint = props.skillSession ? (
     <>
@@ -99,6 +115,14 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
       />
       <SkillBuilderTryHint />
     </>
+  ) : jobs.data?.items.length ? (
+    <div role="status" className="text-xs text-muted-foreground">
+      {jobs.data.items.map((job) => (
+        <span className="mr-2" key={job.job_id}>
+          {tDocuments(job.status)}
+        </span>
+      ))}
+    </div>
   ) : undefined
   return (
     <ChatRuntimeSection
@@ -109,7 +133,7 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
       latestRun={envelope?.latest_run ?? null}
       agentImageUrl={agent?.image_url}
       agentName={props.agentName ?? agent?.name}
-      attachmentAdapter={attachments && !readOnly ? moldyAttachmentAdapter : undefined}
+      attachmentAdapter={attachments && !readOnly ? uploadAdapter : undefined}
       feedbackAdapter={conversation && !readOnly ? feedback : undefined}
       enableRunSteer={steer && !readOnly}
       enableMessageQueue={props.features?.queue}

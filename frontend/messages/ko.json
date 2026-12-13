@@ -2907,6 +2907,13 @@
     }
   },
   "chat": {
+    "documentJobs": {
+      "ready": "문서 분석 완료",
+      "failed": "문서 분석 실패",
+      "partial": "일부 내용만 읽었습니다",
+      "canceled": "분석 취소",
+      "parsing": "문서 분석 중"
+    },
     "independentJobs": {
       "runtimeUnavailable": "이 에이전트의 실행 설정은 별도 작업을 지원하지 않습니다.",
       "targetUnavailable": "이 작업을 시작할 수 없습니다. 대화를 다시 열어 가능한 에이전트를 확인해 주세요.",

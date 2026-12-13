@@ -8,7 +8,7 @@ from pathlib import Path
 from app.storage.artifact_paths import ArtifactPathError, validate_artifact_relative_path
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
-_CUSTOM_MIME_TYPES = {
+DOCUMENT_MIMES = {
     "hwp": "application/x-hwp",
     "hwpx": "application/x-hwpx",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -68,7 +68,7 @@ def normalize_output_path(base_dir: Path, path: Path) -> NormalizedArtifactPath:
     validate_artifact_relative_path(logical_path)
 
     extension = relative.suffix.lower().lstrip(".") or None
-    mime_type = _CUSTOM_MIME_TYPES.get(extension or "")
+    mime_type = DOCUMENT_MIMES.get(extension or "")
     if mime_type is None:
         mime_type = mimetypes.guess_type(relative.name)[0] or "application/octet-stream"
     return NormalizedArtifactPath(

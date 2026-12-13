@@ -361,3 +361,31 @@ async def artifact_versions(
     context: OrgContext = Depends(get_org_context),
 ) -> dict:
     return await list_versions(db, context, artifact_id, cursor, limit)
+
+
+@router.get(
+    "/api/conversations/{conversation_id}/runs/{run_id}/documents",
+    dependencies=[Depends(owned_conversation)],
+)
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def run_documents(
+    conversation_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    from sqlalchemy import select
+
+    from app.authz.conversation_run_scope import private_run_predicate
+    from app.models.conversation_run import ConversationRun
+
+    run = await db.scalar(
+        select(ConversationRun).where(
+            ConversationRun.id == run_id,
+            ConversationRun.conversation_id == conversation_id,
+            private_run_predicate(context),
+        )
+    )
+    if not run:
+        raise file_not_found()
+    return {"items": list((run.metadata_json or {}).get("document_jobs", {}).values())}
