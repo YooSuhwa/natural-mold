@@ -282,11 +282,15 @@ async function waitForRunStatus(
 
 async function openArtifactViewer(page: Page, filename: string): Promise<void> {
   await page.getByRole('button', { name: /파일 패널|Artifacts/ }).click()
-  const artifactButton = page.getByRole('button', { name: new RegExp(filename) }).last()
+  const artifactButton = page
+    .locator('[data-slot="chat-right-rail"]')
+    .getByRole('button')
+    .filter({ has: page.getByText(filename, { exact: true }) })
+    .last()
   await expect(artifactButton).toBeVisible({ timeout: 20_000 })
   await artifactButton.click()
   await expect(
-    artifactViewerPanel(page, filename).getByRole('heading', { name: filename }),
+    artifactViewerPanel(page, filename).getByRole('heading', { name: filename, exact: true }),
   ).toBeVisible()
 }
 
@@ -294,7 +298,7 @@ function artifactViewerPanel(page: Page, filename: string): Locator {
   return page
     .getByRole('complementary')
     .and(page.locator('[data-slot="chat-right-rail"]'))
-    .filter({ has: page.getByRole('heading', { name: filename }) })
+    .filter({ has: page.getByRole('heading', { name: filename, exact: true }) })
     .first()
 }
 
@@ -740,6 +744,40 @@ test.describe('Document artifact viewers', () => {
     expect(await (await api.get(API_BASE + source.url)).body()).toEqual(bytes)
   })
 
+  async function convertWorkingFile(
+    page: Page,
+    name: string,
+    version: number,
+    request: string,
+    expected: string,
+  ) {
+    const panel = artifactViewerPanel(page, name)
+    await panel.getByRole('button', { name: '채팅에서 변환 요청하기' }).click()
+    const source = page.getByText('작업 문서 · ' + name + ' v' + version)
+    await expect(source).toBeVisible()
+    const run = await waitForAcceptedRunStart(page, setup.conversationId, () =>
+      sendMessage(page, request),
+    )
+    await waitForRunStatus(api, setup.conversationId, run, 'completed')
+    const review = page.getByRole('button', { name: '변환 검토' })
+    await expect(review).toBeVisible({ timeout: 25000 })
+    await review.click()
+    const dialog = page.getByRole('dialog').last()
+    await expect(dialog.getByText(expected, { exact: false })).toBeVisible()
+    const [confirmed] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/commit') && r.request().method() === 'POST'),
+      dialog.getByRole('button', { name: '변환본 만들기' }).click(),
+    ])
+    expect(confirmed.status()).toBe(201)
+    const file = await confirmed.json()
+    expect(file.version_number).toBe(1)
+    await expect(review).not.toBeVisible()
+    await expect(source).toBeVisible()
+    const download = await api.get(API_BASE + '/api/artifacts/' + file.artifact_id + '/download')
+    expect(download.status()).toBe(200)
+    return download.body()
+  }
+
   test('publishes verified Office files or keeps the optional engine disabled', async ({
     page,
   }) => {
@@ -829,6 +867,18 @@ test.describe('Document artifact viewers', () => {
       await open.click()
       await expect(modal.locator('input[value="' + after + '"]')).toBeVisible()
       await modal.getByRole('button', { name: '취소', exact: true }).click()
+      if (document.kind === 'xlsx' && test.info().config.metadata.requireEngines) {
+        const csv = await convertWorkingFile(
+          page,
+          name,
+          2,
+          'E2E_WORKING_SHEET 수정한 시트를 CSV로 변환해 주세요.',
+          '합계,251',
+        )
+        expect(csv.toString()).toBe(
+          '\ufeff지역,건수\r\n서울,130\r\n대전,85\r\n부산,36\r\n합계,251\r\n',
+        )
+      }
     }
   })
 
@@ -1041,6 +1091,35 @@ test.describe('Document artifact viewers', () => {
     await expect(second).toHaveValue('박지수')
     await expect(dialog.getByRole('textbox', { name: '표 1 · 4행 3열' })).toHaveValue('')
     await dialog.getByRole('button', { name: '취소', exact: true }).click()
+    if (test.info().config.metadata.requireEngines) {
+      const legacy = data.title + '.hwp'
+      const hwp = await convertWorkingFile(
+        page,
+        name,
+        2,
+        'E2E_WORKING_HANGUL 수정한 양식을 HWP로 변환해 주세요.',
+        legacy,
+      )
+      expect(hwp.subarray(0, 8).toString('hex')).toBe('d0cf11e0a1b11ae1')
+      await panel.getByRole('button', { name: '패널 닫기' }).click()
+      await expect(panel).not.toBeVisible()
+      await expect(page.locator('textarea[data-moldy-composer-input="true"]').last()).toBeEnabled()
+      await openArtifactViewer(page, legacy)
+      await expect(
+        artifactViewerPanel(page, legacy).getByRole('img', { name: legacy, exact: true }),
+      ).toBeVisible({ timeout: 30000 })
+      const restored = await convertWorkingFile(
+        page,
+        legacy,
+        1,
+        'E2E_WORKING_LEGACY 이 파일을 HWPX로 변환해 주세요.',
+        name,
+      )
+      const zip = await JSZip.loadAsync(restored)
+      const xml = await requiredPart(zip, 'Contents/section0.xml').async('string')
+      expect(xml).toContain('김하늘')
+      expect(xml).toContain('박지수')
+    }
   })
 
   test('highlights one line in a rotated PDF copy and preserves uploaded bytes', async ({

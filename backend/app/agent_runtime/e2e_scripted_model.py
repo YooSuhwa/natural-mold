@@ -1457,8 +1457,10 @@ class E2EScriptedChatModel(BaseChatModel):
             message = AIMessage(content="", tool_calls=[tool_call])
             return ChatResult(generations=[ChatGeneration(message=message)])
 
-        if "E2E_WORKING_PDF" in human_text:
-            alias = re.search(r"\[(doc\d+)[^\]]*Working document v2", human_text)
+        if request := re.search(r"E2E_WORKING_(PDF|SHEET|HANGUL|LEGACY)", human_text):
+            output = {"PDF": "md", "SHEET": "csv", "HANGUL": "hwp", "LEGACY": "hwpx"}[request[1]]
+            version = 1 if output == "hwpx" else 2
+            alias = re.search(r"\[(doc\d+)[^\]]*Working document v" + str(version), human_text)
             if not alias:
                 return ChatResult(
                     generations=[ChatGeneration(message=AIMessage(content="Missing source"))]
@@ -1471,8 +1473,8 @@ class E2EScriptedChatModel(BaseChatModel):
                             tool_calls=[
                                 {
                                     "name": "propose_document_conversion",
-                                    "id": "call_pdf_export",
-                                    "args": {"alias": alias.group(1), "target_format": "md"},
+                                    "id": "call_" + output + "_export",
+                                    "args": {"alias": alias.group(1), "target_format": output},
                                 }
                             ],
                         )
