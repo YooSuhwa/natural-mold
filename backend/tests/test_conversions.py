@@ -607,13 +607,17 @@ async def test_searchable_hangul_output(upload, client, monkeypatch):
 async def test_csv_selection_is_part_of_the_request_and_uses_original_bytes(
     client, upload, monkeypatch
 ):
+    from app.routers import uploads
     from tests.test_document_csv_sheets import workbook
 
     monkeypatch.setattr(conversions, "enabled", lambda ext: ext == "xlsx")
     data = workbook()
-    file = await client.post(
-        "/api/uploads", files={"file": ("주문.xlsx", data, conversions.MIMES["xlsx"])}
-    )
+    files = {"file": ("주문.xlsx", data, conversions.MIMES["xlsx"])}
+    monkeypatch.setattr(settings, "document_parse_formats", "xlsx")
+    monkeypatch.setattr(uploads, "worker_available", lambda: False)
+    assert (await client.post("/api/uploads", files=files)).status_code == 422
+    monkeypatch.setattr(uploads, "worker_available", lambda: True)
+    file = await client.post("/api/uploads", files=files)
     assert file.status_code == 201, file.text
     base = {
         **upload,
