@@ -1,4 +1,5 @@
 'use client'
+import { OpenConversion } from '@/components/artifacts/open-conversion'
 import { conversionNotice } from '@/lib/chat/document-conversion-notice'
 import { PdfReview } from '../artifacts/providers/pdf-preview'
 import { HangulPages } from '../artifacts/providers/hwp-preview'
@@ -20,6 +21,7 @@ export function WorkingDocumentBar({
   const [open, setOpen] = useState(false)
   const t = useTranslations('chat.documentRevision')
   const { proposal, converting, diff } = useDocumentDiff(doc, open)
+  const result = action.data
   if (!doc) return null
   return (
     <div className="flex flex-wrap items-center gap-1 px-2 text-xs">
@@ -32,6 +34,20 @@ export function WorkingDocumentBar({
       {(!doc.current || paused) && (
         <span className="text-muted-foreground">{t(!doc.current ? 'historical' : 'paused')}</span>
       )}
+      {result &&
+        !proposal &&
+        ((result.source === doc.id && result.sourceVersion === doc.version_id) ||
+          (result.id === doc.id && result.version === doc.version_id)) && (
+          <>
+            <OpenConversion cid={result.cid} id={result.id} version={result.version} />
+            <OpenConversion
+              cid={result.cid}
+              id={result.source}
+              version={result.sourceVersion}
+              original
+            />
+          </>
+        )}
       {proposal && (
         <Button type="button" size="sm" onClick={() => setOpen(true)}>
           {converting ? t('reviewConversion') : t('agentReview')}

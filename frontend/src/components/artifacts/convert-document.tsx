@@ -1,5 +1,6 @@
 'use client'
 
+import { OpenConversion } from './open-conversion'
 import { ApiError } from '@/lib/api/client'
 import { useDocumentConversion } from '@/lib/hooks/use-document-conversion'
 import { conversionNotice } from '@/lib/chat/document-conversion-notice'
@@ -125,6 +126,14 @@ export function ConvertDocument({
                   ? t('closeConversion')
                   : t('cancel')}
             </Button>
+            {result && !upload && (
+              <OpenConversion
+                cid={target}
+                id={result.id}
+                version={result.version_id}
+                close={close}
+              />
+            )}
             {!result && (
               <Button
                 disabled={

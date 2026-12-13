@@ -1,4 +1,5 @@
 'use client'
+import { ChatConversationContext } from '@/components/chat/conversation-context'
 import { DocumentPanel } from '@/components/artifacts/document-panel'
 
 import { useMemo, useState } from 'react'
@@ -279,9 +280,11 @@ export function ArtifactPanelContent({ payload }: Props) {
 
   return (
     <section>
-      <DocumentPanel artifact={selected} target={payload.conversationId}>
-        <ArtifactPreview artifact={selected} previewMode={payload.previewMode ?? 'preview'} />
-      </DocumentPanel>
+      <ChatConversationContext.Provider value={payload.conversationId}>
+        <DocumentPanel artifact={selected} target={payload.conversationId}>
+          <ArtifactPreview artifact={selected} previewMode={payload.previewMode ?? 'preview'} />
+        </DocumentPanel>
+      </ChatConversationContext.Provider>
     </section>
   )
 }

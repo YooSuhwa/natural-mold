@@ -5,6 +5,7 @@ import { useDocumentCapabilities } from '@/lib/chat/use-document-uploads'
 import { apiFetch } from '@/lib/api/client'
 import { sha256 } from '@/lib/api/document-session'
 import { readDocumentBytes } from '@/lib/api/document-source'
+import { versionSummary } from './use-document-revisions'
 import { listArtifactVersions, artifactKeys } from '@/lib/api/artifacts'
 import { conversationKeys } from '@/lib/hooks/use-conversations'
 import type { ArtifactSummary } from '@/lib/types'
@@ -49,7 +50,10 @@ export function useDocumentConversion(artifact: ArtifactSummary, target: string,
         cache.invalidateQueries({ queryKey: artifactKeys.all }),
         cache.invalidateQueries({ queryKey: conversationKeys.files(target) }),
       ])
-      return versions.current
+      if (versions.current.version_id === result.version_id) return versions.current
+      const created = versions.items.find((item) => item.version_id === result.version_id)
+      if (!created) throw new Error('Missing converted version')
+      return versionSummary(versions.current, created)
     },
   })
   const cancel = useMutation({

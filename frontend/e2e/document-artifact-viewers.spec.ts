@@ -1765,6 +1765,7 @@ test.describe('Document artifact viewers', () => {
     const file = await api.get(API_BASE + '/api/artifacts/' + output.artifact_id + '/download')
     expect(await file.text()).toBe('    Review date\n')
     await expect(sheet.getByText('quarterly-review.md').first()).toBeVisible()
+    await expect(sheet.getByRole('button', { name: '변환본 열기', exact: true })).toBeVisible()
     await sheet.getByRole('button', { name: '닫기', exact: true }).last().click()
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
     await expect(composer).toBeVisible({ timeout: UI_TIMEOUT_MS })
@@ -1793,6 +1794,60 @@ test.describe('Document artifact viewers', () => {
     ).toBe('    Review date\n')
     await expect(review).not.toBeVisible()
     await expect(page.getByText('작업 문서 · quarterly-review.pdf v2')).toBeVisible()
+    expect(
+      await (await api.get(API_BASE + '/api/artifacts/' + artifact_id + '/download')).body(),
+    ).toEqual(after)
+    const convertedName = 'quarterly-review.md'
+    const openCopy = page.getByRole('button', { name: '변환본 열기', exact: true })
+    const downloadCopy = page.getByRole('link', { name: '변환본 다운로드' })
+    await expect(downloadCopy).toHaveAttribute(
+      'href',
+      new RegExp(
+        '/' + agentResult.artifact_id + '/download\\?version_id=' + agentResult.version_id,
+      ),
+    )
+    await openCopy.click()
+    await expect(page.getByText('작업 문서 · quarterly-review.md v1')).toBeVisible()
+    const convertedPanel = artifactViewerPanel(page, convertedName)
+    await expect(convertedPanel.getByText('Review date', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '변환 전 문서 열기' }).click()
+    await expect(panel.locator('iframe[src^="blob:"]')).toBeVisible()
+    await expect(page.getByText('작업 문서 · quarterly-review.md v1')).toBeVisible()
+    await openCopy.click()
+    const edit = convertedPanel.getByRole('button', { name: '원문 편집', exact: true })
+    const editor = page.getByRole('dialog', { name: convertedName })
+    const input = editor.frameLocator('iframe').getByRole('textbox')
+    const contextUrl = API_BASE + '/api/conversations/' + setup.conversationId + '/working-document'
+    const working = await getJson<{
+      document: { id: string; version_id: string; edit_target_id: string | null }
+    }>(api, contextUrl)
+    expect(working.document).toMatchObject({
+      id: agentResult.artifact_id,
+      version_id: agentResult.version_id,
+      edit_target_id: null,
+    })
+    const ask = await waitForAcceptedRunStart(page, setup.conversationId, () =>
+      sendMessage(page, 'E2E_CONVERTED_QUESTION 변환본의 첫 줄을 읽어 주세요.'),
+    )
+    await waitForRunStatus(api, setup.conversationId, ask, 'completed')
+    await expect(
+      page.getByText('변환본의 첫 줄은 Review date입니다.', { exact: true }).last(),
+    ).toBeVisible()
+    await edit.click()
+    await expect(input).toContainText('Review date')
+    await input.click()
+    await input.press('ControlOrMeta+a')
+    await page.keyboard.insertText('Review date revised')
+    await editor.getByRole('button', { name: '변경 검토' }).click()
+    await editor.getByRole('button', { name: '저장 확정' }).click()
+    await expect(page.getByText('작업 문서 · quarterly-review.md v2')).toBeVisible()
+    const saved = await api.get(
+      API_BASE + '/api/artifacts/' + agentResult.artifact_id + '/download',
+    )
+    expect((await saved.text()).trim()).toBe('Review date revised')
+    expect(
+      await (await api.get(API_BASE + '/api/artifacts/' + output.artifact_id + '/download')).text(),
+    ).toBe('    Review date\n')
     expect(
       await (await api.get(API_BASE + '/api/artifacts/' + artifact_id + '/download')).body(),
     ).toEqual(after)

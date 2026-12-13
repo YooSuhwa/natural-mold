@@ -67,9 +67,23 @@ export function useWorkingDocument(cid: string, running = false) {
         return
       if (input === 'confirm' || input === 'cancel') {
         if (!doc?.proposal) throw Error('Missing draft')
-        await finishRevision(doc.id, doc.proposal, input === 'confirm')
+        const saved = await finishRevision(doc.id, doc.proposal, input === 'confirm')
         await cache.invalidateQueries({ queryKey: conversationKeys.files(cid) })
         await cache.invalidateQueries({ queryKey: artifactKeys.all })
+        if (
+          saved &&
+          input === 'confirm' &&
+          doc.proposal.validation?.operation === 'agent_convert' &&
+          saved.artifact_id !== doc.id
+        ) {
+          return {
+            cid,
+            source: doc.id,
+            sourceVersion: doc.version_id,
+            id: saved.artifact_id,
+            version: saved.version_id,
+          }
+        }
       } else {
         const next = await apiFetch<State>(
           path(cid) + (input === 'detach' ? '?expected_generation=' + data.generation : ''),

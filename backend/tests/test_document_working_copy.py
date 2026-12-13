@@ -349,6 +349,7 @@ async def test_chat_edit_uses_saved_facts_and_requires_user_commit(client, edito
     )
     assert seen, (str(wrapped), str(mid._blocks)[:220], str(human)[:200])
     rendered = str(seen[0].content)
+    assert selected.json()["document"]["name"] in rendered
     assert "정하늘" in rendered and "4월 9일" in rendered and "Working document v2" in rendered
     tool = next(t for t in mid.tools if t.name == "propose_document_edit")
     args = {"alias": "doc1", "changes": [{"before": "안녕하세요.", "value": "반갑습니다."}]}

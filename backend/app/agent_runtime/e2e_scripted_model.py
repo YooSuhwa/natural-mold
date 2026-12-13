@@ -1510,6 +1510,16 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
+        if "E2E_CONVERTED_QUESTION" in human_text:
+            answer = "Missing converted version"
+            if (
+                re.search(r"\[(doc\d+)[^\]]*Working document v1", human_text)
+                and "quarterly-review.md" in human_text
+                and "Review date" in human_text
+            ):
+                answer = "변환본의 첫 줄은 Review date입니다."
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=answer))])
+
         if "E2E_WORKING_DOC_EDIT" in human_text:
             alias = re.search(r"\[(doc\d+)[^\]]*Working document v2", human_text)
             if not alias or "김하늘 · 12월 21일" not in human_text:
