@@ -121,6 +121,7 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
             target="_blank"
             rel="noopener noreferrer"
           >
+            {source.cited ? tDocuments('cited') + ' ' : null}
             {source.label} {source.locator ? tDocuments('page', { page: source.locator }) : null}{' '}
             {source.partial ? tDocuments('partial') : null}
           </a>
@@ -128,6 +129,7 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
           <span key={source.citation_id}>{tDocuments('unavailable')}</span>
         ),
       )}
+      {evidence.data?.unverified_citation && <span role="alert">{tDocuments('unverified')}</span>}
       {jobs.data?.items.map((job) => (
         <span className="mr-2" key={job.job_id}>
           {tDocuments(job.status)}

@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, userEvent } from '../../../../tests/test-utils'
 import type { ArtifactSummary } from '@/lib/types'
 import { ArtifactLibraryContent } from '../artifact-library-content'
+import { DocumentRevisions } from '../document-revisions'
+import { listArtifactVersions } from '@/lib/api/artifacts'
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 vi.mock('@/lib/api/artifacts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/artifacts')>()),
@@ -159,4 +162,25 @@ describe('ArtifactLibraryContent', () => {
     expect(screen.getByText('조건에 맞는 파일이 없습니다.')).toBeInTheDocument()
     expect(screen.getByTestId('artifact-preview')).toHaveTextContent('empty')
   })
+})
+
+it('compares a pinned version and keeps editing disabled during rollback', async () => {
+  const current = artifact({ version_number: 2, version_id: 'version-2' })
+  const old = { ...artifact(), original_filename: 'before.md', is_current: false }
+  vi.mocked(listArtifactVersions).mockResolvedValueOnce({
+    current,
+    items: [{ ...current, original_filename: 'report.md', is_current: true }, old],
+    next_cursor: null,
+    read_enabled: true,
+    revisions_enabled: false,
+  })
+  render(<DocumentRevisions current={current} pin="" setPin={vi.fn()} onSaved={vi.fn()} />)
+  const [version, comparison] = await screen.findAllByRole('combobox')
+  expect(version).toHaveValue(current.version_id)
+  await userEvent.setup().selectOptions(comparison, old.version_id)
+  expect(screen.getAllByTestId('artifact-preview').map((n) => n.textContent)).toEqual([
+    'report.md',
+    'before.md',
+  ])
+  expect(screen.getAllByRole('button')).toHaveLength(1)
 })

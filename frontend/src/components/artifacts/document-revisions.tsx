@@ -1,5 +1,7 @@
 'use client'
 
+import { useState } from 'react'
+import { DocumentVersionActions } from './document-version-actions'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,13 +15,16 @@ export function DocumentRevisions({
   pin,
   setPin,
   onSaved,
+  targetConversationId,
 }: {
   current: ArtifactSummary
   pin: string
   setPin: (id: string) => void
-  onSaved: (id: string) => void
+  onSaved: (id: string, version: string, number: number) => void
+  targetConversationId?: string
 }) {
-  const t = useTranslations('artifacts.revision')
+  const [comparison, setComparison] = useState('')
+  const t = useTranslations('chat.documentRevision')
   const {
     edit,
     setEdit,
@@ -35,7 +40,10 @@ export function DocumentRevisions({
     old,
     selected,
     action,
-  } = useDocumentRevisions(current, pin, setPin, onSaved)
+  } = useDocumentRevisions(current, pin, setPin, onSaved, targetConversationId)
+  const compare = versions.data?.items.find(
+    (v) => v.version_id === comparison && v.version_id !== selected.version_id,
+  )
   const isOld = selected.version_id !== current.version_id
   const canEdit = current.extension === 'docx' || current.mime_type.startsWith('text/')
   return (
@@ -49,6 +57,7 @@ export function DocumentRevisions({
               disabled={!!proposal || action.isPending}
               value={selected.version_id}
               onChange={(e) => {
+                setComparison('')
                 setPin(e.target.value)
                 setEdit(false)
                 setFieldPath('')
@@ -63,7 +72,16 @@ export function DocumentRevisions({
                 </option>
               ))}
             </select>
-            {!proposal ? (
+            {!proposal && !edit && (!pin || old) && (
+              <DocumentVersionActions
+                selected={selected}
+                items={versions.data.items}
+                comparison={comparison}
+                setComparison={setComparison}
+                allowNew={!targetConversationId && versions.data.read_enabled}
+              />
+            )}
+            {!proposal && versions.data.revisions_enabled && (!pin || old) ? (
               <>
                 <Button
                   size="sm"
@@ -82,14 +100,22 @@ export function DocumentRevisions({
                     {t('restore')}
                   </Button>
                 ) : canEdit ? (
-                  <Button size="sm" variant="outline" onClick={() => setEdit(!edit)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setComparison('')
+                      setEdit(!edit)
+                    }}
+                  >
                     {t('edit')}
                   </Button>
                 ) : null}
               </>
             ) : null}
           </div>
-          {edit && !proposal ? (
+          {pin && !old && <p role="alert">{t('loadError')}</p>}
+          {edit && !proposal && versions.data.revisions_enabled ? (
             <>
               {fields.data?.items.length ? (
                 <select
@@ -180,7 +206,33 @@ export function DocumentRevisions({
           ) : null}
         </div>
       ) : null}
-      <ArtifactPreview key={selected.version_id} artifact={pin && !old ? null : selected} />
+      <div className={compare ? 'grid gap-3 xl:grid-cols-2' : ''}>
+        <div className="min-w-0 overflow-auto">
+          {compare && (
+            <h4 className="mb-2 font-semibold">
+              {t('number', { number: selected.version_number })}
+            </h4>
+          )}
+          <ArtifactPreview key={selected.version_id} artifact={pin && !old ? null : selected} />
+        </div>
+        {compare && (
+          <div className="min-w-0 overflow-auto border-t pt-2 xl:border-l xl:border-t-0 xl:pl-3 xl:pt-0">
+            <h4 className="mb-2 font-semibold">
+              {t('number', { number: compare.version_number })}
+            </h4>
+            <ArtifactPreview
+              key={compare.version_id}
+              artifact={{
+                ...current,
+                ...compare,
+                display_name: compare.original_filename,
+                preview_url: `/api/artifacts/${current.id}/content?version_id=${compare.version_id}`,
+                download_url: `/api/artifacts/${current.id}/download?version_id=${compare.version_id}`,
+              }}
+            />
+          </div>
+        )}
+      </div>
     </>
   )
 }

@@ -40,8 +40,10 @@ export function useDocumentStatus(
     enabled: enabled && !!runId && !active,
     queryFn: () =>
       apiFetch<{
+        unverified_citation?: boolean
         items: Array<{
           citation_id: string
+          cited?: boolean
           label?: string
           locator?: number
           url?: string

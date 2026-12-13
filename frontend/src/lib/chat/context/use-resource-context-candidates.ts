@@ -1,5 +1,6 @@
 'use client'
 
+import { useDocumentCapabilities } from '@/lib/chat/use-document-uploads'
 import { documentKeys } from '@/lib/api/document-keys'
 import { useMemo, useDeferredValue } from 'react'
 import { useAuiState } from '@assistant-ui/react'
@@ -36,7 +37,8 @@ export function useResourceContextCandidates({
         : undefined,
     ),
   )
-  const active = enabled && search !== undefined
+  const readable = useDocumentCapabilities(enabled).data?.read_v2 !== false
+  const active = enabled && readable && search !== undefined
   const documents = useQuery({
     queryKey: documentKeys.attachments(conversationId, search),
     enabled: active,
@@ -92,7 +94,11 @@ export function useResourceContextCandidates({
   )
 
   return {
-    candidates: enabled ? candidates : [],
+    candidates: enabled
+      ? readable
+        ? candidates
+        : candidates.filter((c) => c.kind !== 'file' && c.kind !== 'artifact')
+      : [],
     isLoading:
       documents.isLoading || files.isLoading || artifacts.isLoading || conversations.isLoading,
     hasError: documents.isError || files.isError || artifacts.isError || conversations.isError,

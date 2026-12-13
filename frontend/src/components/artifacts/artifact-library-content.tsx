@@ -99,7 +99,7 @@ export function ArtifactLibraryContent() {
       </section>
 
       <div className="grid min-h-0 flex-1 gap-5 xl:grid-cols-[minmax(360px,0.95fr)_minmax(420px,1.05fr)]">
-        <section className="moldy-panel min-h-[420px] overflow-hidden">
+        <section className="moldy-panel overflow-hidden xl:min-h-[420px]">
           <div className="moldy-panel-header flex items-center justify-between px-4 py-3">
             <h2 className="text-sm font-semibold text-foreground">{t('listTitle')}</h2>
             <span className="text-xs text-muted-foreground">

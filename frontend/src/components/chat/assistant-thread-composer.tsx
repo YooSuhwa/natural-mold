@@ -1,6 +1,7 @@
 'use client'
 
 import { DocumentRetryActions } from './context/document-retry'
+import { DocumentEditor } from './context/document-editor'
 import { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
 import { CoinsIcon, FolderOpenIcon, PaperclipIcon, SendIcon, WandSparklesIcon } from 'lucide-react'
@@ -301,7 +302,18 @@ export function ThreadComposer({
         </div>
       )}
       {enableComposerResources && !isRunning && (
-        <DocumentRetryActions selected={resourceContext.references} add={resourceContext.add} />
+        <>
+          {resourceConversationId && (
+            <DocumentEditor
+              key={resourceConversationId}
+              conversationId={resourceConversationId}
+              selected={resourceContext.references}
+              add={resourceContext.add}
+              update={resourceContext.update}
+            />
+          )}
+          <DocumentRetryActions selected={resourceContext.references} add={resourceContext.add} />
+        </>
       )}
       {enableAttachments && (
         <ComposerPrimitive.Attachments>{() => <AttachmentChip />}</ComposerPrimitive.Attachments>

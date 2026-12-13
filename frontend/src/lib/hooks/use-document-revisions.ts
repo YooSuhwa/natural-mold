@@ -17,7 +17,8 @@ export function useDocumentRevisions(
   current: ArtifactSummary,
   pin: string,
   setPin: (id: string) => void,
-  onSaved: (id: string) => void,
+  onSaved: (id: string, version: string, number: number) => void,
+  targetConversationId?: string,
 ) {
   const cache = useQueryClient()
   const [edit, setEdit] = useState(false)
@@ -61,10 +62,20 @@ export function useDocumentRevisions(
           setFieldPath('')
           setValue('')
           await cache.invalidateQueries({ queryKey: artifactKeys.all })
-          onSaved(saved.artifact_id)
+          onSaved(saved.artifact_id, saved.version_id, saved.version_number)
         }
       } else {
-        setProposal(await requestRevision(current, selected, mode, before, value, fieldPath))
+        setProposal(
+          await requestRevision(
+            current,
+            selected,
+            mode,
+            before,
+            value,
+            fieldPath,
+            targetConversationId,
+          ),
+        )
       }
     },
   })

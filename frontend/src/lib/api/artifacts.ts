@@ -112,10 +112,13 @@ export function searchDocumentAttachments(q: string, signal: AbortSignal) {
 }
 
 export function listArtifactVersions(id: string, signal: AbortSignal) {
-  return apiFetch<DocumentPage<VersionResult>>(
-    withQuery(`/api/artifacts/${id}/versions`, { limit: 100 }),
-    { signal },
-  )
+  return apiFetch<
+    DocumentPage<VersionResult> & {
+      current: ArtifactSummary
+      revisions_enabled: boolean
+      read_enabled: boolean
+    }
+  >(withQuery(`/api/artifacts/${id}/versions`, { limit: 100 }), { signal })
 }
 
 export function getRevisionFields(id: string, version: string, signal: AbortSignal) {
@@ -143,12 +146,13 @@ export function requestRevision(
   before: string,
   value: string,
   path?: string,
+  targetConversationId?: string,
 ) {
   return apiFetch<RevisionProposal>(`/api/artifacts/${current.id}/proposals`, {
     method: 'POST',
     body: JSON.stringify({
       request_id: crypto.randomUUID(),
-      target_conversation_id: current.conversation_id,
+      target_conversation_id: targetConversationId ?? current.conversation_id,
       base_version_id: mode === 'copy' ? selected.version_id : current.version_id,
       mode,
       restore_version_id: mode === 'restore' ? selected.version_id : undefined,
@@ -161,8 +165,11 @@ export function finishRevision(id: string, proposal: RevisionProposal, commit: b
   const url = `/api/artifacts/${id}/proposals/${proposal.proposal_id}`
   if (!commit) return apiFetch<void>(url, { method: 'DELETE' })
   const { request_id, base_version_id, digest } = proposal
-  return apiFetch<{ artifact_id: string }>(url + '/commit', {
-    method: 'POST',
-    body: JSON.stringify({ request_id, base_version_id, digest }),
-  })
+  return apiFetch<{ artifact_id: string; version_id: string; version_number: number }>(
+    url + '/commit',
+    {
+      method: 'POST',
+      body: JSON.stringify({ request_id, base_version_id, digest }),
+    },
+  )
 }
