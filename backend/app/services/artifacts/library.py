@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, case, func, or_, select
@@ -114,7 +115,7 @@ async def list_conversation_artifacts(
 
 async def _conversation_cards(
     db: AsyncSession,
-    artifacts: list[ConversationArtifact],
+    artifacts: Sequence[ConversationArtifact],
     conversation_id: uuid.UUID,
     *,
     pins: dict[str, str] | None = None,

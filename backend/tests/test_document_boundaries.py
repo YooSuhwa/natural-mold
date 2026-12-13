@@ -1,6 +1,7 @@
 import uuid
 
 import pytest
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 
 from app.config import settings
 from tests.authz.test_independent_job_authority import delegation as delegation
@@ -43,7 +44,10 @@ async def test_images(tmp_path):
         return AIMessage(content="ok")
 
     await mid.awrap_model_call(
-        ModelRequest(model=None, messages=msgs, system_message=None), handler
+        ModelRequest(
+            model=FakeMessagesListChatModel(responses=[]), messages=[*msgs], system_message=None
+        ),
+        handler,
     )
     assert len(receipts.call_args.args[0]) == 1
 
@@ -94,7 +98,12 @@ async def test_revoke(db, tmp_path, monkeypatch):
         handler = AsyncMock(return_value=AIMessage(content="ok"))
         try:
             await mid.awrap_model_call(
-                ModelRequest(model=None, messages=msgs, system_message=None), handler
+                ModelRequest(
+                    model=FakeMessagesListChatModel(responses=[]),
+                    messages=[*msgs],
+                    system_message=None,
+                ),
+                handler,
             )
         except ResourceContextNotFoundError:
             pytest.fail("unrelated follow-up blocked")
@@ -140,7 +149,10 @@ async def test_parse_failure(tmp_path):
         return AIMessage(content="ok")
 
     result = await mid.awrap_model_call(
-        ModelRequest(model=None, messages=msgs, system_message=None), handler
+        ModelRequest(
+            model=FakeMessagesListChatModel(responses=[]), messages=[*msgs], system_message=None
+        ),
+        handler,
     )
     assert "보류" in result.result[0].content
 
@@ -209,7 +221,10 @@ async def test_steer(tmp_path):
             return AIMessage(content="ok")
 
         await mid.awrap_model_call(
-            ModelRequest(model=None, messages=[m], system_message=None), handler
+            ModelRequest(
+                model=FakeMessagesListChatModel(responses=[]), messages=[m], system_message=None
+            ),
+            handler,
         )
     assert sizes[1] <= sizes[0]
 
