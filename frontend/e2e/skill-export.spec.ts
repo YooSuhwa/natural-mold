@@ -1,4 +1,5 @@
 import { mkdir } from 'node:fs/promises'
+import { buffer } from 'node:stream/consumers'
 import path from 'node:path'
 
 import { test, expect } from './fixtures'
@@ -81,7 +82,7 @@ test.describe('Skill package export', () => {
     const exportAction = page.getByRole('button', { name: '.skill 내보내기' })
     await expect(exportAction).toHaveAttribute(
       'href',
-      new RegExp(`/api/skills/${packageSkill.id}/export$`),
+      new RegExp(`/api/skills/${packageSkill.id}/export\\?cv=2$`),
     )
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -89,6 +90,8 @@ test.describe('Skill package export', () => {
     ])
 
     expect(download.suggestedFilename()).toBe('portable-export.skill')
+    const archive = await buffer(await download.createReadStream())
+    expect(archive).toEqual(Buffer.from('PK\u0003\u0004portable-export'))
     expect(exportCalls).toEqual(['default'])
 
     const captureDir = path.resolve(process.cwd(), '../output/e2e-captures/20260615-skill-export')
