@@ -1,0 +1,122 @@
+import { act } from '@testing-library/react'
+
+import { LoginStudioRenderer } from '@/components/auth/LoginStudioRenderer'
+import { OfficeSproutFrame } from '@/components/auth/OfficeSproutFrame'
+
+import { render, waitFor } from '../../test-utils'
+
+function renderMascot(failures = 0, signedIn = false) {
+  return (
+    <LoginStudioRenderer pose={{ mode: 'covered' }} failures={failures} signedIn={signedIn}>
+      <span>fallback</span>
+    </LoginStudioRenderer>
+  )
+}
+
+describe('Login mascot', () => {
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_MOLDY_LOGIN_3D', '')
+    vi.stubGlobal('WebGL2RenderingContext', class {})
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('uses the fallback without loading 3D when motion is reduced', async () => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true })
+    const { container } = render(renderMascot())
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector('[data-renderer="fallback"]')).toBeInTheDocument()
+  })
+
+  it('keeps the fallback available when 3D is disabled at build time', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MOLDY_LOGIN_3D', 'false')
+    const { container } = render(renderMascot())
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+    expect(container.querySelector('iframe')).toBeNull()
+  })
+
+  it('sends only the pose and new reactions and restores the fallback on context loss', async () => {
+    const { container, rerender } = render(renderMascot())
+    const renderer = container.querySelector('.auth-login-renderer')
+    await waitFor(() => expect(container.querySelector('iframe')).toBeInTheDocument())
+    const child = container.querySelector('iframe')?.contentWindow
+    if (!child) throw new Error('Missing renderer')
+    const post = vi.spyOn(child, 'postMessage')
+    const reply = (type: string) =>
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', { source: child, origin: location.origin, data: { type } }),
+        )
+      })
+    reply('moldy-login-ready')
+    expect(renderer).toHaveAttribute('data-renderer', 'webgl2')
+    expect(post).toHaveBeenCalledWith(
+      { type: 'moldy-login-pose', pose: 'covered' },
+      location.origin,
+    )
+    rerender(renderMascot(1))
+    expect(post).toHaveBeenLastCalledWith(
+      { type: 'moldy-login-reaction', reaction: 'failure' },
+      location.origin,
+    )
+    rerender(renderMascot(1, true))
+    expect(post).toHaveBeenLastCalledWith(
+      { type: 'moldy-login-reaction', reaction: 'success' },
+      location.origin,
+    )
+    reply('moldy-login-unavailable')
+    expect(renderer).toHaveAttribute('data-renderer', 'fallback')
+    expect(container.querySelector('iframe')).toBeNull()
+  })
+
+  it('does not replay a past error when the 3D render finishes loading', async () => {
+    const { container } = render(renderMascot(1))
+    await waitFor(() => expect(container.querySelector('iframe')).toBeInTheDocument())
+    const child = container.querySelector('iframe')?.contentWindow
+    if (!child) throw new Error('Missing renderer')
+    const post = vi.spyOn(child, 'postMessage')
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: child,
+          origin: location.origin,
+          data: { type: 'moldy-login-ready' },
+        }),
+      )
+    })
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith(
+      { type: 'moldy-login-pose', pose: 'covered' },
+      location.origin,
+    )
+  })
+
+  it('makes room for the keyboard and restores the portrait without treating zoom as typing', () => {
+    vi.stubGlobal('WebGL2RenderingContext', undefined)
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, scale: 1 })
+    vi.stubGlobal('visualViewport', viewport)
+    const { container } = render(
+      <OfficeSproutFrame>
+        <input id="login-password" type="password" />
+      </OfficeSproutFrame>,
+    )
+    const frame = container.querySelector('.auth-card-wrap')
+    const resize = (height: number, scale = 1) =>
+      act(() => {
+        Object.assign(viewport, { height, scale })
+        viewport.dispatchEvent(new Event('resize'))
+      })
+    resize(window.innerHeight - 300)
+    expect(frame).toHaveAttribute('data-compact')
+    resize(window.innerHeight)
+    expect(frame).not.toHaveAttribute('data-compact')
+    resize(window.innerHeight - 300, 2)
+    expect(frame).not.toHaveAttribute('data-compact')
+  })
+})

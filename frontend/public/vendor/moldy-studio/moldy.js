@@ -2727,7 +2727,7 @@
     }
     gl.uniform4fv(u.uOfficeCamera, framing);
     gl.uniform1f(u.uSharedScene, this.duoFrame && !this.officeOptions?.reaction ? 1 : 0);
-    gl.uniform1i(u.uHeroPortrait, room === 'hero' || room === 'stamp' || room === 'file' ? 1 : 0);
+    gl.uniform1i(u.uHeroPortrait, this.loginPosture || room === 'hero' || room === 'stamp' || room === 'file' ? 1 : 0);
     if (room === 'hero' && pose.indexPoint > 0) {
       var tip = Moldy.heroIndexOffset(pose.indexPoint);
       gl.uniform4f(u.uHeroIndex, tip[0], tip[1], tip[2], pose.indexPoint);

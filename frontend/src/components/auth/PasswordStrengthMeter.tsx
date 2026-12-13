@@ -10,14 +10,12 @@ interface Props {
 
 interface Score {
   segments: number
-  labelKey: 'tooShort' | 'weak' | 'medium' | 'strong' | 'veryStrong'
-  tone: 'destructive' | 'warn' | 'success'
+  labelKey: 'weak' | 'medium' | 'strong' | 'veryStrong'
+  tone: 'warn' | 'success'
 }
 
 function score(password: string): Score {
   const length = password.length
-  if (length === 0) return { segments: 0, labelKey: 'tooShort', tone: 'destructive' }
-  if (length < 8) return { segments: 0, labelKey: 'tooShort', tone: 'destructive' }
   if (length < 10) return { segments: 1, labelKey: 'weak', tone: 'warn' }
   if (length < 14) return { segments: 2, labelKey: 'medium', tone: 'warn' }
   if (length < 18) return { segments: 3, labelKey: 'strong', tone: 'success' }
@@ -30,19 +28,18 @@ function score(password: string): Score {
 }
 
 const TONE_BG: Record<Score['tone'], string> = {
-  destructive: 'bg-destructive',
   warn: 'bg-status-warn',
   success: 'bg-status-success',
 }
 
 const TONE_TEXT: Record<Score['tone'], string> = {
-  destructive: 'text-destructive',
-  warn: 'text-status-warn',
-  success: 'text-status-success',
+  warn: 'text-muted-foreground',
+  success: 'text-primary-strong-text',
 }
 
 export function PasswordStrengthMeter({ password }: Props) {
   const t = useTranslations('auth.register.strength')
+  if (password.length < 8) return null
   const result = score(password)
 
   return (
@@ -51,6 +48,7 @@ export function PasswordStrengthMeter({ password }: Props) {
         role="meter"
         aria-label={t('label')}
         aria-valuenow={result.segments}
+        aria-valuetext={t(result.labelKey)}
         aria-valuemin={0}
         aria-valuemax={4}
         className="flex h-1 gap-1"

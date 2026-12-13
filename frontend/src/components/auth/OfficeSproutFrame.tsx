@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Image from 'next/image'
 
+import styles from './LoginMascot.module.css'
 import { LoginStudioRenderer } from './LoginStudioRenderer'
 import { OfficeSproutPortrait, type SproutPose } from './OfficeSproutPortrait'
 import { OfficeSproutSignals } from './office-sprout-signals'
@@ -10,9 +11,11 @@ import { OfficeSproutSignals } from './office-sprout-signals'
 export function OfficeSproutFrame({
   children,
   officeLogin = true,
+  signedIn = false,
 }: {
   children: ReactNode
   officeLogin?: boolean
+  signedIn?: boolean
 }) {
   const frame = useRef<HTMLDivElement>(null)
   const mascot = useRef<HTMLDivElement>(null)
@@ -32,7 +35,22 @@ export function OfficeSproutFrame({
     (revealed: boolean) => setPose({ mode: revealed ? 'revealed' : 'covered' }),
     [],
   )
-  const signals = useMemo(() => ({ lookAt, cover }), [lookAt, cover])
+  const [failures, setFailures] = useState(0)
+  const signals = useMemo(
+    () => ({ lookAt, cover, failed: () => setFailures((count) => count + 1) }),
+    [lookAt, cover],
+  )
+  const [compact, setCompact] = useState(false)
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const resize = () => {
+      setCompact(Math.abs(viewport.scale - 1) < 0.01 && window.innerHeight - viewport.height > 120)
+    }
+    resize()
+    viewport.addEventListener('resize', resize)
+    return () => viewport.removeEventListener('resize', resize)
+  }, [])
   const focus = useCallback(
     (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement) || !frame.current?.contains(target)) {
@@ -79,33 +97,25 @@ export function OfficeSproutFrame({
     <OfficeSproutSignals.Provider value={signals}>
       <div
         ref={frame}
-        className={
-          officeLogin ? 'auth-card-wrap auth-office-wrap' : 'auth-card-wrap auth-login-wrap'
-        }
+        className={`auth-card-wrap ${styles.frame}`}
+        data-compact={compact || undefined}
         onFocusCapture={(event) => focus(event.target)}
         onBlurCapture={(event) => focus(event.relatedTarget)}
       >
-        <div
-          ref={mascot}
-          className={officeLogin ? 'auth-office-sprout' : 'auth-mascot'}
-          aria-hidden
-        >
-          <LoginStudioRenderer pose={pose}>
+        <div ref={mascot} className={styles.character} aria-hidden>
+          <LoginStudioRenderer pose={pose} signedIn={signedIn} failures={failures}>
             {officeLogin ? (
               <OfficeSproutPortrait pose={pose} />
             ) : (
-              <>
-                <div className="auth-mascot-halo" />
-                <Image
-                  src="/moldy-mascot.webp"
-                  alt=""
-                  width={170}
-                  height={170}
-                  className="auth-mascot-image"
-                  draggable={false}
-                  priority
-                />
-              </>
+              <Image
+                src="/moldy-mascot.webp"
+                alt=""
+                width={280}
+                height={280}
+                className={styles.image}
+                draggable={false}
+                priority
+              />
             )}
           </LoginStudioRenderer>
         </div>

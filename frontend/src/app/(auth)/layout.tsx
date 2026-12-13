@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useEffect, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 
 import { OfficeSproutFrame } from '@/components/auth/OfficeSproutFrame'
 import { SESSION_QUERY_KEY } from '@/lib/auth/session'
@@ -20,7 +20,6 @@ import { getAuthPageSession } from '@/lib/auth/auth-page-session'
 import type { User } from '@/lib/types/user'
 
 const AUTH_STAR_COUNT = 5
-const AUTH_AVATAR_COUNT = 3
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
@@ -38,6 +37,7 @@ function AuthShell({ children }: { children: ReactNode }) {
   const router = useRouter()
   const t = useTranslations()
   const isLogin = pathname === '/login'
+  const [submitted, setSubmitted] = useState(false)
   const isRecovery = pathname === '/forgot-password' || pathname === '/reset-password'
   const features = [
     t('auth.hero.features.noCode'),
@@ -75,10 +75,11 @@ function AuthShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('pageshow', cancel)
   }, [params, pathname, officeReturn, router])
 
-  if (user && !isRecovery) return null
+  const leavingLogin = isLogin && submitted && Boolean(user)
+  if (user && !isRecovery && !leavingLogin) return null
 
   return (
-    <div className="auth-shell">
+    <div className="auth-shell" data-login={isLogin || undefined}>
       {Array.from({ length: AUTH_STAR_COUNT }).map((_, i) => (
         <SparklesIcon
           key={`star-${i}`}
@@ -93,7 +94,7 @@ function AuthShell({ children }: { children: ReactNode }) {
           <Image
             src="/logo.webp"
             unoptimized
-            alt="Moldy"
+            alt=""
             width={30}
             height={30}
             className="auth-brand-logo size-8 shrink-0 object-contain"
@@ -133,36 +134,30 @@ function AuthShell({ children }: { children: ReactNode }) {
           <div className="auth-feature-list">
             {features.map((text) => (
               <div key={text} className="auth-feature">
-                <CheckCircle2Icon className="size-4 shrink-0 text-primary-strong" />
+                <CheckCircle2Icon className="size-4 shrink-0 text-primary-strong-text" />
                 {text}
               </div>
             ))}
           </div>
-
-          <div className="auth-social-proof">
-            <div className="auth-avatar-stack">
-              {Array.from({ length: AUTH_AVATAR_COUNT }).map((_, i) => (
-                <span key={`avatar-${i}`} aria-hidden className="auth-avatar-dot" />
-              ))}
-            </div>
-            <span>
-              {t.rich('auth.hero.socialProof', {
-                strong: (chunks) => <strong className="auth-strong">{chunks}</strong>,
-              })}
-            </span>
-          </div>
         </div>
 
         <div className="auth-card-column">
-          <CardFrame login={isLogin} officeLogin={Boolean(officeReturn)}>
-            <div className="auth-card">
+          <CardFrame login={isLogin} officeLogin={Boolean(officeReturn)} signedIn={leavingLogin}>
+            <div
+              className="auth-card"
+              inert={leavingLogin}
+              onSubmitCapture={isLogin ? () => setSubmitted(true) : undefined}
+            >
               {!isRecovery ? (
-                <div data-tab={isLogin ? 'login' : 'register'} role="tablist" className="auth-tabs">
+                <nav
+                  data-tab={isLogin ? 'login' : 'register'}
+                  aria-label={t('auth.hero.navigation')}
+                  className="auth-tabs"
+                >
                   <span className="auth-tab-indicator" aria-hidden />
                   <Link
                     href={'/login' + authTabQuery}
-                    role="tab"
-                    aria-selected={isLogin}
+                    aria-current={isLogin ? 'page' : undefined}
                     data-active={isLogin}
                     className="auth-tab focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -170,14 +165,13 @@ function AuthShell({ children }: { children: ReactNode }) {
                   </Link>
                   <Link
                     href={'/register' + authTabQuery}
-                    role="tab"
-                    aria-selected={!isLogin}
+                    aria-current={!isLogin ? 'page' : undefined}
                     data-active={!isLogin}
                     className="auth-tab focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {t('auth.register.submit')}
                   </Link>
-                </div>
+                </nav>
               ) : null}
 
               {children}
@@ -194,13 +188,20 @@ function AuthShell({ children }: { children: ReactNode }) {
 function CardFrame({
   login,
   officeLogin,
+  signedIn,
   children,
 }: {
   login: boolean
   officeLogin: boolean
+  signedIn: boolean
   children: ReactNode
 }) {
-  if (login) return <OfficeSproutFrame officeLogin={officeLogin}>{children}</OfficeSproutFrame>
+  if (login)
+    return (
+      <OfficeSproutFrame officeLogin={officeLogin} signedIn={signedIn}>
+        {children}
+      </OfficeSproutFrame>
+    )
   return (
     <div className="auth-card-wrap">
       <div aria-hidden className="auth-mascot">
