@@ -12,6 +12,7 @@ from langchain_core.messages import BaseMessage
 ATTACHMENT_REFS_KEY = "moldy_attachments"
 
 MAX_IMAGES_PER_CALL = 8
+MAX_TEXT_CHARS = 50_000
 
 
 _held: ContextVar[list[str] | None] = ContextVar("document_hold", default=None)

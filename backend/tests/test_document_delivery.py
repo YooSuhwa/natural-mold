@@ -21,7 +21,7 @@ from tests.test_attachment_inputs import (
 )
 
 
-async def call(file, form, *, window=64000, question="비교", later=None, **kwargs):
+async def call(file, form, *, window: int | None = 64000, question="비교", later=None, **kwargs):
     files = {file.id: file}
     receipt = AsyncMock()
     mid = AttachmentInputMiddleware(
@@ -48,7 +48,7 @@ async def call(file, form, *, window=64000, question="비교", later=None, **kwa
 async def test_exact_text_or_no_call(tmp_path, window):
     f = _file(tmp_path, "ok.txt", "text/plain", b"ACTUAL-669")
     handler, _ = await call(f, "text", window=window)
-    if window in {None, 512}:
+    if window == 512:
         handler.assert_not_awaited()
     else:
         assert handler.await_count == 1 and handler.await_args
@@ -118,7 +118,7 @@ async def test_requested_blank_page_must_not_be_cited(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("window", [None, 512])
+@pytest.mark.parametrize("window", [None, 512, 0])
 async def test_direct_image_respects_input_budget(tmp_path, window):
     from tests.test_attachment_inputs import _png
 
@@ -137,7 +137,12 @@ async def test_direct_image_respects_input_budget(tmp_path, window):
         ),
         handler,
     )
-    handler.assert_not_awaited()
+    if window is None:
+        assert handler.await_args and "base64" in str(
+            handler.await_args.args[0].messages[0].content
+        )
+    else:
+        handler.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -314,7 +319,8 @@ def test_input_budget_reserves_tool_arguments():
     request = SimpleNamespace(messages=[], tools=[tool])
     with_args = input_limit(4096, request)
     request.tools = [tool.description]
-    assert with_args < input_limit(4096, request)
+    without_args = input_limit(4096, request)
+    assert with_args is not None and without_args is not None and with_args < without_args
 
 
 @pytest.mark.asyncio
@@ -644,3 +650,121 @@ async def test_mixed_pdf_failed_image_needs_choice_even_with_native_text(
     assert hold.await_args and hold.await_args.args[2][f.id] == [1]
     handler, _ = await call(f, "pdf", question="2쪽 내용은?", recognize=recognize)
     assert handler.await_args and "complete" in str(handler.await_args.args[0].messages[0].content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window", [None, 128000])
+@pytest.mark.parametrize("ext", ["txt", "json", "pdf"])
+async def test_direct_upload_keeps_the_tail_without_range_tools(tmp_path, monkeypatch, window, ext):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "document_range_tools", False)
+    monkeypatch.setattr(settings, "document_read_v2", False)
+    data, mime, form = {
+        "txt": (("테스트 문구입니다.\n" * 170 + "확인 번호 END991").encode(), "text/plain", "text"),
+        "json": (b'{"rows":"' + b"a" * 30000 + b'","code":"END991"}', "application/json", "text"),
+        "pdf": (_pdf(*(["A" * 800] * 15), "END991"), "application/pdf", "pdf"),
+    }[ext]
+    f = _file(tmp_path, "report." + ext, mime, data)
+    handler, receipt = await call(f, form, window=window, question="마지막 확인 번호를 알려줘")
+    assert handler.await_args
+    assert "END991" in str(handler.await_args.args[0].messages[0].content)
+    assert receipt.await_args and not receipt.await_args.args[0][0]["partial"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile", [512, 128000])
+async def test_missing_configuration_uses_model_profile(tmp_path, profile):
+    f = _file(tmp_path, "note.txt", "text/plain", b"MODEL-188")
+    files = {f.id: f}
+    mid = AttachmentInputMiddleware(
+        AttachmentInputs(files, False, load=AsyncMock(return_value=files), receipt=AsyncMock())
+    )
+    handler = AsyncMock(return_value=AIMessage(content="ok"))
+    model = FakeMessagesListChatModel(responses=[])
+    model.profile = {"max_input_tokens": profile}
+    response = await mid.awrap_model_call(
+        ModelRequest(
+            model=model, messages=[_human("read", [_ref(f, "text")])], system_message=None
+        ),
+        handler,
+    )
+    if profile == 512:
+        handler.assert_not_awaited()
+        assert "입력 한도를 설정" not in str(response)
+        assert "보류" in str(response)
+    else:
+        assert handler.await_args and "MODEL-188" in str(handler.await_args.args[0].messages)
+
+
+@pytest.mark.asyncio
+async def test_unknown_model_does_not_expand_new_document_formats(tmp_path):
+    f = _file(
+        tmp_path,
+        "note.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        b"example",
+    )
+    handler, _ = await call(f, "document", window=None, parse=AsyncMock(return_value="example"))
+    handler.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["file", "artifact"])
+async def test_existing_text_mention_keeps_its_prefix_limit(tmp_path, monkeypatch, kind):
+    from app.config import settings
+    from app.schemas.chat_resource_context import MAX_RESOURCE_CONTEXT_ITEM_BYTES
+
+    monkeypatch.setattr(settings, "document_read_v2", False)
+    f = _file(
+        tmp_path,
+        "memo.txt",
+        "text/plain",
+        b"a" * 5000 + b"MARK-37" + b"c" * MAX_RESOURCE_CONTEXT_ITEM_BYTES + b"BEYOND",
+    )
+    files = {f.id: f}
+    mid = AttachmentInputMiddleware(
+        AttachmentInputs(files, False, load=AsyncMock(return_value=files), receipt=AsyncMock())
+    )
+    ref = {
+        **_ref(f, "text"),
+        "document_kind": kind,
+        "content_sha256": hashlib.sha256(f.path.read_bytes()).hexdigest(),
+    }
+    handler = AsyncMock(return_value=AIMessage(content="ok"))
+    await mid.awrap_model_call(
+        ModelRequest(
+            model=FakeMessagesListChatModel(responses=[]),
+            messages=[_human("번호는?", [ref])],
+            system_message=None,
+        ),
+        handler,
+    )
+    assert handler.await_args
+    sent = str(handler.await_args.args[0].messages)
+    assert "MARK-37" in sent and "BEYOND" not in sent and "(partial)" in sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_small_second_upload_does_not_strand_available_capacity(tmp_path, reverse):
+    long = _file(tmp_path, "report.txt", "text/plain", b"a" * 4700 + b"END991")
+    short = _file(tmp_path, "note.txt", "text/plain", b"SECOND")
+    files = {f.id: f for f in (long, short)}
+    refs = [_ref(f, "text") for f in files.values()]
+    mid = AttachmentInputMiddleware(
+        AttachmentInputs(files, False, load=AsyncMock(return_value=files), receipt=AsyncMock()),
+        context_window=8192,
+    )
+    handler = AsyncMock(return_value=AIMessage(content="ok"))
+    await mid.awrap_model_call(
+        ModelRequest(
+            model=FakeMessagesListChatModel(responses=[]),
+            messages=[_human("두 문서의 번호는?", refs[::-1] if reverse else refs)],
+            system_message=None,
+        ),
+        handler,
+    )
+    assert handler.await_args
+    sent = str(handler.await_args.args[0].messages)
+    assert "END991" in sent and "SECOND" in sent and "(partial)" not in sent

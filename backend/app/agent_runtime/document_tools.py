@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from langchain_core.tools import BaseTool, tool
 
+from app.agent_runtime.attachment_contract import MAX_IMAGES_PER_CALL, MAX_TEXT_CHARS
 from app.config import settings
+from app.schemas.chat_resource_context import (
+    MAX_RESOURCE_CONTEXT_ITEM_BYTES,
+    MAX_RESOURCE_CONTEXT_TOTAL_BYTES,
+)
 from app.storage.document_formats import OCR_FAILURES as OCR_FAILURES
 from app.storage.document_formats import PdfPages
 
@@ -165,19 +170,24 @@ def image_budget(encoded: str) -> int | None:
     return 256 + ((width + 511) // 512) * ((height + 511) // 512) * 256
 
 
-def input_limit(window: int | None, request: Any) -> int:
-    if window is None:
-        return 0
+def model_input_window(window: int | None, request: Any) -> int | None:
+    model = getattr(request, "model", None)
+    profile = getattr(model, "profile", None) or {}
+    limits = (
+        window,
+        getattr(model, "_moldy_native_input_limit", None),
+        profile.get("max_input_tokens"),
+    )
+    return min((limit for limit in limits if type(limit) is int), default=None)
+
+
+def input_limit(window: int | None, request: Any) -> int | None:
+    """Return remaining model capacity. Unknown capacity differs from an exhausted window."""
     from langchain_core.messages.utils import count_tokens_approximately
 
-    model = getattr(request, "model", None)
-    native = getattr(model, "_moldy_native_input_limit", None)
-    if isinstance(native, int):
-        window = min(window, native)
-    profile = getattr(model, "profile", None) or {}
-    model_limit = profile.get("max_input_tokens")
-    if isinstance(model_limit, int):
-        window = min(window, model_limit)
+    window = model_input_window(window, request)
+    if window is None:
+        return None
     history = list(request.messages)
     if getattr(request, "system_message", None):
         history.insert(0, request.system_message)
@@ -192,7 +202,7 @@ def input_limit(window: int | None, request: Any) -> int:
             except (TypeError, ValueError, NotImplementedError):
                 return 0
         tools += len(json.dumps(definition, ensure_ascii=False, default=str).encode())
-    return max(0, min(8192, int(window * 0.9) - used - tools - min(4096, max(1024, window // 4))))
+    return max(0, int(window * 0.9) - used - tools - min(4096, max(1024, window // 4)))
 
 
 def citation(alias: str, page: int | None = None, selection: str | None = None) -> str:
@@ -226,21 +236,32 @@ def verify_citations(response: Any, evidence: list[dict]) -> None:
 @dataclass
 class Delivery:
     sources: dict[str, dict[str, Any]]
-    remaining: int
+    headroom: int | None
     images: int
+    document_budget: int = 8192
+    reference_budget: int = MAX_RESOURCE_CONTEXT_TOTAL_BYTES
     receipts: list[dict[str, Any]] = field(default_factory=list)
     supplied: dict[tuple[str, str, int | None, str | None, bool], str] = field(default_factory=dict)
 
-    async def allow_image(self, encoded: str) -> bool:
-        from app.agent_runtime.attachment_contract import MAX_IMAGES_PER_CALL
+    @property
+    def remaining(self) -> int:
+        return min(self.document_budget, self.headroom or 0)
 
+    def spend(self, cost: int, *, direct: bool = False) -> None:
+        if self.headroom is not None:
+            self.headroom -= cost
+        if not direct:
+            self.document_budget -= cost
+
+    async def allow_image(self, encoded: str, *, direct: bool = False) -> bool:
         if self.images >= MAX_IMAGES_PER_CALL:
             return False
         cost = await asyncio.to_thread(image_budget, encoded)
-        if cost is None or self.remaining < cost:
+        limit = self.headroom if direct else self.remaining
+        if cost is None or (limit is not None and limit < cost):
             return False
         self.images += 1
-        self.remaining -= cost
+        self.spend(cost, direct=direct)
         return True
 
     def omit(
@@ -329,7 +350,7 @@ class DocumentTools:
         )
         if not used:
             return None
-        state.remaining -= used
+        state.spend(used)
         return {
             "type": "text",
             "text": (
@@ -371,11 +392,6 @@ class DocumentTools:
         def direct_segment(file: AttachmentFile):
             return state.segment(file, page if file.mime_type == "application/pdf" else None)
 
-        pending = {
-            direct_segment(file)
-            for key, source in sources.items()
-            if source.get("form") in {"text", "pdf", "document"} and (file := files.get(key))
-        }
         for index in reversed(range(len(expanded))):
             original = request.messages[index]
             if (
@@ -391,8 +407,26 @@ class DocumentTools:
             message = expanded[index]
             blocks = list(message.content)
             offset = len(blocks) - len(refs)
+            pending = {
+                direct_segment(file): len(block["text"].encode())
+                for ref, block in zip(refs, blocks[offset:], strict=True)
+                if ref.get("form") in {"text", "pdf", "document"}
+                and (file := files.get(str(ref["id"])))
+                and file.id not in seen
+                and isinstance(block, dict)
+                and "\n```\n" in block.get("text", "")
+            }
             for position, ref in enumerate(refs):
                 key = str(ref["id"])
+                direct = ref.get("form") in {"text", "pdf", "image"} and not (
+                    ref.get("document_kind") or ref.get("approved_block")
+                )
+                legacy_text = (
+                    not settings.document_read_v2
+                    and ref.get("form") == "text"
+                    and ref.get("document_kind") in {"file", "artifact"}
+                    and not ref.get("approved_block")
+                )
                 file = files.get(key)
                 block = blocks[offset + position]
                 if (
@@ -426,7 +460,7 @@ class DocumentTools:
                     and key not in seen
                 ):
                     image_results.add(file.digest or key)
-                    if not await state.allow_image(block["base64"]):
+                    if not await state.allow_image(block["base64"], direct=direct):
                         state.omit(key, "budget")
                         blocks[offset + position] = {
                             "type": "text",
@@ -455,7 +489,7 @@ class DocumentTools:
                     continue
                 seen.add(key)
                 token = direct_segment(file)
-                pending.discard(token)
+                pending.pop(token, None)
                 if token in state.supplied:
                     blocks[offset + position] = {
                         "type": "text",
@@ -476,7 +510,18 @@ class DocumentTools:
                             "text": f"[{alias}: requested page unavailable]",
                         }
                         continue
-                allocation = min(4096, state.remaining // (len(pending) + 1))
+                if direct or legacy_text:
+                    allocation = len((text[:MAX_TEXT_CHARS] if locator else text).encode())
+                    if legacy_text:
+                        allocation = min(
+                            allocation, MAX_RESOURCE_CONTEXT_ITEM_BYTES, state.reference_budget
+                        )
+                    if state.headroom is not None:
+                        share = state.headroom // (len(pending) + 1)
+                        reserve = sum(min(share, size) for size in pending.values())
+                        allocation = min(allocation, state.headroom - reserve)
+                else:
+                    allocation = min(4096, state.remaining // (len(pending) + 1))
                 selection = None
                 if key in self.documents and key not in self.restricted and allocation > 0:
                     match = await asyncio.to_thread(
@@ -491,7 +536,9 @@ class DocumentTools:
                     incomplete=key in self.restricted
                     and (locator is None or self.scans.get(key, {}).get(locator) in OCR_FAILURES),
                 )
-                state.remaining -= used
+                state.spend(used, direct=direct or legacy_text)
+                if legacy_text:
+                    state.reference_budget -= used
                 if not used or (
                     "\n```\n" in text and used <= len(text.split("\n```\n", 1)[0].encode()) + 5
                 ):
@@ -621,7 +668,7 @@ class DocumentTools:
             if not used:
                 state.omit(key, "budget" if result else "unavailable", location, selection)
                 return
-            state.remaining -= used
+            state.spend(used)
             expanded[index] = original.model_copy(update={"content": body})
         if location or selection:
             state.supplied[token] = self.aliases[key]

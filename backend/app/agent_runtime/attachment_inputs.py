@@ -41,6 +41,9 @@ from app.agent_runtime.attachment_contract import (
     MAX_IMAGES_PER_CALL as MAX_IMAGES_PER_CALL,
 )
 from app.agent_runtime.attachment_contract import (
+    MAX_TEXT_CHARS as MAX_TEXT_CHARS,
+)
+from app.agent_runtime.attachment_contract import (
     AttachmentFile as AttachmentFile,
 )
 from app.agent_runtime.attachment_contract import (
@@ -56,6 +59,7 @@ from app.agent_runtime.attachment_contract import (
 from app.agent_runtime.document_tools import (
     OCR_FAILURES,
     DocumentTools,
+    model_input_window,
     requested_page,
     verify_citations,
 )
@@ -76,7 +80,6 @@ AttachmentForm = Literal[
 
 MAX_IMAGE_BYTES = 3_750_000
 MAX_IMAGE_SIDE = 1568
-MAX_TEXT_CHARS = 50_000
 _PROVIDER_IMAGE_MIMES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
 
 
@@ -633,7 +636,10 @@ class AttachmentInputMiddleware(AgentMiddleware):
                         missing[key] = sorted({*missing.get(key, []), item["page"]})
                 await self._hold(list(active), choices, missing)
             message = "필요한 문서를 모두 읽지 못해 답변을 보류했어요. "
-            if not self._window:
+            if model_input_window(self._window, request) is None and any(
+                item.get("omitted_reason") == "budget" and item["ref"]["id"] in unavailable
+                for item in evidence
+            ):
                 message += "모델의 입력 한도를 설정한 뒤 다시 시도해 주세요."
             elif choices and settings.document_read_v2:
                 message += "읽힌 범위만 사용하려면 아래에서 자료를 선택하고 다시 질문해 주세요."
