@@ -151,6 +151,7 @@ export function useMoldyAgUiActivityEffects(
   const client = useQueryClient()
   const activities = useMoldyAgUiFileActivities(conversationId, wireActivities)
   const tMemory = useTranslations('chat.memory')
+  const tActivity = useTranslations('chat.activity')
   const scope = useMemo(
     () => ({
       conversationId,
@@ -206,7 +207,10 @@ export function useMoldyAgUiActivityEffects(
         scope.seen.set(key, fingerprint)
         return true
       }
-      if (activityType === 'moldy.file_event') {
+      if (activityType === 'moldy.file_registration_failed') {
+        if (content.failed === true && changed(true) && fresh)
+          toast.error(tActivity('registrationFailed'))
+      } else if (activityType === 'moldy.file_event') {
         const pointer = fileActivityPointer(content)
         if (!pointer) continue
         const items = store.get(chatArtifactsAtom)[conversationId]?.items ?? []
@@ -336,5 +340,15 @@ export function useMoldyAgUiActivityEffects(
         return next
       })
     }
-  }, [activities, client, conversationId, latestRun, liveActivityIds, scope, store, tMemory])
+  }, [
+    activities,
+    client,
+    conversationId,
+    latestRun,
+    liveActivityIds,
+    scope,
+    store,
+    tMemory,
+    tActivity,
+  ])
 }

@@ -7,6 +7,7 @@ import { buildLiveRunSummary } from '@/lib/chat/run-summary-model'
 import type { RunActivity } from '@/lib/chat/activity-types'
 
 interface RunActivityStripProps {
+  readonly actor?: string
   readonly activities: readonly RunActivity[]
   readonly className?: string
 }
@@ -21,7 +22,7 @@ function useLiveClock(enabled: boolean): number {
   return nowMs
 }
 
-export function RunActivityStrip({ activities, className }: RunActivityStripProps) {
+export function RunActivityStrip({ actor, activities, className }: RunActivityStripProps) {
   const hasLiveActivity = activities.some(
     (activity) => activity.status === 'running' || activity.status === 'pending',
   )
@@ -31,7 +32,7 @@ export function RunActivityStrip({ activities, className }: RunActivityStripProp
 
   return (
     <div className={cn('w-full', className)} data-testid="run-activity-strip">
-      <RunSummaryPanel summary={summary} />
+      <RunSummaryPanel actor={actor} summary={summary} />
     </div>
   )
 }

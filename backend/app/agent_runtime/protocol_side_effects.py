@@ -23,6 +23,61 @@ def _nonempty_str(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+class ToolResultIndex:
+    """Match starts and finishes in either order within one stream and namespace."""
+
+    def __init__(self) -> None:
+        self._starts: dict[tuple[str, str, tuple[str, ...], str], str | None] = {}
+        self._early: dict[tuple[str, str, tuple[str, ...], str], StoredProtocolEvent] = {}
+        self._ended: set[tuple[str, str, tuple[str, ...], str]] = set()
+
+    def resolve(self, event: StoredProtocolEvent) -> StoredProtocolEvent | None:
+        data = event["data"]
+        if event["method"] != "tools" or not isinstance(data, Mapping):
+            return None
+        call = _nonempty_str(data.get("tool_call_id")) or _nonempty_str(data.get("id"))
+        if not call:
+            return event
+        key = event["thread_id"], event["run_id"], tuple(event["namespace"]), call
+        if key in self._ended:
+            return None
+        name = _tool_name(data)
+        phase = data.get("event")
+        if phase == "tool-started":
+            if name:
+                finish = self._early.pop(key, None)
+                if finish is not None:
+                    self._ended.add(key)
+                    return {**finish, "data": {**finish["data"], "tool_name": name}}
+                previous = self._starts.setdefault(key, name)
+                if previous != name:
+                    self._starts[key] = None
+            return None
+        if phase not in ("tool-finished", "tool-error") and data.get("status") not in (
+            "complete",
+            "completed",
+            "error",
+        ):
+            return None
+        if not name and key not in self._starts:
+            self._early.setdefault(key, event)
+            return None
+        self._early.pop(key, None)
+        self._ended.add(key)
+        original = self._starts.pop(key, name)
+        if not original or (name and name != original):
+            return None
+        return event if name else {**event, "data": {**data, "tool_name": original}}
+
+
+def _tool_name(data: Mapping[str, Any]) -> str | None:
+    return (
+        _nonempty_str(data.get("tool_name"))
+        or _nonempty_str(data.get("name"))
+        or _nonempty_str(data.get("tool"))
+    )
+
+
 def _tool_result(event: StoredProtocolEvent) -> tuple[str, str | None, str | None] | None:
     if event["method"] != "tools" or not isinstance(event["data"], Mapping):
         return None
@@ -37,11 +92,7 @@ def _tool_result(event: StoredProtocolEvent) -> tuple[str, str | None, str | Non
     }:
         return None
 
-    tool_name = (
-        _nonempty_str(data.get("tool_name"))
-        or _nonempty_str(data.get("name"))
-        or _nonempty_str(data.get("tool"))
-    )
+    tool_name = _tool_name(data)
     if tool_name is None:
         return None
     tool_call_id = _nonempty_str(data.get("tool_call_id")) or _nonempty_str(data.get("id"))
@@ -150,7 +201,19 @@ async def _collect_artifact_events(
             source_event["run_id"],
             tool_name,
         )
-        return [], next_seq
+        failure_id = f"{source_event['id']}:artifact:failed"
+        failure = stored_custom_protocol_event(
+            run_id=source_event["run_id"],
+            thread_id=source_event["thread_id"],
+            seq=next_seq + 1,
+            name="file_registration_failed",
+            payload={"run_id": source_event["run_id"]},
+            namespace=source_event["namespace"],
+            id=failure_id,
+            event_id=failure_id,
+            timestamp=source_event["timestamp"],
+        )
+        return [failure], next_seq + 1
 
     emitted: list[StoredProtocolEvent] = []
     seq = next_seq
@@ -247,6 +310,10 @@ def _collect_memory_event(
         return None, next_seq
 
     event_name, payload = memory_event
+    data = source_event["data"]
+    call = _nonempty_str(data.get("tool_call_id")) or _nonempty_str(data.get("id"))
+    if call:
+        payload["tool_call_id"] = call
     seq = next_seq + 1
     return (
         _memory_protocol_event(
@@ -273,7 +340,9 @@ async def collect_protocol_side_effect_events(
     seq = max(next_seq, event["seq"])
     emitted: list[StoredProtocolEvent] = []
 
-    if artifact_recorder is not None:
+    data = event["data"]
+    failed = data.get("status") == "error" or data.get("event") == "tool-error"
+    if artifact_recorder is not None and not failed:
         artifact_events, seq = await _collect_artifact_events(
             event,
             tool_name=tool_name,

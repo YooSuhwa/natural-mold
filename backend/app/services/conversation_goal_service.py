@@ -326,6 +326,171 @@ async def _check_admission(db: AsyncSession, conversation: Conversation) -> None
         raise _conflict(reason)
 
 
+async def _review_attempt(
+    db: AsyncSession, conversation: Conversation, goal: ConversationGoal
+) -> tuple[GoalAttempt, ConversationRun] | None:
+    if (
+        goal.status != "blocked"
+        or not goal.last_evidence
+        or goal.blocked_reason
+        not in {"manual_review", "no_progress", "followup_limit", "cost_limit"}
+    ):
+        return None
+    intent = GoalTransitionIntent
+    row = (
+        await db.execute(
+            select(GoalAttempt, ConversationRun)
+            .join(ConversationRun, ConversationRun.id == GoalAttempt.run_id)
+            .join(intent, intent.run_id == GoalAttempt.run_id)
+            .where(
+                intent.goal_id == goal.id,
+                intent.goal_version == goal.version,
+                intent.goal_revision == goal.revision,
+                intent.kind == "blocked",
+                GoalAttempt.goal_id == goal.id,
+                GoalAttempt.goal_version == goal.version,
+                GoalAttempt.status == "blocked",
+                GoalAttempt.requires_fresh_run.is_(False),
+                ConversationRun.status == "completed",
+                ConversationRun.is_active.is_(False),
+                ConversationRun.agent_id == conversation.agent_id,
+                same_private_scope(ConversationRun, conversation),
+                ConversationRun.conversation_id == conversation.id,
+            )
+        )
+    ).one_or_none()
+    if not row:
+        return None
+    attempt, run = row
+    if attempt.evidence != goal.last_evidence or _protected_goal_turn(run, conversation):
+        return None
+    latest = await db.scalar(
+        select(ConversationRun.id)
+        .where(
+            ConversationRun.conversation_id == conversation.id,
+            same_private_scope(ConversationRun, conversation),
+        )
+        .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
+        .limit(1)
+    )
+    marks = await _watermarks(db, conversation.id, goal.baseline_steer_seq)
+    if (
+        latest != run.id
+        or marks.has_unresolved
+        or marks.latest_received != attempt.steer_seq
+        or await _user_input_waits(db, conversation)
+    ):
+        return None
+    return attempt, run
+
+
+def _awaiting_owner(goal: ConversationGoal) -> bool:
+    from app.schemas.conversation_goal_criteria import GoalEvidence
+
+    if goal.blocked_reason != "manual_review" or not goal.last_evidence:
+        return False
+    checks = GoalEvidence.model_validate(goal.last_evidence).checks
+    return (
+        len(checks) == len(goal.criteria)
+        and any(c["kind"] == "manual" for c in goal.criteria)
+        and all(
+            check.criterion_index == index
+            and (
+                (check.reason == "manual_review" and not check.passed)
+                if goal.criteria[index]["kind"] == "manual"
+                else (
+                    check.passed
+                    and check.reason == "verified"
+                    and check.logical_path == goal.criteria[index]["logical_path"]
+                )
+            )
+            for index, check in enumerate(checks)
+        )
+    )
+
+
+async def populate_review(
+    db: AsyncSession, conversation: Conversation, goal: ConversationGoal, details: GoalDetails
+) -> None:
+    from app.authz.artifact_scope import private_artifact_predicate
+    from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+
+    match = await _review_attempt(db, conversation, goal)
+    if match is None:
+        return
+    _, run = match
+    details.can_confirm = _awaiting_owner(goal)
+    if not details.last_evidence or not any(
+        c.reason == "artifact_missing" for c in details.last_evidence.checks
+    ):
+        return
+    artifact = ConversationArtifact
+    version = ArtifactVersion
+    paths = await db.scalars(
+        select(artifact.logical_path)
+        .join(version, version.id == artifact.current_version_id)
+        .where(
+            private_artifact_predicate(_context(conversation)),
+            artifact.conversation_id == conversation.id,
+            artifact.agent_id == run.agent_id,
+            artifact.assistant_msg_id == str(run.id),
+            artifact.status == "ready",
+            version.artifact_id == artifact.id,
+            version.size_bytes > 0,
+        )
+        .order_by(artifact.logical_path)
+    )
+    details.candidate_paths = list(
+        dict.fromkeys(
+            path
+            for path in paths
+            if path
+            and path == path.strip()
+            and len(path) <= 500
+            and all(part not in {"", ".", ".."} for part in path.split("/"))
+            and "\\" not in path
+            and all(ord(c) >= 32 for c in path)
+        )
+    )
+
+
+async def _confirm_review(
+    db: AsyncSession, conversation: Conversation, goal: ConversationGoal
+) -> ConversationGoal:
+    from app.schemas.conversation_goal_criteria import GoalEvidence
+    from app.services.conversation_goal_evidence import inspect_goal_evidence
+
+    match = await _review_attempt(db, conversation, goal)
+    if not match or not _awaiting_owner(goal):
+        raise _conflict("goal_action_unavailable")
+    attempt, run = match
+    fresh = await inspect_goal_evidence(
+        db,
+        conversation=conversation,
+        run=run,
+        criteria=goal.criteria,
+        previous_evidence=goal.last_evidence,
+    )
+    if fresh != GoalEvidence.model_validate(goal.last_evidence):
+        raise _conflict("goal_revision_conflict")
+    for check in fresh.checks:
+        if check.reason == "manual_review":
+            check.passed = True
+            check.reason = "confirmed_by_owner"
+            check.source_run_id = run.id
+    if not all(c.passed for c in fresh.checks):
+        raise _conflict("goal_action_unavailable")
+    fresh.all_passed = True
+    fresh.progress = len(fresh.checks)
+    goal.last_evidence = attempt.evidence = fresh.model_dump(mode="json")
+    goal.status = attempt.status = "completed"
+    goal.blocked_reason = None
+    goal.revision += 1
+    await _intent(db, goal, attempt, "completed")
+    await db.flush()
+    return goal
+
+
 async def apply_goal_action(
     db: AsyncSession, conversation: Conversation, payload: GoalActionRequest
 ) -> ConversationGoal:
@@ -333,6 +498,8 @@ async def apply_goal_action(
     await _check_edit(db, conversation, goal, payload.expected_revision)
     if goal is None or goal.status in {"completed", "canceled"}:
         raise _conflict("goal_action_unavailable")
+    if payload.action == "confirm":
+        return await _confirm_review(db, conversation, goal)
     if payload.action == "resume":
         if goal.status not in {"paused", "blocked"}:
             raise _conflict("goal_action_unavailable")

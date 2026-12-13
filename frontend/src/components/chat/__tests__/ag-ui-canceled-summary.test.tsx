@@ -159,7 +159,7 @@ describe('cancellation before the first AG-UI assistant frame', () => {
     const state = session.getSnapshot()
     const view = render(<Summary state={state} />)
     expect(await screen.findByTestId('run-summary')).toHaveAttribute('data-run-id', physicalId)
-    expect(screen.getByTestId('run-summary')).toHaveTextContent('도구 총 0')
+    expect(screen.getByTestId('run-summary')).not.toHaveTextContent('도구 총 0')
     expect(requests).toEqual([`GET ${detailPath}`])
     view.rerender(<Summary state={state} assistant />)
     await waitFor(() => expect(requests).toContain(`GET ${linkPath}`))

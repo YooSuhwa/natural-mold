@@ -108,6 +108,20 @@ describe('useMessageRunSummary', () => {
     )
   })
 
+  it('selects the last visible assistant message of one run', async () => {
+    vi.mocked(apiFetch).mockResolvedValue([
+      { message_id: 'first', run_id: RUN_ID },
+      { message_id: 'last', run_id: RUN_ID },
+    ])
+    const { result } = renderHook(
+      () => useMessageRunSummary('conversation-1', 'first', ['first', 'last']),
+      { wrapper },
+    )
+    await waitFor(() => expect(apiFetch).toHaveBeenCalled())
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(conversationRunsApi.get).not.toHaveBeenCalled()
+  })
+
   it('keeps a legacy message unknown when the bounded resolver has no authoritative link', async () => {
     vi.mocked(apiFetch).mockResolvedValue([])
     const { result } = renderHook(

@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { describeTool } from '@/lib/display/tool-labels'
+import { useEffect, useState } from 'react'
 import { useTaskApprovals } from '@/lib/hooks/use-approvals'
 import {
   useCancelIndependentJob,
@@ -57,6 +58,7 @@ function StopJob({
 
 function JobProgress({ job }: { job: IndependentChatJob }) {
   const t = useTranslations('chat.independentJobs')
+  const catalog = useTranslations('tool.catalog')
   const progress = useIndependentJobProgress(job, true)
   if (progress.isPending) {
     return <p className="text-xs text-muted-foreground">{t('progressLoading')}</p>
@@ -72,7 +74,12 @@ function JobProgress({ job }: { job: IndependentChatJob }) {
   return (
     <div className="w-full space-y-1 pb-1 text-xs">
       <p className="text-muted-foreground">
-        {count > 0 ? t('steps', { count, names: steps.join(', ') }) : t('noSteps')}
+        {count > 0
+          ? t('steps', {
+              count,
+              names: steps.map((key) => describeTool(key, catalog).display_name).join(', '),
+            })
+          : t('noSteps')}
       </p>
       {answer && (
         <div>
@@ -81,6 +88,28 @@ function JobProgress({ job }: { job: IndependentChatJob }) {
         </div>
       )}
     </div>
+  )
+}
+
+function JobTime({ job }: { job: IndependentChatJob }) {
+  const t = useTranslations('chat.activity')
+  const running = isOpenIndependentJob(job)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!running || !job.created_at) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [running, job.created_at])
+  const start = Date.parse(job.created_at ?? '')
+  const end = running ? now : Date.parse(job.ended_at ?? '')
+  if (!Number.isFinite(end - start) || end < start) return null
+  const seconds = Math.floor((end - start) / 1000)
+  return (
+    <span role="timer" aria-live="off" className="text-xs tabular-nums text-muted-foreground">
+      {seconds < 60
+        ? t('durationSeconds', { count: seconds })
+        : t('durationMinutesSeconds', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 })}
+    </span>
   )
 }
 
@@ -101,13 +130,12 @@ function JobRow({
         : 'openJob'
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1 text-sm">
-      <span className="font-medium">{job.child_agent_name}</span>
+      <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{job.child_agent_name}</span>
+      {job.task_title && <span className="min-w-0 [overflow-wrap:anywhere]">{job.task_title}</span>}
       {job.origin === 'agent' && <Badge variant="outline">{t('originAgent')}</Badge>}
-      <span className="text-xs text-muted-foreground">
-        {t('reference', { id: job.id.slice(0, 8) })}
-      </span>
+      <JobTime job={job} />
       <span>{t(`status.${job.status}`)}</span>
-      {job.model_name && (
+      {expanded && job.model_name && (
         <span className="text-xs text-muted-foreground">
           {t('model', { name: job.model_name })}
         </span>
@@ -132,7 +160,14 @@ function JobRow({
       >
         {expanded ? t('hideProgress') : t('showProgress')}
       </Button>
-      {expanded && <JobProgress job={job} />}
+      {expanded && (
+        <>
+          <span className="text-xs text-muted-foreground">
+            {t('reference', { id: job.id.slice(0, 8) })}
+          </span>
+          <JobProgress job={job} />
+        </>
+      )}
     </li>
   )
 }
@@ -175,7 +210,13 @@ function TaskApprovals({
   const waiting = jobs.some((job) => job.status === 'waiting_for_approval')
   const approvals = useTaskApprovals(conversationId, waiting)
   const refreshJobs = useRefreshIndependentJobs(conversationId)
-  const requests = waiting ? (approvals.data?.items ?? []) : []
+  const requests =
+    waiting &&
+    approvals.isSuccess &&
+    approvals.isFetchedAfterMount &&
+    approvals.fetchStatus !== 'paused'
+      ? approvals.data.items
+      : []
   if (requests.length === 0) return null
   return (
     <div className="border-t px-4 py-2">
@@ -189,7 +230,7 @@ function TaskApprovals({
                 request={request}
                 title={
                   job
-                    ? `${job.child_agent_name} ${t('reference', { id: job.id.slice(0, 8) })}`
+                    ? [job.child_agent_name, job.task_title].filter(Boolean).join(' · ')
                     : undefined
                 }
                 conversationLink={

@@ -49,19 +49,20 @@ describe('RunSummaryPanel', () => {
 
     expect(screen.getByText('2.4초')).toBeInTheDocument()
     expect(screen.getByText('도구 총 5')).toBeInTheDocument()
-    expect(screen.getByText('서브 에이전트 총 3')).toBeInTheDocument()
+    expect(screen.getByText('하위 에이전트 총 3')).toBeInTheDocument()
     expect(screen.queryByText('search')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '활동 보기' }))
 
     expect(screen.getByText('메인 도구').nextElementSibling).toHaveTextContent('2')
     expect(screen.getByText('하위 도구').nextElementSibling).toHaveTextContent('3')
-    expect(screen.getByText('메인 서브 에이전트').nextElementSibling).toHaveTextContent('1')
-    expect(screen.getByText('하위 서브 에이전트').nextElementSibling).toHaveTextContent('2')
+    expect(screen.getByText('직접 연결한 하위 에이전트').nextElementSibling).toHaveTextContent('1')
+    expect(screen.getByText('다음 단계 하위 에이전트').nextElementSibling).toHaveTextContent('2')
 
     const rows = screen.getAllByRole('listitem')
     expect(rows).toHaveLength(2)
-    expect(rows[0]).toHaveTextContent('search')
+    expect(rows[0]).toHaveTextContent('도구 실행')
+    expect(rows[0]).not.toHaveTextContent('search')
     expect(rows[1]).toHaveTextContent('researcher')
   })
 
@@ -150,8 +151,7 @@ describe('RunSummaryPanel', () => {
     expect(screen.getByText(expected)).toBeInTheDocument()
   })
 
-  it('labels missing historical metrics honestly instead of displaying zeros', async () => {
-    const user = userEvent.setup()
+  it('hides missing historical metrics', () => {
     render(
       <RunSummaryPanel
         summary={summary({
@@ -165,14 +165,22 @@ describe('RunSummaryPanel', () => {
       />,
     )
 
-    expect(screen.getByText('시간 정보 없음')).toBeInTheDocument()
-    expect(screen.getByText('도구 총 –')).toBeInTheDocument()
-    expect(screen.getByText('서브 에이전트 총 –')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '활동 보기' }))
-    expect(screen.getByText('메인 도구').nextElementSibling).toHaveTextContent('–')
-    expect(screen.getByText('하위 도구').nextElementSibling).toHaveTextContent('–')
-    expect(screen.getByText('메인 서브 에이전트').nextElementSibling).toHaveTextContent('–')
-    expect(screen.getByText('하위 서브 에이전트').nextElementSibling).toHaveTextContent('–')
+    expect(screen.queryByTestId('run-summary')).toBeNull()
+  })
+
+  it('omits a routine completed reply with no tool or delegation', () => {
+    render(
+      <RunSummaryPanel
+        summary={summary({
+          rootToolCalls: 0,
+          descendantToolCalls: 0,
+          rootSubagentCalls: 0,
+          descendantSubagentCalls: 0,
+          activities: [],
+        })}
+      />,
+    )
+    expect(screen.queryByTestId('run-summary')).toBeNull()
   })
 
   it('discloses when the persisted activity history was truncated', async () => {

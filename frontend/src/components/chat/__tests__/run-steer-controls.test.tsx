@@ -238,7 +238,9 @@ describe('same-run instructions', () => {
       </Runtime>,
     )
     await user.type(screen.getByRole('textbox'), receipt.text)
-    await user.click(steer())
+    expect(screen.getByText('승인 요청을 처리할 때까지 보충 지시를 보류해요.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /중단하고 새로 시작/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: '승인 후 반영' }))
     expect(conversationRunSteersApi.submit).toHaveBeenCalledWith(conversationId, {
       runId: 'interrupted-run',
       text: receipt.text,
@@ -306,7 +308,7 @@ describe('same-run instructions', () => {
     const draft = screen.getByRole('textbox')
     await user.type(draft, receipt.text)
     await user.click(steer())
-    expect(steer()).toBeDisabled()
+    expect(screen.getByRole('button', { name: '전송 중' })).toBeDisabled()
     await user.clear(draft)
     await user.type(draft, 'another instruction')
     await act(async () => accept(receipt))

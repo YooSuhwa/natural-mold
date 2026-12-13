@@ -18,7 +18,7 @@ class GoalWriteRequest(BaseModel):
 class GoalActionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_revision: int = Field(ge=1)
-    action: Literal["pause", "resume", "cancel"]
+    action: Literal["pause", "resume", "cancel", "confirm"]
 
 
 class GoalDetails(BaseModel):
@@ -32,6 +32,8 @@ class GoalDetails(BaseModel):
     auto_followups: int
     blocked_reason: str | None
     last_evidence: GoalEvidence | None
+    candidate_paths: list[str] = Field(default_factory=list)
+    can_confirm: bool = False
 
 
 class GoalResponse(BaseModel):

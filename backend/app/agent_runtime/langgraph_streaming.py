@@ -26,6 +26,7 @@ from app.agent_runtime.langgraph_tool_event_synthesis import synthesize_tool_eve
 from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 from app.agent_runtime.protocol_side_effects import (
+    ToolResultIndex,
     collect_protocol_side_effect_events,
     prepare_artifact_recorder,
 )
@@ -108,6 +109,7 @@ async def stream_agent_response_langgraph(
     seen_usage_keys = set(continuation.usage_keys) if continuation else set()
     child_usage_keys: dict[tuple[str, ...], set[UsageKey]] = {}
     deferred_usage = DeferredFinishUsage()
+    side_effect_calls = ToolResultIndex()
     seen_synthesized_tool_call_ids: set[str] = set()
     dedupe_tool_events = continuation is not None or current_run_fence() is not None
     durable_phases: set[tuple[tuple[str, ...], str, str]] = set()
@@ -335,14 +337,16 @@ async def stream_agent_response_langgraph(
                     yield chunk
             if output_policy is not None:
                 continue
-            side_effect_events, side_effect_seq = await collect_protocol_side_effect_events(
-                event,
-                artifact_recorder=artifact_recorder,
-                next_seq=side_effect_seq,
-            )
-            for side_effect_event in side_effect_events:
-                async for chunk in emit(side_effect_event):
-                    yield chunk
+            source = side_effect_calls.resolve(event)
+            if source is not None:
+                side_effect_events, side_effect_seq = await collect_protocol_side_effect_events(
+                    source,
+                    artifact_recorder=artifact_recorder,
+                    next_seq=side_effect_seq,
+                )
+                for side_effect_event in side_effect_events:
+                    async for chunk in emit(side_effect_event):
+                        yield chunk
 
             if ingested.source == "v3":
                 tool_source: StoredProtocolEvent = event
@@ -367,8 +371,11 @@ async def stream_agent_response_langgraph(
                         continue
                     async for chunk in emit(tool_event):
                         yield chunk
+                    source = side_effect_calls.resolve(tool_event)
+                    if source is None:
+                        continue
                     tool_side_effects, side_effect_seq = await collect_protocol_side_effect_events(
-                        tool_event,
+                        source,
                         artifact_recorder=artifact_recorder,
                         next_seq=side_effect_seq,
                     )

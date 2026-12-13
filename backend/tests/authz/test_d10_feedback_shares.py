@@ -89,10 +89,10 @@ async def test_feedback_needs_the_message_in_that_conversation(client: AsyncClie
     assert raw.status_code == 200 and public.status_code == 200
 
 
-async def _disable_public_links(db: AsyncSession) -> None:
+async def _disable_public_links(db: AsyncSession, *, disabled: bool = True) -> None:
     org = await db.get(Organization, TEST_ORG_ID)
     assert org is not None
-    org.settings = {**(org.settings or {}), "allow_public_share_links": False}
+    org.settings = {**(org.settings or {}), "allow_public_share_links": not disabled}
     await db.commit()
 
 
@@ -123,3 +123,10 @@ async def test_public_share_reads_stop_when_the_org_disables_links(client: Async
             404,
             "SHARE_NOT_FOUND",
         )
+
+    await _disable_public_links(db, disabled=False)
+    assert (await client.get(f"/api/shares/{token}")).status_code == 200
+    assert (await client.delete(f"/api/conversations/{conversation}/share")).status_code == 204
+    await _disable_public_links(db)
+    await _disable_public_links(db, disabled=False)
+    assert (await client.get(f"/api/shares/{token}")).status_code == 404

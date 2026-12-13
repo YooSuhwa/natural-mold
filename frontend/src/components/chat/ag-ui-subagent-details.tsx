@@ -44,7 +44,7 @@ export function AgUiSubagentDetails({ child }: { readonly child: AgUiSubagentSna
     child.error
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 moldy-ui-micro text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>{t('messageCount', { count: child.transcript.length })}</span>
         <span aria-hidden>·</span>
         <span>{t('toolCount', { count: child.tools.length })}</span>
@@ -58,7 +58,7 @@ export function AgUiSubagentDetails({ child }: { readonly child: AgUiSubagentSna
       {child.tools.map((tool) => (
         <div key={tool.id} className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono moldy-ui-micro text-muted-foreground">{tool.name}</span>
+            <span className="font-mono text-xs text-muted-foreground">{tool.name}</span>
             {tool.approvalDecision && <AgUiApprovalBadge decision={tool.approvalDecision} />}
           </div>
           {tool.result && <p className="whitespace-pre-wrap break-words text-xs">{tool.result}</p>}

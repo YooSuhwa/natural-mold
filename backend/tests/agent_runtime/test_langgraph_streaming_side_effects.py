@@ -13,6 +13,102 @@ from tests.agent_runtime.langgraph_streaming_fixtures import (
 )
 
 
+def test_boundaries_and_replays_do_not_reuse_a_tool_name() -> None:
+    from app.agent_runtime.protocol_events import stored_protocol_event
+    from app.agent_runtime.protocol_side_effects import ToolResultIndex
+
+    index = ToolResultIndex()
+
+    def event(phase: str, run: str = "r1", ns: str = "lane", name: str | None = None):
+        return stored_protocol_event(
+            run_id=run,
+            thread_id="thread",
+            seq=1,
+            method="tools",
+            namespace=[ns],
+            data={"event": phase, "tool_call_id": "a", "name": name},
+        )
+
+    start = event("tool-started", name="execute_in_skill")
+    end = event("tool-finished")
+    assert index.resolve(start) is None
+    assert index.resolve(event("tool-finished", run="other")) is None
+    assert index.resolve(event("tool-finished", ns="other")) is None
+    assert index.resolve(end)
+    assert index.resolve(end) is None
+    assert "tool_name" not in end["data"]
+    reverse = ToolResultIndex()
+    assert not reverse.resolve(end)
+    recovered = reverse.resolve(start)
+    assert recovered and recovered["data"] == {**end["data"], "tool_name": "execute_in_skill"}
+    assert not reverse.resolve(end)
+    assert not reverse.resolve(start)
+    mismatch = ToolResultIndex()
+    mismatch.resolve(start)
+    assert not mismatch.resolve(event("tool-finished", name="different"))
+
+
+@pytest.mark.asyncio
+async def test_failed_registration_emits_only_a_neutral_signal() -> None:
+    from app.agent_runtime.protocol_events import stored_protocol_event
+    from app.agent_runtime.protocol_side_effects import collect_protocol_side_effect_events
+
+    class BrokenRecorder(FakeArtifactRecorder):
+        async def collect_after_tool_result(
+            self, *, tool_name: str, tool_call_id: str | None
+        ) -> list[dict[str, object]]:
+            raise RuntimeError("private-marker")
+
+    event = stored_protocol_event(
+        run_id="r",
+        thread_id="t",
+        seq=8,
+        method="tools",
+        data={"event": "tool-finished", "tool_call_id": "a", "name": "execute_in_skill"},
+    )
+    rows, seq = await collect_protocol_side_effect_events(
+        event, artifact_recorder=BrokenRecorder(), next_seq=9
+    )
+    assert seq == 10 and len(rows) == 1
+    assert rows[0]["data"] == {"name": "file_registration_failed", "payload": {"run_id": "r"}}
+    assert "private-marker" not in str(rows)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_artifacts_use_the_exact_start_when_the_finish_omits_its_name(reverse: bool) -> None:
+    def event(seq: int, data: dict[str, str]) -> dict[str, Any]:
+        return {
+            "type": "event",
+            "method": "tools",
+            "params": {"namespace": [], "data": data},
+            "seq": seq,
+            "event_id": str(seq),
+        }
+
+    start = {"event": "tool-started", "tool_name": "execute_in_skill", "tool_call_id": "a"}
+    finish = {"event": "tool-finished", "tool_call_id": "a", "output": "done"}
+    recorder = FakeArtifactRecorder()
+    events = [
+        event(1, finish if reverse else start),
+        event(2, {**finish, "tool_call_id": "other"}),
+        event(3, start if reverse else finish),
+        event(4, finish),
+    ]
+    chunks = [
+        chunk
+        async for chunk in stream_agent_response_langgraph(
+            ProtocolAgent(events),
+            {"messages": []},
+            {"configurable": {"thread_id": "thread-artifacts"}},
+            artifact_recorder=recorder,
+            run_id="run-artifacts",
+        )
+    ]
+    assert recorder.calls == [("execute_in_skill", "a")]
+    assert sum("file_event" in chunk for chunk in chunks) == 1
+
+
 @pytest.mark.asyncio
 async def test_langgraph_streaming_emits_file_event_after_artifact_tool_result() -> None:
     raw_event = {
@@ -172,6 +268,7 @@ async def test_langgraph_streaming_emits_memory_event_after_memory_tool_result()
         "name": "memory_saved",
         "payload": {
             "id": "memory-1",
+            "tool_call_id": "memory-call-1",
             "scope": "user",
             "content": "User prefers concise answers.",
             "reason": None,

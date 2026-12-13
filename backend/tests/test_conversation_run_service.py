@@ -238,6 +238,47 @@ async def test_create_run_translates_active_unique_race_to_conflict(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "source", "expected"),
+    [
+        ("completed", "CHAT", 1),
+        ("failed", "CHAT", 0),
+        ("interrupted", "CHAT", 0),
+        ("completed", "TRIGGER", 0),
+    ],
+)
+async def test_personal_completion_signal(db: AsyncSession, status, source, expected) -> None:
+    from app.services.chat.conversation_mutations import mark_conversation_read
+    from app.services.chat.conversation_pages import list_global_conversations_page
+
+    agent, conv = await _seed_agent_and_conversation(db)
+    context = unit_context(agent.user_id)
+    run = await conversation_run_service.create_run(
+        db,
+        conversation_id=conv.id,
+        agent_id=agent.id,
+        context=context,
+        source="chat",
+        input_preview="hello",
+    )
+    run.run_source = source
+    await conversation_run_service.transition_run(db, run, "running")
+    await conversation_run_service.transition_run(db, run, status)
+    await db.refresh(conv)
+    assert conv.unread_count == expected
+    if not expected:
+        return
+    assert conv.last_unread_at == run.completed_at
+    rows, _, _ = await list_global_conversations_page(db, context, limit=5, unread_only=True)
+    assert [r.id for r in rows] == [conv.id]
+    await mark_conversation_read(db, conv.id, context)
+    with pytest.raises(ValueError, match="Invalid run status transition"):
+        await conversation_run_service.transition_run(db, run, "completed")
+    rows, _, _ = await list_global_conversations_page(db, context, limit=5, unread_only=True)
+    assert not rows
+
+
+@pytest.mark.asyncio
 async def test_transition_completed_clears_active(db: AsyncSession) -> None:
     agent, conversation = await _seed_agent_and_conversation(db)
     run = await conversation_run_service.create_run(

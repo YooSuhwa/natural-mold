@@ -62,7 +62,7 @@ describe('SubagentPanelContent', () => {
     )
 
     expect(
-      screen.getByText('Sub-agent execution detail will appear here as it streams.'),
+      screen.getByText('하위 에이전트가 작업을 시작하면 진행 상황이 여기에 표시돼요.'),
     ).toBeInTheDocument()
     expect(mocks.useMessages).not.toHaveBeenCalled()
   })

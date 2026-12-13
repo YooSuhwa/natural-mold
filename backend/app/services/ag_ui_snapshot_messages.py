@@ -12,6 +12,7 @@ from app.agent_runtime.message_utils import content_to_text, parse_msg_id
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.streaming import _is_tool_selector_json
 from app.schemas.conversation_graph_input import (
+    GOAL_AUTHOR,
     INBOX_AUTHOR,
     INBOX_STEER_AUTHOR,
     STEER_AUTHOR,
@@ -34,6 +35,20 @@ _ROLES = {
 _MODEL_INPUT_NAMES = frozenset(
     {"moldy_recalled_memories", "moldy_conversation_goal", "moldy_room_instructions"}
 )
+
+
+def public_goal_input(message: dict[str, Any], metadata: object) -> dict[str, Any]:
+    """Only the original queue claim owns the automatic prompt, never a resume."""
+    if message["role"] != "user" or message.get("name") or not isinstance(metadata, dict):
+        return message
+    queued = metadata.get("queue_input_id")
+    if (
+        not isinstance(queued, str)
+        or not queued
+        or metadata.get("goal_followup_input_id") != queued
+    ):
+        return message
+    return {"role": "user", "id": message["id"], "name": GOAL_AUTHOR, "content": ""}
 
 
 def _saved_field(message: BaseMessage | Mapping[str, Any], key: str) -> Any:

@@ -244,9 +244,53 @@ async def test_other_private_scope_cannot_read_or_edit(
 
         monkeypatch.setitem(test_app.dependency_overrides, get_org_context, foreign_context)
     url = _url(conversation)
-    for response in [await client.get(url), await client.put(url, json=_body(1, "unrelated"))]:
+    for response in [
+        await client.get(url),
+        await client.put(url, json=_body(1, "unrelated")),
+        await client.post(url + "/actions", json={"action": "confirm", "expected_revision": 1}),
+    ]:
         assert response.status_code == 404
         assert "업체 비교" not in response.text
+
+
+@pytest.mark.parametrize("missing", [True, False])
+async def test_review_is_bound_to_attempt_and_current_evidence(
+    db: AsyncSession,
+    client: AsyncClient,
+    conversation: Conversation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    missing: bool,
+) -> None:
+    url = _url(conversation)
+    body = _body()
+    body["criteria"].append({"kind": "manual", "description": "가격 확인"})
+    assert (await client.put(url, json=body)).status_code == 200
+    run = await _start(db, conversation)
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "objects"))
+    folder = tmp_path / "results"
+    recorder = await _recorder(conversation, run, folder)
+    path = "actual.csv" if missing else "comparison.csv"
+    (folder / path).write_bytes(b"company,price\nA,100\n")
+    assert await recorder.collect_after_tool_result(tool_name="write_file", tool_call_id="file1")
+    await _finish(db, run)
+    await _settle(db, conversation, run)
+    review = (await client.get(url)).json()["goal"]
+    assert review["status"] == "blocked"
+    assert review["can_confirm"] is not missing
+    payload = {"action": "confirm", "expected_revision": review["revision"]}
+    response = await client.post(url + "/actions", json=payload)
+    if missing:
+        assert review["candidate_paths"] == ["actual.csv"]
+        assert response.status_code == 409
+        assert (await client.get(url)).json()["goal"]["status"] == "blocked"
+        return
+    assert response.status_code == 200
+    assert (await client.post(url + "/actions", json=payload)).status_code == 409
+    result = (await client.get(url)).json()["goal"]
+    assert result["status"] == "completed" and not result["can_confirm"]
+    assert result["last_evidence"]["checks"][1]["reason"] == "confirmed_by_owner"
+    assert len([e for e in await _events(db) if e.kind == "completed"]) == 1
 
 
 async def test_pending_steer_blocks_old_completion_and_deduplicates_notice(

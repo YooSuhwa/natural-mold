@@ -73,7 +73,7 @@ describe('NotificationsBell', () => {
     expect(
       await screen.findByText('정우진 님이 영업 리포트 편집 권한을 요청했어요'),
     ).toBeInTheDocument()
-    expect(screen.getByText('주간 휴가 현황 스케줄이 멈췄어요 (인증 필요)')).toBeInTheDocument()
+    expect(screen.getByText('주간 휴가 현황 예약 실행이 멈췄어요 (인증 필요)')).toBeInTheDocument()
     expect(api.list).toHaveBeenCalledWith(20)
   })
 

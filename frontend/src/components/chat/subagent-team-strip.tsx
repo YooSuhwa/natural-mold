@@ -47,7 +47,7 @@ function TeamChip({
       data-moldy-team-chip={status}
       className={cn(
         'inline-flex max-w-48 shrink-0 items-center gap-1.5 rounded-full border border-border/60',
-        'bg-background px-2.5 py-0.5 moldy-ui-caption text-foreground/85 transition-colors',
+        'bg-background px-2.5 py-0.5 text-xs text-foreground/85 transition-colors',
         'hover:bg-accent hover:text-foreground',
       )}
     >
@@ -83,7 +83,17 @@ export function SubagentTeamStrip({
 
   const names = conversationId ? subagentNames[conversationId] : undefined
   const labels = childTaskLabels(tasks, names)
-  const transient = allowLegacy ? snapshots : []
+  // A persisted task supersedes its live projection. A call id alone
+  // cannot identify an AG-UI child across separate turns.
+  const taskIds = new Set(tasks.map((task) => task.id))
+  const legacyCalls = new Set(tasks.map((task) => task.tool_call_id))
+  const transient = allowLegacy
+    ? snapshots.filter((snapshot) =>
+        isAgUiSubagentSnapshot(snapshot)
+          ? !snapshot.childTaskId || !taskIds.has(snapshot.childTaskId)
+          : !legacyCalls.has(snapshot.id),
+      )
+    : []
   const summary = summarizeSubagentProgress(transient)
   const running = summary.running + tasks.filter(isActiveChildTask).length
   const total = transient.length + tasks.length
@@ -94,7 +104,7 @@ export function SubagentTeamStrip({
       data-moldy-team-strip="true"
     >
       <div className="mx-auto flex w-full max-w-3xl items-center gap-2">
-        <span className="flex shrink-0 items-center gap-1.5 moldy-ui-caption font-medium text-muted-foreground">
+        <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
           <NetworkIcon aria-hidden className="size-3.5" />
           {t('title')}
         </span>
@@ -154,7 +164,7 @@ export function SubagentTeamStrip({
             )
           })}
         </div>
-        <span className="shrink-0 moldy-ui-caption text-muted-foreground">
+        <span className="shrink-0 text-xs text-muted-foreground">
           {running > 0
             ? t('runningMeta', { count: running })
             : t('doneMeta', { done: total, total })}
