@@ -506,7 +506,7 @@ async def test_the_attachment_middleware_reads_an_upload_linked_after_the_run_st
     assert blocks[0] == {"type": "text", "text": "이것도"}
     assert "added while working" in str(blocks[1])
     assert "찾을 수 없어" in str(blocks[2])
-    assert asked == [{"late", "gone"}]
+    assert asked == [{"late", "gone"}, {"late", "gone"}]
 
 
 async def test_a_run_without_uploads_still_reads_an_instruction_with_attachments(

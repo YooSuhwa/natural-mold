@@ -123,6 +123,8 @@ class FrozenChatResource(BaseModel):
     content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     text: str
     content_available: bool = True
+    document: bool = False
+    source_conversation: uuid.UUID | None = None
 
     def to_public_reference(self) -> PublicChatResourceReference:
         return ChatResourceReference(

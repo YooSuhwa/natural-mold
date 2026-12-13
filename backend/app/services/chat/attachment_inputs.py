@@ -38,6 +38,13 @@ from app.database import async_session, tenant_session
 from app.models.conversation_run import ConversationRun
 from app.models.message_attachment import MessageAttachment
 from app.models.model import Model
+from app.schemas.chat_resource_context import FrozenChatResourceContext
+from app.services.chat.document_inputs import (
+    DOCUMENTS,
+    document_refs,
+    previous_documents,
+    resolve_documents,
+)
 from app.services.chat.image_descriptions import DescriptionRun, pin_description
 from app.storage.paths import ForeignTenantPathError, upload_file_path
 
@@ -121,7 +128,11 @@ def _files(rows: list[MessageAttachment]) -> dict[str, AttachmentFile]:
         except ForeignTenantPathError:
             continue
         files[str(row.id)] = AttachmentFile(
-            id=str(row.id), filename=row.filename, mime_type=row.mime_type, path=path
+            id=str(row.id),
+            filename=row.filename,
+            mime_type=row.mime_type,
+            path=path,
+            digest=row.content_sha256,
         )
     return files
 
@@ -152,7 +163,18 @@ async def prepare_attachment_inputs(
 
     query = _conversation_attachments_query(conversation_id, context)
     rows = list((await db.execute(query)).scalars())
-    supports_vision = await model_supports_vision(db, model_id) if rows else None
+    prior = await previous_documents(db, context, conversation_id)
+    snapshot = None
+    if isinstance(input_payload, dict) and DOCUMENTS in input_payload:
+        input_payload = dict(input_payload)
+        snapshot = FrozenChatResourceContext.model_validate(input_payload.pop(DOCUMENTS))
+    supports_vision = (
+        await model_supports_vision(db, model_id) if rows or snapshot or prior else None
+    )
+    docs = document_refs(snapshot, supports_vision) if snapshot and tag_input else []
+    docs = [r for r in docs if uuid.UUID(r["id"]) not in (attachment_ids or [])]
+    prior.update({ref["id"]: ref for ref in docs})
+    resolved = await resolve_documents(db, context, docs)
     if tag_input:
         by_id = {row.id: row for row in rows}
         refs = [
@@ -178,6 +200,10 @@ async def prepare_attachment_inputs(
                     root_model_id=model_id,
                     question=question,
                 )
+        for ref in refs:
+            if digest := by_id[uuid.UUID(ref["id"])].content_sha256:
+                ref["content_sha256"] = digest
+        refs.extend(docs)
         described = any(ref["form"] == "image_description" for ref in refs)
         default_id = str(uuid.uuid5(run_id, "attachment-question")) if described else None
         input_payload = tag_input_with_attachments(
@@ -196,12 +222,13 @@ async def prepare_attachment_inputs(
         }
     files = _files(rows)
     steerable = settings.chat_steer_attachments_enabled
-    if not files and not steerable:
+    files.update(resolved)
+    if not files and not steerable and not prior:
         return input_payload, None
     if steerable and supports_vision is None:
         supports_vision = await model_supports_vision(db, model_id)
     return input_payload, scoped_attachment_loader(
-        context, conversation_id, run_id, supports_vision, files
+        context, conversation_id, run_id, supports_vision, files, prior
     )
 
 
@@ -211,6 +238,7 @@ def scoped_attachment_loader(
     run_id: uuid.UUID,
     supports_vision: bool | None,
     files: dict[str, AttachmentFile] | None = None,
+    prior: dict[str, dict[str, str]] | None = None,
 ) -> AttachmentInputs:
     """Rebuild the scoped reader without treating later uploads as the initial snapshot."""
     resolver = DescriptionRun.for_run(context, conversation_id, run_id)
@@ -218,11 +246,13 @@ def scoped_attachment_loader(
         files or {},
         supports_vision,
         resolver.model_note,
-        load=_later_uploads(context, conversation_id),
+        load=_later_uploads(context, conversation_id, prior),
     )
 
 
-def _later_uploads(context: OrgContext, conversation_id: uuid.UUID):
+def _later_uploads(
+    context: OrgContext, conversation_id: uuid.UUID, prior: dict[str, dict[str, str]] | None = None
+):
     """Uploads an instruction linked to this conversation while the run was working."""
 
     async def load(ids: Collection[str]) -> dict[str, AttachmentFile]:
@@ -242,6 +272,14 @@ def _later_uploads(context: OrgContext, conversation_id: uuid.UUID):
                     )
                 )
             )
-        return _files(rows)
+            known = (
+                prior
+                if prior is not None
+                else await previous_documents(db, context, conversation_id)
+            )
+            external = await resolve_documents(
+                db, context, [known[key] for key in ids if key in known]
+            )
+        return {**_files(rows), **external}
 
     return load

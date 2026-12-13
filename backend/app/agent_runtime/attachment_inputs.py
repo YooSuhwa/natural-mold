@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import io
 import logging
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
@@ -62,6 +63,7 @@ class AttachmentFile:
     filename: str
     mime_type: str
     path: Path
+    digest: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,11 +220,12 @@ def _read_pdf(path: Path) -> tuple[str, bool]:
         raise _PdfEncryptedError
     pages: list[str] = []
     total = 0
-    for page in reader.pages:
+    for number, page in enumerate(reader.pages, 1):
         if total > MAX_TEXT_CHARS:
             return "\n".join(pages)[:MAX_TEXT_CHARS], True
         text = (page.extract_text() or "").strip()
         if text:
+            text = f"[{number}쪽] {text}"
             pages.append(text)
             total += len(text) + 1
     text = "\n".join(pages)
@@ -310,21 +313,18 @@ class AttachmentInputMiddleware(AgentMiddleware):
         self._blocks: dict[str, dict[str, Any]] = {}
         self._describe_image = inputs.describe_image
         self._load_files = inputs.load
-        self._looked_up: set[str] = set()
 
     async def _load_new_files(self, messages: Sequence[AnyMessage]) -> None:
         if self._load_files is None:
             return
-        wanted = {
-            str(ref["id"])
-            for message in messages
-            for ref in _refs_of(message)
-            if str(ref["id"]) not in self._files and str(ref["id"]) not in self._looked_up
-        }
+        wanted = {str(ref["id"]) for message in messages for ref in _refs_of(message)}
         if not wanted:
             return
-        self._looked_up.update(wanted)
         found = await self._load_files(wanted)
+        for key in wanted:
+            if found.get(key) != self._files.get(key):
+                self._files.pop(key, None)
+                self._blocks.pop(key, None)
         self._files.update({key: value for key, value in found.items() if key in wanted})
 
     def _block(self, ref: Mapping[str, Any], *, image_allowed: bool) -> dict[str, Any]:
@@ -340,6 +340,13 @@ class AttachmentInputMiddleware(AgentMiddleware):
             return _note(ref, f"이미지가 {MAX_IMAGES_PER_CALL}개를 넘어 이전 이미지는 생략했습니다")
         if form not in {"image", "text", "pdf"}:
             return _note(ref, f"{attachment.mime_type} 형식은 아직 모델에 전달하지 않습니다")
+        if not attachment.path.is_file():
+            self._blocks.pop(attachment.id, None)
+            return _note(ref, "파일을 찾을 수 없어 전달하지 못했습니다")
+        if digest := ref.get("content_sha256") or attachment.digest:
+            with attachment.path.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                    raise ValueError("Document content changed")
         cached = self._blocks.get(attachment.id)
         if cached is not None:
             return cached

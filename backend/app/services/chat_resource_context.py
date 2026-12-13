@@ -49,6 +49,7 @@ class ConversationTranscript:
 @dataclass(frozen=True, slots=True)
 class ResourceContextDependencies:
     artifact_storage: ArtifactStorageBackend | None = None
+    defer_documents: bool = False
 
 
 class ChatResourceContextResolver:
@@ -180,8 +181,14 @@ class ChatResourceContextResolver:
                 assert_never(unreachable)
 
     async def _freeze_loaded(self, loaded: LoadedResource) -> FrozenChatResource:
+        document = self._dependencies.defer_documents and (
+            loaded.reference.kind == "artifact"
+            or (loaded.reference.kind == "file" and (loaded.verified_upload or loaded.path is None))
+        )
         content_available = loaded.path is not None
-        if loaded.path is not None:
+        if document:
+            text = ""
+        elif loaded.path is not None:
             raw = await run_in_threadpool(
                 _read_prefix,
                 loaded.path,
@@ -207,6 +214,8 @@ class ChatResourceContextResolver:
             content_sha256=loaded.content_sha256,
             text=text,
             content_available=content_available,
+            document=document,
+            source_conversation=loaded.source_conversation,
         )
 
     def _artifact_storage(self) -> ArtifactStorageBackend:

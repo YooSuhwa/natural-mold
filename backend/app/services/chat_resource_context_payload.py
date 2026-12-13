@@ -21,7 +21,10 @@ def extract_resource_context_request(
 ) -> tuple[dict[str, JsonValue], ChatResourceContextRequest | None]:
     """Remove and validate public refs while rejecting forged server snapshots."""
 
-    if INTERNAL_RESOURCE_CONTEXT_KEY in input_payload:
+    if (
+        INTERNAL_RESOURCE_CONTEXT_KEY in input_payload
+        or "_moldy_runtime_documents" in input_payload
+    ):
         raise HTTPException(status_code=422, detail="Server resource context cannot be supplied")
     if PUBLIC_RESOURCE_CONTEXT_KEY not in input_payload:
         return input_payload, None
@@ -91,6 +94,8 @@ def resource_context_user_message(
     context = frozen_resource_context_from_payload(input_payload)
     if context is None:
         return input_payload
+    if all(item.document for item in context.resources):
+        return public_input_payload(input_payload)
     rendered_items = (
         json.dumps(
             [
@@ -114,6 +119,7 @@ def resource_context_user_message(
                     ),
                 }
                 for item in context.resources
+                if not item.document
             ],
             ensure_ascii=False,
             separators=(",", ":"),

@@ -63,6 +63,7 @@ from app.guardrails.run import effective_rules, guardrail_versions
 from app.models.conversation_run import ConversationRun
 from app.services import chat_service
 from app.services.chat.attachment_inputs import conversation_has_attachments
+from app.services.chat.document_inputs import previous_documents
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.prepared_run_children import resolve_prepared_children
 from app.services.run_feature_settings import configure_run_steering
@@ -197,6 +198,11 @@ class PreparedRunResolver:
             db, conversation_id=run.conversation_id, context=request.context
         ):
             raise unsupported("attachment_input")
+        if cfg.attachment_inputs is not None and (
+            cfg.attachment_inputs.files
+            or await previous_documents(db, request.context, run.conversation_id)
+        ):
+            raise unsupported("document_input")
         pinned = await run_guardrails(
             db,
             run,

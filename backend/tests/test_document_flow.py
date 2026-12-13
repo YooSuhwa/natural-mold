@@ -76,18 +76,37 @@ async def test_conversation_move(db: AsyncSession, tmp_path: Path) -> None:
         db,
         ResourceContextScope(context=ctx, agent_id=seed.agent.id, conversation_id=target.id),
     ).resolve(ChatResourceContextRequest(resources=[ChatResourceReference(kind="file", id=rec.id)]))
-    msg = resource_context_user_message(
-        apply_frozen_resource_context(
-            {"messages": [{"role": "user", "content": "question"}]}, frozen
+    msg = str(
+        resource_context_user_message(
+            apply_frozen_resource_context(
+                {"messages": [{"role": "user", "content": "question"}]}, frozen
+            )
         )
-    )["messages"][0]["content"]
+    )
     assert "MOLDY-DOC-TRIAL" in txt and "MOLDY-DOC-TRIAL" not in msg
     assert not frozen.resources[0].content_available
     assert not await conversation_has_attachments(db, conversation_id=target.id, context=ctx)
-    assert "MOLDY-DOC-TRIAL-01\nMOLDY-DOC-TRIAL-03" in txt
+    assert "[1쪽] MOLDY-DOC-TRIAL-01\n[3쪽] MOLDY-DOC-TRIAL-03" in txt
     assert hashlib.sha256(await asyncio.to_thread(p.read_bytes)).hexdigest() == digest
+    from app.services.chat.document_inputs import document_refs, resolve_documents
+    from app.services.chat_resource_context import ResourceContextDependencies
+    from app.services.chat_resource_context_errors import ResourceContextNotFoundError
+
+    deferred = await ChatResourceContextResolver(
+        db,
+        ResourceContextScope(context=ctx, agent_id=seed.agent.id, conversation_id=target.id),
+        ResourceContextDependencies(defer_documents=True),
+    ).resolve(ChatResourceContextRequest(resources=[ChatResourceReference(kind="file", id=rec.id)]))
+    assert not deferred.resources[0].text
+    refs = document_refs(deferred, True)
+    authorized = await resolve_documents(db, ctx, refs)
+    linked = AttachmentInputMiddleware(AttachmentInputs(authorized, True))
+    assert _call(linked, [_human("question", refs)])[0].content[1]["text"] == txt
+    await asyncio.to_thread(p.write_bytes, b"changed")
+    with pytest.raises(ResourceContextNotFoundError):
+        await resolve_documents(db, ctx, refs)
     await asyncio.to_thread(p.unlink)
-    assert _call(mid, q)[0].content[1]["text"] == txt
+    assert "MOLDY-DOC-TRIAL" not in _call(mid, q)[0].content[1]["text"]
 
 
 @pytest.mark.asyncio
@@ -134,6 +153,7 @@ async def test_storage_identical_version(tmp_path: Path) -> None:
     a = await store.put_file(**params, source_path=p)
     await asyncio.to_thread(p.write_text, "B")
     b = await store.put_file(**params, source_path=p)
+    assert a.path
     assert a.object_key == b.object_key and (await asyncio.to_thread(a.path.read_text)) == "B"
 
 
@@ -223,7 +243,7 @@ async def test_work_files_in_output_snapshot(tmp_path: Path) -> None:
     rows = await r.collect_after_tool_result(
         tool_name="execute_in_skill", tool_call_id="mock-skill"
     )
-    paths = sorted(row["path"] for row in rows)
+    paths = sorted(str(row["path"]) for row in rows)
     assert paths == ["input.json", "result.md"]
 
 

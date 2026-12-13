@@ -251,7 +251,11 @@ async def prepare_fork_delivery(
         FORK_SELECTION_KEY: conversation.active_branch_checkpoint_id,
     }
     return (
-        {"messages": Overwrite(value=[*history, *append]), FORK_APPEND_COUNT: len(append)},
+        {
+            **runtime,
+            "messages": Overwrite(value=[*history, *append]),
+            FORK_APPEND_COUNT: len(append),
+        },
         attachment_ids,
         previous_answer,
     )

@@ -255,7 +255,7 @@ def test_middleware_sends_pdf_text_not_the_file(tmp_path: Path) -> None:
     _, block = sent.content
     assert block["type"] == "text"
     assert "[첨부 파일: report.pdf]" in block["text"]
-    assert "First page\nThird page" in block["text"]
+    assert "[1쪽] First page\n[3쪽] Third page" in block["text"]
     assert "앞부분" not in block["text"]
 
 

@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import uuid
+from collections.abc import Collection
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime.attachment_inputs import AttachmentFile, attachment_form, attachment_ref
+from app.authz.artifact_scope import private_artifact_predicate
+from app.authz.conversation_run_scope import private_run_predicate
+from app.authz.org_context import OrgContext
+from app.authz.private_actor import require_private_actor
+from app.authz.scoping import private_scope_predicate
+from app.models.conversation import Conversation
+from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+from app.models.conversation_run import ConversationRun
+from app.models.message_attachment import MessageAttachment
+from app.schemas.chat_resource_context import FrozenChatResourceContext
+from app.services.artifact_storage import get_artifact_storage_backend
+from app.services.artifacts.content import _sha256_file
+from app.services.chat_resource_context_errors import ResourceContextNotFoundError
+from app.storage.paths import upload_file_path
+
+DOCUMENTS = "_moldy_runtime_documents"
+
+
+def document_refs(snapshot: FrozenChatResourceContext, vision: bool | None) -> list[dict[str, str]]:
+    refs = []
+    for item in snapshot.resources:
+        if not item.document:
+            continue
+        ref = attachment_ref(
+            attachment_id=str(item.version_id or item.id),
+            filename=item.resolved_label,
+            mime_type=item.mime_type,
+            form=attachment_form(item.mime_type, supports_vision=vision),
+        )
+        ref.update(
+            document_kind=item.kind,
+            source_id=str(item.id),
+            content_sha256=item.content_sha256,
+            source_conversation=str(item.source_conversation),
+        )
+        refs.append(ref)
+    return refs
+
+
+async def previous_documents(
+    db: AsyncSession, context: OrgContext, conversation_id: uuid.UUID
+) -> dict[str, dict[str, str]]:
+    manifests = await db.scalars(
+        select(ConversationRun.metadata_json["attachment_inputs"])
+        .where(
+            ConversationRun.conversation_id == conversation_id,
+            private_run_predicate(context),
+            ConversationRun.metadata_json["attachment_inputs"].as_string().is_not(None),
+        )
+        .order_by(ConversationRun.created_at)
+    )
+    return {
+        item["id"]: item
+        for manifest in manifests
+        if isinstance(manifest, dict)
+        for item in manifest.get("items", [])
+        if isinstance(item, dict) and item.get("document_kind")
+    }
+
+
+async def resolve_documents(
+    db: AsyncSession, context: OrgContext, refs: Collection[dict[str, str]]
+) -> dict[str, AttachmentFile]:
+    files = {}
+    if not refs:
+        return files
+    await require_private_actor(db, context)
+    for ref in refs:
+        source_id = uuid.UUID(ref["source_id"])
+        cid = uuid.UUID(ref["source_conversation"])
+        if ref["document_kind"] == "file":
+            attachment = await db.scalar(
+                select(MessageAttachment)
+                .join(Conversation, Conversation.id == MessageAttachment.conversation_id)
+                .where(
+                    MessageAttachment.id == source_id,
+                    Conversation.id == cid,
+                    Conversation.source == "ui",
+                    private_scope_predicate(Conversation, context),
+                    private_scope_predicate(MessageAttachment, context),
+                )
+            )
+            if attachment is None:
+                raise ResourceContextNotFoundError()
+            path = upload_file_path(attachment.storage_path, attachment.tenant_id)
+            mime = attachment.mime_type
+        else:
+            pair = (
+                await db.execute(
+                    select(ConversationArtifact, ArtifactVersion)
+                    .join(ArtifactVersion, ArtifactVersion.artifact_id == ConversationArtifact.id)
+                    .where(
+                        private_artifact_predicate(context),
+                        ConversationArtifact.id == source_id,
+                        ConversationArtifact.conversation_id == cid,
+                        ConversationArtifact.status == "ready",
+                        ArtifactVersion.id == uuid.UUID(ref["id"]),
+                    )
+                )
+            ).one_or_none()
+            if pair is None:
+                raise ResourceContextNotFoundError()
+            artifact, version = pair
+            path = await get_artifact_storage_backend().local_path(
+                object_key=version.object_key, tenant_id=artifact.tenant_id
+            )
+            mime = version.media_type(artifact)
+        if mime != ref["mime_type"] or await _sha256_file(path) != ref["content_sha256"]:
+            raise ResourceContextNotFoundError()
+        files[ref["id"]] = AttachmentFile(
+            ref["id"], ref["filename"], mime, path, ref["content_sha256"]
+        )
+    return files
