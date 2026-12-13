@@ -22,7 +22,7 @@ import {
 } from '@/components/shared/resource-layout'
 import { ResourceListState } from '@/components/shared/resource-list-state'
 import { SearchFilterBar } from '@/components/shared/search-filter-bar'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedValue } from '@/features/platform-tenants/lib/use-debounced-value'
 import { selectRoomFromList } from '@/lib/rooms/room-view-location'
@@ -63,7 +63,15 @@ export function RoomDirectory() {
       ) : availability.isPending ? (
         <RoomListSkeleton />
       ) : (
-        <EmptyState title={t('disabled')} />
+        <EmptyState
+          title={t('disabled')}
+          description={t('accessHint')}
+          action={
+            <Link href="/" className={buttonVariants()}>
+              {t('goHome')}
+            </Link>
+          }
+        />
       )}
     </ResourcePage>
   )

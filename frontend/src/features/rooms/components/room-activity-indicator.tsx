@@ -14,7 +14,7 @@ export function RoomActivityIndicator({ room }: { room: RoomSummary }) {
       {count > 0 && (
         <span
           aria-label={t('personalActivity', { count })}
-          className="rounded-full bg-destructive px-1.5 font-medium text-white"
+          className="rounded-full bg-status-danger-bg px-1.5 font-medium text-status-danger-text"
         >
           {count > 99 ? '99+' : count}
         </span>
@@ -27,7 +27,7 @@ export function RoomActivityIndicator({ room }: { room: RoomSummary }) {
         <span>{t('myRunning')}</span>
       ) : (
         <time dateTime={room.last_activity_at}>
-          {format.relativeTime(new Date(room.last_activity_at))}
+          {format.relativeTime(new Date(room.last_activity_at), new Date())}
         </time>
       )}
     </span>

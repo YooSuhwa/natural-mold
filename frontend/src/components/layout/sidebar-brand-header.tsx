@@ -22,7 +22,7 @@ export function SidebarBrandHeader({ brandLabel, homeHref, toggleLabel }: Sideba
           <Image
             src="/logo.webp"
             unoptimized
-            alt={brandLabel}
+            alt=""
             width={32}
             height={32}
             className="size-8 shrink-0 object-contain"
@@ -32,7 +32,7 @@ export function SidebarBrandHeader({ brandLabel, homeHref, toggleLabel }: Sideba
         <button
           type="button"
           onClick={toggleSidebar}
-          className="moldy-sidebar-control rounded-lg border border-transparent p-1.5 text-primary-strong hover:border-sidebar-border"
+          className="moldy-sidebar-control rounded-lg border border-transparent p-1.5 text-primary-strong-text hover:border-sidebar-border"
           aria-label={toggleLabel}
         >
           <ToggleRightIcon className="size-5" />
@@ -48,7 +48,7 @@ export function SidebarBrandHeader({ brandLabel, homeHref, toggleLabel }: Sideba
           <Image
             src="/logo.webp"
             unoptimized
-            alt={brandLabel}
+            alt=""
             width={32}
             height={32}
             className="size-8 object-contain transition-opacity group-hover/toggle:opacity-0"

@@ -34,7 +34,7 @@ export function RoomFileMetadata({
       {assignment && onOpenAssignment && (
         <button
           type="button"
-          className="text-primary-strong underline underline-offset-4"
+          className="text-primary-strong-text underline underline-offset-4"
           onClick={() => onOpenAssignment(assignment)}
         >
           {t('assignment')}

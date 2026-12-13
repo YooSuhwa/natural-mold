@@ -125,7 +125,7 @@ describe('Projects navigation', () => {
     expect(recentRoomLinks().map((link) => link.textContent)).toEqual(
       rooms.slice(0, 8).map((r) => r.name),
     )
-    expect(screen.getByRole('link', { name: 'Projects' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: '프로젝트' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: '모든 룸 보기' })).toHaveAttribute('href', '/projects')
     rerender(<Navigation pathname="/" />)
     expect(mocks.rooms).toHaveBeenLastCalledWith({

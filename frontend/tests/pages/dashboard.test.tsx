@@ -40,6 +40,22 @@ vi.mock('@/lib/auth/session', () => ({
 }))
 
 describe('DashboardPage', () => {
+  it('has a single primary action with no badge, decorative greeting or invented count', () => {
+    mockUseAgentSummaries.mockReturnValue({ data: undefined, isLoading: true })
+    render(<DashboardPage />)
+    expect(document.body).not.toHaveTextContent(/👋|현재 0개|추천/)
+    expect(screen.getByRole('button', { name: '자세히' })).toBeEnabled()
+  })
+  it('distinguishes unavailable agents from a new workspace', () => {
+    mockUseAgentSummaries.mockReturnValue({
+      isError: true,
+      error: new Error('request failed'),
+      refetch: vi.fn(),
+    })
+    render(<DashboardPage />)
+    expect(screen.getByRole('alert')).toBeVisible()
+    expect(screen.queryByText('첫 에이전트를 만들어보세요')).toBeNull()
+  })
   beforeEach(() => {
     mockUseAgentSummaries.mockReturnValue({ data: undefined, isLoading: false })
     mockUseSession.mockReturnValue({ data: null })

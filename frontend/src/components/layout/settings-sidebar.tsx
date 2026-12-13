@@ -73,7 +73,6 @@ export function SettingsSidebar() {
       items: [
         { href: '/settings', label: tSettings('nav.profile'), icon: UserIcon, exact: true },
         { href: '/settings/memory', label: tSettings('nav.memory'), icon: BrainIcon },
-        { href: '/settings/security', label: tSettings('nav.security'), icon: ShieldCheckIcon },
         {
           href: '/settings/appearance',
           label: tSettings('nav.appearance'),
@@ -190,7 +189,7 @@ export function SettingsSidebar() {
         toggleLabel={tSidebar('toggleSidebar')}
       />
 
-      <SidebarContent className="min-h-0 px-1">
+      <SidebarContent className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain px-1 group-data-[collapsible=icon]:overflow-y-auto">
         {pathname === '/settings/usage' && <OrganizationSwitcher />}
         <SidebarGroup className="py-1.5">
           <SidebarGroupContent>
