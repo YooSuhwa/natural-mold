@@ -541,6 +541,7 @@ test.describe('Document artifact viewers', () => {
         () => true,
         () => false,
       )
+    if (test.info().config.metadata.requireEngines) expect(available).toBeTruthy()
     await edit.click()
     if (available) {
       const modal = page.getByRole('dialog', { name })
@@ -705,6 +706,8 @@ test.describe('Document artifact viewers', () => {
         document,
       }
       const response = await api.post(url, { headers: setup.csrfHeaders, data })
+      if (test.info().config.metadata.requireEngines)
+        expect(generation?.includes(document.kind)).toBeTruthy()
       if (!generation?.includes(document.kind)) {
         expect(response.status()).toBe(503)
         continue
@@ -772,6 +775,8 @@ test.describe('Document artifact viewers', () => {
       headers: setup.csrfHeaders,
       data,
     })
+    if (test.info().config.metadata.requireEngines)
+      expect(generation?.includes('hwpx')).toBeTruthy()
     if (!generation?.includes('hwpx')) {
       expect(response.status()).toBe(503)
       return
@@ -849,6 +854,7 @@ test.describe('Document artifact viewers', () => {
         intent: 'resume',
       },
     })
+    if (test.info().config.metadata.requireEngines) expect(flags.editors?.pdf).toBeTruthy()
     if (!flags.editors?.pdf) {
       expect(copy.status()).toBe(422)
       return

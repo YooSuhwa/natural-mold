@@ -33,8 +33,16 @@ if (configuredE2eLane && e2eLane !== 'scripted' && e2eLane !== 'live') {
 }
 const e2eProject = resolveConfiguredE2EProject(e2eLane, process.env, process.argv.slice(2))
 const independentJobEnv = independentJobBackendEnvironment(e2eProject, process.argv.slice(2))
+const office = process.env.E2E_DOCUMENT_ENGINE_IMAGE
+const hangul = process.env.E2E_DOCUMENT_HANGUL_IMAGE
+const requireEngines = Boolean(office || hangul)
+if (requireEngines && (e2eProject !== 'scripted-full' ||
+  ![office, hangul].every(pin => pin && /^sha256:[0-9a-f]{64}$/.test(pin)))) {
+  throw new Error('Two local image IDs are required in scripted-full.')
+}
 const documentEditorEnv = e2eLane === 'scripted' && e2eProject === 'scripted-full'
-  ? { ARTIFACT_REVISIONS: 'true', DOCUMENT_EDITOR_ENABLED: 'true' }
+  ? { ARTIFACT_REVISIONS: 'true', DOCUMENT_EDITOR_ENABLED: 'true',
+    ...(office && hangul ? { DOCUMENT_ENGINE_IMAGE: office, DOCUMENT_HANGUL_IMAGE: hangul } : {}) }
   : undefined
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
@@ -193,6 +201,7 @@ const projects = [
 
 export default defineConfig({
   testDir: './e2e',
+  metadata: { requireEngines },
   outputDir: playwrightArtifactsDirectory,
   timeout: testTimeout,
   globalSetup: selectionOnly ? undefined : './e2e/global-setup.mjs',

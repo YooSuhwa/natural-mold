@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -57,6 +58,16 @@ def _optional_frontend_controls(project: Project) -> dict[str, str]:
         if project != "scripted-full" or goal_notifications != "1":
             raise E2eContractError("invalid_chat_goal_notifications")
         controls["E2E_CHAT_GOAL_NOTIFICATIONS"] = goal_notifications
+    images = {
+        key: os.environ.get(key, "")
+        for key in ("E2E_DOCUMENT_ENGINE_IMAGE", "E2E_DOCUMENT_HANGUL_IMAGE")
+    }
+    if any(images.values()):
+        if project != "scripted-full" or not all(
+            re.fullmatch(r"sha256:[a-f0-9]{64}", pin) for pin in images.values()
+        ):
+            raise E2eContractError("invalid_document_images")
+        controls.update(images)
     return controls
 
 

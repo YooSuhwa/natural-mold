@@ -15,67 +15,88 @@ STUDIO = Path("/engine/studio/tools")
 
 
 def edit(changes):
-    with zipfile.ZipFile("source.hwpx") as src, zipfile.ZipFile("result.hwpx","w") as dst:
+    with (
+        zipfile.ZipFile("source.hwpx") as src,
+        zipfile.ZipFile("result.hwpx", "w") as dst,
+    ):
         parser = etree.XMLParser(resolve_entities=False, no_network=True)
-        xml = etree.fromstring(src.read("Contents/section0.xml"),parser=parser)
+        xml = etree.fromstring(src.read("Contents/section0.xml"), parser=parser)
         cells = xml.findall(".//{*}tc")
         for change in changes:
             target = cells[change["index"]].findall(".//{*}t")
-            if len(target)!=1 or len(target[0]) or (target[0].text or "")!=change["before"]:
+            if (
+                len(target) != 1
+                or len(target[0])
+                or (target[0].text or "") != change["before"]
+            ):
                 raise ValueError("Incorrect target")
-            target[0].text=change["after"]
+            target[0].text = change["after"]
         for entry in src.infolist():
             if entry.filename.startswith("Preview/"):
                 continue
-            body=src.read(entry)
-            if entry.filename=="Contents/section0.xml":
-                body=etree.tostring(xml,encoding="UTF-8",xml_declaration=True)
-            dst.writestr(entry,body)
+            body = src.read(entry)
+            if entry.filename == "Contents/section0.xml":
+                body = etree.tostring(xml, encoding="UTF-8", xml_declaration=True)
+            dst.writestr(entry, body)
 
 
 def call(*args):
-    subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,check=True,timeout=30)
+    subprocess.run(
+        args,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        check=True,
+        timeout=30,
+    )
 
 
 def main():
     if not os.getuid() or Path("/sys/class/net/eth0").exists():
         raise RuntimeError("Isolation required")
-    job=json.loads(sys.stdin.buffer.read(32*1024**2))
-    data=base64.b64decode(job["data"],validate=True)
+    job = json.loads(sys.stdin.buffer.read(32 * 1024**2))
+    data = base64.b64decode(job["data"], validate=True)
     with tempfile.TemporaryDirectory() as work:
         os.chdir(work)
-        action=job["action"]
-        if job.get("target")=="pdf":
+        action = job["action"]
+        if job.get("target") == "pdf":
             from pdf_fields import process
-            sys.stdout.buffer.write(process(job,data))
+
+            sys.stdout.buffer.write(process(job, data))
             return
-        if action=="create":
+        if action == "create":
             Path("input.json").write_bytes(data)
-            call(sys.executable,STUDIO/"build.py","input.json","result.hwpx")
-        elif action=="convert" and job.get("target")=="hwp":
+            call(sys.executable, STUDIO / "build.py", "input.json", "result.hwpx")
+        elif action == "convert" and job.get("target") == "hwp":
             Path("input.hwpx").write_bytes(data)
             # rhwp 0.7.15 exports nbSpace as a visible hyphen. Normalize only a
             # disposable input; compare the result to the original after export.
-            with zipfile.ZipFile("input.hwpx") as src, zipfile.ZipFile("layout.hwpx","w") as out:
+            with (
+                zipfile.ZipFile("input.hwpx") as src,
+                zipfile.ZipFile("layout.hwpx", "w") as out,
+            ):
                 for name in src.namelist():
-                    part=src.read(name)
+                    part = src.read(name)
                     if name.startswith("Contents/section") and name.endswith(".xml"):
-                        part=part.replace(b"<hp:nbSpace/>", b" ")
-                    out.writestr(name,part)
-        elif action=="convert":
+                        part = part.replace(b"<hp:nbSpace/>", b" ")
+                    out.writestr(name, part)
+        elif action == "convert":
             Path("input.hwp").write_bytes(data)
-            call(sys.executable,STUDIO/"hwp2hwpx.py","input.hwp","result.hwpx")
-        elif action=="edit":
+            call(sys.executable, STUDIO / "hwp2hwpx.py", "input.hwp", "result.hwpx")
+        elif action == "edit":
             Path("source.hwpx").write_bytes(data)
             edit(job["changes"])
         else:
             raise ValueError("Invalid job")
-        call("node","/engine/reopen.mjs")
-        dst=Path("result.hwp" if job.get("target")=="hwp" else "result.hwpx")
-        if not dst.is_file() or dst.is_symlink() or not 0<dst.stat().st_size<=20*1024**2:
+        call("node", "/engine/reopen.mjs")
+        dst = Path("result.hwp" if job.get("target") == "hwp" else "result.hwpx")
+        if (
+            not dst.is_file()
+            or dst.is_symlink()
+            or not 0 < dst.stat().st_size <= 20 * 1024**2
+        ):
             raise ValueError("Invalid document")
         sys.stdout.buffer.write(dst.read_bytes())
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     main()

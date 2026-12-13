@@ -43,3 +43,21 @@ export DOCUMENT_HANGUL_IMAGE="$(docker image inspect "$IMAGE_TAG" --format '{{.I
 ```
 
 개인 대화의 `POST /api/documents/generate-hwpx`는 제목, 문단과 선택적인 표 한 개를 받습니다. 자동 병합을 끄고 빈 칸까지 입력과 대조합니다. 기존 양식은 첫 구역에서 한 텍스트 노드로 구성된 단순 표 칸을 최대 20개까지 한 번에 바꿉니다. `GET /api/artifacts/{id}/edit-fields?version_id=…`의 위치와 원래 값으로 `POST /api/artifacts/{id}/field-proposals`에 검토를 요청합니다. 오래된 미리보기는 제외하고 나머지 구성 요소와 표 구조를 비교합니다. 복합 표와 서명 양식은 별도 검수가 필요합니다. rhwp 재열기는 한컴오피스의 호환성 인증을 대신할 수 없습니다.
+
+## 개발 환경에서 후보 검사와 복구
+
+먼저 위의 웹 패키지를 설치하고 두 로컬 이미지를 빌드합니다. 저장소 루트에서 다음을 실행합니다. 각 이미지의 값은 로컬 Docker가 반환한 전체 이미지 ID여야 합니다. 후보 디렉터리는 개인이 관리하는 빈 디렉터리로 시작하고 한 번에 하나의 검사만 실행합니다.
+
+```bash
+CANDIDATES=$(mktemp -d)
+python3 scripts/document-engines/candidate.py "$CANDIDATES"
+E2E_DOCUMENT_ENGINE_IMAGE="$DOCUMENT_ENGINE_IMAGE" \
+E2E_DOCUMENT_HANGUL_IMAGE="$DOCUMENT_HANGUL_IMAGE" \
+bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
+  --manifest ".omo/evidence/project-restart-consolidated-roadmap/document-$(date +%s).json" \
+  -- e2e/document-artifact-viewers.spec.ts
+```
+
+첫 명령은 웹 편집기와 rhwp WASM의 해시를 확인하고 백엔드 테스트가 통과해야 `candidate.json`을 갱신합니다. 두 번째 명령은 새 DB와 실제 Chromium에서 편집·생성·변환을 검사합니다. 두 이미지가 지정되면 웹 패키지나 엔진이 없을 때 실패합니다. 일반 회귀 검사에서는 미설치 시 읽기 전용 동작도 검사합니다. 브라우저 결과와 종료 시 자원 정리 결과를 모두 확인합니다.
+
+다음 후보를 같은 디렉터리에서 검사하면 직전 조합이 `previous.json`으로 남습니다. 문제가 생기면 일치하는 웹 빌드와 두 이미지를 준비하고 `python3 scripts/document-engines/candidate.py "$CANDIDATES" --rollback`으로 재검사합니다. 복구한 `candidate.json`의 office와 hangul 값을 각각 위 두 E2E 변수로 지정하고 브라우저 검사를 반복합니다. 이 파일은 로컬 검사 기록입니다. 실행 중인 서비스 설정을 바꾸거나 레지스트리에 게시하지 않습니다. 운영 적용에는 별도 배포 환경의 권한·격리 검증과 형식별 승인이 필요합니다.

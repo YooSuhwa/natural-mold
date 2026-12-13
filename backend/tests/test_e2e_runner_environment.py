@@ -134,3 +134,19 @@ def test_localized_captures_do_not_silently_replace_the_full_tour(
     monkeypatch.setenv("E2E_CAPTURE_TOUR", "1")
     with pytest.raises(E2eContractError, match="invalid_capture_tour"):
         _environment(tmp_path, "scripted-capture")
+
+
+def test_engine_images_require_a_complete_pair_and_scripted_full(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pin = "sha256:" + "a" * 64
+    monkeypatch.setenv("E2E_DOCUMENT_ENGINE_IMAGE", pin)
+    for invalid in (None, "repo:latest", pin + " "):
+        if invalid is not None:
+            monkeypatch.setenv("E2E_DOCUMENT_HANGUL_IMAGE", invalid)
+        with pytest.raises(E2eContractError, match="invalid_document_images"):
+            _environment(tmp_path, "scripted-full")
+    monkeypatch.setenv("E2E_DOCUMENT_HANGUL_IMAGE", pin)
+    assert _environment(tmp_path, "scripted-full")["E2E_DOCUMENT_ENGINE_IMAGE"] == pin
+    with pytest.raises(E2eContractError, match="invalid_document_images"):
+        _environment(tmp_path, "scripted-smoke")
