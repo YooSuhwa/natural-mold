@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState } from 'react'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { PlusIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -8,46 +8,22 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { ScheduleDialog } from '@/features/schedules/components/schedule-dialog'
 import { ScheduleListCard } from '@/features/schedules/components/schedule-list-card'
-import { formatTriggerSummary } from '@/features/schedules/lib/cron-labels'
+import { useScheduleSummary } from '@/features/schedules/lib/use-schedule-summary'
 import type { AgentTrigger, TriggerCreateRequest, TriggerUpdateRequest } from '@/lib/types'
 
 export interface ScheduleNodeData {
   triggers: AgentTrigger[]
   agentId: string
-  onCreateTrigger: (data: TriggerCreateRequest) => void
-  onUpdateTrigger: (triggerId: string, data: TriggerUpdateRequest) => void
+  onCreateTrigger: (data: TriggerCreateRequest) => void | Promise<unknown>
+  onUpdateTrigger: (triggerId: string, data: TriggerUpdateRequest) => void | Promise<unknown>
   onDeleteTrigger: (triggerId: string) => void
   isPending?: boolean
-}
-
-function useFormatTriggerSummary() {
-  const t = useTranslations('agent.schedule')
-
-  return useCallback(
-    (trigger: AgentTrigger): string =>
-      formatTriggerSummary(trigger, {
-        everyNMin: (mins) => t('everyNMin', { mins }),
-        atTimeDays: (time, days) => t('atTimeDays', { time, days }),
-        atTimeDay: (time, day) => t('atTimeDay', { time, day }),
-        atTimeEveryDay: (time) => t('atTimeEveryDay', { time }),
-        weekdays: {
-          '0': t('weekdays.sun'),
-          '1': t('weekdays.mon'),
-          '2': t('weekdays.tue'),
-          '3': t('weekdays.wed'),
-          '4': t('weekdays.thu'),
-          '5': t('weekdays.fri'),
-          '6': t('weekdays.sat'),
-        },
-      }),
-    [t],
-  )
 }
 
 export function ScheduleNode({ data }: NodeProps) {
   const t = useTranslations('agent.schedule')
   const tSettings = useTranslations('agent.settings')
-  const formatTriggerSummary = useFormatTriggerSummary()
+  const formatTriggerSummary = useScheduleSummary()
 
   const {
     triggers = [],
@@ -71,13 +47,13 @@ export function ScheduleNode({ data }: NodeProps) {
     setDialogOpen(true)
   }
 
-  function handleSubmit(
+  async function handleSubmit(
     payload: TriggerCreateRequest | { triggerId: string; data: TriggerUpdateRequest },
   ) {
     if ('triggerId' in payload) {
-      onUpdateTrigger(payload.triggerId, payload.data)
+      await onUpdateTrigger(payload.triggerId, payload.data)
     } else {
-      onCreateTrigger(payload)
+      await onCreateTrigger(payload)
     }
     setDialogOpen(false)
     setEditingTrigger(null)
@@ -87,7 +63,7 @@ export function ScheduleNode({ data }: NodeProps) {
     <>
       <div className="moldy-flow-node w-56 nowheel">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <span className="moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('title')}
           </span>
           <Button variant="ghost" size="xs" onClick={handleOpenCreate}>

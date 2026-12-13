@@ -13,6 +13,8 @@ import { useTriggers, useCreateTrigger, useUpdateTrigger } from '@/lib/hooks/use
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { useScheduleSummary } from '@/features/schedules/lib/use-schedule-summary'
+import { scheduleInstant } from '@/features/schedules/lib/schedule-form-state'
 import { ScheduleDialog } from '@/features/schedules/components/schedule-dialog'
 import { getScheduleStatusVariant } from '@/features/schedules/lib/cron-labels'
 import { TriggerStopReason } from '@/features/schedules/components/trigger-stop-reason'
@@ -26,6 +28,7 @@ interface TriggersTabProps {
 
 export function TriggersTab({ agentId, onRequestDelete }: TriggersTabProps) {
   const t = useTranslations('agent.settings')
+  const legacyPrompt = useTranslations('agent.schedule')('legacyPrompt')
   const format = useFormatter()
   const { data: triggers } = useTriggers(agentId)
   const createTrigger = useCreateTrigger(agentId)
@@ -42,22 +45,7 @@ export function TriggersTab({ agentId, onRequestDelete }: TriggersTabProps) {
     return t('trigger.error')
   }
 
-  function scheduleSummary(trigger: AgentTrigger) {
-    const config = trigger.schedule_config ?? {}
-    if (trigger.trigger_type === 'interval') {
-      return t('trigger.interval', {
-        minutes: config.interval_minutes ?? 10,
-      })
-    }
-    if (trigger.trigger_type === 'one_time') {
-      if (!config.scheduled_at) return t('trigger.oneTime')
-      return format.dateTime(new Date(config.scheduled_at), {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      })
-    }
-    return config.cron_expression ?? t('trigger.oneTime')
-  }
+  const scheduleSummary = useScheduleSummary()
 
   return (
     <div className="space-y-3">
@@ -72,21 +60,22 @@ export function TriggersTab({ agentId, onRequestDelete }: TriggersTabProps) {
                       {statusLabel(trigger.status)}
                     </Badge>
                     <span className="font-medium text-sm">{trigger.name}</span>
-                    <span
-                      className={trigger.trigger_type === 'cron' ? 'font-mono text-xs' : 'text-sm'}
-                    >
-                      {scheduleSummary(trigger)}
-                    </span>
+                    <span className={'text-sm'}>{scheduleSummary(trigger)}</span>
                   </div>
                   <p className="text-xs text-muted-foreground truncate max-w-md">
-                    &quot;{trigger.input_message}&quot;
+                    &quot;
+                    {trigger.input_message === 'Cron trigger fired.' && (
+                      <span className="block">{legacyPrompt}</span>
+                    )}
+                    {trigger.input_message}
+                    &quot;
                   </p>
                   <TriggerStopReason lastError={trigger.last_error} />
                   <div className="flex gap-3 text-xs text-muted-foreground">
                     {trigger.schedule_conversation_id ? (
                       <Link
                         href={`/agents/${agentId}/conversations/${trigger.schedule_conversation_id}`}
-                        className="inline-flex items-center gap-1 text-primary-strong hover:underline"
+                        className="inline-flex items-center gap-1 text-primary-strong-text hover:underline"
                       >
                         {trigger.schedule_conversation_title ?? t('trigger.resultConversation')}
                         <ExternalLinkIcon className="size-3" />
@@ -102,7 +91,8 @@ export function TriggersTab({ agentId, onRequestDelete }: TriggersTabProps) {
                     {trigger.last_run_at && (
                       <span>
                         {t('trigger.lastRun', {
-                          date: format.dateTime(new Date(trigger.last_run_at), {
+                          date: format.dateTime(scheduleInstant(trigger.last_run_at, 'UTC'), {
+                            timeZone: trigger.timezone,
                             dateStyle: 'medium',
                             timeStyle: 'short',
                           }),

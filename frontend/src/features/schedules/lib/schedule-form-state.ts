@@ -4,6 +4,7 @@ export type ScheduleType = 'minutes' | 'one_time' | 'daily' | 'weekly' | 'monthl
 export type ConversationPolicy = 'schedule_thread' | 'new_per_run' | 'selected_conversation'
 
 export interface ScheduleFormState {
+  timezone: string
   type: ScheduleType
   intervalMinutes: number
   hour: string
@@ -24,6 +25,7 @@ export interface ScheduleRequestOptions {
   autoPauseAfterFailures: string
   maxRunsLimited: boolean
   autoPauseEnabled: boolean
+  defaultMessage: string
   approvalPolicy?: ApprovalPolicy
 }
 
@@ -31,178 +33,172 @@ export type ApprovalPolicy = 'inbox' | 'blocked'
 export const DEFAULT_AUTO_PAUSE_AFTER_FAILURES = '10'
 
 export const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
-export const WEEKDAY_CRON = [1, 2, 3, 4, 5, 6, 0] as const
-export const INTERVAL_OPTIONS = [5, 10, 20, 30, 60] as const
-export const DEFAULT_SCHEDULE_INPUT_MESSAGE = 'Cron trigger fired.'
+export const WEEKDAY_CRON = [0, 1, 2, 3, 4, 5, 6] as const
+export const INTERVAL_OPTIONS = [5, 10, 15, 20, 30, 60, 120, 240, 720, 1440]
 
-export function toDateTimeLocal(value: string | undefined): string {
+const offsetSuffix = /(?:Z|[+-]\d\d:?\d\d)$/i
+
+export function scheduleInstant(value: string, timeZone: string) {
+  if (offsetSuffix.test(value)) return new Date(value)
+  // The scheduler interprets a legacy one-time value in the trigger's own zone.
+  const local = value.replace(' ', 'T')
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(local)) return new Date(NaN)
+  try {
+    const minute = local.slice(0, 16)
+    return new Date(
+      Date.parse(zonedIso(minute, timeZone)) + Date.parse(local + 'Z') - Date.parse(minute + 'Z'),
+    )
+  } catch {
+    return new Date(NaN)
+  }
+}
+
+// The API serializes the separate database end_at in UTC without an offset.
+export function scheduleEndLocal(value: string | null | undefined, timeZone: string) {
+  return value ? toDateTimeLocal(offsetSuffix.test(value) ? value : value + 'Z', timeZone) : ''
+}
+
+export function toDateTimeLocal(value: string | undefined, timeZone = 'Asia/Seoul') {
   if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const offsetMs = date.getTimezoneOffset() * 60 * 1000
-  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16)
+  const date = scheduleInstant(value, timeZone)
+  if (!Number.isFinite(date.getTime())) return ''
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(date)
+      .map((p) => [p.type, p.value]),
+  )
+  return parts.year + '-' + parts.month + '-' + parts.day + 'T' + parts.hour + ':' + parts.minute
 }
 
-export function defaultScheduledAt(now = new Date()): string {
-  const date = new Date(now)
-  date.setHours(date.getHours() + 1, 0, 0, 0)
-  return toDateTimeLocal(date.toISOString())
+function zonedIso(local: string, zone: string) {
+  const wall = Date.parse(local + 'Z')
+  let timestamp = wall
+  for (let i = 0; i < 3; i++) {
+    const instant = new Date(timestamp).toISOString()
+    const displayed = toDateTimeLocal(instant, zone)
+    if (displayed === local) return instant
+    timestamp += wall - Date.parse(displayed + 'Z')
+  }
+  throw new RangeError('Invalid local time')
 }
 
-export function getDefaultScheduleFormState(now = new Date()): ScheduleFormState {
+export function defaultScheduledAt(now = new Date(), zone = 'Asia/Seoul') {
+  const next = new Date(now.getTime() + 3600000)
+  return toDateTimeLocal(next.toISOString(), zone).slice(0, 14) + '00'
+}
+
+export function getDefaultScheduleFormState(
+  now = new Date(),
+  timezone = 'Asia/Seoul',
+): ScheduleFormState {
   return {
+    timezone,
     type: 'minutes',
-    intervalMinutes: 10,
+    intervalMinutes: 15,
     hour: '09',
     minute: '00',
-    weekdays: new Set<number>(),
+    weekdays: new Set(),
     monthDay: '1',
     cronExpression: '',
-    scheduledAt: defaultScheduledAt(now),
+    scheduledAt: defaultScheduledAt(now, timezone),
   }
 }
 
 export function parseTriggerToForm(trigger: AgentTrigger, now = new Date()): ScheduleFormState {
+  const base = getDefaultScheduleFormState(now, trigger.timezone)
   const config = trigger.schedule_config ?? {}
-
   if (trigger.trigger_type === 'one_time') {
     return {
-      ...getDefaultScheduleFormState(now),
+      ...base,
       type: 'one_time',
-      scheduledAt: toDateTimeLocal(config.scheduled_at),
+      scheduledAt: toDateTimeLocal(config.scheduled_at, base.timezone),
     }
   }
-
   if (trigger.trigger_type === 'interval') {
-    return {
-      ...getDefaultScheduleFormState(now),
-      type: 'minutes',
-      intervalMinutes: config.interval_minutes ?? 10,
-    }
+    return { ...base, intervalMinutes: config.interval_minutes ?? 15 }
   }
+  return { ...base, ...parseCron(config.cron_expression ?? '') }
+}
 
-  const cron = config.cron_expression ?? ''
-  const parts = cron.split(' ')
-
-  if (parts.length === 5) {
-    const [cronMin, cronHour, cronDom, , cronDow] = parts
-    const hour = cronHour.padStart(2, '0')
-    const minute = cronMin.padStart(2, '0')
-
-    if (cronDow !== '*') {
-      return {
-        ...getDefaultScheduleFormState(now),
-        type: 'weekly',
-        hour,
-        minute,
-        weekdays: new Set(cronDow.split(',').map(Number)),
-        cronExpression: cron,
-      }
-    }
-
-    if (cronDom !== '*') {
-      return {
-        ...getDefaultScheduleFormState(now),
-        type: 'monthly',
-        hour,
-        minute,
-        monthDay: cronDom,
-        cronExpression: cron,
-      }
-    }
-
-    return {
-      ...getDefaultScheduleFormState(now),
-      type: 'daily',
-      hour,
-      minute,
-      cronExpression: cron,
-    }
+export function parseCron(
+  cronExpression: string,
+): Partial<ScheduleFormState> & { type: ScheduleType } {
+  const advanced = { type: 'advanced' as const, cronExpression }
+  const parts = cronExpression.trim().split(/\s+/)
+  if (parts.length !== 5) return advanced
+  const [min, h, dom, month, dow] = parts
+  if (!/^\d{1,2}$/.test(min) || +min > 59 || !/^\d{1,2}$/.test(h) || +h > 23 || month !== '*')
+    return advanced
+  const time = { minute: min.padStart(2, '0'), hour: h.padStart(2, '0'), cronExpression }
+  if (dow !== '*') {
+    const keys = dow.toLowerCase().split(',')
+    const weekdays = keys.map((k) => WEEKDAY_KEYS.findIndex((day) => day === k))
+    if (dom !== '*') return advanced
+    if (keys.every((k) => /^[0-6]$/.test(k)))
+      return { ...time, type: 'weekly', weekdays: new Set(keys.map(Number)) }
+    if (weekdays.includes(-1)) return advanced
+    return { ...time, type: 'weekly', weekdays: new Set(weekdays) }
   }
+  if (dom === '*') return { ...time, type: 'daily' }
+  return /^\d{1,2}$/.test(dom) && +dom >= 1 && +dom <= 31
+    ? { ...time, type: 'monthly', monthDay: dom }
+    : advanced
+}
 
-  return {
-    ...getDefaultScheduleFormState(now),
-    type: 'advanced',
-    cronExpression: cron,
+export function cronForForm(form: ScheduleFormState): string | undefined {
+  if (form.type === 'minutes' || form.type === 'one_time') return
+  if (form.type === 'advanced') return form.cronExpression.trim()
+  const original = parseCron(form.cronExpression)
+  const time = form.minute + ' ' + form.hour + ' '
+  if (form.type === 'weekly') {
+    const indices = Array.from(form.weekdays).sort()
+    if (!indices.length || indices.some((i) => !WEEKDAY_KEYS[i])) return ''
+    const same =
+      original.type === 'weekly' &&
+      original.weekdays?.size === indices.length &&
+      indices.every((i) => original.weekdays?.has(i))
+    if (same && original.hour === form.hour && original.minute === form.minute)
+      return form.cronExpression
+    const days = same
+      ? form.cronExpression.trim().split(/\s+/)[4]
+      : indices.map((i) => WEEKDAY_KEYS[i]).join(',')
+    return time + '* * ' + days
   }
+  return time + (form.type === 'monthly' ? form.monthDay : '*') + ' * *'
 }
 
 export function buildScheduleRequest(
   form: ScheduleFormState,
   options: ScheduleRequestOptions,
 ): TriggerCreateRequest {
-  switch (form.type) {
-    case 'minutes':
-      return withCommonOptions(
-        {
-          name: options.name.trim() || undefined,
-          trigger_type: 'interval',
-          schedule_config: { interval_minutes: form.intervalMinutes },
-          input_message: options.inputMessage.trim() || DEFAULT_SCHEDULE_INPUT_MESSAGE,
-          timezone: 'Asia/Seoul',
-        },
-        options,
-      )
-    case 'one_time':
-      return withCommonOptions(
-        {
-          name: options.name.trim() || undefined,
-          trigger_type: 'one_time',
-          schedule_config: { scheduled_at: new Date(form.scheduledAt).toISOString() },
-          input_message: options.inputMessage.trim() || DEFAULT_SCHEDULE_INPUT_MESSAGE,
-          timezone: 'Asia/Seoul',
-        },
-        options,
-      )
-    case 'daily':
-      return withCommonOptions(
-        {
-          name: options.name.trim() || undefined,
-          trigger_type: 'cron',
-          schedule_config: { cron_expression: `${form.minute} ${form.hour} * * *` },
-          input_message: options.inputMessage.trim() || DEFAULT_SCHEDULE_INPUT_MESSAGE,
-          timezone: 'Asia/Seoul',
-        },
-        options,
-      )
-    case 'weekly': {
-      const days = Array.from(form.weekdays).sort().join(',') || '*'
-      return withCommonOptions(
-        {
-          name: options.name.trim() || undefined,
-          trigger_type: 'cron',
-          schedule_config: { cron_expression: `${form.minute} ${form.hour} * * ${days}` },
-          input_message: options.inputMessage.trim() || DEFAULT_SCHEDULE_INPUT_MESSAGE,
-          timezone: 'Asia/Seoul',
-        },
-        options,
-      )
-    }
-    case 'monthly':
-      return withCommonOptions(
-        {
-          name: options.name.trim() || undefined,
-          trigger_type: 'cron',
-          schedule_config: {
-            cron_expression: `${form.minute} ${form.hour} ${form.monthDay} * *`,
-          },
-          input_message: options.inputMessage.trim() || DEFAULT_SCHEDULE_INPUT_MESSAGE,
-          timezone: 'Asia/Seoul',
-        },
-        options,
-      )
-    case 'advanced':
-      return withCommonOptions(
-        {
-          name: options.name.trim() || undefined,
-          trigger_type: 'cron',
-          schedule_config: { cron_expression: form.cronExpression.trim() },
-          input_message: options.inputMessage.trim() || DEFAULT_SCHEDULE_INPUT_MESSAGE,
-          timezone: 'Asia/Seoul',
-        },
-        options,
-      )
-  }
+  const cron = cronForForm(form)
+  if (cron === '') throw new RangeError('Choose a weekday or enter a schedule')
+  const trigger_type =
+    form.type === 'minutes' ? 'interval' : form.type === 'one_time' ? 'one_time' : 'cron'
+  const schedule_config =
+    trigger_type === 'interval'
+      ? { interval_minutes: form.intervalMinutes }
+      : trigger_type === 'one_time'
+        ? { scheduled_at: zonedIso(form.scheduledAt, form.timezone) }
+        : { cron_expression: cron }
+  return withCommonOptions(
+    {
+      name: options.name.trim() || undefined,
+      trigger_type,
+      schedule_config,
+      input_message: options.inputMessage.trim() || options.defaultMessage,
+      timezone: form.timezone,
+    },
+    options,
+  )
 }
 
 function withCommonOptions(
@@ -225,7 +221,7 @@ function withCommonOptions(
         ? trimmedTarget
         : null,
     max_runs: parsedMaxRuns && parsedMaxRuns > 0 ? parsedMaxRuns : null,
-    end_at: options.endAt ? new Date(options.endAt).toISOString() : null,
+    end_at: options.endAt ? zonedIso(options.endAt, req.timezone ?? 'Asia/Seoul') : null,
     auto_pause_after_failures: parsedFailures && parsedFailures > 0 ? parsedFailures : null,
     ...(options.approvalPolicy ? { approval_policy: options.approvalPolicy } : {}),
   }

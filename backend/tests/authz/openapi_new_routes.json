@@ -5193,6 +5193,16 @@
         "parameters": [
           {
             "in": "query",
+            "name": "unread_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unread Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -31532,6 +31542,67 @@
         ]
       }
     },
+    "/api/triggers/preview": {
+      "get": {
+        "operationId": "trigger_preview_api_triggers_preview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "expression",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expression"
+            }
+          },
+          {
+            "in": "query",
+            "name": "timezone",
+            "required": false,
+            "schema": {
+              "default": "Asia/Seoul",
+              "maxLength": 128,
+              "title": "Timezone",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trigger Preview",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
     "/api/triggers/summary": {
       "get": {
         "operationId": "trigger_summary_api_triggers_summary_get",
@@ -46080,7 +46151,8 @@
           "enum": [
             "pause",
             "resume",
-            "cancel"
+            "cancel",
+            "confirm"
           ],
           "title": "Action",
           "type": "string"
@@ -46114,6 +46186,18 @@
             }
           ],
           "title": "Blocked Reason"
+        },
+        "can_confirm": {
+          "default": false,
+          "title": "Can Confirm",
+          "type": "boolean"
+        },
+        "candidate_paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Candidate Paths",
+          "type": "array"
         },
         "criteria": {
           "items": {
@@ -48093,6 +48177,30 @@
           "title": "Child Run Id",
           "type": "string"
         },
+        "created_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Created At"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ended At"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -48157,6 +48265,17 @@
           ],
           "title": "Status",
           "type": "string"
+        },
+        "task_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Task Title"
         }
       },
       "required": [
@@ -73473,6 +73592,28 @@
         "input_message"
       ],
       "title": "TriggerCreate",
+      "type": "object"
+    },
+    "TriggerPreview": {
+      "properties": {
+        "minimum_minutes": {
+          "title": "Minimum Minutes",
+          "type": "integer"
+        },
+        "next_runs": {
+          "items": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "title": "Next Runs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "minimum_minutes",
+        "next_runs"
+      ],
+      "title": "TriggerPreview",
       "type": "object"
     },
     "TriggerResponse": {
