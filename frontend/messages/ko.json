@@ -3758,6 +3758,9 @@
           "parseError": "파일 구조를 해석하지 못했습니다."
         },
         "documentPreview": {
+          "tableWarning": "중첩 표의 글자가 보이지 않으면 추출한 글을 확인하세요.",
+          "extracted": "추출한 글 보기",
+          "layout": "문서 보기",
           "loading": "문서를 불러오는 중입니다",
           "errorTitle": "미리보기를 열 수 없습니다",
           "downloadInstead": "다운로드",

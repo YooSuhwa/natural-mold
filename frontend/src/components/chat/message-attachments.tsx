@@ -5,6 +5,7 @@ import { useAuiState } from '@assistant-ui/react'
 import { EyeOffIcon, FileIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { DialogShell } from '@/components/shared/dialog-shell'
+import { HangulAttachmentPreview } from './artifacts/hangul-attachment-preview'
 import { ArtifactPreview } from '@/components/chat/artifacts/artifact-preview'
 import { ChatImage } from '@/components/chat/chat-image'
 import { attachmentToArtifactSummary } from '@/lib/chat/attachment-to-artifact'
@@ -38,6 +39,13 @@ export function AttachmentPreviewDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const hangul = ['application/x-hwp', 'application/x-hwpx'].includes(brief.mime_type)
+  const preview = (
+    <ArtifactPreview
+      artifact={attachmentToArtifactSummary(brief)}
+      textLoader={() => getAttachmentTextPreview(brief.id)}
+    />
+  )
   return (
     <DialogShell
       open={open}
@@ -48,12 +56,14 @@ export function AttachmentPreviewDialog({
     >
       <DialogShell.Header title={<span className="truncate">{brief.filename}</span>} />
       <DialogShell.Body className="min-h-0 overflow-auto">
-        {open ? (
-          <ArtifactPreview
-            artifact={attachmentToArtifactSummary(brief)}
-            textLoader={() => getAttachmentTextPreview(brief.id)}
-          />
-        ) : null}
+        {open &&
+          (hangul ? (
+            <HangulAttachmentPreview key={brief.id} id={brief.id}>
+              {preview}
+            </HangulAttachmentPreview>
+          ) : (
+            preview
+          ))}
       </DialogShell.Body>
     </DialogShell>
   )

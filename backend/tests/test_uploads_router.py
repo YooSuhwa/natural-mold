@@ -132,3 +132,40 @@ async def test_get_upload_requires_auth(raw_client: AsyncClient):
 
     resp = await raw_client.get(f"/api/uploads/{uuid.uuid4()}")
     assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_hangul_text_preview_rechecks_bytes_and_exposes_nested_cells(
+    client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from app.routers import uploads
+    from app.services import hangul_preview
+
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
+    monkeypatch.setattr(uploads, "worker_available", lambda: True)
+    data = (
+        bytes.fromhex("D0CF11E0A1B11AE1") + "FileHeader".encode("utf-16le") + b"HWP Document File"
+    )
+    upload = await client.post(
+        "/api/uploads", files={"file": ("report.hwp", data, "application/x-hwp")}
+    )
+    assert upload.status_code == 201
+    url = upload.json()["url"] + "/content"
+    parser = AsyncMock(
+        return_value=(
+            "<table><tr><td>서명<table><tr><td>가람</td></tr></table></td></tr></table>",
+            0,
+        )
+    )
+    monkeypatch.setattr(hangul_preview, "parse_document", parser)
+    preview = await client.get(url)
+    assert preview.status_code == 200
+    assert preview.headers["cache-control"] == "private, no-store"
+    assert preview.json()["text"] == "서명\n가람"
+    path = await asyncio.to_thread(lambda: next(tmp_path.rglob("*.hwp")))
+    await asyncio.to_thread(path.write_bytes, b"changed")
+    assert (await client.get(url)).status_code == 404
+    parser.assert_awaited_once()

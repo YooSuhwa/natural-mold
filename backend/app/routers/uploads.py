@@ -39,6 +39,7 @@ from app.services.document_jobs import (
     ocr_available,
     worker_available,
 )
+from app.services.hangul_preview import hangul_preview
 from app.storage.paths import TENANTS_DIR, ForeignTenantPathError, upload_file_path
 
 logger = logging.getLogger(__name__)
@@ -215,27 +216,26 @@ async def get_upload_content(
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ) -> ArtifactTextContent:
-    """Text body of a text-ish upload, for in-place previews.
-
-    The artifact preview registry's text providers (markdown/json/csv/code/text)
-    fetch body text by id from the artifact content endpoint — which 404s for an
-    upload id. This is the upload-scoped equivalent so attachment previews aren't
-    empty. Non-text uploads (images/pdf preview from the URL directly) 404 here.
-    """
-
+    """Return an authorized plain text preview of an upload."""
     row = await _get_owned_attachment(db, upload_id, context)
-    if not _is_textual_mime(row.mime_type):
-        raise file_not_found()
     path = _attachment_path(row)
-    if not await asyncio.to_thread(path.is_file):
-        raise file_not_found()
-
     max_bytes = settings.artifact_preview_max_text_bytes
-    data = await asyncio.to_thread(_read_file_prefix, path, max_bytes + 1)
+    partial = False
+    if row.mime_type in (DOCUMENT_MIMES["hwp"], DOCUMENT_MIMES["hwpx"]):
+        digest = row.content_sha256
+        data, partial = await hangul_preview(path, row.filename, row.mime_type, digest)
+        row = await _get_owned_attachment(db, upload_id, context)
+        if row.content_sha256 != digest or _attachment_path(row) != path:
+            raise file_not_found()
+    elif _is_textual_mime(row.mime_type) and await asyncio.to_thread(path.is_file):
+        data = await asyncio.to_thread(_read_file_prefix, path, max_bytes + 1)
+    else:
+        raise file_not_found()
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "private, no-store"
     return ArtifactTextContent(
         text=data[:max_bytes].decode("utf-8", errors="replace"),
-        truncated=len(data) > max_bytes,
+        truncated=partial or len(data) > max_bytes,
         mime_type=row.mime_type,
         size_bytes=row.size_bytes,
     )

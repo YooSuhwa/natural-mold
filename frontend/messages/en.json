@@ -3758,6 +3758,9 @@
           "parseError": "Could not parse this file structure."
         },
         "documentPreview": {
+          "tableWarning": "If text is missing from nested tables, check the extracted text.",
+          "extracted": "Show extracted text",
+          "layout": "Show document",
           "loading": "Loading document",
           "errorTitle": "Preview unavailable",
           "downloadInstead": "Download",
