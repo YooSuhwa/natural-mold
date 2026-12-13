@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mkdir -p /dev/shm /dev/pts
+mount -t tmpfs -o mode=1777,size=256m tmpfs /dev/shm
+mount -t devpts devpts /dev/pts
+busybox ip link set lo up
+mkdir -m 700 /tmp/user
+chown editor:editor /tmp/user
+cd /tmp/user
+export HOME=/tmp/user DISPLAY=:89 XDG_RUNTIME_DIR=/tmp/user
+setpriv --reuid=editor --regid=editor --clear-groups --no-new-privs --bounding-set=-all \
+    python3 -I /run/job.py </dev/vdc >/dev/vdb || echo 'Print failed'
+sync
+busybox poweroff -f

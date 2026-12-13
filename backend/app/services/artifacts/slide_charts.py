@@ -105,7 +105,13 @@ def verify_book(data: bytes, chart: SlideChart):
 
 
 def verify(
-    parts: dict[str, bytes], slide: str, frame: Element, index: int, chart: SlideChart
+    parts: dict[str, bytes],
+    slide: str,
+    frame: Element,
+    index: int,
+    chart: SlideChart,
+    *,
+    require_labels: bool = True,
 ) -> None:
     path = f"ppt/charts/chart{index}.xml"
     book = f"embeddings/Microsoft_Excel_Worksheet{index}.xlsx"
@@ -115,7 +121,9 @@ def verify(
         link(parts, path, one(root, "externalData"), "package", "../" + book)
         verify_book(parts["ppt/" + book], chart)
         bars = one(root, "barChart")
-        if one(bars, "barDir").get("val") != "col" or one(bars, "showVal").get("val") != "1":
+        if one(bars, "barDir").get("val") != "col" or (
+            require_labels and one(bars, "showVal").get("val") != "1"
+        ):
             raise ValueError("Changed chart display")
         series = one(root, "ser")
         last = len(chart.values) + 1

@@ -208,3 +208,25 @@ python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-sheet-charts 
 ```
 
 장별로 제목과 본문 한 줄 아래에 차트 한 개를 배치합니다. 분류는 서로 다른 2~6개, 값은 0~999999 사이의 정수이고 적어도 하나는 양수여야 합니다. 이름과 각 분류는 한글·영문·숫자·하이픈·밑줄로 최대 10자입니다. 차트의 참조 범위, 연결, 표시 값과 내장 시트가 입력과 일치할 때만 고정 양식의 좌표를 복구합니다. 복구 후에도 검사가 실패하면 등록을 중단합니다.
+
+### 별도 PDF 출력 환경
+
+개발 환경에서 단순 DOCX·PPTX·단일 시트 XLSX·Markdown·정적 HTML을 변환할 때만 사용합니다. 배포 전에는 패키지와 글꼴의 재배포 조건을 따로 확인합니다. 기존 생성용 CLI와 웹 표시 패키지는 이 가상 머신을 포함하지 않습니다.
+
+```bash
+GENOFFICE_DEB=/absolute/path/genoffice.deb IMAGE_TAG=moldy-print:local-01 bash scripts/document-engines/print/build.sh
+export DOCUMENT_PRINT_IMAGE=$(docker image inspect moldy-print:local-01 --format '{{.Id}}')
+```
+
+공식 amd64 0.14.625 설치본의 SHA-256과 Debian 기반 이미지 다이제스트를 고정했습니다. Debian 패키지는 빌드 시점에 따라 달라질 수 있어 빌드마다 새 태그를 쓰고 검사한 최종 이미지 ID를 보존합니다. 이미지 생성에는 패키지 다운로드가 필요합니다. 서비스 실행 시에는 외부 통신, 이미지 내려받기, 호스트 공유 폴더나 장치 접근이 필요 없습니다. ARM64 호스트에서는 빌드 시 amd64 바이너리를 실행할 수 있어야 합니다.
+
+한 번에 작업 하나씩, CPU 3개와 메모리 3600 MiB 한도에서 QEMU로 새 게스트를 실행합니다. 파일 하나와 승인된 그림만 읽기 전용 디스크에 넣습니다. Xvfb와 Electron은 UID 1001에서 실행합니다. 렌더러에 적용된 추가 권한 금지, Seccomp, PID 격리와 네트워크 장치 부재를 검사합니다. 별도 검사 이미지도 이 소스의 hangul/build.sh로 빌드해야 합니다. 기존 이미지에는 audit과 render가 없을 수 있습니다.
+
+원본은 최대 4 MiB입니다. 서명, 숨은 데이터, 외부 그림이나 지원하지 않는 구조 때문에 손실 가능성이 있으면 변환을 거절합니다. Word의 큰 독립 그림은 출력용 복사본에서 비율을 유지해 줄입니다. PDFium과 pypdf로 최대 12쪽의 글, 그림 위치, 흰 쪽, 누락과 추가 페이지를 검사합니다. 세로 막대는 양수 정수로 한정하며 PDF의 숫자와 도형도 대조합니다. 검증한 표본 이외의 임의 레이아웃이나 글리프별 시각적 일치는 보증하지 않습니다. 기본 설정과 운영 환경은 꺼져 있습니다.
+
+```bash
+cd backend
+MOLDY_DISABLE_ENV_FILE=true PYTHON_DOTENV_DISABLED=1 \
+  TEST_DOCUMENT_PRINT_IMAGE="$DOCUMENT_PRINT_IMAGE" TEST_DOCUMENT_ENGINE_IMAGE="$DOCUMENT_ENGINE_IMAGE" \
+  TEST_HANGUL_IMAGE="$DOCUMENT_HANGUL_IMAGE" .venv/bin/python -m pytest -q tests/test_printed_documents.py
+```

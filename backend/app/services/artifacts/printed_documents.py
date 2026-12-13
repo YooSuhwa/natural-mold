@@ -1,0 +1,142 @@
+"""Validate both the input and an independent reading of the rendered pages."""
+
+import asyncio
+import json
+import re
+from dataclasses import dataclass
+from zipfile import BadZipFile
+
+from defusedxml import ElementTree
+from fastapi import HTTPException
+
+from app.services.artifacts import (
+    document_engine,
+    office_checks,
+    office_fields,
+    print_charts,
+    print_html,
+    print_word,
+    report_layout,
+)
+from app.services.artifacts.print_charts import compact
+
+
+@dataclass(frozen=True)
+class PageContent:
+    text: str
+    images: int
+    bars: print_charts.Bars | None = None
+
+    def check(self, pages: list[dict]):
+        printed = "".join(p["text"] for p in pages)
+        value = compact(self.text)
+        if (
+            not value
+            or not printed.startswith(value)
+            or self.images != sum(len(p["images"]) for p in pages)
+        ):
+            raise ValueError("Printed text or picture count changed")
+        if self.bars is None:
+            if printed != value:
+                raise ValueError("Unexpected print content")
+        elif len(pages) == 1:
+            self.bars.check(printed[len(value) :], pages[0]["shapes"])
+        else:
+            raise ValueError("Unexpected chart pages")
+
+
+def prepare(
+    ext: str, data: bytes, resources: dict[str, str]
+) -> tuple[bytes, dict[str, str], list[PageContent]]:
+    if ext in ("md", "html"):
+        if ext == "md":
+            from app.services.artifacts.conversions import markdown
+
+            source, assets, expected, _ = markdown(data, resources)
+        else:
+            source, assets, expected = print_html.StaticReport(resources).prepare(data)
+        if len(assets) > 8:
+            raise ValueError("Too many pictures")
+        return source, assets, [PageContent(expected, len(assets))]
+    parts = office_checks.check_office(data, ext)
+    if any(name.startswith("_xmlsignatures/") for name in parts):
+        raise ValueError("Signed file")
+    if ext == "docx":
+        doc = ElementTree.fromstring(parts["word/document.xml"])
+        return (
+            print_word.fit(data),
+            {},
+            [PageContent(report_layout.text(doc), len(doc.findall(".//{*}drawing")))],
+        )
+    if ext == "xlsx":
+        _, cells, _ = office_checks.sheet_values(parts)
+        sheet = ElementTree.fromstring(parts["xl/worksheets/sheet1.xml"])
+        if any(name.startswith("xl/media/") for name in parts) or any(
+            n.get("hidden") in {"1", "true"} for n in sheet.iter()
+        ):
+            raise ValueError("Unsupported sheet layout")
+        bars = print_charts.sheet(parts, cells)
+        return data, {}, [PageContent("".join(cells.values()), 0, bars)]
+    contents = []
+    index = 0
+    for path in office_fields.slides(parts, "pptx"):
+        root = ElementTree.fromstring(parts[path])
+        if root.get("show") == "0":
+            raise ValueError("Hidden slide")
+        chart = None
+        if root.find(".//{*}chart") is not None:
+            index += 1
+            chart = print_charts.slide(parts, path, root, index)
+        contents.append(
+            PageContent(report_layout.text(root), len(root.findall(".//{*}pic")), chart)
+        )
+    if len([n for n in parts if re.fullmatch(r"ppt/charts/chart\d+\.xml", n)]) != index:
+        raise ValueError("Unverified chart")
+    return data, {}, contents
+
+
+def compare(ext: str, expected: list[PageContent], pages: list[dict]):
+    if not 1 <= len(pages) <= 12 or any(not p["text"] for p in pages):
+        raise ValueError("Missing content")
+    if ext == "pptx":
+        for slide, page in zip(expected, pages, strict=True):
+            slide.check([page])
+    else:
+        expected[0].check(pages)
+
+
+async def export(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
+    if len(data) > 4 * 1024**2:
+        raise HTTPException(413, "DOCUMENT_TOO_LARGE")
+    source = "md" if ext == "markdown" else ext
+    pins = {key: document_engine.image(key) for key in ("print", "pdf")}
+
+    def check_pair():
+        if any(pin != document_engine.image(key) for key, pin in pins.items()):
+            raise HTTPException(503, "DOCUMENT_ENGINE_CHANGED")
+
+    try:
+        content, assets, expected = await asyncio.to_thread(prepare, source, data, resources)
+        check_pair()
+        result = await document_engine.run("print", source, "pdf", content, assets=assets)
+        check_pair()
+        pages = json.loads(await document_engine.run("audit", "pdf", "pdf", result))
+        check_pair()
+        compare(source, expected, pages)
+        return result
+    except HTTPException as exc:
+        if exc.status_code != 422:
+            raise
+        raise HTTPException(422, "CONVERSION_LOSS") from exc
+    except (
+        ValueError,
+        KeyError,
+        IndexError,
+        OverflowError,
+        ZeroDivisionError,
+        BadZipFile,
+        ElementTree.ParseError,
+        OSError,
+        SyntaxError,
+    ) as exc:
+        raise HTTPException(422, "CONVERSION_LOSS") from exc

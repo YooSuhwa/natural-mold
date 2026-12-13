@@ -142,6 +142,7 @@ class Settings(AuthzSettings):
     document_editor_enabled: bool = False
     document_engine_image: str = ""
     document_hangul_image: str = ""
+    document_print_image: str = ""
     document_slide_charts_enabled: bool = False
     document_sheet_charts_enabled: bool = False
     document_word_import_enabled: bool = False

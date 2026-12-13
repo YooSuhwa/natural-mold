@@ -1,0 +1,18 @@
+#!/bin/busybox sh
+set -eu
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+echo Booted
+cat /proc/version
+. /modules
+for n in $(seq 1 30);do if [ -b /dev/vda ];then break;fi;sleep 0.2;done
+ls /dev/vd*
+mount -t ext4 -o ro /dev/vda /new
+mount -t tmpfs -o mode=1777,size=1G tmpfs /new/tmp
+mount -t tmpfs -o mode=755,size=32m tmpfs /new/run
+cp /boot /job.py /new/run/
+for node in proc sys dev;do mount --move /$node /new/$node;done
+exec switch_root /new /run/boot

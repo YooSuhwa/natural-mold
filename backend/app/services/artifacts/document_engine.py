@@ -13,9 +13,12 @@ from app.config import settings
 from app.schemas.document_editing import MAX_EDIT_BYTES
 
 LIMIT = asyncio.Semaphore(2)
+PRINT_LIMIT = asyncio.Semaphore(1)
 
 
 def image(target: str) -> str:
+    if target == "print":
+        return settings.document_print_image
     return (
         settings.document_hangul_image
         if target in {"hwpx", "hwp", "pdf"}
@@ -42,7 +45,10 @@ async def run(
     changes: list[dict] | None = None,
     assets: dict[str, str] | None = None,
 ) -> bytes:
+    printing = action == "print"
     engine_key = source if target == "pdf" and action == "convert" else target
+    if printing:
+        engine_key = "print"
     if not enabled(engine_key):
         raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
     pinned = image(engine_key)
@@ -50,7 +56,7 @@ async def run(
         raise HTTPException(413, "DOCUMENT_TOO_LARGE")
     payload = json.dumps(
         {
-            "action": action,
+            "action": "convert" if printing else action,
             "changes": changes,
             "assets": assets,
             "source": source,
@@ -59,7 +65,7 @@ async def run(
         }
     ).encode()
     name = "moldy-document-" + uuid.uuid4().hex
-    async with LIMIT:
+    async with PRINT_LIMIT if printing else LIMIT:
         if not enabled(engine_key) or pinned != image(engine_key):
             raise HTTPException(503, "DOCUMENT_ENGINE_CHANGED")
         try:
@@ -75,9 +81,11 @@ async def run(
                 "--read-only",
                 "--cap-drop=ALL",
                 "--security-opt=no-new-privileges",
-                "--tmpfs=/tmp:rw,size=192m",
-                "--memory=1g",
-                "--cpus=2",
+                "--tmpfs=/tmp:rw,noexec,nosuid,size=112m"
+                if printing
+                else "--tmpfs=/tmp:rw,size=192m",
+                "--memory=3600m" if printing else "--memory=1g",
+                "--cpus=3" if printing else "--cpus=2",
                 "--pids-limit=128",
                 "--user=1001:1001",
                 pinned,

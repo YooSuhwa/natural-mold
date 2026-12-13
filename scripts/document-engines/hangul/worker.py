@@ -103,6 +103,11 @@ def main():
             call("node", "/engine/export-pdf.mjs")
             sys.stdout.buffer.write(make_pdf())
             return
+        if job.get("target") == job.get("source") == "pdf" and action in ("audit", "render"):
+            from printed_pages import inspect
+
+            sys.stdout.buffer.write(inspect(data, action == "render"))
+            return
         if job.get("target") == "pdf":
             from pdf_fields import process
 
