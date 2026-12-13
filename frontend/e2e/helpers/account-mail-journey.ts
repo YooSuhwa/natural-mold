@@ -11,6 +11,7 @@ type Stage =
   | 'session_revocation'
   | 'new_login'
 
+export const signupResendTimeoutMs = 65_000
 const signupSubject = '[몰디] 가입 인증 코드'
 
 interface JourneyOptions {
@@ -57,7 +58,7 @@ async function renewSignupCode(
   await submitSignupCode(page, initial, 409)
   await expect(codeError).toContainText('새 코드를 받아 주세요')
 
-  await expect(resend).toBeEnabled({ timeout: 65000 })
+  await expect(resend).toBeEnabled({ timeout: signupResendTimeoutMs })
   const resentAt = new Date()
   await resend.click()
   const renewed = signupCode(await receivedMail(email, signupSubject, resentAt))

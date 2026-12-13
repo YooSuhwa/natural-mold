@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { dismissWelcomeDialogs } from './fixtures'
-import { verifyAccountMail } from './helpers/account-mail-journey'
+import { signupResendTimeoutMs, verifyAccountMail } from './helpers/account-mail-journey'
 
 type InboxMessage = {
   ID: string
@@ -56,7 +56,9 @@ test('verifies signup and resets the password from the inbox', async ({
   page,
   baseURL,
 }) => {
-  test.setTimeout(125000)
+  const signupAndRecoveryMs = 120_000
+  test.setTimeout(signupAndRecoveryMs + signupResendTimeoutMs)
+  const started = Date.now()
   const email = `account-mail-${randomUUID()}@example.com`
   if (!baseURL) throw new Error('Missing local account test origin')
 
@@ -78,5 +80,6 @@ test('verifies signup and resets the password from the inbox', async ({
     email,
     receivedMail,
     checkLocalSignupInput: true,
+    onStage: (stage) => console.info(`Account mail stage ${stage} at ${Date.now() - started}ms`),
   })
 })
