@@ -96,7 +96,7 @@ async def test_withdrawal_after_attribution_excludes_only_the_revoked_file(
             )
         return views
 
-    _authorize_client(raw_client, actor)
+    await _authorize_client(raw_client, actor)
     base = f"/api/rooms/{room_id}/files"
     with monkeypatch.context() as patch:
         patch.setattr(room_file_attribution, "published_file_views", revoke_after_projection)
@@ -202,7 +202,7 @@ async def test_file_views_separate_authority_to_read_and_follow_a_result(
     assert await worker.run_once() == 1
     await worker.drain()
 
-    csrf = _authorize_client(raw_client, rows.actor)
+    csrf = await _authorize_client(raw_client, rows.actor)
     params = {"assignment_id": str(rows.assignment.id)}
     private = await raw_client.get(f"{base}/candidates", params=params)
     assert private.status_code == 200, private.text
@@ -225,7 +225,7 @@ async def test_file_views_separate_authority_to_read_and_follow_a_result(
     shared_id = shared["id"]
 
     for actor in (rows.actor, reader):
-        _authorize_client(raw_client, actor)
+        await _authorize_client(raw_client, actor)
         response = await raw_client.get(base)
         assert response.status_code == 200
         items = {entry["id"]: entry for entry in response.json()["items"]}
@@ -282,7 +282,7 @@ async def test_file_views_separate_authority_to_read_and_follow_a_result(
                 agent.agent_id = None
                 await mutation.commit()
 
-        _authorize_client(raw_client, rows.actor)
+        await _authorize_client(raw_client, rows.actor)
         in_flight = await _list_during_change(
             raw_client,
             monkeypatch,
@@ -309,7 +309,7 @@ async def test_file_views_separate_authority_to_read_and_follow_a_result(
             ),
         )
     for actor in (rows.actor, reader):
-        _authorize_client(raw_client, actor)
+        await _authorize_client(raw_client, actor)
         response = await raw_client.get(base)
         assert response.status_code == 200, response.text
         [published] = [entry for entry in response.json()["items"] if entry["id"] == shared_id]
@@ -336,7 +336,7 @@ async def test_file_views_separate_authority_to_read_and_follow_a_result(
             assert current.id != previous.id
             await mutation.commit()
 
-    _authorize_client(raw_client, reader)
+    await _authorize_client(raw_client, reader)
     in_flight = await _list_during_change(
         raw_client,
         monkeypatch,

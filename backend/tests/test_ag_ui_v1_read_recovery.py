@@ -18,7 +18,6 @@ from app.agent_runtime import checkpointer
 from app.agent_runtime.langgraph_lifecycle_events import lifecycle_protocol_event
 from app.agent_runtime.protocol_events import stored_protocol_event
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import Conversation
@@ -30,6 +29,7 @@ from app.services import conversation_run_service, trace_storage
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID
 from tests.conversation_replay_retained_fixture import LegacyReplaySeed, seed_legacy_purged_replay
+from tests.login_fixture import fixture_access
 from tests.test_conversation_run_message_links import _create_run, _seed_conversation
 
 pytestmark = pytest.mark.asyncio
@@ -45,8 +45,8 @@ class Chat:
         return f"/api/conversations/{self.id}/ag-ui"
 
 
-def _sign_in(client: AsyncClient, org_id: UUID = TEST_ORG_ID) -> None:
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+async def _sign_in(client: AsyncClient, org_id: UUID = TEST_ORG_ID) -> None:
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     client.cookies.set(ACTIVE_ORG_COOKIE, str(org_id))
 
 
@@ -85,7 +85,7 @@ async def _seed(db: AsyncSession, client: AsyncClient, *, finished: bool = True)
     else:
         run.heartbeat_at = utc_now_naive() - timedelta(days=1)
     await db.commit()
-    _sign_in(client)
+    await _sign_in(client)
     return Chat(conversation.id, run.id)
 
 
@@ -312,7 +312,7 @@ async def test_member_of_two_companies_cannot_use_other_companys_view_to_read_th
         ]
     )
     await db.commit()
-    _sign_in(raw_client, other_org)
+    await _sign_in(raw_client, other_org)
     missing = f"/api/conversations/{uuid4()}/ag-ui"
     for path in ("events", "snapshot", "stream", f"runs/{chat.run_id}/stream"):
         params = {"runId": str(chat.run_id)}
@@ -332,7 +332,7 @@ async def test_purged_chat_restores_authorized_messages_without_archived_trace(
         LegacyReplaySeed(conversation_id, "archived-run", {"internal": "archived-private-frame"}),
     )
     await db.commit()
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     url = f"/api/conversations/{conversation_id}/ag-ui/snapshot"
     snapshot = await raw_client.get(url)
     assert snapshot.status_code == 200, snapshot.text
@@ -385,7 +385,7 @@ async def test_workerless_cancellation_never_opens_a_graph_lifecycle(
     agent, conversation = await _seed_conversation(db)
     run = await _create_run(db, conversation=conversation, agent=agent)
     await db.commit()
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     url = f"/api/conversations/{conversation.id}/ag-ui"
     params = {"runId": str(run.id)}
     queued = await raw_client.get(f"{url}/events", params=params)

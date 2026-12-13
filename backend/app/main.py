@@ -216,6 +216,7 @@ def create_app() -> FastAPI:
             "Authorization",
             "X-Api-Key",
             "X-CSRF-Token",
+            "X-Logout-Context",
             "Last-Event-ID",
             "If-Match",
             "X-Client-Request-Id",
@@ -224,6 +225,7 @@ def create_app() -> FastAPI:
             "X-Expected-Version",
         ],
         expose_headers=[
+            "X-Logout-Context",
             "ETag",
             "X-Run-Id",
             "X-Resume-Mode",

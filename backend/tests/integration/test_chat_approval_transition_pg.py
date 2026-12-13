@@ -23,7 +23,6 @@ from app.agent_runtime.protocol_events import stored_protocol_event
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.approvals import service as approvals
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import ShieldedAsyncSession, tenant_session
@@ -50,6 +49,7 @@ from app.services import (
 from app.services.conversation_run_transitions import _transition
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
+from tests.login_fixture import fixture_access, fixture_csrf
 from tests.test_ag_ui_pending_checkpoint import Answers, ask
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
@@ -198,8 +198,10 @@ async def test_public_approval_during_worker_interrupt_commit(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
             owner = turn.actor.user_id
-            csrf = create_csrf_token(owner)
-            client.cookies.set(settings.cookie_name_access, create_access_token(owner))
+            csrf = fixture_csrf(owner)
+            client.cookies.set(
+                settings.cookie_name_access, await fixture_access(owner, sessions=sessions)
+            )
             client.cookies.set(settings.cookie_name_csrf, csrf)
             client.cookies.set(ACTIVE_ORG_COOKIE, str(turn.actor.org_id))
             client.headers["X-CSRF-Token"] = csrf

@@ -20,13 +20,13 @@ from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.config import settings
 from app.dependencies import get_db
 from app.main import create_app
 from app.models.audit_event import AuditEvent
 from app.models.user import User
 from tests.authz.platform_tenant_suspension_native_fixture import SuspensionLane
+from tests.login_fixture import fixture_access, fixture_csrf
 
 pytestmark = pytest.mark.integration
 pytest_plugins = ["tests.authz.platform_tenant_suspension_native_fixture"]
@@ -56,12 +56,15 @@ def _assembled_app(lane: SuspensionLane) -> FastAPI:
 
 
 @asynccontextmanager
-async def _client(app: FastAPI, user_id: UUID, *, super_user: bool) -> AsyncIterator[AsyncClient]:
+async def _client(
+    lane: SuspensionLane, app: FastAPI, user_id: UUID, *, super_user: bool
+) -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=app, raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://task14") as client:
-        csrf = create_csrf_token(user_id)
+        csrf = fixture_csrf(user_id)
         client.cookies.set(
-            settings.cookie_name_access, create_access_token(user_id, is_super_user=super_user)
+            settings.cookie_name_access,
+            await fixture_access(user_id, is_super_user=super_user, sessions=lane.sessions),
         )
         client.cookies.set(settings.cookie_name_csrf, csrf)
         client.headers["X-CSRF-Token"] = csrf
@@ -102,9 +105,9 @@ async def test_native_company_lifecycle_through_assembled_routes(
     app = _assembled_app(suspension_lane)
     try:
         async with (
-            _client(app, operator_id, super_user=True) as operator,
-            _client(app, admin_id, super_user=False) as admin,
-            _client(app, member_id, super_user=False) as member,
+            _client(suspension_lane, app, operator_id, super_user=True) as operator,
+            _client(suspension_lane, app, admin_id, super_user=False) as admin,
+            _client(suspension_lane, app, member_id, super_user=False) as member,
         ):
             created = _ok(
                 await operator.post(

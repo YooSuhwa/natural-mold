@@ -7,13 +7,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import service as api_service
-from app.auth.jwt import create_csrf_token
 from app.config import settings
 from app.models.agent_api import AgentApiRun, AgentApiThread
 from app.models.builder_session import BuilderSession
 from app.models.skill_builder_session import SkillBuilderSession
 from app.schemas.agent_api import AgentApiKeyCreate, AgentDeploymentCreate
 from app.services import skill_builder_service
+from tests.login_fixture import fixture_csrf
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.test_ag_ui_v1_read_recovery import _sign_in
 
@@ -24,8 +24,8 @@ async def test_builders_verify_their_bound_conversation(
     rows = await seed_unit_room_execution(db)
     skill = await skill_builder_service.create_session(db, context=rows.actor, user_request="Skill")
     await db.commit()
-    _sign_in(raw_client)
-    csrf = create_csrf_token(rows.actor.user_id)
+    await _sign_in(raw_client)
+    csrf = fixture_csrf(rows.actor.user_id)
     raw_client.cookies.set(settings.cookie_name_csrf, csrf)
     raw_client.headers["X-CSRF-Token"] = csrf
     started = await raw_client.post(

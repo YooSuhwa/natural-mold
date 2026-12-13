@@ -23,7 +23,6 @@ from app.agent_runtime.model_provider_registry import PROVIDER_MAP
 from app.agent_runtime.runtime import usage_guard
 from app.agent_runtime.runtime_config import AgentConfig
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.config import settings
 from app.dependencies import get_db
 from app.main import create_app
@@ -40,6 +39,7 @@ from app.services import (
 from app.services.conversation_run_task_registry import RunTaskRegistry
 from tests.authz.unit_scope_fixture import unit_context
 from tests.integration.ag_ui_legacy_child_graph import build_graph, config
+from tests.login_fixture import fixture_access, fixture_csrf
 
 
 @dataclass
@@ -118,7 +118,7 @@ async def assert_standard_resume(
         monkeypatch.setattr(ag_ui_deferred_delivery, "dispatch_ag_ui_run", wake)
         app = create_app()
         app.dependency_overrides[get_db] = isolated_db
-        csrf = create_csrf_token(case.user_id)
+        csrf = fixture_csrf(case.user_id)
         public_id = uuid4().hex
         request = {
             "threadId": tid,
@@ -138,7 +138,9 @@ async def assert_standard_resume(
                 base_url="http://test",
                 headers={"X-CSRF-Token": csrf},
                 cookies={
-                    settings.cookie_name_access: create_access_token(case.user_id),
+                    settings.cookie_name_access: await fixture_access(
+                        case.user_id, sessions=case.db
+                    ),
                     settings.cookie_name_csrf: csrf,
                     ACTIVE_ORG_COOKIE: str(scope.org_id),
                 },

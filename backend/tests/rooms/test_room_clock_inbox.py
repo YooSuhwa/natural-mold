@@ -14,7 +14,6 @@ from app import database
 from app.agent_runtime.room_clock_approval import bind_run_clock
 from app.approvals import service
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.conversation_gate.room_text import read_room_text_policy
 from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, ROOM_CONTROL_VERSION
@@ -34,6 +33,7 @@ from app.services.tenants.versioning import bump_timestamp
 from tests.authz.d04_support import OTHER_USER_ID
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession
+from tests.login_fixture import fixture_access
 from tests.rooms.direct_work_fixture import direct_work_authz
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.rooms.test_room_clock_checkpoint import _graph
@@ -139,7 +139,7 @@ async def test_requester_clock_label_tracks_the_actual_pending_approval(
     ]
     with monkeypatch.context() as checked:
         checked.setattr(database, "async_session", TestSession)
-        token = create_access_token(rows.actor.user_id)
+        token = await fixture_access(rows.actor.user_id)
         response = await client.get(
             f"/api/rooms/{rows.room.id}/work-items",
             params={"group": "decisions", "kind": "approval"},

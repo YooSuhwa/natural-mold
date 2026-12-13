@@ -16,7 +16,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.models.memory import MemoryRecall, MemoryRecallRun
 from app.services import memory_lifecycle, memory_vectors, model_service
@@ -25,6 +24,7 @@ from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
 from tests.integration.run_status_wait import wait_for_run_status
+from tests.login_fixture import fixture_access
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.test_memory_recall import _save
 from tests.test_memory_recall_policy import _evaluated_report
@@ -44,7 +44,7 @@ async def test_regular_chat_completes_with_only_keyword_memory_after_embedding_o
     revoked = "주간 보고서 양식은 보라색 봉투에 넣는다."
     answer = "파란 표지를 사용합니다."
     conversation_id = await seed_conversation_with_agent(model_provider="openai_compatible")
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     context = unit_context(TEST_USER_ID)
     seen: list[list[BaseMessage]] = []
     sent_to_embedding: list[tuple[bytes, dict[str, Any]]] = []

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import ACTIVE_ORG_COOKIE
@@ -34,6 +35,7 @@ from app.database import (
 )
 from app.exceptions import AppError
 from app.models.conversation import Conversation
+from app.models.login_session import LoginSession
 from app.services import user_service
 from app.tenancy.context import TenantContext, tenant_context_from_org
 from app.tenancy.deployment import require_platform_tenant_management
@@ -61,6 +63,7 @@ class CurrentUser:
     avatar_image_url: str | None = None
     is_super_user: bool = False
     session_version: int = 0
+    login_session_id: uuid.UUID | None = None
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -98,7 +101,9 @@ def _extract_access_token(request: Request) -> str | None:
     return None
 
 
-async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
+async def _resolve_user(
+    token: str, db: AsyncSession, *, expected_actor: uuid.UUID | None = None
+) -> CurrentUser | None:
     try:
         payload = decode_token(token, expected_type="access")
     except InvalidTokenError:
@@ -107,9 +112,27 @@ async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
         user_id = uuid.UUID(payload.sub)
     except (TypeError, ValueError):
         return None
+    if expected_actor is not None and expected_actor != user_id:
+        # A pinned read cannot inspect another actor's session under RLS.
+        from app.error_codes import conversation_not_found
+
+        raise conversation_not_found()
     with db.no_autoflush:
         async with identity_scope(db, user_id):
             user = await user_service.get_by_id(db, user_id)
+            if (
+                payload.sid is not None
+                and await db.scalar(
+                    select(LoginSession.id).where(
+                        LoginSession.id == payload.sid,
+                        LoginSession.user_id == user_id,
+                        LoginSession.revoked_at.is_(None),
+                        LoginSession.expires_at > func.now(),
+                    )
+                )
+                is None
+            ):
+                return None
     if user is None or not user.is_active or user.session_version != payload.session_version:
         return None
     return CurrentUser(
@@ -123,6 +146,7 @@ async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
         avatar_image_url=user.avatar_image_url,
         is_super_user=user.is_super_user,
         session_version=user.session_version,
+        login_session_id=payload.sid,
     )
 
 
@@ -137,6 +161,7 @@ async def stream_session_is_current(request: Request, actor: CurrentUser) -> boo
         current is not None
         and current.id == actor.id
         and current.session_version == actor.session_version
+        and current.login_session_id == actor.login_session_id
     )
 
 
@@ -146,10 +171,16 @@ async def get_current_user(
 ) -> CurrentUser:
     """Require a valid access token. Raises 401 ``not_authenticated``."""
 
+    return await authenticated_actor(request, db)
+
+
+async def authenticated_actor(
+    request: Request, db: AsyncSession, *, expected_actor: uuid.UUID | None = None
+) -> CurrentUser:
     token = _extract_access_token(request)
     if not token:
         raise AppError(code="not_authenticated", message="인증이 필요합니다", status=401)
-    user = await _resolve_user(token, db)
+    user = await _resolve_user(token, db, expected_actor=expected_actor)
     if user is None:
         raise AppError(code="not_authenticated", message="인증이 필요합니다", status=401)
     request.state.current_user = user
@@ -325,5 +356,9 @@ async def verify_csrf(
         payload = decode_token(header, expected_type="csrf")
     except InvalidTokenError as exc:
         raise AppError(code="csrf_mismatch", message="CSRF 검증 실패", status=403) from exc
-    if payload.sub != str(user.id) or payload.session_version != user.session_version:
+    if (
+        payload.sub != str(user.id)
+        or payload.session_version != user.session_version
+        or payload.sid != user.login_session_id
+    ):
         raise AppError(code="csrf_mismatch", message="CSRF 검증 실패", status=403)

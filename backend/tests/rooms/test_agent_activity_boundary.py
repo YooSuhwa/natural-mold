@@ -16,7 +16,7 @@ from tests.test_ag_ui_v1_read_recovery import _sign_in
 async def test_bound_room_work_does_not_change_personal_agent_activity(
     raw_client: AsyncClient, db: AsyncSession
 ) -> None:
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     older = await db.get(Conversation, await seed_conversation_with_agent(agent_name="Earlier"))
     newer = await db.get(Conversation, await seed_conversation_with_agent(agent_name="Later"))
     assert older is not None and newer is not None and older.agent_id and newer.agent_id

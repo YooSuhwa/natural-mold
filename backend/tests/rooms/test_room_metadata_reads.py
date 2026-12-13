@@ -381,7 +381,7 @@ async def test_approved_instruction_reports_only_currently_visible_file_versions
     monkeypatch.setitem(raw_test_app.dependency_overrides, get_authz, lambda: authz)
     monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
     monkeypatch.setattr(room_file_objects, "get_object_store", lambda: LocalObjectStore(tmp_path))
-    headers = {"X-CSRF-Token": _authorize_client(raw_client, scene.actor)}
+    headers = {"X-CSRF-Token": await _authorize_client(raw_client, scene.actor)}
     base = f"{ROOMS}/{room}"
     files: list[str] = []
     for name in ("notes.txt", "table.txt"):

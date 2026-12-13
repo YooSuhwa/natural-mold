@@ -21,7 +21,7 @@ from tests.authz.agent_route_fixture import ME, OTHER_USER_ID, authz_override, e
 from tests.conftest import TEST_USER_ID, TestSession
 
 pytestmark = pytest.mark.asyncio
-BEARER = {"Authorization": f"Bearer {create_access_token(TEST_USER_ID)}"}
+BEARER = {"Authorization": f"Bearer {create_access_token(TEST_USER_ID, sid=TEST_USER_ID)}"}
 
 
 async def _usage(agent_id: str) -> None:

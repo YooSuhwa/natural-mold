@@ -20,7 +20,6 @@ from app.agent_runtime.runtime_policy import (
     resolve_runtime_policy,
     runtime_policy_to_json,
 )
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.dependencies import CurrentUser
 from app.models.agent import Agent
@@ -36,6 +35,7 @@ from tests.authz.unit_scope_fixture import (
     ensure_unit_scope,
 )
 from tests.conftest import TEST_USER_ID
+from tests.login_fixture import fixture_access
 
 
 async def _seed_conversation(
@@ -149,7 +149,7 @@ async def test_ag_ui_snapshot_hides_conversations_owned_by_another_user(
 ) -> None:
     await _seed_conversation(db)
     conversation = await _seed_conversation(db, user_id=uuid.uuid4())
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
 
     response = await client.get(f"/api/conversations/{conversation.id}/ag-ui/snapshot")
 
@@ -200,7 +200,7 @@ async def test_ag_ui_snapshot_omits_todos_from_disabled_stored_policy(
     monkeypatch.setattr(
         "app.agent_runtime.checkpointer.get_checkpointer", lambda: _FakeCheckpointer()
     )
-    client.cookies.set(settings.cookie_name_access, create_access_token(conversation.user_id))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(conversation.user_id))
     base = f"/api/conversations/{conversation.id}/ag-ui"
     snapshot = await client.get(f"{base}/snapshot")
     history = await client.get(f"{base}/history-page")
@@ -236,7 +236,7 @@ async def test_ag_ui_reads_checkpoint_messages_in_snapshot_and_history(
             },
         )()
 
-    client.cookies.set(settings.cookie_name_access, create_access_token(conversation.user_id))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(conversation.user_id))
     base = f"/api/conversations/{conversation.id}/ag-ui"
     with patch("app.agent_runtime.checkpointer.get_checkpointer") as get_cp:
         get_cp.return_value.alist = alist
@@ -296,7 +296,7 @@ async def test_ag_ui_snapshot_reads_legacy_trace_when_root_checkpoint_is_empty(
     )
     await db.commit()
 
-    client.cookies.set(settings.cookie_name_access, create_access_token(conversation.user_id))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(conversation.user_id))
     with patch("app.agent_runtime.checkpointer.get_checkpointer", return_value=InMemorySaver()):
         response = await client.get(f"/api/conversations/{conversation.id}/ag-ui/snapshot")
     assert response.status_code == 200, response.text

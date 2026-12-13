@@ -223,15 +223,21 @@ async def logout_endpoint(
     _user: CurrentUser = Depends(get_current_user),
     _csrf: None = Depends(verify_csrf),
 ) -> LogoutResponse:
-    """Revoke the active refresh row + clear cookies.
+    """End the authenticated login and its refresh chain.
 
     CSRF-checked so a malicious site can't log the user out via a
     cross-origin POST.
     """
 
     refresh = request.cookies.get(settings.cookie_name_refresh)
-    if refresh:
-        await auth_service.revoke_refresh(db, refresh)
+    await auth_service.end_login(
+        db,
+        _user.id,
+        _user.session_version,
+        _user.login_session_id,
+        refresh,
+        request.headers.get("X-Logout-Context"),
+    )
     await audit_service.record_event(
         db,
         actor_type="user",
@@ -292,6 +298,7 @@ async def refresh_endpoint(
 @router.get("/me", response_model=UserResponse)
 @authz_policy(SELF)
 async def me_endpoint(
+    response: Response,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
 ) -> UserResponse:
@@ -304,6 +311,9 @@ async def me_endpoint(
     db_user = await user_service.get_by_id(db, user.id)
     if db_user is None:
         raise AppError(code="not_authenticated", message="인증이 필요합니다", status=401)
+    response.headers["Cache-Control"] = "private, no-store"
+    if user.login_session_id:
+        response.headers["X-Logout-Context"] = auth_service.logout_context(user.login_session_id)
     return UserResponse.model_validate(db_user)
 
 

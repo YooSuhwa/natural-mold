@@ -13,7 +13,6 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_csrf_token
 from app.config import settings
 from app.dependencies import CurrentUser, get_current_user, get_db
 from app.exception_handlers import register_exception_handlers
@@ -21,6 +20,7 @@ from app.models.audit_event import AuditEvent
 from app.models.organization import Organization, Tenant, TenantRoleGrant
 from app.routers.tenant_overview import router
 from app.services.tenants.versioning import etag
+from tests.login_fixture import fixture_csrf, fixture_sid
 
 if TYPE_CHECKING:
     from tests.authz.org_context_fixture import OrgFixture
@@ -37,7 +37,7 @@ def _overview_app(db: AsyncSession, actor: CurrentUser) -> FastAPI:
         yield db
 
     async def current_user() -> CurrentUser:
-        return actor
+        return replace(actor, login_session_id=fixture_sid(actor.id))
 
     app.dependency_overrides[get_db] = session
     app.dependency_overrides[get_current_user] = current_user
@@ -45,7 +45,7 @@ def _overview_app(db: AsyncSession, actor: CurrentUser) -> FastAPI:
 
 
 def _csrf_headers(actor: CurrentUser, *, if_match: str | None = None) -> tuple[str, dict[str, str]]:
-    token = create_csrf_token(actor.id)
+    token = fixture_csrf(actor.id)
     headers = {"X-CSRF-Token": token}
     if if_match is not None:
         headers["If-Match"] = if_match

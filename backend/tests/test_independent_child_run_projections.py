@@ -8,13 +8,13 @@ from httpx import AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_access_token
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.independent_chat_job import IndependentChatJob
 from tests.authz.test_independent_job_authority import delegation as delegation
+from tests.login_fixture import fixture_access
 from tests.test_independent_child_read_scope import _child_run
 
 pytestmark = pytest.mark.asyncio
@@ -75,7 +75,7 @@ async def test_history_limits_rows_to_managed_start_and_resumes(
     assert messages.status_code == 200, messages.text
     assert messages.json()["active_run"] is None
     assert messages.json()["latest_run"]["id"] == str(resumed.id)
-    client.cookies.set(settings.cookie_name_access, create_access_token(context.user_id))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(context.user_id))
     monkeypatch.setattr("app.agent_runtime.checkpointer._checkpointer", InMemorySaver())
     state = await client.get(f"{prefix}/ag-ui/snapshot", params={"display": "true"})
     assert state.status_code == 200, state.text

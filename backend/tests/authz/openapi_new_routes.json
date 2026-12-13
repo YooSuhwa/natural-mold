@@ -4870,7 +4870,7 @@
     },
     "/api/auth/logout": {
       "post": {
-        "description": "Revoke the active refresh row + clear cookies.\n\nCSRF-checked so a malicious site can't log the user out via a\ncross-origin POST.",
+        "description": "End the authenticated login and its refresh chain.\n\nCSRF-checked so a malicious site can't log the user out via a\ncross-origin POST.",
         "operationId": "logout_endpoint_api_auth_logout_post",
         "responses": {
           "200": {

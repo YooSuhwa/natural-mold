@@ -233,6 +233,8 @@ class Settings(AuthzSettings):
     jwt_secret: str = ""
     api_key_hash_secret: str | None = None
     jwt_algorithm: str = "HS256"
+    # UTC epoch seconds. None leaves production in the reader-first rollout phase.
+    auth_sid_cutover_at: int | None = Field(default=None, ge=0)
     access_token_expire_minutes: int = 60
     refresh_token_expire_days: int = 30
     refresh_rotation_grace_seconds: int = 10

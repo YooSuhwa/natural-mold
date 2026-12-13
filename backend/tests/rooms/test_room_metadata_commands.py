@@ -131,7 +131,7 @@ async def test_instruction_edits_keep_exact_approved_files_until_the_editor_clea
         extra=allow(("can_edit_room", f"room:{room}"), ("can_revoke", f"room:{room}")),
     )
     monkeypatch.setitem(raw_test_app.dependency_overrides, get_authz, lambda: authz)
-    headers = {"X-CSRF-Token": _authorize_client(raw_client, work.actor)}
+    headers = {"X-CSRF-Token": await _authorize_client(raw_client, work.actor)}
     path = f"{ROOMS}/{room}"
     uploaded = await raw_client.post(
         f"{path}/files",

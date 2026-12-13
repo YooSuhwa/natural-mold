@@ -67,7 +67,7 @@ async def test_legacy_receipt_proves_the_old_graph_uuid_only_for_its_user_and_tu
         SETTINGS_KEY: ConversationGateConfig(web_mode="enforce").model_dump(),
     }
     await db.commit()
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     saver = _FakeCheckpointer(
         [_CheckpointSlim("selected", None, [HumanMessage(id=graph_id, content=body)])]
     )

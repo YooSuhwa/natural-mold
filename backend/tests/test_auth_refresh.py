@@ -329,6 +329,6 @@ async def test_refresh_unknown_token_returns_401(raw_client: AsyncClient):
 
     from app.auth.jwt import create_refresh_token
 
-    bogus, _, _ = create_refresh_token(uuid.uuid4())
+    bogus, _, _ = create_refresh_token(uuid.uuid4(), sid=uuid.uuid4())
     resp = await _post_refresh(raw_client, bogus)
     assert resp.status_code == 401

@@ -7,7 +7,6 @@ from fastapi import Request
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_access_token
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.exceptions import AppError
@@ -17,12 +16,13 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.models.user import User
 from app.services.ag_ui_read_access import require_read_conversation, require_read_run
 from tests.authz.test_independent_job_authority import delegation as delegation
+from tests.login_fixture import fixture_access
 
 type Delegation = tuple[OrgContext, ConversationRun, ConversationRun, IndependentChatJob]
 
 
-def bearer(user_id: UUID) -> Request:
-    token = create_access_token(user_id)
+async def bearer(user_id: UUID) -> Request:
+    token = await fixture_access(user_id)
     return Request({"type": "http", "headers": [(b"authorization", f"Bearer {token}".encode())]})
 
 
@@ -57,7 +57,7 @@ async def test_job_history_reattach_rechecks_source_lineage_and_live_parent_gran
     db.add_all([valid, unrelated])
     await db.commit()
 
-    request = bearer(context.user_id)
+    request = await bearer(context.user_id)
     child = await require_read_conversation(
         db, request=request, context=context, conversation_id=job.child_conversation_id
     )
@@ -99,13 +99,13 @@ async def test_poll_revalidates_expiry_even_with_cached_request_actor(
     db: AsyncSession, delegation: Delegation, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     context, parent, _, _ = delegation
-    request = bearer(context.user_id)
+    request = await bearer(context.user_id)
     actor = await require_read_conversation(
         db, request=request, context=context, conversation_id=parent.conversation_id
     )
     assert actor.id == parent.conversation_id
     monkeypatch.setattr(settings, "access_token_expire_minutes", -5)
-    expired = bearer(context.user_id)
+    expired = await bearer(context.user_id)
     expired.state.current_user = request.state.current_user
     with pytest.raises(AppError) as denied:
         await require_read_conversation(

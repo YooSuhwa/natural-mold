@@ -7,13 +7,13 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_csrf_token
 from app.authz.trigger_scope import require_trigger_actor
 from app.config import settings
 from app.exceptions import NotFoundError
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.services.trigger_conversation_runtime import resolve_schedule_conversation
+from tests.login_fixture import fixture_csrf
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.test_ag_ui_v1_read_recovery import _sign_in
 
@@ -23,8 +23,8 @@ async def test_room_attempt_is_ineligible_as_a_selected_schedule_target(
 ) -> None:
     rows = await seed_unit_room_execution(db)
     await db.commit()
-    _sign_in(raw_client)
-    csrf = create_csrf_token(rows.actor.user_id)
+    await _sign_in(raw_client)
+    csrf = fixture_csrf(rows.actor.user_id)
     raw_client.cookies.set(settings.cookie_name_csrf, csrf)
     raw_client.headers["X-CSRF-Token"] = csrf
 
@@ -95,7 +95,7 @@ async def test_room_bound_schedule_and_firings_do_not_appear_in_personal_history
         )
     )
     await db.commit()
-    _sign_in(raw_client)
+    await _sign_in(raw_client)
     for path in ("/api/triggers", f"/api/agents/{rows.agent.id}/triggers"):
         response = await raw_client.get(path)
         assert response.status_code == 200, response.text
