@@ -55,6 +55,11 @@ async def test_edit_conflict_replay_copy_restore_and_cancel(
     copy, params = await stage("copy")
     copied = (await client.post(copy + "/commit", json=params)).json()
     assert copied["artifact_id"] != aid and copied["version_number"] == 1
+    copied_url = f"/api/artifacts/{copied['artifact_id']}"
+    assert (await client.get(copied_url + "/download")).content == original
+    items = (await client.get(f"/api/conversations/{cid}/artifacts")).json()
+    names = {item["id"]: item["display_name"] for item in items}
+    assert names[copied["artifact_id"]] == names[aid]
     restore, params = await stage("restore", saved.json()["version_id"], restore_version_id=v1)
     restored = (await client.post(restore + "/commit", json=params)).json()
     assert restored["version_number"] == 3
@@ -224,3 +229,57 @@ async def test_interrupted_proposal_object(
         assert not path.exists()
         assert (await client.get(link)).status_code == 410
     assert (await client.get(url + "/download")).content == source
+
+
+@pytest.mark.asyncio
+async def test_saved_card_survives_lost_response_in_another_private_chat(
+    client, tmp_path, monkeypatch
+):
+    from fastapi import HTTPException
+
+    from app.services.artifacts import proposals
+    from tests.integration._seed import seed_conversation_with_agent
+
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "artifacts"))
+    cid, aid = await _create_artifact(tmp_path)
+    dest = await seed_conversation_with_agent()
+    url = f"/api/artifacts/{aid}"
+    listing = f"/api/conversations/{dest}/artifacts"
+    base = (await client.get(url + "/versions")).json()["items"][0]["version_id"]
+    body = {
+        "mode": "edit",
+        "base_version_id": base,
+        "target_conversation_id": str(dest),
+        "request_id": str(uuid.uuid4()),
+        "changes": [{"op": "replace", "before": "hello", "value": "revision"}],
+    }
+    stage = await client.post(url + "/proposals", json=body)
+    assert stage.status_code == 202
+    assert (await client.get(listing)).json() == []
+    data = stage.json()
+    path = url + "/proposals/" + data["proposal_id"]
+    confirm = {k: data[k] for k in ("request_id", "base_version_id", "digest")}
+    save = proposals.confirm
+
+    async def disconnect(*args, **kwargs):
+        result, created = await save(*args, **kwargs)
+        assert created and result["version_number"] == 2
+        raise HTTPException(503, "response interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(proposals, "confirm", disconnect)
+        assert (await client.post(path + "/commit", json=confirm)).status_code == 503
+    result = (await client.get(path)).json()["result"]
+    for _ in range(2):
+        [card] = (await client.get(listing)).json()
+        assert card["id"] == aid and card["version_id"] == result["version_id"]
+        assert card["conversation_id"] == cid
+        assert (
+            hashlib.sha256((await client.get(card["download_url"])).content).hexdigest()
+            == result["sha256"]
+        )
+        replay = await client.post(path + "/commit", json=confirm)
+        assert replay.status_code == 200 and replay.json() == result
+    assert len((await client.get(url + "/versions")).json()["items"]) == 2
+    assert (await client.delete(f"/api/conversations/{cid}/artifacts/{aid}")).status_code == 204
+    assert (await client.get(listing)).json() == []

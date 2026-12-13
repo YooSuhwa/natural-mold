@@ -139,6 +139,12 @@ async def test_public_share_artifacts_list_and_content(
     listed_item = listed.json()[0]
     public_base_url = f"/api/shares/{token}/artifacts/{artifact_id}"
     assert listed_item["id"] == artifact_id
+    for action in ("proposals", "proposals/" + str(uuid.uuid4()) + "/commit"):
+        assert (await client.post(public_base_url + "/" + action, json={})).status_code in {
+            404,
+            405,
+        }
+    assert (await client.delete(public_base_url)).status_code in {404, 405}
     assert listed_item["url"] == public_base_url
     assert listed_item["preview_url"] == f"{public_base_url}/content"
     assert listed_item["download_url"] == f"{public_base_url}/download"

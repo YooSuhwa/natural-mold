@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.artifact_scope import readable_artifact_predicate
+from app.authz.artifact_scope import private_artifact_predicate, readable_artifact_predicate
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import (
@@ -21,7 +21,10 @@ from app.authz.private_actor import (
     require_private_actor,
     resolve_private_actor,
 )
-from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+from app.authz.published_conversation import PublishedConversationContext
+from app.authz.scoping import private_scope_predicate
+from app.models.conversation import Conversation
+from app.models.conversation_artifact import ArtifactProposal, ArtifactVersion, ConversationArtifact
 from app.models.message_event import MessageEvent
 from app.schemas.artifact import (
     ArtifactKindStat,
@@ -70,15 +73,30 @@ async def list_conversation_artifacts(
     conversation_id: uuid.UUID,
 ) -> list[ArtifactSummary]:
     await require_private_actor(db, context)
+    local = ConversationArtifact.conversation_id == conversation_id
+    visible = and_(local, await readable_artifact_predicate(db, context, local))
+    if not isinstance(context, PublishedConversationContext):
+        saved_here = (
+            select(ArtifactProposal.id)
+            .join(Conversation, Conversation.id == ArtifactProposal.target_id)
+            .where(
+                ArtifactProposal.target_id == conversation_id,
+                ArtifactProposal.artifact_id == ConversationArtifact.id,
+                ArtifactProposal.mode.in_(("edit", "restore")),
+                ArtifactProposal.result.is_not(None),
+                Conversation.source == "ui",
+                private_scope_predicate(Conversation, context),
+            )
+            .correlate(ConversationArtifact)
+            .exists()
+        )
+        visible = or_(visible, and_(private_artifact_predicate(context), saved_here))
     artifacts = (
         (
             await db.execute(
                 select(ConversationArtifact)
                 .where(
-                    await readable_artifact_predicate(
-                        db, context, ConversationArtifact.conversation_id == conversation_id
-                    ),
-                    ConversationArtifact.conversation_id == conversation_id,
+                    visible,
                     ConversationArtifact.status != "deleted",
                 )
                 .order_by(
