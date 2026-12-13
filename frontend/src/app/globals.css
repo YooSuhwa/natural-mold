@@ -1813,18 +1813,6 @@
     animation-delay: 0.3s;
   }
 
-  .moldy-docx-viewport .moldy-docx-wrapper {
-    padding: 6px !important;
-    max-width: 100%;
-  }
-
-  .moldy-docx-viewport .moldy-docx-wrapper > section.moldy-docx {
-    flex-shrink: 0;
-    overflow: visible;
-    margin-inline: auto;
-    box-sizing: border-box;
-  }
-
   .moldy-docx-wrapper .moldy-docx h1,
   .moldy-docx-wrapper .moldy-docx h2,
   .moldy-docx-wrapper .moldy-docx h3,

@@ -514,13 +514,19 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 request if expanded is None else request.override(messages=expanded)
             )
         evidence = await self._documents.fit(request, expanded, self._files, self._window)
+        supplied_images = {
+            file.digest or file.id
+            for item in evidence
+            if item["ref"].get("form") == "image"
+            and not item.get("omitted_reason")
+            and (file := self._files.get(item["ref"]["id"]))
+        }
         unavailable = set()
         choices = {}
         for key, ref in active.items():
             if ref["form"] == "image":
-                if key not in self._files or any(
-                    item["ref"]["id"] == key and item.get("omitted_reason") for item in evidence
-                ):
+                image = self._files.get(key)
+                if not image or (image.digest or image.id) not in supplied_images:
                     unavailable.add(key)
                 continue
             block = self._blocks.get(key, {}).get("text", "")
@@ -543,6 +549,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 item["partial"] = True
             if (
                 key in active
+                and active[key]["form"] != "image"
                 and item.get("omitted_reason") in {"budget", "unavailable"}
                 and not any(
                     ev["ref"]["id"] == key and not ev.get("omitted_reason") for ev in evidence
@@ -567,7 +574,8 @@ class AttachmentInputMiddleware(AgentMiddleware):
                         and item.get("page")
                         and item["ref"]["id"] in active
                     ):
-                        missing[item["ref"]["id"]] = [item["page"]]
+                        key = item["ref"]["id"]
+                        missing[key] = sorted({*missing.get(key, []), item["page"]})
                 await self._hold(list(active), choices, missing)
             message = "필요한 문서를 모두 읽지 못해 답변을 보류했습니다. "
             if not self._window:

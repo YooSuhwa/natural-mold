@@ -124,6 +124,15 @@ class Delivery:
     receipts: list[dict[str, Any]] = field(default_factory=list)
     supplied: dict[tuple[str, str, int | None, str | None, bool], str] = field(default_factory=dict)
 
+    def allow_image(self) -> bool:
+        from app.agent_runtime.attachment_contract import MAX_IMAGES_PER_CALL
+
+        if self.images >= MAX_IMAGES_PER_CALL or self.remaining < 2048:
+            return False
+        self.images += 1
+        self.remaining -= 2048
+        return True
+
     def omit(
         self, key: str, reason: str, location: int | None = None, selection: str | None = None
     ) -> None:
@@ -271,7 +280,7 @@ class DocumentTools:
                     and block.get("type") == "image"
                     and key not in seen
                 ):
-                    if state.remaining < 2048:
+                    if not state.allow_image():
                         state.omit(key, "budget")
                         blocks[offset + position] = {
                             "type": "text",
@@ -279,8 +288,6 @@ class DocumentTools:
                         }
                         seen.add(key)
                         continue
-                    state.remaining -= 2048
-                    state.images += 1
                     state.receipts.append(
                         {"ref": dict(ref), "alias": self.alias(key), "page": None, "partial": False}
                     )
@@ -354,8 +361,6 @@ class DocumentTools:
         files: dict[str, AttachmentFile],
         original: Any,
     ) -> None:
-        from app.agent_runtime.attachment_contract import MAX_IMAGES_PER_CALL
-
         key, result, location, selection, image = self.handles[original.content]
         expanded[index] = original.model_copy(update={"content": "[document result unavailable]"})
         if key not in files or key in self.restricted:
@@ -373,11 +378,7 @@ class DocumentTools:
             )
             return
         if image:
-            if (
-                self.inputs.supports_vision is not True
-                or state.images >= MAX_IMAGES_PER_CALL
-                or state.remaining < 2048
-            ):
+            if self.inputs.supports_vision is not True or not state.allow_image():
                 state.omit(
                     key,
                     "vision" if self.inputs.supports_vision is not True else "budget",
@@ -385,8 +386,6 @@ class DocumentTools:
                     selection,
                 )
                 return
-            state.images += 1
-            state.remaining -= 2048
             partial = False
             expanded[index] = original.model_copy(
                 update={"content": [{"type": "image", "base64": result, "mime_type": "image/jpeg"}]}

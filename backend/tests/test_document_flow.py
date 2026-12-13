@@ -310,7 +310,7 @@ async def test_version_routes(client, tmp_path: Path, monkeypatch: pytest.Monkey
 
 @pytest.mark.asyncio
 async def test_failed_document_reselection_requires_original_digest(
-    db: AsyncSession, tmp_path: Path
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.models.conversation_run import ConversationRun
     from app.services.chat.document_inputs import previous_documents
@@ -338,6 +338,15 @@ async def test_failed_document_reselection_requires_original_digest(
     await db.flush()
     status = (await run_documents(db, context, cid, rid))["items"][0]
     assert status["retry_reference"] == {"kind": "file", "id": key, "label": rec.filename}
+    monkeypatch.setattr("app.config.settings.document_read_v2", False)
+    rec.mime_type = "application/pdf"
+    run.metadata_json = {
+        **(run.metadata_json or {}),
+        "attachment_inputs": {"items": [{**ref, "form": "pdf", "mime_type": "application/pdf"}]},
+    }
+    await db.flush()
+    stopped = (await run_documents(db, context, cid, rid))["items"][0]
+    assert not stopped["retryable"] and "retry_reference" not in stopped
     failed: set[str] = set()
     await previous_documents(db, context, cid, failed=failed)
     assert failed == {key}

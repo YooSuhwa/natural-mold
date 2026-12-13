@@ -123,7 +123,16 @@ async def run_documents(
     if not run:
         raise file_not_found()
     from app.services.chat.document_inputs import retry_reference
+    from app.services.chat_resource_context_sources import is_textual_mime
+    from app.services.document_jobs import enabled_formats
+    from app.storage.document_formats import DOCUMENT_MIMES
 
+    manifest = (run.metadata_json or {}).get("attachment_inputs", {})
+    types = {
+        entry["id"]: entry["mime_type"]
+        for entry in manifest.get("items", [])
+        if entry.get("mime_type")
+    }
     fields = {
         "missing_pages",
         "job_id",
@@ -145,7 +154,12 @@ async def run_documents(
         if job.get("status") == "failed" or key in (run.metadata_json or {}).get(
             "document_hold", {}
         ):
-            item["retryable"] = settings.document_read_v2 or "document_selection" not in ref
+            mime = types.get(key, "")
+            supported = mime not in DOCUMENT_MIMES.values() or mime in enabled_formats().values()
+            item["retryable"] = supported and (
+                settings.document_read_v2
+                or (is_textual_mime(mime) and "document_selection" not in ref)
+            )
             if item["retryable"]:
                 item["retry_reference"] = ref
         items.append(item)

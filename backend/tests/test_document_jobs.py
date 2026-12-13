@@ -96,6 +96,12 @@ def test_mixed_pdf_skips_native_text_and_blank_pages(tmp_path):
     path = tmp_path / "mixed.pdf"
     writer.write(path)
     assert scan_pages(path.read_bytes()) == [3]
+    for _ in range(97):
+        writer.add_blank_page(width=100, height=100)
+    writer.append(PdfReader(bitmap))
+    long = BytesIO()
+    writer.write(long)
+    assert scan_pages(long.getvalue()) == [3, 101]
     scans = {3: "금액 1,234원"}
     text, _ = _read_pdf(path, scans)
     assert "native" in text and "[2쪽]" not in text

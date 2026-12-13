@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
+import styles from './docx-preview.module.css'
 import { DocumentPreviewShell } from './document-preview-shell'
 import { useArtifactArrayBuffer } from './use-artifact-binary'
 
@@ -23,7 +24,9 @@ export function DocxPreview({ artifact }: ArtifactPreviewProps) {
       const pages = body.querySelectorAll<HTMLElement>('section.moldy-docx')
       const width = Math.max(0, ...Array.from(pages, (page) => page.offsetWidth))
       if (width && body.clientWidth) {
-        const scale = Math.min(1, Math.max(0.1, (body.clientWidth - 14) / width))
+        const wrapper = body.querySelector<HTMLElement>('.moldy-docx-wrapper')
+        const padding = wrapper ? parseFloat(getComputedStyle(wrapper).paddingInlineStart) : 0
+        const scale = Math.min(1, Math.max(0.1, (body.clientWidth - padding * 2 - 2) / width))
         for (const page of pages) page.style.zoom = `var(--docx-page-scale, ${scale})`
       }
     }
@@ -85,7 +88,10 @@ export function DocxPreview({ artifact }: ArtifactPreviewProps) {
       isLoading={binary.isLoading}
       error={error}
     >
-      <div className="moldy-docx-viewport max-h-[620px] overflow-auto bg-background p-2">
+      <div
+        data-docx-viewport
+        className={`${styles.viewport} max-h-[620px] overflow-auto bg-background p-2`}
+      >
         {isRendering ? (
           <div className="px-4 py-8 text-center text-sm text-muted-foreground">
             {artifact.display_name}

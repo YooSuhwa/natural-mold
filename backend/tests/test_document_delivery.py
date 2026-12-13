@@ -138,3 +138,53 @@ async def test_direct_image_respects_input_budget(tmp_path, window):
         handler,
     )
     handler.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_equal_images_with_distinct_ids_reach_model_once(tmp_path):
+    import uuid
+
+    from tests.test_attachment_inputs import _png
+
+    data = _png()
+    f = replace(
+        _file(tmp_path, "one.png", "image/png", data), digest=hashlib.sha256(data).hexdigest()
+    )
+    other = replace(f, id=str(uuid.uuid4()), filename="two.png")
+    files = {f.id: f, other.id: other}
+    mid = AttachmentInputMiddleware(
+        AttachmentInputs(files, True, load=AsyncMock(return_value=files), receipt=AsyncMock()),
+        context_window=64000,
+    )
+    handler = AsyncMock(return_value=AIMessage(content="ok"))
+    await mid.awrap_model_call(
+        ModelRequest(
+            model=FakeMessagesListChatModel(responses=[]),
+            messages=[_human("compare", [_ref(f, "image"), _ref(other, "image")])],
+            system_message=None,
+        ),
+        handler,
+    )
+    assert handler.await_args
+    assert (
+        sum(b.get("type") == "image" for b in handler.await_args.args[0].messages[0].content) == 1
+    )
+
+
+@pytest.mark.asyncio
+async def test_all_unread_locations_survive_explicit_page_request(tmp_path):
+    data = _pdf("native", "", "")
+    f = replace(
+        _file(tmp_path, "scan.pdf", "application/pdf", data),
+        digest=hashlib.sha256(data).hexdigest(),
+    )
+    hold = AsyncMock()
+    handler, _ = await call(
+        f,
+        "pdf",
+        question="2쪽을 확인해 줘",
+        recognize=AsyncMock(return_value={2: "OCR failed", 3: "OCR failed"}),
+        hold=hold,
+    )
+    handler.assert_not_awaited()
+    assert hold.await_args and hold.await_args.args[2][f.id] == [2, 3]

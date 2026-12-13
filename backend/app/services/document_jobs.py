@@ -146,8 +146,6 @@ def scan_pages(data: bytes) -> list[int]:
     pages = []
     readable = False
     for i, page in enumerate(reader.pages, 1):
-        if i > 100:
-            break
         if (page.extract_text() or "").strip():
             readable = True
             continue
@@ -157,7 +155,7 @@ def scan_pages(data: bytes) -> list[int]:
             obj.get_object().get("/Subtype") == "/Image" for obj in objects.get_object().values()
         ):
             pages.append(i)
-    if not readable and not pages and len(reader.pages) <= 100:
+    if not readable and not pages:
         raise ValueError("Empty PDF")
     return pages
 
