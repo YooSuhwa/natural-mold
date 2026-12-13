@@ -20,6 +20,30 @@ from app.schemas.memory import AgentMemorySettingsUpdate
 from app.services import audit_service
 
 
+async def peek_agent_settings(
+    db: AsyncSession, agent_id: uuid.UUID, context: OrgContext
+) -> AgentMemorySettings | None:
+    await resolve_private_actor(
+        db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
+    )
+    row = (
+        await db.execute(
+            select(Agent.id, AgentMemorySettings)
+            .outerjoin(AgentMemorySettings, AgentMemorySettings.agent_id == Agent.id)
+            .where(Agent.id == agent_id, private_scope_predicate(Agent, context))
+            .execution_options(autoflush=False, populate_existing=True)
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    defaults = {
+        c.key: c.default.arg
+        for c in AgentMemorySettings.__table__.columns
+        if c.default is not None and not callable(c.default.arg)
+    }
+    return row[1] or AgentMemorySettings(agent_id=agent_id, **defaults)
+
+
 async def _owned_settings(
     db: AsyncSession, agent_id: uuid.UUID, context: OrgContext
 ) -> tuple[AgentMemorySettings | None, bool]:
