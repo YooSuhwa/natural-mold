@@ -336,7 +336,7 @@ function ApprovalFields({
       control.current?.focus()
     }
   }, [reviewing, restoreFocus])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (reviewing && !submitting)
       panel.current?.querySelector<HTMLElement>('input:not([type="checkbox"]),textarea')?.focus()
   }, [reviewing, submitting])

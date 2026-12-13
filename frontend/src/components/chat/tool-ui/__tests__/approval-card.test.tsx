@@ -1,5 +1,5 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { Profiler, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { HiTLContext, type HiTLContextValue } from '@/lib/chat/hitl-context'
@@ -784,14 +784,16 @@ describe('ApprovalCard', () => {
       .fn()
       .mockRejectedValueOnce(new Error('retry'))
       .mockResolvedValue(undefined)
-    renderCard(
-      {
-        approval_id: 'rejection-failure',
-        tool_name: 'write_file',
-        tool_args: { file_path: 'report.md' },
-        allowed_decisions: ['approve', 'reject'],
-      },
-      { onResumeDecisions, refreshPending: vi.fn() },
+    let focusAtFailure: Element | null = null
+    function captureFocus() {
+      if (screen.queryByRole('alert')) focusAtFailure ??= document.activeElement
+    }
+    render(
+      <HiTLContext.Provider value={{ onResumeDecisions, refreshPending: vi.fn() }}>
+        <Profiler id="rejection" onRender={captureFocus}>
+          <PendingApproval />
+        </Profiler>
+      </HiTLContext.Provider>,
     )
     fireEvent.click(screen.getByText('reject'))
     const reason = () => screen.getByRole('textbox', { name: 'rejectReasonLabel' })
@@ -799,6 +801,7 @@ describe('ApprovalCard', () => {
     fireEvent.click(screen.getByText('rejectConfirm'))
     expect(await screen.findByRole('alert')).toHaveTextContent('resumeFailed')
     expect(reason()).toHaveValue('수정이 필요해요')
+    expect(focusAtFailure).toBe(reason())
     expect(reason()).toHaveFocus()
     expect(screen.queryByText('approve')).toBeNull()
     expect(onResumeDecisions).toHaveBeenCalledTimes(1)
