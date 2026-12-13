@@ -13,6 +13,18 @@ const invalidJson = Symbol('invalid JSON')
 const examples = (items) => ({ agent: { new: { examples: { items } } } })
 const validExample = { emoji: '🌱', label: 'Title', text: 'A prompt' }
 const cases = [
+  ['empty state key as text', { emptyState: '대화를 시작해 보세요.' }, { emptyState: 'Empty State' }, /emptyState.*unfinished/],
+  ['label key as text', { intervalLabel: '실행 간격' }, { intervalLabel: 'Interval Label' }, /intervalLabel.*unfinished/],
+  ['valid action text', { newConversation: '새 대화' }, { newConversation: 'New conversation' }],
+  ['unfinished hint', { placeholder: '검색' }, { placeholder: 'Placeholder' }, /placeholder.*unfinished/],
+  ['humanized key', { rejectReasonPlaceholder: '이유' }, { rejectReasonPlaceholder: 'Reject Reason Placeholder' }, /rejectReasonPlaceholder.*unfinished/],
+  ['valid hint', { searchPlaceholder: '검색' }, { searchPlaceholder: 'Search tools' }],
+  ['literal word in text', { hint: '예시' }, { hint: 'Insert a placeholder' }],
+  ['missing argument',{line:'{name}'},{line:'No name'},/line.*arguments/],
+  ['wrong argument type',{line:'{date, date}'},{line:'{date}'},/line.*arguments/],
+  ['malformed argument',{line:'{name}'},{line:'{name'},/line.*ICU/],
+  ['localized plural',{line:'{n}개'},{line:'{n, plural, one {# item} other {# items}}'}],
+  ['nested argument',{line:'{n, plural, other {{name}}}'},{line:'{n, plural, other {Items}}'},/line.*arguments/],
   ['localized example prompts', examples([validExample]), examples([])],
   ['invalid raw field', examples([{ ...validExample, text: 5 }]), examples([]), /items\[0\]\.text/],
   ['raw field must stay an array', examples('Text'), examples([]), /ko\.json: .*items/],
