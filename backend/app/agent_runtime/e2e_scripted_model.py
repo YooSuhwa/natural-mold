@@ -48,6 +48,10 @@ from app.seed.e2e_examples import EXAMPLES
 logger = logging.getLogger(__name__)
 
 SCRIPTED_DOCUMENT_COMMANDS: dict[str, dict[str, str]] = {
+    "E2E_MARKDOWN_FILE": {
+        "skill_directory": "/skills/markdown-document",
+        "command": "python scripts/generate.py --input examples/notice.json --output notice.md",
+    },
     "E2E_DOCX": {
         "skill_directory": "/skills/docx-document",
         "command": (

@@ -21,6 +21,7 @@ const ARTIFACT_TIMEOUT_MS = 75_000
 const SLOW_ARTIFACT_TIMEOUT_MS = 120_000
 
 const SKILL_SLUGS = [
+  'markdown-document',
   'docx-document',
   'xlsx-spreadsheet',
   'pptx-presentation',
@@ -390,6 +391,18 @@ test.describe('Document artifact viewers', () => {
 
   test('generates and previews DOCX, XLSX, PPTX, and HWPX artifacts', async ({ page, errors }) => {
     const cases: ViewerCase[] = [
+      {
+        marker: 'E2E_MARKDOWN_FILE',
+        skill: 'markdown-document',
+        filename: 'notice.md',
+        extension: 'md',
+        verify: async (viewerPage) => {
+          const viewer = artifactViewerPanel(viewerPage, 'notice.md')
+          await expect(viewer.getByText('봄 행사 안내')).toBeVisible()
+          await expect(viewer.getByText('담당자 이서준')).toBeVisible()
+          await expect(viewer.getByText('행사일 2027-03-04')).toBeVisible()
+        },
+      },
       {
         marker: 'E2E_DOCX',
         skill: 'docx-document',

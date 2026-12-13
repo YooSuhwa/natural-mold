@@ -73,7 +73,7 @@ JS_DOCUMENT_EXECUTION_PROFILE: dict[str, Any] = {
     "timeout_seconds": 120,
 }
 
-PATENT_HWPX_EXECUTION_PROFILE: dict[str, Any] = {
+PYTHON_DOCUMENT_EXECUTION_PROFILE: dict[str, Any] = {
     "support_level": "ready_python",
     "runners": ["python"],
     "requires_python": True,
@@ -93,6 +93,18 @@ OPENWIKI_EXECUTION_PROFILE: dict[str, Any] = {
 }
 
 DOCUMENT_SKILL_SPECS: list[dict[str, Any]] = [
+    {
+        "slug": "markdown-document",
+        "name": "Markdown Document",
+        "description": "Create a downloadable Markdown document from a finished draft.",
+        "skill_dir": _PACKAGE_ROOT / "markdown-document",
+        "categories": ["document"],
+        "tags": ["markdown", "document"],
+        "runtime": "python",
+        "artifact_extensions": ["md"],
+        "execution_profile": PYTHON_DOCUMENT_EXECUTION_PROFILE,
+        "release_notes": "Publish validated Markdown drafts as new documents.",
+    },
     {
         "slug": "docx-document",
         "name": "DOCX Document",
@@ -140,7 +152,7 @@ DOCUMENT_SKILL_SPECS: list[dict[str, Any]] = [
         "tags": ["hwpx", "patent", "korean"],
         "runtime": "python",
         "artifact_extensions": ["hwpx"],
-        "execution_profile": PATENT_HWPX_EXECUTION_PROFILE,
+        "execution_profile": PYTHON_DOCUMENT_EXECUTION_PROFILE,
         "release_notes": "Initial built-in Korean patent HWPX generation skill.",
     },
     {
@@ -586,6 +598,6 @@ __all__ = [
     "IMAGE_SKILL_REQUIREMENTS",
     "JS_DOCUMENT_EXECUTION_PROFILE",
     "OPENWIKI_EXECUTION_PROFILE",
-    "PATENT_HWPX_EXECUTION_PROFILE",
+    "PYTHON_DOCUMENT_EXECUTION_PROFILE",
     "seed_default_marketplace_skills",
 ]

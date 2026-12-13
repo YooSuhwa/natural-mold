@@ -26,6 +26,7 @@ def test_patent_template_has_no_static_previews() -> None:
 @pytest.mark.parametrize(
     ("slug", "runner", "extension"),
     [
+        ("markdown-document", "python", "md"),
         ("docx-document", "node", "docx"),
         ("xlsx-spreadsheet", "node", "xlsx"),
         ("pptx-presentation", "node", "pptx"),

@@ -8,6 +8,7 @@ result.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -55,6 +56,11 @@ from app.services.artifacts.summary import (
     _summary_from_artifact,
 )
 from app.services.conversation_run_fence import RunFence, current_run_fence, lock_run_fence
+from app.services.document_generation import (
+    generation_receipt,
+    recover_pending,
+    validate_document_output,
+)
 
 ARTIFACT_SOURCE_TOOL_NAMES = frozenset({"execute_in_skill", "write_file", "edit_file"})
 
@@ -90,7 +96,10 @@ class ArtifactDeltaRecorder:
             await validated_artifact_conversation(
                 db, self.context.conversation_id, self.context.org_context
             )
-        self._snapshot = await snapshot_output_dir(self.context.output_dir, hash_files=False)
+        snapshot = await snapshot_output_dir(self.context.output_dir, hash_files=False)
+        self._snapshot = await asyncio.to_thread(
+            recover_pending, snapshot, self.context.assistant_msg_id
+        )
 
     async def collect_after_tool_result(
         self,
@@ -110,8 +119,8 @@ class ArtifactDeltaRecorder:
             )
         after = await snapshot_output_dir(self.context.output_dir, previous=self._snapshot)
         deltas = diff_snapshots(self._snapshot, after)
-        self._snapshot = after
         if not deltas:
+            self._snapshot = after
             return []
 
         async with self.session_factory() as db:
@@ -124,6 +133,7 @@ class ArtifactDeltaRecorder:
                 fence=self._fence,
             )
             await db.commit()
+            self._snapshot = after
             return events
 
 
@@ -204,6 +214,17 @@ async def ingest_changed_files(
             )
         ).scalar_one_or_none()
 
+        managed = not goal_output_receipt and await asyncio.to_thread(
+            validate_document_output, state, context.assistant_msg_id, sha256
+        )
+        if managed and existing is not None:
+            from app.models.document_generation_output import DocumentGenerationOutput
+
+            receipt = await db.get(DocumentGenerationOutput, existing.id)
+            if receipt is None or receipt.checked_sha256 != sha256:
+                raise ValueError("Conflicting document publication")
+            # Never update the current head or resurrect canceled/deleted documents on retry.
+            continue
         if (
             existing is not None
             and goal_output_receipt
@@ -284,6 +305,8 @@ async def ingest_changed_files(
             tenant_id=context.org_context.tenant_id,
             object_version_id=version_id if fence is not None else None,
         )
+        if managed and (stored.path is None or await _sha256_file(stored.path) != sha256):
+            raise ValueError("Stored document did not pass validation")
         version = ArtifactVersion(
             id=version_id,
             artifact_id=artifact.id,
@@ -312,6 +335,18 @@ async def ingest_changed_files(
         artifact.linked_message_ids = context.linked_message_ids
 
         await db.flush()
+        if managed:
+            db.add(
+                generation_receipt(
+                    artifact.id,
+                    version.id,
+                    context.conversation_id,
+                    context.assistant_msg_id,
+                    normalized.logical_path,
+                    sha256,
+                )
+            )
+            await db.flush()
         summary = await _summary_from_artifact(db, artifact)
         events.append(_file_event_payload(op, summary).model_dump(mode="json"))
 

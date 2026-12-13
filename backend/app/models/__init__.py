@@ -48,6 +48,7 @@ from app.models.credential_oauth_state import CredentialOAuthState
 from app.models.daily_spend_agent import DailySpendAgent
 from app.models.daily_spend_model import DailySpendModel
 from app.models.daily_spend_user import DailySpendUser
+from app.models.document_generation_output import DocumentGenerationOutput
 from app.models.emergency_stop import EmergencyStop
 from app.models.goal_sandbox import GoalSandbox, GoalSandboxRead
 from app.models.guardrail_event import GuardrailEvent
@@ -199,6 +200,7 @@ __all__ = [
     "ImageDescriptionCharge",
     "Conversation",
     "ConversationArtifact",
+    "DocumentGenerationOutput",
     "ConversationChildInstruction",
     "ConversationChildTask",
     "ConversationGoal",

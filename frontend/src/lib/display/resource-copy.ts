@@ -1,4 +1,8 @@
 const systemSkills: Record<string, { name: string; description: string }> = {
+  'markdown-document': {
+    name: 'Markdown Document',
+    description: 'Create a downloadable Markdown document from a finished draft.',
+  },
   'docx-document': {
     name: 'DOCX Document',
     description: 'Generate DOCX report artifacts from structured content.',

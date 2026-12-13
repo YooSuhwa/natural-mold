@@ -208,6 +208,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             "SKILL_OUTPUT_DIR": out,
             "OUTPUTS_DIR": out,
         }
+        if descriptor.slug == "markdown-document" and ctx.goal_sandbox_run_id and not sandboxed:
+            env["MOLDY_DOCUMENT_RUN"] = ctx.goal_sandbox_run_id
         if not sandboxed:
             env["PATH"] = os.environ.get("PATH", "/usr/bin:/usr/local/bin")
             node_modules = _resolve_skill_node_modules()
