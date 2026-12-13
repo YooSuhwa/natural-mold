@@ -218,7 +218,7 @@ class DocumentTools:
         state = Delivery(
             sources,
             input_limit(window, request),
-            sum(ref.get("form") == "image" for ref in sources.values()),
+            0,
         )
         seen = set()
         latest = next(
@@ -271,6 +271,16 @@ class DocumentTools:
                     and block.get("type") == "image"
                     and key not in seen
                 ):
+                    if state.remaining < 2048:
+                        state.omit(key, "budget")
+                        blocks[offset + position] = {
+                            "type": "text",
+                            "text": "[image budget unavailable]",
+                        }
+                        seen.add(key)
+                        continue
+                    state.remaining -= 2048
+                    state.images += 1
                     state.receipts.append(
                         {"ref": dict(ref), "alias": self.alias(key), "page": None, "partial": False}
                     )
@@ -354,6 +364,8 @@ class DocumentTools:
             state.omit(key, "budget", location, selection)
             return
         current = await self.file(self.aliases[key])
+        if current.digest and key in state.sources:
+            state.sources[key].setdefault("content_sha256", current.digest)
         token = state.segment(current, location, selection, image)
         if (location or selection) and token in state.supplied:
             expanded[index] = original.model_copy(
@@ -448,8 +460,11 @@ class DocumentTools:
         @tool
         async def read_sheet(alias: str, sheet: str, address: str) -> str:
             """Read XLSX A1:C120 incl. hidden rows. Null sum is unverified."""
+            from app.services.document_jobs import enabled_formats
+
             file = await self.file(alias)
-            if not file.filename.lower().endswith(".xlsx"):
+
+            if "xlsx" not in enabled_formats() or not file.filename.lower().endswith(".xlsx"):
                 raise ValueError("Expected XLSX")
             data = await asyncio.to_thread(file.path.read_bytes)
             return self.handle(

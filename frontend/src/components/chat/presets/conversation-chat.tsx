@@ -115,7 +115,11 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
       <EvidenceLinks evidence={evidence} />
       {jobs.data?.items.map((job, index) => (
         <span className="mr-2" key={job.job_id ?? index}>
+          {job.filename ? job.filename + ' · ' : null}
           {tDocuments(job.status)}
+          {job.missing_pages?.length
+            ? tDocuments('missingPages', { pages: job.missing_pages.join(', ') })
+            : null}
         </span>
       ))}
     </div>

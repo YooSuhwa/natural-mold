@@ -144,10 +144,12 @@ def scan_pages(data: bytes) -> list[int]:
 
     reader = PdfReader(io.BytesIO(data))
     pages = []
+    readable = False
     for i, page in enumerate(reader.pages, 1):
         if i > 100:
             break
         if (page.extract_text() or "").strip():
+            readable = True
             continue
         resources = page.get("/Resources")
         objects = resources.get_object().get("/XObject") if resources else None
@@ -155,6 +157,8 @@ def scan_pages(data: bytes) -> list[int]:
             obj.get_object().get("/Subtype") == "/Image" for obj in objects.get_object().values()
         ):
             pages.append(i)
+    if not readable and not pages and len(reader.pages) <= 100:
+        raise ValueError("Empty PDF")
     return pages
 
 
@@ -313,13 +317,21 @@ class DocumentJobs:
         self.conversation_id = conversation_id
         self.run_id = run_id
 
-    async def hold(self, keys: list[str], choices: dict[str, str]) -> None:
-        await self._persist([], keys, choices)
+    async def hold(
+        self, keys: list[str], choices: dict[str, str], missing: dict[str, list[int]] | None = None
+    ) -> None:
+        await self._persist([], keys, choices, missing)
 
     async def receipt(self, items: list[dict]) -> None:
         await self._persist(items, [], {})
 
-    async def _persist(self, items: list[dict], keys: list[str], choices: dict[str, str]) -> None:
+    async def _persist(
+        self,
+        items: list[dict],
+        keys: list[str],
+        choices: dict[str, str],
+        missing: dict[str, list[int]] | None = None,
+    ) -> None:
         async with tenant_sessions(self.context)() as db:
             run = await db.scalar(
                 select(ConversationRun)
@@ -348,6 +360,9 @@ class DocumentJobs:
                         "revision": prior.get("revision", 0) + 1,
                         "retryable": True,
                     }
+                    job["missing_pages"] = (missing or {}).get(key, [])
+                    if key not in choices and job["status"] in {"ready", "ocr_ready"}:
+                        job["status"] = "failed"
                     jobs[key] = job
                     held[key] = {
                         "job_id": job["job_id"],

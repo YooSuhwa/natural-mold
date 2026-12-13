@@ -254,3 +254,16 @@ async def test_message_evidence_is_not_overwritten_by_a_later_answer(monkeypatch
         for mid, reason in zip(ids, ["budget", "vision"], strict=True):
             response = await message_evidence(db, jobs.context, jobs.conversation_id, mid)
             assert response["items"][0]["omitted_reason"] == reason
+
+
+@pytest.mark.asyncio
+async def test_empty_pdf_cannot_be_ready(monkeypatch, tmp_path):
+    jobs = await worker(monkeypatch)
+    path = tmp_path / "blank.pdf"
+    data = _pdf("")
+    await asyncio.to_thread(path.write_bytes, data)
+    assert await jobs.recognize("blank", path, hashlib.sha256(data).hexdigest()) == {}
+    async with TestSession() as session:
+        run = await session.get(ConversationRun, jobs.run_id)
+        assert run and run.metadata_json
+        assert run.metadata_json["document_jobs"]["blank"]["status"] == "failed"

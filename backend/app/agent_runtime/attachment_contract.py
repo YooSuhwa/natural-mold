@@ -56,7 +56,7 @@ class AttachmentInputs:
     render: Callable[[bytes, int], Awaitable[str]] | None = None
     recognize: Callable[[str, Path, str | None], Awaitable[dict[int, str]]] | None = None
     parse: Callable[[str, Path, str, str, str | None], Awaitable[str]] | None = None
-    hold: Callable[[list[str], dict[str, str]], Awaitable[None]] | None = None
+    hold: Callable[[list[str], dict[str, str], dict[str, list[int]]], Awaitable[None]] | None = None
     skipped: frozenset[str] = frozenset()
 
 

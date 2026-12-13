@@ -193,6 +193,7 @@ class ChatResourceContextResolver:
     async def _freeze_loaded(self, loaded: LoadedResource) -> FrozenChatResource:
         document = self._dependencies.defer_documents and (
             loaded.reference.kind in {"artifact", "file"}
+            and (settings.document_read_v2 or loaded.path is not None)
         )
         if loaded.reference.document_selection and (not document or not settings.document_read_v2):
             raise ResourceContextNotFoundError()

@@ -18,6 +18,8 @@ export function useDocumentStatus(
       apiFetch<{
         items: Array<{
           job_id?: string
+          filename?: string
+          missing_pages?: number[]
           retry_reference?: ResourceContextReference
           status:
             | 'ready'

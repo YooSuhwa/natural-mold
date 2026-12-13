@@ -137,6 +137,15 @@ async def check_selection(
     raise ResourceContextNotFoundError()
 
 
+def _document_source(run: ConversationRun, item: dict) -> dict:
+    return {
+        "source_id": item["id"],
+        "source_conversation": str(run.conversation_id),
+        "document_kind": "file",
+        **item,
+    }
+
+
 async def retry_reference(
     db: AsyncSession, context: OrgContext, run: ConversationRun, key: str
 ) -> dict | None:
@@ -144,12 +153,7 @@ async def retry_reference(
     for item in manifest.get("items", []):
         if item.get("id") != key or not item.get("content_sha256"):
             continue
-        ref = {
-            "source_id": key,
-            "source_conversation": str(run.conversation_id),
-            "document_kind": "file",
-            **item,
-        }
+        ref = _document_source(run, item)
         try:
             file = (await resolve_documents(db, context, [ref]))[key]
         except (OSError, ValueError, ResourceContextNotFoundError):
@@ -216,7 +220,7 @@ async def resolve_documents(
                 object_key=version.object_key, tenant_id=artifact.tenant_id
             )
             mime = version.media_type(artifact)
-        if mime != ref["mime_type"] or await _sha256_file(path) != ref["content_sha256"]:
+        if mime != ref["mime_type"] or await _sha256_file(path) != ref.get("content_sha256"):
             raise ResourceContextNotFoundError()
         files[ref["id"]] = AttachmentFile(
             ref["id"], ref["filename"], mime, path, ref["content_sha256"]
@@ -239,15 +243,7 @@ async def _available(
                 raise ResourceContextNotFoundError()
             path = upload_file_path(row.storage_path, row.tenant_id)
             expected = ref.get("content_sha256") or row.content_sha256
-            actual = await _sha256_file(path)
-            if (expected and actual != expected) or (
-                not expected
-                and (
-                    row.filename != ref.get("filename")
-                    or row.mime_type != ref.get("mime_type")
-                    or (await asyncio.to_thread(path.stat)).st_size != row.size_bytes
-                )
-            ):
+            if not expected or await _sha256_file(path) != expected:
                 raise ResourceContextNotFoundError()
     except (OSError, ValueError, ResourceContextNotFoundError):
         return False
@@ -317,6 +313,17 @@ def _citation_id(run: ConversationRun, item: dict) -> str:
     )
 
 
+def _excerpt_available(ref: dict) -> bool:
+    from app.services.document_jobs import enabled_formats
+
+    if not ref.get("content_sha256") or not ref.get("filename"):
+        return False
+    ext = Path(ref["filename"]).suffix.lower().lstrip(".")
+    if ref["form"] == "document" or ext == "xlsx":
+        return enabled_formats().get(ext) == ref.get("mime_type")
+    return True
+
+
 async def read_evidence_excerpt(
     db: AsyncSession,
     context: OrgContext,
@@ -339,12 +346,9 @@ async def read_evidence_excerpt(
     ref = item["ref"]
     key = ref["id"]
     selected = item["selection"]
-    source = {
-        "source_id": key,
-        "source_conversation": str(run.conversation_id),
-        "document_kind": "file",
-        **ref,
-    }
+    source = _document_source(run, ref)
+    if not _excerpt_available(ref):
+        raise file_not_found()
     try:
         file = (await resolve_documents(db, context, [source]))[key]
         data = await asyncio.to_thread(file.path.read_bytes)
@@ -396,7 +400,9 @@ async def evidence_for_run(
         if reason := item.get("omitted_reason"):
             items.append({"citation_id": citation_id, "omitted_reason": reason})
             continue
-        if not await _available(db, context, run, ref):
+        if (selection and not _excerpt_available(ref)) or not await _available(
+            db, context, run, ref
+        ):
             items.append({"citation_id": citation_id, "omitted_reason": "unavailable"})
             continue
         url = f"/api/uploads/{key}"

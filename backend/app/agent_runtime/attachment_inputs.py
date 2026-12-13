@@ -498,7 +498,9 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 )
         latest = next((m for m in reversed(request.messages) if m.type == "human"), None)
         refs = _refs_of(latest) if latest else []
-        active = {str(r["id"]): r for r in refs if r["form"] in ("pdf", "text", "document")}
+        active = {
+            str(r["id"]): r for r in refs if r["form"] in ("pdf", "text", "document", "image")
+        }
         issues = self._incomplete | {
             key
             for key, scans in self._documents.scans.items()
@@ -515,6 +517,12 @@ class AttachmentInputMiddleware(AgentMiddleware):
         unavailable = set()
         choices = {}
         for key, ref in active.items():
+            if ref["form"] == "image":
+                if key not in self._files or any(
+                    item["ref"]["id"] == key and item.get("omitted_reason") for item in evidence
+                ):
+                    unavailable.add(key)
+                continue
             block = self._blocks.get(key, {}).get("text", "")
             if (
                 key not in self._files
@@ -544,7 +552,23 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 choices.pop(key, None)
         if unavailable:
             if self._hold:
-                await self._hold(list(active), choices)
+                missing = {
+                    key: sorted(
+                        page
+                        for page, value in scans.items()
+                        if value in OCR_FAILURES or not value.strip()
+                    )
+                    for key, scans in self._documents.scans.items()
+                    if key in active
+                }
+                for item in evidence:
+                    if (
+                        item.get("omitted_reason")
+                        and item.get("page")
+                        and item["ref"]["id"] in active
+                    ):
+                        missing[item["ref"]["id"]] = [item["page"]]
+                await self._hold(list(active), choices, missing)
             message = "필요한 문서를 모두 읽지 못해 답변을 보류했습니다. "
             if not self._window:
                 message += "모델의 입력 한도를 설정한 뒤 다시 시도해 주세요."

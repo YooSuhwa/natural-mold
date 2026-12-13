@@ -115,3 +115,26 @@ async def test_requested_blank_page_must_not_be_cited(tmp_path):
     f = _file(tmp_path, "two.pdf", "application/pdf", _pdf("first", ""))
     handler, _ = await call(f, "pdf", question="2쪽을 읽어줘")
     handler.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window", [None, 512])
+async def test_direct_image_respects_input_budget(tmp_path, window):
+    from tests.test_attachment_inputs import _png
+
+    file = _file(tmp_path, "report.png", "image/png", _png())
+    files = {file.id: file}
+    mid = AttachmentInputMiddleware(
+        AttachmentInputs(files, True, load=AsyncMock(return_value=files), receipt=AsyncMock()),
+        context_window=window,
+    )
+    handler = AsyncMock(return_value=AIMessage(content="unreachable"))
+    await mid.awrap_model_call(
+        ModelRequest(
+            model=FakeMessagesListChatModel(responses=[]),
+            messages=[_human("이 이미지는?", [_ref(file, "image")])],
+            system_message=None,
+        ),
+        handler,
+    )
+    handler.assert_not_awaited()

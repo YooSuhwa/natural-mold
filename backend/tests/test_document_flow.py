@@ -50,7 +50,10 @@ from tests.test_chat_resource_context_support import (
 
 
 @pytest.mark.asyncio
-async def test_conversation_move(db: AsyncSession, tmp_path: Path) -> None:
+async def test_conversation_move(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.config.settings.document_read_v2", True)
     seed = await seed_resource_context(db)
     rec = await seed_context_attachment(db, seed.conversation.id, tmp_path)
     p = Path(rec.storage_path)
@@ -469,7 +472,13 @@ async def test_old_approval_checks_the_original_attachment(db: AsyncSession, tmp
         }
     }
     await db.flush()
+    assert not await interrupted_documents_available(db, context, run)
+    path = Path(rec.storage_path)
+    rec.content_sha256 = hashlib.sha256(await asyncio.to_thread(path.read_bytes)).hexdigest()
+    await db.flush()
     assert await interrupted_documents_available(db, context, run)
+    await asyncio.to_thread(path.write_bytes, b"x" * rec.size_bytes)
+    assert not await interrupted_documents_available(db, context, run)
     await db.delete(rec)
     await db.flush()
     assert not await interrupted_documents_available(db, context, run)
@@ -509,6 +518,24 @@ async def test_range_link_reads_only_the_pinned_excerpt(db: AsyncSession, tmp_pa
     run.metadata_json = {"document_evidence": [item]}
     await db.flush()
     source = (await message_evidence(db, context, cid, rid))["items"][0]
+    from app.services.chat.document_inputs import read_evidence_excerpt
+
+    with pytest.raises(NotFoundError):
+        await read_evidence_excerpt(
+            db,
+            context,
+            run,
+            [{**item, "ref": {**ref, "content_sha256": None}}],
+            uuid.UUID(source["citation_id"]),
+        )
+    with pytest.raises(NotFoundError):
+        await read_evidence_excerpt(
+            db,
+            context,
+            run,
+            [{**item, "ref": {**ref, "form": "document"}}],
+            uuid.UUID(source["citation_id"]),
+        )
     assert source["url"].endswith("/evidence?citation_id=" + source["citation_id"])
     assert "RIGHT HERE" not in str(source)
     assert (await message_evidence(db, context, cid, rid, uuid.UUID(source["citation_id"])))[
@@ -518,3 +545,31 @@ async def test_range_link_reads_only_the_pinned_excerpt(db: AsyncSession, tmp_pa
     await db.flush()
     with pytest.raises(NotFoundError):
         await message_evidence(db, context, cid, rid, uuid.UUID(source["citation_id"]))
+
+
+@pytest.mark.asyncio
+async def test_stop_new_binary_reads_but_resume_accepted_ones(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from app.config import settings
+    from app.services.chat_resource_context import ResourceContextDependencies
+    from tests.integration._seed import seed_conversation_with_agent
+
+    cid = await seed_conversation_with_agent()
+    rec = await seed_context_attachment(db, cid, tmp_path)
+    rec.mime_type = "application/pdf"
+    await db.flush()
+    scope = ResourceContextScope(
+        context=unit_context(TEST_USER_ID), agent_id=uuid.uuid4(), conversation_id=cid
+    )
+    resolver = ChatResourceContextResolver(
+        db, scope, ResourceContextDependencies(defer_documents=True)
+    )
+    req = ChatResourceContextRequest(resources=[ChatResourceReference(kind="file", id=rec.id)])
+    monkeypatch.setattr(settings, "document_read_v2", True)
+    old = await resolver.resolve(req)
+    assert old.resources[0].document
+    monkeypatch.setattr(settings, "document_read_v2", False)
+    assert (await resolver.reauthorize(old)).resources[0].document
+    fresh = await resolver.resolve(req)
+    assert not fresh.resources[0].document and not fresh.resources[0].content_available

@@ -124,7 +124,16 @@ async def run_documents(
         raise file_not_found()
     from app.services.chat.document_inputs import retry_reference
 
-    fields = {"job_id", "ref_key", "revision", "attempt", "status", "warnings", "retryable"}
+    fields = {
+        "missing_pages",
+        "job_id",
+        "ref_key",
+        "revision",
+        "attempt",
+        "status",
+        "warnings",
+        "retryable",
+    }
     items = []
     for key, job in (run.metadata_json or {}).get("document_jobs", {}).items():
         ref = await retry_reference(db, context, run, key)
@@ -132,6 +141,7 @@ async def run_documents(
             items.append({"status": "unavailable", "retryable": False})
             continue
         item = {k: v for k, v in job.items() if k in fields}
+        item["filename"] = ref["label"]
         if job.get("status") == "failed" or key in (run.metadata_json or {}).get(
             "document_hold", {}
         ):

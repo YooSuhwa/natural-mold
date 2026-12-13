@@ -20,7 +20,7 @@ The upload form reads `/api/documents/capabilities`. The service limits concurre
 
 Apply migrations through `i107_share_versions` before deploying the backend. The new features default to off. Set these values individually in the backend environment and restart each instance. Check `/api/documents/capabilities` as a signed-in user after each change.
 
-- Set `DOCUMENT_READ_V2=true` for cross-chat lookup, historical choices and new-chat handoff. Existing file and artifact references continue to work with the flag off.
+- Set `DOCUMENT_READ_V2=true` for cross-chat lookup, historical choices and new-chat handoff. With the flag off, new text references retain deferred reading, binary references use their original metadata-only representation, and new partial-read selections are disabled. Previously accepted references retain their original reader. Approvals without an original hash in either the saved request or the attachment record require a fresh upload. An explicit rejection remains possible.
 - Configure the worker image first, then set `DOCUMENT_PARSE_FORMATS=docx,pptx,xlsx,hwp,hwpx` or a subset. Set `DOCUMENT_OCR_ENABLED=true` only when the worker includes the required OCR data.
 - Set `DOCUMENT_RANGE_TOOLS=true` to let the model request specific pages and sheet ranges.
 - Set `ARTIFACT_REVISIONS=true` to allow revision proposals and commits. Turning it off blocks new proposals and saves, including pending confirmations. The version history remains readable.
