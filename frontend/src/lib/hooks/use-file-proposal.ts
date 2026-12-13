@@ -1,4 +1,5 @@
 'use client'
+import { workingKey } from '@/lib/hooks/use-working-document'
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -33,11 +34,12 @@ export function useFileProposal(
   useEffect(() => () => pending.current?.reject(), [])
   async function refresh() {
     const page = await listArtifactVersions(artifact.id, new AbortController().signal)
-    saved(page.current)
     await Promise.all([
       cache.invalidateQueries({ queryKey: artifactKeys.all }),
       cache.invalidateQueries({ queryKey: conversationKeys.files(target) }),
+      cache.invalidateQueries({ queryKey: workingKey(target) }),
     ])
+    saved(page.current)
   }
   async function propose() {
     const text = await new Promise<string>((resolve, reject) => {

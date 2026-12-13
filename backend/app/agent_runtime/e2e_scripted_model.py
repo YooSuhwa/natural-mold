@@ -1510,6 +1510,16 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
+        if "E2E_REVISED_QUESTION" in human_text:
+            answer = "Missing revised version"
+            if (
+                re.search(r"\[doc\d+[^\]]*Working document v2", human_text)
+                and "quarterly-review.md" in human_text
+                and "Review date revised" in human_text
+            ):
+                answer = "저장된 첫 줄은 Review date revised입니다."
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=answer))])
+
         if "E2E_CONVERTED_QUESTION" in human_text:
             answer = "Missing converted version"
             if (

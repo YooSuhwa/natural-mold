@@ -1861,6 +1861,13 @@ test.describe('Document artifact viewers', () => {
     await editor.getByRole('button', { name: '변경 검토' }).click()
     await editor.getByRole('button', { name: '저장 확정' }).click()
     await expect(page.getByText('작업 문서 · quarterly-review.md v2')).toBeVisible()
+    const followUp = await waitForAcceptedRunStart(page, setup.conversationId, () =>
+      sendMessage(page, 'E2E_REVISED_QUESTION 수정된 첫 줄을 읽어 주세요.'),
+    )
+    await waitForRunStatus(api, setup.conversationId, followUp, 'completed')
+    await expect(
+      page.getByText('저장된 첫 줄은 Review date revised입니다.', { exact: true }).last(),
+    ).toBeVisible()
     const saved = await api.get(
       API_BASE + '/api/artifacts/' + agentResult.artifact_id + '/download',
     )

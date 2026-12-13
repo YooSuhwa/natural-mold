@@ -1,4 +1,5 @@
 'use client'
+import { workingKey } from '@/lib/hooks/use-working-document'
 import { useState, useRef } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useDocumentCapabilities } from '@/lib/chat/use-document-uploads'
@@ -144,6 +145,7 @@ export function useFieldDraft({ draft, target, onSaved, reset }: Active & { rese
           await Promise.all([
             cache.invalidateQueries({ queryKey: artifactKeys.all }),
             cache.invalidateQueries({ queryKey: conversationKeys.files(target) }),
+            cache.invalidateQueries({ queryKey: workingKey(target) }),
           ])
           onSaved?.(result.artifact_id, result.version_id, result.version_number)
           reset()
