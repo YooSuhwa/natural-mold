@@ -222,7 +222,15 @@ class ChatResourceContextResolver:
                 f"mime={loaded.mime_type}; size={loaded.binary_size or 0}; "
                 f"sha256={loaded.content_sha256}"
             )
+        editing = {}
+        if loaded.reference.working_generation:
+            from app.services.artifacts.working_document import freeze
+
+            editing = await freeze(
+                self._db, self._scope.context, self._scope.conversation_id, loaded.reference
+            )
         return FrozenChatResource(
+            **editing,
             kind=loaded.reference.kind,
             id=loaded.reference.id,
             version_id=loaded.reference.version_id,

@@ -1,6 +1,8 @@
 'use client'
 
 import { DocumentRetryActions } from './context/document-retry'
+import { WorkingDocumentBar } from './context/working-document'
+import { useWorkingDocument } from '@/lib/hooks/use-working-document'
 import { DocumentEditor } from './context/document-editor'
 import { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
@@ -114,9 +116,12 @@ export function ThreadComposer({
   const aui = useAui()
   const isRunning = useAuiState((state) => state.thread.isRunning)
   const sideChat = useSideChat()
+  const working = useWorkingDocument(resourceConversationId ?? '', isRunning)
+  const hasAttachments = useAuiState((s) => !!s.composer.attachments?.length)
   const resourceContext = useResourceContextComposer(
     resourceContextResetKey,
     conversationId === sideChat?.sideId ? sideChat?.draft.current?.references : undefined,
+    hasAttachments ? undefined : working.reference,
   )
   const queueController = useOptionalServerMessageQueueController()
   const agUi = useContext(AgUiChatActionContext)
@@ -304,6 +309,20 @@ export function ThreadComposer({
       )}
       {enableComposerResources && !isRunning && (
         <>
+          {working.doc && (
+            <WorkingDocumentBar
+              working={working}
+              paused={
+                hasAttachments ||
+                resourceContext.references.length >= 8 ||
+                resourceContext.references.some(
+                  (r) =>
+                    r.kind === 'file' ||
+                    (r.kind === 'artifact' && r.version_id !== working.doc?.version_id),
+                )
+              }
+            />
+          )}
           {resourceConversationId && (
             <DocumentEditor
               key={resourceConversationId}

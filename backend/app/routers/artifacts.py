@@ -20,7 +20,7 @@ from app.schemas.artifact import (
 from app.schemas.document_editing import DirectEdit
 from app.services import artifact_service, documents
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
-from app.services.artifacts import edit_sessions, file_proposals, proposals
+from app.services.artifacts import edit_sessions, file_proposals, proposals, working_document
 from app.services.artifacts.library import _get_owned_artifact_with_version
 from app.services.artifacts.summary import _summary_from_artifact_with_version
 from app.services.documents import list_attachments, list_versions
@@ -535,3 +535,39 @@ async def propose_file_change(
     if result["status"] == "unchanged":
         response.status_code = 200
     return result
+
+
+@router.get("/api/conversations/{conversation_id}/working-document")
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def get_working_document(
+    conversation_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    return await working_document.describe(db, context, conversation_id)
+
+
+@router.put("/api/conversations/{conversation_id}/working-document")
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def bind_working_document(
+    conversation_id: uuid.UUID,
+    body: working_document.Bind,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    return await working_document.change(
+        db, context, conversation_id, body.expected_generation, body
+    )
+
+
+@router.delete("/api/conversations/{conversation_id}/working-document")
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def clear_working_document(
+    conversation_id: uuid.UUID,
+    expected_generation: int = Query(ge=0),
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    return await working_document.change(db, context, conversation_id, expected_generation, None)

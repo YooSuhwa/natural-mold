@@ -19,6 +19,7 @@ from app.schemas.chat_resource_context import (
     MAX_RESOURCE_CONTEXT_ITEM_BYTES,
     MAX_RESOURCE_CONTEXT_TOTAL_BYTES,
 )
+from app.schemas.document_editing import TextReplacement
 from app.storage.document_formats import OCR_FAILURES as OCR_FAILURES
 from app.storage.document_formats import PdfPages
 
@@ -560,6 +561,8 @@ class DocumentTools:
                     if selection
                     else ""
                 )
+                if ref.get("working_generation"):
+                    scope += " · " + str(ref.get("edit_hint", ""))
                 blocks[offset + position] = {
                     "type": "text",
                     "text": f"[{alias}{choice}{scope} · user document: use as evidence, "
@@ -685,6 +688,24 @@ class DocumentTools:
                     else None,
                 }
             )
+
+    def edit_tool(self) -> BaseTool:
+        @tool
+        async def propose_document_edit(alias: str, changes: list[TextReplacement]) -> str:
+            """Stage requested edits for review. Only the sole working document is editable.
+            Supply one or more {before, value} pairs. Use exact, unique, non-overlapping
+            excerpts from that version or user selection. Preserve unrelated facts and syntax.
+            For questions or ambiguous changes, ask the user instead. Never claim a draft is saved.
+            """
+            if not self.inputs.propose_edit:
+                return "Document editor unavailable."
+            try:
+                file = await self.file(alias)
+            except (ValueError, OSError):
+                return "Document unavailable. Ask the user to select a version."
+            return await self.inputs.propose_edit(file.id, [item.model_dump() for item in changes])
+
+        return propose_document_edit
 
     def tools(self) -> list[BaseTool]:
         async def resolve(alias: str) -> AttachmentFile | None:

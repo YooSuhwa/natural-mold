@@ -47,3 +47,22 @@ class DocumentEditSession(Base):
     )
     engine_build: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime]
+
+
+class WorkingDocument(Base):
+    __tablename__ = "working_documents"
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
+    )
+    branch: Mapped[str] = mapped_column(String(64), primary_key=True)
+    generation: Mapped[int]
+    policy: Mapped[str] = mapped_column(String(10))
+    artifact_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("conversation_artifacts.id", ondelete="SET NULL"), index=True
+    )
+    version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("artifact_versions.id", ondelete="SET NULL")
+    )
+    target_id: Mapped[uuid.UUID | None]
+    selection_start: Mapped[int | None]
+    selection_end: Mapped[int | None]

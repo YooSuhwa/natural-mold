@@ -1441,6 +1441,29 @@ class E2EScriptedChatModel(BaseChatModel):
             message = AIMessage(content="", tool_calls=[tool_call])
             return ChatResult(generations=[ChatGeneration(message=message)])
 
+        if "E2E_WORKING_DOC_EDIT" in human_text:
+            alias = re.search(r"\[(doc\d+)[^\]]*Working document v2", human_text)
+            if not alias or "김하늘 · 12월 21일" not in human_text:
+                return ChatResult(
+                    generations=[
+                        ChatGeneration(message=AIMessage(content="Missing working version"))
+                    ]
+                )
+            message = AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "propose_document_edit",
+                        "id": "call_document_edit",
+                        "args": {
+                            "alias": alias.group(1),
+                            "changes": [{"before": "원본 보존 확인", "value": "행사 안내"}],
+                        },
+                    }
+                ],
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
+
         for marker, tool_args in SCRIPTED_DOCUMENT_COMMANDS.items():
             if marker in human_text:
                 message = AIMessage(

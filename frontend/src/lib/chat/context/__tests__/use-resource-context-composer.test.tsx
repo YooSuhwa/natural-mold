@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { AssistantRuntimeProvider, useAuiState, useLocalRuntime } from '@assistant-ui/react'
 import { describe, expect, it } from 'vitest'
 
-import { useResourceContextComposer } from '../use-resource-context-composer'
+import { mergeWorkingReference, useResourceContextComposer } from '../use-resource-context-composer'
 
 function Wrapper({ children }: { readonly children: ReactNode }) {
   const runtime = useLocalRuntime({ async *run() {} })
@@ -60,4 +60,24 @@ describe('useResourceContextComposer', () => {
     rerender({ resetKey: 1 })
     expect(result.current.context.references).toEqual([])
   })
+})
+
+it('uses the working version once without overriding a new attachment or comparison', () => {
+  const base = {
+    id: crypto.randomUUID(),
+    kind: 'artifact' as const,
+    version_id: crypto.randomUUID(),
+  }
+  const current = { ...base, working_generation: 1, edit_target_id: crypto.randomUUID() }
+  const old = { ...base, version_id: crypto.randomUUID() }
+  const other = { kind: 'file' as const, id: crypto.randomUUID() }
+  const full = Array.from({ length: 8 }, () => ({
+    kind: 'skill' as const,
+    id: crypto.randomUUID(),
+  }))
+  expect(mergeWorkingReference([], current)).toEqual([current])
+  expect(mergeWorkingReference([base], current)).toEqual([current])
+  for (const refs of [[base, old], [old], [other], [other, base], full]) {
+    expect(mergeWorkingReference(refs, current)).toEqual(refs)
+  }
 })

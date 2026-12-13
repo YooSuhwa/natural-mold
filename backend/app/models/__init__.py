@@ -52,6 +52,7 @@ from app.models.document_editing import (
     DocumentCopyRequest,
     DocumentEditSession,
     DocumentWorkingCopy,
+    WorkingDocument,
 )
 from app.models.document_generation_output import DocumentGenerationOutput
 from app.models.emergency_stop import EmergencyStop
@@ -208,6 +209,7 @@ __all__ = [
     "DocumentCopyRequest",
     "DocumentEditSession",
     "DocumentWorkingCopy",
+    "WorkingDocument",
     "DocumentGenerationOutput",
     "ConversationChildInstruction",
     "ConversationChildTask",

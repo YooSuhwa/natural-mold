@@ -577,6 +577,29 @@ test.describe('Document artifact viewers', () => {
       expect((await saved.body()).toString()).toBe(
         '# 원본 보존 확인\r\n\r\n담당자 김하늘 · 12월 21일\r\n',
       )
+      await edit.click()
+      await expect(input).toContainText('김하늘')
+      await input.click()
+      await input.press('ControlOrMeta+a')
+      await input.press('ArrowLeft')
+      await input.press('Shift+End')
+      await modal.getByRole('button', { name: '선택한 부분을 채팅에서 수정' }).click()
+      await expect(page.getByText('선택한 범위 · working-copy.md v2')).toBeVisible()
+      await waitForAcceptedRunStart(page, setup.conversationId, () =>
+        sendMessage(page, 'E2E_WORKING_DOC_EDIT 선택한 제목만 행사 안내로 변경해 주세요.'),
+      )
+      const draft = page.getByRole('button', { name: '제안 검토' })
+      await expect(draft).toBeVisible({ timeout: 25000 })
+      await draft.click()
+      await expect(modal.getByText(/행사 안내/)).toBeVisible()
+      await modal.getByRole('button', { name: '저장 확정' }).click()
+      await expect(page.getByText('작업 문서 · working-copy.md v3')).toBeVisible()
+      const third = await api.get(API_BASE + '/api/artifacts/' + left.artifact_id + '/download')
+      expect((await third.body()).toString()).toBe(
+        '# 행사 안내\r\n\r\n담당자 김하늘 · 12월 21일\r\n',
+      )
+      await page.getByRole('button', { name: '연결 해제', exact: true }).click()
+      await expect(page.getByText('작업 문서 · working-copy.md v3')).toBeHidden()
     } else {
       await expect(page.getByText('편집기를 열지 못했어요. 문서를 다시 열어 주세요.')).toBeVisible()
       await expect(artifactViewerPanel(page, name).getByText('원본 보존 확인')).toBeVisible()

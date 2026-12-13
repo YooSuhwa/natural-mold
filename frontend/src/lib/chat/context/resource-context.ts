@@ -29,6 +29,8 @@ export const resourceContextReferenceSchema = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('artifact'),
+      working_generation: z.number().int().positive().optional(),
+      edit_target_id: z.uuid().optional(),
       document_selection: documentSelection,
       ...baseReferenceShape,
       version_id: z.string().uuid().optional(),

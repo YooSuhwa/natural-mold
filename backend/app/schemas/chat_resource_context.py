@@ -24,6 +24,8 @@ class DocumentSelection(BaseModel):
 
 
 class PublicChatResourceReference(TypedDict):
+    working_generation: NotRequired[int]
+    edit_target_id: NotRequired[str]
     document_selection: NotRequired[dict]
     kind: ResourceKind
     id: str
@@ -42,6 +44,8 @@ class ChatResourceReference(BaseModel):
 
     kind: ResourceKind
     id: uuid.UUID
+    working_generation: int | None = Field(default=None, ge=1, strict=True)
+    edit_target_id: uuid.UUID | None = None
     document_selection: DocumentSelection | None = None
     version_id: uuid.UUID | None = None
     label: str | None = Field(default=None, min_length=1, max_length=255)
@@ -64,12 +68,22 @@ class ChatResourceReference(BaseModel):
             public["comment"] = self.comment
         if self.message_role is not None:
             public["message_role"] = self.message_role
+        if self.working_generation is not None:
+            public["working_generation"] = self.working_generation
+        if self.edit_target_id:
+            public["edit_target_id"] = str(self.edit_target_id)
         if self.document_selection:
             public["document_selection"] = self.document_selection.model_dump(mode="json")
         return public
 
     @model_validator(mode="after")
     def version_is_artifact_only(self) -> Self:
+        if self.working_generation and (
+            self.kind != "artifact" or not self.version_id or self.document_selection
+        ):
+            raise ValueError("A working document requires one artifact version")
+        if self.edit_target_id and not self.working_generation:
+            raise ValueError("A selection requires a working document")
         if self.document_selection and self.kind not in {"file", "artifact"}:
             raise ValueError("Only documents support block selections")
         if self.version_id is not None and self.kind != "artifact":
@@ -125,6 +139,8 @@ class FrozenChatResource(BaseModel):
 
     kind: ResourceKind
     id: uuid.UUID
+    working_generation: int | None = Field(default=None, ge=1, strict=True)
+    edit_target_id: uuid.UUID | None = None
     document_selection: DocumentSelection | None = None
     version_id: uuid.UUID | None = None
     label: str | None = None
@@ -140,12 +156,16 @@ class FrozenChatResource(BaseModel):
     content_available: bool = True
     document: bool = False
     source_conversation: uuid.UUID | None = None
+    working_branch: str | None = None
+    edit_hint: str | None = None
 
     def to_public_reference(self) -> PublicChatResourceReference:
         return ChatResourceReference(
             kind=self.kind,
             id=self.id,
             document_selection=self.document_selection,
+            working_generation=self.working_generation,
+            edit_target_id=self.edit_target_id,
             version_id=self.version_id,
             label=self.resolved_label if self.quote else self.label,
             message_id=self.message_id,

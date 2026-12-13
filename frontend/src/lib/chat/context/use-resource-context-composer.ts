@@ -19,9 +19,28 @@ import {
 const EMPTY_CUSTOM: Readonly<Record<string, unknown>> = {}
 const EMPTY_REFERENCES: readonly ResourceContextReference[] = []
 
+export function mergeWorkingReference(
+  refs: readonly ResourceContextReference[],
+  working?: ResourceContextReference,
+) {
+  if (!working || working.kind !== 'artifact') return refs
+  const docs = refs.filter((r) => r.kind === 'artifact' || r.kind === 'file')
+  if (!docs.length) return refs.length < 8 ? [...refs, working] : refs
+  if (
+    docs.length !== 1 ||
+    docs[0].kind !== 'artifact' ||
+    docs[0].document_selection ||
+    docs[0].id !== working.id ||
+    docs[0].version_id !== working.version_id
+  )
+    return refs
+  return refs.map((ref) => (ref === docs[0] ? working : ref))
+}
+
 export function useResourceContextComposer(
   resetKey?: string | number | null,
   initialReferences: readonly ResourceContextReference[] = EMPTY_REFERENCES,
+  working?: ResourceContextReference,
 ): {
   readonly references: readonly ResourceContextReference[]
   readonly add: (reference: ResourceContextReference) => AddResourceContextResult
@@ -54,17 +73,18 @@ export function useResourceContextComposer(
     return () => window.removeEventListener(MOLDY_BRANCH_SWITCHED_EVENT, dropOldQuotes)
   }, [])
   const runConfigCustom = useAuiState((state) => state.composer.runConfig.custom ?? EMPTY_CUSTOM)
+  const outbound = mergeWorkingReference(references, working)
   const selectedKey = JSON.stringify(
-    references.length ? resourceContextMetadata(references).resource_context : [],
+    outbound.length ? resourceContextMetadata(outbound).resource_context : [],
   )
   const configuredKey = JSON.stringify(runConfigCustom.resource_context ?? null)
 
   useEffect(() => {
-    if (references.length === 0 || selectedKey === configuredKey) return
+    if (outbound.length === 0 || selectedKey === configuredKey) return
     aui.composer.setRunConfig({
-      custom: mergeResourceContextMetadata(runConfigCustom, references),
+      custom: mergeResourceContextMetadata(runConfigCustom, outbound),
     })
-  }, [aui, configuredKey, references, runConfigCustom, selectedKey])
+  }, [aui, configuredKey, outbound, runConfigCustom, selectedKey])
 
   const add = useCallback(
     (reference: ResourceContextReference): AddResourceContextResult => {
@@ -89,12 +109,12 @@ export function useResourceContextComposer(
   )
 
   useEffect(() => {
-    if (references.length > 0) return
+    if (outbound.length > 0) return
     const nextCustom = mergeResourceContextMetadata(runConfigCustom, [])
     if (nextCustom === runConfigCustom || !Object.hasOwn(runConfigCustom, 'resource_context'))
       return
     aui.composer.setRunConfig({ custom: nextCustom })
-  }, [aui, references.length, runConfigCustom])
+  }, [aui, outbound.length, runConfigCustom])
 
   return { references, add, remove, clear, update }
 }

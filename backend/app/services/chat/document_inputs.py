@@ -47,6 +47,12 @@ def document_refs(snapshot: FrozenChatResourceContext, vision: bool | None) -> l
             content_sha256=item.content_sha256,
             source_conversation=str(item.source_conversation),
         )
+        if item.working_generation:
+            ref["working_generation"] = str(item.working_generation)
+            ref["working_branch"] = item.working_branch or ""
+            ref["edit_hint"] = item.edit_hint or ""
+            if item.edit_target_id:
+                ref["edit_target_id"] = str(item.edit_target_id)
         if item.document_selection:
             ref["approved_block"] = item.document_selection.blocks[0]
         refs.append(ref)

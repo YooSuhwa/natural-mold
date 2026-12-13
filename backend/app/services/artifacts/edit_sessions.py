@@ -28,7 +28,7 @@ def capabilities() -> dict:
     return {
         ext: {
             "view": True,
-            "select": False,
+            "select": True,
             "edit": True,
             "max_bytes": TEXT_LIMIT,
             "operations": ["direct_edit"],

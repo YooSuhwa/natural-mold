@@ -282,6 +282,20 @@ async def lookup(
     *,
     lock: bool = False,
 ) -> tuple[ArtifactProposal, ConversationArtifact, Conversation]:
+    if lock and settings.document_editor_enabled:
+        # Staging, disconnect and commit must all acquire the conversation before the file.
+        target_id = await db.scalar(
+            select(ArtifactProposal.target_id)
+            .join(ConversationArtifact, ConversationArtifact.id == ArtifactProposal.artifact_id)
+            .where(
+                private_artifact_predicate(context),
+                ArtifactProposal.artifact_id == artifact_id,
+                ArtifactProposal.id == proposal_id,
+            )
+        )
+        if target_id is None:
+            raise file_not_found()
+        await destination(db, context, target_id, lock=True)
     artifact = await source(db, context, artifact_id, lock=lock)
     stmt = (
         select(ArtifactProposal)
@@ -319,6 +333,10 @@ async def confirm(
     from app.services.artifacts.file_proposals import check_confirmation
 
     await check_confirmation(db, artifact, row)
+    if (row.validation or {}).get("operation") == "agent_edit":
+        from app.services.artifacts.working_document import check_agent_edit
+
+        await check_agent_edit(db, context, artifact, row)
     if row.mode == "copy":
         artifact = ConversationArtifact(
             id=proposal_objects.copy_id(row),
@@ -362,6 +380,7 @@ async def confirm(
                 "proposal_id": str(row.id),
                 "parent_version_id": str(row.base_version_id) if row.mode != "copy" else None,
                 "mode": row.mode,
+                "target_conversation_id": str(target.id),
                 **(row.validation or {}),
             },
         )

@@ -39,3 +39,8 @@ class SelectionEdit(EditorInput):
         if len({op.target_id for op in self.operations}) != len(self.operations):
             raise ValueError("Duplicate edit target")
         return self
+
+
+class TextReplacement(EditorInput):
+    before: str = Field(min_length=1, max_length=4000)
+    value: str = Field(max_length=4000)

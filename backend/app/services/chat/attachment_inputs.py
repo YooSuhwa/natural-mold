@@ -252,6 +252,9 @@ async def prepare_attachment_inputs(
         supports_vision,
         files,
         prior,
+        allow_edit=len(docs) == 1
+        and not attachment_ids
+        and bool(docs[0].get("working_generation")),
         required=frozenset(required),
         skipped=frozenset(failed),
     )
@@ -267,9 +270,12 @@ def scoped_attachment_loader(
     *,
     required: frozenset[str] = frozenset(),
     skipped: frozenset[str] = frozenset(),
+    allow_edit: bool = False,
 ) -> AttachmentInputs:
     """Rebuild the scoped reader without treating later uploads as the initial snapshot."""
     resolver = DescriptionRun.for_run(context, conversation_id, run_id)
+    from app.services.artifacts.agent_edits import editor
+
     jobs = DocumentJobs(context, conversation_id, run_id)
     return AttachmentInputs(
         files or {},
@@ -279,6 +285,7 @@ def scoped_attachment_loader(
         skipped=skipped,
         hold=jobs.hold,
         receipt=jobs.receipt,
+        propose_edit=editor(context, conversation_id, run_id) if allow_edit else None,
         render=render_pdf_page,
         figure=render_document_figure,
         recognize=jobs.recognize,

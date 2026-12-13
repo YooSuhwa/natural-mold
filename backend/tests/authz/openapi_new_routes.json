@@ -9879,6 +9879,157 @@
         ]
       }
     },
+    "/api/conversations/{conversation_id}/working-document": {
+      "delete": {
+        "operationId": "clear_working_document_api_conversations__conversation_id__working_document_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_generation",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "Expected Generation",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Clear Working Document Api Conversations  Conversation Id  Working Document Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Working Document",
+        "tags": [
+          "artifacts"
+        ]
+      },
+      "get": {
+        "operationId": "get_working_document_api_conversations__conversation_id__working_document_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Working Document Api Conversations  Conversation Id  Working Document Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Working Document",
+        "tags": [
+          "artifacts"
+        ]
+      },
+      "put": {
+        "operationId": "bind_working_document_api_conversations__conversation_id__working_document_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bind"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Bind Working Document Api Conversations  Conversation Id  Working Document Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bind Working Document",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
     "/api/credential-bindings": {
       "get": {
         "operationId": "list_credential_bindings_api_credential_bindings_get",
@@ -41082,6 +41233,52 @@
       "title": "BillingMonthTotals",
       "type": "object"
     },
+    "Bind": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "format": "uuid",
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "expected_generation": {
+          "minimum": 0.0,
+          "title": "Expected Generation",
+          "type": "integer"
+        },
+        "pinned_version_id": {
+          "format": "uuid",
+          "title": "Pinned Version Id",
+          "type": "string"
+        },
+        "policy": {
+          "enum": [
+            "follow",
+            "pinned"
+          ],
+          "title": "Policy",
+          "type": "string"
+        },
+        "selection": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Selection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "artifact_id",
+        "policy",
+        "pinned_version_id",
+        "expected_generation"
+      ],
+      "title": "Bind",
+      "type": "object"
+    },
     "Body_create_upload_api_uploads_post": {
       "properties": {
         "file": {
@@ -59711,6 +59908,10 @@
           "title": "Document Selection",
           "type": "object"
         },
+        "edit_target_id": {
+          "title": "Edit Target Id",
+          "type": "string"
+        },
         "id": {
           "title": "Id",
           "type": "string"
@@ -59748,6 +59949,10 @@
         "version_id": {
           "title": "Version Id",
           "type": "string"
+        },
+        "working_generation": {
+          "title": "Working Generation",
+          "type": "integer"
         }
       },
       "required": [
@@ -65972,6 +66177,27 @@
         }
       },
       "title": "SavedOfficeAppearance",
+      "type": "object"
+    },
+    "Selection": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "exclusiveMinimum": 0.0,
+          "title": "End",
+          "type": "integer"
+        },
+        "start": {
+          "minimum": 0.0,
+          "title": "Start",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "Selection",
       "type": "object"
     },
     "SettingsTestConversationCreate": {

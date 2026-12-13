@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
+import { useWorkingDocument } from '@/lib/hooks/use-working-document'
 import { useFileProposal } from '@/lib/hooks/use-file-proposal'
 import { artifactKeys } from '@/lib/api/artifacts'
 import { editorFor, receiveEditorEvents, EDITOR_PROTOCOL } from '@/lib/api/document-editing'
@@ -161,6 +162,8 @@ function Editor({
   saved: (latest: ArtifactSummary) => void
 }) {
   const t = useTranslations('chat.documentRevision')
+  const working = useWorkingDocument(current.target)
+  const [selection, setSelection] = useState<{ start: number; end: number } | null>(null)
   const [dirty, setDirty] = useState(false)
   const [discard, setDiscard] = useState(false)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -190,6 +193,7 @@ function Editor({
     const session_id = current.session.session_id
     const receiver = receiveEditorEvents(session_id, (event) => {
       receive(event)
+      if (event.type === 'SELECTION_CHANGED') setSelection(event.payload)
       if (event.type === 'READY') setStatus('ready')
       if (event.type === 'DIRTY') setDirty(event.payload)
       if (event.type === 'ERROR') setStatus('error')
@@ -242,6 +246,29 @@ function Editor({
               {t(error)}
             </span>
           )}
+          {!dirty && working.loaded && status === 'ready' && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={working.action.isPending}
+              onClick={() =>
+                working.action.mutate(
+                  {
+                    id: current.artifact.id,
+                    version_id: current.artifact.version_id,
+                    selection: selection
+                      ? { start: selection.start, end: selection.end }
+                      : undefined,
+                  },
+                  { onSuccess: close },
+                )
+              }
+            >
+              {selection ? t('selectChat') : t('workHere')}
+            </Button>
+          )}
+          {working.action.isError && <span role="alert">{t('conflict')}</span>}
           {review ? (
             <>
               <Button type="button" size="sm" disabled={isPending} onClick={() => run('confirm')}>

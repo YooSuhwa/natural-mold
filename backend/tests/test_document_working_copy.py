@@ -198,3 +198,166 @@ async def test_file_proposal_checks_session_format_size_and_cancellation(
     monkeypatch.setattr(settings, "document_editor_enabled", False)
     assert (await commit(client, url, other)).status_code == 503
     assert len((await client.get(url + "/versions")).json()["items"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_working_generation_version_and_detach(client, editor):
+    url, meta = editor
+    binding = "/api/conversations/" + meta["target_conversation_id"] + "/working-document"
+    assert (await client.get(binding)).json() == {"generation": 0, "document": None}
+    body = {
+        "artifact_id": url.split("/")[-1],
+        "pinned_version_id": meta["base_version_id"],
+        "policy": "follow",
+        "expected_generation": 0,
+    }
+    first = await client.put(binding, json=body)
+    assert first.status_code == 200, first.text
+    assert first.json()["generation"] == 1
+    assert (await client.put(binding, json=body)).status_code == 409
+    direct = await stage(client, url, meta, CONTENT + b"changed")
+    saved = await commit(client, url, direct.json())
+    assert (await client.get(binding)).json()["document"]["version_id"] == saved.json()[
+        "version_id"
+    ]
+    pinned = await client.put(binding, json={**body, "expected_generation": 1, "policy": "pinned"})
+    assert pinned.json()["document"]["version_id"] == meta["base_version_id"]
+    assert not pinned.json()["document"]["current"]
+    assert (await client.delete(binding + "?expected_generation=1")).status_code == 409
+    assert (await client.delete(binding + "?expected_generation=2")).json() == {
+        "generation": 3,
+        "document": None,
+    }
+    assert (await client.put(binding, json={**body, "expected_generation": 2})).status_code == 409
+    assert (await client.get(binding)).json()["document"] is None
+
+
+def test_agent_ranges_preserve_offsets_and_reject_ambiguity():
+    from fastapi import HTTPException
+
+    from app.services.artifacts.agent_edits import Replacements, replace_ranges
+    from app.services.artifacts.working_document import selection_range
+
+    data = "\ufeff🤝\r\naaa\r\n담당자".encode()
+    pair = selection_range(data, 3, 5)
+
+    def edit(*old):
+        return Replacements.model_validate({"changes": [{"before": k, "value": "X"} for k in old]})
+
+    assert replace_ranges(data, edit("aa"), *pair) == "\ufeff🤝\r\nXa\r\n담당자".encode()
+    assert replace_ranges(data, edit("aaa", "담당자"), None, None) == "\ufeff🤝\r\nX\r\nX".encode()
+    for changes in (edit("aa"), edit("담당자", "담당"), edit("missing")):
+        with pytest.raises(ValueError, match="Missing or ambiguous target|Overlapping edits"):
+            replace_ranges(data, changes, None, None)
+    with pytest.raises(HTTPException):
+        selection_range(data, 1, 2)
+
+
+@pytest.mark.asyncio
+async def test_chat_edit_uses_saved_facts_and_requires_user_commit(client, editor, monkeypatch):
+    from langchain.agents.middleware import ModelRequest
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    from app.agent_runtime.attachment_inputs import AttachmentInputMiddleware
+    from app.models.conversation import Conversation
+    from app.models.conversation_run import ConversationRun
+    from app.services import document_jobs
+    from app.services.artifacts import agent_edits
+    from app.services.chat import attachment_inputs
+    from app.services.chat_resource_context_integration import (
+        freeze_resource_context_payload,
+        reauthorize_resource_context_payload,
+    )
+    from app.services.chat_resource_context_sources import ResourceContextScope
+    from tests.authz.unit_scope_fixture import unit_context
+    from tests.conftest import TEST_USER_ID
+
+    monkeypatch.setattr(agent_edits, "async_session", TestSession)
+    monkeypatch.setattr(attachment_inputs, "async_session", TestSession)
+    monkeypatch.setattr(document_jobs, "tenant_sessions", lambda _: TestSession)
+    url, meta = editor
+    cid = uuid.UUID(meta["target_conversation_id"])
+    context = unit_context(TEST_USER_ID)
+    text = "\ufeff안녕하세요.\r\n담당자 정하늘\r\n행사일 4월 9일\r\n안녕하세요.\r\n"
+    v2 = (await commit(client, url, (await stage(client, url, meta, text.encode())).json())).json()
+    binding = f"/api/conversations/{cid}/working-document"
+    selected = await client.put(
+        binding,
+        json={
+            "artifact_id": v2["artifact_id"],
+            "pinned_version_id": v2["version_id"],
+            "policy": "follow",
+            "expected_generation": 0,
+            "selection": {"start": 0, "end": 6},
+        },
+    )
+    assert selected.status_code == 200, selected.text
+    ref = {
+        "kind": "artifact",
+        "id": v2["artifact_id"],
+        "version_id": v2["version_id"],
+        "working_generation": 1,
+        "edit_target_id": selected.json()["document"]["edit_target_id"],
+    }
+    question = (
+        "선택한 첫 번째 인사말만 ‘반갑습니다.’로 교체해 주세요. 나머지 이름과 날짜는 유지해 주세요."
+    )
+    async with TestSession() as db:
+        chat = await db.get(Conversation, cid)
+        scope = ResourceContextScope(context, chat.agent_id, cid)
+        run = ConversationRun(
+            conversation_id=cid,
+            org_id=context.org_id,
+            tenant_id=context.tenant_id,
+            agent_id=chat.agent_id,
+            user_id=context.user_id,
+            source="ui",
+            status="running",
+            is_active=True,
+        )
+        db.add(run)
+        await db.commit()
+        frozen = await freeze_resource_context_payload(
+            db,
+            scope,
+            {"messages": [{"role": "user", "content": question}], "resource_context": [ref]},
+        )
+        runtime = await reauthorize_resource_context_payload(db, scope, frozen)
+        tagged, inputs = await attachment_inputs.prepare_attachment_inputs(
+            db,
+            run_id=run.id,
+            conversation_id=cid,
+            context=context,
+            model_id=None,
+            attachment_ids=[],
+            input_payload=runtime,
+            tag_input=True,
+        )
+    mid = AttachmentInputMiddleware(inputs, context_window=128000)
+    seen = []
+
+    async def capture(request):
+        seen.extend(request.messages)
+        return AIMessage(content="ok")
+
+    human = HumanMessage(**tagged["messages"][-1])
+    wrapped = await mid.awrap_model_call(ModelRequest(model=None, messages=[human]), capture)
+    assert seen, (str(wrapped), str(mid._blocks)[:220], str(human)[:200])
+    rendered = str(seen[0].content)
+    assert "정하늘" in rendered and "4월 9일" in rendered and "Working document v2" in rendered
+    tool = next(t for t in mid.tools if t.name == "propose_document_edit")
+    args = {"alias": "doc1", "changes": [{"before": "안녕하세요.", "value": "반갑습니다."}]}
+    assert "blocked" in await tool.ainvoke(
+        {"alias": "doc1", "changes": [{"before": "정하늘", "value": "이서준"}]}
+    )
+    assert "staged" in await tool.ainvoke(args)
+    assert (await client.get(url + "/download")).content == text.encode()
+    proposal = (await client.get(binding)).json()["document"]["proposal"]
+    assert (await commit(client, url, proposal)).json()["version_number"] == 3
+    assert (await client.get(url + "/download")).content == text.replace(
+        "안녕하세요.", "반갑습니다.", 1
+    ).encode()
+    assert "blocked" in await tool.ainvoke(args)
+    async with TestSession() as db:
+        resumed = await reauthorize_resource_context_payload(db, scope, frozen)
+    assert v2["version_id"] in str(resumed)

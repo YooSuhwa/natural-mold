@@ -306,6 +306,8 @@ class AttachmentInputMiddleware(AgentMiddleware):
             if settings.document_range_tools and inputs.load and inputs.receipt
             else []
         )
+        if settings.document_editor_enabled and inputs.propose_edit:
+            self.tools.append(self._documents.edit_tool())
         self._recognize = inputs.recognize
         self._parse = inputs.parse
         self._hold = inputs.hold

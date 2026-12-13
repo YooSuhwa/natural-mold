@@ -2984,6 +2984,14 @@
   },
   "chat": {
     "documentRevision": {
+      "workHere": "Continue in this conversation",
+      "selectChat": "Edit selection in chat",
+      "working": "Working document · {name} v{number}",
+      "selectedWork": "Selection · {name} v{number}",
+      "detach": "Disconnect",
+      "agentReview": "Review suggestion",
+      "historical": "Earlier version",
+      "paused": "Excluded from this request.",
       "conflict": "A newer version was saved. Check the latest version.",
       "expired": "This edit session expired. Copy your changes before reopening.",
       "tooLarge": "The edited file exceeds the size limit.",
