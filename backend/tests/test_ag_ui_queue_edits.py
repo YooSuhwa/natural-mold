@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -19,6 +20,7 @@ from app.services import conversation_run_queue_service as queue
 from app.services import conversation_run_queue_worker as worker
 from app.services.ag_ui_retry import load_retry_start
 from app.services.ag_ui_start_input import OMITTED_MEDIA_SUFFIX
+from app.services.chat.document_inputs import document_refs, resolve_documents
 from app.services.chat_resource_context_payload import frozen_resource_context_from_payload
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
@@ -78,7 +80,14 @@ async def test_native_edit_preserves_bound_message_uploads_and_rechecks_refs(
     assert edited.json()["resource_context"] == [{"kind": "file", "id": str(attachment.id)}]
     await db.refresh(queued)
     frozen = frozen_resource_context_from_payload(queued.input_payload)
-    assert frozen is not None and frozen.resources[0].text == "updated source"
+    assert frozen is not None
+    assert len(frozen.resources) == 1
+    item = frozen.resources[0]
+    assert item.document and item.id == attachment.id and item.text == ""
+    assert item.content_sha256 == hashlib.sha256(b"updated source").hexdigest()
+    assert "updated source" not in str(queued.input_payload)
+    files = await resolve_documents(db, unit_context(TEST_USER_ID), document_refs(frozen, False))
+    assert await run_in_threadpool(files[str(attachment.id)].path.read_bytes) == b"updated source"
     stale = await client.patch(_url(queued), json={"expected_revision": 1, "input": native})
     assert stale.status_code == 409
     before = queued.input_payload
