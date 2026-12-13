@@ -286,6 +286,35 @@ test('F3 a company switch hides the original upload until the owner returns', as
   }
   await switchTo(peer.name, peer.id, tenant.id)
   const blocked = await read(page, path, 404, before.id ?? '')
+  const provider = API_BASE + '/api/tenants/' + tenant.id + '/sso-connections'
+  const draft = await api.post(provider, {
+    headers,
+    data: {
+      protocol: 'oidc',
+      issuer: 'https://login.example.test',
+      client_id: 'local-client',
+      client_secret: randomUUID(),
+    },
+  })
+  expect(draft.status()).toBe(201)
+  const config = await draft.json()
+  expect(config.idp_logout_enabled).toBe(false)
+  await page.goto('/settings/company/sso')
+  const check = page
+    .getByTestId('sso-connection-' + config.id)
+    .getByRole('checkbox', { name: /회사 계정에서도 로그아웃/ })
+  await expect(check).not.toBeChecked()
+  for (const value of [true, false]) {
+    const change = page.waitForResponse(
+      (r) => r.url() === provider + '/' + config.id && r.request().method() === 'PATCH',
+    )
+    await check.focus()
+    await check.press('Space')
+    expect(await (await change).json()).toMatchObject({ idp_logout_enabled: value })
+    await page.reload()
+    await expect(check).toBeChecked({ checked: value })
+  }
+  await page.goto('/agents')
   await switchTo(
     stringField(home, 'name', 'home'),
     stringField(home, 'id', 'home'),
@@ -327,7 +356,6 @@ test('S1 S3 @protected-webkit expired access renews once and ends only the start
     })
     let matched = 0
     page.on('request', (r) => {
-      // The public login page checks for an existing session after the redirect.
       if (acknowledged) return
       const path = new URL(r.url()).pathname
       if (path === '/api/auth/logout' || path === '/api/auth/refresh') actions.push(path)
@@ -347,5 +375,175 @@ test('S1 S3 @protected-webkit expired access renews once and ends only the start
     expect((await b.request.post(API_BASE + '/api/auth/refresh')).status()).toBe(200)
   } finally {
     await Promise.all([a.close(), b.close(), replay.close()])
+  }
+})
+
+test('F5 F6 a public snapshot depends on its author and not the visiting member', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(200000)
+  const api = page.request,
+    headers = await loginApi(api)
+  const root = API_BASE + '/api'
+  const me = await (await api.get(root + '/auth/me')).json()
+  const company = await api.post(root + '/admin/tenants', {
+    headers,
+    data: {
+      name: '문서검증',
+      slug: 'docs-' + randomUUID().slice(0, 8),
+      first_admin_email: me.email,
+      first_organization_name: '관리팀',
+      allow_system_models: true,
+    },
+  })
+  expect(company.status()).toBe(201)
+  const { tenant, invitation } = await company.json()
+  expect(
+    (
+      await api.post(root + '/invitations/accept', { headers, data: { token: invitation.token } })
+    ).status(),
+  ).toBe(200)
+  const scope = root + '/tenants/' + tenant.id
+  const created = await api.post(scope + '/organizations', {
+    headers,
+    data: { name: '공유검수팀', administrator: { user_id: me.id } },
+  })
+  expect(created.status()).toBe(201)
+  const org_id = (await created.json()).organization.id
+  expect((await api.post(root + '/me/active-org', { headers, data: { org_id } })).status()).toBe(
+    200,
+  )
+  const author = await browser.newContext({ storageState: empty })
+  const visitor = await browser.newContext({ storageState: empty })
+  const member = async (context: typeof author, name: string) => {
+    const email = randomUUID() + '@example.com'
+    const invite = await api.post(root + '/orgs/' + org_id + '/invitations', {
+      headers,
+      data: { email, role: 'builder' },
+    })
+    expect(invite.status()).toBe(201)
+    const signup = await context.request.post(root + '/auth/register', {
+      data: {
+        email,
+        display_name: name,
+        password: randomUUID(),
+        invitation_token: (await invite.json()).token,
+      },
+    })
+    expect(signup.status()).toBe(201)
+    const { user, csrf_token } = await signup.json()
+    const csrf = { 'X-CSRF-Token': csrf_token }
+    expect(
+      (
+        await context.request.post(root + '/me/active-org', { headers: csrf, data: { org_id } })
+      ).status(),
+    ).toBe(200)
+    const tab = await context.newPage()
+    await dismissWelcomeDialogs(tab)
+    return { id: user.id, csrf, tab }
+  }
+  const remove = async (id: string) => {
+    const scopeRes = await api.get(scope)
+    expect(scopeRes.status()).toBe(200)
+    const version = scopeRes.headers().etag
+    expect(version).toBeTruthy()
+    const result = await api.delete(scope + '/members/' + id, {
+      headers: { ...headers, 'If-Match': version },
+    })
+    expect(result.status()).toBe(204)
+  }
+  try {
+    const owner = await member(author, '작성자')
+    const reader = await member(visitor, '수신자')
+    const setup = await setupLangGraphV3Agent(author.request, owner.csrf)
+    const id = setup.conversationId
+    await owner.tab.goto(API_BASE + '/agents/' + setup.parentAgentId + '/conversations/' + id)
+    await sendMessage(owner.tab, 'E2E_LANGGRAPH_V3 subagent=' + setup.childRuntimeName)
+    await approveExecuteInSkill(owner.tab)
+    await expectFinalTextVisible(owner.tab)
+    await waitForArtifact(author.request, id, REPORT_FILE)
+    const share = await author.request.post(root + '/conversations/' + id + '/share', {
+      headers: owner.csrf,
+    })
+    expect(share.ok()).toBe(true)
+    const token = (await share.json()).share_token
+    const url = '/api/shares/' + token
+    await reader.tab.goto(API_BASE + '/shared/' + token)
+    await expect(reader.tab.locator('[data-slot="moldy-shared-transcript"]')).toBeVisible()
+    const items = await visitor.request.get(API_BASE + url + '/artifacts')
+    expect(items.status()).toBe(200)
+    const file = records(await items.json(), 'files').find(
+      (row) => row.display_name === REPORT_FILE,
+    )
+    if (!file) throw new Error('Missing report')
+    const card = url + '/artifacts/' + file.id
+    const paths = [
+      url,
+      url + '/messages',
+      url + '/artifacts',
+      card,
+      card + '/content',
+      card + '/download',
+    ].map((s) => s + '?cv=2')
+    const upload = await visitor.request.post(root + '/uploads', {
+      headers: reader.csrf,
+      multipart: {
+        file: {
+          name: 'member.txt',
+          mimeType: 'text/plain',
+          buffer: Buffer.from('protected original'),
+        },
+      },
+    })
+    expect(upload.status()).toBe(201)
+    const personal = (await upload.json()).url + '?cv=2'
+    const uploadBefore = await read(reader.tab, personal, 200)
+    const before = []
+    for (const path of paths) before.push(await read(reader.tab, path, 200))
+    await remove(reader.id)
+    await read(reader.tab, personal, 403, uploadBefore.id ?? '')
+    for (const [i, path] of paths.entries()) {
+      const current = await read(reader.tab, path, 200, before[i].id ?? '')
+      if (i === 5) expect(current.hash).toBe(before[i].hash)
+    }
+    for (const status of ['suspended', 'active']) {
+      const version = (await api.get(scope)).headers().etag
+      expect(version).toBeTruthy()
+      const change = await api.patch(scope + '/members/' + owner.id, {
+        headers: { ...headers, 'If-Match': version },
+        data: { status },
+      })
+      expect(change.status()).toBe(200)
+      for (const [i, path] of paths.entries()) {
+        await read(reader.tab, path, status === 'active' ? 200 : 404, before[i].id ?? '')
+      }
+    }
+    for (const [kind, resourceId] of [
+      ['agent', setup.parentAgentId],
+      ['agent', setup.childAgentId],
+    ]) {
+      const transfer = await author.request.post(
+        root + '/resources/' + kind + '/' + resourceId + '/transfer',
+        {
+          headers: owner.csrf,
+          data: { new_owner_id: me.id, reason: '회사 탈퇴 전 소유권 이전' },
+        },
+      )
+      expect(transfer.status(), kind).toBe(200)
+    }
+    const uninstall = await author.request.delete(
+      root + '/marketplace/installations/' + setup.installationId + '?delete_resource=true',
+      { headers: owner.csrf },
+    )
+    expect(uninstall.status()).toBe(204)
+    for (const path of paths) await read(reader.tab, path, 404)
+    await remove(owner.id)
+    for (const [i, path] of paths.entries()) await read(reader.tab, path, 404, before[i].id ?? '')
+    await reader.tab.reload()
+    await expect(reader.tab.locator('.moldy-error-icon')).toBeVisible()
+  } finally {
+    await author.close()
+    await visitor.close()
   }
 })
