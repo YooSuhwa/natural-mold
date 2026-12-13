@@ -688,6 +688,31 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     },
   )
 
+  it.each(['run', 'attach'] as const)(
+    'delivers a cancellation once when the terminal frame repeats during %s',
+    async (source) => {
+      const observed = vi.fn()
+      const stop = { type: 'RUN_ERROR', code: 'CANCELED', message: 'Cancelled' }
+      intercept(({ url }) =>
+        url.pathname === base + '/snapshot'
+          ? Response.json(snapshot(publicRunId))
+          : stream([begin(publicRunId), stop, stop]),
+      )
+      const agent = new MoldyAgUiAgent({ conversationId: threadId, onPublicEvent: observed })
+      agent.messages = [message]
+      const result =
+        source === 'run'
+          ? agent.runAgent({ runId: publicRunId })
+          : agent.connectAgent({ runId: 'generated-by-sdk' })
+      await result
+      expect(observed.mock.calls.map(([event]) => event.type)).toEqual(['RUN_STARTED', 'RUN_ERROR'])
+      expect(observed).toHaveBeenLastCalledWith(expect.objectContaining(stop), {
+        runId: publicRunId,
+        source,
+      })
+    },
+  )
+
   it('declines a stale reconnect when the public selection changed', async () => {
     const calls = intercept(() => Response.json(snapshot(nextRunId)))
     const agent = agentWithMessage()

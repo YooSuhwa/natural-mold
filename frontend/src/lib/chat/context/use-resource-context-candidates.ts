@@ -37,7 +37,7 @@ export function useResourceContextCandidates({
         : undefined,
     ),
   )
-  const readable = useDocumentCapabilities(enabled).data?.read_v2 !== false
+  const readable = useDocumentCapabilities(enabled).data?.read_v2 === true
   const active = enabled && readable && search !== undefined
   const documents = useQuery({
     queryKey: documentKeys.attachments(conversationId, search),
@@ -85,7 +85,7 @@ export function useResourceContextCandidates({
     () =>
       buildResourceContextCandidates({
         files: [
-          ...(documents.data?.items ?? []).map((f) => ({
+          ...(active ? (documents.data?.items ?? []) : []).map((f) => ({
             ...f,
             source: 'attached' as const,
             name: f.filename,
@@ -96,13 +96,17 @@ export function useResourceContextCandidates({
         skills: linkedSkills,
         conversations: conversationRows,
       }),
-    [artifactRows, conversationRows, files.data, linkedSkills, documents.data, historical],
+    [active, artifactRows, conversationRows, files.data, linkedSkills, documents.data, historical],
   )
 
   return {
     candidates: enabled ? candidates : [],
     isLoading:
-      documents.isLoading || files.isLoading || artifacts.isLoading || conversations.isLoading,
-    hasError: documents.isError || files.isError || artifacts.isError || conversations.isError,
+      (active && documents.isLoading) ||
+      files.isLoading ||
+      artifacts.isLoading ||
+      conversations.isLoading,
+    hasError:
+      (active && documents.isError) || files.isError || artifacts.isError || conversations.isError,
   }
 }

@@ -1582,14 +1582,46 @@ test.describe('Document artifact viewers', () => {
       setup.csrfHeaders,
       { title: '첨부 참조 검사' },
     )
+    const flags = await getJson<{ read_v2: boolean }>(api, API_BASE + '/api/documents/capabilities')
+    expect(flags.read_v2).toBe(config.requireEngines)
+    const searches: string[] = []
+    const track = (request: { url(): string }) => {
+      const url = new URL(request.url())
+      if (url.pathname === '/api/documents/attachments')
+        searches.push(url.searchParams.get('q') ?? '')
+    }
+    page.on('request', track)
     for (const sample of originals) {
-      await page.goto('/agents/' + setup.agentId + '/conversations/' + review.id)
+      const [working] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' &&
+            response.url().endsWith('/conversations/' + review.id + '/working-document'),
+        ),
+        page.goto('/agents/' + setup.agentId + '/conversations/' + review.id),
+      ])
+      expect(working.status()).toBe(200)
       await expect(composer).toBeEnabled()
-      await composer.pressSequentially('@' + base + sample.kind)
+      await expect(composer).toHaveValue('')
+      await composer.click()
+      const query = '@' + base + sample.kind
+      await composer.pressSequentially(query)
+      await expect(composer).toHaveValue(query)
+      if (!flags.read_v2) {
+        await expect(page.getByText(sample.name, { exact: true })).toHaveCount(0)
+        await expect(page.getByRole('button', { name: '문서 열기 · ' + sample.name })).toHaveCount(
+          0,
+        )
+        await composer.press('Escape')
+        continue
+      }
+      await expect.poll(() => searches).toContain(base + sample.kind)
       await page.getByText(sample.name, { exact: true }).first().click()
       await page.getByRole('button', { name: '문서 열기 · ' + sample.name, exact: true }).click()
       await verify(sample)
     }
+    page.off('request', track)
+    if (!flags.read_v2) expect(searches).toEqual([])
     for (const id of [room.id, review.id]) {
       expect(await getJson(api, API_BASE + '/api/conversations/' + id + '/artifacts')).toEqual([])
     }
@@ -1638,6 +1670,26 @@ test.describe('Document artifact viewers', () => {
         .click({ button: 'right', position: { x: 3, y: 3 } })
       await expect(page.getByRole('menu')).toHaveCount(0)
       await expect(panel.getByText(/genoffice|rhwp/i)).toHaveCount(0)
+    }
+    const viewport = page.viewportSize()
+    if (!viewport) throw Error('Expected viewport')
+    const recent = page.getByRole('heading', { name: '최근 파일', exact: true })
+    const preview = page
+      .locator('section')
+      .filter({
+        has: page.getByRole('heading', { name: names[names.length - 1].name, exact: true }),
+      })
+      .last()
+    for (const size of [{ width: 390, height: 844 }, { width: 1440, height: 800 }, viewport]) {
+      await page.setViewportSize(size)
+      await expect(recent).toBeVisible()
+      await expect
+        .poll(async () => {
+          const a = await preview.boundingBox()
+          const b = await recent.boundingBox()
+          return Boolean(a && b && a.y + a.height <= b.y)
+        })
+        .toBe(true)
     }
     const contents = /\/api\/(?:conversations\/[^/]+\/)?artifacts\/[^/]+\/content(?:\?.*)?$/
     await page.route(contents, (route) =>
