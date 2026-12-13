@@ -14,17 +14,18 @@ FRONTEND = ROOT / "frontend"
 RHWP = "c196cb8ad98b2b7b05918c064f171f5f5fe8cac9ca25cbca9896fda3c45c77d1"
 
 
-def check_web(slides=False):
+def check_web(slides=False, word=False):
     pin = json.loads((FRONTEND / "src/lib/api/text-engine.json").read_text())
     assets = [
         ("vendor/rhwp/rhwp_bg.wasm", RHWP),
         (f"document-engines/{pin['build']}/text.js", pin["script"]),
     ]
     web = {"text": pin, "rhwp": RHWP, "protocol": 1}
-    if slides:
-        deck = json.loads((FRONTEND / "src/lib/api/slides-engine.json").read_text())
-        assets.append((f"document-engines/{deck['build']}/slides.js", deck["script"]))
-        web["slides"] = deck
+    for key, active in (("slides", slides), ("word", word)):
+        if active:
+            viewer = json.loads((FRONTEND / f"src/lib/api/{key}-engine.json").read_text())
+            assets.append((f"document-engines/{viewer['build']}/{key}.js", viewer["script"]))
+            web[key] = viewer
     for asset, expected in assets:
         source = FRONTEND / "public" / asset
         if source.is_symlink() or hashlib.sha256(source.read_bytes()).hexdigest() != expected:
@@ -107,10 +108,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--rollback", action="store_true")
     mode.add_argument("--with-hangul-pdf", action="store_true")
+    parser.add_argument("--with-word", action="store_true")
     parser.add_argument("--with-slides", action="store_true")
     parser.add_argument("--with-sheet-charts", action="store_true")
     args = parser.parse_args()
-    if (args.with_slides or args.with_sheet_charts) and args.rollback:
+    if (args.with_word or args.with_slides or args.with_sheet_charts) and args.rollback:
         parser.error("Rollback derives features from the previous candidate")
     args.directory.mkdir(parents=True, exist_ok=True)
     current = args.directory / "candidate.json"
@@ -118,11 +120,11 @@ def main():
     old = current.read_bytes() if current.exists() else None
     if args.rollback:
         candidate = json.loads(previous.read_text())
-        web = check_web("slides" in candidate["web"])
+        web = check_web("slides" in candidate["web"], "word" in candidate["web"])
         if candidate["web"] != web:
             raise SystemExit("Install the matching pinned web package before rollback")
     else:
-        web = check_web(args.with_slides)
+        web = check_web(args.with_slides, args.with_word)
         candidate = {
             "office": os.environ["DOCUMENT_ENGINE_IMAGE"],
             "hangul": os.environ["DOCUMENT_HANGUL_IMAGE"],
@@ -146,7 +148,7 @@ def main():
         candidate.get("sheet_charts") is True,
     )
     require_images(*pins)
-    if check_web("slides" in web) != web:
+    if check_web("slides" in web, "word" in web) != web:
         raise SystemExit("Web package changed during validation")
     payload = (json.dumps(candidate, indent=2, sort_keys=True) + "\n").encode()
     if old != payload:

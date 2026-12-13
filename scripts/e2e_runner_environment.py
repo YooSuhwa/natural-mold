@@ -83,6 +83,11 @@ def _optional_frontend_controls(project: Project) -> dict[str, str]:
         if not all(images.values()) or os.environ[charts] != "enabled":
             raise E2eContractError("invalid_sheet_charts")
         controls[charts] = "enabled"
+    word = "E2E_DOCUMENT_WORD"
+    if word in os.environ:
+        if project != "scripted-full" or os.environ[word] != "enabled":
+            raise E2eContractError("invalid_document_word")
+        controls[word] = "enabled"
     slides = "E2E_DOCUMENT_SLIDES"
     if slides in os.environ:
         if project != "scripted-full" or os.environ[slides] != "enabled":

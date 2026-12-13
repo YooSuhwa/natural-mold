@@ -177,3 +177,13 @@ def test_optional_slides_only_in_full_scripted_lane(monkeypatch, tmp_path):
     monkeypatch.setenv("E2E_DOCUMENT_SLIDES", "invalid")
     with pytest.raises(E2eContractError, match="invalid_document_slides"):
         _environment(tmp_path, "scripted-full")
+
+
+def test_optional_word_only_in_full_scripted_lane(monkeypatch, tmp_path):
+    monkeypatch.setenv("E2E_DOCUMENT_WORD", "enabled")
+    assert _environment(tmp_path, "scripted-full")["E2E_DOCUMENT_WORD"] == "enabled"
+    with pytest.raises(E2eContractError, match="invalid_document_word"):
+        _environment(tmp_path, "scripted-smoke")
+    monkeypatch.setenv("E2E_DOCUMENT_WORD", "invalid")
+    with pytest.raises(E2eContractError, match="invalid_document_word"):
+        _environment(tmp_path, "scripted-full")

@@ -109,20 +109,24 @@ E2E_DOCUMENT_HANGUL_PDF=enabled bash scripts/run-isolated-e2e-tests.sh scripted 
 
 입력은 4 MiB 이하 단일 구역의 HWP 또는 HWPX입니다. HWP는 임시 HWPX로 바꿉니다. rhwp의 페이지 그림과 글자 위치를 사용해 쪽별 이미지와 검색용 텍스트를 겹칩니다. 글꼴과 줄바꿈이 원본과 다를 수 있습니다. 12쪽 초과, 빈 쪽, 지원하지 않는 개체, 본문이나 그림 누락, PDF 재열기 후 텍스트·쪽 크기·화면 불일치는 오류로 처리합니다. 결과는 별도 파일이며 원본은 유지합니다.
 
-### 발표 자료 화면을 격리해 열기
+### Word와 발표 자료 본문을 격리해 열기
 
-개발 환경에서 GenOffice v0.14.625의 발표 자료 본문만 별도 패키지로 빌드합니다. 원문 편집기와 같은 소스와 의존성 설치 경로를 사용합니다. 빌드에는 npm의 buffer, base64-js, ieee754가 필요합니다. @nodable/entities 3.1.0의 npm 배포본에 빠진 [MIT 라이선스](https://github.com/nodable/val-parsers/blob/ac48e7ea591da372be023a481875c747535812b3/LICENSE)도 패키지에 포함합니다.
+개발 환경에서 GenOffice v0.14.625의 Word와 발표 자료 본문을 각각 별도 패키지로 빌드합니다. 원문 편집기와 같은 소스와 의존성 설치 경로를 사용합니다. 빌드에는 npm의 buffer, base64-js, ieee754가 필요합니다. @nodable/entities 3.1.0의 npm 배포본에 빠진 [MIT 라이선스](https://github.com/nodable/val-parsers/blob/ac48e7ea591da372be023a481875c747535812b3/LICENSE)도 패키지에 포함합니다.
 
 ```sh
+(cd "$OUT" && node "$ROOT/scripts/document-engines/pack-word.mjs" "$GENOFFICE_CHECKOUT")
+node scripts/document-engines/install-word.mjs "$OUT/moldy-document-word-0.14.625-1.tgz"
 (cd "$OUT" && node "$ROOT/scripts/document-engines/pack-slides.mjs" "$GENOFFICE_CHECKOUT")
 node scripts/document-engines/install-slides.mjs "$OUT/moldy-document-slides-0.14.625-1.tgz"
-python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-slides --with-hangul-pdf
-E2E_DOCUMENT_SLIDES=enabled E2E_DOCUMENT_HANGUL_PDF=enabled bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full -- e2e/document-artifact-viewers.spec.ts
+python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-word --with-slides --with-hangul-pdf
+E2E_DOCUMENT_WORD=enabled E2E_DOCUMENT_SLIDES=enabled E2E_DOCUMENT_HANGUL_PDF=enabled bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full -- e2e/document-artifact-viewers.spec.ts
 ```
 
-설치 단계는 승인한 패키지와 실행 파일의 SHA-256을 각각 확인하고 npm을 오프라인으로 실행합니다. 후보 기록의 `web.slides`가 있는 경우에만 웹을 빌드할 때 `NEXT_PUBLIC_MOLDY_SLIDES=true`를 지정합니다. 복구한 기록에 해당 키가 없으면 이 옵션을 해제하고 웹을 다시 빌드해 기존 열람기를 사용합니다. 한글 PDF를 함께 검증하지 않을 때는 두 PDF 옵션을 생략합니다.
+설치 단계는 승인한 패키지와 실행 파일의 SHA-256을 각각 확인하고 npm을 오프라인으로 실행합니다. 후보에서 확인한 항목만 웹 빌드에서 켭니다. `web.word`는 `NEXT_PUBLIC_MOLDY_WORD=true`, `web.slides`는 `NEXT_PUBLIC_MOLDY_SLIDES=true`에 해당합니다. 복구한 기록에 해당 키가 없으면 이 옵션을 해제하고 웹을 다시 빌드해 기존 열람기를 사용합니다. 한글 PDF를 함께 검증하지 않을 때는 두 PDF 옵션을 생략합니다.
 
-격리 프레임은 4 MiB, 30장, 압축 해제 후 총 24 MiB까지 처리하며 PNG와 JPEG를 지원합니다. 문서가 범위를 벗어나거나 검증이 실패하면 다운로드 경로를 안내합니다. 화면의 페이지 이동과 확대는 몰디의 공통 도구를 사용합니다. 글꼴과 줄바꿈은 실제 PowerPoint와 다를 수 있습니다. 편집은 기존의 항목별 변경과 승인으로 진행합니다.
+Word는 4 MiB 이하, 압축 해제 후 총 24 MiB 이하인 DOCX를 대상으로 합니다. 읽기 전용 본문에 문단 2천 개, 표 60개, 그림 16개까지 허용합니다. 원문과 본문의 공백을 제외한 글자, 표 개수, 그림 개수가 다르거나 그림을 디코딩할 수 없으면 중단합니다. 원래 쪽 구분과 머리글은 재현하지 않습니다. 본문에 포함된 링크는 열 수 없습니다. 파일 편집과 저장은 기존 변경 검토 절차를 사용합니다.
+
+발표 자료 격리 프레임은 4 MiB, 30장, 압축 해제 후 총 24 MiB까지 처리하며 PNG와 JPEG를 지원합니다. 문서가 범위를 벗어나거나 검증이 실패하면 다운로드 경로를 안내합니다. 화면의 페이지 이동과 확대는 몰디의 공통 도구를 사용합니다. 글꼴과 줄바꿈은 실제 PowerPoint와 다를 수 있습니다. 편집은 기존의 항목별 변경과 승인으로 진행합니다.
 
 ### Excel 막대 차트와 인쇄 범위
 

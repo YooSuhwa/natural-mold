@@ -319,6 +319,13 @@ function artifactViewerPanel(page: Page, filename: string): Locator {
     .first()
 }
 
+function wordText(panel: Locator, text: string) {
+  if (test.info().config.metadata.word) {
+    return panel.getByTestId('word-body').contentFrame().getByText(text).first()
+  }
+  return panel.getByText(text).first()
+}
+
 async function visibleCanvasPixelCount(canvas: Locator): Promise<number> {
   return canvas.evaluate((element) => {
     const canvasElement = element as HTMLCanvasElement
@@ -439,9 +446,10 @@ test.describe('Document artifact viewers', () => {
         extension: 'docx',
         verify: async (viewerPage) => {
           await expect(
-            artifactViewerPanel(viewerPage, 'moldy-docx-demo.docx')
-              .getByText('Moldy 문서 생성 검증 보고서')
-              .first(),
+            wordText(
+              artifactViewerPanel(viewerPage, 'moldy-docx-demo.docx'),
+              'Moldy 문서 생성 검증 보고서',
+            ),
           ).toBeVisible({ timeout: 30_000 })
         },
       },
@@ -552,7 +560,7 @@ test.describe('Document artifact viewers', () => {
         lastName = name
         const panel = artifactViewerPanel(page, name)
         if (name.endsWith('.docx'))
-          await expect(panel.getByText('서울 120건').first()).toBeVisible()
+          await expect(wordText(panel, '서울 120건')).toBeVisible({ timeout: 30000 })
         else if (name.endsWith('.xlsx'))
           await expect(panel.getByText('241', { exact: true }).first()).toBeVisible({
             timeout: 30000,
@@ -746,7 +754,7 @@ test.describe('Document artifact viewers', () => {
         await expect(
           conversion.getByText('변환본을 새 파일로 저장했어요. 원본은 그대로 남아 있어요.'),
         ).toBeVisible({ timeout: 20000 })
-        await expect(conversion.getByText('행사 안내').first()).toBeVisible()
+        await expect(wordText(conversion, '행사 안내')).toBeVisible()
         await page.keyboard.press('Escape')
         await expect(conversion).not.toBeVisible()
       }
@@ -920,7 +928,9 @@ test.describe('Document artifact viewers', () => {
         }
       } else {
         await expect(
-          panel.getByText(document.kind === 'docx' ? '서울 120건' : '부산').first(),
+          document.kind === 'docx'
+            ? wordText(panel, '서울 120건')
+            : panel.getByText('부산').first(),
         ).toBeVisible({ timeout: 30000 })
       }
       await screenshot(page, captureDir, 'genoffice-' + document.kind + '.png')
@@ -951,6 +961,10 @@ test.describe('Document artifact viewers', () => {
       await open.click()
       await expect(modal.locator('input[value="' + after + '"]')).toBeVisible()
       await modal.getByRole('button', { name: '취소', exact: true }).click()
+      if (document.kind === 'docx') {
+        await expect(wordText(panel, after)).toBeVisible({ timeout: 30000 })
+        await expect(wordText(panel, before)).toHaveCount(0)
+      }
       if (document.kind === 'docx' && !test.info().config.metadata.hangulImport) {
         await expect(panel.getByRole('button', { name: '변환 · HWPX' })).toHaveCount(0)
       }

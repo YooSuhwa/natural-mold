@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { slideFrame, startSlideViewer } from '../slide-preview'
 import pin from '../slides-engine.json'
+import word from '../word-engine.json'
+import { viewerFrame } from '../document-viewer'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -15,7 +17,7 @@ it('refuses unavailable or substituted presentation code', async () => {
   await expect(slideFrame(signal)).rejects.toThrow('mismatch')
   expect(fetch).toHaveBeenCalledWith('/document-engines/' + pin.build + '/slides.js', {
     credentials: 'same-origin',
-    signal,
+    signal: expect.any(AbortSignal),
     redirect: 'error',
   })
 })
@@ -36,4 +38,29 @@ it('rejects an oversized deck before loading the renderer', async () => {
   } finally {
     viewer.destroy()
   }
+})
+
+it('requires an independently pinned Word package', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(new Response('changed Word code'))
+  vi.stubGlobal('fetch', fetch)
+  const signal = new AbortController().signal
+  await expect(viewerFrame('word', signal)).rejects.toThrow('mismatch')
+  expect(fetch).toHaveBeenCalledWith('/document-engines/' + word.build + '/word.js', {
+    credentials: 'same-origin',
+    signal: expect.any(AbortSignal),
+    redirect: 'error',
+  })
+})
+
+it('keeps the shared renderer request alive when one document closes', async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response('wrong renderer'))
+  vi.stubGlobal('fetch', fetch)
+  const first = new AbortController()
+  const closed = viewerFrame('word', first.signal)
+  first.abort()
+  const second = viewerFrame('word', new AbortController().signal)
+  const results = await Promise.allSettled([closed, second])
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(results[0]).toMatchObject({ status: 'rejected', reason: { name: 'AbortError' } })
+  expect(results[1]).toMatchObject({ status: 'rejected', reason: { message: 'Viewer mismatch' } })
 })

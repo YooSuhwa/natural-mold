@@ -4012,6 +4012,7 @@
           "parseError": "Could not parse this file structure."
         },
         "documentPreview": {
+          "wordBody": "Body preview. Page breaks and headers may differ from the original.",
           "tableWarning": "If text is missing from nested tables, check the extracted text.",
           "extracted": "Show extracted text",
           "layout": "Show document",

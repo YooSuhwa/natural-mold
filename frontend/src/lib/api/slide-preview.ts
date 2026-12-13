@@ -1,18 +1,7 @@
-import { sha256 } from './document-session'
-import pin from './slides-engine.json'
+import { viewerFrame } from './document-viewer'
 
-export async function slideFrame(signal: AbortSignal) {
-  const response = await fetch('/document-engines/' + pin.build + '/slides.js', {
-    signal,
-    redirect: 'error',
-    credentials: 'same-origin',
-  })
-  if (!response.ok) throw Error('Slides unavailable')
-  const data = await response.arrayBuffer()
-  if ((await sha256(data)) !== pin.script) throw Error('Slides mismatch')
-  const script = new TextDecoder().decode(data)
-  if (/<\/script/i.test(script)) throw Error('Invalid bundle')
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><body><script>${script}</script>`
+export function slideFrame(signal: AbortSignal) {
+  return viewerFrame('slides', signal)
 }
 
 export function startSlideViewer(

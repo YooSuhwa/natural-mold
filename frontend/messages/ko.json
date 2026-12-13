@@ -4012,6 +4012,7 @@
           "parseError": "파일 구조를 해석하지 못했습니다."
         },
         "documentPreview": {
+          "wordBody": "본문 미리보기입니다. 원본과 쪽 나눔이나 머리글이 다를 수 있습니다.",
           "tableWarning": "중첩 표의 글자가 보이지 않으면 추출한 글을 확인하세요.",
           "extracted": "추출한 글 보기",
           "layout": "문서 보기",
