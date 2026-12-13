@@ -293,3 +293,59 @@ test('F3 a company switch hides the original upload until the owner returns', as
   )
   expect((await read(page, path, 200, blocked.id ?? '')).hash).toBe(before.hash)
 })
+
+test('S1 S3 @protected-webkit expired access renews once and ends only the starting session', async ({
+  browser,
+}) => {
+  const a = await browser.newContext({ storageState: empty })
+  const b = await browser.newContext({ storageState: empty })
+  const replay = await browser.newContext({ storageState: empty })
+  try {
+    await loginApi(a.request)
+    await loginApi(b.request)
+    const page = await a.newPage()
+    await dismissWelcomeDialogs(page)
+    const current = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/auth/me' && r.status() === 200,
+    )
+    await page.goto(API_BASE + '/')
+    const identity = await (await current).headerValue('x-logout-context')
+    expect(identity?.length).toBe(64)
+    const original = await a.cookies()
+    const access = original.find((c) => c.name === 'moldy_at')
+    expect(access?.httpOnly && access.secure).toBe(true)
+    if (!access) throw new Error('Missing access cookie')
+    const me = API_BASE + '/api/auth/me'
+    const bearer = { headers: { Authorization: 'Bearer ' + access.value } }
+    expect((await replay.request.get(me, bearer)).status()).toBe(200)
+    await page.getByRole('button', { name: E2E_USER_NAME }).first().click()
+    const actions: string[] = []
+    let acknowledged = false
+    page.on('response', (r) => {
+      if (new URL(r.url()).pathname === '/api/auth/logout' && r.status() === 200)
+        acknowledged = true
+    })
+    let matched = 0
+    page.on('request', (r) => {
+      // The public login page checks for an existing session after the redirect.
+      if (acknowledged) return
+      const path = new URL(r.url()).pathname
+      if (path === '/api/auth/logout' || path === '/api/auth/refresh') actions.push(path)
+      if (path === '/api/auth/logout' && r.headers()['x-logout-context'] === identity) matched++
+    })
+    await a.clearCookies({ name: 'moldy_at' })
+    await page.getByRole('menuitem', { name: '로그아웃' }).click()
+    await expect(page.locator('#login-email')).toBeVisible({ timeout: 15000 })
+    expect(acknowledged).toBe(true)
+    expect(actions).toEqual(['/api/auth/logout', '/api/auth/refresh', '/api/auth/logout'])
+    expect(matched).toBe(2)
+    expect((await replay.request.get(me, bearer)).status()).toBe(401)
+    await replay.addCookies(original)
+    expect((await replay.request.get(me)).status()).toBe(401)
+    expect((await replay.request.post(API_BASE + '/api/auth/refresh')).status()).toBe(401)
+    expect((await b.request.get(me)).status()).toBe(200)
+    expect((await b.request.post(API_BASE + '/api/auth/refresh')).status()).toBe(200)
+  } finally {
+    await Promise.all([a.close(), b.close(), replay.close()])
+  }
+})

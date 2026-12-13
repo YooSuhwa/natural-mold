@@ -2,6 +2,10 @@ import { beginOrgSwitch } from './org-scope-signal'
 import { csrfStore } from './csrf'
 
 const key = 'moldy.access.changed'
+let revision = 0
+export function accessRevision() {
+  return revision
+}
 let channel: BroadcastChannel | null = null
 
 function accessChannel() {
@@ -15,6 +19,7 @@ function accessChannel() {
 }
 
 export function notifyAccessChange() {
+  revision++
   const bus = accessChannel()
   if (bus) {
     bus.postMessage('changed')
@@ -37,6 +42,7 @@ export function guardAccessChanges(discard: () => void) {
   function restart() {
     if (leaving) return
     leaving = true
+    revision++
     cover()
     beginOrgSwitch()
     csrfStore.clear()

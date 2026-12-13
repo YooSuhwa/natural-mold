@@ -47,7 +47,8 @@ interface RefreshBody {
 type AuthRecoveryState = 'refreshing' | 'recovered' | 'denied'
 type RecoveryHandler = (state: AuthRecoveryState) => void
 const recoveryHandlers = new Set<RecoveryHandler>()
-let refreshPromise: Promise<boolean> | null = null
+type RefreshResult = 'renewed' | 'expired' | 'unavailable' | 'invalid'
+let refreshPromise: Promise<RefreshResult> | null = null
 
 /** A reader may suspend its current requests while cookie authentication is being restored. */
 export function subscribeAuthRecovery(handler: RecoveryHandler): () => void {
@@ -73,38 +74,39 @@ export function resetRefreshBackoff(): void {
   lastRefreshFailureAt = 0
 }
 
-async function tryRefresh(): Promise<boolean> {
+export async function refreshForLogout(): Promise<RefreshResult> {
   if (refreshPromise) return refreshPromise
-  if (Date.now() - lastRefreshFailureAt < REFRESH_FAIL_BACKOFF_MS) {
-    return false
-  }
-  const flight = Promise.resolve().then(async (): Promise<boolean> => {
+  if (Date.now() - lastRefreshFailureAt < REFRESH_FAIL_BACKOFF_MS) return 'unavailable'
+  const flight = Promise.resolve().then(async (): Promise<RefreshResult> => {
     try {
       const res = await fetch(`${API_BASE}/api/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
       })
-      if (!res.ok) {
-        lastRefreshFailureAt = Date.now()
-        return false
-      }
+      if (!res.ok) return res.status === 401 ? 'expired' : 'unavailable'
       const body = (await res.json().catch(() => null)) as RefreshBody | null
-      if (body?.csrf_token) csrfStore.set(body.csrf_token)
-      return true
+      if (typeof body?.csrf_token !== 'string' || !body.csrf_token) return 'invalid'
+      csrfStore.set(body.csrf_token)
+      return 'renewed'
     } catch {
-      lastRefreshFailureAt = Date.now()
-      return false
+      return 'unavailable'
     }
-  }).then((recovered) => {
+  }).then((result) => {
     refreshPromise = null
-    notifyRecovery(recovered ? 'recovered' : 'denied')
-    return recovered
+    if (result === 'expired' || result === 'unavailable') lastRefreshFailureAt = Date.now()
+    notifyRecovery(result === 'renewed' || result === 'invalid' ? 'recovered' : 'denied')
+    return result
   })
   refreshPromise = flight
   notifyRecovery('refreshing')
   return flight
 }
 
+async function tryRefresh(): Promise<boolean> {
+  const result = await refreshForLogout()
+  // Existing readers can reissue a GET after a successful cookie-only refresh.
+  return result === 'renewed' || result === 'invalid'
+}
 
 type SessionExpiredHandler = () => void
 
@@ -246,4 +248,4 @@ export async function apiUpload<T>(
   return response.json()
 }
 
-export { API_BASE, ApiError }
+export { API_BASE, ApiError, throwApiError }

@@ -2,6 +2,11 @@
 
 import { notifyAccessChange } from '@moldy/room-client/access-change'
 import { clearRoomLocations } from '@/lib/rooms/room-view-location'
+import { useTranslations } from 'next-intl'
+import { toast } from 'sonner'
+import { forgetLogin } from '@/lib/api/logout'
+import { ApiError } from '@/lib/api/client'
+import type { User } from '@/lib/types/user'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
@@ -27,6 +32,7 @@ export function isSafeCallback(url: string | null | undefined): url is string {
 }
 
 export function persistAuth(res: AuthResponse, queryClient: ReturnType<typeof useQueryClient>) {
+  forgetLogin()
   notifyAccessChange()
   queryClient.clear()
   csrfStore.set(res.csrf_token)
@@ -110,16 +116,35 @@ export function useAccountEmailVerification() {
 }
 
 export function useLogout() {
+  const t = useTranslations('auth.errors')
   const router = useRouter()
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: () => authApi.logout(),
+    mutationFn: () => authApi.logout(queryClient.getQueryData<User>(SESSION_QUERY_KEY)?.id),
+    retry: false,
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === 'logout_context_mismatch') {
+        forgetLogin()
+        queryClient.clear()
+        csrfStore.clear()
+        window.location.reload()
+        return
+      }
+      if (error instanceof ApiError && error.code === 'session_expired') return
+      toast.error(
+        t(
+          error instanceof ApiError && error.code === 'confirm_logout'
+            ? 'confirmLogout'
+            : 'logoutFailed',
+        ),
+      )
+    },
     onMutate: async () => {
-      resetRefreshBackoff()
       await queryClient.cancelQueries()
     },
     onSuccess: () => {
+      forgetLogin()
       notifyAccessChange()
       rememberOfficeReturn(null)
       clearRoomLocations()

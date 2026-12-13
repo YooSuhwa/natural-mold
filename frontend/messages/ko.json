@@ -264,6 +264,8 @@
       "rateLimit": "잠시 후 다시 시도해 주세요",
       "network": "네트워크 연결을 확인해 주세요",
       "serverError": "잠시 후 다시 시도해 주세요. 문제가 계속되면 관리자에게 문의해 주세요.",
+      "logoutFailed": "로그아웃하지 못했습니다. 다시 시도해 주세요.",
+      "confirmLogout": "현재 로그인 정보를 확인했습니다. 로그아웃하려면 다시 선택해 주세요.",
       "sessionExpired": "세션이 만료되었습니다",
       "sessionExpiredDesc": "다시 로그인해 주세요.",
       "invalidEmail": "올바른 이메일 주소를 입력해 주세요",
