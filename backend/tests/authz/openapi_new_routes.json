@@ -4692,6 +4692,61 @@
         ]
       }
     },
+    "/api/artifacts/{artifact_id}/versions/{version_id}/resources": {
+      "get": {
+        "operationId": "document_images_api_artifacts__artifact_id__versions__version_id__resources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Document Images Api Artifacts  Artifact Id  Versions  Version Id  Resources Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Document Images",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
     "/api/audit-events": {
       "get": {
         "operationId": "list_audit_events_api_audit_events_get",
@@ -49308,6 +49363,34 @@
       "title": "ImagePart",
       "type": "object"
     },
+    "ImageResource": {
+      "additionalProperties": false,
+      "properties": {
+        "attachment_id": {
+          "format": "uuid",
+          "title": "Attachment Id",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "attachment_id",
+        "sha256"
+      ],
+      "title": "ImageResource",
+      "type": "object"
+    },
     "InboxDecision": {
       "additionalProperties": false,
       "properties": {
@@ -78342,6 +78425,14 @@
           "format": "uuid",
           "title": "Request Id",
           "type": "string"
+        },
+        "resources": {
+          "items": {
+            "$ref": "#/components/schemas/ImageResource"
+          },
+          "maxItems": 16,
+          "title": "Resources",
+          "type": "array"
         },
         "source_attachment_id": {
           "format": "uuid",

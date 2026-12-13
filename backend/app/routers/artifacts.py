@@ -571,3 +571,18 @@ async def clear_working_document(
     _csrf: None = Depends(verify_csrf),
 ) -> dict:
     return await working_document.change(db, context, conversation_id, expected_generation, None)
+
+
+@router.get("/api/artifacts/{artifact_id}/versions/{version_id}/resources")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def document_images(
+    artifact_id: uuid.UUID,
+    version_id: uuid.UUID,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    from app.services.artifacts.document_resources import read_resources
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return await read_resources(db, context, artifact_id, version_id)

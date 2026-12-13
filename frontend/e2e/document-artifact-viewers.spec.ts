@@ -590,10 +590,19 @@ test.describe('Document artifact viewers', () => {
       )
       const draft = page.getByRole('button', { name: '제안 검토' })
       await expect(draft).toBeVisible({ timeout: 25000 })
+      const previews: number[] = []
+      page.on('response', (response) => {
+        if (
+          /\/proposals\/[^/]+\/preview$/.test(response.url()) &&
+          response.request().method() === 'GET'
+        )
+          previews.push(response.status())
+      })
       await draft.click()
       await expect(modal.getByText(/행사 안내/)).toBeVisible()
       await modal.getByRole('button', { name: '저장 확정' }).click()
       await expect(page.getByText('작업 문서 · working-copy.md v3')).toBeVisible()
+      expect(previews).toEqual([200])
       const third = await api.get(API_BASE + '/api/artifacts/' + left.artifact_id + '/download')
       expect((await third.body()).toString()).toBe(
         '# 행사 안내\r\n\r\n담당자 김하늘 · 12월 21일\r\n',
@@ -605,6 +614,70 @@ test.describe('Document artifact viewers', () => {
       await expect(artifactViewerPanel(page, name).getByText('원본 보존 확인')).toBeVisible()
     }
     expect(await (await api.get(API_BASE + source.url)).body()).toEqual(bytes)
+  })
+
+  test('opens long HTML with approved assets and keeps document code isolated', async ({
+    page,
+  }) => {
+    test.setTimeout(90000)
+    const name = 'card-test.html'
+    const denied: string[] = []
+    page.on('request', (r) => {
+      if (r.url().includes('document-test.invalid')) denied.push(r.url())
+    })
+    const image = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC',
+      'base64',
+    )
+    const html = `<!doctype html><button data-moldy-toggle="info">보기</button><section id="info" hidden>내부 카드</section>
+     <script>document.body.textContent='script executed';window.open('https://document-test.invalid')</script>
+     <img src="assets/card.png" alt="도표"><img src="https://document-test.invalid/pixel">
+     <!--${'가'.repeat(360000)}--><p>전체 문서 마지막 줄</p>`
+    async function upload(filename: string, mimeType: string, buffer: Buffer) {
+      const result = await api.post(API_BASE + '/api/uploads', {
+        headers: setup.csrfHeaders,
+        multipart: { file: { name: filename, mimeType, buffer } },
+      })
+      expect(result.status()).toBe(201)
+      return (await result.json()).id
+    }
+    const imageId = await upload('card.png', 'image/png', image)
+    const fileId = await upload(name, 'text/html', Buffer.from(html))
+    const response = await api.post(API_BASE + '/api/documents/working-copies', {
+      headers: setup.csrfHeaders,
+      data: {
+        source_attachment_id: fileId,
+        expected_sha256: createHash('sha256').update(html).digest('hex'),
+        request_id: randomUUID(),
+        intent: 'new',
+        target_conversation_id: setup.conversationId,
+        resources: [
+          {
+            path: 'assets/card.png',
+            attachment_id: imageId,
+            sha256: createHash('sha256').update(image).digest('hex'),
+          },
+        ],
+      },
+    })
+    expect(response.status()).toBe(201)
+    await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
+    await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
+    await openArtifactViewer(page, name)
+    const rail = artifactViewerPanel(page, name)
+    await rail.getByRole('button', { name: '전체 보기' }).click()
+    const body = rail.frameLocator('iframe')
+    await expect(body.getByText('전체 문서 마지막 줄')).toBeVisible()
+    expect(
+      await body.getByAltText('도표').evaluate((node) => (node as HTMLImageElement).naturalWidth),
+    ).toBe(1)
+    await body.getByRole('button').click()
+    await expect(body.getByText('내부 카드')).toBeHidden()
+    await rail.getByRole('button', { name: '카드 펼치기 사용' }).click()
+    await body.getByRole('button').click()
+    await expect(body.getByText('내부 카드')).toBeVisible()
+    await expect(body.getByText('script executed')).toHaveCount(0)
+    expect(denied).toEqual([])
   })
 
   test('marks generated artifacts failed when the run is canceled before final answer', async ({

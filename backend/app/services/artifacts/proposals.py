@@ -337,6 +337,15 @@ async def confirm(
         from app.services.artifacts.working_document import check_agent_edit
 
         await check_agent_edit(db, context, artifact, row)
+    resource_meta = {}
+    if artifact.extension in ("md", "markdown", "html", "htm"):
+        source_id = (row.validation or {}).get("source_version_id") or str(row.base_version_id)
+        chosen = await version(db, artifact, uuid.UUID(source_id))
+        if images := (chosen.metadata_json or {}).get("resources"):
+            from app.services.artifacts.document_resources import ImageResource, resolve
+
+            await resolve(db, context, [ImageResource.model_validate(image) for image in images])
+            resource_meta = {"resources": images}
     if row.mode == "copy":
         artifact = ConversationArtifact(
             id=proposal_objects.copy_id(row),
@@ -382,6 +391,7 @@ async def confirm(
                 "mode": row.mode,
                 "target_conversation_id": str(target.id),
                 **(row.validation or {}),
+                **resource_meta,
             },
         )
     )

@@ -22,15 +22,25 @@ interface MarkdownContentProps {
   content: string
   className?: string
   isStreaming?: boolean
+  documentImages?: ReadonlyMap<string, string>
 }
 
-export function MarkdownContent({ content, className, isStreaming = false }: MarkdownContentProps) {
+export function MarkdownContent({
+  content,
+  className,
+  documentImages,
+  isStreaming = false,
+}: MarkdownContentProps) {
   const components = useMemo(() => buildMarkdownComponents({ isStreaming }), [isStreaming])
   return (
     <div className={cn('prose-chat', className)}>
       <Markdown
         components={components}
-        urlTransform={urlTransform}
+        urlTransform={(url, key) =>
+          documentImages && key === 'src'
+            ? (documentImages.get(url.replace(/^\.\//, '')) ?? '')
+            : urlTransform(url)
+        }
         remarkPlugins={CHAT_FINAL_REMARK_PLUGINS}
         rehypePlugins={REHYPE_PLUGINS}
       >

@@ -361,3 +361,64 @@ async def test_chat_edit_uses_saved_facts_and_requires_user_commit(client, edito
     async with TestSession() as db:
         resumed = await reauthorize_resource_context_payload(db, scope, frozen)
     assert v2["version_id"] in str(resumed)
+
+
+@pytest.mark.asyncio
+async def test_html_full_document_and_approved_relative_image(client, attachment):
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 6)).save(buf, "PNG")
+    png = buf.getvalue()
+    img = await client.post("/api/uploads", files={"file": ("card.png", png, "image/png")})
+    data = b'<img src="assets/card.png">' + b" " * 1_050_000 + "<p>끝</p>".encode()
+    upload = await client.post("/api/uploads", files={"file": ("app.html", data, "text/html")})
+    image = {
+        "attachment_id": img.json()["id"],
+        "path": "assets/card.png",
+        "sha256": hashlib.sha256(png).hexdigest(),
+    }
+    form = {
+        **attachment,
+        "source_attachment_id": upload.json()["id"],
+        "expected_sha256": hashlib.sha256(data).hexdigest(),
+        "resources": [image],
+    }
+    for diff, expected in [
+        ({"sha256": "a" * 64}, 409),
+        ({"path": "../card.png"}, 422),
+        ({"attachment_id": str(uuid.uuid4())}, 404),
+    ]:
+        invalid = await client.post(PATH, json={**form, "resources": [{**image, **diff}]})
+        assert invalid.status_code == expected
+    result = await client.post(PATH, json=form)
+    assert result.status_code == 201, result.text
+    base = result.json()
+    url = "/api/artifacts/" + base["artifact_id"]
+    original = await client.get(url + "/content?full_text=true&version_id=" + base["version_id"])
+    assert original.content == data
+    opened = (
+        await client.post(
+            url + "/edit-sessions",
+            json={"base_version_id": base["version_id"], "client_protocol": 1},
+        )
+    ).json()
+    meta = {
+        "base_version_id": base["version_id"],
+        "base_sha256": base["sha256"],
+        "operation": "direct_edit",
+        "session_id": opened["session_id"],
+        "request_id": str(uuid.uuid4()),
+        "target_conversation_id": attachment["target_conversation_id"],
+    }
+    after = data.replace("끝".encode(), "완료".encode())
+    proposal = await stage(client, url, meta, after)
+    assert proposal.status_code == 202, proposal.text
+    next_version = (await commit(client, url, proposal.json())).json()
+    for version in (base, next_version):
+        resources = await client.get(url + "/versions/" + version["version_id"] + "/resources")
+        assert resources.json()["assets/card.png"].startswith("data:image/png;base64,")
+    assert (await client.get(url + "/download")).content == after
+    assert (await client.get(upload.json()["url"])).content == data

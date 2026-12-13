@@ -20,7 +20,7 @@ export function WorkingDocumentBar({
   const t = useTranslations('chat.documentRevision')
   const proposal = doc?.proposal
   const diff = useQuery({
-    queryKey: ['artifacts', 'proposal', proposal?.proposal_id],
+    queryKey: ['working-draft', doc?.id, proposal?.proposal_id],
     gcTime: 0,
     retry: false,
     enabled: open && !!doc && !!proposal,

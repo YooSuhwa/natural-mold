@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import HTTPException
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,7 +24,7 @@ from app.models.document_editing import DocumentCopyRequest, DocumentWorkingCopy
 from app.models.message_attachment import MessageAttachment
 from app.schemas.document_editing import MAX_EDIT_BYTES, EditorInput, Sha256
 from app.services.artifact_paths import artifact_kind_for
-from app.services.artifacts import proposals
+from app.services.artifacts import document_resources, proposals
 from app.services.artifacts.proposal_objects import persist_bytes
 from app.storage.paths import ForeignTenantPathError, upload_file_path
 
@@ -34,6 +35,7 @@ class WorkingCopyRequest(EditorInput):
     target_conversation_id: uuid.UUID
     request_id: uuid.UUID
     intent: Literal["resume", "new"]
+    resources: list[document_resources.ImageResource] = Field(default_factory=list, max_length=16)
 
 
 def read_upload(row: MessageAttachment, expected: str) -> bytes:
@@ -140,7 +142,7 @@ async def create_working_copy(
     if attachment is None:
         raise file_not_found()
     name = Path(attachment.filename).name
-    if not name.lower().endswith((".md", ".markdown")) or any(
+    if not name.lower().endswith((".md", ".markdown", ".html", ".htm")) or any(
         ord(c) < 32 or c == "\\" for c in name
     ):
         raise HTTPException(422, "UNSUPPORTED_DOCUMENT")
@@ -149,7 +151,8 @@ async def create_working_copy(
         data.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise HTTPException(422, "INVALID_TEXT_ENCODING") from None
-    fingerprint = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    await document_resources.resolve(db, context, body.resources)
+    fingerprint = hashlib.sha256(body.model_dump_json(exclude_defaults=True).encode()).hexdigest()
     prior = await db.get(DocumentCopyRequest, (target.id, body.request_id))
     if prior is not None:
         if prior.request_hash != fingerprint:
@@ -187,11 +190,14 @@ async def create_working_copy(
             target.id,
             target.agent_id,
             name=name,
-            mime="text/markdown",
+            mime="text/html" if name.lower().endswith((".html", ".htm")) else "text/markdown",
             data=data,
             operation="working_copy",
             publication_id=publication_id,
-            metadata={"source_sha256": body.expected_sha256},
+            metadata={
+                "source_sha256": body.expected_sha256,
+                "resources": [item.model_dump(mode="json") for item in body.resources],
+            },
         )
         db.add(
             DocumentWorkingCopy(
@@ -204,6 +210,10 @@ async def create_working_copy(
         if selected.current_version_id is None:
             raise file_not_found()
         version = await proposals.version(db, selected, selected.current_version_id)
+        if body.resources and (version.metadata_json or {}).get("resources", []) != [
+            item.model_dump(mode="json") for item in body.resources
+        ]:
+            raise HTTPException(409, "RESOURCES_CHANGED")
     db.add(
         DocumentCopyRequest(
             target_id=target.id,

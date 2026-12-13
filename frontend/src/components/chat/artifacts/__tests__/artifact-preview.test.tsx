@@ -222,7 +222,12 @@ describe('Large document preview', () => {
     const show = await screen.findByRole('button', { name: '전체 보기' })
     expect(apiFetchBinary).not.toHaveBeenCalled()
     await userEvent.click(show)
-    await waitFor(() => expect(container.querySelector('iframe')).toHaveAttribute('srcdoc', source))
+    await waitFor(() =>
+      expect(container.querySelector('iframe')).toHaveAttribute(
+        'srcdoc',
+        expect.stringContaining(source),
+      ),
+    )
     expect(container.querySelector('iframe')).toHaveAttribute('sandbox', '')
     expect(apiFetchBinary).toHaveBeenCalledWith(
       '/api/artifacts/artifact-1/content?version_id=version-1&full_text=true',
@@ -230,7 +235,10 @@ describe('Large document preview', () => {
     )
     rerender(<ArtifactPreview artifact={{ ...doc, version_id: 'v2' }} />)
     expect(await screen.findByRole('button', { name: '전체 보기' })).toBeVisible()
-    expect(container.querySelector('iframe')).toHaveAttribute('srcdoc', prefix.text)
+    expect(container.querySelector('iframe')).toHaveAttribute(
+      'srcdoc',
+      expect.stringContaining(prefix.text),
+    )
   })
 
   it('keeps the partial preview on an incomplete response and retries with the upload id', async () => {

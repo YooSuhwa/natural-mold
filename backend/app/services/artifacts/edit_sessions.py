@@ -16,7 +16,7 @@ from app.services.artifacts import proposals
 
 TEXT_BUILD = "text-0.14.625-1"
 TEXT_LIMIT = 4 * 1024**2
-TEXT_FORMATS = ("md", "markdown")
+TEXT_FORMATS = ("md", "markdown", "html", "htm")
 
 
 class OpenSession(EditorInput):

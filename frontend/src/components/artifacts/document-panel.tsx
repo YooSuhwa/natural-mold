@@ -70,7 +70,7 @@ export function DocumentPanel(props: Props) {
   if (
     !target ||
     !artifact.extension ||
-    !['md', 'markdown'].includes(artifact.extension.toLowerCase())
+    !['md', 'markdown', 'html', 'htm'].includes(artifact.extension.toLowerCase())
   )
     return children
   return (
