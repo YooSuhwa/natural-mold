@@ -22,7 +22,9 @@ test('the model catalog labels usage in the active company', async ({ page, requ
   try {
     expect(await count(true)).toBe(initial + 1)
     await page.goto('/settings/models')
-    await expect(page.getByText('현재 회사의 에이전트 수', { exact: true })).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: '현재 회사의 에이전트 수', exact: true }),
+    ).toBeVisible()
     const row = page.getByRole('row').filter({ hasText: SEEDED_SCRIPTED_MODEL_NAME })
     await expect(row.getByText(String(initial + 1), { exact: true })).toBeVisible()
   } finally {
