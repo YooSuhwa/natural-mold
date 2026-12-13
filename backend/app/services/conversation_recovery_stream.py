@@ -9,7 +9,11 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.recovery_stream import RecoveryOutputStarted, RecoveryStreamCursor
+from app.agent_runtime.recovery_stream import (
+    ChildScope,
+    RecoveryOutputStarted,
+    RecoveryStreamCursor,
+)
 from app.models.message_event import MessageEvent
 from app.services.conversation_recovery_steers import RecoverySteers
 from app.services.trace_storage import load_events
@@ -20,6 +24,7 @@ async def load_recovery_stream_cursor(
     *,
     conversation_id: UUID,
     run_id: UUID,
+    children: dict[str, ChildScope] | None = None,
     steers: RecoverySteers | None = None,
     observe_prefix: Callable[[Sequence[dict[str, Any]]], None] | None = None,
 ) -> RecoveryStreamCursor:
@@ -39,6 +44,7 @@ async def load_recovery_stream_cursor(
         str(run_id),
         str(conversation_id),
         events,
+        children=children,
         verified_steer_events=proof.public_ids(events, conversation_id, run_id),
         claimed_steers=proof.claimed,
         steer_attachment_refs=proof.attachment_refs,

@@ -112,6 +112,85 @@ _SEPARATE_FIELDS = frozenset(
 )
 
 
+def child_runtime_pin(cfg: AgentConfig, spec: dict[str, Any]) -> str | None:
+    """Pin the trusted one-hop child at assembly, before discarding its authorized config."""
+    plan = cfg.access_plan
+    if (
+        not cfg.api_key
+        or not cfg.resolved_model_credential_id
+        or not cfg.model_id
+        or cfg.agent_skills
+        or cfg.model_fallback_chain
+        or cfg.workflow_tools
+        or (plan and (plan.skill_links or plan.mcp_tool_links or plan.sub_agent_links))
+        or any(
+            t.get("definition_key") == "mcp" or t.get("mcp_server_url") for t in cfg.tools_config
+        )
+    ):
+        return None
+    try:
+        return recovery_digest(
+            cfg.org_context.tenant_id,
+            "managed-child",
+            {
+                "config": {
+                    f.name: getattr(cfg, f.name)
+                    for f in fields(cfg)
+                    if f.name not in _SEPARATE_FIELDS
+                },
+                "scope": _scope(cfg),
+                "version": cfg.resolved_model_credential_version,
+                "default": cfg.model_default_credential_id,
+                "retry": stream_retry_enabled(cfg.provider),
+                "tools": [convert_to_openai_tool(t) for t in spec["tools"]],
+                "middleware": [
+                    f"{type(m).__module__}.{type(m).__qualname__}"
+                    for m in spec.get("middleware", ())
+                ],
+            },
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def _managed_children(cfg: AgentConfig) -> list[dict[str, Any]] | None:
+    from app.agent_runtime.delegated_child_control import task_lifecycles
+
+    targets = task_lifecycles(cfg.subagents_config)
+    children = []
+    if not targets or len(targets) != len(cfg.subagents_config or ()):
+        return None
+    if cfg.access_plan and {link.sub_agent_id for link in cfg.access_plan.sub_agent_links} != {
+        t.child_agent_id for t in targets.values()
+    }:
+        return None
+    for spec in cfg.subagents_config or ():
+        target = targets.get(spec.get("name", ""))
+        if (
+            not target
+            or not target.recovery_pin
+            or str(target.conversation_id) != cfg.thread_id
+            or target.context != cfg.org_context
+            or "runnable" in spec
+            or "graph_id" in spec
+        ):
+            return None
+        children.append(
+            {
+                "id": str(target.child_agent_id),
+                "role": target.role,
+                "pin": target.recovery_pin,
+                "description": spec.get("description"),
+                "prompt": spec.get("system_prompt"),
+                "permissions": [
+                    (p.operations, p.paths, p.mode) for p in spec.get("permissions", ())
+                ],
+                "interrupts": spec.get("interrupt_on"),
+            }
+        )
+    return children
+
+
 def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
     """The authorized configuration before graph preparation, or None for an unpinnable run."""
     attachments = cfg.attachment_inputs
@@ -126,7 +205,6 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         or not cfg.resolved_model_credential_id
         or not cfg.api_key
         or (attachments is not None and (attachments.files or attachments.load is None))
-        or cfg.subagents_config
         or cfg.agent_skills
         or cfg.workflow_tools
         or cfg.past_conversations
@@ -140,7 +218,7 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         return None
     if cfg.access_plan and (
         cfg.access_plan.skill_links
-        or cfg.access_plan.sub_agent_links
+        or (cfg.access_plan.sub_agent_links and not cfg.subagents_config)
         or cfg.access_plan.mcp_tool_links
     ):
         return None
@@ -149,6 +227,12 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         for field in fields(cfg)
         if field.name not in _SEPARATE_FIELDS
     }
+    if cfg.subagents_config:
+        children = _managed_children(cfg)
+        if not children or cfg.room_execution or cfg.async_subagents:
+            return None
+        values["subagents_config"] = children
+        values["resolved_model_credential_version"] = cfg.resolved_model_credential_version
     if cfg.room_instructions is not None:
         values["room_instructions"] = cfg.room_instructions
     if attachments is not None:

@@ -111,6 +111,7 @@ def build_persist_callback(
                         )
                         for event in events_chunk
                     )
+                    await trace_storage.lock_event_parent(session, conversation_id)
                     run = await lock_current_output(
                         session,
                         conversation_id=conversation_id,

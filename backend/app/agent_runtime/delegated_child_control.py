@@ -71,6 +71,8 @@ class ChildTaskLifecycle:
     role: str
     session_scope: Callable[[], AbstractAsyncContextManager[AsyncSession]] | None = None
 
+    recovery_pin: str | None = None
+
     def session(self) -> AbstractAsyncContextManager[AsyncSession]:
         return self.session_scope() if self.session_scope else tenant_session(self.context)
 
@@ -362,6 +364,11 @@ class DelegatedTaskDispatch(AgentMiddleware[Any, Any, Any]):
             if isinstance(role, str) and (target := self.lifecycles.get(role)) is not None:
                 return await target.wrap_dispatch(request, handler)
         return await handler(request)
+
+
+def active_child() -> _Invocation | None:
+    task = _invocation.get()
+    return task if isinstance(task, _Invocation) else None
 
 
 def task_lifecycles(specs: Sequence[Mapping[str, Any]] | None) -> dict[str, ChildTaskLifecycle]:

@@ -171,6 +171,19 @@ _PG_INSERT_CHUNK = _INSERT_CHUNK.returning(
 )
 
 
+async def lock_event_parent(db: AsyncSession, conversation_id: uuid.UUID) -> None:
+    """Take the FK lock before the run lock, as required by child authorization.
+
+    Both streaming chunks and the final event can need this key-share lock.
+    Taking it only inside append_events inverts the order with a child panel read.
+    """
+    await db.scalar(
+        select(Conversation.id)
+        .where(Conversation.id == conversation_id)
+        .with_for_update(read=True, key_share=True)
+    )
+
+
 async def append_events(
     db: AsyncSession,
     *,

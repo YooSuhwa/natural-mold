@@ -113,6 +113,7 @@ async def stream_agent_response_langgraph(
     dedupe_tool_events = continuation is not None or current_run_fence() is not None
     durable_phases: set[tuple[tuple[str, ...], str, str]] = set()
     if continuation:
+        durable_phases.update(continuation.child_tool_phases)
         durable_phases.update(((), phase, call_id) for phase, call_id in continuation.tool_phases)
     replaying_values = continuation is not None
     compaction_namespace: tuple[str, ...] | None = None
@@ -158,7 +159,8 @@ async def stream_agent_response_langgraph(
         return usage
 
     def tool_phase_already_sent(event: StoredProtocolEvent) -> bool:
-        key = tool_event_key(event)
+        # Do not let a values snapshot synthesize success after a cancellation.
+        key = tool_event_key(event, include_errors=True)
         if not dedupe_tool_events or key is None:
             return False
         phase = (tuple(event["namespace"]), *key)
@@ -249,7 +251,10 @@ async def stream_agent_response_langgraph(
 
             event = ingested.event
             method, data = event["method"], event["data"]
-            if continuation is not None and continuation.already_published_steer_message(event):
+            if continuation is not None and (
+                continuation.already_published_steer_message(event)
+                or continuation.already_started_child(event)
+            ):
                 continue
             if uses_steer_channel(event):
                 continue
