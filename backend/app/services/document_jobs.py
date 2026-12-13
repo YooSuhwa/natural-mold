@@ -142,7 +142,15 @@ def scan_pages(data: bytes) -> list[int]:
 async def parse_document(
     data: bytes, suffix: str, pages: list[int] | None = None
 ) -> tuple[str, int]:
-    if suffix == ".pdf":
+    if suffix == ".preview":
+        if (
+            not pages
+            or len(pages) != 1
+            or not await asyncio.to_thread(worker_available)
+            or (not settings.document_worker_image and not shutil.which("pdftoppm"))
+        ):
+            raise ValueError("Page rendering unavailable")
+    elif suffix == ".pdf":
         if not pages or len(pages) > 8 or not await asyncio.to_thread(ocr_available):
             raise ValueError("OCR unavailable")
     elif suffix.lstrip(".") not in DOCUMENT_MIMES or not await asyncio.to_thread(worker_available):
@@ -213,7 +221,14 @@ class DocumentJobs:
             )
             if run is None or run.cancel_requested_at:
                 return
-            run.metadata_json = {**(run.metadata_json or {}), "document_evidence": items}
+            previous = (run.metadata_json or {}).get("document_evidence", [])
+            unique = {}
+            for item in [*previous, *items]:
+                unique[(item["ref"]["id"], item.get("page"), item.get("selection"))] = item
+            run.metadata_json = {
+                **(run.metadata_json or {}),
+                "document_evidence": list(unique.values())[-100:],
+            }
             await db.commit()
 
     async def record(self, key: str, status: str, warning_count: int = 0) -> None:

@@ -129,7 +129,8 @@ async def evidence_for_run(
     for item in (run.metadata_json or {}).get("document_evidence", []):
         ref = item["ref"]
         key = ref["id"]
-        citation_id = str(uuid.uuid5(run.id, key))
+        selection = item.get("selection")
+        citation_id = str(uuid.uuid5(run.id, f"{key}:{item.get('page')}:{selection}"))
         try:
             if ref.get("document_kind"):
                 await resolve_documents(db, context, [ref])
@@ -153,7 +154,7 @@ async def evidence_for_run(
         items.append(
             {
                 "citation_id": citation_id,
-                "label": ref["filename"],
+                "label": ref["filename"] + (f" · {selection}" if selection else ""),
                 "locator": item["page"],
                 "form": ref["form"],
                 "partial": item["partial"],

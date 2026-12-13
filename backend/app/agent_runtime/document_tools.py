@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -69,7 +70,7 @@ class DocumentTools:
     def __init__(self, inputs: AttachmentInputs):
         self.inputs = inputs
         self.aliases: dict[str, str] = {}
-        self.handles: dict[str, tuple[str, str]] = {}
+        self.handles: dict[str, tuple[str, str, int | None, str | None, bool]] = {}
         self.scans: dict[str, dict[int, str]] = {}
         self.documents: dict[str, str] = {}
 
@@ -90,9 +91,28 @@ class DocumentTools:
                 raise ValueError("Document changed")
         return file
 
-    def handle(self, file: AttachmentFile, content: str) -> str:
+    def handle(
+        self,
+        file: AttachmentFile,
+        content: str,
+        page: int | None = None,
+        selection: str | None = None,
+        image: bool = False,
+    ) -> str:
         handle = f"document-result-{uuid.uuid4().hex}"
-        self.handles[handle] = (file.id, content[:8192])
+        if image:
+            existing = [h for h, data in self.handles.items() if data[-1]]
+            if len(existing) >= 2:
+                self.handles.pop(existing[0])
+        if len(self.handles) >= 64:
+            self.handles.pop(next(iter(self.handles)))
+        self.handles[handle] = (
+            file.id,
+            content if image else content[:8193],
+            page,
+            selection,
+            image,
+        )
         return handle
 
     async def fit(
@@ -102,8 +122,16 @@ class DocumentTools:
         files: dict[str, AttachmentFile],
         window: int | None,
     ) -> list[dict[str, Any]]:
-        from app.agent_runtime.attachment_inputs import _refs_of, attachment_question
+        from app.agent_runtime.attachment_inputs import (
+            MAX_IMAGES_PER_CALL,
+            _refs_of,
+            attachment_question,
+        )
 
+        sources = {
+            str(ref["id"]): dict(ref) for message in request.messages for ref in _refs_of(message)
+        }
+        images = sum(ref.get("form") == "image" for ref in sources.values())
         remaining = input_limit(window, request)
         receipts = []
         seen = set()
@@ -127,12 +155,49 @@ class DocumentTools:
                 and isinstance(original.content, str)
                 and original.content in self.handles
             ):
-                key, result = self.handles[original.content]
-                if key in files and remaining:
-                    await self.file(self.aliases[key])
-                    result = result.encode()[:remaining].decode(errors="ignore")
-                    remaining -= len(result.encode())
-                    expanded[index] = original.model_copy(update={"content": result})
+                key, result, location, selection, image = self.handles[original.content]
+                expanded[index] = original.model_copy(
+                    update={"content": "[document result unavailable]"}
+                )
+                if key not in files or not remaining:
+                    continue
+                await self.file(self.aliases[key])
+                if image:
+                    if (
+                        self.inputs.supports_vision is not True
+                        or images >= MAX_IMAGES_PER_CALL
+                        or remaining < 2048
+                    ):
+                        continue
+                    images += 1
+                    remaining -= 2048
+                    partial = False
+                    expanded[index] = original.model_copy(
+                        update={
+                            "content": [
+                                {"type": "image", "base64": result, "mime_type": "image/jpeg"}
+                            ]
+                        }
+                    )
+                else:
+                    excerpt = result.encode()[:remaining].decode(errors="ignore")
+                    if not excerpt:
+                        continue
+                    partial = len(excerpt) < len(result)
+                    remaining -= len(excerpt.encode())
+                    expanded[index] = original.model_copy(
+                        update={"content": excerpt + (" (partial)" if partial else "")}
+                    )
+                if key in sources and (location or selection):
+                    receipts.append(
+                        {
+                            "ref": sources[key],
+                            "alias": self.aliases[key],
+                            "page": location,
+                            "selection": selection,
+                            "partial": partial,
+                        }
+                    )
                 continue
             refs = _refs_of(original)
             if not refs or original.response_metadata.get("moldy_steer_input"):
@@ -144,6 +209,16 @@ class DocumentTools:
                 key = str(ref["id"])
                 file = files.get(key)
                 block = blocks[offset + position]
+                if (
+                    file
+                    and isinstance(block, dict)
+                    and block.get("type") == "image"
+                    and key not in seen
+                ):
+                    receipts.append(
+                        {"ref": dict(ref), "alias": self.alias(key), "page": None, "partial": False}
+                    )
+                    seen.add(key)
                 if (
                     not file
                     or not isinstance(block, dict)
@@ -166,7 +241,11 @@ class DocumentTools:
                         )
                         locator = page
                     except ValueError:
-                        text = "Requested page unavailable"
+                        blocks[offset + position] = {
+                            "type": "text",
+                            "text": f"[{alias}: requested page unavailable]",
+                        }
+                        continue
                 allocation = min(4096, remaining // max(1, total - len(seen) + 1))
                 data = text.encode()
                 excerpt = data[:allocation].decode(errors="ignore")
@@ -219,7 +298,13 @@ class DocumentTools:
                 else:
                     raise ValueError("Unsupported document")
                 text = "\n".join(source.splitlines()[first - 1 : last])
-            return self.handle(file, text)
+            pdf = file.mime_type == "application/pdf"
+            return self.handle(
+                file,
+                text,
+                first if pdf else None,
+                (f"pp. {first}–{last}" if first != last else None) if pdf else f"L{first}–{last}",
+            )
 
         @tool
         async def read_sheet(alias: str, sheet: str, address: str) -> str:
@@ -228,6 +313,29 @@ class DocumentTools:
             if not file.filename.lower().endswith(".xlsx"):
                 raise ValueError("Expected XLSX")
             data = await asyncio.to_thread(file.path.read_bytes)
-            return self.handle(file, await asyncio.to_thread(sheet_range, data, sheet, address))
+            return self.handle(
+                file,
+                await asyncio.to_thread(sheet_range, data, sheet, address),
+                selection=f"{sheet}!{address}",
+            )
 
-        return [inspect_document, read_document, read_sheet]
+        @tool
+        async def render_page(alias: str, page: int) -> str:
+            """Render one PDF page for visual inspection. Page numbering starts at 1."""
+            from app.services.document_jobs import parse_document
+
+            if self.inputs.supports_vision is not True or not 1 <= page <= 100000:
+                raise ValueError("Page rendering unavailable")
+            file = await self.file(alias)
+            if file.mime_type != "application/pdf" or not file.digest:
+                raise ValueError("Expected a pinned PDF")
+            data = await asyncio.to_thread(file.path.read_bytes)
+            if hashlib.sha256(data).hexdigest() != file.digest:
+                raise ValueError("Document changed")
+            rendered, _ = await parse_document(data, ".preview", [page])
+            return self.handle(file, rendered, page, image=True)
+
+        tools: list[BaseTool] = [inspect_document, read_document, read_sheet]
+        if self.inputs.supports_vision is True:
+            tools.append(render_page)
+        return tools

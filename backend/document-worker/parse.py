@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import os
 import subprocess
@@ -45,6 +46,33 @@ def recognize(data: bytes, pages: list[int]) -> None:
     print(json.dumps({"text": json.dumps(results, ensure_ascii=False), "warnings": 0}))
 
 
+def render_page(data: bytes) -> None:
+    page = int(sys.argv[2])
+    if not 1 <= page <= 100000:
+        raise ValueError("Invalid page")
+    image = subprocess.run(  # noqa: S603
+        [  # noqa: S607
+            "pdftoppm",
+            "-singlefile",
+            "-scale-to",
+            "1440",
+            "-jpeg",
+            "-f",
+            str(page),
+            "-l",
+            str(page),
+            "-",
+        ],
+        input=data,
+        capture_output=True,
+        timeout=15,
+        check=True,
+    ).stdout
+    if not image.startswith(b"\xff\xd8") or len(image) > 2097152:
+        raise ValueError("Cannot render page")
+    print(json.dumps({"text": base64.b64encode(image).decode(), "warnings": 0}))
+
+
 async def parse() -> None:
     root = Path(__file__).parent
     config = KordocConfig(
@@ -60,6 +88,9 @@ async def parse() -> None:
     data = sys.stdin.buffer.read(20 * 1024**2 + 1)
     if len(data) > 20 * 1024**2:
         raise ValueError("Input too large")
+    if sys.argv[1] == ".preview":
+        await asyncio.to_thread(render_page, data)
+        return
     if sys.argv[1] == ".pdf":
         recognize(data, [int(n) for n in sys.argv[2:]])
         return

@@ -125,3 +125,52 @@ async def test_missing_ocr_model_does_not_fabricate_text(tmp_path, monkeypatch):
     record.assert_awaited_once_with("id", "ocr_unavailable", 1)
     with pytest.raises(ValueError, match="changed"):
         await jobs.recognize("id", path, "bad")
+
+
+@pytest.mark.asyncio
+async def test_vision_page_is_expanded_only_for_the_authorized_model(monkeypatch, tmp_path):
+    import asyncio
+    import hashlib
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from langchain_core.messages import ToolMessage
+
+    from app.agent_runtime.attachment_inputs import AttachmentFile, AttachmentInputs
+    from app.agent_runtime.document_tools import DocumentTools
+    from app.services import document_jobs
+    from tests.test_attachment_inputs import _human, _pdf, _ref
+
+    data = _pdf("page one", "page two")
+    path = tmp_path / "source.pdf"
+    await asyncio.to_thread(path.write_bytes, data)
+    file = AttachmentFile(
+        "original", "test.pdf", "application/pdf", path, hashlib.sha256(data).hexdigest()
+    )
+
+    async def load(ids):
+        return {file.id: file} if file.id in ids else {}
+
+    parser = AsyncMock(return_value=("encoded-jpeg", 0))
+    monkeypatch.setattr(document_jobs, "parse_document", parser)
+    tools = DocumentTools(AttachmentInputs({}, True, load=load))
+    render = next(t for t in tools.tools() if t.name == "render_page")
+    assert not any(
+        t.name == "render_page"
+        for t in DocumentTools(AttachmentInputs({}, False, load=load)).tools()
+    )
+    alias = tools.alias(file.id)
+    handle = await render.ainvoke({"alias": alias, "page": 2})
+    parser.assert_awaited_once_with(data, ".preview", [2])
+    prompt = _human("question", [_ref(file, "pdf")])
+    request = SimpleNamespace(messages=[prompt, ToolMessage(content=handle, tool_call_id="render")])
+    expanded = [
+        prompt.model_copy(update={"content": [{"type": "text", "text": "[omitted]"}]}),
+        request.messages[1],
+    ]
+    receipts = await tools.fit(request, expanded, {file.id: file}, 16000)
+    assert expanded[1].content[0]["base64"] == "encoded-jpeg"
+    assert receipts[0]["page"] == 2
+    assert request.messages[1].content == handle
+    assert not await tools.fit(request, expanded, {}, 16000)
+    assert "encoded-jpeg" not in str(expanded)
