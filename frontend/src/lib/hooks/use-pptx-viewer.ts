@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from 'react'
+import { startSlideViewer } from '@/lib/api/slide-preview'
+
+const isolated = process.env.NEXT_PUBLIC_MOLDY_SLIDES === 'true'
+type Viewer = import('pptxviewjs').PPTXViewer | ReturnType<typeof startSlideViewer>
+
+export function usePptxViewer(bytes: ArrayBuffer | undefined) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const frameRef = useRef<HTMLIFrameElement | null>(null)
+  const viewerRef = useRef<Viewer | null>(null)
+  const [slideIndex, setSlideIndex] = useState(0)
+  const [slideCount, setSlideCount] = useState(0)
+  const [renderError, setRenderError] = useState<string | null>(null)
+  const [isRendering, setIsRendering] = useState(false)
+
+  useEffect(() => {
+    if (!bytes || !canvasRef.current) return
+    let cancelled = false
+    let viewer: Viewer | null = null
+    void (async () => {
+      try {
+        setIsRendering(true)
+        setRenderError(null)
+        if (isolated) {
+          if (!frameRef.current || !canvasRef.current) throw Error('No slide surface')
+          viewer = startSlideViewer(frameRef.current, bytes, canvasRef.current)
+          const total = await viewer.load()
+          if (cancelled) return
+          viewerRef.current = viewer
+          setSlideIndex(0)
+          setSlideCount(total)
+          return
+        }
+        const { PPTXViewer } = await import('pptxviewjs')
+        if (cancelled || !canvasRef.current) return
+        viewer = new PPTXViewer({
+          canvas: canvasRef.current,
+          autoExposeGlobals: true,
+          autoChartRerenderDelayMs: 0,
+          autoRenderFirstSlide: false,
+          enableThumbnails: false,
+        })
+        await viewer.loadFile(bytes)
+        if (cancelled) {
+          return
+        }
+        viewerRef.current = viewer
+        const total = Math.max(1, viewer.getSlideCount())
+        setSlideCount(total)
+        setSlideIndex(0)
+        await viewer.renderSlide(0, canvasRef.current)
+      } catch (error) {
+        if (!cancelled) setRenderError(error instanceof Error ? error.message : String(error))
+      } finally {
+        if (!cancelled) setIsRendering(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+      viewer?.destroy()
+      if (viewerRef.current === viewer) viewerRef.current = null
+    }
+  }, [bytes])
+
+  async function goToSlide(nextIndex: number) {
+    if (!canvasRef.current || !viewerRef.current) return
+    const current = viewerRef.current
+    const safeIndex = Math.max(0, Math.min((slideCount || 1) - 1, nextIndex))
+    setIsRendering(true)
+    try {
+      await current.goToSlide(safeIndex, canvasRef.current)
+      if (current === viewerRef.current) setSlideIndex(safeIndex)
+    } catch (error) {
+      if (current === viewerRef.current)
+        setRenderError(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (current === viewerRef.current) setIsRendering(false)
+    }
+  }
+
+  return {
+    isolated,
+    canvasRef,
+    frameRef,
+    slideIndex,
+    slideCount,
+    isRendering,
+    goToSlide,
+    renderError,
+  }
+}

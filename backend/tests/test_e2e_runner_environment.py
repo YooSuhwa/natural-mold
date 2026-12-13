@@ -162,3 +162,11 @@ def test_engine_images_require_a_complete_pair_and_scripted_full(
     monkeypatch.setenv("E2E_DOCUMENT_HANGUL_PDF", "on")
     with pytest.raises(E2eContractError, match="invalid_hangul_pdf"):
         _environment(tmp_path, "scripted-full")
+
+
+def test_optional_slides_only_in_full_scripted_lane(monkeypatch, tmp_path):
+    monkeypatch.setenv("E2E_DOCUMENT_SLIDES", "enabled")
+    assert _environment(tmp_path, "scripted-full")["E2E_DOCUMENT_SLIDES"] == "enabled"
+    monkeypatch.setenv("E2E_DOCUMENT_SLIDES", "invalid")
+    with pytest.raises(E2eContractError, match="invalid_document_slides"):
+        _environment(tmp_path, "scripted-full")

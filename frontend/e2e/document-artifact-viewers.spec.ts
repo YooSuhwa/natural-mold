@@ -468,6 +468,10 @@ test.describe('Document artifact viewers', () => {
             'pptx-preview-canvas',
           )
           await expect(canvas).toBeVisible({ timeout: 30_000 })
+          await expect(canvas).toHaveAttribute(
+            'data-renderer',
+            test.info().config.metadata.slides ? 'isolated' : 'builtin',
+          )
           await expect
             .poll(() => visibleCanvasPixelCount(canvas), {
               timeout: 30_000,
@@ -763,6 +767,9 @@ test.describe('Document artifact viewers', () => {
     expected: string,
   ) {
     const panel = artifactViewerPanel(page, name)
+    const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
+    await expect(composer).toBeVisible({ timeout: UI_TIMEOUT_MS })
+    await expect(composer).toBeEnabled({ timeout: UI_TIMEOUT_MS })
     await panel.getByRole('button', { name: '채팅에서 변환 요청하기' }).click()
     const source = page.getByText('작업 문서 · ' + name + ' v' + version)
     await expect(source).toBeVisible()
@@ -869,6 +876,34 @@ test.describe('Document artifact viewers', () => {
         await expect
           .poll(() => visibleCanvasPixelCount(canvas), { timeout: 30000 })
           .toBeGreaterThan(100)
+        if (test.info().config.metadata.slides) {
+          await expect(canvas).toHaveAttribute('data-renderer', 'isolated')
+          const frame = panel.locator('iframe[sandbox="allow-scripts"]')
+          await expect(frame).toHaveCount(1)
+          const first = await canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL())
+          const next = panel.getByRole('button', { name: '다음 페이지' })
+          const previous = panel.getByRole('button', { name: '이전 페이지' })
+          await next.click()
+          await expect(previous).toBeEnabled()
+          await expect
+            .poll(() =>
+              canvas.evaluate(
+                (el, before) => (el as HTMLCanvasElement).toDataURL() !== before,
+                first,
+              ),
+            )
+            .toBe(true)
+          await previous.click()
+          await expect(previous).toBeDisabled()
+          await expect
+            .poll(() =>
+              canvas.evaluate(
+                (el, before) => (el as HTMLCanvasElement).toDataURL() === before,
+                first,
+              ),
+            )
+            .toBe(true)
+        }
       } else {
         await expect(
           panel.getByText(document.kind === 'docx' ? '서울 120건' : '부산').first(),
@@ -1360,6 +1395,9 @@ test.describe('Document artifact viewers', () => {
     expect(await file.text()).toBe('    Review date\n')
     await expect(sheet.getByText('quarterly-review.md').first()).toBeVisible()
     await sheet.getByRole('button', { name: '닫기', exact: true }).last().click()
+    const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
+    await expect(composer).toBeVisible({ timeout: UI_TIMEOUT_MS })
+    await expect(composer).toBeEnabled({ timeout: UI_TIMEOUT_MS })
     await panel.getByRole('button', { name: '채팅에서 변환 요청하기' }).click()
     await expect(page.getByText('작업 문서 · quarterly-review.pdf v2')).toBeVisible()
     await waitForAcceptedRunStart(page, setup.conversationId, () =>

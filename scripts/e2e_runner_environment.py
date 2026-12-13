@@ -78,6 +78,11 @@ def _optional_frontend_controls(project: Project) -> dict[str, str]:
         if not all(images.values()) or os.environ[pdf_option] != "enabled":
             raise E2eContractError("invalid_hangul_pdf")
         controls[pdf_option] = "enabled"
+    slides = "E2E_DOCUMENT_SLIDES"
+    if slides in os.environ:
+        if project != "scripted-full" or os.environ[slides] != "enabled":
+            raise E2eContractError("invalid_document_slides")
+        controls[slides] = "enabled"
     return controls
 
 

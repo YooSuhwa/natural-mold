@@ -14,16 +14,22 @@ FRONTEND = ROOT / "frontend"
 RHWP = "c196cb8ad98b2b7b05918c064f171f5f5fe8cac9ca25cbca9896fda3c45c77d1"
 
 
-def check_web():
+def check_web(slides=False):
     pin = json.loads((FRONTEND / "src/lib/api/text-engine.json").read_text())
-    for asset, expected in (
+    assets = [
         ("vendor/rhwp/rhwp_bg.wasm", RHWP),
         (f"document-engines/{pin['build']}/text.js", pin["script"]),
-    ):
+    ]
+    web = {"text": pin, "rhwp": RHWP, "protocol": 1}
+    if slides:
+        deck = json.loads((FRONTEND / "src/lib/api/slides-engine.json").read_text())
+        assets.append((f"document-engines/{deck['build']}/slides.js", deck["script"]))
+        web["slides"] = deck
+    for asset, expected in assets:
         source = FRONTEND / "public" / asset
         if source.is_symlink() or hashlib.sha256(source.read_bytes()).hexdigest() != expected:
             raise SystemExit(f"Unexpected asset: {asset}")
-    return {"text": pin, "rhwp": RHWP, "protocol": 1}
+    return web
 
 
 def require_images(*pins):
@@ -97,17 +103,21 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--rollback", action="store_true")
     mode.add_argument("--with-hangul-pdf", action="store_true")
+    parser.add_argument("--with-slides", action="store_true")
     args = parser.parse_args()
+    if args.with_slides and args.rollback:
+        parser.error("Rollback derives web features from the previous candidate")
     args.directory.mkdir(parents=True, exist_ok=True)
     current = args.directory / "candidate.json"
     previous = args.directory / "previous.json"
     old = current.read_bytes() if current.exists() else None
-    web = check_web()
     if args.rollback:
         candidate = json.loads(previous.read_text())
+        web = check_web("slides" in candidate["web"])
         if candidate["web"] != web:
             raise SystemExit("Install the matching pinned web package before rollback")
     else:
+        web = check_web(args.with_slides)
         candidate = {
             "office": os.environ["DOCUMENT_ENGINE_IMAGE"],
             "hangul": os.environ["DOCUMENT_HANGUL_IMAGE"],
@@ -129,7 +139,7 @@ def main():
         candidate.get("hangul_pdf") is True,
     )
     require_images(*pins)
-    if check_web() != web:
+    if check_web("slides" in web) != web:
         raise SystemExit("Web package changed during validation")
     payload = (json.dumps(candidate, indent=2, sort_keys=True) + "\n").encode()
     if old != payload:

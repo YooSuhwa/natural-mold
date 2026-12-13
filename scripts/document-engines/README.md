@@ -1,6 +1,6 @@
 # 문서 편집기 패키지
 
-이 저장소의 빌드 스크립트는 GenOffice v0.14.625의 Markdown 원문 편집기와 몰디의 메시지 처리 코드만 묶습니다. 사내 시험용 패키지이며 공식 npm 배포본이 아닙니다. 소스 파일과 설치 파일, 브라우저 실행 코드의 SHA-256을 각각 확인합니다. 런타임에서 원격 코드를 내려받지 않습니다.
+이 저장소의 빌드 스크립트는 GenOffice v0.14.625의 원문 편집기와 발표 자료 열람기를 몰디의 메시지 처리 코드와 함께 각각 묶습니다. 사내 시험용 패키지이며 공식 npm 배포본이 아닙니다. 소스 파일과 설치 파일, 브라우저 실행 코드의 SHA-256을 각각 확인합니다. 런타임에서 원격 코드를 내려받지 않습니다.
 
 빌드 호스트에서 GenOffice의 고정 커밋 `347d901290cd7bd946ab7aadb4aeac8df9d862b1`을 체크아웃한 후 해당 저장소의 잠금 파일로 React, CodeMirror, esbuild 의존성을 설치합니다. 원본 저장소를 바꾸지 않고 별도 디렉터리에서 실행합니다.
 
@@ -108,3 +108,18 @@ E2E_DOCUMENT_HANGUL_PDF=enabled bash scripts/run-isolated-e2e-tests.sh scripted 
 위의 두 이미지 ID를 지정한 뒤 실행합니다. 후보 기록에 `hangul_pdf: true`가 있고 해당 조합의 브라우저 검사까지 통과했을 때만 개발 서버에 `DOCUMENT_HANGUL_PDF_ENABLED=true`를 설정합니다. 이전 조합으로 돌아가면 이 설정을 끄고 E2E 옵션도 해제합니다.
 
 입력은 4 MiB 이하 단일 구역의 HWP 또는 HWPX입니다. HWP는 임시 HWPX로 바꿉니다. rhwp의 페이지 그림과 글자 위치를 사용해 쪽별 이미지와 검색용 텍스트를 겹칩니다. 글꼴과 줄바꿈이 원본과 다를 수 있습니다. 12쪽 초과, 빈 쪽, 지원하지 않는 개체, 본문이나 그림 누락, PDF 재열기 후 텍스트·쪽 크기·화면 불일치는 오류로 처리합니다. 결과는 별도 파일이며 원본은 유지합니다.
+
+### 발표 자료 화면을 격리해 열기
+
+개발 환경에서 GenOffice v0.14.625의 발표 자료 본문만 별도 패키지로 빌드합니다. 원문 편집기와 같은 소스와 의존성 설치 경로를 사용합니다. 빌드에는 npm의 buffer, base64-js, ieee754가 필요합니다. @nodable/entities 3.1.0의 npm 배포본에 빠진 [MIT 라이선스](https://github.com/nodable/val-parsers/blob/ac48e7ea591da372be023a481875c747535812b3/LICENSE)도 패키지에 포함합니다.
+
+```sh
+(cd "$OUT" && node "$ROOT/scripts/document-engines/pack-slides.mjs" "$GENOFFICE_CHECKOUT")
+node scripts/document-engines/install-slides.mjs "$OUT/moldy-document-slides-0.14.625-1.tgz"
+python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-slides --with-hangul-pdf
+E2E_DOCUMENT_SLIDES=enabled E2E_DOCUMENT_HANGUL_PDF=enabled bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full -- e2e/document-artifact-viewers.spec.ts
+```
+
+설치 단계는 승인한 패키지와 실행 파일의 SHA-256을 각각 확인하고 npm을 오프라인으로 실행합니다. 후보 기록의 `web.slides`가 있는 경우에만 웹을 빌드할 때 `NEXT_PUBLIC_MOLDY_SLIDES=true`를 지정합니다. 복구한 기록에 해당 키가 없으면 이 옵션을 해제하고 웹을 다시 빌드해 기존 열람기를 사용합니다. 한글 PDF를 함께 검증하지 않을 때는 두 PDF 옵션을 생략합니다.
+
+격리 프레임은 4 MiB, 30장, 압축 해제 후 총 24 MiB까지 처리하며 PNG와 JPEG를 지원합니다. 문서가 범위를 벗어나거나 검증이 실패하면 다운로드 경로를 안내합니다. 화면의 페이지 이동과 확대는 몰디의 공통 도구를 사용합니다. 글꼴과 줄바꿈은 실제 PowerPoint와 다를 수 있습니다. 편집은 기존의 항목별 변경과 승인으로 진행합니다.

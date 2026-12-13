@@ -1,0 +1,130 @@
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const repo = resolve(process.argv[2])
+const revision = '347d901290cd7bd946ab7aadb4aeac8df9d862b1'
+const temp = mkdtempSync(join(tmpdir(), 'moldy-slides-'))
+const run = (cmd, args) => execFileSync(cmd, args, { cwd: temp, stdio: 'inherit' })
+try {
+  run('git', [
+    '-C',
+    repo,
+    'archive',
+    revision,
+    '-o',
+    join(temp, 'src.tar'),
+    'apps/slides/src',
+    'packages',
+    'tsconfig.base.json',
+    'LICENSE',
+    'NOTICE',
+  ])
+  run('tar', ['-xf', 'src.tar'])
+  cpSync(new URL('slides', import.meta.url), join(temp, 'slides'), { recursive: true })
+  run('npm', [
+    'install',
+    '--prefix',
+    temp,
+    '--ignore-scripts',
+    '--no-audit',
+    '--no-fund',
+    'buffer@6.0.3',
+    'base64-js@1.5.1',
+    'ieee754@1.2.1',
+  ])
+  const scope = join(temp, 'node_modules/@genoffice')
+  mkdirSync(scope)
+  for (const key of readdirSync(join(temp, 'packages')))
+    symlinkSync(join(temp, 'packages', key), join(scope, key))
+  const { buildSync } = createRequire(join(repo, 'package.json'))('esbuild')
+  const result = buildSync({
+    absWorkingDir: temp,
+    entryPoints: ['slides/view.js'],
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    minify: true,
+    jsx: 'automatic',
+    metafile: true,
+    legalComments: 'inline',
+    define: { 'process.env.NODE_ENV': '"production"' },
+    outfile: 'slides.js',
+    inject: ['./slides/buffer.js'],
+    nodePaths: [join(repo, 'node_modules')],
+    alias: {
+      'node:fs': './slides/unavailable.js',
+      'node:stream/promises': './slides/unavailable.js',
+      'node:zlib': './slides/zlib.js',
+      'node:crypto': './slides/crypto.js',
+    },
+  })
+  const notices = new Set()
+  for (const file of Object.keys(result.metafile.inputs)) {
+    if (!file.includes('node_modules/')) continue
+    const [pkg] = file.split('node_modules/').slice(-1)
+    const name = pkg
+      .split('/')
+      .slice(0, pkg.startsWith('@') ? 2 : 1)
+      .join('/')
+    const dir = resolve(temp, file.slice(0, file.length - pkg.length), name)
+    if (name === '@nodable/entities') {
+      const notice = readFileSync(join(temp, 'slides/entities.LICENSE'))
+      if (
+        JSON.parse(readFileSync(join(dir, 'package.json'))).version !== '3.1.0' ||
+        createHash('sha256').update(notice).digest('hex') !==
+          '750cb3fb6362804957ef52caaf9b5c824015be44d494637330d7cd8834d31d40'
+      )
+        throw Error('Entities metadata changed')
+      notices.add(name + '\n' + notice)
+      continue
+    }
+    const license = [
+      'LICENSE',
+      'LICENSE.md',
+      'LICENSE.txt',
+      'LICENSE-MIT',
+      'LICENSE.markdown',
+      'LICENSE-MIT.txt',
+    ]
+      .map((key) => {
+        try {
+          return readFileSync(join(dir, key), 'utf8')
+        } catch {
+          return ''
+        }
+      })
+      .find(Boolean)
+    if (!license) throw Error('Missing license ' + dir)
+    notices.add(name + '\n' + license)
+  }
+  writeFileSync(join(temp, 'THIRD-PARTY-NOTICES.txt'), [...notices].sort().join('\n\n'))
+  writeFileSync(
+    join(temp, 'package.json'),
+    JSON.stringify({
+      name: '@moldy/document-slides',
+      version: '0.14.625-1',
+      license: 'Apache-2.0',
+      files: ['slides.js', 'NOTICE', 'THIRD-PARTY-NOTICES.txt'],
+      upstream: revision,
+    }),
+  )
+  const script = readFileSync(join(temp, 'slides.js'))
+  if (/<\/script/i.test(script.toString())) throw Error('Invalid script')
+  console.log(createHash('sha256').update(script).digest('hex'))
+  run('npm', ['pack', '--ignore-scripts', '--pack-destination', process.cwd()])
+} finally {
+  rmSync(temp, { recursive: true })
+}

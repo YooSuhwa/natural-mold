@@ -36,6 +36,7 @@ const independentJobEnv = independentJobBackendEnvironment(e2eProject, process.a
 const office = process.env.E2E_DOCUMENT_ENGINE_IMAGE
 const hangul = process.env.E2E_DOCUMENT_HANGUL_IMAGE
 const requireEngines = Boolean(office || hangul)
+const slides = e2eProject === 'scripted-full' && process.env.E2E_DOCUMENT_SLIDES === 'enabled'
 const hangulPdf = requireEngines && process.env.E2E_DOCUMENT_HANGUL_PDF === 'enabled'
 const hangulImport = requireEngines && process.env.E2E_DOCUMENT_HANGUL_IMPORT !== 'disabled'
 if (requireEngines && (e2eProject !== 'scripted-full' ||
@@ -96,6 +97,7 @@ if (
   )
 }
 
+const frontendEnv: Record<string, string> = { NEXT_PUBLIC_MOLDY_SLIDES: String(slides) }
 const runtimeWebServers = [
   ...(skipBackend
     ? []
@@ -125,6 +127,7 @@ const runtimeWebServers = [
       ]),
   {
     command: buildFrontendWebServerCommand(apiBaseURL, frontendPort),
+    env: frontendEnv,
     port: frontendPort,
     reuseExistingServer: false,
     timeout: webServerTimeout,
@@ -203,7 +206,7 @@ const projects = [
 
 export default defineConfig({
   testDir: './e2e',
-  metadata: { requireEngines, hangulImport, hangulPdf },
+  metadata: { requireEngines, hangulImport, hangulPdf, slides },
   outputDir: playwrightArtifactsDirectory,
   timeout: testTimeout,
   globalSetup: selectionOnly ? undefined : './e2e/global-setup.mjs',
