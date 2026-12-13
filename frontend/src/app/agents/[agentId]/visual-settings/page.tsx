@@ -43,6 +43,7 @@ export default function VisualSettingsPage({ params }: { params: Promise<{ agent
   const { data: middlewares } = useMiddlewares()
   const { data: triggers } = useTriggers(agentId)
   const { canEdit } = useAgentAccess()
+  const t = useTranslations('agent.settings')
   const tc = useTranslations('common')
 
   if (agentLoading || !agent) {
@@ -56,6 +57,7 @@ export default function VisualSettingsPage({ params }: { params: Promise<{ agent
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
+      <h1 className="sr-only">{t('title', { name: agent.name })}</h1>
       {canEdit ? null : (
         <p role="note" className="px-6 pt-3 text-xs text-muted-foreground">
           {tc('readOnly')}

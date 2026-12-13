@@ -33,14 +33,19 @@ export function SkillsNode({ data }: { data: SkillsNodeData }) {
       />
       <div className="moldy-flow-node nowheel w-56">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <span className="moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('nodes.skills')}
           </span>
           <div className="flex items-center gap-0.5">
-            <Button variant="ghost" size="icon-xs" onClick={() => setDialogOpen(true)}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t('addSkillsDialog.title')}
+              onClick={() => setDialogOpen(true)}
+            >
               <PlusIcon className="size-3" />
             </Button>
-            <Button variant="ghost" size="xs" disabled className="moldy-ui-micro opacity-40">
+            <Button variant="ghost" size="xs" disabled className="text-xs opacity-40">
               {t('skills.create')}
             </Button>
           </div>
@@ -59,8 +64,8 @@ export function SkillsNode({ data }: { data: SkillsNodeData }) {
                   <span className="truncate text-xs">{skill.name}</span>
                   <button
                     onClick={() => onToggleSkill(skill.id)}
-                    className="invisible shrink-0 p-0.5 text-muted-foreground hover:text-destructive group-hover:visible"
-                    aria-label={t('skills.remove')}
+                    className="shrink-0 p-1 text-muted-foreground hover:text-destructive"
+                    aria-label={t('skills.remove') + ' · ' + skill.name}
                   >
                     <TrashIcon className="size-3" />
                   </button>

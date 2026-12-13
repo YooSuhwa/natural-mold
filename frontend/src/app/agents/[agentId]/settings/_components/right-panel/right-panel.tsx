@@ -72,8 +72,8 @@ export function RightPanel({
       onValueChange={(v) => onTabChange(v as RightTab)}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="scrollbar-hide sticky top-0 z-10 flex justify-center overflow-x-auto overflow-y-hidden bg-background">
-        <LineTabsList>
+      <div className="scrollbar-hide sticky top-0 z-10 flex justify-center-safe overflow-x-auto overflow-y-hidden bg-background">
+        <LineTabsList className="shrink-0">
           {canEdit ? (
             <LineTabsTrigger value="fix">
               <WrenchIcon className="size-3.5" />
@@ -107,6 +107,7 @@ export function RightPanel({
         </LineTabsList>
       </div>
 
+      <p className="px-4 pt-2 text-xs text-muted-foreground">{t(`tabHelp.${tab}`)}</p>
       <TabsContent
         value="fix"
         keepMounted

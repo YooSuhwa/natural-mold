@@ -362,7 +362,7 @@ test.describe('Agent settings — edit & attach', () => {
     request,
   }) => {
     await page.goto(`/agents/${agentId}/settings`)
-    await page.getByRole('button', { name: '서브에이전트 관리' }).click()
+    await page.getByRole('button', { name: '하위 에이전트 관리' }).click()
 
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()

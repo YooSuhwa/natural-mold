@@ -33,10 +33,15 @@ export function SubagentsNode({ data }: { data: SubagentsNodeData }) {
       />
       <div className="moldy-flow-node nowheel w-56">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <span className="moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('nodes.subagents')}
           </span>
-          <Button variant="ghost" size="icon-xs" onClick={() => setDialogOpen(true)}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t('subagents.add')}
+            onClick={() => setDialogOpen(true)}
+          >
             <PlusIcon className="size-3" />
           </Button>
         </div>
@@ -54,8 +59,8 @@ export function SubagentsNode({ data }: { data: SubagentsNodeData }) {
                   <span className="truncate text-xs">{agent.name}</span>
                   <button
                     onClick={() => onToggleSubAgent(agent.id)}
-                    className="invisible shrink-0 p-0.5 text-muted-foreground hover:text-destructive group-hover:visible"
-                    aria-label={t('subagents.remove')}
+                    className="shrink-0 p-1 text-muted-foreground hover:text-destructive"
+                    aria-label={t('subagents.remove') + ' · ' + agent.name}
                   >
                     <TrashIcon className="size-3" />
                   </button>

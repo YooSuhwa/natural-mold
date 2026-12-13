@@ -8,7 +8,7 @@ import { cn, toggleSetItem } from '@/lib/utils'
 import { toRespond } from '@/lib/chat/decision-mappers'
 import { useHiTL } from '@/lib/chat/hitl-context'
 import { canRespondToAction, useApprovalGeneration } from '@/lib/chat/hitl-readiness'
-import { useApprovalDeadline } from '@/lib/hooks/use-approval-deadline'
+import { useApprovalDeadline, parseDeadline } from '@/lib/hooks/use-approval-deadline'
 import type { UserInputOption, UserInputQuestion } from '@/lib/types'
 import { CountdownBadge } from './countdown-badge'
 import { QuestionFlowCard } from './question-flow-card'
@@ -270,6 +270,7 @@ function UserInputFormBody({
   const questions = useMemo(() => normalizeQuestions(args ?? {}), [args])
   const optionListOptions = useMemo(() => normalizeOptions(args?.options) ?? [], [args?.options])
   const displayTitle = args?.title?.trim() === t('inputRequired') ? undefined : args?.title
+  const expiresAt = hitl?.deadlineFor?.(args?.hitl_interrupt_id, args?.hitl_action_index)
   const submitDecision = useCallback(
     async (decision: ReturnType<typeof toRespond>, displayText?: string) => {
       if (typeof args?.hitl_action_index === 'number' && hitl?.registerDecision) {
@@ -288,7 +289,12 @@ function UserInputFormBody({
 
   const submitResponse = useCallback(
     async (message: string, displayText: string) => {
-      if (!ready.current || sending.current) return
+      if (
+        !ready.current ||
+        sending.current ||
+        (expiresAt !== undefined && !(parseDeadline(expiresAt) > Date.now()))
+      )
+        return
       sending.current = true
       setSubmitState('submitting')
       setSubmittedDisplay(displayText)
@@ -303,7 +309,7 @@ function UserInputFormBody({
         setSubmitError(true)
       }
     },
-    [submitDecision],
+    [submitDecision, expiresAt],
   )
 
   const fallbackId = useId()
@@ -341,37 +347,24 @@ function UserInputFormBody({
     await submitResponse(message, displayText)
   }, [answers, questions, submitResponse])
 
-  const expireMessage = t('autoSkipped')
-  const handleExpire = useCallback(() => {
-    if (hitl?.canRespond !== undefined || hitl?.canRespondTo || submitState !== 'idle') return
-    void submitResponse(expireMessage, expireMessage)
-  }, [hitl, submitResponse, submitState, expireMessage])
-
-  const { remaining, isUrgent, formatted, extend } = useApprovalDeadline({
-    approvalId: canRespond ? approvalId : '',
-    initialTimeoutSeconds: args?.timeout_seconds,
-    onExpire: handleExpire,
+  const { hasDeadline, expired, isUrgent, formatted } = useApprovalDeadline({
+    approvalId,
+    expiresAt,
+    onExpire: hitl?.refreshPending,
     active: isPending && canRespond,
   })
 
-  const updateAnswer = useCallback(
-    (idx: number, value: unknown) => {
-      setAnswers((prev) => ({ ...prev, [idx]: value }))
-      extend()
-    },
-    [extend],
-  )
+  const onInteract = useCallback(() => setSubmitError(false), [])
+  const updateAnswer = useCallback((idx: number, value: unknown) => {
+    setAnswers((prev) => ({ ...prev, [idx]: value }))
+  }, [])
 
-  const toggleMulti = useCallback(
-    (idx: number, label: string) => {
-      setAnswers((prev) => {
-        const current = (prev[idx] as Set<string>) ?? new Set<string>()
-        return { ...prev, [idx]: toggleSetItem(current, label) }
-      })
-      extend()
-    },
-    [extend],
-  )
+  const toggleMulti = useCallback((idx: number, label: string) => {
+    setAnswers((prev) => {
+      const current = (prev[idx] as Set<string>) ?? new Set<string>()
+      return { ...prev, [idx]: toggleSetItem(current, label) }
+    })
+  }, [])
 
   if (status.type === 'complete' || result !== undefined || submitState === 'submitted') {
     return <CompletedBadge result={submittedDisplay ?? result ?? answers[0]} />
@@ -380,7 +373,7 @@ function UserInputFormBody({
   if (status.type === 'running') {
     return (
       <div className="moldy-chat-card flex items-center gap-2 px-3 py-2 text-xs">
-        <Loader2Icon className="size-3.5 animate-spin text-primary-strong" />
+        <Loader2Icon className="size-3.5 animate-spin text-primary-strong-text" />
         <span className="text-muted-foreground">{t('preparing')}</span>
       </div>
     )
@@ -399,23 +392,25 @@ function UserInputFormBody({
       <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
         <MessageSquareQuoteIcon className="moldy-status-icon size-4" />
         <span className="text-sm font-medium">{t('inputRequired')}</span>
-        {canRespond ? (
+        {canRespond && hasDeadline ? (
           <CountdownBadge
             formatted={formatted}
             isUrgent={isUrgent}
-            expired={remaining <= 0}
+            expired={expired}
             label={t('expiresIn')}
             expiredLabel={t('expired')}
             className="ml-auto"
           />
         ) : (
-          <span role="status" className="ml-auto text-xs text-muted-foreground">
-            {t('preparing')}
-          </span>
+          !canRespond && (
+            <span role="status" className="ml-auto text-xs text-muted-foreground">
+              {t('preparing')}
+            </span>
+          )
         )}
       </div>
 
-      <fieldset disabled={!canRespond} className="min-w-0 p-4">
+      <fieldset disabled={!canRespond || expired} className="min-w-0 p-4">
         {submitError && (
           <p role="alert" className="mb-3 text-xs text-destructive">
             {t('resumeFailed')}
@@ -428,7 +423,7 @@ function UserInputFormBody({
             title={displayTitle}
             questions={questions}
             submitting={submitState === 'submitting'}
-            onInteract={extend}
+            onInteract={onInteract}
             onSubmit={(response) => submitResponse(response.message, response.displayText)}
           />
         ) : args?.mode === 'option_list' ? (
@@ -440,7 +435,7 @@ function UserInputFormBody({
             minSelections={args.minSelections}
             maxSelections={args.maxSelections}
             submitting={submitState === 'submitting'}
-            onInteract={extend}
+            onInteract={onInteract}
             onSubmit={(response) => submitResponse(response.message, response.displayText)}
           />
         ) : (
@@ -472,11 +467,11 @@ function UserInputFormBody({
                   default:
                     return (
                       <TextInput
+                        onFocus={onInteract}
                         key={i}
                         question={q}
                         value={(answers[i] as string) ?? ''}
                         onChange={(v) => updateAnswer(i, v)}
-                        onFocus={extend}
                         placeholder={t('placeholder')}
                       />
                     )

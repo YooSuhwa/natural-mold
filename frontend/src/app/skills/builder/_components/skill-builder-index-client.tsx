@@ -4,8 +4,10 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { HammerIcon, Plus, Sparkles } from 'lucide-react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 
+import { ApiErrorState } from '@/components/shared/api-error-state'
 import { EmptyState } from '@/components/shared/empty-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -24,9 +26,13 @@ export function SkillBuilderIndexClient() {
   const searchParams = useSearchParams()
   const skillId = searchParams.get('skillId')
   const { data: skill } = useSkill(skillId)
-  const { data: sessions, isLoading } = useSkillBuilderSessions(
-    skillId ? { skill_id: skillId } : undefined,
-  )
+  const {
+    data: sessions,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useSkillBuilderSessions(skillId ? { skill_id: skillId } : undefined)
   const launcher = useBuilderSessionLauncher()
   const [createOpen, setCreateOpen] = useState(false)
   const canCreate = useCapability('cap_create_skill')
@@ -44,7 +50,7 @@ export function SkillBuilderIndexClient() {
           <span className="hidden min-w-0 truncate text-xs text-muted-foreground lg:inline">
             {skill ? t('scopedHint', { name: skill.name }) : t('hint')}
           </span>
-          <span className="ml-auto flex shrink-0 items-center gap-2">
+          <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
             {skill && canImprove ? (
               <Button
                 type="button"
@@ -57,7 +63,7 @@ export function SkillBuilderIndexClient() {
                 {t('improveSkill', { name: skill.name })}
               </Button>
             ) : null}
-            {canCreate ? (
+            {canCreate && !!items.length && !isError ? (
               <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
                 <Plus className="size-4" />
                 {t('startCreate')}
@@ -67,7 +73,9 @@ export function SkillBuilderIndexClient() {
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-          {isLoading ? (
+          {isError ? (
+            <ApiErrorState error={error} onRetry={() => void refetch()} />
+          ) : isLoading ? (
             <div className="space-y-2">
               <Skeleton className="h-16 w-full rounded-lg" />
               <Skeleton className="h-16 w-full rounded-lg" />
@@ -113,6 +121,8 @@ export function SkillBuilderIndexClient() {
 }
 
 function SessionRow({ session }: { readonly session: SkillBuilderSessionBrief }) {
+  const locale = useLocale()
+
   const t = useTranslations('skill.studio.builderIndex')
   const builderChat = useTranslations('skill.builderChat')
 
@@ -129,8 +139,8 @@ function SessionRow({ session }: { readonly session: SkillBuilderSessionBrief })
           {builderChat(`status.${session.status}` as Parameters<typeof builderChat>[0])}
         </Badge>
         <span className="min-w-0 flex-1 truncate text-sm">{session.user_request}</span>
-        <span className="moldy-ui-micro shrink-0 text-muted-foreground">
-          {t('updatedAt', { time: formatDisplayDateTime(session.updated_at) })}
+        <span className="text-xs shrink-0 text-muted-foreground">
+          {t('updatedAt', { time: formatDisplayDateTime(session.updated_at, { locale }) })}
         </span>
       </Link>
     </li>

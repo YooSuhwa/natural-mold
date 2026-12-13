@@ -359,12 +359,13 @@ async def test_generate_system_prompt_fallback():
     ):
         from app.agent_runtime.builder.sub_agents.prompt_generator import generate_system_prompt
 
-        intent = _make_intent()
+        intent = _make_intent().model_copy(update={"response_tone": "전문적으로"})
         tools = [ToolRecommendation(tool_name="Web Search", description="검색", reason="필요")]
         result = await generate_system_prompt(intent, tools, [])
         assert "Weather Bot" in result
         assert "## Role" in result
         assert "Web Search" in result
+        assert "전문적으로" in result and "전문적으로으로" not in result
 
 
 @pytest.mark.asyncio

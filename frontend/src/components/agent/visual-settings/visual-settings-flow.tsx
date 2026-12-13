@@ -117,10 +117,10 @@ export function VisualSettingsFlow({
   const colorMode = useFlowColorMode()
   const updateAgent = useUpdateAgent(agentId ?? '')
   const createAgent = useCreateAgent()
-  const { mutate: createTriggerMutate, isPending: isCreatingTrigger } = useCreateTrigger(
+  const { mutateAsync: createTriggerMutate, isPending: isCreatingTrigger } = useCreateTrigger(
     agentId ?? '',
   )
-  const { mutate: updateTriggerMutate, isPending: isUpdatingTrigger } = useUpdateTrigger(
+  const { mutateAsync: updateTriggerMutate, isPending: isUpdatingTrigger } = useUpdateTrigger(
     agentId ?? '',
   )
   const { mutate: deleteTriggerMutate, isPending: isDeletingTrigger } = useDeleteTrigger(
@@ -129,14 +129,14 @@ export function VisualSettingsFlow({
   const handleCreateTrigger = useCallback(
     (data: TriggerCreateRequest) => {
       if (!agentId) return
-      createTriggerMutate(data)
+      return createTriggerMutate(data)
     },
     [agentId, createTriggerMutate],
   )
   const handleUpdateTrigger = useCallback(
     (triggerId: string, data: TriggerUpdateRequest) => {
       if (!agentId) return
-      updateTriggerMutate({ triggerId, data })
+      return updateTriggerMutate({ triggerId, data })
     },
     [agentId, updateTriggerMutate],
   )

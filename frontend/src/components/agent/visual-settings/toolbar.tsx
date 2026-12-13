@@ -1,11 +1,11 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
-import { ArrowLeftIcon, MessageSquareIcon, Undo2Icon, Redo2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-import { ComingSoonButton } from '@/components/shared/coming-soon-button'
+import { useTranslations } from 'next-intl'
+import { ArrowLeftIcon } from 'lucide-react'
+import { IconButton } from '@/components/shared/icon-button'
 
 interface ToolbarProps {
   agentId?: string
@@ -17,13 +17,13 @@ interface ToolbarProps {
 
 export function Toolbar({ agentId, agentName, onSave, isSaving, mode = 'edit' }: ToolbarProps) {
   const router = useRouter()
-  const t = useTranslations('agent.visualSettings')
   const tc = useTranslations('common')
 
   return (
     <div className="flex h-12 items-center justify-between border-b bg-background px-3">
       <div className="flex items-center gap-2">
-        <Button
+        <IconButton
+          label={tc('returnPrevious')}
           variant="ghost"
           size="icon-sm"
           onClick={() => {
@@ -39,22 +39,11 @@ export function Toolbar({ agentId, agentName, onSave, isSaving, mode = 'edit' }:
           }}
         >
           <ArrowLeftIcon className="size-4" />
-        </Button>
+        </IconButton>
         <span className="text-sm font-medium truncate max-w-52">{agentName}</span>
       </div>
 
       <div className="flex items-center gap-1">
-        <ComingSoonButton title={t('toolbar.hideChat')}>
-          <MessageSquareIcon className="size-4" />
-        </ComingSoonButton>
-        <div className="mx-1 h-4 w-px bg-border" />
-        <ComingSoonButton title={t('toolbar.undo')}>
-          <Undo2Icon className="size-4" />
-        </ComingSoonButton>
-        <ComingSoonButton title={t('toolbar.redo')}>
-          <Redo2Icon className="size-4" />
-        </ComingSoonButton>
-        <div className="mx-1 h-4 w-px bg-border" />
         <Button size="sm" onClick={onSave} disabled={isSaving}>
           {mode === 'create' ? tc('create') : tc('save')}
         </Button>

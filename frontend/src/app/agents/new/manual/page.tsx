@@ -56,6 +56,7 @@ const EMPTY_RESOURCE_LIST: never[] = []
 export default function ManualCreationPage() {
   const router = useRouter()
   const t = useTranslations('agent.settings')
+  const tNew = useTranslations('agent.new')
   const tCommon = useTranslations('common')
   const {
     data: models,
@@ -260,22 +261,25 @@ export default function ManualCreationPage() {
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <header className="flex items-start gap-3 border-b px-6 py-3">
+      <header className="flex flex-wrap items-start gap-2 border-b px-3 py-3 md:gap-3 md:px-6">
+        <h1 className="sr-only">{tNew('pageTitle')}</h1>
         <Button variant="ghost" size="icon-sm" onClick={() => router.back()} aria-label={t('back')}>
           <ArrowLeftIcon className="size-4" />
         </Button>
         <AgentAvatar imageUrl={null} name={name} size="sm" />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-1 basis-1/2 flex-col gap-0.5 md:basis-auto">
           <Input
+            aria-label={t('name')}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="h-8 rounded-md border-0 bg-transparent px-2 text-lg font-semibold shadow-none transition-colors hover:bg-muted/30 focus-visible:bg-muted/40 focus-visible:ring-0"
+            className="h-8 rounded-md border-0 bg-transparent px-2 text-lg font-semibold shadow-none transition-colors hover:bg-muted/30 focus-visible:bg-muted/40"
             placeholder={t('namePlaceholder')}
           />
           <Input
+            aria-label={t('description')}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            className="h-7 rounded-md border-0 bg-transparent px-2 text-xs text-muted-foreground shadow-none transition-colors hover:bg-muted/30 focus-visible:bg-muted/40 focus-visible:ring-0"
+            className="h-7 rounded-md border-0 bg-transparent px-2 text-xs text-muted-foreground shadow-none transition-colors hover:bg-muted/30 focus-visible:bg-muted/40"
             placeholder={t('descriptionPlaceholder')}
           />
         </div>

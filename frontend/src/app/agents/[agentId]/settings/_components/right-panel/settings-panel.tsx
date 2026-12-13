@@ -41,7 +41,6 @@ export function SettingsPanel({
   subAgentIds,
 }: SettingsPanelProps) {
   const t = useTranslations('agent.settings')
-  const tc = useTranslations('common')
   const { mutate: generateImage, isPending } = useGenerateAgentImage(agentId)
   const subAgents = useLinkedSubAgents(subAgentIds)
 
@@ -52,10 +51,6 @@ export function SettingsPanel({
     })
   }
 
-  function handleRemove() {
-    toast.info(tc('comingSoon.default'))
-  }
-
   return (
     <div className="flex flex-col gap-3">
       <div className="moldy-card flex flex-col items-center gap-4 p-6">
@@ -63,7 +58,7 @@ export function SettingsPanel({
           <AgentAvatar imageUrl={imageUrl} name={name} size="xl" />
           {isPending && (
             <div className="absolute inset-0 flex items-center justify-center rounded-full bg-background/60">
-              <Loader2Icon className="size-10 animate-spin text-primary-strong" />
+              <Loader2Icon className="size-10 animate-spin text-primary-strong-text" />
             </div>
           )}
         </div>
@@ -91,11 +86,6 @@ export function SettingsPanel({
               </>
             )}
           </Button>
-          {imageUrl && (
-            <Button variant="ghost" size="sm" onClick={handleRemove} disabled={isPending}>
-              {t('imageRemove')}
-            </Button>
-          )}
         </div>
       </div>
 

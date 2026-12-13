@@ -23,7 +23,9 @@ for (const failures of [1, 3]) {
       if (outgoing.method() !== 'POST') return
       const path = new URL(outgoing.url()).pathname
       if (path.endsWith('/ag-ui/runs')) {
-        const body = z.object({ resume: z.array(z.unknown()).optional() }).parse(outgoing.postDataJSON())
+        const body = z
+          .object({ resume: z.array(z.unknown()).optional() })
+          .parse(outgoing.postDataJSON())
         if (body.resume?.length) resumed.push(path)
         else started.push(path)
       }
@@ -35,15 +37,28 @@ for (const failures of [1, 3]) {
     const sessionId = new URL(page.url()).searchParams.get('sessionId')
     expect(sessionId).toBeTruthy()
     const url = `${API_BASE}/api/conversations/${sessionId}/ag-ui/snapshot?display=true`
-    await expect.poll(async () => snapshot.parse(await apiGetJson(request, url)).runStatus).toBe(
-      'interrupted',
-    )
-    await expect(page.locator('form').filter({ has: page.locator('textarea[data-moldy-composer-input]') })).toBeInViewport({ ratio: 1 })
+    await expect
+      .poll(async () => snapshot.parse(await apiGetJson(request, url)).runStatus)
+      .toBe('interrupted')
+    await expect(
+      page.locator('form').filter({ has: page.locator('textarea[data-moldy-composer-input]') }),
+    ).toBeInViewport({ ratio: 1 })
     await expect(page.getByRole('main').getByText(prompt, { exact: true })).toBeVisible()
-    await expect(page.getByText('진행 상황').first()).toBeVisible()
+    const checkProgress = async () => {
+      const progress = page.locator('details[data-builder-progress]')
+      await expect(progress).toHaveCount(1)
+      const summary = progress.locator('summary')
+      await expect(summary).toContainText('사용자 의도 분석')
+      await summary.click()
+      const steps = progress.getByRole('list', { name: '진행 상황' })
+      await expect(steps.getByRole('listitem')).toHaveCount(8)
+      await expect(steps.locator('[aria-current=step]')).toContainText('사용자 의도 분석')
+      await summary.click()
+    }
+    await checkProgress()
     await page.reload()
     await expect(page.getByRole('main').getByText(prompt, { exact: true })).toHaveCount(1)
-    await expect(page.getByText('진행 상황').first()).toBeVisible()
+    await checkProgress()
     const options = page.getByRole('listbox')
     await options.getByRole('option').first().click()
     await page.getByRole('button', { name: '다음', exact: true }).click()
@@ -51,11 +66,21 @@ for (const failures of [1, 3]) {
     await page.getByRole('button', { name: '다음', exact: true }).click()
     await options.getByRole('option', { name: '자세한 설명' }).click()
     await page.getByRole('button', { name: '완료', exact: true }).click()
-    await expect(page.getByText('도구 추천', { exact: true }).first()).toBeVisible()
+    const review = page.locator('[data-variant]').filter({ hasText: '· 검토 필요' })
+    await expect(review.getByText('도구 추천', { exact: true })).toBeVisible()
     await page.reload()
-    for (const title of ['도구 추천', '미들웨어 추천', '시스템 프롬프트']) {
-      await expect(page.getByText(title, { exact: true }).first()).toBeVisible()
-      await page.getByRole('button', { name: '승인하고 진행', exact: true }).click()
+    for (const title of ['도구 추천', '실행 규칙 추천', '시스템 프롬프트']) {
+      await expect(review.getByText(title, { exact: true })).toBeVisible()
+      const [resume] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === 'POST' &&
+            new URL(r.url()).pathname === `/api/conversations/${sessionId}/ag-ui/runs`,
+        ),
+        page.getByRole('button', { name: '승인하고 진행', exact: true }).click(),
+      ])
+      expect(resume.ok()).toBe(true)
+      expect(await resume.finished()).toBeNull()
     }
     let completedReads = 0
     await page.route(`**/api/builder/${sessionId}`, async (route) => {
@@ -78,13 +103,17 @@ for (const failures of [1, 3]) {
     const completed = z.object({ status: z.literal('completed'), agent_id: z.string().uuid() })
     const resource = `${API_BASE}/api/builder/${sessionId}`
     await expect
-      .poll(async () => completed.safeParse(await apiGetJson(request, resource)).success, { timeout: 30_000 })
+      .poll(async () => completed.safeParse(await apiGetJson(request, resource)).success, {
+        timeout: 30_000,
+      })
       .toBe(true)
     const agent = completed.parse(await apiGetJson(request, resource))
     await expect(page).toHaveURL(/\/agents\/[\da-f-]+\/conversations\/new/, { timeout: 15_000 })
     expect(new URL(page.url()).pathname).toBe(`/agents/${agent.agent_id}/conversations/new`)
     expect(completedReads).toBe(failures + 1)
-    await expect(page.locator(`[data-sidebar="sidebar"] a[href="/agents/${agent.agent_id}"]`)).toBeVisible()
+    await expect(
+      page.locator(`[data-sidebar="sidebar"] a[href="/agents/${agent.agent_id}"]`),
+    ).toBeVisible()
     const path = `/api/conversations/${sessionId}/ag-ui/runs`
     expect(started).toEqual([path])
     expect(resumed).toEqual(Array<string>(5).fill(path))
@@ -143,9 +172,14 @@ test('runs the conversational builder through AG-UI and resumes its saved questi
       const recovery = await request.get(chat + '/snapshot?display=true')
       const decoded = snapshot.safeParse(await recovery.json())
       const state = decoded.success
-        ? { status: decoded.data.runStatus, interrupts: decoded.data.interrupts.map((i) => i.reason) }
+        ? {
+            status: decoded.data.runStatus,
+            interrupts: decoded.data.interrupts.map((i) => i.reason),
+          }
         : { status: recovery.status() }
-      expect(wire, `Saved recovery state: ${JSON.stringify(state)}`).toContain('"type":"RUN_FINISHED"')
+      expect(wire, `Saved recovery state: ${JSON.stringify(state)}`).toContain(
+        '"type":"RUN_FINISHED"',
+      )
     }
     return wire
   }
@@ -170,11 +204,13 @@ test('runs the conversational builder through AG-UI and resumes its saved questi
   const review = snapshot.parse(await apiGetJson(request, chat + '/snapshot?display=true'))
   expect(review).toMatchObject({
     runStatus: 'interrupted',
-    interrupts: [{
-      id: expect.any(String),
-      reason: 'moldy.tool_approval',
-      metadata: { moldy: { action_requests: [{ name: 'builder_review', args: { phase: 3 } }] } },
-    }],
+    interrupts: [
+      {
+        id: expect.any(String),
+        reason: 'moldy.tool_approval',
+        metadata: { moldy: { action_requests: [{ name: 'builder_review', args: { phase: 3 } }] } },
+      },
+    ],
   })
   expect(review.interrupts[0].id).not.toBe(question.interrupts[0].id)
   const stale = await request.post(chat + '/runs', {
@@ -194,12 +230,16 @@ test('runs the conversational builder through AG-UI and resumes its saved questi
   async function openReview() {
     const saved = snapshot.parse(await apiGetJson(request, chat + '/snapshot?display=true'))
     expect(saved.runStatus).toBe('interrupted')
-    return z.object({
-      id: z.string(),
-      metadata: z.object({ moldy: z.object({
-        action_requests: z.tuple([z.object({ args: z.object({ phase: z.number() }) })]),
-      }) }),
-    }).parse(saved.interrupts[0])
+    return z
+      .object({
+        id: z.string(),
+        metadata: z.object({
+          moldy: z.object({
+            action_requests: z.tuple([z.object({ args: z.object({ phase: z.number() }) })]),
+          }),
+        }),
+      })
+      .parse(saved.interrupts[0])
   }
   const promptReview = await openReview()
   expect(promptReview.metadata.moldy.action_requests[0].args.phase).toBe(5)
@@ -213,9 +253,9 @@ test('runs the conversational builder through AG-UI and resumes its saved questi
   const finalRunId = randomUUID()
   const finalAnswer = [pick(finalReview.id, 'approve')]
   await run([], finalAnswer, finalRunId)
-  const completed = z.object({ status: z.literal('completed'), agent_id: z.string().uuid() }).parse(
-    await apiGetJson(request, `${API_BASE}/api/builder/${sessionId}`),
-  )
+  const completed = z
+    .object({ status: z.literal('completed'), agent_id: z.string().uuid() })
+    .parse(await apiGetJson(request, `${API_BASE}/api/builder/${sessionId}`))
   await run([], finalAnswer, finalRunId)
   expect(await apiGetJson(request, `${API_BASE}/api/builder/${sessionId}`)).toMatchObject(completed)
   expect((await request.get(`${API_BASE}/api/agents/${completed.agent_id}`)).status()).toBe(200)

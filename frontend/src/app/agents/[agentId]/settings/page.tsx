@@ -112,7 +112,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
   }, [access.canEdit])
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const handleBack = useSettingsLeaveGuard(agentId, isDirty)
+  const { handleBack, dialog: leaveDialog } = useSettingsLeaveGuard(agentId, isDirty)
 
   async function handleSave() {
     if (!runtimePolicyCompatible) {
@@ -148,7 +148,9 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
 
   return (
     <div className="moldy-app-surface flex flex-1 flex-col overflow-hidden">
+      {leaveDialog}
       <SettingsHeader
+        status={agent?.status ?? 'unknown'}
         agentId={agentId}
         agentName={agent?.name ?? ''}
         imageUrl={agent?.image_url ?? null}
@@ -177,14 +179,14 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
               <TabsList variant="line" className="h-auto">
                 <TabsTrigger
                   value="form"
-                  className="gap-1 px-4 py-2.5 after:bg-primary-strong data-active:text-primary-strong"
+                  className="gap-1 px-4 py-2.5 after:bg-primary-strong data-active:text-primary-strong-text"
                 >
                   <ClipboardListIcon className="size-3.5" />
                   {t('tabs.form')}
                 </TabsTrigger>
                 <TabsTrigger
                   value="visual"
-                  className="gap-1 px-4 py-2.5 after:bg-primary-strong data-active:text-primary-strong"
+                  className="gap-1 px-4 py-2.5 after:bg-primary-strong data-active:text-primary-strong-text"
                 >
                   <WorkflowIcon className="size-3.5" />
                   {t('tabs.visual')}

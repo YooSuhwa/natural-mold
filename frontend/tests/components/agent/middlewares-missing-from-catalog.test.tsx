@@ -72,9 +72,9 @@ const ONLY_UNLISTED: Agent = {
   ...AGENT,
   middleware_configs: [{ type: 'summarization', params: { trigger: ['tokens', 4000] } }],
 }
-const NOTE = /미들웨어 목록에 없는 항목이라/
-const NONE_CONNECTED = '연결된 미들웨어 없음'
-const LOAD_FAILED = '미들웨어 목록을 불러오지 못했습니다.'
+const NOTE = /실행 규칙 목록에 없는 항목이라/
+const NONE_CONNECTED = '연결된 실행 규칙 없음'
+const LOAD_FAILED = '실행 규칙 목록을 불러오지 못했습니다.'
 
 afterEach(() => {
   catalog.data = undefined
@@ -208,7 +208,7 @@ describe('a saved middleware type the catalog does not list', () => {
     expect(row).toHaveTextContent('목록에 없음')
     expect(screen.getByText('도구 재시도')).toBeInTheDocument()
 
-    await user.click(within(row).getByRole('button', { name: '미들웨어 제거' }))
+    await user.click(within(row).getByRole('button', { name: '실행 규칙 제거 · summarization' }))
 
     expect(screen.queryByText('summarization')).not.toBeInTheDocument()
     expect(screen.getByText('도구 재시도')).toBeInTheDocument()
@@ -276,12 +276,12 @@ describe('an agent whose only saved middleware type the catalog does not list', 
 
     expect(screen.getByText('현재 선택 (1)')).toBeInTheDocument()
     expect(screen.getByText(NOTE)).toBeInTheDocument()
-    expect(screen.queryByText('선택된 미들웨어가 없습니다.')).not.toBeInTheDocument()
+    expect(screen.queryByText('선택된 실행 규칙이 없습니다.')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'summarization 제거' }))
 
     expect(screen.getByText('현재 선택 (0)')).toBeInTheDocument()
-    expect(screen.getByText('선택된 미들웨어가 없습니다.')).toBeInTheDocument()
+    expect(screen.getByText('선택된 실행 규칙이 없습니다.')).toBeInTheDocument()
   })
 
   it('is not an empty node until that type is removed', async () => {
@@ -291,7 +291,7 @@ describe('an agent whose only saved middleware type the catalog does not list', 
     expect(rowOf('summarization')).toHaveTextContent('목록에 없음')
     expect(screen.queryByText(NONE_CONNECTED)).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '미들웨어 제거' }))
+    await user.click(screen.getByRole('button', { name: '실행 규칙 제거 · summarization' }))
 
     expect(screen.queryByText('summarization')).not.toBeInTheDocument()
     expect(screen.getByText(NONE_CONNECTED)).toBeInTheDocument()
@@ -363,7 +363,7 @@ describe('the middleware catalog while it loads, after it failed, and once loade
     expect(skeletonCount()).toBe(0)
     expect(screen.queryByText(NONE_CONNECTED)).not.toBeInTheDocument()
     expect(screen.queryByText('summarization')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '미들웨어 제거' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '실행 규칙 제거' })).not.toBeInTheDocument()
     await user.click(within(alert).getByRole('button', { name: '다시 시도' }))
     expect(catalog.refetch).toHaveBeenCalledTimes(1)
 

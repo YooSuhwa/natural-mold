@@ -54,10 +54,15 @@ export function ToolboxNode({ data }: { data: ToolboxNodeData }) {
       />
       <div className="moldy-flow-node nowheel w-56">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <span className="moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('nodes.toolbox')}
           </span>
-          <Button variant="ghost" size="icon-xs" onClick={() => setDialogOpen(true)}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t('addToolsDialog.title')}
+            onClick={() => setDialogOpen(true)}
+          >
             <PlusIcon className="size-3" />
           </Button>
         </div>
@@ -75,8 +80,8 @@ export function ToolboxNode({ data }: { data: ToolboxNodeData }) {
                   <span className="truncate text-xs">{tool.name}</span>
                   <button
                     onClick={() => onToggleTool(tool.id)}
-                    className="invisible shrink-0 p-0.5 text-muted-foreground hover:text-destructive group-hover:visible"
-                    aria-label={t('toolbox.remove')}
+                    className="shrink-0 p-1 text-muted-foreground hover:text-destructive"
+                    aria-label={t('toolbox.remove') + ' · ' + tool.name}
                   >
                     <TrashIcon className="size-3" />
                   </button>
@@ -90,14 +95,14 @@ export function ToolboxNode({ data }: { data: ToolboxNodeData }) {
                 >
                   <span className="truncate text-xs">
                     {tool.name}
-                    <span className="ml-1 moldy-ui-nano text-muted-foreground/70">
+                    <span className="ml-1 text-xs text-muted-foreground/70">
                       {t('toolbox.mcp')}
                     </span>
                   </span>
                   <button
                     onClick={() => onToggleMcpTool(tool.id)}
-                    className="invisible shrink-0 p-0.5 text-muted-foreground hover:text-destructive group-hover:visible"
-                    aria-label={t('toolbox.remove')}
+                    className="shrink-0 p-1 text-muted-foreground hover:text-destructive"
+                    aria-label={t('toolbox.remove') + ' · ' + tool.server_name + ' · ' + tool.name}
                   >
                     <TrashIcon className="size-3" />
                   </button>

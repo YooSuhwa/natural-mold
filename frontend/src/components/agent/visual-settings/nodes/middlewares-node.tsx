@@ -51,11 +51,16 @@ export function MiddlewaresNode({ data }: { data: MiddlewaresNodeData }) {
       />
       <div className="moldy-flow-node nowheel w-56">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <span className="moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('nodes.middlewares')}
           </span>
           <div className="flex items-center gap-0.5">
-            <Button variant="ghost" size="icon-xs" onClick={() => setDialogOpen(true)}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t('addMiddlewaresDialog.title')}
+              onClick={() => setDialogOpen(true)}
+            >
               <PlusIcon className="size-3" />
             </Button>
           </div>
@@ -88,8 +93,8 @@ export function MiddlewaresNode({ data }: { data: MiddlewaresNodeData }) {
                   </span>
                   <button
                     onClick={() => onToggleMiddleware(row.type)}
-                    className="invisible shrink-0 p-0.5 text-muted-foreground hover:text-destructive group-hover:visible"
-                    aria-label={t('middlewares.remove')}
+                    className="shrink-0 p-1 text-muted-foreground hover:text-destructive"
+                    aria-label={t('middlewares.remove') + ' · ' + row.name}
                   >
                     <TrashIcon className="size-3" />
                   </button>

@@ -1,4 +1,5 @@
 'use client'
+import buildStyle from '@/components/chat/builder.module.css'
 
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
@@ -105,6 +106,7 @@ function ImageHeader({
   title: string
   subtitle?: string
 }) {
+  const t = useTranslations('chat.builderApproval')
   return (
     <PhaseCardHeader>
       <BuilderHeaderIcon>
@@ -113,7 +115,7 @@ function ImageHeader({
       <BuilderTitle>{title}</BuilderTitle>
       {subtitle && <BuilderMuted>· {subtitle}</BuilderMuted>}
       <div className="flex-1" />
-      <BuilderPhaseLabel>PHASE {phase}</BuilderPhaseLabel>
+      <BuilderPhaseLabel>{t('phaseNumber', { phase })}</BuilderPhaseLabel>
     </PhaseCardHeader>
   )
 }
@@ -134,9 +136,7 @@ function PromptEditor({
   const composingRef = useRef(false)
   return (
     <div className="flex flex-col gap-1.5">
-      <label className="moldy-ui-caption-plus font-semibold moldy-builder-color-muted">
-        {label}
-      </label>
+      <label className={`text-xs font-semibold ${buildStyle.colorMuted}`}>{label}</label>
       <BuilderTextarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -151,7 +151,7 @@ function PromptEditor({
         }}
         rows={rows}
         disabled={disabled}
-        className="bg-[var(--builder-surface-alt)] moldy-ui-compact moldy-builder-color-ink-2 disabled:cursor-not-allowed"
+        className={`bg-[var(--builder-surface-alt)] text-xs ${buildStyle.colorInk2} disabled:cursor-not-allowed`}
       />
     </div>
   )
@@ -169,15 +169,11 @@ function ImageChoiceUnavailable({ message }: { message?: string }) {
   const t = useTranslations('chat.imageGeneration')
   return (
     <div className="moldy-chat-card my-3 flex items-start gap-2 px-3.5 py-3">
-      <AlertTriangleIcon className="size-4 shrink-0 moldy-builder-color-muted" />
+      <AlertTriangleIcon className={`size-4 shrink-0 ${buildStyle.colorMuted}`} />
       <div>
-        <div className="moldy-ui-compact font-semibold moldy-builder-color-ink">
-          {t('disabled')}
-        </div>
+        <div className={`text-xs font-semibold ${buildStyle.colorInk}`}>{t('disabled')}</div>
         {message && (
-          <p className="mt-1 moldy-ui-compact leading-relaxed moldy-builder-color-ink-2">
-            {message}
-          </p>
+          <p className={`mt-1 text-xs leading-relaxed ${buildStyle.colorInk2}`}>{message}</p>
         )}
       </div>
     </div>
@@ -213,7 +209,13 @@ function ImageChoice({
   return (
     <div className="my-3">
       <PhaseCard
-        header={<ImageHeader phase={args.phase} title={title} subtitle={t('reviewRequired')} />}
+        header={
+          <ImageHeader
+            phase={args.phase}
+            title={title}
+            subtitle={finished ? undefined : t('reviewRequired')}
+          />
+        }
         footer={
           finished ? null : (
             <PhaseCardFooter>
@@ -284,7 +286,7 @@ function ImageApprovalBody({
   return (
     <BuilderBody loose className="flex flex-col gap-3">
       {error ? (
-        <div className="moldy-status-surface moldy-status-danger flex items-start gap-2 rounded-lg px-3 py-2.5 moldy-ui-compact leading-normal">
+        <div className="moldy-status-surface moldy-status-danger flex items-start gap-2 rounded-lg px-3 py-2.5 text-xs leading-normal">
           <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
           <span>{error}</span>
         </div>
@@ -296,7 +298,7 @@ function ImageApprovalBody({
           className="moldy-card mx-auto size-48 object-contain"
         />
       ) : (
-        <p className="moldy-ui-body-sm moldy-builder-color-muted-soft">{t('noImage')}</p>
+        <p className={`text-sm ${buildStyle.colorMutedSoft}`}>{t('noImage')}</p>
       )}
       <PromptEditor
         label={t('regeneratePrompt')}
@@ -333,7 +335,13 @@ function ImageApproval({
   return (
     <div className="my-3">
       <PhaseCard
-        header={<ImageHeader phase={args.phase} title={title} subtitle={t('reviewRequired')} />}
+        header={
+          <ImageHeader
+            phase={args.phase}
+            title={title}
+            subtitle={finished ? undefined : t('reviewRequired')}
+          />
+        }
         footer={
           finished ? null : (
             <PhaseCardFooter>

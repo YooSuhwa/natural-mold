@@ -56,21 +56,22 @@ async def phase4_recommend_middlewares(state: BuilderState) -> dict:
 
     mw_data = [m.model_dump(mode="json") for m in mw_objs]
     summary_text = (
-        f"{len(mw_data)}개의 미들웨어를 추천합니다. 검토 후 승인 또는 수정 요청해주세요."
+        f"{len(mw_data)}개의 실행 규칙을 추천해요. "
+        "‘승인하고 진행’ 또는 ‘수정 요청’을 선택해 주세요."
         if mw_data
-        else "추천된 미들웨어가 없습니다. 그대로 승인하거나 수정 의견을 주세요."
+        else "추천 실행 규칙이 없어요. 규칙 없이 계속하려면 ‘승인하고 진행’을 선택해 주세요."
     )
 
     msgs, tool_call_id = make_pending_tool_card(
         ToolNames.RECOMMENDATION_APPROVAL,
         {
             "phase": 4,
-            "title": "미들웨어 추천",
+            "title": "실행 규칙 추천",
             "items": mw_data,
             "summary": summary_text,
             "item_kind": "middleware",
         },
-        intro_text="이제 미들웨어를 추천받겠습니다.",
+        intro_text="실행 규칙을 추천할게요.",
     )
 
     return {
