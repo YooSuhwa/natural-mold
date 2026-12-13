@@ -1725,26 +1725,39 @@ test.describe('Document artifact viewers', () => {
       '발주',
     )
     const buffer = Buffer.from(XLSX.write(book, { bookType: 'xlsx', type: 'array', bookSST: true }))
-    await page.goto('/agents/' + setup.agentId + '/conversations/' + setup.conversationId)
+    const room = await postJson<ConversationRow>(
+      api,
+      API_BASE + '/api/agents/' + setup.agentId + '/conversations',
+      setup.csrfHeaders,
+      { title: '시트 선택 검사' },
+    )
+    await page.goto('/agents/' + setup.agentId + '/conversations/' + room.id)
     const [chooser] = await Promise.all([
       page.waitForEvent('filechooser'),
       page.getByRole('button', { name: '파일 첨부' }).click(),
     ])
     const name = '주문 자료.xlsx'
+    const uploading = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/uploads',
+    )
     await chooser.setFiles({
       name,
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       buffer,
     })
+    const uploaded = await uploading
+    expect(uploaded.status()).toBe(201)
+    const attachment = await uploaded.json()
+    expect(attachment.id).toBeTruthy()
     await expect(page.getByText(name, { exact: true }).first()).toBeVisible()
-    const run = await waitForAcceptedRunStart(page, setup.conversationId, () =>
+    const run = await waitForAcceptedRunStart(page, room.id, () =>
       sendMessage(page, '이 파일의 시트 이름을 알려 주세요.'),
     )
-    await waitForRunStatus(api, setup.conversationId, run, 'completed')
+    await waitForRunStatus(api, room.id, run, 'completed')
     await page
       .locator('[data-moldy-message-role="user"]')
-      .last()
-      .getByRole('button', { name: name + ' 파일 열기' })
+      .filter({ hasText: '이 파일의 시트 이름을 알려 주세요.' })
+      .getByRole('button', { name: name + ' 파일 열기', exact: true })
       .click({ timeout: 15000 })
     const original = page.getByRole('dialog', { name, exact: true })
     await original.getByRole('button', { name: '변환 · CSV' }).click({ timeout: 10000 })
@@ -1758,6 +1771,7 @@ test.describe('Document artifact viewers', () => {
       ),
       publish.click(),
     ])
+    expect(response.request().postDataJSON().source_id).toBe(attachment.id)
     expect(response.request().postDataJSON().sheet_name).toBe('발주')
     expect(response.status(), await response.text()).toBe(201)
     const result = await response.json()
