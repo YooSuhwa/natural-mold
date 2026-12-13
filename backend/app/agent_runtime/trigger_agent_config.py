@@ -61,6 +61,12 @@ def build_trigger_agent_config(source: TriggerConfigSource) -> AgentConfig:
         context_window=model.context_window,
         user_id=str(agent.user_id),
         model_id=str(model.id),
+        cost_per_input_token=float(model.cost_per_input_token)
+        if model.cost_per_input_token is not None
+        else None,
+        cost_per_output_token=float(model.cost_per_output_token)
+        if model.cost_per_output_token is not None
+        else None,
         llm_credential_id=(
             str(agent.llm_credential.id) if agent.llm_credential is not None else None
         ),

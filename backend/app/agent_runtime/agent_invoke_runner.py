@@ -5,6 +5,7 @@ Collaborators patched on ``agent_stream_runner`` are resolved at call time.
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid as _uuid
 from collections.abc import Collection, Sequence
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.agent_runtime.agent_stream_facade_bindings import stream_attr
+from app.agent_runtime.agent_stream_hooks import _hook_result_from_usage
 from app.agent_runtime.message_utils import RuntimeMessage
 from app.agent_runtime.prepared_run_dispatch import (
     USE_LEASE_MESSAGES,
@@ -22,12 +24,12 @@ from app.agent_runtime.prepared_run_dispatch import (
     prepared_dispatch,
 )
 from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.spend_callback import capture_spend
 from app.agent_runtime.structured_output import (
     StructuredOutcome,
     StructuredOutputExhausted,
     structured_outcome,
 )
-from app.hooks import HookResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,7 +146,9 @@ async def execute_prepared_agent_invoke(
     ``post_marker_execution`` and terminalizes.
     """
 
-    async with prepared_dispatch(handle) as lease:
+    from app.services.prepared_run_accounting import prepared_spend
+
+    async with prepared_spend(cfg, handle.binding) as usage, prepared_dispatch(handle) as lease:
         text, _ = await _invoke_built_agent(
             cfg,
             lease.runnable,
@@ -154,6 +158,7 @@ async def execute_prepared_agent_invoke(
             moldy_source=moldy_source,
             secret_values=lease.secret_values,
             hooks_enabled=False,
+            usage_sink=usage,
         )
         return text
 
@@ -168,6 +173,7 @@ async def _invoke_built_agent(
     moldy_source: str,
     secret_values: Collection[str] | None = None,
     hooks_enabled: bool = True,
+    usage_sink: dict[str, Any] | None = None,
 ) -> tuple[str, Any]:
     """The redacted final text and the graph's final state."""
     langfuse_ctx = stream_attr("build_langfuse_run_context")(
@@ -175,7 +181,8 @@ async def _invoke_built_agent(
         run_id=run_id,
         source=moldy_source,
     )
-    config = langfuse_ctx.configure_config(config)
+    usage_sink = {} if usage_sink is None else usage_sink
+    config = capture_spend(langfuse_ctx.configure_config(config), cfg, usage_sink)
 
     ctx = stream_attr("_hook_ctx_for_agent")(cfg) if hooks_enabled else None
     if ctx is not None:
@@ -191,8 +198,15 @@ async def _invoke_built_agent(
     try:
         with activation:
             result = await agent.ainvoke(graph_input, config=config)
+    except asyncio.CancelledError:
+        if ctx is not None and usage_sink:
+            await stream_attr("hooks").run_post(
+                ctx, _hook_result_from_usage(int((time.monotonic() - started) * 1000), usage_sink)
+            )
+        raise
     except Exception as exc:
         if ctx is not None:
+            ctx.completed_charges = tuple(usage_sink.get("_model_charges", {}).values())
             await stream_attr("hooks").run_failure(ctx, exc)
         raise
     finally:
@@ -210,11 +224,7 @@ async def _invoke_built_agent(
         text = stream_attr("content_to_text")(redacted_content)
 
     if ctx is not None:
-        await stream_attr("hooks").run_post(
-            ctx,
-            HookResult(
-                duration_ms=int((time.monotonic() - started) * 1000),
-                output=text[:200],
-            ),
-        )
+        outcome = _hook_result_from_usage(int((time.monotonic() - started) * 1000), usage_sink)
+        outcome.output = text[:200]
+        await stream_attr("hooks").run_post(ctx, outcome)
     return text, result

@@ -17,7 +17,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from typing import Any
 
 from app.agent_runtime.agent_stream_hooks import _hook_ctx_for_agent, _hook_result_from_usage
@@ -26,6 +27,33 @@ from app.agent_runtime.streaming import StreamErrorRecord
 from app.observability.conversation_privacy import private_chat_diagnostics
 
 logger = logging.getLogger(__name__)
+
+
+def _matches(cfg: AgentConfig, binding: PreparedRunBinding) -> bool:
+    context = cfg.org_context
+    return (context.user_id, context.org_id, context.tenant_id, cfg.agent_id) == (
+        binding.user_id,
+        binding.org_id,
+        binding.tenant_id,
+        str(binding.agent_id),
+    )
+
+
+@asynccontextmanager
+async def prepared_spend(
+    cfg: AgentConfig, binding: PreparedRunBinding
+) -> AsyncIterator[dict[str, Any]]:
+    """Invoke and API streams lack a chat owner. Write only after leaving the lease."""
+    from app.hooks import SpendHook
+
+    usage: dict[str, Any] = {}
+    try:
+        yield usage
+    finally:
+        if usage and _matches(cfg, binding):
+            ctx = _hook_ctx_for_agent(cfg)
+            if ctx is not None:
+                await SpendHook().async_post_call_hook(ctx, _hook_result_from_usage(0, usage))
 
 
 async def book_prepared_usage(
@@ -43,11 +71,12 @@ async def book_prepared_usage(
     from app.hooks import hooks
 
     ctx = _hook_ctx_for_agent(cfg)
-    if ctx is None or (ctx.user_id, ctx.agent_id) != (binding.user_id, binding.agent_id):
+    if ctx is None or ctx.user_id != binding.user_id or not _matches(cfg, binding):
         return False
     if hook_metadata_extra:
         ctx.metadata.update(hook_metadata_extra)
     result = _hook_result_from_usage(int((time.monotonic() - started) * 1000), usage)
+    ctx.completed_charges = result.model_charges
     try:
         if isinstance(error, asyncio.CancelledError):
             if not usage:

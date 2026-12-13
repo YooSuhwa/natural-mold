@@ -32,6 +32,7 @@ from app.agent_runtime.runtime_config import (
     BuilderGraphConfig,
     WorkflowEditGraphConfig,
 )
+from app.agent_runtime.spend_callback import capture_spend
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.conversation_gate.egress import execution_output_policy
 from app.conversation_gate.room_resume import verify_room_graph_command
@@ -196,6 +197,8 @@ async def _stream_langgraph_body(
         source=moldy_source,
     )
     config = langfuse_ctx.configure_config(config)
+    usage_sink = {} if usage_sink is None else usage_sink
+    config = capture_spend(config, cfg, usage_sink, run_metrics)
     if run_metrics is not None:
         config = langgraph_attr("configure_run_metrics_callback")(config, run_metrics)
     if langfuse_sink is not None and langfuse_ctx.trace is not None:
@@ -205,7 +208,6 @@ async def _stream_langgraph_body(
     if ctx is not None:
         await langgraph_attr("hooks").run_pre(ctx)
     started = time.monotonic()
-    usage_sink = {} if usage_sink is None else usage_sink
     stream_errors = error_sink if error_sink is not None else []
     protocol_trace = trace_sink if trace_sink is not None else []
 
@@ -264,6 +266,7 @@ async def _stream_langgraph_body(
         raise
     except Exception as exc:
         if ctx is not None:
+            ctx.completed_charges = tuple(usage_sink.get("_model_charges", {}).values())
             await langgraph_attr("hooks").run_failure(ctx, exc)
         raise
     finally:
@@ -271,6 +274,7 @@ async def _stream_langgraph_body(
 
     if stream_errors:
         if ctx is not None:
+            ctx.completed_charges = tuple(usage_sink.get("_model_charges", {}).values())
             await langgraph_attr("hooks").run_failure(ctx, stream_errors[0].error)
         return
     if ctx is not None:

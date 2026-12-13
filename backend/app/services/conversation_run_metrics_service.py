@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
@@ -11,6 +12,8 @@ from app.agent_runtime.run_metrics import RunMetricsSnapshot
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_metrics import ConversationRunMetrics
 from app.services.chat.usage import save_token_usage
+from app.services.spend_events import stage_in_transaction
+from app.services.spend_writer import SpendEntry
 from app.tenancy.attribution import run_usage_columns
 
 
@@ -91,5 +94,27 @@ async def persist_run_metrics_and_usage(
                 **await run_usage_columns(db, run),
                 "llm_credential_scope": llm_credential_scope,
             },
+        )
+    # The hook can fail or be interrupted before it stages a call. Reuse its physical
+    # IDs with the immutable run attribution. Never replay an aggregate by run ID.
+    if snapshot.model_charges and run.tenant_id is not None:
+        day = datetime.now(UTC).date()
+        await stage_in_transaction(
+            db,
+            [
+                SpendEntry(
+                    event_id=call.event_id,
+                    date=call.usage_date or day,
+                    tenant_id=run.tenant_id,
+                    org_id=run.org_id,
+                    user_id=run.user_id,
+                    agent_id=run.agent_id,
+                    model_id=call.model_id,
+                    tokens_in=call.tokens_in,
+                    tokens_out=call.tokens_out,
+                    cost_usd=Decimal(str(call.cost_usd or 0)),
+                )
+                for call in snapshot.model_charges
+            ],
         )
     return metrics

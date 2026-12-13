@@ -25,6 +25,7 @@ from app.agent_runtime.prepared_run_dispatch import (
 )
 from app.agent_runtime.run_start_events import excluded_capabilities_of
 from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.spend_callback import capture_spend
 from app.agent_runtime.stream_dispatch_guard import guard_stream_config
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -142,6 +143,7 @@ async def _stream_with_secrets(
         await stream_attr("hooks").run_pre(ctx)
     started = time.monotonic()
     usage_sink = {} if usage_sink is None else usage_sink
+    config = capture_spend(config, cfg, usage_sink)
     stream_errors = error_sink if error_sink is not None else []
 
     activate = getattr(langfuse_ctx, "activate", None)
@@ -183,12 +185,14 @@ async def _stream_with_secrets(
         raise
     except Exception as exc:
         if ctx is not None:
+            ctx.completed_charges = tuple(usage_sink.get("_model_charges", {}).values())
             await stream_attr("hooks").run_failure(ctx, exc)
         raise
     finally:
         langfuse_ctx.flush()
     if stream_errors:
         if ctx is not None:
+            ctx.completed_charges = tuple(usage_sink.get("_model_charges", {}).values())
             await stream_attr("hooks").run_failure(ctx, stream_errors[0].error)
         return
     if ctx is not None:

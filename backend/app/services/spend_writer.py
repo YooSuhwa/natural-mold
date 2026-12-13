@@ -1,32 +1,7 @@
-"""Daily spend update queue + batch UPSERT writer.
+"""Daily spend writer. Queue slots only accelerate settlement of durable events.
 
-Pattern borrowed from prior art — see ``NOTICES.md`` for the LiteLLM
-``db_spend_update_writer`` reference. Identifiers, dataclass shape, and
-on-conflict logic are Moldy-native; we do not import or copy any external
-code.
-
-Responsibilities
-----------------
-* :class:`SpendEntry` — the dataclass enqueued by :class:`SpendHook` after a
-  successful agent call (one entry per call).
-* :class:`DailySpendUpdateQueue` — an in-memory ``asyncio.Queue`` drained by
-  a background task on ``flush_interval_sec`` ticks **or** when the buffered
-  count reaches ``batch_size``. Drained entries are grouped by
-  ``(date, org_id, target_id)`` per axis and UPSERTed into ``daily_spend_user`` /
-  ``daily_spend_agent`` / ``daily_spend_model``. Every entry carries its company
-  (``tenant_id``, required); a batch is flushed one company per session (H-07, 8.8).
-
-Concurrency invariants
-----------------------
-* ``add()`` is non-blocking (uses ``put_nowait``). Producer-side failures —
-  full queue, missing event loop — are swallowed with a warning so a hook
-  call never fails the agent invocation.
-* Exactly one background drain task per process (started in lifespan).
-* ``stop()`` is graceful: drains remaining entries, then cancels the loop.
-* The flush is dialect-aware: PostgreSQL uses native ``ON CONFLICT ... DO
-  UPDATE``; SQLite ≥ 3.24 honours the same syntax. Both drivers map cleanly
-  through SQLAlchemy's ``insert()`` with ``on_conflict_do_update`` /
-  ``on_conflict_do_update`` polyfill.
+See NOTICES.md for the original batching reference. The terminal collector instead
+writes receipts and totals in the transaction that commits the run output.
 """
 
 from __future__ import annotations
@@ -44,6 +19,7 @@ from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.spend_events import pending, pending_tenants, stage
 from app.services.spend_flush import flush_by_tenant
 
 logger = logging.getLogger(__name__)
@@ -67,6 +43,7 @@ class SpendEntry:
     request_count: int = 1
     org_id: uuid.UUID | None = None
     tenant_id: uuid.UUID = field(kw_only=True)
+    event_id: uuid.UUID = field(kw_only=True, default_factory=uuid.uuid4)
 
     def __post_init__(self) -> None:
         if not isinstance(self.tenant_id, uuid.UUID):
@@ -102,6 +79,8 @@ class DailySpendUpdateQueue:
         batch_size: int = 100,
         max_queue_size: int = 10_000,
     ) -> None:
+        if batch_size < 1:
+            raise ValueError("batch_size must be positive")
         self._flush_interval = flush_interval_sec
         self._batch_size = batch_size
         self._max_queue_size = max_queue_size
@@ -109,34 +88,31 @@ class DailySpendUpdateQueue:
         self._task: asyncio.Task[None] | None = None
         self._session_factory: Callable[[], AsyncSession] | None = None
 
-    def add(self, entry: SpendEntry) -> None:
-        """Enqueue an entry without awaiting.
-
-        Producer failures are intentionally non-fatal — accounting must never
-        crash an agent run. Common reasons we degrade to a warning:
-
-        * The drain task hasn't started yet (before lifespan completes).
-        * The queue is saturated — ``put_nowait`` raises ``QueueFull``.
-        * No running event loop (synchronous test fixture).
-        """
-
+    async def add(self, entry: SpendEntry) -> None:
+        """Acknowledge only after durable storage or transfer to the terminal owner."""
         collector = _terminal_spend.get()
-        if collector is not None and entry.tenant_id == collector[0]:
+        if collector is not None:
+            if entry.tenant_id != collector[0]:
+                raise ValueError("spend outside the terminal owner's company")
             collector[1].append(entry)
             return
 
+        await stage(entry, self._session_factory)
         try:
-            queue = self._ensure_queue()
-        except RuntimeError:
-            logger.warning("spend queue add() called outside running event loop; dropped entry")
-            return
-        try:
-            queue.put_nowait(entry)
+            self._ensure_queue().put_nowait(entry)
         except asyncio.QueueFull:
-            logger.warning(
-                "spend queue is full (max=%d); dropping entry to protect runtime",
-                self._max_queue_size,
-            )
+            logger.warning("spend queue is full; event saved for recovery")
+
+    async def recover(self) -> None:
+        """One bounded pass per company, including after an unclean process exit."""
+        for tenant in await pending_tenants(self._session_factory):
+            try:
+                entries = await pending(tenant, self._session_factory, self._batch_size)
+                await self._flush_batch(entries)
+            except Exception as exc:
+                logger.warning(
+                    "spend recovery pending tenant_id=%s error=%s", tenant, type(exc).__name__
+                )
 
     async def start(self) -> None:
         """Begin the background drain loop. Idempotent."""
@@ -164,8 +140,12 @@ class DailySpendUpdateQueue:
             self._task = None
         try:
             await self._flush_remaining()
-        except Exception:
-            logger.warning("final spend flush raised", exc_info=True)
+        except Exception as exc:
+            logger.warning("final spend flush raised error=%s", type(exc).__name__)
+        try:
+            await self.recover()
+        except Exception as exc:
+            logger.warning("spend recovery scan failed error=%s", type(exc).__name__)
         if self._queue is not None and self._queue.empty():
             self._queue = None
         logger.info("spend writer stopped")
@@ -180,10 +160,20 @@ class DailySpendUpdateQueue:
         """Drain the queue in batches until ``stop`` is requested."""
 
         assert self._queue is not None  # noqa: S101 — start() creates the queue before _loop (type narrowing)
+        clock = asyncio.get_running_loop().time
+        scan_at = 0.0
         while True:
+            if clock() >= scan_at:
+                try:
+                    await self.recover()
+                except Exception as exc:
+                    logger.warning("spend recovery scan failed error=%s", type(exc).__name__)
+                scan_at = clock() + self._flush_interval
             entries: list[SpendEntry] = []
             try:
-                first = await asyncio.wait_for(self._queue.get(), timeout=self._flush_interval)
+                first = await asyncio.wait_for(
+                    self._queue.get(), timeout=max(0.001, scan_at - clock())
+                )
                 entries.append(first)
             except TimeoutError:
                 continue
@@ -198,22 +188,21 @@ class DailySpendUpdateQueue:
 
             try:
                 await self._flush_dequeued(entries)
-            except Exception:
-                logger.warning("spend batch flush raised", exc_info=True)
+            except Exception as exc:
+                logger.warning("spend batch flush raised error=%s", type(exc).__name__)
 
     async def _flush_remaining(self) -> None:
-        """Drain everything currently buffered into a single flush."""
-
+        """Keep SQL statements bounded even when no consumer was running."""
         if self._queue is None:
             return
-        entries: list[SpendEntry] = []
-        while True:
+        while not self._queue.empty():
+            entries = [
+                self._queue.get_nowait() for _ in range(min(self._batch_size, self._queue.qsize()))
+            ]
             try:
-                entries.append(self._queue.get_nowait())
-            except asyncio.QueueEmpty:
-                break
-        if entries:
-            await self._flush_dequeued(entries)
+                await self._flush_dequeued(entries)
+            except Exception as exc:
+                logger.warning("spend batch flush raised error=%s", type(exc).__name__)
 
     async def _flush_dequeued(self, entries: list[SpendEntry]) -> None:
         """Signal completion after the database finishes with every dequeued entry."""
