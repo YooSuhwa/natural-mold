@@ -119,7 +119,7 @@ test.describe('Wave 1 — hero flow captures', () => {
         await page.waitForTimeout(2_000)
       }
     }
-    await page.getByText(/세션 #/).waitFor({ state: 'visible', timeout: 40_000 }).catch(() => {})
+    await page.waitForURL(/[?&]sessionId=[\da-f-]+/i, { timeout: 40_000 })
     await capture(page, WAVE, '05-builder-welcome.png')
 
     const stop = page.locator('[data-moldy-stop-button="true"]:visible').last()

@@ -1,10 +1,12 @@
 'use client'
+import resourceStyle from '@/components/shared/resource-card.module.css'
+import traceStyle from '@/components/chat/trace.module.css'
 
 import { useMemo, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { filterSpansRecursively, flattenSpans } from '@evilmartians/agent-prism-data'
 import type { TraceSpan } from '@evilmartians/agent-prism-types'
-import { useTranslations } from 'next-intl'
+import { useTranslations, useLocale } from 'next-intl'
 import {
   ArrowLeftIcon,
   CheckCircle2Icon,
@@ -92,7 +94,9 @@ export function TraceDebuggerView({ conversationId, backHref }: TraceDebuggerVie
             <div className="min-w-0">
               <h1 className="flex min-w-0 items-center gap-2 font-heading text-lg font-semibold">
                 <span className="truncate">{t('title')}</span>
-                <span className="moldy-resource-meta max-w-none font-mono">{conversationId}</span>
+                <span className={`${resourceStyle.meta} max-w-none font-mono`}>
+                  {conversationId}
+                </span>
               </h1>
             </div>
             <div className="flex items-center gap-2">
@@ -100,14 +104,25 @@ export function TraceDebuggerView({ conversationId, backHref }: TraceDebuggerVie
                 <Button
                   variant="outline"
                   size="sm"
-                  render={<a href={firstLangfuseUrl} target="_blank" rel="noopener noreferrer" />}
+                  render={
+                    <a
+                      aria-label={t('openLogs')}
+                      href={firstLangfuseUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    />
+                  }
                 >
                   <ExternalLinkIcon className="size-3.5" />
                   {t('openLogs')}
                 </Button>
               ) : null}
               {backHref ? (
-                <Button variant="outline" size="sm" render={<a href={backHref} />}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  render={<a aria-label={t('backToList')} href={backHref} />}
+                >
                   <ArrowLeftIcon className="size-3.5" />
                   {t('backToList')}
                 </Button>
@@ -127,7 +142,9 @@ export function TraceDebuggerView({ conversationId, backHref }: TraceDebuggerVie
           </div>
         </header>
 
-        <div className="moldy-trace-grid grid min-h-0 flex-1 grid-cols-[280px_minmax(420px,1fr)_minmax(360px,42%)] gap-px overflow-hidden">
+        <div
+          className={`${traceStyle.grid} grid min-h-0 flex-1 grid-cols-[280px_minmax(420px,1fr)_minmax(360px,42%)] gap-px overflow-hidden`}
+        >
           {loading ? (
             <>
               <TraceSkeleton />
@@ -135,7 +152,9 @@ export function TraceDebuggerView({ conversationId, backHref }: TraceDebuggerVie
               <TraceSkeleton />
             </>
           ) : viewerData.length === 0 ? (
-            <div className="moldy-trace-panel col-span-3 flex h-full items-center justify-center text-sm text-muted-foreground">
+            <div
+              className={`${traceStyle.panel} col-span-3 flex h-full items-center justify-center text-sm text-muted-foreground`}
+            >
               {t('emptyRows')}
             </div>
           ) : (
@@ -194,14 +213,14 @@ function TraceRunLayout({
   return (
     <>
       <RunInfoPanel traces={traces} spans={metricSpans} />
-      <div className="moldy-trace-panel flex min-h-0 flex-col px-5 py-4">
+      <div className={`${traceStyle.panel} flex min-h-0 flex-col px-5 py-4`}>
         <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
           <h2 className="font-heading text-lg font-semibold">{t('spanDetails')}</h2>
           <span className="text-xs text-muted-foreground">
             {t('spanSummary', { traceCount, spanCount: metricSpans.length })}
           </span>
         </div>
-        <div className="moldy-trace-tree min-h-0 flex-1 overflow-hidden p-3">
+        <div className={`${traceStyle.tree} min-h-0 flex-1 overflow-hidden p-3`}>
           <TraceViewerTreeViewContainer
             searchValue={searchValue}
             setSearchValue={setSearchValue}
@@ -217,7 +236,7 @@ function TraceRunLayout({
           />
         </div>
       </div>
-      <aside className="moldy-trace-rail min-h-0 p-4">
+      <aside className={`${traceStyle.rail} min-h-0 p-4`}>
         {selectedSpan ? (
           <DetailsView data={selectedSpan} className="moldy-card bg-background" />
         ) : (
@@ -272,6 +291,7 @@ function maxTime(values: number[]): number | null {
 }
 
 function RunInfoPanel({ traces, spans }: { traces: DebugTraceSummary[]; spans: TraceSpan[] }) {
+  const locale = useLocale()
   const t = useTranslations('chat.traceDebugger')
   const errorCount = spans.filter((span) => span.status === 'error').length
   const toolCount = spans.filter((span) => span.type === 'tool_execution').length
@@ -283,7 +303,7 @@ function RunInfoPanel({ traces, spans }: { traces: DebugTraceSummary[]; spans: T
   const totalTokens = traces.reduce((sum, trace) => sum + (trace.total_tokens ?? 0), 0)
 
   return (
-    <aside className="moldy-trace-rail flex min-h-0 flex-col overflow-y-auto px-5 py-4">
+    <aside className={`${traceStyle.rail} flex min-h-0 flex-col overflow-y-auto px-5 py-4`}>
       <section className="moldy-card p-4">
         <div className="mb-4 flex items-center justify-between gap-2">
           <h2 className="font-heading text-base font-semibold">{t('runInfo')}</h2>
@@ -293,8 +313,8 @@ function RunInfoPanel({ traces, spans }: { traces: DebugTraceSummary[]; spans: T
         </div>
         <div className="space-y-4 text-sm">
           <InfoRow label={t('traceCount')} value={formatDisplayNumber(traces.length)} />
-          <InfoRow label={t('startedAt')} value={formatTraceDateTime(startedAt)} />
-          <InfoRow label={t('completedAt')} value={formatTraceDateTime(completedAt)} />
+          <InfoRow label={t('startedAt')} value={formatTraceDateTime(startedAt, locale)} />
+          <InfoRow label={t('completedAt')} value={formatTraceDateTime(completedAt, locale)} />
           <InfoRow label={t('totalDuration')} value={formatDuration(totalDuration || null)} />
           <InfoRow label={t('totalTokens')} value={formatDisplayNumber(totalTokens || null)} />
         </div>
@@ -380,8 +400,9 @@ function dateBoundary(
   return selected?.value ?? null
 }
 
-function formatTraceDateTime(value: string | null | undefined): string {
+function formatTraceDateTime(value: string | null | undefined, locale: string): string {
   return formatDisplayDateTime(value, {
+    locale,
     format: {
       year: 'numeric',
       month: '2-digit',
@@ -402,7 +423,7 @@ function formatDuration(value: number | null | undefined): string {
 
 function TraceSkeleton() {
   return (
-    <div className="moldy-trace-panel space-y-3 p-4">
+    <div className={`${traceStyle.panel} space-y-3 p-4`}>
       <Skeleton className="h-5 w-32" />
       <Skeleton className="h-10 w-full" />
       <Skeleton className="h-20 w-full" />

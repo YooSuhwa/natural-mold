@@ -17,7 +17,8 @@
     "lint:chat-contract": "node scripts/check-chat-contract.mjs && node --test scripts/check-chat-contract-fixtures.mjs",
     "lint:e2e-hygiene": "node scripts/check-e2e-hygiene.mjs && node scripts/check-e2e-skip-manifest.mjs",
     "lint:e2e-skips": "node scripts/check-e2e-skip-manifest.mjs",
-    "lint:design-system": "node scripts/check-design-system.mjs",
+    "ds": "node scripts/ds.mjs",
+    "lint:design-system": "bun run --cwd ../packages/design-tokens check && node scripts/ds.mjs check && node scripts/check-design-system.mjs",
     "lint:frontend-architecture": "node scripts/check-frontend-architecture.mjs",
     "lint:frontend-architecture:strict": "node scripts/check-frontend-architecture.mjs --strict",
     "lint:i18n": "node scripts/check-message-catalogs.mjs && node --test scripts/check-message-catalogs-fixtures.mjs && node scripts/check-static-i18n.mjs",
@@ -97,6 +98,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
+    "@formatjs/icu-messageformat-parser": "3.5.10",
     "@playwright/test": "^1.59.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@tanstack/react-query-devtools": "^5.96.1",

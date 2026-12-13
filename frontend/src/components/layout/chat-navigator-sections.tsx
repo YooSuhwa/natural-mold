@@ -89,16 +89,14 @@ export function RecentAgentsSection({
             {agent.name}
           </span>
           {agent.unread_count > 0 ? (
-            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-status-warn px-1 moldy-ui-caption font-semibold text-white group-data-[collapsible=icon]:hidden">
+            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-status-warn-bg px-1 text-xs font-semibold text-status-warn-text group-data-[collapsible=icon]:hidden">
               {agent.unread_count > 99 ? '99+' : agent.unread_count}
             </span>
           ) : null}
         </Link>
       ))}
       {agents.length === 0 ? (
-        <p className="px-2 py-2 text-center moldy-ui-caption text-muted-foreground">
-          {t('empty.agents')}
-        </p>
+        <p className="px-2 py-2 text-center text-xs text-muted-foreground">{t('empty.agents')}</p>
       ) : null}
       {agents.length > RECENT_AGENT_CAP ? (
         <Button
@@ -148,7 +146,7 @@ export function RecentSessionsSection({
         />
       ))}
       {visibleConversations.length === 0 ? (
-        <p className="px-2 py-2 text-center moldy-ui-caption text-muted-foreground">
+        <p className="px-2 py-2 text-center text-xs text-muted-foreground">
           {search ? t('empty.search') : t('empty.sessions')}
         </p>
       ) : null}
@@ -197,7 +195,7 @@ export function AgentGroupedSection({
     <div className="space-y-1">
       {hasSearchResultSessions ? (
         <div className="space-y-0.5 border-b border-sidebar-border pb-2">
-          <p className="px-2 py-1 moldy-ui-caption font-semibold text-muted-foreground">
+          <p className="px-2 py-1 text-xs font-semibold text-muted-foreground">
             {t('searchResults')}
           </p>
           {searchResultSessions.map((conversation, index) => (
@@ -236,7 +234,7 @@ export function AgentGroupedSection({
         )
       })}
       {agents.length === 0 && !hasSearchResultSessions ? (
-        <p className="px-2 py-2 text-center moldy-ui-caption text-muted-foreground">
+        <p className="px-2 py-2 text-center text-xs text-muted-foreground">
           {search ? t('empty.search') : t('empty.agents')}
         </p>
       ) : null}

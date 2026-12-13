@@ -1412,6 +1412,7 @@ services/ag_ui_retry.py	_eligible_retry_input	status != 'failed' or active or so
 services/ag_ui_retry.py	load_retry_start	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
 services/ag_ui_retry.py	load_retry_start	conversation.source == WORKFLOW_EDIT_SOURCE	private-write
 services/ag_ui_snapshot.py	load_ag_ui_snapshot	after_checkpoint is not None and (target is None or target.run is None or target.run.status != 'completed' or target.run.is_active or (target.run.source not in ('start', 'chat')) or (target.run.run_source != 'CHAT') or (target.run.parent_run_id is not None) or target.artifacts or target.widget_bindings or (conversation.source != 'ui') or (conversation.agent_lifecycle_state == 'purged'))	private-read
+services/ag_ui_snapshot.py	load_ag_ui_snapshot	run.source != 'resume'	private-read
 services/ag_ui_snapshot_approval_decisions.py	match_approval_decisions	continuation is None or continuation.source != 'resume' or continuation.parent_run_id != item.parent_run_id or (item.parent_run_id not in runs)	private-read
 services/ag_ui_snapshot_approval_decisions.py	snapshot_approval_decisions	calls and ident in branch_runs and (branch_runs[ident].source == 'resume')	private-read
 services/ag_ui_snapshot_approval_decisions.py	snapshot_approval_decisions	not any((calls and ident in branch_runs and (branch_runs[ident].source == 'resume') for ident, calls in continuations.items()))	private-read
@@ -1514,6 +1515,7 @@ services/chat/transcript.py	read_transcript	conv.source in DEDICATED_CHAT_SOURCE
 services/chat/transcript.py	read_transcript	conv.source in PRIVATE_CHAT_SOURCES	private-read
 services/chat_notification_access.py	_authorized_destinations	Conversation.source != ROOM_SOURCE	notification
 services/chat_notification_access.py	_authorized_destinations	or_(and_(goal.conversation_id == ref.conversation_id, same_private_scope(goal, ref), goal.version == ref.goal_version, goal.revision == ref.goal_revision, intent.goal_id == ref.goal_id, intent.goal_version == ref.goal_version, intent.goal_revision == ref.goal_revision, intent.run_id == ref.run_id, intent.kind == goal.status, or_(and_(ref.kind == 'chat_goal.completed', goal.status == 'completed'), and_(ref.kind == 'chat_goal.blocked', goal.status == 'blocked'))), and_(ref.kind == 'chat_task.completed', Conversation.source == 'independent_job', ConversationRun.status == 'completed', or_(ref.artifact_id.is_(None), and_(artifact.agent_id == ConversationRun.agent_id, artifact_authored_by_run(ConversationRun.id)))))	notification
+services/chat_notification_access.py	accessible_work_targets	Conversation.source != ROOM_SOURCE	notification
 services/chat_notification_access.py	personal_work_notice_scope	Conversation.source != ROOM_SOURCE	notification
 services/chat_notification_access.py	personal_work_notice_scope	parent.source != ROOM_SOURCE	notification
 services/chat_notification_access.py	resolve_work_destination	Conversation.source != ROOM_SOURCE	notification
@@ -1689,6 +1691,8 @@ services/conversation_run_recovery.py	_recover	selected_room_news(cfg.tools_conf
 services/conversation_run_recovery.py	_require_room_recovery_admission	not isinstance(context, RoomExecutionContext) or context.run_id != run.id or context.input_id is None	room-recovery
 services/conversation_run_service.py	_resume_exists	resume.source == 'resume'	room-worker
 services/conversation_run_service.py	readable_conversation_run_ids	conversation.source != INDEPENDENT_JOB_SOURCE	private-read
+services/conversation_run_state.py	transition_run	Conversation.source == 'ui'	notification
+services/conversation_run_state.py	transition_run	status == 'completed' and run.run_source == 'CHAT' and (run.source in {'chat', 'start', 'resume'}) and run.org_id and run.tenant_id	notification
 services/conversation_run_steer_events.py	RunSteerReceiptFeed.for_chat	source not in {'chat', 'start', 'resume', 'edit', 'regenerate', 'recovery'}	room-steer
 services/conversation_run_steers.py	_completed_rollover_resume	run.source == 'resume'	room-steer
 services/conversation_run_steers.py	_require_chat_origin	profile != 'standard' or first is None or first.conversation_id != run.conversation_id or (first.user_id != context.user_id) or (first.run_source not in (None, 'CHAT')) or (first.source not in ('chat', 'start', 'edit', 'regenerate'))	room-steer

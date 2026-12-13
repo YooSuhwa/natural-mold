@@ -22,7 +22,7 @@ export function AssistantWelcome({
   const composer = useAui().optional.composer
 
   return (
-    <div className="flex h-full flex-col items-center justify-center px-4 py-8 text-center">
+    <div className="flex h-full flex-col items-center justify-center-safe overflow-y-auto px-2 text-center">
       <FixHero
         imageSrc={heroImage}
         title={heroTitle}

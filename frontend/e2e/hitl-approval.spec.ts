@@ -83,9 +83,10 @@ async function confirmNativeRejection(
     )
   expect(issuers).toHaveLength(1)
   const interruptId = pending.interrupts[0].id
+  await expect(confirm).toBeFocused()
   const [response] = await Promise.all([
     page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === api + '/ag-ui/runs'),
-    confirm.click(),
+    page.keyboard.press('Enter'),
   ])
   const submitted = readAgUiRunInput(response.request(), conversationId)
   expect(submitted?.messages).toEqual([])
@@ -119,7 +120,10 @@ async function confirmNativeRejection(
       },
       { timeout: 30_000 },
     )
-    .toEqual({ traceIds: [parentId, runId].sort(), child: [runId, parentId, 'resume', 'completed'] })
+    .toEqual({
+      traceIds: [parentId, runId].sort(),
+      child: [runId, parentId, 'resume', 'completed'],
+    })
   return { ...issuers[0], physicalRunId: parentId, interruptId, actionIndex: 0, decision: 'reject' }
 }
 
@@ -210,8 +214,30 @@ test.describe('HITL tool approval — reject', () => {
       await composer.press('Enter')
 
       await expect(page.getByText('승인이 필요합니다').last()).toBeVisible({ timeout: 30_000 })
-      await page.getByRole('button', { name: '거부', exact: true }).last().click()
-      const confirm = page.getByRole('button', { name: '거부 확인' }).last()
+      const reject = page.getByRole('button', { name: '거절', exact: true }).last()
+      await expect(reject).toBeEnabled()
+      await expect(composer).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('button', { name: '승인 요청으로 이동' })).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(page.locator('[data-moldy-pilot="approval-chat"]').last()).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(reject).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByTestId('approval-approve-button').last()).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(reject).toBeFocused()
+      await page.keyboard.press('Enter')
+      const reason = page.getByRole('textbox', { name: '거절 사유' }).last()
+      await expect(reason).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(reject).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(reason).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('button', { name: '취소', exact: true }).last()).toBeFocused()
+      await page.keyboard.press('Tab')
+      const confirm = page.getByRole('button', { name: '거절 확인' }).last()
       await expect(confirm).toBeEnabled()
       expect(commands.length).toBe(1)
       const expectedDecision = await confirmNativeRejection(
@@ -221,7 +247,7 @@ test.describe('HITL tool approval — reject', () => {
         commands[0],
         confirm,
       )
-      const rejectedBadge = page.getByText('거부됨').last()
+      const rejectedBadge = page.getByText('거절됨').last()
       await expect(rejectedBadge).toBeVisible({ timeout: 30_000 })
       await expect(page.getByText('승인 응답을 전송하지 못했습니다. 다시 시도하세요.')).toHaveCount(
         0,
@@ -238,10 +264,7 @@ test.describe('HITL tool approval — reject', () => {
       expect(artifacts).toEqual([])
 
       expect(commands.length).toBe(2)
-      const [snapshot] = await Promise.all([
-        request.get(api + '/ag-ui/snapshot'),
-        page.reload(),
-      ])
+      const [snapshot] = await Promise.all([request.get(api + '/ag-ui/snapshot'), page.reload()])
       expect(snapshot.ok()).toBe(true)
       const data = z
         .object({
@@ -264,7 +287,7 @@ test.describe('HITL tool approval — reject', () => {
       expect(data.interrupts).toEqual([])
       expect(data.approvalDecisions[0]).toMatchObject(expectedDecision)
       await expect(rejectedBadge).toBeVisible({ timeout: 30_000 })
-      await expect(page.getByRole('button', { name: '거부 확인' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: '거절 확인' })).toHaveCount(0)
       expect(commands.length).toBe(2)
       expect(legacyWrites).toBe(0)
     } catch (error) {

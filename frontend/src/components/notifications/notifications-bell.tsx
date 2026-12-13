@@ -1,5 +1,6 @@
 'use client'
 
+import { useCompletedChats } from '@/lib/chat/completions'
 import { BellIcon, CheckCheckIcon } from 'lucide-react'
 import { useFormatter, useTranslations } from 'next-intl'
 import { useRouter } from 'next/navigation'
@@ -40,7 +41,9 @@ export function NotificationsBell() {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const orgId = useActiveOrganization().activeOrganization?.id
-  const unread = useUnreadNotificationCount(orgId).data?.total ?? 0
+  const completed = useCompletedChats()
+  const serverUnread = useUnreadNotificationCount(orgId).data?.total ?? 0
+  const unread = serverUnread + completed.length
   const list = useNotifications(orgId, open)
   const openWork = useOpenWorkNotification()
   const markRead = useMarkNotificationRead(orgId)
@@ -49,7 +52,12 @@ export function NotificationsBell() {
   const items = list.data?.items ?? []
   const checkingRoomAccess =
     list.isFetching &&
-    items.some((item) => isRoomApprovalNotification(item) || isRoomEventNotification(item))
+    items.some(
+      (item) =>
+        isRoomApprovalNotification(item) ||
+        isRoomEventNotification(item) ||
+        isWorkNotification(item.kind),
+    )
 
   function select(item: NotificationView) {
     setOpen(false)
@@ -106,7 +114,7 @@ export function NotificationsBell() {
         {unread > 0 ? (
           <span
             aria-hidden
-            className="absolute -top-1 -right-1 min-w-4 rounded-full bg-destructive px-1 moldy-ui-micro leading-4 font-semibold text-white"
+            className="absolute -top-1 -right-1 min-w-4 rounded-full bg-status-danger-bg px-1 text-xs leading-4 font-semibold text-status-danger-text"
           >
             {badgeLabel(unread)}
           </span>
@@ -116,13 +124,29 @@ export function NotificationsBell() {
         <div className="flex items-center justify-between px-2 py-1.5">
           <span className="text-sm font-semibold">{t('title')}</span>
         </div>
-        {unread > 0 ? (
+        {serverUnread > 0 ? (
           <DropdownMenuItem onClick={() => markAll.mutate()} disabled={markAll.isPending}>
             <CheckCheckIcon className="size-4" aria-hidden />
             {t('markAllRead')}
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuSeparator />
+        {!checkingRoomAccess &&
+          completed.map((row) => (
+            <DropdownMenuItem
+              key={row.id}
+              data-unread="true"
+              className="break-words font-semibold"
+              onClick={() => {
+                setOpen(false)
+                router.push(
+                  `/agents/${encodeURIComponent(row.agent_id)}/conversations/${encodeURIComponent(row.id)}`,
+                )
+              }}
+            >
+              {t('chatFinished', { title: row.title || t('unnamedChat'), agent: row.agent.name })}
+            </DropdownMenuItem>
+          ))}
         {list.isError ? (
           <p role="alert" className="px-2 py-3 text-sm text-muted-foreground">
             {t('loadFailed')}
@@ -130,7 +154,9 @@ export function NotificationsBell() {
         ) : list.isPending || checkingRoomAccess ? (
           <p className="px-2 py-3 text-sm text-muted-foreground">{t('loading')}</p>
         ) : items.length === 0 ? (
-          <p className="px-2 py-3 text-sm text-muted-foreground">{t('empty')}</p>
+          completed.length ? null : (
+            <p className="px-2 py-3 text-sm text-muted-foreground">{t('empty')}</p>
+          )
         ) : (
           items.map((item) => (
             <DropdownMenuItem
@@ -145,7 +171,7 @@ export function NotificationsBell() {
                 {notificationText(item, t)}
               </span>
               <span className="text-xs text-muted-foreground">
-                {format.relativeTime(new Date(item.created_at))}
+                {format.relativeTime(new Date(item.created_at), new Date())}
               </span>
             </DropdownMenuItem>
           ))

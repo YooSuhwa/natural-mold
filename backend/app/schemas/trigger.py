@@ -95,6 +95,11 @@ class TriggerRunResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class TriggerPreview(BaseModel):
+    minimum_minutes: int
+    next_runs: list[datetime]
+
+
 class TriggerSummaryResponse(BaseModel):
     total_unread: int
     active_count: int

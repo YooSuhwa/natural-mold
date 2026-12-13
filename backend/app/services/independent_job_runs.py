@@ -255,26 +255,37 @@ async def describe_jobs(
         return []
     ranked = _ranked_job_runs(context, [job.id for job in jobs])
     rows = await db.execute(
-        select(ranked.c.job_id, ConversationRun, Conversation.agent_name_snapshot)
+        select(
+            ranked.c.job_id, ConversationRun, Conversation.agent_name_snapshot, Conversation.title
+        )
         .join(ConversationRun, ConversationRun.id == ranked.c.run_id)
         .join(Conversation, Conversation.id == ConversationRun.conversation_id)
         .where(ranked.c.rank == 1)
         .execution_options(populate_existing=True, autoflush=False)
     )
-    by_job = {ident: (run, name) for ident, run, name in rows}
+    by_job = {ident: (run, name, title) for ident, run, name, title in rows}
+    from app.conversation_gate.metadata import VisibleTitles
+
+    titles = await VisibleTitles.for_list(db, context)
+    readable = await readable_job_conversations(db, context, job_ids=list(by_job))
     named = await db.execute(
         select(Agent.id, Model.display_name)
         .join(Model, Model.id == Agent.model_id)
         .where(Agent.id.in_({job.child_agent_id for job in jobs}))
     )
     models: dict[UUID, str] = dict(named.tuples().all())
-    return [
-        _job_view(job, *by_job[job.id]).model_copy(
-            update={"model_name": models.get(job.child_agent_id)}
-        )
-        for job in jobs
-        if job.id in by_job
-    ]
+    views = []
+    for job in jobs:
+        if job.id not in by_job:
+            continue
+        run, name, title = by_job[job.id]
+        view = _job_view(job, run, name)
+        view.model_name = models.get(job.child_agent_id)
+        if readable.get(job.id) == job.child_conversation_id:
+            view.task_title = await titles.title(title)
+        views.append(view)
+    await titles.confirm(db, context)
+    return views
 
 
 async def describe_readable_jobs(
@@ -321,6 +332,10 @@ def _job_view(job: IndependentChatJob, run: ConversationRun, child_name: str) ->
         child_agent_name=child_name,
         child_conversation_id=job.child_conversation_id,
         child_run_id=run.id,
+        created_at=job.created_at,
+        ended_at=run.completed_at
+        if status in {"failed", "canceled", "completed", "needs_review"}
+        else None,
         status=status,
         reason_code=(
             "independent_runtime_unavailable"

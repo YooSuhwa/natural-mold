@@ -19,6 +19,8 @@
     "active": "Active",
     "archived": "Archived",
     "disabled": "Projects is unavailable in this organization.",
+    "accessHint": "Ask your organization administrator about access to projects.",
+    "goHome": "Back to home",
     "empty": "No active rooms.",
     "emptyArchived": "No archived rooms.",
     "emptySearch": "No rooms match your search.",
@@ -192,7 +194,7 @@
       "submit": "Log in",
       "submitting": "Logging in...",
       "googleButton": "Log in with Google",
-      "googleComingSoon": "Coming soon in Phase 2",
+      "googleComingSoon": "Google sign-in is unavailable.",
       "or": "or",
       "noAccount": "Don't have an account?",
       "registerLink": "Sign up",
@@ -201,7 +203,7 @@
       "benefits": {
         "title": "AI agents without writing code",
         "item1": "No-code builder",
-        "item2": "LangGraph runtime",
+        "item2": "Resume an earlier conversation",
         "item3": "Conversational agent creation"
       }
     },
@@ -210,7 +212,7 @@
       "formTitle": "Create a new account",
       "subtitle": "Create your Moldy account.",
       "name": "Display name",
-      "namePlaceholder": "Chester",
+      "namePlaceholder": "Enter a display name",
       "nameHelp": "You do not need to enter your legal name.",
       "email": "Email",
       "emailPlaceholder": "you@example.com",
@@ -225,6 +227,7 @@
       "termsRequired": "You must accept the terms.",
       "strength": {
         "label": "Password strength",
+        "hint": "Use at least 8 characters.",
         "tooShort": "Password must be at least 8 characters.",
         "weak": "Weak",
         "medium": "Medium",
@@ -236,16 +239,16 @@
       "brand": "Moldy",
       "category": "AI Agent Builder",
       "copyright": "© 2026 Moldy contributors",
-      "socialProof": "<strong>200+ teams</strong> are building agents with Moldy",
+      "navigation": "Account navigation",
       "loginTitleLine1": "Welcome",
-      "loginTitleLine2": "back 👋",
+      "loginTitleLine2": "back",
       "registerTitleLine1": "Your first agent,",
       "registerTitleLine2": "shall we build it together?",
       "loginSubtitle": "Continue building your agents or start a new idea.",
       "registerSubtitle": "Ready-to-use templates and tools are waiting for you.",
       "features": {
         "noCode": "No-code agents built through conversation",
-        "branching": "LangGraph branching and time travel",
+        "branching": "Start a new conversation from an earlier message",
         "security": "Encrypted API keys and safe tool calls"
       }
     },
@@ -346,6 +349,7 @@
     }
   },
   "common": {
+    "discardChanges": "Discard changes",
     "retry": "Try again",
     "apiError": {
       "codes": {
@@ -394,7 +398,8 @@
         "description": "Please try again shortly."
       },
       "login": "Sign in",
-      "retry": "Try again"
+      "retry": "Try again",
+      "home": "Back to home"
     },
     "readOnly": "View only. You need edit permission to make changes.",
     "save": "Save",
@@ -415,6 +420,7 @@
       "searchPlaceholder": "Search...",
       "emptyDefault": "No items found",
       "selectAll": "Select all rows",
+      "selectNamedRow": "Select {name}",
       "selectRow": "Select row",
       "allFilter": "All {label}",
       "pagination": "Page {page} of {totalPages} · {count} items",
@@ -484,6 +490,23 @@
       "resetPanelWidth": "Reset panel width",
       "breadcrumb": "Breadcrumb",
       "skipToMain": "Skip to main content"
+    },
+    "missingPage": {
+      "title": "Page not found",
+      "description": "Check the address or start again from the home page.",
+      "home": "Go home"
+    },
+    "returnPrevious": "Back to previous page",
+    "guide": {
+      "title": "Moldy help",
+      "more": "Learn more",
+      "create": "Create an agent",
+      "createHint": "Describe your task or configure an agent manually. Open your agent to start a conversation.",
+      "review": "Check approval requests",
+      "reviewHint": "Review the request and its remaining time before deciding. You cannot submit a decision twice.",
+      "skills": "Find a skill",
+      "skillsHint": "Look up a skill to see its description and requirements. Clear the search or filters if you get no results.",
+      "access": "What you can see and use depends on your organization and permissions."
     }
   },
   "orgAdmin": {
@@ -504,6 +527,7 @@
       "review": "Confirm current values",
       "cancel": "Cancel",
       "save": "Save",
+      "saveDefaults": "Save default limits",
       "saved": "Usage limits saved."
     },
     "researchSearch": {
@@ -651,6 +675,9 @@
         "max_cost_usd": "Maximum cost per call (USD)",
         "invalidLimits": "Enter 1–8,388,608 bytes, 1–1,024 output tokens and 1–60 seconds. The cost must be above zero and at most $10, with up to eight decimal places.",
         "budgetTooLow": "The full input context and configured output token limit exceed the maximum cost per call.",
+        "latest": "Current saved policy",
+        "useLatest": "Use current policy",
+        "keepDraft": "Keep my edits",
         "submit": "Save image description policy",
         "saved": "Image description policy saved."
       },
@@ -730,6 +757,19 @@
         "invalid": "Enter an amount of 0 or more.",
         "submit": "Save default limit",
         "saved": "Member default limit saved."
+      },
+      "review": {
+        "title": "Apply these organization policies?",
+        "conflict": "Compare the latest settings with your changes.",
+        "changed": "Settings have changed. Check the latest values and your permissions before saving again.",
+        "diff": "{field} · Current {before} → Your change {after}",
+        "apply": "Apply policies",
+        "overwrite": "Save my changes",
+        "impact": "Only this organization is affected. Existing members keep their roles.",
+        "enable": "Existing links will work again unless revoked.",
+        "disable": "Existing public links will stop working immediately.",
+        "on": "Allowed",
+        "off": "Blocked"
       }
     },
     "members": {
@@ -1527,6 +1567,7 @@
       "switchFailed": "Could not switch organization. Please try again.",
       "choose": "Choose organization",
       "switching": "Switching organization…",
+      "discardAndSwitch": "Discard and switch",
       "discardDraftsConfirm": "You have unsaved changes. Switching organization discards them. Switch anyway?"
     },
     "nav": {
@@ -1691,14 +1732,14 @@
     }
   },
   "dashboard": {
-    "greeting": "Hello! 👋",
+    "greeting": "Hello",
     "subtitle": "Create AI agents to automate recurring work.",
     "greetingMorning": "Good morning",
     "greetingAfternoon": "Good afternoon",
     "greetingEvening": "Good evening",
     "greetingNight": "Working late tonight",
     "greetingLate": "Great work today",
-    "greetingName": "Hi, {name} 👋",
+    "greetingName": "{name}",
     "subtitleWithCount": "Create AI agents to automate recurring work. {count, plural, one {You have # agent.} other {You have # agents.}}",
     "recommended": "Recommended",
     "startCta": "Get started",
@@ -1730,7 +1771,7 @@
     "noSearchResults": "No search results.",
     "empty": {
       "title": "Create your first agent",
-      "description": "Choose how you want to start from the cards above."
+      "description": "Start a chat, set up an agent manually, or choose a template."
     },
     "usageSummary": {
       "title": "Usage this month",
@@ -1979,7 +2020,7 @@
       "sharedWithMe": "Shared with me",
       "modelLabel": "Model:",
       "createdAt": "Created {date}",
-      "lastUsed": "Used {time}",
+      "lastUsed": "Last used · {time}",
       "neverUsed": "Not used yet",
       "noModel": "No model connected",
       "noDescription": "No description",
@@ -1990,6 +2031,15 @@
     },
     "settings": {
       "back": "Back",
+      "moreActions": "More agent actions",
+      "tabHelp": {
+        "fix": "Type the changes you want in the chat and review the result.",
+        "test": "Try a conversation to see how the agent responds.",
+        "opener": "These questions help people start a conversation.",
+        "schedule": "Choose when and how the agent runs automatically.",
+        "settings": "Review how the agent runs and which account it uses.",
+        "api": "Connect the agent to an external application."
+      },
       "unsavedWarning": "You have unsaved changes. Are you sure you want to leave?",
       "title": "Agent Settings: {name}",
       "defaultName": "New Agent",
@@ -2005,9 +2055,9 @@
         "assistant": "AI Assistant",
         "form": "Form",
         "visual": "Visual",
-        "fix": "Edit with AI",
+        "fix": "Edit by chat",
         "test": "Test",
-        "opener": "Opener",
+        "opener": "Conversation starters",
         "schedule": "Schedules",
         "settings": "Settings",
         "api": "API"
@@ -2150,7 +2200,7 @@
         "noSkills": "No skills registered. Add one from {link}.",
         "skillsLink": "Skill Management",
         "empty": "No items yet.",
-        "dialogTitle": "Dialog Title"
+        "dialogTitle": "Add tools and skills"
       },
       "modelConfig": "Model Settings",
       "modelDialogTitle": "Model Settings",
@@ -2161,19 +2211,19 @@
       "addToolDialogTitle": "Add tool",
       "addMiddlewareDialogTitle": "Add middleware",
       "selectedCount": "{count} selected",
-      "openerTitle": "Opener",
-      "openerDescription": "Opener Description",
+      "openerTitle": "Conversation starters",
+      "openerDescription": "Add example questions people can use to start a conversation.",
       "openerCounter": "{count}/{max}",
       "openerAdd": "Add",
-      "openerAddDialogTitle": "Opener Add Dialog Title",
-      "openerPlaceholder": "Opener Placeholder",
-      "openerEmpty": "Opener Empty",
-      "openerMaxReached": "You can add up to {max} openers.",
+      "openerAddDialogTitle": "Add a conversation starter",
+      "openerPlaceholder": "Enter an example question",
+      "openerEmpty": "No conversation starters yet.",
+      "openerMaxReached": "Add up to {max} conversation starters.",
       "openerEdit": "Edit",
       "openerSave": "Save",
-      "openerCancelEdit": "Opener Cancel Edit",
+      "openerCancelEdit": "Cancel editing",
       "openerDelete": "Delete",
-      "createModeLocked": "Create Mode Locked",
+      "createModeLocked": "Save the agent first to use this feature.",
       "imageRemove": "Image Remove",
       "model": "Models",
       "modelPlaceholder": "Select model",
@@ -2193,8 +2243,9 @@
       "noSkills": "No skills registered. Add one from {link}.",
       "skillsLink": "Skill Management",
       "middlewares": "Middleware",
-      "noMiddlewares": "No Middlewares",
-      "middlewaresLoading": "Middlewares Loading",
+      "middlewaresHelp": "Add features that work while the agent runs, such as conversation summaries, privacy protection, or tool retries.",
+      "noMiddlewares": "No middleware is available.",
+      "middlewaresLoading": "Loading middleware…",
       "trigger": {
         "title": "Trigger",
         "active": "Active",
@@ -2204,18 +2255,18 @@
         "interval": "Every {minutes} minutes",
         "oneTime": "Run once",
         "resultConversation": "Result conversation",
-        "resultPending": "Result Pending",
+        "resultPending": "A conversation will appear after the first run.",
         "lastRun": "Last run: {date}",
         "runCount": "{count} runs",
         "pause": "Pause",
         "resume": "Resume",
         "edit": "Edit",
         "delete": "Delete",
-        "deleteConfirm": "Delete Confirm",
-        "intervalLabel": "Interval Label",
-        "messageLabel": "Message Label",
-        "messagePlaceholder": "Message Placeholder",
-        "addButton": "Add Button",
+        "deleteConfirm": "Delete this trigger?",
+        "intervalLabel": "Run every (minutes)",
+        "messageLabel": "Message to send",
+        "messagePlaceholder": "For example, find and summarize the latest tech news",
+        "addButton": "Add trigger",
         "addNew": "Add New"
       },
       "testWarning": "The test uses the saved settings. Saving changes starts a new test conversation.",
@@ -2311,7 +2362,7 @@
         "subagents": "Sub-agents",
         "toolbox": "Toolbox",
         "skills": "Skills",
-        "middlewares": "Middlewares",
+        "middlewares": "Middleware",
         "schedule": "Schedule"
       },
       "editDialog": {
@@ -2325,6 +2376,7 @@
         "setIdentity": "Set Identity"
       },
       "subagents": {
+        "add": "Add subagent",
         "empty": "No items yet.",
         "remove": "Remove"
       },
@@ -2349,7 +2401,7 @@
       "addToolsDialog": {
         "title": "Add Tools Dialog",
         "description": "Choose tools this agent can use.",
-        "searchPlaceholder": "Search Placeholder",
+        "searchPlaceholder": "Search tools",
         "noResults": "No Results",
         "manageTools": "Manage Tools",
         "selectToPreview": "Select To Preview",
@@ -2360,7 +2412,7 @@
       "addSkillsDialog": {
         "title": "Add Skills Dialog",
         "description": "Choose skills this agent can use.",
-        "searchPlaceholder": "Search Placeholder",
+        "searchPlaceholder": "Search skills",
         "noResults": "No Results",
         "manageSkills": "Skill Management",
         "selectToPreview": "Select To Preview",
@@ -2370,10 +2422,10 @@
       },
       "addMiddlewaresDialog": {
         "title": "Add middleware",
-        "description": "Choose middleware for this agent.",
-        "searchPlaceholder": "Search Placeholder",
+        "description": "Choose features to use while the agent runs, such as conversation summaries and tool retries.",
+        "searchPlaceholder": "Search middleware",
         "noResults": "No Results",
-        "selectedEmpty": "Selected Empty",
+        "selectedEmpty": "No middleware selected.",
         "current": "Current ({count})",
         "available": "Available",
         "empty": "No items yet.",
@@ -2391,7 +2443,7 @@
         "missing": "It is not in the middleware list, so its saved setting is not used when the agent runs. Remove it.",
         "missingShort": "Not in list",
         "loadFailed": "Could not load the middleware list.",
-        "selectToPreview": "Select To Preview",
+        "selectToPreview": "Select middleware to preview it.",
         "configSchema": "Config Schema",
         "providerOnly": "{provider} only",
         "add": "Add",
@@ -2422,11 +2474,11 @@
           }
         },
         "current": "Current ({count})",
-        "selectedEmpty": "Selected Empty",
-        "catalogEmpty": "Catalog Empty",
-        "toolsEmpty": "Tools Empty",
-        "mcpEmpty": "MCP Empty",
-        "skillsEmpty": "Skills Empty",
+        "selectedEmpty": "No items selected.",
+        "catalogEmpty": "No catalog items to show.",
+        "toolsEmpty": "No tools yet. Create one on the Tools page.",
+        "mcpEmpty": "No MCP tools yet. Add a server on the MCP servers page to see its tools here.",
+        "skillsEmpty": "No skills yet. Upload one on the Skills page.",
         "noResults": "No search results.",
         "tabs": {
           "catalog": "Catalog",
@@ -2473,15 +2525,15 @@
       "compactPrompt": "Make the agent's instructions shorter"
     },
     "fix": {
-      "triggerButton": "Trigger Button",
-      "title": "Fix Agent",
-      "description": "Ask the fix agent to inspect and improve this agent.",
-      "emptyState": "Empty State",
+      "triggerButton": "Edit with AI",
+      "title": "Edit by chat",
+      "description": "Update {agentName} in chat. You can change the prompt, tools and model.",
+      "emptyState": "What would you like to change?",
       "badge": {
         "preview": "Preview",
         "applied": "Applied"
       },
-      "inputPlaceholder": "Input Placeholder",
+      "inputPlaceholder": "Describe what you want to change",
       "toast": {
         "applied": "Changes applied",
         "failed": "Operation failed."
@@ -2492,12 +2544,12 @@
     },
     "assistant": {
       "title": "AI Assistant",
-      "description": "Use chat to modify this agent configuration.",
-      "emptyState": "Empty State",
+      "description": "Change settings for {agentName} in chat.",
+      "emptyState": "What would you like to change?",
       "fixHeroTitle": "Edit {agentName}",
-      "fixHeroTitleNew": "Set up your agent",
-      "fixHeroSubtitle": "Describe what you'd like to change.",
-      "inputPlaceholder": "Input Placeholder",
+      "fixHeroTitleNew": "Edit new agent",
+      "fixHeroSubtitle": "Pick an example to fill in the chat box.",
+      "inputPlaceholder": "Describe what you want to change",
       "send": "Send",
       "toast": {
         "applied": "Changes applied",
@@ -2520,6 +2572,9 @@
       },
       "labels": {
         "name": "Schedule name",
+        "hour": "Hour",
+        "minute": "Minute",
+        "intervalMinutes": "Interval in minutes",
         "every": "Every",
         "minutes": "minutes",
         "days": "Days",
@@ -2538,17 +2593,36 @@
         "approvalPolicy": "Tools that need approval",
         "approvalPolicyInbox": "Wait in the approval inbox",
         "approvalPolicyBlocked": "Skip them without running",
-        "approvalPolicyHint": "While a run waits in the inbox, this schedule's next firings are skipped. A request ends as rejected after 24 hours."
+        "approvalPolicyHint": "While a run waits in the inbox, this schedule's next firings are skipped. Check the deadline for each request in Approvals."
       },
       "placeholders": {
         "name": "Name",
-        "cron": "0 9 * * 1-5",
+        "cron": "0 9 * * mon-fri",
         "prompt": "Prompt",
         "conversationId": "Conversation ID",
         "conversation": "Select conversation"
       },
-      "cronFormat": "Cron Format",
-      "promptDefault": "Default: \"Cron trigger fired.\"",
+      "cronFormat": "Minute, hour, day of month, month and weekday (mon–sun).",
+      "chooseAgent": "Choose an agent",
+      "eligible": "You can schedule agents you can run that use a fixed account.",
+      "noEligible": "No eligible agents. Check the account in agent settings.",
+      "retry": "Check again",
+      "checking": "Checking…",
+      "zone": "Schedule time zone · {zone}",
+      "minimum": "Run at least {minutes} minutes apart.",
+      "tooFrequent": "Runs are too close together. Choose a longer interval.",
+      "invalid": "Check the time and recurrence. Choose a future time for a one-time run.",
+      "failed": "Could not save. Check your connection and try again.",
+      "denied": "Cannot save this schedule. Check your permission to run the agent.",
+      "limitReached": "Schedule limit reached. Remove an unused schedule to continue.",
+      "selectDay": "Select at least one day.",
+      "preview": "Next 3 occurrences before run and end date limits",
+      "legacy": "In the saved expression {expression}, 0 is Monday and 6 is Sunday.",
+      "beforeChange": "Before the change",
+      "afterChange": "After the change",
+      "confirmDay": "Change the days of this schedule.",
+      "defaultMessage": "Please run the scheduled task.",
+      "promptDefault": "Leave blank to send “Please run the scheduled task.”",
       "create": "Create",
       "update": "Edit schedule",
       "cancel": "Cancel",
@@ -2558,10 +2632,10 @@
       "resultStorage": {
         "title": "Result storage",
         "description": "Choose where scheduled run results are saved.",
-        "scheduleThread": "Schedule Thread",
-        "newPerRun": "New Per Run",
+        "scheduleThread": "Keep all runs in one dedicated conversation",
+        "newPerRun": "Start a new conversation for each run",
         "selectedConversation": "Save to existing conversation",
-        "noConversations": "No Conversations",
+        "noConversations": "No conversations available.",
         "untitledConversation": "Untitled Conversation"
       },
       "limits": {
@@ -2586,7 +2660,8 @@
         "fri": "Fri",
         "sat": "Sat",
         "sun": "Sun"
-      }
+      },
+      "legacyPrompt": "This matches the original default request. The exact text below will be sent."
     },
     "linkRequired": {
       "label": "Required",
@@ -2598,9 +2673,9 @@
     "eyebrow": "Eyebrow",
     "title": "Schedules",
     "description": "View and manage scheduled agent runs across your workspace.",
-    "listTitle": "List Title",
-    "searchPlaceholder": "Search Placeholder",
-    "agentFallback": "Agent Fallback",
+    "listTitle": "All scheduled runs",
+    "searchPlaceholder": "Search scheduled runs",
+    "agentFallback": "Agent",
     "none": "None",
     "notYet": "Not Yet",
     "resultConversationFallback": "Result conversation",
@@ -2904,7 +2979,8 @@
       "createFailed": "Failed to create the share link.",
       "revoked": "Sharing disabled.",
       "revokeFailed": "Failed to disable sharing."
-    }
+    },
+    "accessLost": "Sharing status is unavailable. Reopen this dialog to try again."
   },
   "chat": {
     "documentRevision": {
@@ -2968,7 +3044,6 @@
       "submit": "Start job",
       "back": "Go back",
       "startFailed": "The job could not be confirmed. Retry with the same instructions.",
-      "reference": "#{id}",
       "openApproval": "Open request",
       "openResult": "Open result",
       "openJob": "Open job",
@@ -2977,7 +3052,6 @@
       "openParent": "Open original chat",
       "originAgent": "Started by the agent",
       "needsApproval": "Needs your approval",
-      "model": "Model {name}",
       "showProgress": "Show progress and result",
       "hideProgress": "Hide",
       "progressLoading": "Loading progress.",
@@ -3029,15 +3103,42 @@
       "unavailable": "Unavailable in this conversation",
       "unknown": "Unknown command",
       "argumentsNotSupported": "This command does not accept arguments",
-      "search": { "label": "/search", "description": "Search this conversation" },
-      "export": { "label": "/export", "description": "Open the export chooser" },
-      "files": { "label": "/files", "description": "Open conversation files" },
-      "attach": { "label": "/attach", "description": "Choose a file to attach" },
-      "new": { "label": "/new", "description": "Start a new conversation" },
-      "retry": { "label": "/retry", "description": "Retry the last failed run" },
-      "compact": { "label": "/compact", "description": "Compact conversation context" },
-      "stop": { "label": "/stop", "description": "Stop the run and pause its queue" },
-      "help": { "label": "/help", "description": "Show available commands" }
+      "search": {
+        "label": "/search",
+        "description": "Search this conversation"
+      },
+      "export": {
+        "label": "/export",
+        "description": "Open the export chooser"
+      },
+      "files": {
+        "label": "/files",
+        "description": "Open conversation files"
+      },
+      "attach": {
+        "label": "/attach",
+        "description": "Choose a file to attach"
+      },
+      "new": {
+        "label": "/new",
+        "description": "Start a new conversation"
+      },
+      "retry": {
+        "label": "/retry",
+        "description": "Retry the last failed run"
+      },
+      "compact": {
+        "label": "/compact",
+        "description": "Compact conversation context"
+      },
+      "stop": {
+        "label": "/stop",
+        "description": "Stop the run and pause its queue"
+      },
+      "help": {
+        "label": "/help",
+        "description": "Show available commands"
+      }
     },
     "sideChat": {
       "userMessage": "Your message",
@@ -3112,7 +3213,8 @@
       "proposalDescription": "The agent proposed remembering this.",
       "savedDescription": "Saved to memory.",
       "rejectedDescription": "This was not saved to memory.",
-      "missingProposal": "Memory proposal details are unavailable.",
+      "reviewInSettings": "Review changes in memory settings",
+      "missingProposal": "This suggestion is unavailable or contains hidden details.",
       "contentLabel": "Memory content",
       "approveToast": "Memory saved.",
       "rejectToast": "Memory rejected.",
@@ -3154,8 +3256,8 @@
       "rejected": "Rejected",
       "editApproved": "Edit Approved",
       "rejectReasonLabel": "Rejection reason",
-      "rejectReasonPlaceholder": "Add a reason (optional)",
-      "editArgsPlaceholder": "Edit Args Placeholder",
+      "rejectReasonPlaceholder": "Reason for rejecting (optional)",
+      "editArgsPlaceholder": "Revised arguments (JSON)",
       "approve": "Approve",
       "reject": "Reject",
       "editAndApprove": "Edit And Approve",
@@ -3165,27 +3267,48 @@
       "toolCall": "Tool Call",
       "processing": "Processing",
       "preparing": "Preparing",
+      "goToRequest": "Go to approval request",
       "approvalRequired": "Tool approval required",
-      "invalidJson": "Invalid Json",
+      "invalidJson": "Invalid JSON format.",
       "resumeFailed": "Could not send the approval response. Try again.",
       "rejectConfirm": "Confirm rejection",
       "args": "Tool details",
       "argsCount": "{count} arguments",
       "edit": "Edit",
       "expiresIn": "Expires In",
+      "approvalCancel": "Cancel",
+      "oneMinute": "Less than a minute left to respond.",
+      "invalidField": "Check the value you entered.",
+      "reviewBatch": "Review your choices",
+      "submitBatch": "Send decisions",
+      "changeChoice": "Change choice {number}",
+      "deadlineUnknown": "Deadline unavailable",
+      "checkingDeadline": "Review the latest status in Approvals.",
+      "reviewInbox": "Open approvals",
       "autoRejected": "Auto Rejected",
       "expired": "Expired",
       "respond": "Respond",
-      "respondPlaceholder": "Respond Placeholder",
+      "respondPlaceholder": "Enter your reply",
       "allActionsCompleted": "All Actions Completed",
       "confirmAll": "Confirm All",
-      "actionN": "Action {index} of {total}",
+      "actionN": "Request {index} of {total}",
+      "recipientUnavailable": "Verify the destination conversation again before approving.",
       "lockedSecretHint": "Secret values cannot be edited",
       "invalidFieldValue": "Invalid value format",
       "pendingCount": "{count} pending approvals",
       "approveAll": "Approve all",
       "allowForSession": "Allow for the rest of this session",
-      "noReviewConfig": "This action can't be answered here because its review settings are missing."
+      "noReviewConfig": "This action can't be answered here because its review settings are missing.",
+      "notice": {
+        "arrival": "New approval request.",
+        "minute": "One minute or less left to respond.",
+        "urgent": "New approval request. One minute or less left to respond.",
+        "elapsed": "The deadline has passed. Checking the status."
+      },
+      "confirmReject": "Reject this request?",
+      "endNow": "End run",
+      "confirmEnd": "End this run as failed?",
+      "unconfirmed": "The decision could not be confirmed. Check that the request is still pending before trying again."
     },
     "authRequired": {
       "title": "Connection required",
@@ -3205,7 +3328,7 @@
       "oauthStartFailed": "Couldn't start the connection"
     },
     "userInput": {
-      "placeholder": "Placeholder",
+      "placeholder": "Enter your answer",
       "sending": "Sending",
       "sent": "Sent",
       "send": "Send",
@@ -3245,7 +3368,7 @@
       "retrySource": "Check again",
       "settings": "Settings",
       "newConversation": "New Conversation",
-      "emptyState": "Send a message to get started.",
+      "emptyState": "Start a conversation.",
       "error": "Error",
       "canceling": "Canceling",
       "canceled": "Canceled",
@@ -3275,8 +3398,14 @@
         "model_refused": "The model provider declined to answer this request under its policy. Change the request rather than sending it again."
       },
       "partialModelStream": "The response stopped partway through.",
+      "unsent": "Unsent message",
+      "missingKey": "No API key is available for this model. Add a key in a new tab, then resend this message.",
+      "unconfirmedSend": "Delivery could not be confirmed. Check your connection and resend this message.",
+      "addKey": "Add API key",
+      "retryMessage": "Resend this message",
+      "dismissMessage": "Discard message",
       "runFailed": "The request couldn't be completed. Please try again.",
-      "interruptStateLost": "Interrupt State Lost",
+      "interruptStateLost": "The response paused, but the details could not be loaded. Refresh the page.",
       "conversationList": "Conversation List",
       "artifacts": "Files panel",
       "traceDebugger": "Trace debugger",
@@ -3299,6 +3428,10 @@
     },
     "applyNow": {
       "label": "Apply now",
+      "sending": "Sending",
+      "empty": "Enter an instruction first.",
+      "afterApproval": "Apply after review",
+      "holdHint": "Instructions are held until the approval request is resolved.",
       "sameRun": "Apply to the running work",
       "restart": "Stop and start over",
       "cancel": "Cancel apply now"
@@ -3324,9 +3457,12 @@
         "running": "Applied at the next step",
         "held": "Applied after approval",
         "needs_review": "Check whether it was applied"
-      }
+      },
+      "destination": "To · {title}",
+      "origin": "From · {title}"
     },
     "runSteer": {
+      "goalFollowup": "Work continued automatically because the goal still has unmet criteria.",
       "bubbleLabel": "Supplement",
       "olderHistory": "Earlier run instructions",
       "older": "View earlier instructions",
@@ -3389,7 +3525,7 @@
       "cacheCreation": "Cache Creation",
       "cacheRead": "Cache Read",
       "cost": "Cost",
-      "toggleAria": "Toggle Aria",
+      "toggleAria": "Show token usage",
       "tokensPerSecond": "{value} tok/s",
       "ttft": "First token {value}"
     },
@@ -3430,7 +3566,7 @@
       "attach": "Attach",
       "attachmentTooLarge": "Attachment Too Large",
       "attachmentRejected": "Attachment Rejected",
-      "attachmentUploading": "Attachment Uploading",
+      "attachmentUploading": "Uploading…",
       "attachmentRemove": "Attachment Remove",
       "stop": "Stop",
       "artifacts": {
@@ -3537,7 +3673,7 @@
         "followup_limit": "The automatic follow-up limit has been reached.",
         "cost_limit": "The automatic follow-up cost cap was reached.",
         "no_progress": "Several runs made no progress toward the conditions.",
-        "manual_review": "Review the result and edit the condition so it can be verified automatically.",
+        "manual_review": "Review the file checks and manual conditions. Run again if the results changed.",
         "steer_changed": "The updated goal needs a fresh check.",
         "steer_pending": "Waiting for the run to apply the latest instruction.",
         "run_failed": "The run failed. Review the error before resuming.",
@@ -3554,7 +3690,10 @@
         "goal_agent_unavailable": "Check your access to this conversation’s agent.",
         "goal_action_unavailable": "This action is unavailable. Review the latest goal state."
       },
-      "startHint": "Send a request in this chat. The goal conditions are checked when the run finishes."
+      "startHint": "Send a request in this chat. The goal conditions are checked when the run finishes.",
+      "confirm": "I’ve checked the results",
+      "confirmHint": "Have you checked all manual conditions? Confirming will complete this goal.",
+      "useFile": "Edit the condition using {path} from this run"
     },
     "pinnedSummary": {
       "heading": "Pinned conversation summary",
@@ -3566,12 +3705,12 @@
     "markdown": {
       "copy": "Copy",
       "copied": "Copied",
-      "imageLoadFailed": "Image Load Failed",
+      "imageLoadFailed": "Could not load the image.",
       "imagePreview": "Image Preview",
       "moreLines": "{count} more lines"
     },
     "mermaid": {
-      "renderFailed": "Render Failed"
+      "renderFailed": "Could not render the Mermaid diagram."
     },
     "toolUi": {
       "subAgent": {
@@ -3584,45 +3723,64 @@
       }
     },
     "builderApproval": {
-      "placeholder": "Placeholder",
-      "shortPlaceholder": "Short Placeholder",
-      "placeholderWithExample": "Placeholder With Example",
-      "approvedStatus": "Approved Status",
-      "revisionStatus": "Revision Status",
+      "headings": {
+        "Role": "Role",
+        "LanguageRule": "Language Rule",
+        "Responsibilities": "Responsibilities",
+        "ToolGuidelines": "Tool Guidelines",
+        "Workflow": "Workflow",
+        "ErrorHandling": "Error Handling",
+        "Constraints": "Constraints",
+        "OutofScope": "Out of Scope",
+        "Middleware": "Middleware"
+      },
+      "placeholder": "Describe your changes",
+      "shortPlaceholder": "Describe your changes",
+      "placeholderWithExample": "Describe your changes, for example, switch to a different search tool",
+      "approvedStatus": "Approved. Moving to the next step…",
+      "revisionStatus": "Changes requested",
       "requestRevision": "Request Revision",
       "approve": "Approve",
-      "finalApprove": "Final Approve",
+      "finalApprove": "Approve and create",
       "writeFeedback": "Write Feedback",
       "closeFeedback": "Close Feedback",
-      "reviewRequiredPrefix": "Review Required Prefix",
+      "reviewRequiredPrefix": "· Review required",
       "reviewRequired": "Review Required",
-      "promptRevisionFallback": "Prompt Revision Fallback",
+      "promptRevisionFallback": "Please rewrite the prompt",
       "systemPrompt": "System Prompt",
-      "promptFeedbackPlaceholder": "Prompt Feedback Placeholder",
+      "promptFeedbackPlaceholder": "Describe how to change the prompt",
       "approveAndContinue": "Approve And Continue",
+      "draftModel": "Model",
+      "defaultModel": "Default model at creation",
+      "draftAvailability": "If the selected model is unavailable, a different model may be used. Unavailable middleware is left out.",
+      "emptyPrompt": "No instructions",
+      "finalHint": "Choose Approve and create to create this agent, or Request revision to make changes.",
       "draftTools": "{count} draft tools",
       "draftMiddlewares": "{count} draft middleware",
-      "draftPreviewTitle": "Draft Preview Title",
-      "finalConfirmTitle": "Final Confirm Title",
-      "finalApproveLabel": "Final Approve Label"
+      "draftPreviewTitle": "Preview agent settings",
+      "finalConfirmTitle": "Final review",
+      "finalApproveLabel": "Approve and create",
+      "count": "{count, plural, one {# item} other {# items}}",
+      "phaseNumber": "Step {phase}",
+      "next": "Review the instructions, then approve or request changes."
     },
     "imageGeneration": {
       "disabled": "Disabled",
       "skip": "Skip",
       "generate": "Generate",
-      "choiceTitle": "Choice Title",
+      "choiceTitle": "Generate an image for this agent?",
       "reviewRequired": "Review Required",
-      "autoPrompt": "Auto Prompt",
+      "autoPrompt": "Generated prompt (editable)",
       "agentImageAlt": "Agent Image Alt",
       "noImage": "No Image",
-      "regeneratePrompt": "Regenerate Prompt",
+      "regeneratePrompt": "Prompt for a new image (editable)",
       "confirm": "Confirm",
       "regenerate": "Regenerate",
-      "previewTitle": "Preview Title"
+      "previewTitle": "Image preview"
     },
     "intentSummary": {
       "title": "Intent Summary",
-      "clarifyingTitle": "Clarifying Title",
+      "clarifyingTitle": "Please confirm",
       "agentName": "Agent name",
       "description": "Description",
       "confidence": {
@@ -3655,13 +3813,15 @@
       }
     },
     "recommendation": {
+      "next": "Choose Approve and continue, or Request revision.",
+      "skip": "Choose Approve and continue to proceed without recommendations, or Request revision to make changes.",
       "recommended": "Recommended",
       "reason": "Reason",
-      "feedbackPlaceholder": "Feedback Placeholder",
+      "feedbackPlaceholder": "Which tools should we add or remove, and why?",
       "approved": "Approved",
       "approve": "Approve",
-      "approveAndContinue": "Approve And Continue",
-      "requestRevision": "Request Revision",
+      "approveAndContinue": "Approve and continue",
+      "requestRevision": "Request revision",
       "writeFeedback": "Write Feedback",
       "closeFeedback": "Close Feedback",
       "middlewareTitle": "Middleware recommendations",
@@ -3673,9 +3833,9 @@
       "completed": "Done",
       "parameters": "Parameters",
       "results": "Results",
-      "serializeFailed": "Serialize Failed",
+      "serializeFailed": "This result cannot be serialized.",
       "search": {
-        "defaultTitle": "Default Title",
+        "defaultTitle": "Web search",
         "running": "Running",
         "count": "{count} results",
         "countByProvider": "{provider} · {count, plural, one {# result} other {# results}}",
@@ -3717,7 +3877,7 @@
       "openPanel": "Files"
     },
     "rightRail": {
-      "managedChildTitle": "Delegated task",
+      "managedChildTitle": "Separate job",
       "closePanel": "Close panel",
       "resizePanel": "Resize files panel",
       "collapsedPanel": "Files panel collapsed",
@@ -3831,6 +3991,8 @@
       "elapsedUnknown": "Time unavailable",
       "durationSeconds": "{count}s",
       "durationMinutesSeconds": "{minutes}m {seconds}s",
+      "registrationFailed": "Could not register the output file. Check your files and try again.",
+      "notRun": "Not run",
       "toolTotal": "Total tools {count}",
       "subagentTotal": "Total sub-agents {count}",
       "rootTools": "Main tools",
@@ -3841,10 +4003,11 @@
       "hideDetails": "Hide activity",
       "history": "Activity history",
       "truncated": "Some earlier activity was omitted.",
-      "activityElapsed": "At {value}"
+      "activityElapsed": "At {value}",
+      "sinceActivity": "Last activity started {duration} ago."
     },
     "compaction": {
-      "summary": "Older messages were summarized to free up context",
+      "summary": "Part of the conversation before this point was summarized for future replies.",
       "view": "View messages before summary",
       "hide": "Collapse",
       "loading": "Loading earlier messages…",
@@ -3870,7 +4033,7 @@
       "waiting": "Waiting for result",
       "stillActive": "The task is still active. You can close this panel.",
       "cancel": "Stop task",
-      "loading": "Loading the delegated task.",
+      "loading": "Loading the separate job.",
       "unavailable": "This task is unavailable.",
       "sendError": "Receipt could not be confirmed. You can retry the same instruction.",
       "actionError": "The task status could not be confirmed. Try again.",
@@ -3924,7 +4087,8 @@
         "denied": "no permission"
       },
       "requestAccessHint": "If you need a capability you lack permission for, ask its owner or an admin for access.",
-      "dismiss": "Dismiss notice"
+      "dismiss": "Dismiss notice",
+      "checkLink": "Check connections in agent settings"
     },
     "followup": {
       "hint": "→ to fill",
@@ -3970,44 +4134,37 @@
     },
     "loading": {
       "witty": {
-        "0": "One moment, booting up my brain...",
-        "1": "Thinking very hard...",
-        "2": "Crafting an answer...",
-        "3": "Connecting the synapses...",
-        "4": "Taking a sip of coffee...",
-        "5": "Choosing the best answer...",
-        "6": "Working through it...",
-        "7": "Firing up the neurons...",
-        "8": "Waiting for inspiration...",
-        "9": "Diving into the knowledge sea...",
-        "10": "Polishing the answer...",
-        "11": "Charging creativity...",
-        "12": "The GPU is warming up...",
-        "13": "Working on the best response...",
-        "14": "Checking the logic circuits...",
-        "15": "Combining ideas...",
-        "16": "Cooking the data...",
-        "17": "Hold on, a good idea just arrived...",
-        "18": "Assembling sentences...",
-        "19": "Turning the gears of wisdom...",
-        "20": "Focus mode ON",
-        "21": "Checking answer quality...",
-        "22": "Putting care into every word...",
-        "23": "Doing my best...",
-        "24": "Almost there...",
-        "25": "Casting a tiny spell...",
-        "26": "Drawing from the well of inspiration..."
-      }
+        "waiting": {
+          "0": "Crafting an answer",
+          "1": "Working through it",
+          "2": "Diving into the knowledge sea",
+          "3": "Charging creativity",
+          "4": "Combining ideas",
+          "5": "Cooking the data",
+          "6": "Turning the gears of wisdom",
+          "7": "Focus mode ON",
+          "8": "Casting a tiny spell",
+          "9": "Drawing from the well of inspiration"
+        },
+        "responding": {
+          "0": "Polishing the answer",
+          "1": "Assembling sentences",
+          "2": "Putting care into every word"
+        }
+      },
+      "waiting": "Waiting for a reply.",
+      "responding": "Writing the response.",
+      "elapsed": "Running for {count} seconds."
     },
     "conversationList": {
       "title": "Conversation List",
       "label": "Label",
       "trash": "Trash",
       "newConversation": "New Conversation",
-      "fallbackTitle": "Fallback Title",
+      "fallbackTitle": "New conversation",
       "empty": "No items yet.",
-      "searchPlaceholder": "Search Placeholder",
-      "searchEmpty": "Search Empty",
+      "searchPlaceholder": "Search conversations",
+      "searchEmpty": "No results found.",
       "loadMore": "Load more",
       "loadingMore": "Loading...",
       "editAgent": "Edit Agent",
@@ -4022,8 +4179,8 @@
         "delete": "Delete"
       },
       "renameDialog": {
-        "title": "Rename Dialog",
-        "placeholder": "Placeholder",
+        "title": "Rename conversation",
+        "placeholder": "Enter a conversation title",
         "save": "Save"
       },
       "deleteDialog": {
@@ -4034,6 +4191,10 @@
     "branch": {
       "previous": "Previous",
       "next": "Next"
+    },
+    "toolDetails": {
+      "expand": "Expand",
+      "collapse": "Collapse"
     }
   },
   "tool": {
@@ -4080,15 +4241,15 @@
         "setKey": "Set Key",
         "changeKey": "Change Key"
       },
-      "searchPlaceholder": "Search Placeholder",
-      "tagLabel": "Tag Label",
+      "searchPlaceholder": "Search tools",
+      "tagLabel": "Tags",
       "resetFilter": "Reset Filter",
       "agentCount": "Used by {count} agents",
       "deleteButton": "Delete",
-      "deleteConfirm": "Delete Confirm",
+      "deleteConfirm": "Delete this tool?",
       "systemTool": "System Tool",
       "noSearchResults": "No search results.",
-      "noFilterResults": "No Filter Results",
+      "noFilterResults": "No tools match your filters.",
       "noResultsForQuery": "No results for \"{query}\"",
       "resetFilters": "Reset Filters",
       "empty": {
@@ -4122,11 +4283,11 @@
         "serverNamePlaceholder": "Google Workspace MCP",
         "serverUrl": "Server URL",
         "serverUrlPlaceholder": "https://mcp.example.com",
-        "authNoticeV1": "Auth Notice V1",
+        "authNoticeV1": "Without credentials, this MCP server will be registered without authentication. If the server requires authentication, select a credential above.",
         "headerName": "Header Name",
         "credentialField": "Credential Field",
-        "credentialFieldPlaceholder": "Credential Field Placeholder",
-        "authHint": "Auth Hint",
+        "credentialFieldPlaceholder": "Choose a field",
+        "authHint": "Enter the header name and select the credential field that holds the token. Metadata fields such as header_name are ignored. For bearer tokens, include the Bearer prefix in the saved value.",
         "submit": "Submit",
         "connectionFailed": "Connection failed: {detail}",
         "discoverFailed": "Tool discovery failed: {detail}",
@@ -4144,45 +4305,166 @@
       },
       "custom": {
         "name": "Name",
-        "namePlaceholder": "Name Placeholder",
+        "namePlaceholder": "Weather lookup",
         "description": "Description",
-        "descriptionPlaceholder": "Description Placeholder",
+        "descriptionPlaceholder": "Get the current weather in a city",
         "apiUrl": "API URL",
         "apiUrlPlaceholder": "https://api.example.com/weather",
         "httpMethod": "Http Method",
         "params": "Params",
-        "paramsPlaceholder": "'{ \"type\": \"object\", \"properties\": '{ \"city\": '{ \"type\": \"string\" '}' '}' '}'",
+        "paramsPlaceholder": "'{ \"type\": \"object\", \"properties\": { \"city\": { \"type\": \"string\" } } }'",
         "auth": "Auth",
-        "connectionHint": "Connection Hint",
-        "credentialRequired": "Credential Required",
-        "connectionConflict": "Connection Conflict",
-        "connectionFailed": "Connection Failed",
-        "toolFailed": "Tool Failed"
+        "connectionHint": "A custom connection is created or reused for the selected credential.",
+        "credentialRequired": "Select a credential to register this tool. Public APIs without authentication are unavailable.",
+        "connectionConflict": "Another session changed the connection. Try again in a moment.",
+        "connectionFailed": "Could not create the connection.",
+        "toolFailed": "Could not register the tool."
       }
     },
     "authDialog": {
-      "title": "Auth Dialog",
+      "title": "Set up the {toolName} API key",
       "description": "Select the credential this tool should use.",
       "provider": {
         "naver": "Naver",
-        "googleSearch": "Google Search",
-        "googleChat": "Google Chat",
-        "googleWorkspace": "Google Workspace"
+        "googleSearch": "Get an API key and search engine ID from Google Cloud Console.",
+        "googleChat": "Copy the webhook URL from the Google Chat space settings.",
+        "googleWorkspace": "Get OAuth 2.0 credentials from Google Cloud Console."
       },
       "configured": "Configured",
-      "legacyUnavailable": "Legacy Unavailable"
+      "legacyUnavailable": "Connection settings are disabled for this tool. Contact your administrator."
     },
     "customAuth": {
-      "title": "Custom Auth",
+      "title": "Set up authentication for {toolName}",
       "description": "Configure authentication for this custom tool.",
       "configured": "Configured",
       "setKey": "Set Key",
       "changeKey": "Change Key",
-      "toolSyncFailed": "Tool Sync Failed"
+      "toolSyncFailed": "The connection was saved, but the tool credentials could not be synced."
     },
     "catalog": {
-      "categoriesLabel": "Categories Label",
+      "categoriesLabel": "Categories",
+      "builtins": {
+        "unknown": {
+          "name": "Tool action",
+          "description": "Review the request before running this tool."
+        },
+        "gmail_send": {
+          "name": "Send email with Gmail",
+          "description": "Send an email to the selected recipients."
+        },
+        "google_calendar_event": {
+          "name": "Create a Google Calendar event",
+          "description": "Add an event to a calendar."
+        },
+        "google_chat_message": {
+          "name": "Send a Google Chat message",
+          "description": "Post a message to the connected space."
+        },
+        "write_file": {
+          "name": "Write file",
+          "description": "Create a file or change its contents."
+        },
+        "send_email": {
+          "name": "Send email",
+          "description": "Send a message to the specified recipients."
+        },
+        "http_request": {
+          "name": "Send an HTTP request",
+          "description": "Send a request to a web address and read the response."
+        },
+        "current_datetime": {
+          "name": "Check the current time",
+          "description": "Check the date, time and day of the week in Seoul."
+        },
+        "research_search": {
+          "name": "Research search",
+          "description": "Look up web sources for research."
+        },
+        "tavily_search": {
+          "name": "Tavily search",
+          "description": "Find web pages using Tavily."
+        },
+        "web_search": {
+          "name": "Web search",
+          "description": "Find relevant web pages."
+        },
+        "execute_in_skill": {
+          "name": "Run a skill",
+          "description": "Perform an operation in a skill."
+        },
+        "document": {
+          "name": "Create a document",
+          "description": "Create a Word document (.docx). The file name is unavailable before the skill runs."
+        },
+        "naver_search_blog": {
+          "name": "Naver blogs search",
+          "description": "Search Naver for blogs."
+        },
+        "naver_search_news": {
+          "name": "Naver news search",
+          "description": "Search Naver for news."
+        },
+        "naver_search_image": {
+          "name": "Naver images search",
+          "description": "Search Naver for images."
+        },
+        "naver_search_shop": {
+          "name": "Naver products search",
+          "description": "Search Naver for products."
+        },
+        "naver_search_local": {
+          "name": "Naver places search",
+          "description": "Search Naver for places."
+        },
+        "google_search_web": {
+          "name": "Google web search",
+          "description": "Search Google for web pages."
+        },
+        "google_search_news": {
+          "name": "Google news search",
+          "description": "Search Google for news."
+        },
+        "google_search_image": {
+          "name": "Google image search",
+          "description": "Search Google for images."
+        },
+        "send_to_conversation": {
+          "name": "Send a request to another chat",
+          "description": "Send a message to the selected chat."
+        },
+        "spreadsheet": {
+          "name": "Create a spreadsheet",
+          "description": "Create an Excel workbook with the requested tables and data."
+        },
+        "presentation": {
+          "name": "Create a presentation",
+          "description": "Create slides from the requested content."
+        },
+        "patentDocument": {
+          "name": "Create a patent document",
+          "description": "Create a Korean patent document from the invention details."
+        },
+        "resolve_relative_date": {
+          "name": "Calculate date",
+          "description": "Find the date described by a relative time expression."
+        }
+      },
+      "fields": {
+        "title": "Title",
+        "start_time": "Starts",
+        "end_time": "Ends",
+        "subject": "Subject",
+        "query": "Search terms",
+        "file_path": "File name",
+        "to": "Recipient",
+        "method": "Method"
+      },
       "categories": {
+        "calendar": "Calendar",
+        "email": "Email",
+        "messaging": "Messaging",
+        "http": "Web requests",
+        "other": "Other",
         "all": "All",
         "general": "General",
         "search": "Search",
@@ -4190,7 +4472,7 @@
         "communication": "Communication",
         "automation": "Automation"
       },
-      "searchPlaceholder": "Search Placeholder",
+      "searchPlaceholder": "Search tools",
       "count": "{count} tools",
       "empty": {
         "title": "Empty",
@@ -4205,16 +4487,16 @@
       "authNotSet": "Auth Not Set",
       "menu": {
         "auth": "Auth",
-        "authNotSupported": "Auth Not Supported",
+        "authNotSupported": "This connection has no fields for authentication, so linked credentials cannot be applied.",
         "delete": "Delete"
       },
       "delete": {
         "title": "Delete",
         "warning": "{count} tools from this server will be disconnected.",
-        "blockedByUsage": "Blocked By Usage"
+        "blockedByUsage": "Move or remove the tools using this connection before deleting it."
       },
       "auth": {
-        "title": "Auth",
+        "title": "Set up authentication for {serverName}",
         "description": "Select credentials for this MCP server.",
         "configured": "Configured"
       },
@@ -4228,7 +4510,7 @@
         "created": "Created",
         "saveFailed": "Operation failed."
       },
-      "title": "Create Dialog",
+      "title": "Create {toolName}",
       "name": "Name",
       "description": "Description",
       "optional": "Optional",
@@ -4248,7 +4530,7 @@
       "entity": "Tools"
     },
     "runPanel": {
-      "invalidJson": "Invalid Json",
+      "invalidJson": "Enter the arguments as valid JSON.",
       "ranIn": "Ran in {duration}",
       "failed": "Failed",
       "runtimeArgs": "Runtime Args",
@@ -4382,8 +4664,8 @@
       "uploadJson": "Upload Json",
       "overwrite": "Overwrite",
       "submit": "Submit",
-      "readFileFailed": "Read File Failed",
-      "importFailed": "Import Failed",
+      "readFileFailed": "Could not read the file.",
+      "importFailed": "Could not import the configuration.",
       "summary": "{created} created, {updated} updated, {skipped} skipped",
       "summaryWithErrors": "{created} created, {updated} updated, {skipped} skipped, {errors} errors",
       "ready": "{count} ready",
@@ -4394,9 +4676,9 @@
       "errors": "{count} errors",
       "parseErrors": {
         "invalidJson": "Invalid JSON format",
-        "missingServers": "Missing Servers",
-        "serversMustBeMap": "Servers Must Be Map",
-        "serversEmpty": "Servers Empty"
+        "missingServers": "A top-level mcpServers object is required.",
+        "serversMustBeMap": "mcpServers must be an object that maps server names to configurations.",
+        "serversEmpty": "No entries in mcpServers."
       }
     },
     "wizard": {
@@ -4431,7 +4713,15 @@
       "registry": {
         "title": "Registry",
         "clear": "Clear",
-        "empty": "No items yet."
+        "empty": "No items yet.",
+        "presets": {
+          "github": "Access GitHub repositories, issues, and pull requests",
+          "linear": "Access Linear issues, projects, and teams",
+          "jira": "Access Jira, Confluence, Compass, and Jira Service Management through Atlassian's official Rovo MCP server",
+          "atlassian-rovo": "Access Jira, Confluence, Compass, and Jira Service Management through Atlassian's official Rovo MCP server",
+          "slack": "Read messages, send DMs, manage channels",
+          "notion": "Access Notion pages, databases, and search"
+        }
       },
       "manual": {
         "override": "Override",
@@ -4449,7 +4739,7 @@
         "args": "Args",
         "argsPlaceholder": "-y @modelcontextprotocol/server-github",
         "add": "Add",
-        "argsHint": "Args Hint",
+        "argsHint": "Separate arguments with Enter, commas or spaces.",
         "envVars": "Env Vars",
         "url": "URL",
         "urlPlaceholder": "https://example.com/mcp",
@@ -4469,15 +4759,15 @@
         "oauthPopupBlocked": "Browser popup was blocked. Allow popups and try again.",
         "oauthStartFailed": "Could not start OAuth authentication.",
         "interpolation": "Interpolation",
-        "interpolationBody": "Interpolation Body",
-        "interpolationSuffix": "Interpolation Suffix",
+        "interpolationBody": "Reference linked credential fields in headers or environment variables.",
+        "interpolationSuffix": "The MCP client inserts the values when it connects.",
         "filtered": "Filtered by {type}",
         "test": "Test",
         "connected": "{count} credentials connected"
       },
       "tools": {
         "discovering": "Discovering",
-        "probeFailed": "Probe Failed",
+        "probeFailed": "Connection check failed.",
         "retry": "Retry",
         "empty": "No items yet.",
         "discovered": "{total} tools discovered",
@@ -4505,7 +4795,7 @@
       "pathRequired": "Path Required",
       "fileExists": "File Exists",
       "fileCreated": "Created {path}",
-      "createFailed": "Create Failed",
+      "createFailed": "Could not create the item.",
       "files": "Files",
       "addFile": "Add File",
       "add": "Add",
@@ -4513,17 +4803,17 @@
       "create": "Create",
       "cancel": "Cancel",
       "unsavedCount": "{count} unsaved",
-      "usedBy": "Used by {count}",
+      "usedBy": "{bytes} B · v{version} · Used by {count}",
       "exportPackage": "Export .skill",
       "saveFile": "Save File",
-      "pickFile": "Pick File",
+      "pickFile": "Select a file in the sidebar to start editing.",
       "unsaved": "Unsaved",
       "deleteFile": "Delete File",
       "protected": "Protected",
       "openOriginal": "Open Original",
       "openPdf": "Open Pdf",
       "binaryFile": "Binary File",
-      "binaryUnavailable": "Binary Unavailable",
+      "binaryUnavailable": "This file type cannot be previewed in the editor.",
       "download": "Download",
       "improveByChat": "Improve by chat",
       "credentialsEmpty": "This skill does not require credentials.",
@@ -4620,11 +4910,11 @@
     "none": "None",
     "selectCredential": "Select Credential",
     "selectModel": "Select model",
-    "emptyCredentials": "Empty Credentials",
+    "emptyCredentials": "No system credentials for language models are available. Add one in System credentials.",
     "loadModels": "Load Models",
     "selectCredentialFirst": "Select Credential First",
-    "modelLoadFailed": "Model Load Failed",
-    "noModels": "No Models",
+    "modelLoadFailed": "Could not load models. Select Load models to try again.",
+    "noModels": "No models are available for this credential.",
     "provider": "Provider",
     "baseUrl": "Base URL",
     "saving": "Saving",
@@ -4649,7 +4939,7 @@
     },
     "toast": {
       "loadModelsFailed": "Operation failed.",
-      "saved": "Saved successfully.",
+      "saved": "Saved {role}.",
       "saveFailed": "Operation failed."
     }
   },
@@ -4858,7 +5148,7 @@
         "approval_relaxable": "Approval (agents may lift)"
       },
       "default": "Default",
-      "triggerNote": "Scheduled runs have nobody to approve, so a run with non-read-only tools still stops. Blocked tools are not run, so they are left out of that check.",
+      "triggerNote": "Scheduled runs cannot request approval. A run stops if a tool can do more than read data. Blocked tools are excluded from this check.",
       "save": "Save default actions",
       "saved": "Default actions per tool risk level saved.",
       "alwaysAsk": "Tools a person always approves",
@@ -4930,9 +5220,18 @@
         "member_sharing": "Sharing what members register"
       },
       "choice": {
-        "who": { "members": "Every member", "granted": "Permitted people only" },
-        "review": { "off": "Use without a check", "on": "Use after a check" },
-        "member_sharing": { "shareable": "Can be shared", "private": "Owner only" }
+        "who": {
+          "members": "Every member",
+          "granted": "Permitted people only"
+        },
+        "review": {
+          "off": "Use without a check",
+          "on": "Use after a check"
+        },
+        "member_sharing": {
+          "shareable": "Can be shared",
+          "private": "Owner only"
+        }
       },
       "hint": {
         "who": {
@@ -5078,7 +5377,7 @@
       "output": "Answers"
     },
     "style": {
-      "tag": "Tag (<<PERSON_1>>)",
+      "tag": "Tag ('<<PERSON_1>>')",
       "natural": "Natural name"
     },
     "templateKind": {
@@ -5217,20 +5516,20 @@
       "published": "Published",
       "local_draft": "Local/draft"
     },
-    "deleteConfirm": "Delete Confirm",
+    "deleteConfirm": "Delete this skill?",
     "addSkill": "Add skill",
     "dialogTitle": {
       "new": "New",
       "edit": "Edit"
     },
-    "dialogDescription": "Dialog Description",
+    "dialogDescription": "Connecting a skill to an agent automatically adds it to the system prompt.",
     "form": {
       "name": "Name",
-      "namePlaceholder": "Name Placeholder",
+      "namePlaceholder": "For example, write ad copy",
       "description": "Description",
-      "descriptionPlaceholder": "Description Placeholder",
+      "descriptionPlaceholder": "Briefly describe what this skill does",
       "content": "Content",
-      "contentPlaceholder": "Content Placeholder"
+      "contentPlaceholder": "# Skill name\n\n## Goal\nDescribe what this skill should accomplish.\n\n## Steps\n1. First step\n2. Second step\n\n## Example\nInput …\nOutput …"
     },
     "firstSkill": "Build first skill by chat",
     "modified": "Modified {date}",
@@ -5240,9 +5539,9 @@
       "filtered": "Filtered"
     },
     "uploadSkill": "Upload Skill",
-    "packageBadge": "Package Badge",
+    "packageBadge": "Package",
     "hasScripts": "Has Scripts",
-    "readOnly": "Read Only",
+    "readOnly": "Packaged skills are read-only.",
     "toast": {
       "created": "Created",
       "createFailed": "Operation failed.",
@@ -5272,7 +5571,7 @@
       "text": {
         "name": "Name",
         "slug": "Slug",
-        "slugPlaceholder": "Slug Placeholder",
+        "slugPlaceholder": "Generated automatically",
         "description": "Description",
         "content": "Content",
         "required": "Required",
@@ -5282,7 +5581,7 @@
       "package": {
         "description": "Upload a packaged skill archive.",
         "uploaded": "Uploaded",
-        "uploadFailed": "Upload Failed",
+        "uploadFailed": "Could not upload the file.",
         "submit": "Submit"
       },
       "scratch": {
@@ -5290,8 +5589,8 @@
         "name": "Name",
         "namePlaceholder": "my-helpful-skill",
         "descriptionLabel": "Description",
-        "descriptionPlaceholder": "Description Placeholder",
-        "zipFailed": "Zip Failed",
+        "descriptionPlaceholder": "Describe what this skill does in one sentence.",
+        "zipFailed": "Could not create the ZIP file.",
         "created": "Created",
         "failed": "Failed",
         "submit": "Submit"
@@ -5353,7 +5652,7 @@
       "pathRequired": "Path Required",
       "fileExists": "File Exists",
       "fileCreated": "Created {path}",
-      "createFailed": "Create Failed",
+      "createFailed": "Could not create the item.",
       "files": "Files",
       "addFile": "Add File",
       "add": "Add",
@@ -5364,14 +5663,14 @@
       "usedBy": "{bytes}b · v{version} · used by {count}",
       "exportPackage": "Export .skill",
       "saveFile": "Save File",
-      "pickFile": "Pick File",
+      "pickFile": "Select a file in the sidebar to start editing.",
       "unsaved": "Unsaved",
       "deleteFile": "Delete File",
       "protected": "Protected",
       "openOriginal": "Open Original",
       "openPdf": "Open Pdf",
       "binaryFile": "Binary File",
-      "binaryUnavailable": "Binary Unavailable",
+      "binaryUnavailable": "This file type cannot be previewed in the editor.",
       "download": "Download",
       "credentialsEmpty": "This skill does not require credentials.",
       "evaluation": {
@@ -5530,7 +5829,9 @@
       "credentialMissing": "Not connected",
       "credentialUpdated": "Skill credential updated.",
       "credentialCleared": "Skill credential disconnected.",
-      "credentialUpdateFailed": "Failed to update credential."
+      "credentialUpdateFailed": "Failed to update credential.",
+      "sourceLabel": "Skill content",
+      "fileLabel": "File content for {path}"
     },
     "builderChat": {
       "title": "Skill Builder",
@@ -5585,13 +5886,13 @@
         "error": "Error"
       },
       "statusRow": {
-        "frontmatter": "Portable frontmatter",
-        "moldyMetadata": "Standard / Moldy field separation",
-        "trigger": "Description trigger clarity",
-        "secrets": "Secret scan",
-        "runtimeCompat": "Runtime compatibility",
-        "credentials": "Credentials required",
-        "sandbox": "Sandbox execution",
+        "frontmatter": "Name and description format",
+        "moldyMetadata": "Shared and Moldy-specific settings",
+        "trigger": "When to use this skill",
+        "secrets": "Sensitive information",
+        "runtimeCompat": "Environment support",
+        "credentials": "Required credentials",
+        "sandbox": "Run in isolation",
         "evaluation": "Evaluation",
         "other": "Other checks ({count})"
       },
@@ -5602,7 +5903,9 @@
         "noScripts": "No scripts",
         "evalsReady": "Cases ready",
         "evalsPending": "Not evaluated"
-      }
+      },
+      "sending": "Sending your request…",
+      "retryHistory": "Reload conversation"
     },
     "studio": {
       "tabsAria": "Skill studio views",
@@ -5689,7 +5992,11 @@
         "diffTooLarge": "The change is too large to render as a diff — use the source view.",
         "revisionSourceError": "Could not load this revision. Check that the link is valid."
       }
-    }
+    },
+    "clearFilters": "Clear filters",
+    "resultCount": "{count, plural, one {# skill} other {# skills}}",
+    "changeFilters": "Try changing your search or filters.",
+    "loadingList": "Loading skills…"
   },
   "marketplace": {
     "card": {
@@ -5711,6 +6018,36 @@
         "view_details": "View details",
         "manage": "Manage",
         "disabled": "Disabled"
+      },
+      "builtins": {
+        "docx-document": {
+          "name": "DOCX Document",
+          "description": "Generate DOCX report artifacts from structured content."
+        },
+        "xlsx-spreadsheet": {
+          "name": "XLSX Spreadsheet",
+          "description": "Generate XLSX workbook artifacts from structured sheet data."
+        },
+        "pptx-presentation": {
+          "name": "PPTX Presentation",
+          "description": "Generate PPTX presentation artifacts from structured deck content."
+        },
+        "patent-hwpx-generator": {
+          "name": "Korean Patent HWPX Generator",
+          "description": "Generate Korean patent-style HWPX artifacts from structured invention data."
+        },
+        "openwiki": {
+          "name": "OpenWiki",
+          "description": "Generate and maintain an OpenWiki documentation site for a git repository."
+        },
+        "deep-research": {
+          "name": "Deep Research",
+          "description": "Conduct multi-step, citation-backed research with approved search providers."
+        },
+        "image-generation": {
+          "name": "Image Generation",
+          "description": "Generate images through a user-provided OpenAI-compatible endpoint."
+        }
       }
     },
     "badges": {
@@ -5759,8 +6096,8 @@
       },
       "comingSoon": {
         "title": "Coming soon",
-        "agents": "The agent marketplace is planned for Phase 3.",
-        "mcp": "The MCP marketplace is planned for Phase 2."
+        "agents": "Agents cannot be installed here yet.",
+        "mcp": "MCP servers cannot be installed here yet."
       }
     },
     "moderation": {
@@ -6040,7 +6377,7 @@
         "public": "Public",
         "unlisted": "Unlisted"
       },
-      "aclHint": "Phase 1: a user lookup picker is coming in a later slice. For now, enter user UUIDs directly.",
+      "aclHint": "Enter user IDs separated by commas.",
       "publicHint": "Even after publishing publicly, catalog search exposure requires operator approval.",
       "confirmIntro": "This will:",
       "confirmCreateItem": "Create a marketplace item",
@@ -6094,7 +6431,7 @@
     }
   },
   "provider": {
-    "pageTitle": "Page title",
+    "pageTitle": "Manage providers",
     "addProvider": "Add Provider",
     "editProvider": "Edit Provider",
     "dialogDescription": {
@@ -6115,24 +6452,24 @@
     "testConnection": "Test Connection",
     "registerAndTest": "Register And Test",
     "testing": "Testing",
-    "testSuccess": "Test Success",
-    "testFailed": "Test Failed",
+    "testSuccess": "Connection successful",
+    "testFailed": "Could not connect.",
     "connected": "Connected",
     "noKey": "No Key",
     "setupApiKey": "Setup API Key",
     "modelCount": "{count} models",
-    "deleteConfirm": "Delete Confirm",
+    "deleteConfirm": "Delete this provider and all its models?",
     "deleteLabel": "Delete {name}",
-    "createSuccess": "Create Success",
-    "createError": "Create Error",
-    "updateError": "Update Error",
+    "createSuccess": "Provider created.",
+    "createError": "Could not create the provider.",
+    "updateError": "Could not update the provider.",
     "empty": {
       "title": "Empty",
       "description": "Add a provider to register and test models."
     }
   },
   "model": {
-    "pageTitle": "Page title",
+    "pageTitle": "Manage models",
     "addModel": "Add Model",
     "dialogTitle": {
       "new": "New",
@@ -6143,11 +6480,11 @@
       "edit": "Edit"
     },
     "provider": "Provider",
-    "providerPlaceholder": "Provider Placeholder",
+    "providerPlaceholder": "Choose a provider",
     "sourceBadge": {
       "manual": "Manual",
       "catalog": "Catalog",
-      "manualTooltip": "Manual Tooltip",
+      "manualTooltip": "Custom ID. Pricing and context information are unavailable.",
       "catalogTooltip": "Catalog source: {source}",
       "source": {
         "openrouter": "OpenRouter",
@@ -6167,7 +6504,7 @@
     "displayName": "Display Name",
     "baseUrl": "Base URL",
     "apiKey": "API Key",
-    "defaultBadge": "Default Badge",
+    "defaultBadge": "Default",
     "setDefault": "Set Default",
     "alreadyDefault": "Already Default",
     "editLabel": "Edit {name}",
@@ -6177,13 +6514,13 @@
     "outputModalities": "Output Modalities",
     "discoverModels": "Discover Models",
     "discovering": "Discovering",
-    "discoverEmpty": "Discover Empty",
+    "discoverEmpty": "No models found.",
     "selectModels": "Select Models",
     "registerSelected": "Register {count} selected",
     "allProviders": "All Providers",
     "searchModels": "Search Models",
-    "deleteConfirm": "Delete Confirm",
-    "discoverError": "Discover Error",
+    "deleteConfirm": "Delete this model?",
+    "discoverError": "Could not discover models.",
     "alreadyRegistered": "Already Registered",
     "manualAdd": "Manual Add",
     "selectProvider": "Select Provider",
@@ -6216,10 +6553,10 @@
     "deleteProviderWarning": "{count} models from this provider will be affected.",
     "catalog": {
       "title": "Models",
-      "description": "Discover models from connected providers and register them.",
+      "description": "Compare model features and costs. Context is how much information a model can process at once. Benchmarks measure performance.",
       "new": "New",
-      "hiddenBadge": "Hidden Badge",
-      "searchPlaceholder": "Search Placeholder",
+      "hiddenBadge": "Hidden",
+      "searchPlaceholder": "Search by name or model ID",
       "columns": {
         "model": "Models",
         "price": "Price",
@@ -6252,7 +6589,7 @@
         "filtered": "Filtered"
       },
       "toast": {
-        "noCredential": "No Credential",
+        "noCredential": "Add a credential for a language model first.",
         "healthCheckFailed": "Operation failed."
       }
     },
@@ -6263,7 +6600,7 @@
       "daysAgo": "{count} days ago"
     },
     "connectionTest": {
-      "costBanner": "Cost Banner",
+      "costBanner": "This test calls the live API and costs about $0.0001.",
       "metrics": {
         "latency": "Latency",
         "tokens": "Tokens",
@@ -6322,7 +6659,7 @@
         "discover": "Discover",
         "custom": "Custom"
       },
-      "customHint": "Custom Hint",
+      "customHint": "Use a custom ID for new or private models that discovery misses. Without pricing, cost estimates may be inaccurate. Benchmark rankings become available after the model appears in the public catalog and the catalog refreshes.",
       "toast": {
         "added": "Added",
         "saveFailed": "Operation failed."
@@ -6348,7 +6685,7 @@
       },
       "placeholders": {
         "modelId": "gpt-5-preview",
-        "displayName": "Display Name",
+        "displayName": "GPT-5 Preview (defaults to the model ID)",
         "baseUrl": "https://api.example.com/v1",
         "selectCredential": "Select Credential"
       },
@@ -6361,16 +6698,16 @@
     "discoverPanel": {
       "toast": {
         "discoveryFailed": "Operation failed.",
-        "saved": "Saved successfully.",
+        "saved": "{count, plural, one {Saved # model.} other {Saved # models.}}",
         "saveFailed": "Operation failed."
       },
       "llmCredential": "LLM Credential",
-      "noCredential": "No Credential",
+      "noCredential": "No credentials for language models available.",
       "selectCredential": "Select Credential",
       "discover": "Discover",
-      "emptyCredential": "Empty Credential",
-      "emptyResults": "Empty Results",
-      "searchPlaceholder": "Search Placeholder",
+      "emptyCredential": "Add a language model credential on the Credentials page before discovering models.",
+      "emptyResults": "No models were returned. Try adding one on the Custom ID tab.",
+      "searchPlaceholder": "Search models",
       "toggleAll": "Toggle All",
       "selectModel": "Select {name}",
       "testModel": "Test {name}",
@@ -6388,17 +6725,17 @@
         "deleted": "Deleted",
         "saveFailed": "Operation failed.",
         "deleteFailed": "Operation failed.",
-        "deleteInUse": "Delete In Use",
+        "deleteInUse": "Switch all agents using this model to another model before deleting it.",
         "kindInUse": "Agents use this model, so its kind cannot change. Move those agents to another model first.",
-        "noCredential": "No Credential",
+        "noCredential": "Add a credential for a language model first.",
         "healthCheckFailed": "Operation failed."
       },
       "tabs": {
         "info": "Info",
         "health": "Health"
       },
-      "customIdBenchmarkHint": "Custom ID Benchmark Hint",
-      "testHint": "Test Hint",
+      "customIdBenchmarkHint": "Custom IDs are not matched to public benchmarks automatically. Discover models again once the model appears in the public catalog to load its scores.",
+      "testHint": "Check that the credential can connect to this model.",
       "testConnection": "Test Connection",
       "hideTest": "Hide Test",
       "selectCredential": "Select Credential",
@@ -6415,7 +6752,7 @@
       },
       "usage": "Used by {count} agents",
       "delete": "Delete",
-      "deleteConfirm": "Delete Confirm",
+      "deleteConfirm": "Delete this model?",
       "cancel": "Cancel",
       "confirm": "Confirm",
       "save": "Save",
@@ -6426,13 +6763,13 @@
       }
     },
     "testDialog": {
-      "title": "Test Dialog",
+      "title": "Test {name}",
       "bulkTitle": "Test {count} models",
-      "bulkDescription": "Bulk Description",
+      "bulkDescription": "Each row runs in parallel with the selected credential.",
       "llmCredential": "LLM Credential",
-      "noCredential": "No Credential",
+      "noCredential": "No credentials for language models available.",
       "selectCredential": "Select Credential",
-      "emptyCredential": "Empty Credential",
+      "emptyCredential": "Add a language model credential on the Credentials page first.",
       "progress": "{completed}/{total} complete",
       "success": "{count} succeeded",
       "failed": "{count} failed"
@@ -6443,7 +6780,7 @@
       "title": "Rankings",
       "summaryInfo": "Summary Info",
       "tooltip": "Tooltip",
-      "emptyHint": "Empty Hint",
+      "emptyHint": "No benchmark scores yet. The catalog refreshes about every six hours.",
       "badgeTitle": "{label}: {value}",
       "items": {
         "lmarena": {
@@ -6464,15 +6801,15 @@
       }
     },
     "select": {
-      "customHint": "Custom Hint",
+      "customHint": "Custom IDs bypass catalog pricing. Register frequently used models on the Models page for accurate cost tracking.",
       "providerPlaceholder": "provider",
-      "providerLabel": "Provider Label",
+      "providerLabel": "Custom provider",
       "modelPlaceholder": "model id",
-      "modelLabel": "Model Label",
+      "modelLabel": "Custom model ID",
       "test": "Test",
       "fromList": "From List",
       "selectCredential": "Select Credential",
-      "testFailed": "Test Failed",
+      "testFailed": "The test failed. Resolve the error above before using this model.",
       "useCustom": "Use Custom",
       "custom": "Custom"
     }
@@ -6486,15 +6823,15 @@
       "number": "Number",
       "min": "Must be at least {min}.",
       "max": "Must be at most {max}.",
-      "invalidJson": "Invalid Json"
+      "invalidJson": "Enter valid JSON."
     },
     "healthHistory": {
-      "loadFailed": "Load failed",
+      "loadFailed": "Could not load health check history.",
       "empty": "No items yet.",
-      "noLatency": "No Latency",
-      "latencyTitle": "Latency Title",
+      "noLatency": "All checks failed. No latency data is available.",
+      "latencyTitle": "Latency (ms)",
       "summary": "Min {min} · Max {max} · {count} probes",
-      "chartLabel": "Chart Label",
+      "chartLabel": "Line chart of latency over time",
       "statusTimeline": "Status Timeline",
       "oldestNewest": "Oldest Newest",
       "pointTitle": "{relative} · {status} · {latency}ms",
@@ -6521,7 +6858,7 @@
     "eyebrow": "Eyebrow",
     "history": "History",
     "empty": "No items yet.",
-    "titleFallback": "Title Fallback",
+    "titleFallback": "Untitled conversation",
     "readingTime": {
       "underOneMinute": "Under One Minute",
       "minutes": "About {minutes} min read"
@@ -7530,11 +7867,11 @@
     },
     "security": {
       "title": "Security",
-      "description": "Manage account security settings.",
+      "description": "Account security settings cannot be changed here.",
       "placeholder": {
         "title": "Security settings coming soon",
-        "description": "Password changes and session management are coming soon.",
-        "detail": "Moldy currently uses session-based authentication. Detailed security controls will be added in a later step."
+        "description": "Password changes and session management are not available here yet.",
+        "detail": "Contact your organization administrator if you need help with your account."
       }
     },
     "appearance": {
@@ -7765,27 +8102,27 @@
     "traces": "Traces"
   },
   "connections": {
-    "pageTitle": "Page title",
-    "pageDescription": "Page Description",
+    "pageTitle": "Manage connections",
+    "pageDescription": "Manage API keys and credentials for tools and MCP servers in one place.",
     "bindingDialog": {
-      "title": "Binding Dialog",
+      "title": "Connect {name}",
       "description": "Select the credential this PREBUILT tool should use.",
       "configured": "Configured",
       "custom": {
-        "title": "Custom",
+        "title": "Authenticate {toolName}",
         "description": "Select the credential this custom tool should use.",
-        "bridgeOverrideWarning": "Bridge Override Warning"
+        "bridgeOverrideWarning": "This tool uses its own credential. Saving changes only the shared connection and keeps the tool’s override in place."
       },
       "mcp": {
-        "title": "MCP",
+        "title": "Authenticate {serverName}",
         "description": "Select the credential this MCP server should use.",
-        "sharedCredentialWarning": "Shared Credential Warning"
+        "sharedCredentialWarning": "Other servers also use this credential. Saving changes only this server. Its tools may take a while to use the new credential."
       },
       "toast": {
         "saved": "Saved successfully.",
-        "savedSharedCredential": "Saved Shared Credential",
+        "savedSharedCredential": "Server settings updated. Other shared servers are unaffected.",
         "saveFailed": "Operation failed.",
-        "conflictRetry": "Conflict Retry"
+        "conflictRetry": "Another session changed the default connection. Refresh and try again."
       }
     },
     "prebuiltSection": {
@@ -7793,8 +8130,8 @@
       "description": "Set one default credential per provider for system tools such as Naver and Google.",
       "providerLabel": "Provider",
       "empty": "No items yet.",
-      "addButton": "Add Button",
-      "isDefaultBadge": "Is Default Badge",
+      "addButton": "Add connection",
+      "isDefaultBadge": "Default connection",
       "providerAll": "All"
     },
     "providerName": {
@@ -7807,13 +8144,13 @@
       "prebuilt": {
         "title": "Prebuilt",
         "description": "Manage API keys for system tools such as Naver and Google.",
-        "addButton": "Add Button",
+        "addButton": "Add connection",
         "providerEmpty": "No {provider} connections yet."
       },
       "custom": {
         "title": "Custom",
         "description": "Manage API keys that custom tools can reuse.",
-        "addButton": "Add Button",
+        "addButton": "Add connection",
         "empty": "No items yet."
       },
       "mcp": {
@@ -7826,7 +8163,7 @@
       "credentialUnbound": "Credential Unbound",
       "usedByTools": "Used by {count} tools",
       "noUsage": "No Usage",
-      "isDefaultBadge": "Is Default Badge",
+      "isDefaultBadge": "Default",
       "statusActive": "Active",
       "statusDisabled": "Inactive",
       "openDetail": "Open Detail"
@@ -7846,30 +8183,30 @@
       "editCredential": "Edit Credential",
       "toggleToDisabled": "Toggle To Disabled",
       "toggleToActive": "Toggle To Active",
-      "disabledWarning": "Disabled Warning",
-      "deleteButton": "Delete Button",
-      "deleteButtonHint": "Delete Button Hint",
-      "deleteBlockedByUsage": "Delete Blocked By Usage",
-      "defaultPrebuiltWarning": "Default Prebuilt Warning",
-      "noToolsInUse": "No Tools In Use",
-      "mcpRebindHint": "MCP Rebind Hint",
+      "disabledWarning": "Tools that use this connection will fail when they run.",
+      "deleteButton": "Delete this connection only",
+      "deleteButtonHint": "Your credentials will be kept.",
+      "deleteBlockedByUsage": "Switch the tools using this connection to another connection before deleting it.",
+      "defaultPrebuiltWarning": "This is the last connection for this provider. Deleting it will leave the provider without a default connection.",
+      "noToolsInUse": "No tools currently use this connection.",
+      "mcpRebindHint": "Change MCP authentication on the server card on the Tools page.",
       "discoverTools": "Discover Tools",
-      "discoverHint": "Discover Hint",
+      "discoverHint": "Fetch the tool list from the MCP server again. New tools are added and existing tools are kept.",
       "discoverSuccess": "Discovered {created} new tools ({existing} existing kept).",
       "discoverFailed": "Tool discovery failed: {detail}"
     },
     "statusToast": {
       "changed": "Changed",
-      "changeFailed": "Change Failed",
+      "changeFailed": "Could not change the connection status.",
       "deleted": "Deleted",
       "deleteFailed": "Delete failed"
     },
     "addNew": "Add New",
-    "editTitle": "Edit Title",
+    "editTitle": "Edit connection",
     "provider": "Provider",
-    "providerPlaceholder": "Provider Placeholder",
+    "providerPlaceholder": "Choose a provider",
     "name": "Name",
-    "namePlaceholder": "Name Placeholder",
+    "namePlaceholder": "For example, my Naver connection",
     "type": "Type",
     "typeApiKey": "API Key",
     "typeOauth2": "OAuth2",
@@ -7879,8 +8216,8 @@
     },
     "usage": "Used by {count} tools",
     "noUsage": "No Usage",
-    "deleteConfirm": "Delete Confirm",
-    "deleteDescription": "Delete Description",
+    "deleteConfirm": "Delete this connection?",
+    "deleteDescription": "Tools using this connection will lose their authentication settings.",
     "empty": {
       "title": "Empty",
       "description": "Register API keys or auth details to reuse them in tools."
@@ -7894,16 +8231,16 @@
       "deleteFailed": "Operation failed."
     },
     "form": {
-      "secretHint": "Secret Hint"
+      "secretHint": "Secure fields will no longer be visible after saving."
     },
     "credentialSelect": {
-      "label": "Label",
-      "placeholder": "Placeholder",
-      "directInput": "Direct Input",
-      "none": "None",
-      "createNew": "Create New",
-      "noCredentials": "No Credentials",
-      "manageConnections": "Manage Connections"
+      "label": "Connection",
+      "placeholder": "Choose a connection",
+      "directInput": "Enter manually",
+      "none": "No authentication",
+      "createNew": "Create a connection",
+      "noCredentials": "No saved connections",
+      "manageConnections": "Manage connections"
     }
   },
   "credentials": {
@@ -8000,11 +8337,11 @@
         "form": "Form",
         "catalog": "Catalog"
       },
-      "searchPlaceholder": "Search Placeholder",
+      "searchPlaceholder": "Search credential types",
       "emptyDefinitions": "Empty Definitions",
       "back": "Back",
       "name": "Name",
-      "namePlaceholder": "Name Placeholder",
+      "namePlaceholder": "For example, production OpenAI",
       "save": "Save"
     },
     "detail": {
@@ -8053,7 +8390,7 @@
       "panelTitle": "Context and usage limits",
       "open": "Open context and usage limits · {context}",
       "unknownContext": "Context window not configured",
-      "unknownShort": "Unknown",
+      "unknownShort": "Not set",
       "beforeFirst": "Before first response",
       "contextUsed": "{used} / {limit} tokens · {percent}%",
       "available": "My remaining budget in this organization",
@@ -8231,11 +8568,13 @@
       "emergencyStopReleased": "The emergency stop of {target} was released",
       "goalCompleted": "Your goal is complete",
       "goalBlocked": "Your goal needs attention",
-      "taskCompleted": "Your background task is complete",
+      "taskCompleted": "Your separate job is complete",
       "memoryConsolidationStopped": "Memory consolidation stopped after failing three times in 24 hours",
       "generic": "You have a new notification",
       "workflowNotify": "Workflow notice: {title}"
-    }
+    },
+    "chatFinished": "{agent} finished responding in {title}.",
+    "unnamedChat": "Untitled conversation"
   },
   "readiness": {
     "mode": {
@@ -8522,8 +8861,15 @@
     "roomActionPrivacy": "Tool names and arguments are hidden in this view.",
     "openRoom": "View in room",
     "toast": {
-      "decided": "Decision sent. The run continues",
-      "roomDecided": "Your decision for the room task has been sent"
+      "approved": "Request approved.",
+      "rejected": "Request rejected.",
+      "edited": "Request edited and approved.",
+      "answered": "Answer sent.",
+      "fileApproved": "File write request approved.",
+      "fileRejected": "File write request rejected.",
+      "roomApproved": "Room task request approved.",
+      "roomRejected": "Room task request rejected.",
+      "batch": "{approve} approved · {edit} edited and approved · {reject} rejected"
     },
     "errors": {
       "approval_stale": "This request was already handled or no longer waits",
@@ -8737,7 +9083,7 @@
       "addAfter": "Add next node",
       "deleteNode": "Delete node",
       "selectedTitle": "Selected node",
-      "selectHint": "Select a node to see it here. Editing settings opens in the next step.",
+      "selectHint": "Select a step to edit its settings and choose what happens next.",
       "nodeId": "Node ID",
       "reuse": "Uses {count} existing agents",
       "contract": "Data contract"
@@ -9303,31 +9649,31 @@
       },
       "agents": {
         "async_subagents": {
-          "label": "Background subagents",
+          "label": "Separate jobs for subagents",
           "description": "The agent runs a connected subagent apart from the conversation and gets its result.",
           "user_started": {
-            "label": "Background work started by the user",
-            "description": "The user can start background work from the chat screen."
+            "label": "User-initiated separate jobs",
+            "description": "Users can start separate jobs in chat."
           },
           "child_instructions": {
             "label": "Instructions to a running subagent",
             "description": "While the agent's subagents work, the user can send an instruction to one of them."
           },
           "max_concurrent": {
-            "label": "Background tasks at once",
+            "label": "Concurrent separate jobs",
             "description": "How many tasks of one conversation work at the same time. More can be accepted and wait their turn, and a task waiting for approval gives its turn up."
           },
           "max_open": {
-            "label": "Unfinished background tasks",
+            "label": "Unfinished separate jobs",
             "description": "How many unfinished tasks one conversation may keep: tasks that are working, waiting their turn, and waiting for your approval are all counted. Beyond it, a new task is refused."
           },
           "max_minutes": {
-            "label": "Background task time limit (minutes)",
-            "description": "A background task that runs longer than this is stopped."
+            "label": "Separate job time limit (minutes)",
+            "description": "Separate jobs stop after this time."
           },
           "parent_auto_runs": {
             "label": "Runs started by results in a row",
-            "description": "How many times in a row a conversation can run on background results alone, without input from the user."
+            "description": "How often a separate job result can restart the conversation in a row without user input."
           }
         }
       }
@@ -9724,7 +10070,11 @@
       "failed": "Check access to the room and the original request."
     },
     "routing": {
-      "output": { "opinion": "Individual answer", "contribution": "Intermediate result", "final": "Final result" },
+      "output": {
+        "opinion": "Individual answer",
+        "contribution": "Intermediate result",
+        "final": "Final result"
+      },
       "awaitingPublication": "Publish this result to start the next step.",
       "planStopped": "Further assignments in this plan have stopped.",
       "opinions": "Individual opinions",

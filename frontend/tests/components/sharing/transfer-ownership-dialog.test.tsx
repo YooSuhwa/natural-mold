@@ -92,7 +92,7 @@ describe('TransferOwnershipDialog', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: '소유권 이전' }))
     await userEvent.click(await screen.findByRole('button', { name: '소유권 이전' }))
     const alert = await within(dialog).findByRole('alert')
-    expect(alert).toHaveTextContent('실행 중인 스케줄 2개')
+    expect(alert).toHaveTextContent('실행 중인 예약 실행 2개')
     expect(alert).toHaveTextContent('폐기되지 않은 API 키 1개')
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
   })

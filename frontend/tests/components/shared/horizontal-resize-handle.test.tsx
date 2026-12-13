@@ -70,6 +70,8 @@ describe('HorizontalResizeHandle', () => {
     const handle = screen.getByRole('separator', { name: 'Resize panel' })
     fireEvent.doubleClick(handle)
     expect(onReset).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(handle, { key: '0' })
+    expect(onReset).toHaveBeenCalledTimes(2)
 
     fireEvent.pointerDown(handle, { clientX: 400, pointerId: 1 })
     fireEvent.pointerMove(handle, { clientX: 620, pointerId: 1 })

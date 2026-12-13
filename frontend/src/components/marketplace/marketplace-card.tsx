@@ -1,8 +1,11 @@
 'use client'
+import resourceStyle from '@/components/shared/resource-card.module.css'
 
 import Link from 'next/link'
 import { memo } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
+import { useLocale } from 'next-intl'
+import { marketCopy } from '@/lib/display/resource-copy'
 import { useTranslations } from 'next-intl'
 
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -112,7 +115,10 @@ function MarketplaceCardInner({
   canInstall = true,
   className,
 }: MarketplaceCardProps) {
+  const locale = useLocale()
+
   const t = useTranslations('marketplace.card')
+  const copy = marketCopy(item, t)
   const cta = derivePrimaryCta(item, canInstall)
   const ctaLabel = t(`cta.${cta.kind}`)
   const ownerLabel = item.is_system ? t('owner.system') : t('owner.community')
@@ -130,13 +136,13 @@ function MarketplaceCardInner({
     item.installation?.installed || showCredentialBadge || showSupportBadge,
   )
   const versionMeta = versionLabel
-    ? `v${versionLabel}${versionDate ? ` · ${formatMediumDate(versionDate)}` : ''}`
+    ? `v${versionLabel}${versionDate ? ` · ${formatMediumDate(versionDate, locale)}` : ''}`
     : null
 
   return (
     <ResourceListCard as="article" tone={tone} density="rich" className={cn('h-full', className)}>
       <ResourceListCard.Header>
-        <div className={cn('moldy-resource-icon', tone.icon)}>
+        <div className={cn(resourceStyle.icon, tone.icon)}>
           <DomainIcon
             iconId={item.icon_id ?? getDomainIconIdForResource(item.resource_type)}
             className="size-5 text-current"
@@ -145,10 +151,10 @@ function MarketplaceCardInner({
         <ResourceBadge tone={tone}>{resourceLabel}</ResourceBadge>
       </ResourceListCard.Header>
 
-      <ResourceListCard.Title>{item.name}</ResourceListCard.Title>
+      <ResourceListCard.Title>{copy.name}</ResourceListCard.Title>
       <ResourceListCard.Subhead>{ownerLabel}</ResourceListCard.Subhead>
       <ResourceListCard.Description>
-        {item.description ?? resourceLabel}
+        {copy.description ?? resourceLabel}
       </ResourceListCard.Description>
 
       {hasStatusSignals ? (
@@ -166,7 +172,7 @@ function MarketplaceCardInner({
         {versionMeta ? <ResourceCardMeta>{versionMeta}</ResourceCardMeta> : null}
       </ResourceListCard.MetaRow>
 
-      <ResourceListCard.Footer className="justify-between">
+      <ResourceListCard.Footer className="flex-wrap justify-between gap-2">
         {showDetailsLink ? (
           <Link href={detailsHref} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
             {t('cta.view_details')}

@@ -32,12 +32,14 @@ export interface HorizontalPanelResizeOptions {
   onPreviewWidth: (width: number) => void
   onCommitWidth: (width: number) => void
   onCollapse: () => void
+  onReset?: () => void
   onCancelPreview?: () => void
   onExpandFromCollapsed?: (width: number) => void
   onPreviewExpandFromCollapsed?: (width: number) => void
 }
 
 export interface HorizontalResizeHandleProps {
+  onDoubleClick?: () => void
   onKeyDown: KeyboardEventHandler<HTMLElement>
   onPointerCancel: PointerEventHandler<HTMLElement>
   onPointerDown: PointerEventHandler<HTMLElement>
@@ -71,6 +73,7 @@ export function useHorizontalPanelResize({
   onPreviewWidth,
   onCommitWidth,
   onCollapse,
+  onReset,
   onCancelPreview,
   onExpandFromCollapsed,
   onPreviewExpandFromCollapsed,
@@ -229,6 +232,11 @@ export function useHorizontalPanelResize({
 
   const onKeyDown = useCallback<KeyboardEventHandler<HTMLElement>>(
     (event) => {
+      if (event.key === '0' && onReset && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault()
+        onReset()
+        return
+      }
       const step = event.shiftKey ? 48 : 16
       const collapsed = width < collapseThreshold
       let nextWidth: number | null = null
@@ -268,6 +276,7 @@ export function useHorizontalPanelResize({
       onCollapse,
       onCommitWidth,
       onExpandFromCollapsed,
+      onReset,
       side,
       width,
     ],
@@ -277,13 +286,14 @@ export function useHorizontalPanelResize({
 
   const handleProps = useMemo<HorizontalResizeHandleProps>(
     () => ({
+      onDoubleClick: onReset,
       onKeyDown,
       onPointerCancel,
       onPointerDown,
       onPointerMove,
       onPointerUp,
     }),
-    [onKeyDown, onPointerCancel, onPointerDown, onPointerMove, onPointerUp],
+    [onReset, onKeyDown, onPointerCancel, onPointerDown, onPointerMove, onPointerUp],
   )
 
   return {

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { PlusIcon, WorkflowIcon } from 'lucide-react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -29,6 +30,8 @@ const SELECT_CLASS =
   'h-9 w-full rounded-md border bg-background px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring'
 
 export function WorkflowsPageClient() {
+  const locale = useLocale()
+
   const t = useTranslations('workflows')
   const router = useRouter()
   const workflows = useWorkflows()
@@ -94,7 +97,9 @@ export function WorkflowsPageClient() {
                   </span>
                 </ResourceListCard.StatusRow>
                 <ResourceListCard.MetaRow>
-                  <span>{t('updated', { time: formatDisplayDateTime(workflow.updated_at) })}</span>
+                  <span>
+                    {t('updated', { time: formatDisplayDateTime(workflow.updated_at, { locale }) })}
+                  </span>
                 </ResourceListCard.MetaRow>
               </ResourceListCard>
             ))}

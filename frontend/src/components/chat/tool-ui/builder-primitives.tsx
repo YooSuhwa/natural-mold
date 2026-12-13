@@ -1,4 +1,5 @@
 'use client'
+import buildStyle from '@/components/chat/builder.module.css'
 
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
 
@@ -7,19 +8,19 @@ import { cn } from '@/lib/utils'
 type BuilderButtonTone = 'primary' | 'secondary' | 'ghost'
 
 function BuilderHeaderIcon({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn('moldy-builder-header-icon', className)}>{children}</span>
+  return <span className={cn(buildStyle.headerIcon, className)}>{children}</span>
 }
 
 function BuilderRowIcon({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn('moldy-builder-row-icon', className)}>{children}</span>
+  return <span className={cn(buildStyle.rowIcon, className)}>{children}</span>
 }
 
 function BuilderTitle({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn('moldy-builder-title', className)}>{children}</span>
+  return <span className={cn(buildStyle.title, className)}>{children}</span>
 }
 
 function BuilderMessageText({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('moldy-builder-message', className)}>{children}</div>
+  return <div className={cn(buildStyle.message, className)}>{children}</div>
 }
 
 function BuilderMessageBubble({
@@ -29,7 +30,7 @@ function BuilderMessageBubble({
   children: ReactNode
   className?: string
 }) {
-  return <div className={cn('moldy-builder-message-bubble', className)}>{children}</div>
+  return <div className={cn(buildStyle.messageBubble, className)}>{children}</div>
 }
 
 function BuilderAssistantName({
@@ -39,7 +40,7 @@ function BuilderAssistantName({
   children: ReactNode
   className?: string
 }) {
-  return <span className={cn('moldy-builder-name', className)}>{children}</span>
+  return <span className={cn(buildStyle.name, className)}>{children}</span>
 }
 
 function BuilderAssistantSubtitle({
@@ -49,15 +50,15 @@ function BuilderAssistantSubtitle({
   children: ReactNode
   className?: string
 }) {
-  return <span className={cn('moldy-builder-subtitle', className)}>{children}</span>
+  return <span className={cn(buildStyle.subtitle, className)}>{children}</span>
 }
 
 function BuilderMuted({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn('moldy-builder-muted', className)}>{children}</span>
+  return <span className={cn(buildStyle.muted, className)}>{children}</span>
 }
 
 function BuilderPhaseLabel({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn('moldy-builder-phase-label', className)}>{children}</span>
+  return <span className={cn(buildStyle.phaseLabel, className)}>{children}</span>
 }
 
 function BuilderBody({
@@ -70,19 +71,17 @@ function BuilderBody({
   className?: string
 }) {
   return (
-    <div className={cn(loose ? 'moldy-builder-body-loose' : 'moldy-builder-body', className)}>
-      {children}
-    </div>
+    <div className={cn(loose ? buildStyle.bodyLoose : buildStyle.body, className)}>{children}</div>
   )
 }
 
 function BuilderSummary({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('moldy-builder-summary', className)}>{children}</div>
+  return <div className={cn(buildStyle.summary, className)}>{children}</div>
 }
 
 function BuilderRow({ children, className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('moldy-builder-row', className)} {...props}>
+    <div className={cn(buildStyle.row, className)} {...props}>
       {children}
     </div>
   )
@@ -99,7 +98,7 @@ function BuilderPill({
 }) {
   return (
     <span
-      className={cn('moldy-builder-pill', className)}
+      className={cn(buildStyle.pill, className)}
       data-tone={tone === 'primary' ? 'primary' : undefined}
     >
       {children}
@@ -108,28 +107,28 @@ function BuilderPill({
 }
 
 function BuilderTag({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn('moldy-builder-tag', className)}>{children}</span>
+  return <span className={cn(buildStyle.tag, className)}>{children}</span>
 }
 
 function BuilderPath({ children, className }: { children: ReactNode; className?: string }) {
-  return <code className={cn('moldy-builder-path font-mono', className)}>{children}</code>
+  return <code className={cn(`${buildStyle.path} font-mono`, className)}>{children}</code>
 }
 
 function BuilderActionRow({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('moldy-builder-action-row', className)}>{children}</div>
+  return <div className={cn(buildStyle.actionRow, className)}>{children}</div>
 }
 
 function BuilderFeedbackWrap({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('moldy-builder-feedback-wrap', className)}>{children}</div>
+  return <div className={cn(buildStyle.feedbackWrap, className)}>{children}</div>
 }
 
 function BuilderTextarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cn('moldy-builder-textarea', className)} {...props} />
+  return <textarea className={cn(buildStyle.textarea, className)} {...props} />
 }
 
 function BuilderEditComposer({ children, className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('moldy-builder-edit-composer', className)} {...props}>
+    <div className={cn(buildStyle.editComposer, className)} {...props}>
       {children}
     </div>
   )
@@ -141,7 +140,7 @@ function BuilderIconButton({
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button type="button" className={cn('moldy-builder-icon-button', className)} {...props}>
+    <button type="button" className={cn(buildStyle.iconButton, className)} {...props}>
       {children}
     </button>
   )
@@ -157,10 +156,10 @@ function BuilderButton({
     <button
       type="button"
       className={cn(
-        'moldy-builder-button',
-        tone === 'primary' && 'moldy-builder-button-primary',
-        tone === 'secondary' && 'moldy-builder-button-secondary',
-        tone === 'ghost' && 'moldy-builder-button-ghost',
+        buildStyle.button,
+        tone === 'primary' && buildStyle.buttonPrimary,
+        tone === 'secondary' && buildStyle.buttonSecondary,
+        tone === 'ghost' && buildStyle.buttonGhost,
         className,
       )}
       {...props}

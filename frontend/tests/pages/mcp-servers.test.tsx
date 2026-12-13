@@ -98,6 +98,18 @@ const health: HealthCheckEntry = {
 }
 
 describe('McpServersPage', () => {
+  it('offers retry instead of a first-use action on list failure', async () => {
+    const refetch = vi.fn()
+    mockUseMcpServers.mockReturnValue({
+      isLoading: false,
+      isError: true,
+      error: new Error('unavailable'),
+      refetch,
+    })
+    render(<McpServersPage />)
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect(refetch).toHaveBeenCalledTimes(1)
+  })
   beforeEach(() => {
     mockUseMcpServers.mockReturnValue({ data: [server], isLoading: false })
     mockUseMcpHealth.mockReturnValue({ data: [health] })

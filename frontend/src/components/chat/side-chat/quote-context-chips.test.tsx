@@ -31,7 +31,7 @@ describe('quote chip preview and editor', () => {
   it('shows source, role and the edited comment on hover after closing the editor', async () => {
     const user = userEvent.setup()
     render(<Harness />)
-    const chip = screen.getByRole('button', { name: 'quoteNumber' })
+    const chip = screen.getByRole('button', { name: /quoteNumber.*원문 일부/ })
     await user.hover(chip)
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('assistantMessage'))
     await user.click(chip)

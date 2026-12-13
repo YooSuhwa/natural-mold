@@ -1,0 +1,56 @@
+[
+  {
+    "id": "list",
+    "name": "목록",
+    "example": "frontend/src/app/skills/_components/skills-page-client.tsx",
+    "tree": "ResourcePage(title, action) → SearchFilterBar → 종류 버튼 그룹 → 결과 수 → DataTable 또는 행 목록",
+    "states": "접근 확인 → 오류 → 로딩 → 첫 사용 / 결과 없음 / 내용. 필터 변경 시 쪽과 선택을 재계산",
+    "mobile": "검색과 상태를 위아래로 배치. 768 미만과 사이드바가 본문을 좁히는 폭은 레이블이 있는 카드로 전환",
+    "test": "첫 사용 만들기 1개, 권한 없으면 0개. 조건 초기화와 상세 복귀 후 포커스·스크롤 유지"
+  },
+  {
+    "id": "settings",
+    "name": "설정",
+    "example": "frontend/src/features/organizations/components/organization-settings-content.tsx",
+    "tree": "PageHeader → SettingsSectionCard → FormFieldShell → Input / Switch → 상태 문구와 구역 저장",
+    "states": "권한별 읽기 전용, 변경 없음, 변경 중, 저장 중, 오류, 버전 충돌, 성공. 뒤로 이동은 변경 버리기 확인",
+    "mobile": "설명 아래에 입력과 오류. 스위치는 라벨 옆에 유지. 저장과 위험 동작 분리",
+    "test": "한 구역의 저장과 실패가 다른 구역의 변경을 지우지 않음. 재시도 중 중복 전송 0"
+  },
+  {
+    "id": "editor",
+    "name": "편집기",
+    "example": "frontend/src/app/workflows/[workflowId]/_components/workflow-editor-client.tsx",
+    "tree": "PageHeader → 단일 탭 줄 → 도구 모음 → 편집 영역 → 선택 항목 상세 → 저장 결과",
+    "states": "권한 없음, 복구 가능 초안, 초기 로딩, 유효성 오류, 저장 충돌, 완료. 캔버스 외 키보드 대안 제공",
+    "mobile": "탐색·내용·상세 중 한 패널만 표시. 패널 닫을 때 선택 및 확대 상태 보존",
+    "test": "편집 후 전환과 취소, 외부 변경, 재접속 때 선택 대상과 초안 보존. 캔버스 밖 가로 넘침 0"
+  },
+  {
+    "id": "chat",
+    "name": "대화",
+    "example": "frontend/src/components/chat/assistant-thread-composer.tsx",
+    "tree": "대화 제목 → 실행 진행 → 메시지 기록 → 승인·질문 → 작성기 → 부가 패널. 기존 assistant-ui 경계 유지",
+    "states": "연결 전, 전송, 스트리밍, 승인 대기, 중단, 실패, 재개, 완료. 메시지 본문 768, 빌더 896",
+    "mobile": "부가 패널을 시트로 전환. 가상 키보드 위에 작성기 유지. 새 메시지로 읽던 위치를 빼앗지 않음",
+    "test": "승인·거절·재개 후 실제 실행과 화면 상태 일치. IME 조합 중 전송 0. 작업별 낭독 1회"
+  },
+  {
+    "id": "wizard",
+    "name": "만들기",
+    "example": "frontend/src/app/agents/new/manual/page.tsx",
+    "tree": "PageHeader → 현재 단계와 전체 수 → 질문 / FormFieldShell → 검토 요약 → 이전과 다음",
+    "states": "시작, 입력, 검증 실패, 추천 없음, 확인, 저장 중, 복구, 완료. 홈은 만들기 시작점만 제공",
+    "mobile": "현재 단계 이름과 수만 노출. 단계 목록은 펼치기. 긴 설명은 본문에 유지",
+    "test": "이전·다음에 값 유지. 재개 시 같은 단계. 제출 1회. 버튼 문구와 실행 결과 일치"
+  },
+  {
+    "id": "state",
+    "name": "상태",
+    "example": "frontend/src/app/(auth)/login/page.tsx",
+    "tree": "앱 또는 인증 틀 → 하나의 h1 → 현재 상태와 이유 → 입력 또는 ApiErrorState / EmptyState → 가능한 다음 행동",
+    "states": "초기, 입력 오류, 로딩, 접근 불가, 재시도, 성공을 구분. 존재를 숨겨야 하면 같은 일반 안내",
+    "mobile": "한 열. 입력 키보드가 다음 행동과 오류를 가리지 않게 스크롤 허용",
+    "test": "입력 전 빨간 오류 0. 다시 시도 성공 후 상태 안내. 비공개 대상 이름 노출 0"
+  }
+]

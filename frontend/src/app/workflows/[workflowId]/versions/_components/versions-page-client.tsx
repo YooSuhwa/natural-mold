@@ -4,6 +4,7 @@ import { useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -55,6 +56,8 @@ function isStart(definition: WorkflowDefinition, nodeId: string): boolean {
 }
 
 export function VersionsPageClient({ workflowId }: { workflowId: string }) {
+  const locale = useLocale()
+
   const t = useTranslations('workflows.versions')
   const workflow = useWorkflow(workflowId)
   const versions = useWorkflowVersions(workflowId)
@@ -95,7 +98,7 @@ export function VersionsPageClient({ workflowId }: { workflowId: string }) {
                     ) : null}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {formatDisplayDateTime(version.published_at)}
+                    {formatDisplayDateTime(version.published_at, { locale })}
                   </span>
                 </button>
               </li>

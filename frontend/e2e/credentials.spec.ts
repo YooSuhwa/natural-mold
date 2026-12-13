@@ -1,6 +1,5 @@
 import { test, expect } from './fixtures'
 
-
 const FAKE_DEFINITIONS = [
   {
     key: 'openai',
@@ -58,9 +57,10 @@ test.describe('Credentials page', () => {
 
     await page.goto('/credentials')
 
-    await expect(page.getByRole('button', { name: '새 자격증명' })).toBeVisible()
-
-    await page.getByRole('button', { name: '새 자격증명' }).click()
+    const add = page.getByRole('button', { name: '자격증명 추가', exact: true })
+    await expect(add).toBeVisible()
+    await expect(page.getByRole('button', { name: '새 자격증명', exact: true })).toHaveCount(0)
+    await add.click()
 
     await expect(page.getByText('카탈로그에서 자격증명 종류를 선택하세요.')).toBeVisible()
     await page.getByText('OpenAI').click()

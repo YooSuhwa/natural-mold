@@ -226,6 +226,9 @@ export const handlers = [
     return HttpResponse.json(mockTriggerList)
   }),
 
+  http.get(`${API_BASE}/api/triggers/preview`, () =>
+    HttpResponse.json({ minimum_minutes: 15, next_runs: [] }),
+  ),
   http.get(`${API_BASE}/api/triggers/summary`, () => {
     return HttpResponse.json(mockTriggerSummary)
   }),

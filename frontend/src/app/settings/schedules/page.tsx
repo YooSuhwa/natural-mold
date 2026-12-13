@@ -23,6 +23,9 @@ import { DialogShell } from '@/components/shared/dialog-shell'
 import { ResourceListState } from '@/components/shared/resource-list-state'
 import { SearchFilterBar } from '@/components/shared/search-filter-bar'
 import { SettingsSectionCard } from '@/components/shared/settings-section-card'
+import { CreateSchedule } from '@/features/schedules/components/create-schedule'
+import { useScheduleSummary } from '@/features/schedules/lib/use-schedule-summary'
+import { scheduleInstant } from '@/features/schedules/lib/schedule-form-state'
 import { ScheduleDialog } from '@/features/schedules/components/schedule-dialog'
 import { ScheduleRunList } from '@/features/schedules/components/schedule-run-list'
 import {
@@ -39,10 +42,7 @@ import {
   useTriggerRuns,
   useUpdateTriggerGlobal,
 } from '@/lib/hooks/use-triggers'
-import {
-  formatScheduleCenterLabel,
-  getScheduleStatusVariant,
-} from '@/features/schedules/lib/cron-labels'
+import { getScheduleStatusVariant } from '@/features/schedules/lib/cron-labels'
 import type { AgentTrigger, TriggerCreateRequest, TriggerUpdateRequest } from '@/lib/types'
 import { SettingsShell } from '../_components/settings-shell'
 
@@ -65,15 +65,9 @@ export default function SchedulesPage() {
   const [historyTrigger, setHistoryTrigger] = useState<AgentTrigger | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<AgentTrigger | null>(null)
   const { data: runs, isLoading: runsLoading } = useTriggerRuns(historyTrigger?.id ?? null)
-  const scheduleLabels = useMemo(
-    () => ({
-      interval: (minutes: number) => t('format.interval', { minutes }),
-      oneTime: t('format.oneTime'),
-      cron: t('format.cron'),
-    }),
-    [t],
-  )
-
+  const scheduleSummary = useScheduleSummary()
+  const scheduleT = useTranslations('agent.schedule')
+  const [creating, setCreating] = useState(false)
   const totalUnread = useMemo(
     () =>
       (triggers ?? []).reduce(
@@ -106,7 +100,7 @@ export default function SchedulesPage() {
         trigger.input_message,
         trigger.agent_name,
         trigger.schedule_conversation_title,
-        formatScheduleCenterLabel(trigger, scheduleLabels),
+        scheduleSummary(trigger),
         t(`status.${trigger.status}`),
       ]
         .filter(Boolean)
@@ -114,7 +108,7 @@ export default function SchedulesPage() {
         .toLocaleLowerCase()
       return haystack.includes(normalizedQuery)
     })
-  }, [agentFilter, deferredSearchQuery, scheduleLabels, statusFilter, t, triggers])
+  }, [agentFilter, deferredSearchQuery, scheduleSummary, statusFilter, t, triggers])
   const hasActiveFilters =
     searchQuery.trim().length > 0 || statusFilter !== ALL_STATUSES || agentFilter !== ALL_AGENTS
   const triggerCount = triggers?.length ?? 0
@@ -124,12 +118,12 @@ export default function SchedulesPage() {
     [agentOptions],
   )
 
-  function formatDate(value: string | null) {
+  function formatDate(value: string | null, timeZone = historyTrigger?.timezone) {
     if (!value) return t('none')
-    return format.dateTime(new Date(value), {
+    return format.dateTime(scheduleInstant(value, 'UTC'), {
       dateStyle: 'medium',
       timeStyle: 'short',
-      timeZone: 'Asia/Seoul',
+      timeZone,
     })
   }
 
@@ -140,21 +134,19 @@ export default function SchedulesPage() {
     })
   }
 
-  function handleEdit(
+  async function handleEdit(
     payload: TriggerCreateRequest | { triggerId: string; data: TriggerUpdateRequest },
   ) {
     if (!editingTrigger) return
     const data = 'data' in payload ? payload.data : payload
-    updateTrigger.mutate(
-      { triggerId: editingTrigger.id, data },
-      { onSuccess: () => setEditingTrigger(null) },
-    )
+    await updateTrigger.mutateAsync({ triggerId: editingTrigger.id, data })
+    setEditingTrigger(null)
   }
 
   return (
     <SettingsShell wide>
       <div className="flex w-full flex-col gap-4">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <CalendarClockIcon className="size-4" />
@@ -164,6 +156,7 @@ export default function SchedulesPage() {
             <p className="mt-1 text-sm text-muted-foreground">{t('description')}</p>
           </div>
           <div className="flex gap-2">
+            <Button onClick={() => setCreating(true)}>{scheduleT('create')}</Button>
             <Badge variant="secondary">{t('badges.active', { count: activeCount })}</Badge>
             {totalUnread > 0 ? <Badge>{t('badges.unread', { count: totalUnread })}</Badge> : null}
           </div>
@@ -283,6 +276,11 @@ export default function SchedulesPage() {
                         <td className="px-4 py-3 align-top">
                           <div className="font-medium">{trigger.name}</div>
                           <div className="mt-1 max-w-xs truncate text-xs text-muted-foreground">
+                            {trigger.input_message === 'Cron trigger fired.' && (
+                              <span className="block whitespace-normal">
+                                {scheduleT('legacyPrompt')}
+                              </span>
+                            )}
                             {trigger.input_message}
                           </div>
                           {trigger.last_error ? (
@@ -295,24 +293,13 @@ export default function SchedulesPage() {
                         <td className="px-4 py-3 align-top">
                           <Link
                             href={`/agents/${trigger.agent_id}/settings`}
-                            className="text-primary-strong hover:underline"
+                            className="text-primary-strong-text hover:underline"
                           >
                             {trigger.agent_name ?? t('agentFallback')}
                           </Link>
                         </td>
                         <td className="px-4 py-3 align-top text-xs">
-                          <span
-                            className={
-                              trigger.trigger_type === 'one_time' ? undefined : 'font-mono'
-                            }
-                          >
-                            {formatScheduleCenterLabel(trigger, scheduleLabels)}
-                          </span>
-                          {trigger.trigger_type === 'one_time' ? (
-                            <div className="mt-1 text-muted-foreground">
-                              {formatDate(trigger.schedule_config.scheduled_at ?? null)}
-                            </div>
-                          ) : null}
+                          <span>{scheduleSummary(trigger)}</span>
                         </td>
                         <td className="px-4 py-3 align-top">
                           <Badge variant={getScheduleStatusVariant(trigger.status)}>
@@ -320,16 +307,16 @@ export default function SchedulesPage() {
                           </Badge>
                         </td>
                         <td className="px-4 py-3 align-top text-muted-foreground">
-                          {formatDate(trigger.next_run_at)}
+                          {formatDate(trigger.next_run_at, trigger.timezone)}
                         </td>
                         <td className="px-4 py-3 align-top text-muted-foreground">
-                          {formatDate(trigger.last_run_at)}
+                          {formatDate(trigger.last_run_at, trigger.timezone)}
                         </td>
                         <td className="px-4 py-3 align-top">
                           {trigger.schedule_conversation_id ? (
                             <Link
                               href={`/agents/${trigger.agent_id}/conversations/${trigger.schedule_conversation_id}`}
-                              className="inline-flex items-center gap-1 text-primary-strong hover:underline"
+                              className="inline-flex items-center gap-1 text-primary-strong-text hover:underline"
                             >
                               {trigger.schedule_conversation_title ??
                                 t('resultConversationFallback')}
@@ -407,6 +394,7 @@ export default function SchedulesPage() {
           </div>
         </SettingsSectionCard>
 
+        {creating && <CreateSchedule onClose={() => setCreating(false)} />}
         <ScheduleDialog
           open={!!editingTrigger}
           onOpenChange={(open) => !open && setEditingTrigger(null)}

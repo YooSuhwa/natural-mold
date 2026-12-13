@@ -34,7 +34,7 @@ export function LinkRequiredToggle({ id, name }: { readonly id: string; readonly
         aria-label={t('toggle', { name })}
         aria-describedby={labelId}
       />
-      <span id={labelId} className="moldy-ui-caption text-muted-foreground">
+      <span id={labelId} className="text-xs text-muted-foreground">
         {t('label')}
       </span>
     </span>

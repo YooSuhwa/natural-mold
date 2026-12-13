@@ -134,6 +134,7 @@ async def _conversation_responses_with_active_runs(
 @authz_policy(PRIVATE("conversations"))
 async def list_global_conversations_page(
     response: Response,
+    unread_only: bool = Query(False),
     limit: int = Query(30, ge=1, le=100),
     cursor: str | None = Query(None),
     q: str | None = Query(None, max_length=100),
@@ -146,7 +147,9 @@ async def list_global_conversations_page(
     titles = await VisibleTitles.for_list(db, context)
     try:
         items, next_cursor, has_more = await titles.page(
-            partial(chat_service.list_global_conversations_page, db, context),
+            partial(
+                chat_service.list_global_conversations_page, db, context, unread_only=unread_only
+            ),
             scope="global",
             limit=limit,
             cursor=cursor,

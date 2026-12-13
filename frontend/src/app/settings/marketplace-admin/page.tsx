@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { CheckCircle2Icon, ShieldIcon } from 'lucide-react'
@@ -25,6 +26,8 @@ import { formatMediumDate } from '@/lib/utils/format-relative-time'
 import { SettingsShell } from '../_components/settings-shell'
 
 export default function MarketplaceAdminPage() {
+  const locale = useLocale()
+
   const t = useTranslations('marketplace.moderation')
   const router = useRouter()
   const { data: user, isLoading: userLoading } = useSession()
@@ -101,7 +104,7 @@ export default function MarketplaceAdminPage() {
                     <div className="min-w-0 flex-1">
                       <Link
                         href={`/marketplace/${item.id}`}
-                        className="break-words text-sm font-medium hover:text-primary-strong"
+                        className="break-words text-sm font-medium hover:text-primary-strong-text"
                       >
                         {item.name}
                       </Link>
@@ -109,7 +112,7 @@ export default function MarketplaceAdminPage() {
                         <span>{item.resource_type}</span>
                         <span aria-hidden>·</span>
                         <span className="whitespace-nowrap">
-                          {formatMediumDate(item.created_at)}
+                          {formatMediumDate(item.created_at, locale)}
                         </span>
                       </p>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -163,7 +166,7 @@ export default function MarketplaceAdminPage() {
                   <span className="text-muted-foreground">{t('sync.lastUpdated')} </span>
                   <span className="font-medium">
                     {kSkillStatus.last_updated_at
-                      ? formatMediumDate(kSkillStatus.last_updated_at)
+                      ? formatMediumDate(kSkillStatus.last_updated_at, locale)
                       : '-'}
                   </span>
                 </p>

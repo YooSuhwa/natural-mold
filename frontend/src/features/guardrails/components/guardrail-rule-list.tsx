@@ -15,7 +15,7 @@ export function GuardrailRuleList({ rules }: { rules: readonly GuardrailRule[] }
         <li key={rule.id} className="flex flex-wrap items-center gap-2 py-2">
           <span className="min-w-0 flex-1 text-sm">{ruleLabel(rule.id)}</span>
           <Badge variant="secondary">{t(`action.${rule.action}`)}</Badge>
-          <span className="moldy-ui-caption text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {rule.stages.map((stage) => t(`stage.${stage}`)).join(' · ')}
           </span>
         </li>

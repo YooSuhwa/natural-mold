@@ -128,7 +128,7 @@ async def generate_system_prompt(
         "- 도구 호출 실패 시 1회 재시도 후 오류를 안내합니다.\n"
         "- 검색 결과가 없으면 키워드를 변경하여 재검색합니다.\n\n"
         "## Constraints\n"
-        f"- ALWAYS: {intent.response_tone}으로 응답\n"
+        f"- 답변 말투: {intent.response_tone}\n"
         "- NEVER: 확인되지 않은 정보를 사실처럼 전달하지 않는다\n\n"
         "## Out of Scope\n"
         "- 역할 범위를 벗어나는 요청은 정중히 거절하고, "

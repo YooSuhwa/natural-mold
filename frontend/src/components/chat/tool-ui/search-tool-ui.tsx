@@ -33,7 +33,7 @@ function SearchResultCard({ item }: { item: SearchResultItem }) {
   if (!title && !url) {
     return (
       <div className="rounded-lg border border-border/40 bg-background p-2">
-        <p className="moldy-ui-caption leading-relaxed text-foreground/80 line-clamp-3">
+        <p className="text-xs leading-relaxed text-foreground/80 line-clamp-3">
           {snippet ?? JSON.stringify(item)}
         </p>
       </div>
@@ -64,34 +64,30 @@ function SearchResultCard({ item }: { item: SearchResultItem }) {
                   href={url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="truncate moldy-ui-caption font-medium text-primary-strong hover:underline"
+                  className="truncate text-xs font-medium text-primary-strong-text hover:underline"
                 >
                   {title || url}
                 </a>
               ) : (
-                <span className="truncate moldy-ui-caption font-medium">{title}</span>
+                <span className="truncate text-xs font-medium">{title}</span>
               )}
               {url && <ExternalLinkIcon className="size-2.5 shrink-0 text-muted-foreground" />}
             </div>
           )}
-          {title && url && (
-            <div className="truncate moldy-ui-micro text-muted-foreground">{url}</div>
-          )}
-          {date && (
-            <div className="moldy-ui-micro text-muted-foreground">{t('published', { date })}</div>
-          )}
+          {title && url && <div className="truncate text-xs text-muted-foreground">{url}</div>}
+          {date && <div className="text-xs text-muted-foreground">{t('published', { date })}</div>}
           {item.price !== undefined && (
             <div className="mt-0.5 flex items-center gap-1.5" data-moldy-search-price="true">
-              <span className="moldy-ui-caption font-semibold text-foreground">
+              <span className="text-xs font-semibold text-foreground">
                 {t('price', { price: formatDisplayNumber(item.price) })}
               </span>
               {item.mall_name ? (
-                <span className="moldy-ui-micro text-muted-foreground">{item.mall_name}</span>
+                <span className="text-xs text-muted-foreground">{item.mall_name}</span>
               ) : null}
             </div>
           )}
           {snippet && (
-            <p className="mt-0.5 moldy-ui-caption leading-relaxed text-foreground/70 line-clamp-2">
+            <p className="mt-0.5 text-xs leading-relaxed text-foreground/70 line-clamp-2">
               {snippet}
             </p>
           )}
@@ -139,17 +135,17 @@ export function SearchRender({
   const hasBody = !isRunning && (items.length > 0 || Boolean(answer) || Boolean(errorMessage))
   const body = hasBody ? (
     <div className="space-y-1.5">
-      {errorMessage && <p className="moldy-ui-caption text-foreground">{errorMessage}</p>}
+      {errorMessage && <p className="text-xs text-foreground">{errorMessage}</p>}
       {answer ? (
         <div
           className="rounded-lg border border-primary-strong/25 bg-primary/5 p-2.5"
           data-moldy-search-answer="true"
         >
-          <div className="mb-1 flex items-center gap-1.5 moldy-ui-micro font-semibold uppercase tracking-wider text-primary-strong">
+          <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary-strong-text">
             <SparklesIcon className="size-3" aria-hidden />
             {t('answer')}
           </div>
-          <p className="moldy-ui-caption leading-relaxed text-foreground/85">{answer}</p>
+          <p className="text-xs leading-relaxed text-foreground/85">{answer}</p>
         </div>
       ) : null}
       {(toolName === 'research_search' ? items : items.slice(0, 5)).map((item, i) => (

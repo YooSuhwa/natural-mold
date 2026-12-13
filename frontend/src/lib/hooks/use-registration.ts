@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { notifyApprovals } from '@/lib/approval-attention'
 import { mcpApi } from '@/lib/api/mcp'
 import { toolsApi } from '@/lib/api/tools'
 import { approvalQueryKeys } from '@/lib/query-keys/approvals'
@@ -32,7 +33,10 @@ export function useRequestRegistration(type: RegistrationResourceType, id: strin
   return useMutation({
     mutationFn: () =>
       type === 'mcp_server' ? mcpApi.requestRegistration(id) : toolsApi.requestRegistration(id),
-    onSuccess: (status) => qc.setQueryData(statusKey(type, id), status),
+    onSuccess: (status) => {
+      qc.setQueryData(statusKey(type, id), status)
+      notifyApprovals('arrival')
+    },
     onSettled: () =>
       Promise.all([
         qc.invalidateQueries({

@@ -1,5 +1,6 @@
 import { webcrypto } from 'node:crypto'
-import { QueryClient } from '@tanstack/react-query'
+import { focusManager, QueryClient } from '@tanstack/react-query'
+import { act } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
 import type { ApprovalView } from '@/lib/types/approval'
@@ -146,8 +147,15 @@ describe('IndependentJobPanel', () => {
     expect(cancel).toHaveBeenCalledExactlyOnceWith(parentId, job.id)
   })
 
-  it('shows the model and, when expanded, the latest steps and the final answer', async () => {
-    const done = { ...job, status: 'completed' as const, model_name: 'GPT-5 mini' }
+  it('shows steps and results without exposing the model or job identifier', async () => {
+    const done = {
+      ...job,
+      status: 'completed' as const,
+      model_name: 'GPT-5 mini',
+      task_title: '업체 비교',
+      created_at: '2026-08-12T01:02:03Z',
+      ended_at: '2026-08-12T01:04:05Z',
+    }
     const progress = vi.spyOn(independentJobsApi, 'progress').mockResolvedValue({
       job: done,
       steps: ['web_search', 'read_file'],
@@ -164,11 +172,17 @@ describe('IndependentJobPanel', () => {
       />,
     )
     const row = screen.getByText('조사 담당').closest('li') as HTMLElement
-    expect(row).toHaveTextContent('모델 GPT-5 mini')
+    expect(row).not.toHaveTextContent('모델 GPT-5 mini')
+    expect(row).not.toHaveTextContent(job.id.slice(0, 8))
+    expect(row).toHaveTextContent('업체 비교')
+    expect(row).toHaveTextContent('2분 2초')
     expect(progress).not.toHaveBeenCalled()
     await user.click(within(row).getByRole('button', { name: '진행·결과 보기' }))
     expect(await within(row).findByText('세 곳을 비교했습니다.')).toBeVisible()
-    expect(row).toHaveTextContent('단계 4개 · 최근: web_search, read_file')
+    expect(row).not.toHaveTextContent(done.model_name)
+    expect(row).not.toHaveTextContent(job.id.slice(0, 8))
+    expect(row).toHaveTextContent('웹 검색')
+    expect(row).not.toHaveTextContent('read_file')
     expect(progress).toHaveBeenCalledWith(parentId, job.id, expect.anything())
     await user.click(within(row).getByRole('button', { name: '접기' }))
     expect(within(row).queryByText('세 곳을 비교했습니다.')).not.toBeInTheDocument()
@@ -251,15 +265,16 @@ describe('IndependentJobPanel', () => {
 
     expect(await screen.findByRole('heading', { name: '승인이 필요한 작업' })).toBeVisible()
     expect(list).toHaveBeenCalledWith('pending', parentId)
-    expect(screen.getByRole('heading', { name: `조사 담당 #${job.id.slice(0, 8)}` })).toBeVisible()
-    expect(screen.getByRole('group', { name: 'send_email 결정' })).toBeVisible()
-    expect(screen.getByText(/"to": "kim@example\.com"/)).toHaveTextContent('가격 조사 결과')
+    expect(screen.getByRole('heading', { name: '조사 담당' })).toBeVisible()
+    expect(screen.getByRole('group', { name: '메일 보내기 결정' })).toBeVisible()
+    expect(screen.getByText('kim@example.com')).toBeVisible()
+    expect(screen.getByText('가격 조사 결과')).toBeVisible()
+    await userEvent.setup().click(screen.getByRole('button', { name: '승인' }))
     expect(screen.getByRole('link', { name: '대화 열기' })).toHaveAttribute(
       'href',
       `/agents/${job.child_agent_id}/conversations/${job.child_conversation_id}`,
     )
 
-    await userEvent.setup().click(screen.getByRole('button', { name: '결정 보내기' }))
     await waitFor(() =>
       expect(decide).toHaveBeenCalledExactlyOnceWith('apr-mail', [{ type: 'approve' }]),
     )
@@ -292,10 +307,40 @@ describe('IndependentJobPanel', () => {
     )
 
     expect(await screen.findByRole('heading', { name: '메일 담당' })).toBeVisible()
-    await userEvent.setup().click(screen.getByRole('button', { name: '모두 거절' }))
+    await userEvent.setup().click(screen.getByRole('button', { name: '거절' }))
+    expect(decide).not.toHaveBeenCalled()
+    await userEvent.setup().click(screen.getByRole('button', { name: '거절 확인' }))
     await waitFor(() =>
       expect(decide).toHaveBeenCalledExactlyOnceWith('apr-mail', [{ type: 'reject' }]),
     )
+  })
+
+  it('hides a cached approval if access revalidation fails', async () => {
+    vi.spyOn(approvalsApi, 'list')
+      .mockResolvedValueOnce({ items: [mailRequest()] })
+      .mockRejectedValue(new Error('unavailable'))
+    const decide = vi.spyOn(approvalsApi, 'decide')
+    render(
+      <IndependentJobPanel
+        conversationId={parentId}
+        runId={runId}
+        list={{ ...base, jobs: [job] }}
+        onJob={vi.fn()}
+      />,
+    )
+    await screen.findByText('kim@example.com')
+    try {
+      await act(async () => {
+        focusManager.setFocused(false)
+        focusManager.setFocused(true)
+      })
+      await waitFor(() => expect(approvalsApi.list).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(screen.queryByText('kim@example.com')).toBeNull())
+      expect(screen.queryByRole('button', { name: '승인' })).toBeNull()
+      expect(decide).not.toHaveBeenCalled()
+    } finally {
+      focusManager.setFocused(undefined)
+    }
   })
 
   it('does not ask for approval requests while no task waits for one', async () => {

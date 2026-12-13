@@ -4,8 +4,10 @@ import type { ReactNode } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 import type { useTranslations } from 'next-intl'
 
+import { skillListStatus } from '@/lib/skill-state-filters'
+import { StatusChip } from '@/components/shared/status-chip'
+import { SkillName } from './skill-row-actions'
 import { OriginBadge } from '@/components/marketplace/badges/origin-badge'
-import { PublicationBadge } from '@/components/marketplace/badges/publication-badge'
 import { Badge } from '@/components/ui/badge'
 import { SkillEvaluationSummaryBadge } from '@/components/skill/skill-evaluation-summary-badge'
 import { SkillHealthBadge } from '@/components/skill/skill-health-badge'
@@ -14,19 +16,21 @@ import type { Skill } from '@/lib/types/skill'
 
 export function buildSkillColumns({
   t,
+  locale,
   actions,
 }: {
   t: ReturnType<typeof useTranslations<'skill'>>
+  locale: string
   actions: (skill: Skill) => ReactNode
 }): ColumnDef<Skill, unknown>[] {
   return [
     {
       accessorKey: 'name',
       header: t('columns.skill'),
-      cell: ({ row }) => (
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{row.original.name}</p>
-          <p className="moldy-ui-micro truncate font-mono text-muted-foreground">
+      cell: ({ row, table }) => (
+        <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
+          <SkillName skill={row.original} page={table.getState().pagination.pageIndex} />
+          <p className="text-xs truncate font-mono text-muted-foreground">
             {row.original.slug}
             {row.original.version ? ` · v${row.original.version}` : ''}
           </p>
@@ -37,7 +41,7 @@ export function buildSkillColumns({
       accessorKey: 'kind',
       header: t('columns.kind'),
       cell: ({ row }) => (
-        <Badge variant="secondary" className="moldy-ui-micro">
+        <Badge variant="secondary" className="text-xs">
           {t(`typeFilter.${row.original.kind}`)}
         </Badge>
       ),
@@ -46,13 +50,32 @@ export function buildSkillColumns({
       id: 'status',
       header: t('columns.status'),
       enableSorting: false,
-      cell: ({ row }) => (
-        <div className="flex flex-wrap items-center gap-1">
-          <SkillHealthBadge health={row.original.health} />
-          <OriginBadge summary={row.original.origin_summary} />
-          <PublicationBadge summary={row.original.publication_summary} />
-        </div>
-      ),
+      cell: ({ row }) => {
+        const status = skillListStatus(row.original)
+        return (
+          <div className="flex flex-wrap items-center gap-1">
+            {status ? (
+              <StatusChip
+                variant={
+                  status === 'evaluation_failed'
+                    ? 'error'
+                    : status === 'needs_credentials'
+                      ? 'auth_needed'
+                      : status === 'needs_rerun'
+                        ? 'degraded'
+                        : status === 'published'
+                          ? 'active'
+                          : 'unknown'
+                }
+                label={t('stateFilter.' + status)}
+              />
+            ) : (
+              <SkillHealthBadge health={row.original.health} />
+            )}
+            <OriginBadge summary={row.original.origin_summary} />
+          </div>
+        )
+      },
     },
     {
       id: 'evaluation',
@@ -75,8 +98,8 @@ export function buildSkillColumns({
       accessorKey: 'updated_at',
       header: t('columns.updatedAt'),
       cell: ({ row }) => (
-        <span className="moldy-ui-micro text-muted-foreground">
-          {formatDisplayDate(row.original.updated_at, { fallback: '' })}
+        <span className="text-xs text-muted-foreground">
+          {formatDisplayDate(row.original.updated_at, { locale, fallback: '' })}
         </span>
       ),
     },

@@ -127,10 +127,10 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
       return within(item as HTMLElement)
     }
     const moderation = await row('OpenAI 콘텐츠 모더레이션')
-    expect(moderation.getByText(/이 미들웨어 설정으로는 실행되지 않아요/)).toBeInTheDocument()
+    expect(moderation.getByText(/이 보조 기능 설정으로는 실행할 수 없어요/)).toBeInTheDocument()
     expect(moderation.getByText(/필수/)).toBeInTheDocument()
     const shell = await row('쉘 명령어 실행')
-    expect(shell.getByText(/이 미들웨어는 실행할 때 빠져요/)).toBeInTheDocument()
+    expect(shell.getByText(/이 보조 기능은 실행할 때 빠져요/)).toBeInTheDocument()
     expect(shell.getByText(/선택/)).toBeInTheDocument()
     expect(screen.queryByText(/관리자 점검을 기다리고 있어요/)).not.toBeInTheDocument()
   })

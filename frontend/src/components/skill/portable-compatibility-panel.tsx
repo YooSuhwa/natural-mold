@@ -149,7 +149,7 @@ export function PortableCompatibilityPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-semibold">{t('title')}</h4>
         {targets.length > 0 ? (
-          <span className="moldy-ui-micro text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {t('targetCount', { count: targets.length })}
           </span>
         ) : null}

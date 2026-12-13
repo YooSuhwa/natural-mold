@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl'
 import { MoldyChat } from '@/components/chat/moldy-chat'
 import { ChatRightRail } from '@/components/chat/right-rail/chat-right-rail'
 import { DialogShell } from '@/components/shared/dialog-shell'
+import { IconButton } from '@/components/shared/icon-button'
 import { Button } from '@/components/ui/button'
 import type { Agent } from '@/lib/types'
 import type { User } from '@/lib/types/user'
@@ -119,15 +120,15 @@ export function SideChatToggle() {
   const t = useTranslations('chat.sideChat')
   if (!workspace?.mainId) return null
   return (
-    <Button
+    <IconButton
       variant={workspace.open ? 'secondary' : 'ghost'}
       size="icon-sm"
-      aria-label={t('title')}
+      label={t('title')}
       aria-expanded={workspace.open}
       onClick={() => (workspace.open ? workspace.close() : workspace.show())}
     >
       <MessageSquarePlusIcon className="size-4" />
-    </Button>
+    </IconButton>
   )
 }
 

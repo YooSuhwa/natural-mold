@@ -13,7 +13,9 @@ from sqlalchemy import inspect, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.base import NO_VALUE
 
+from app.authz.conversation_run_scope import origin_conversation_scope
 from app.jobs import wake
+from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, RUN_TERMINAL_STATUSES, ConversationRun
 from app.services.conversation_run_creation import ALLOWED_TRANSITIONS, RunStatus, utc_now_naive
 from app.services.conversation_run_envelope_projection import project_owned_envelopes
@@ -99,6 +101,23 @@ async def transition_run(
         await clear_private_delivery(db, run)
     await project_owned_envelopes(db, run, api_answer=api_answer)
     await db.flush()
+    if (
+        status == "completed"
+        and run.run_source == "CHAT"
+        and run.source in {"chat", "start", "resume"}
+        and run.org_id
+        and run.tenant_id
+    ):
+        await db.execute(
+            update(Conversation)
+            .where(
+                origin_conversation_scope(run),
+                Conversation.source == "ui",
+                Conversation.last_activity_source == "user",
+                Conversation.agent_lifecycle_state != "purged",
+            )
+            .values(unread_count=Conversation.unread_count + 1, last_unread_at=run.completed_at)
+        )
     await observe_room_run(db, run, previous_status=previous_status)
     await wake.announce(db, run.id)
     conversation_id = inspect(run).attrs.conversation_id.loaded_value

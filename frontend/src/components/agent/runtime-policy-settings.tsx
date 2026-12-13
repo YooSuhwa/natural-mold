@@ -180,9 +180,9 @@ export function RuntimePolicySettings({
           <h3 id="runtime-policy-title" className="font-semibold">
             {t('title')}
           </h3>
-          <p className="moldy-ui-caption text-muted-foreground">{t('description')}</p>
+          <p className="text-xs text-muted-foreground">{t('description')}</p>
         </div>
-        <Badge variant="outline" className="moldy-ui-micro">
+        <Badge variant="outline" className="text-xs">
           {isRecommended ? t('sourceRecommended') : t('sourceCustom')}
         </Badge>
       </div>
@@ -218,7 +218,7 @@ export function RuntimePolicySettings({
           <div className="flex flex-col gap-2">
             <span className="font-medium">{t('todo.title')}</span>
             <div className="flex items-center justify-between gap-3">
-              <p className="moldy-ui-caption text-muted-foreground">{t('todo.description')}</p>
+              <p className="text-xs text-muted-foreground">{t('todo.description')}</p>
               <Switch
                 disabled={controlDisabled}
                 checked={value?.todo.enabled ?? true}
@@ -231,9 +231,7 @@ export function RuntimePolicySettings({
           <div className="flex flex-col gap-2">
             <span className="font-medium">{t('pastConversations.title')}</span>
             <div className="flex items-center justify-between gap-3">
-              <p className="moldy-ui-caption text-muted-foreground">
-                {t('pastConversations.description')}
-              </p>
+              <p className="text-xs text-muted-foreground">{t('pastConversations.description')}</p>
               <Switch
                 disabled={controlDisabled || pastBlock !== null}
                 checked={value?.reference?.past_conversations ?? true}
@@ -243,14 +241,14 @@ export function RuntimePolicySettings({
               />
             </div>
             {pastBlock ? (
-              <SettingBlockNote id={pastNoteId} block={pastBlock} className="moldy-ui-caption" />
+              <SettingBlockNote id={pastNoteId} block={pastBlock} className="text-xs" />
             ) : null}
           </div>
 
           <div className="flex flex-col gap-2">
             <span className="font-medium">{t('conversationMessages.title')}</span>
             <div className="flex items-center justify-between gap-3">
-              <p className="moldy-ui-caption text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {t('conversationMessages.description')}
               </p>
               <Switch
@@ -262,18 +260,14 @@ export function RuntimePolicySettings({
               />
             </div>
             {messagesBlock ? (
-              <SettingBlockNote
-                id={messagesNoteId}
-                block={messagesBlock}
-                className="moldy-ui-caption"
-              />
+              <SettingBlockNote id={messagesNoteId} block={messagesBlock} className="text-xs" />
             ) : null}
           </div>
 
           <div className="flex flex-col gap-2">
             <span className="font-medium">{t('goals.title')}</span>
             <div className="flex items-center justify-between gap-3">
-              <p className="moldy-ui-caption text-muted-foreground">{t('goals.description')}</p>
+              <p className="text-xs text-muted-foreground">{t('goals.description')}</p>
               <Switch
                 disabled={controlDisabled || goalsBlock !== null}
                 checked={value?.goals?.enabled ?? true}
@@ -284,20 +278,18 @@ export function RuntimePolicySettings({
               />
             </div>
             {goalsBlock ? (
-              <SettingBlockNote id={goalsNoteId} block={goalsBlock} className="moldy-ui-caption" />
+              <SettingBlockNote id={goalsNoteId} block={goalsBlock} className="text-xs" />
             ) : null}
           </div>
 
           <div className="flex flex-col gap-2">
             <span className="font-medium">{t('asyncSubagents.title')}</span>
-            <p className="moldy-ui-caption text-muted-foreground">
-              {t('asyncSubagents.description')}
-            </p>
+            <p className="text-xs text-muted-foreground">{t('asyncSubagents.description')}</p>
             {asyncBlock ? (
-              <SettingBlockNote id={asyncNoteId} block={asyncBlock} className="moldy-ui-caption" />
+              <SettingBlockNote id={asyncNoteId} block={asyncBlock} className="text-xs" />
             ) : null}
             {subAgents.length === 0 ? (
-              <p className="moldy-ui-caption text-muted-foreground">{t('asyncSubagents.empty')}</p>
+              <p className="text-xs text-muted-foreground">{t('asyncSubagents.empty')}</p>
             ) : (
               <ul className="flex flex-col gap-2">
                 {subAgents.map((agent) => {
@@ -311,7 +303,7 @@ export function RuntimePolicySettings({
                     >
                       <div className="flex items-center justify-between gap-3">
                         <span className="min-w-0 truncate font-medium">{agent.name}</span>
-                        <span className="flex shrink-0 items-center gap-2 moldy-ui-caption">
+                        <span className="flex shrink-0 items-center gap-2 text-xs">
                           {t('asyncSubagents.allow')}
                           <Switch
                             disabled={asyncDisabled}
@@ -329,7 +321,7 @@ export function RuntimePolicySettings({
                       </div>
                       {entry ? (
                         <>
-                          <div className="flex items-center justify-between gap-3 moldy-ui-caption">
+                          <div className="flex items-center justify-between gap-3 text-xs">
                             {t('asyncSubagents.notifyParent')}
                             <Switch
                               disabled={asyncDisabled}
@@ -343,7 +335,7 @@ export function RuntimePolicySettings({
                               })}
                             />
                           </div>
-                          <div className="flex items-center justify-between gap-3 moldy-ui-caption">
+                          <div className="flex items-center justify-between gap-3 text-xs">
                             <label htmlFor={strategyId}>{t('asyncSubagents.updateStrategy')}</label>
                             <select
                               id={strategyId}
@@ -379,7 +371,7 @@ export function RuntimePolicySettings({
 
           <fieldset className="flex flex-col gap-2">
             <legend className="font-medium">{t('filesystem.title')}</legend>
-            <p className="moldy-ui-caption text-muted-foreground">{t('filesystem.description')}</p>
+            <p className="text-xs text-muted-foreground">{t('filesystem.description')}</p>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -404,9 +396,7 @@ export function RuntimePolicySettings({
 
           <fieldset className="flex flex-col gap-2">
             <legend className="font-medium">{t('summarization.title')}</legend>
-            <p className="moldy-ui-caption text-muted-foreground">
-              {t('summarization.description')}
-            </p>
+            <p className="text-xs text-muted-foreground">{t('summarization.description')}</p>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -432,10 +422,7 @@ export function RuntimePolicySettings({
               </Button>
             </div>
             {!contextWindowAvailable ? (
-              <p
-                id={balancedHelpId}
-                className="moldy-status-surface moldy-status-warn p-2 moldy-ui-caption"
-              >
+              <p id={balancedHelpId} className="moldy-status-surface moldy-status-warn p-2 text-xs">
                 {invalidBalancedSelection
                   ? t('summarization.invalidCurrent')
                   : t('summarization.unavailable')}
@@ -445,7 +432,7 @@ export function RuntimePolicySettings({
         </fieldset>
       </div>
 
-      <p className="moldy-status-surface p-2 moldy-ui-caption">
+      <p className="moldy-status-surface p-2 text-xs">
         {surface === 'existing-agent' ? t('notice.existingAgent') : t('notice.newAgent')}
       </p>
     </section>

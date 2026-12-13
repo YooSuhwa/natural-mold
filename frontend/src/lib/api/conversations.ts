@@ -13,9 +13,12 @@ import type {
   MessagesEnvelope,
 } from '@/lib/types'
 
-function buildConversationPageSearch(params?: ConversationPageParams): string {
+function buildConversationPageSearch(
+  params?: ConversationPageParams & { unread_only?: boolean },
+): string {
   const search = new URLSearchParams()
   if (typeof params?.limit === 'number') search.set('limit', String(params.limit))
+  if (params?.unread_only) search.set('unread_only', 'true')
   if (params?.cursor) search.set('cursor', params.cursor)
   if (params?.q) search.set('q', params.q)
   if (params?.sort) search.set('sort', params.sort)
@@ -35,7 +38,7 @@ export const conversationsApi = {
     apiFetch<ConversationListEnvelope>(
       `/api/agents/${agentId}/conversations/page${buildConversationPageSearch(params)}`,
     ),
-  globalPage: (params?: ConversationPageParams) =>
+  globalPage: (params?: ConversationPageParams & { unread_only?: boolean }) =>
     apiFetch<ConversationWithAgentListEnvelope>(
       `/api/conversations/page${buildConversationPageSearch(params)}`,
     ),

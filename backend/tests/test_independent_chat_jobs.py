@@ -118,6 +118,8 @@ async def test_replaying_handoff_after_parent_finishes_keeps_one_durable_child(
     assert child is not None and child.source == "independent_job"
     assert child.user_id == TEST_USER_ID and child.agent_id == job_request.target_id
     assert child.id != job_request.conversation_id
+    assert first.task_title == child.title and first.task_title
+    assert first.created_at and first.ended_at is None
     run = await db.get(ConversationRun, first.child_run_id)
     assert run is not None and run.status == "queued" and run.is_active
     assert run.runtime_policy_hash == child.runtime_policy_hash

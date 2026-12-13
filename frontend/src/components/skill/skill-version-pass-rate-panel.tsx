@@ -44,7 +44,7 @@ export function SkillVersionPassRatePanel({ skillId }: { readonly skillId: strin
       data-testid="skill-version-pass-rate-panel"
     >
       <h3 className="text-sm font-semibold">{t('title')}</h3>
-      <p className="mt-1 moldy-ui-micro text-muted-foreground">{t('hint')}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{t('hint')}</p>
       <div className="mt-3">
         <SkillMetricBarList rows={rows} testId="skill-version-pass-rate-bars" />
       </div>

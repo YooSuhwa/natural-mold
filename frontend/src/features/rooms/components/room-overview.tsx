@@ -67,7 +67,7 @@ export function RoomOverview({ room }: { room: RoomDetail }) {
             items={modes.map((value) => ({ value, label: t(`modes.${value}`) }))}
           >
             <SelectTrigger aria-label={t('responseMode')}>
-              <SelectValue />
+              <SelectValue>{t(`modes.${room.response_mode}`)}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               {modes.map((value) => (

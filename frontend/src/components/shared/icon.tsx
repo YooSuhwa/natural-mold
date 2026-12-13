@@ -246,14 +246,14 @@ export function DomainIconTile({
   return (
     <div
       className={cn(
-        'flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary-strong',
+        'flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary-strong-text',
         className,
       )}
     >
       <DomainIcon
         iconId={iconId}
         fallback={fallback}
-        className={cn('size-5 text-primary-strong', iconClassName)}
+        className={cn('size-5 text-primary-strong-text', iconClassName)}
       />
     </div>
   )
@@ -293,13 +293,13 @@ export function DomainIconPicker({
               'hover:border-primary/40 hover:bg-muted hover:text-foreground',
               'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
               selected &&
-                'border-primary/40 bg-primary/15 text-primary-strong ring-1 ring-primary/25',
+                'border-primary/40 bg-primary/15 text-primary-strong-text ring-1 ring-primary/25',
               disabled && 'cursor-not-allowed opacity-50',
             )}
           >
             <DomainIcon
               iconId={option.id}
-              className={cn('size-4', selected ? 'text-primary-strong' : 'text-current')}
+              className={cn('size-4', selected ? 'text-primary-strong-text' : 'text-current')}
             />
           </button>
         )

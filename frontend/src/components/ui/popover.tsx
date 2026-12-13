@@ -2,6 +2,7 @@
 
 import { Popover as Primitive } from '@base-ui/react/popover'
 import { cn } from '@/lib/utils'
+import { useDesignScope } from './design-scope'
 
 export const Popover = Primitive.Root
 export const PopoverTrigger = Primitive.Trigger
@@ -25,13 +26,14 @@ export function PopoverContent({
         sideOffset={8}
         collisionPadding={12}
         positionMethod="fixed"
-        className="isolate z-50"
+        className="isolate z-overlay-menu"
       >
         <Primitive.Popup
+          data-moldy-pilot={useDesignScope()}
           {...props}
           className={cn(
             'moldy-popover max-w-[calc(100vw-1.5rem)] bg-popover text-popover-foreground',
-            'transition-opacity duration-150 motion-reduce:transition-none data-starting-style:opacity-0 data-ending-style:opacity-0',
+            'transition-opacity duration-base motion-reduce:transition-none data-starting-style:opacity-0 data-ending-style:opacity-0',
             className,
           )}
         >

@@ -15,6 +15,7 @@ import { useSkillBuilderSession } from '@/lib/hooks/use-skill-builder'
 import type { Message } from '@/lib/types'
 import type { SkillBuilderSession } from '@/lib/types/skill-builder'
 import { Button } from '@/components/ui/button'
+import { AgentSettingsTarget } from '../conversation-context'
 import { ToolIconProvider } from '../tool-ui/tool-icon-context'
 import { SkillBuilderTryHint } from './skill-builder-try-hint'
 import { ChatRuntimeSection } from '../chat-runtime-section'
@@ -102,12 +103,11 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
     conversation && !readOnly,
   )
   const steer = props.features?.steer ?? preset !== 'skillBuilder'
+  const tBuilder = useTranslations('skill.builderChat')
+  const firstRequest = resolveAutoFirstMessage(props.skillSession, failed ? undefined : envelope)
   const composerHint = props.skillSession ? (
     <>
-      <SkillBuilderAutoRequest
-        key={conversationId}
-        text={resolveAutoFirstMessage(props.skillSession, failed ? undefined : envelope)}
-      />
+      <SkillBuilderAutoRequest key={conversationId} text={firstRequest} />
       <SkillBuilderTryHint />
     </>
   ) : jobs.data?.items.length || evidence.data?.items.length ? (
@@ -137,36 +137,64 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
             : []
         }
       >
-        <ChatRuntimeSection
-          chatPreset={preset}
-          activeConversationId={conversationId}
-          agentId={agentId}
-          activeRun={envelope?.active_run ?? null}
-          latestRun={envelope?.latest_run ?? null}
-          agentImageUrl={agent?.image_url}
-          agentName={props.agentName ?? agent?.name}
-          attachmentAdapter={attachments && !readOnly ? uploadAdapter : undefined}
-          feedbackAdapter={conversation && !readOnly ? feedback : undefined}
-          enableRunSteer={steer && !readOnly}
-          enableMessageQueue={props.features?.queue}
-          compact={preset === 'quote'}
-          readOnlyConversation={readOnly}
-          showContextGauge={conversation}
-          contextWindow={agent?.model?.context_window}
-          modelName={agent?.model?.display_name}
-          linkedSkills={agent?.skills}
-          messages={messages}
-          user={props.user ?? user}
-          threadHeader={props.threadHeader}
-          emptyContent={props.emptyContent}
-          composerHint={composerHint}
-          commandActions={props.commandActions}
-          onHistoryDisplay={onHistoryDisplay}
-          onStreamEnd={handleEnd}
-          onBeforeNewMessage={props.onBeforeNewMessage}
-          onNewMessageAccepted={props.onNewMessageAccepted}
-          onRuntimeStatusChange={props.onRuntimeStatusChange ?? idle}
-        />
+        <AgentSettingsTarget
+          value={
+            conversation &&
+            !readOnly &&
+            agent?.id === agentId &&
+            agent.my_permissions?.includes('can_view_config')
+              ? `/agents/${encodeURIComponent(agentId)}/settings`
+              : null
+          }
+        >
+          <ChatRuntimeSection
+            chatPreset={preset}
+            activeConversationId={conversationId}
+            agentId={agentId}
+            activeRun={envelope?.active_run ?? null}
+            latestRun={envelope?.latest_run ?? null}
+            agentImageUrl={agent?.image_url}
+            agentName={props.agentName ?? agent?.name}
+            attachmentAdapter={attachments && !readOnly ? uploadAdapter : undefined}
+            feedbackAdapter={conversation && !readOnly ? feedback : undefined}
+            enableRunSteer={steer && !readOnly}
+            enableMessageQueue={props.features?.queue}
+            compact={preset === 'quote'}
+            readOnlyConversation={readOnly}
+            showContextGauge={conversation}
+            contextWindow={agent?.model?.context_window}
+            modelName={agent?.model?.display_name}
+            linkedSkills={agent?.skills}
+            messages={messages}
+            user={props.user ?? user}
+            threadHeader={props.threadHeader}
+            emptyContent={
+              props.skillSession && failed ? (
+                <div role="alert">
+                  {tBuilder('sessionUnavailableTitle')}
+                  <Button onClick={retry}>{tBuilder('retryHistory')}</Button>
+                </div>
+              ) : firstRequest ? (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="py-6 text-center text-sm text-muted-foreground"
+                >
+                  {tBuilder('sending')}
+                </p>
+              ) : (
+                props.emptyContent
+              )
+            }
+            composerHint={composerHint}
+            commandActions={props.commandActions}
+            onHistoryDisplay={onHistoryDisplay}
+            onStreamEnd={handleEnd}
+            onBeforeNewMessage={props.onBeforeNewMessage}
+            onNewMessageAccepted={props.onNewMessageAccepted}
+            onRuntimeStatusChange={props.onRuntimeStatusChange ?? idle}
+          />
+        </AgentSettingsTarget>
       </DocumentRetries>
     </EvidenceConversation>
   )

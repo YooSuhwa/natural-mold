@@ -9,6 +9,7 @@ import { announceHealthResult } from '@/lib/health-check-toast'
 import { useCredentials } from '@/lib/hooks/use-credentials'
 import { filterLlmCredentials, resolveCredentialForModel } from '@/lib/utils/credential-resolution'
 
+import { ApiErrorState } from '@/components/shared/api-error-state'
 import { Button } from '@/components/ui/button'
 import { ResourcePage, ResourcePanel } from '@/components/shared/resource-layout'
 import { DataTable, type FilterDef } from '@/components/ui/data-table'
@@ -21,7 +22,7 @@ import { useModels } from '@/lib/hooks/use-models'
 import { useSession } from '@/lib/auth/session'
 import { useModelHealth, useRunHealthCheck } from '@/lib/hooks/use-health'
 import type { Model } from '@/lib/types/model'
-import type { HealthCheckEntry } from '@/lib/types/health'
+import type { HealthSummaryEntry } from '@/lib/types/health'
 import { SettingsShell } from '../_components/settings-shell'
 import { modelHasAnyRanking } from './_components/model-catalog-cells'
 import { useModelCatalogColumns } from './_components/model-catalog-columns'
@@ -43,7 +44,13 @@ export default function ModelsPage() {
   const [showHidden, setShowHidden] = useState(true)
   const showOperatorControls = sessionHydrated && isSuper
   const effectiveShowHidden = showOperatorControls && showHidden
-  const { data: models, isLoading } = useModels({
+  const {
+    data: models,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useModels({
     includeHidden: effectiveShowHidden,
     kind: 'all',
   })
@@ -65,7 +72,7 @@ export default function ModelsPage() {
   }, [allModels, onlyWithRanking])
 
   const healthByModel = useMemo(() => {
-    const map = new Map<string, HealthCheckEntry>()
+    const map = new Map<string, HealthSummaryEntry>()
     ;(healthEntries ?? []).forEach((h) => map.set(h.target_id, h))
     return map
   }, [healthEntries])
@@ -104,40 +111,56 @@ export default function ModelsPage() {
     return Array.from(set).sort()
   }, [data])
 
-  const columns = useModelCatalogColumns({
+  const available = useModelCatalogColumns({
     healthByModel,
     checkPending: runHealthCheck.isPending,
     onCheckNow: handleCheckNow,
     onTest: setTesting,
   })
 
+  const hasHealth = allModels.some((m) => !!healthByModel.get(m.id)?.checked_at)
+  const columns = useMemo(
+    () =>
+      available.filter((c) => {
+        if (c.id === 'health') return hasHealth
+        if (c.id === 'cost')
+          return allModels.some(
+            (m) => m.cost_per_input_token != null || m.cost_per_output_token != null,
+          )
+        if (c.id === 'context_window') return allModels.some((m) => !!m.context_window)
+        if (c.id === 'benchmarks') return allModels.some(modelHasAnyRanking)
+        return true
+      }),
+    [available, allModels, hasHealth],
+  )
   const filters = useMemo<FilterDef[]>(
-    () => [
-      {
-        columnId: 'provider',
-        label: t('provider'),
-        options: providerOptions.map((p) => ({ value: p, label: p })),
-      },
-      {
-        columnId: 'source',
-        label: t('catalog.columns.source'),
-        options: sourceOptions.map((s) => ({
-          value: s,
-          label: s.charAt(0).toUpperCase() + s.slice(1),
-        })),
-      },
-      {
-        columnId: 'health',
-        label: t('catalog.columns.status'),
-        options: [
-          { value: 'healthy', label: t('catalog.health.healthy') },
-          { value: 'degraded', label: t('catalog.health.degraded') },
-          { value: 'unhealthy', label: t('catalog.health.unhealthy') },
-          { value: 'unknown', label: t('catalog.health.unknown') },
-        ],
-      },
-    ],
-    [providerOptions, sourceOptions, t],
+    () =>
+      [
+        {
+          columnId: 'provider',
+          label: t('provider'),
+          options: providerOptions.map((p) => ({ value: p, label: p })),
+        },
+        {
+          columnId: 'source',
+          label: t('catalog.columns.source'),
+          options: sourceOptions.map((s) => ({
+            value: s,
+            label: s.charAt(0).toUpperCase() + s.slice(1),
+          })),
+        },
+        {
+          columnId: 'health',
+          label: t('catalog.columns.status'),
+          options: [
+            { value: 'healthy', label: t('catalog.health.healthy') },
+            { value: 'degraded', label: t('catalog.health.degraded') },
+            { value: 'unhealthy', label: t('catalog.health.unhealthy') },
+            { value: 'unknown', label: t('catalog.health.unknown') },
+          ],
+        },
+      ].filter((f) => f.columnId !== 'health' || hasHealth),
+    [providerOptions, sourceOptions, t, hasHealth],
   )
 
   const toolbar = (
@@ -160,7 +183,7 @@ export default function ModelsPage() {
         variant="embedded"
         contentClassName="pb-20"
         action={
-          showOperatorControls ? (
+          showOperatorControls && !isError && models?.length !== 0 ? (
             <Button onClick={() => setAddOpen(true)}>
               <Plus className="size-4" />
               {t('catalog.new')}
@@ -170,7 +193,9 @@ export default function ModelsPage() {
       >
         <ResourcePanel>
           <ResourcePanel.Body className="bg-background/25">
-            {!isLoading && allModels.length === 0 ? (
+            {isError ? (
+              <ApiErrorState error={error} onRetry={() => void refetch()} />
+            ) : !isLoading && allModels.length === 0 ? (
               <EmptyState
                 iconId="model"
                 title={t('catalog.empty.title')}
@@ -199,6 +224,8 @@ export default function ModelsPage() {
                   )
                 }}
                 filters={filters}
+                compactRows
+                getRowLabel={(model) => model.display_name}
                 enableRowSelection
                 onRowSelectionChange={setSelected}
                 toolbar={toolbar}

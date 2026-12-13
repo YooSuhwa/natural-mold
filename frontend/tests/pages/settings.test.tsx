@@ -142,7 +142,9 @@ describe('settings pages', () => {
     render(<SecuritySettingsPage />)
 
     expect(screen.getByRole('heading', { name: '보안' })).toBeInTheDocument()
-    expect(screen.getByText('비밀번호 변경과 세션 관리는 준비 중입니다.')).toBeInTheDocument()
+    expect(
+      screen.getByText('비밀번호 변경과 세션 관리는 아직 지원하지 않아요.'),
+    ).toBeInTheDocument()
   })
 
   it('renders appearance and language settings', async () => {
@@ -189,7 +191,7 @@ describe('settings pages', () => {
     render(<AgentApiSettingsPage />)
 
     expect(
-      screen.getByText('API 배포에는 에이전트 고정 credential 사용 방식이 필요합니다.'),
+      screen.getByText('API 배포에는 에이전트 고정 자격증명 사용 방식이 필요합니다.'),
     ).toBeInTheDocument()
     expect(screen.queryByText('API deployment requires fixed identity.')).not.toBeInTheDocument()
   })

@@ -18,7 +18,7 @@ export function SettingsFormMode({ agentId, draft, actions }: SettingsFormModePr
     <fieldset
       disabled={!canEdit}
       data-testid="agent-settings-form"
-      className="flex min-h-0 flex-1 flex-col"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <FormMode
         systemPrompt={draft.systemPrompt}

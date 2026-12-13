@@ -134,7 +134,7 @@ export function SkillSettingsSections({
             <Button
               type="button"
               variant="ghost"
-              className="ml-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+              className="ml-auto text-status-danger-text hover:bg-status-danger-bg hover:text-status-danger-text"
               onClick={() => setConfirmingDelete(true)}
             >
               <Trash2 className="size-4" />
@@ -142,7 +142,7 @@ export function SkillSettingsSections({
             </Button>
           ) : null}
         </div>
-        <p className="moldy-ui-micro text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t('deleteHint', { count: skill.used_by_count })}
         </p>
       </SettingsSection>

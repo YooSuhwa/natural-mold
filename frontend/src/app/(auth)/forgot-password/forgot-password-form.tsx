@@ -71,12 +71,12 @@ export function ForgotPasswordForm() {
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <Link
           href="/login"
-          className="text-primary-strong hover:underline"
+          className="text-primary-strong-text hover:underline"
           onClick={() => rememberRecoveryEmail('')}
         >
           {t('login')}
         </Link>
-        <a href="mailto:support@moldyai.com" className="text-primary-strong hover:underline">
+        <a href="mailto:support@moldyai.com" className="text-primary-strong-text hover:underline">
           {t('support')}
         </a>
       </div>

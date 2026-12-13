@@ -336,6 +336,7 @@ export function useRunSteerSubmission(
     send,
     disabled,
     ready: !disabled,
+    held: Boolean(approvalRunId),
     submitting: submit.isPending,
     visible: enabled && (isRunning || Boolean(approvalRunId) || retryOriginal),
     retryOriginal,

@@ -18,7 +18,7 @@ describe('CollapsiblePill', () => {
     expect(renderBody).not.toHaveBeenCalled()
     expect(screen.queryByText('무거운 결과')).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Expand' }))
+    await userEvent.click(screen.getByRole('button', { name: '펼치기' }))
 
     expect(renderBody).toHaveBeenCalledTimes(1)
     expect(screen.getByText('무거운 결과')).toBeInTheDocument()
@@ -37,10 +37,11 @@ describe('CollapsiblePill', () => {
       />,
     )
 
-    expect(screen.getByText('large_result_tool')).toBeInTheDocument()
+    expect(screen.getByText('도구 실행')).toBeInTheDocument()
+    expect(screen.queryByText('large_result_tool')).toBeNull()
     expect(screen.queryByText('ok')).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Expand' }))
+    await userEvent.click(screen.getByRole('button', { name: '펼치기' }))
 
     expect(screen.getByText(/직렬화할 수 없는 결과/)).toBeInTheDocument()
   })
@@ -59,7 +60,7 @@ describe('CollapsiblePill', () => {
       />,
     )
 
-    await userEvent.click(screen.getByRole('button', { name: 'Expand' }))
+    await userEvent.click(screen.getByRole('button', { name: '펼치기' }))
     const stringifyCallsAfterExpand = stringifySpy.mock.calls.length
 
     rerender(

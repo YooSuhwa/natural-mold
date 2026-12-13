@@ -132,8 +132,19 @@ export function useMessageRunSummary(
     queryClient,
   ])
 
-  const query = useConversationRun(conversationId ?? '', runId, Boolean(conversationId && runId))
-  const run = query.data
+  const index = messageId ? visibleMessageIds.lastIndexOf(messageId) : -1
+  const laterOwner =
+    runId &&
+    index >= 0 &&
+    visibleMessageIds
+      .slice(index + 1)
+      .some((id) => runIdForMessage(linksQuery.data ?? [], id) === runId)
+  const query = useConversationRun(
+    conversationId ?? '',
+    runId,
+    Boolean(conversationId && runId && !laterOwner),
+  )
+  const run = laterOwner ? undefined : query.data
   return {
     summary: run
       ? buildPersistedRunSummary(

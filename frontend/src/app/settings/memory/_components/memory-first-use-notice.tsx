@@ -34,7 +34,7 @@ export function MemoryFirstUseNotice({ onChooseMode }: { onChooseMode: () => voi
       className="moldy-muted-panel flex items-start gap-3 p-4"
       data-testid="memory-first-use-notice"
     >
-      <InfoIcon className="mt-0.5 size-4 shrink-0 text-primary-strong" aria-hidden />
+      <InfoIcon className="mt-0.5 size-4 shrink-0 text-primary-strong-text" aria-hidden />
       <div className="min-w-0 flex-1 space-y-2">
         <p className="text-sm font-medium text-foreground">{t('title')}</p>
         <p className="text-sm leading-6 text-muted-foreground">{t('description')}</p>

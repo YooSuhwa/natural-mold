@@ -27,7 +27,12 @@ from app.schemas.conversation import (
     MessagesEnvelope,
     TokenUsageBreakdown,
 )
-from app.schemas.conversation_graph_input import INBOX_AUTHOR, INBOX_STEER_AUTHOR, STEER_AUTHOR
+from app.schemas.conversation_graph_input import (
+    GOAL_AUTHOR,
+    INBOX_AUTHOR,
+    INBOX_STEER_AUTHOR,
+    STEER_AUTHOR,
+)
 from app.schemas.conversation_run import ConversationRunMetricsResponse, ConversationRunResponse
 
 _INPUT_STATUS = {"claimed", "pending", "failed", "canceled"}
@@ -372,7 +377,7 @@ class _HistoryProjection:
                 content = await self.text(body)
                 name = (
                     message.name
-                    if message.name in (INBOX_AUTHOR, STEER_AUTHOR, INBOX_STEER_AUTHOR)
+                    if message.name in (GOAL_AUTHOR, INBOX_AUTHOR, STEER_AUTHOR, INBOX_STEER_AUTHOR)
                     else None
                 )
                 messages.append(UserMessage(id=message.id, content=content, name=name))

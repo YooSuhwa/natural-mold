@@ -32,7 +32,7 @@ export function OrgMultiSelect({
 
   return (
     <fieldset className="space-y-2">
-      <legend className="moldy-ui-label text-foreground">{legend}</legend>
+      <legend className="text-xs text-foreground">{legend}</legend>
       {allowAll ? (
         <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={all} onCheckedChange={(checked) => onChange(checked ? null : [])} />

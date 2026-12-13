@@ -5,6 +5,7 @@ import { Handle, Position } from '@xyflow/react'
 import { PlusIcon, TrashIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
+import { IconButton } from '@/components/shared/icon-button'
 import { Button } from '@/components/ui/button'
 import { ToolsSkillsDialog } from '../dialogs/tools-skills-dialog'
 import type { Skill } from '@/lib/types'
@@ -33,14 +34,19 @@ export function SkillsNode({ data }: { data: SkillsNodeData }) {
       />
       <div className="moldy-flow-node nowheel w-56">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <span className="moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t('nodes.skills')}
           </span>
           <div className="flex items-center gap-0.5">
-            <Button variant="ghost" size="icon-xs" onClick={() => setDialogOpen(true)}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t('addSkillsDialog.title')}
+              onClick={() => setDialogOpen(true)}
+            >
               <PlusIcon className="size-3" />
             </Button>
-            <Button variant="ghost" size="xs" disabled className="moldy-ui-micro opacity-40">
+            <Button variant="ghost" size="xs" disabled className="text-xs opacity-40">
               {t('skills.create')}
             </Button>
           </div>
@@ -57,13 +63,14 @@ export function SkillsNode({ data }: { data: SkillsNodeData }) {
                   className="group flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted/50"
                 >
                   <span className="truncate text-xs">{skill.name}</span>
-                  <button
+                  <IconButton
+                    size="icon-sm"
                     onClick={() => onToggleSkill(skill.id)}
-                    className="invisible shrink-0 p-0.5 text-muted-foreground hover:text-destructive group-hover:visible"
-                    aria-label={t('skills.remove')}
+                    className="shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:size-11"
+                    label={t('skills.remove') + ' · ' + skill.name}
                   >
                     <TrashIcon className="size-3" />
-                  </button>
+                  </IconButton>
                 </div>
               ))}
             </div>

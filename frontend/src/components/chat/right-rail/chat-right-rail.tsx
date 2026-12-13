@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { useQueryClient } from '@tanstack/react-query'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
+import { toolResultTitle } from '@/lib/display/tool-labels'
 import {
   CheckIcon,
   CodeIcon,
@@ -212,6 +213,7 @@ interface RailFrameProps {
 
 function RailFrame({ state, className, onClose }: RailFrameProps) {
   const t = useTranslations('chat.rightRail')
+  const catalog = useTranslations('tool.catalog')
   const artifactsByConversation = useAtomValue(chatArtifactsAtom)
   const selectedArtifact =
     state.mode === 'artifacts' ? artifactForPayload(state.artifacts, artifactsByConversation) : null
@@ -224,9 +226,15 @@ function RailFrame({ state, className, onClose }: RailFrameProps) {
       ? selectedArtifact && artifactView === 'preview'
         ? selectedArtifact.display_name
         : t('artifacts.title')
-      : state.mode === 'subagent' && state.subagent.conversationId
-        ? t('managedChildTitle')
-        : titleFor(state)
+      : state.mode === 'subagent'
+        ? state.subagent.conversationId
+          ? t('managedChildTitle')
+          : state.subagent.agentName || t('agent')
+        : state.mode === 'tool-result'
+          ? toolResultTitle(state.toolResult, catalog)
+          : state.mode === 'outline'
+            ? t('outline')
+            : ''
 
   return (
     <div data-slot="chat-right-rail-frame" className={cn('flex h-full flex-col', className)}>
@@ -464,12 +472,4 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
       </div>
     </header>
   )
-}
-
-function titleFor(state: RightRailState): string {
-  if (state.mode === 'subagent')
-    return state.subagent.conversationId ? '' : state.subagent.agentName || 'Sub-agent'
-  if (state.mode === 'tool-result') return state.toolResult.toolName
-  if (state.mode === 'outline') return 'Outline'
-  return ''
 }

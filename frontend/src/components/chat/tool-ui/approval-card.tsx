@@ -1,28 +1,26 @@
 'use client'
 
-import { useState, useCallback, useEffect, useId, useMemo } from 'react'
+import { useApprovalNavigation } from '../approval-navigation'
+import { ConversationRecipient } from '@/components/shared/conversation-recipient'
+import { escapeWithin } from '@/lib/display/escape-within'
+
+import { z } from 'zod'
+import { useVerifiedConversationTitle } from '@/lib/hooks/use-verified-conversation-title'
+import { useState, useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef } from 'react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
-import {
-  ShieldCheckIcon,
-  CheckIcon,
-  XIcon,
-  PencilIcon,
-  Loader2Icon,
-  ChevronDownIcon,
-  WrenchIcon,
-} from 'lucide-react'
+import { ShieldCheckIcon, CheckIcon, XIcon, PencilIcon, Loader2Icon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
 import { toApprove, toEdit, toReject } from '@/lib/chat/decision-mappers'
 import { useHiTL } from '@/lib/chat/hitl-context'
 import { canRespondToAction, useApprovalGeneration } from '@/lib/chat/hitl-readiness'
 import { useMultiApproval } from './multi-approval-context'
-import {
-  isSensitiveDisplayKey,
-  redactSensitiveRecord,
-  redactSensitiveText,
-} from '@/lib/chat/sensitive-display'
-import { useApprovalDeadline } from '@/lib/hooks/use-approval-deadline'
+import { redactSensitiveRecord } from '@/lib/chat/sensitive-display'
+import { ApprovalSummary } from '@/components/shared/approval-summary'
+import { displayAction, editedArguments, publicArguments } from '@/lib/display/tool-labels'
+import { Button } from '@/components/ui/button'
+import Link from 'next/link'
+import { useApprovalDeadline, parseDeadline } from '@/lib/hooks/use-approval-deadline'
 import type { Decision as StandardDecision } from '@/lib/types'
 import { CountdownBadge } from './countdown-badge'
 import { ConversationGrantButton } from '@/features/tool-approval/components/conversation-tool-grants'
@@ -42,7 +40,6 @@ interface ApprovalArgs {
 }
 
 type Decision = 'approved' | 'modified' | 'rejected'
-const REDACTED_PLACEHOLDER = '<redacted>'
 
 interface ApprovalResult {
   decision: Decision
@@ -144,9 +141,10 @@ export function AgUiApprovalBadge({ decision }: { decision: 'approve' | 'edit' |
 
 function ApprovalBadge({ result }: { result: unknown }) {
   const styles = useDecisionStyles()
+  const navigation = useApprovalNavigation()
   const parsed = parseApprovalResult(result)
-  const decision = parsed?.decision ?? 'approved'
-  const style = styles[decision] ?? styles.approved
+  if (!parsed) return null
+  const style = styles[parsed.decision]
   const Icon = style.icon
 
   return (
@@ -157,190 +155,10 @@ function ApprovalBadge({ result }: { result: unknown }) {
       )}
     >
       <Icon className={cn('size-3.5 shrink-0', style.iconColor)} />
-      <span className={cn('font-medium', style.textColor)}>{style.label}</span>
-      {parsed?.reason && (
-        <span className={cn('truncate opacity-70', style.textColor)}>— {parsed.reason}</span>
-      )}
+      <span role={navigation ? undefined : 'status'} className={cn('font-medium', style.textColor)}>
+        {style.label}
+      </span>
     </div>
-  )
-}
-
-function formatArgValue(value: unknown): string {
-  if (typeof value === 'string') return value
-  if (value === null) return 'null'
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  return JSON.stringify(value)
-}
-
-function isScalarArg(value: unknown): boolean {
-  return (
-    value === null ||
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean'
-  )
-}
-
-const DEFAULT_APPROVAL_DESCRIPTION_PREFIX = 'Tool execution requires approval'
-
-function cleanApprovalDescription(raw: string | undefined): string | undefined {
-  if (!raw) return undefined
-  const prefix = raw.split(/\n\nTool:/)[0].trim()
-  if (!prefix || prefix === DEFAULT_APPROVAL_DESCRIPTION_PREFIX) return undefined
-  return prefix
-}
-
-function resolveApprovalToolName(
-  toolName: string | undefined,
-  toolArgs: Record<string, unknown> | undefined,
-): string | undefined {
-  if (toolName === 'execute_in_skill' && toolArgs) {
-    const dir = toolArgs.skill_directory
-    if (typeof dir === 'string') {
-      const skill = dir.split('/').filter(Boolean).pop()
-      if (skill) return skill
-    }
-    const named = toolArgs.skill ?? toolArgs.skill_name
-    if (typeof named === 'string' && named.trim()) return named.trim()
-  }
-  return toolName
-}
-
-function ArgsPreview({ args }: { args: Record<string, unknown> }) {
-  const t = useTranslations('chat.approval')
-  const [expanded, setExpanded] = useState(false)
-  const entries = Object.entries(args)
-  if (entries.length === 0) return null
-
-  return (
-    <div className="rounded-lg border border-border/40 bg-muted/30">
-      <button
-        type="button"
-        onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs"
-      >
-        <WrenchIcon className="size-3 text-muted-foreground" />
-        <span className="font-medium">{t('args')}</span>
-        <span className="text-muted-foreground">{t('argsCount', { count: entries.length })}</span>
-        <ChevronDownIcon
-          className={cn(
-            'ml-auto size-3 text-muted-foreground transition-transform',
-            expanded && 'rotate-180',
-          )}
-        />
-      </button>
-      {expanded && (
-        <dl className="space-y-1.5 border-t border-border/40 px-3 py-2">
-          {entries.map(([key, value]) => (
-            <div key={key} className="moldy-approval-args-grid">
-              <dt className="truncate font-mono font-medium text-muted-foreground" title={key}>
-                {key}
-              </dt>
-              <dd
-                className={cn(
-                  'min-w-0 break-words whitespace-pre-wrap text-foreground/80',
-                  !isScalarArg(value) && 'font-mono',
-                )}
-              >
-                {formatArgValue(value)}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </div>
-  )
-}
-
-function ArgsEditor({
-  value,
-  onChange,
-  onInteract,
-}: {
-  value: Record<string, unknown>
-  onChange: (next: Record<string, unknown>) => void
-  onInteract: () => void
-}) {
-  const t = useTranslations('chat.approval')
-  const [jsonText, setJsonText] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      Object.entries(value)
-        .filter(([key, item]) => !isSensitiveDisplayKey(key) && typeof item !== 'string')
-        .map(([key, item]) => [key, JSON.stringify(item)]),
-    ),
-  )
-  const [fieldErrors, setFieldErrors] = useState<Record<string, boolean>>({})
-
-  const entries = Object.entries(value)
-  if (entries.length === 0) return null
-
-  const updateString = (key: string, next: string) => {
-    onInteract()
-    onChange({ ...value, [key]: next })
-  }
-
-  const updateJson = (key: string, next: string) => {
-    onInteract()
-    setJsonText((prev) => ({ ...prev, [key]: next }))
-    try {
-      const parsed: unknown = JSON.parse(next)
-      onChange({ ...value, [key]: parsed })
-      setFieldErrors((prev) => ({ ...prev, [key]: false }))
-    } catch {
-      setFieldErrors((prev) => ({ ...prev, [key]: true }))
-    }
-  }
-
-  return (
-    <dl className="space-y-1.5 rounded-lg border border-border/40 bg-muted/30 px-3 py-2">
-      {entries.map(([key, item]) => {
-        const locked = item === REDACTED_PLACEHOLDER || isSensitiveDisplayKey(key)
-        const isStringField = typeof item === 'string'
-        return (
-          <div key={key} className="space-y-1 text-xs">
-            <dt className="truncate font-mono font-medium text-muted-foreground" title={key}>
-              {key}
-            </dt>
-            <dd className="min-w-0">
-              {locked ? (
-                <input
-                  type="text"
-                  aria-label={key}
-                  value={REDACTED_PLACEHOLDER}
-                  readOnly
-                  disabled
-                  title={t('lockedSecretHint')}
-                  className="moldy-field-status w-full cursor-not-allowed rounded-lg border bg-muted/50 px-2 py-1 font-mono text-xs text-muted-foreground outline-hidden"
-                />
-              ) : isStringField ? (
-                <input
-                  type="text"
-                  aria-label={key}
-                  value={String(value[key] ?? '')}
-                  onChange={(e) => updateString(key, e.target.value)}
-                  onFocus={onInteract}
-                  className="moldy-field-status moldy-status-info w-full rounded-lg border bg-background px-2 py-1 text-xs outline-hidden"
-                />
-              ) : (
-                <>
-                  <input
-                    type="text"
-                    aria-label={key}
-                    value={jsonText[key] ?? JSON.stringify(item)}
-                    onChange={(e) => updateJson(key, e.target.value)}
-                    onFocus={onInteract}
-                    className="moldy-field-status moldy-status-info w-full rounded-lg border bg-background px-2 py-1 font-mono text-xs outline-hidden"
-                  />
-                  {fieldErrors[key] && (
-                    <p className="mt-0.5 text-xs text-destructive">{t('invalidFieldValue')}</p>
-                  )}
-                </>
-              )}
-            </dd>
-          </div>
-        )
-      })}
-    </dl>
   )
 }
 
@@ -360,7 +178,30 @@ export function ApprovalForm(props: ApprovalFormProps) {
   const hitl = useHiTL()
   const canRespond = canRespondToAction(hitl, props.args)
   const generation = useApprovalGeneration(canRespond ? hitl : null)
-  return <ApprovalFields key={generation} {...props} canRespond={canRespond} />
+  const multi = useMultiApproval()
+  const revision = multi?.revision(props.args?.hitl_action_index ?? -1)
+  const key = JSON.stringify([generation, revision])
+  if (
+    canRespond &&
+    multi &&
+    !multi.completed &&
+    typeof props.args?.hitl_action_index === 'number' &&
+    props.args.tool_name === 'send_to_conversation' &&
+    props.status.type !== 'complete' &&
+    props.status.type !== 'running' &&
+    props.result == null
+  ) {
+    const id = z.uuid().safeParse(redactSensitiveRecord(props.args.tool_args ?? {}).conversation_id)
+    if (id.success) return <RecipientFields key={key} {...props} id={id.data} />
+    return <ApprovalFields key={key} {...props} canRespond recipient={null} />
+  }
+  return <ApprovalFields key={key} {...props} canRespond={canRespond} />
+}
+
+function RecipientFields({ id, ...props }: ApprovalFormProps & { id: string }) {
+  const title = useVerifiedConversationTitle(id)
+  const recipient = useMemo(() => (title ? { id, title } : null), [id, title])
+  return <ApprovalFields {...props} canRespond recipient={recipient} />
 }
 
 function ApprovalFields({
@@ -369,15 +210,33 @@ function ApprovalFields({
   status,
   addResult,
   showConversationGrant = true,
-  canRespond,
-}: ApprovalFormProps & { canRespond: boolean }) {
+  canRespond: permitted,
+  recipient,
+}: ApprovalFormProps & { canRespond: boolean; recipient?: { id: string; title: string } | null }) {
+  const inbox = useTranslations('chat.inboxMessage')
   const t = useTranslations('chat.approval')
   const styles = useDecisionStyles()
+  const navigation = useApprovalNavigation()
   const hitl = useHiTL()
   const multi = useMultiApproval()
-  const [decision, setDecision] = useState<Decision | null>(null)
-  const [rejectReason, setRejectReason] = useState('')
-  const [draft, setDraft] = useState<Record<string, unknown>>({})
+  const [rejectReason, setRejectReason] = useState(() =>
+    permitted
+      ? (multi?.retryReason?.(args?.hitl_action_index ?? -1, args?.hitl_interrupt_id) ?? '')
+      : '',
+  )
+  const [decision, setDecision] = useState<Decision | null>(rejectReason ? 'rejected' : null)
+  const catalog = useTranslations('tool.catalog')
+  const [edits, setEdits] = useState<Record<string, string>>({})
+  const toolArgs = useMemo(() => redactSensitiveRecord(args?.tool_args ?? {}), [args?.tool_args])
+  const fields = useMemo(
+    () => publicArguments(args?.tool_name, toolArgs, catalog),
+    [args?.tool_name, toolArgs, catalog],
+  )
+  const draft = useMemo(() => editedArguments(toolArgs, fields, edits), [toolArgs, fields, edits])
+  const locked = useRef(false)
+  const editTrigger = useRef<HTMLButtonElement>(null)
+  const rejectTrigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const [showEdit, setShowEdit] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [resumeError, setResumeError] = useState<string | null>(null)
@@ -388,8 +247,46 @@ function ApprovalFields({
   const approvalId = args?.approval_id ?? `approval-${fallbackId}`
 
   const isPending = status.type !== 'complete' && status.type !== 'running' && result == null
+  const expiresAt = hitl?.deadlineFor?.(args?.hitl_interrupt_id, args?.hitl_action_index)
+  const { expired, invalid, isUrgent, formatted, hasDeadline } = useApprovalDeadline({
+    approvalId,
+    expiresAt,
+    onExpire: hitl?.refreshPending,
+    active: permitted && isPending && (!localResult || (!!multi && !multi.completed)),
+  })
+  const canRespond = permitted && !expired
   const grouped = Boolean(multi) && typeof args?.hitl_action_index === 'number'
   const actionIndex = args?.hitl_action_index
+  const [reviewed, setReviewed] = useState<typeof recipient>()
+  const recipientBlocked =
+    grouped &&
+    isPending &&
+    args.tool_name === 'send_to_conversation' &&
+    !multi?.completed &&
+    !multi?.confirmed(actionIndex ?? -1) &&
+    localResult?.decision !== 'rejected' &&
+    (!recipient ||
+      (reviewed && (reviewed.id !== recipient.id || reviewed.title !== recipient.title)))
+  const setBlocked = multi?.setBlocked
+  useLayoutEffect(() => {
+    if (!recipientBlocked || !setBlocked || typeof actionIndex !== 'number') return
+    setBlocked(actionIndex, true)
+    return () => setBlocked(actionIndex, false)
+  }, [actionIndex, recipientBlocked, setBlocked])
+  const destination =
+    grouped && args.tool_name === 'send_to_conversation' && permitted ? (
+      <div className="wrap-anywhere text-sm font-medium">
+        {recipient && <p>{inbox('destination', { title: recipient.title })}</p>}
+        {recipientBlocked && (
+          <p role="status">
+            {t('recipientUnavailable')}{' '}
+            <Link className="underline" href="/approvals">
+              {t('reviewInbox')}
+            </Link>
+          </p>
+        )}
+      </div>
+    ) : null
   const groupedActive = !grouped || multi?.isActive(actionIndex ?? -1) === true
   const cardTestId = typeof actionIndex === 'number' ? `approval-action-${actionIndex}` : undefined
   const totalActions =
@@ -420,13 +317,42 @@ function ApprovalFields({
     [actionIndex, args, grouped, hitl, multi],
   )
 
+  const canEdit =
+    !!args?.allowed_decisions?.includes('edit') && fields.some((field) => field.editable)
+  const rejecting = decision === 'rejected'
+  const reviewing = showEdit || rejecting
+  const [restoreFocus, setRestoreFocus] = useState<'edit' | 'reject' | null>(null)
+  function cancelReview() {
+    setRestoreFocus(showEdit ? 'edit' : 'reject')
+    setShowEdit(false)
+    setDecision(null)
+    setEdits({})
+    setRejectReason('')
+    setResumeError(null)
+  }
+  useEffect(() => {
+    if (!reviewing && restoreFocus) {
+      const control = restoreFocus === 'edit' ? editTrigger : rejectTrigger
+      control.current?.focus()
+    }
+  }, [reviewing, restoreFocus])
+  useLayoutEffect(() => {
+    if (reviewing && !submitting)
+      panel.current?.querySelector<HTMLElement>('input:not([type="checkbox"]),textarea')?.focus()
+  }, [reviewing, submitting])
   const handleDecision = useCallback(
-    async (d: Decision, opts?: { reasonOverride?: string }) => {
+    async (d: Decision) => {
       if (!canRespond || !isPending || submitting || localResult !== null) return false
+      if (locked.current || (expiresAt !== undefined && !(parseDeadline(expiresAt) > Date.now())))
+        return false
+      if (d !== 'rejected' && recipientBlocked) return false
+      if (d === 'modified' && !draft) return false
+      locked.current = true
+      setResumeError(null)
       setDecision(d)
       setSubmitting(true)
 
-      const reason = opts?.reasonOverride ?? (d === 'rejected' ? rejectReason : undefined)
+      const reason = d === 'rejected' ? rejectReason : undefined
       const response: ApprovalResult = { decision: d }
       const resumeResponse: ApprovalResult = { decision: d }
 
@@ -435,7 +361,7 @@ function ApprovalFields({
         resumeResponse.reason = reason
       }
 
-      if (d === 'modified') {
+      if (d === 'modified' && draft) {
         response.modified_args = draft
         resumeResponse.modified_args = draft
       }
@@ -446,22 +372,32 @@ function ApprovalFields({
       try {
         await resumeDecision(standardDecision, styles[d].label)
       } catch {
+        locked.current = false
+        hitl?.refreshPending?.()
         setResumeError(t('resumeFailed'))
         setSubmitting(false)
-        setDecision(null)
+        setDecision(d === 'rejected' ? d : null)
         return false
       }
-      if (addResult) addApprovalResultIfSupported(addResult, response)
+      if (!grouped && hitl) navigation?.announce(styles[d].label)
+      if (!grouped && addResult) addApprovalResultIfSupported(addResult, response)
+      if (recipient && d !== 'rejected') setReviewed(recipient)
       setLocalResult(response)
       setSubmitting(false)
       return true
     },
     [
       addResult,
+      navigation,
+      grouped,
+      hitl,
+      expiresAt,
       canRespond,
       isPending,
       submitting,
       localResult,
+      recipient,
+      recipientBlocked,
       rejectReason,
       draft,
       t,
@@ -485,21 +421,7 @@ function ApprovalFields({
     }
   }, [actionIndex, grouped, multi, status.type, visibleResult])
 
-  const expireMessage = t('autoRejected')
-  const handleExpire = useCallback(() => {
-    if (hitl?.canRespond !== undefined || hitl?.canRespondTo !== undefined) return
-    if (submitting || decision !== null) return
-    void handleDecision('rejected', { reasonOverride: expireMessage })
-  }, [hitl, handleDecision, submitting, decision, expireMessage])
-
-  const { remaining, isUrgent, formatted, extend } = useApprovalDeadline({
-    approvalId: canRespond ? approvalId : '',
-    initialTimeoutSeconds: args?.timeout_seconds,
-    onExpire: handleExpire,
-    active: canRespond && isPending && !grouped && localResult === null,
-  })
-
-  const onInteract = useMemo(() => extend, [extend])
+  const onInteract = useCallback(() => setResumeError(null), [])
 
   const allowedDecisions = useMemo(
     () => new Set(args?.allowed_decisions ?? []),
@@ -507,8 +429,9 @@ function ApprovalFields({
   )
   const noReviewConfig = Array.isArray(args?.allowed_decisions) && allowedDecisions.size === 0
   const canApprove =
-    !noReviewConfig && (allowedDecisions.size === 0 || allowedDecisions.has('approve'))
-  const canEdit = allowedDecisions.has('edit')
+    !recipientBlocked &&
+    !noReviewConfig &&
+    (allowedDecisions.size === 0 || allowedDecisions.has('approve'))
   const canReject =
     !noReviewConfig && (allowedDecisions.size === 0 || allowedDecisions.has('reject'))
 
@@ -540,8 +463,55 @@ function ApprovalFields({
     handleDecision,
   ])
 
+  if (
+    grouped &&
+    multi &&
+    localResult &&
+    !multi.completed &&
+    typeof actionIndex === 'number' &&
+    status.type !== 'complete'
+  ) {
+    if (!permitted) return null
+    const label = displayAction(args?.tool_name, toolArgs, catalog)
+    const selection =
+      localResult.decision === 'approved'
+        ? 'approve'
+        : localResult.decision === 'modified'
+          ? 'editAndApprove'
+          : 'reject'
+    return (
+      <div className="space-y-2 border-b py-3" data-testid={cardTestId} hidden={!groupedActive}>
+        {destination}
+        <ApprovalSummary
+          title={label.display_name}
+          description={label.description}
+          fields={publicArguments(args?.tool_name, localResult.modified_args ?? toolArgs, catalog)}
+        />
+        {hasDeadline && (
+          <CountdownBadge
+            formatted={formatted}
+            isUrgent={isUrgent}
+            expired={expired}
+            label={t('expiresIn')}
+            expiredLabel={t('expired')}
+          />
+        )}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">{t(selection)}</span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={expired || multi.sending || multi.confirmed(actionIndex)}
+            onClick={() => multi.changeChoice(actionIndex)}
+          >
+            {t('changeChoice', { number: actionIndex + 1 })}
+          </Button>
+        </div>
+      </div>
+    )
+  }
   if (status.type === 'complete' || visibleResult !== null) {
-    if (hitl?.canRespond !== undefined && !parseApprovalResult(visibleResult)) return null
+    if (!parseApprovalResult(visibleResult)) return null
     const badge = <ApprovalBadge result={visibleResult} />
     if (!grouped) return badge
     return (
@@ -560,29 +530,55 @@ function ApprovalFields({
   if (status.type === 'running') {
     return (
       <div className="moldy-chat-card flex items-center gap-2 px-3 py-2 text-xs">
-        <Loader2Icon className="size-3.5 animate-spin text-primary-strong" />
+        <Loader2Icon className="size-3.5 animate-spin text-primary-strong-text" />
         <span className="text-muted-foreground">{t('preparing')}</span>
       </div>
     )
   }
 
-  const toolName = resolveApprovalToolName(args?.tool_name, args?.tool_args) ?? t('toolCall')
-  const rawDescription = cleanApprovalDescription(args?.description ?? args?.message)
-  const description = rawDescription ? redactSensitiveText(rawDescription) : undefined
-  const toolArgs = args?.tool_args ? redactSensitiveRecord(args.tool_args) : undefined
-
-  const body = (
-    <div className="space-y-3 p-4">
-      <div>
-        <div className="mb-1 flex items-center gap-1.5">
-          <WrenchIcon className="size-3 text-muted-foreground" />
-          <span className="text-xs font-semibold">{toolName}</span>
-        </div>
-        {description && <p className="text-xs text-muted-foreground">{description}</p>}
+  if (!permitted)
+    return (
+      <div role="status" className="p-4 text-sm text-muted-foreground">
+        {t('preparing')}
       </div>
-
-      {toolArgs && Object.keys(toolArgs).length > 0 && <ArgsPreview args={toolArgs} />}
-
+    )
+  const tool = displayAction(args?.tool_name, toolArgs, catalog)
+  const timer = hasDeadline && permitted && (
+    <CountdownBadge
+      formatted={formatted}
+      isUrgent={isUrgent}
+      expired={expired}
+      label={t('expiresIn')}
+      expiredLabel={invalid ? t('deadlineUnknown') : t('expired')}
+      className="ml-auto"
+    />
+  )
+  const body = expired ? (
+    <div className="space-y-2 p-4">
+      {timer}
+      <p role="status">{t('checkingDeadline')}</p>
+      <Link className="text-sm underline" href="/approvals">
+        {t('reviewInbox')}
+      </Link>
+    </div>
+  ) : (
+    <div
+      ref={panel}
+      className="space-y-3 p-4"
+      {...escapeWithin(reviewing && !submitting ? cancelReview : undefined)}
+    >
+      {destination}
+      {!grouped && permitted && args?.tool_name === 'send_to_conversation' && (
+        <ConversationRecipient id={toolArgs.conversation_id} />
+      )}
+      <ApprovalSummary
+        title={tool.display_name}
+        description={tool.description}
+        fields={fields}
+        edits={edits}
+        onChange={showEdit && !submitting ? setEdits : undefined}
+      />
+      {timer}
       {decision === 'rejected' && !submitting && (
         <textarea
           aria-label={t('rejectReasonLabel')}
@@ -592,22 +588,19 @@ function ApprovalFields({
             setRejectReason(e.target.value)
             onInteract()
           }}
-          onFocus={onInteract}
           placeholder={t('rejectReasonPlaceholder')}
           className="moldy-field-status moldy-status-danger w-full resize-none rounded-lg border bg-background px-3 py-2 text-xs outline-hidden placeholder:text-muted-foreground"
           rows={2}
         />
       )}
 
-      {showEdit && !submitting && (
-        <fieldset disabled={!canRespond}>
-          <ArgsEditor value={draft} onChange={setDraft} onInteract={onInteract} />
-        </fieldset>
+      {resumeError && (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          {resumeError}
+        </p>
       )}
 
-      {resumeError && <p className="mt-1 text-xs text-destructive">{resumeError}</p>}
-
-      {args?.session_consent_eligible === true && canApprove && !submitting && (
+      {args?.session_consent_eligible === true && canApprove && !reviewing && !submitting && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <input
             id={`${approvalId}-session-consent`}
@@ -628,7 +621,7 @@ function ApprovalFields({
         </div>
       )}
 
-      {showConversationGrant && canRespond && canApprove && !submitting ? (
+      {showConversationGrant && canRespond && canApprove && !reviewing && !submitting ? (
         <ConversationGrantButton tool={args?.tool_name} />
       ) : null}
 
@@ -640,27 +633,20 @@ function ApprovalFields({
 
       {!submitting ? (
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {canApprove && (
-            <button
-              type="button"
-              onClick={() => handleDecision('approved')}
-              disabled={!canRespond}
-              data-testid="approval-approve-button"
-              data-variant="solid"
-              className="moldy-action-pill moldy-status-success order-last"
-            >
-              <CheckIcon className="size-3" />
-              {t('approve')}
-            </button>
+          {reviewing && (
+            <Button variant="outline" onClick={cancelReview}>
+              {t('approvalCancel')}
+            </Button>
           )}
-
           {canEdit &&
+            !rejecting &&
             (!showEdit ? (
               <button
                 type="button"
+                ref={editTrigger}
                 onClick={() => {
                   setShowEdit(true)
-                  setDraft({ ...(toolArgs ?? {}) })
+                  setEdits({})
                 }}
                 disabled={!canRespond}
                 data-variant="outline"
@@ -673,7 +659,7 @@ function ApprovalFields({
               <button
                 type="button"
                 onClick={() => handleDecision('modified')}
-                disabled={!canRespond}
+                disabled={!canRespond || !draft}
                 data-variant="solid"
                 className="moldy-action-pill moldy-status-info"
               >
@@ -683,9 +669,11 @@ function ApprovalFields({
             ))}
 
           {canReject &&
+            !showEdit &&
             (decision !== 'rejected' ? (
               <button
                 type="button"
+                ref={rejectTrigger}
                 onClick={() => setDecision('rejected')}
                 disabled={!canRespond}
                 data-variant="outline"
@@ -706,12 +694,33 @@ function ApprovalFields({
                 {t('rejectConfirm')}
               </button>
             ))}
+          {canApprove && !reviewing && (
+            <button
+              type="button"
+              onClick={() => handleDecision('approved')}
+              disabled={!canRespond}
+              data-testid="approval-approve-button"
+              data-variant="solid"
+              className="moldy-action-pill moldy-status-success"
+            >
+              <CheckIcon className="size-3" />
+              {t('approve')}
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2Icon className="size-3 animate-spin" />
           {t('processing')}
         </div>
+      )}
+      {!fields.length && !reviewing && !submitting && (
+        <Link
+          className="inline-flex min-h-6 items-center text-sm underline pointer-coarse:min-h-11"
+          href="/approvals"
+        >
+          {t('reviewInbox')}
+        </Link>
       )}
     </div>
   )
@@ -732,6 +741,11 @@ function ApprovalFields({
 
   return (
     <div
+      ref={canRespond && !submitting ? navigation?.register : undefined}
+      role="group"
+      aria-label={t('approvalRequired')}
+      tabIndex={-1}
+      data-moldy-pilot="approval-chat"
       className="moldy-chat-card moldy-status-warn w-full border border-border bg-card text-foreground"
       data-testid={cardTestId}
       data-hitl-total-actions={totalActions}
@@ -739,16 +753,6 @@ function ApprovalFields({
       <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
         <ShieldCheckIcon className="moldy-status-icon size-4" />
         <span className="text-sm font-medium">{t('approvalRequired')}</span>
-        {canRespond && (
-          <CountdownBadge
-            formatted={formatted}
-            isUrgent={isUrgent}
-            expired={remaining <= 0}
-            label={t('expiresIn')}
-            expiredLabel={t('expired')}
-            className="ml-auto"
-          />
-        )}
       </div>
       {body}
     </div>

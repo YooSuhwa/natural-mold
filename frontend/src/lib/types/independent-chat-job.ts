@@ -22,6 +22,9 @@ export const independentJobSchema = z.object({
   ]),
   origin: z.enum(['user', 'agent']).optional(),
   model_name: z.string().nullish(),
+  task_title: z.string().nullish(),
+  created_at: z.string().nullish(),
+  ended_at: z.string().nullish(),
 })
 
 export const independentJobProgressSchema = z.object({

@@ -10,7 +10,6 @@ import {
   warmUpChatRoute,
 } from './_capture-helpers'
 
-
 const WAVE = 'wave10-hitl-decisions'
 const SINGLE_PROMPT = examples.ko.reportPrompt
 const COMPLETION_MESSAGE = examples.ko.reportReady
@@ -138,9 +137,9 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
           file: '03-single-rejected.png',
           run: async () => {
             await sendAndWaitCard('초안 보류', SINGLE_PROMPT)
-            await page.getByRole('button', { name: '거부', exact: true }).last().click()
-            await page.getByRole('button', { name: '거부 확인' }).last().click()
-            await expect(page.getByText('거부됨', { exact: true }).last()).toBeVisible({
+            await page.getByRole('button', { name: '거절', exact: true }).last().click()
+            await page.getByRole('button', { name: '거절 확인' }).last().click()
+            await expect(page.getByText('거절됨', { exact: true }).last()).toBeVisible({
               timeout: 30_000,
             })
             await page.waitForTimeout(400)
@@ -241,6 +240,7 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
           run: async () => {
             await gotoSendMulti('보고서 공유 및 보관')
             await page.getByTestId('approval-approve-all-button').click({ timeout: 15_000 })
+            await page.getByTestId('approval-send-batch').click()
             await expect(page.getByText('승인됨', { exact: true })).toHaveCount(2, {
               timeout: 30_000,
             })

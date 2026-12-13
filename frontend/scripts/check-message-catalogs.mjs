@@ -1,3 +1,4 @@
+import { parse, TYPE } from '@formatjs/icu-messageformat-parser'
 import { readFile } from 'node:fs/promises'
 
 const examplePromptPath = JSON.stringify(['agent', 'new', 'examples', 'items'])
@@ -8,6 +9,40 @@ function location(file, keys) {
     path += /^[\w-]+$/u.test(key) ? (path ? '.' : '') + key : '[' + JSON.stringify(key) + ']'
   }
   return path ? file + ': ' + path : file
+}
+
+function argumentsOf(message,where) {
+  const args=new Map()
+  function visit(parts){
+    for(const part of parts){
+      if(part.type===TYPE.literal || part.type===TYPE.pound)continue
+      const type=part.type===TYPE.plural ? TYPE.number : part.type
+      if(!args.has(part.value))args.set(part.value,new Set())
+      args.get(part.value).add(type)
+      if(part.children)visit(part.children)
+      for(const option of Object.values(part.options??{}))visit(option.value)
+    }
+  }
+  try{
+    visit(parse(message))
+  }catch(error){
+    throw new Error(where+' invalid ICU: '+error.message)
+  }
+  return new Map(Array.from(args,([name,types])=>{
+    if(types.size>1)types.delete(TYPE.argument)
+    return [name,Array.from(types).sort().join(',')]
+  }))
+}
+
+function compatible(left,right){
+  if(left.size!==right.size)return false
+  for(const [name,type] of left){
+    const other=right.get(name)
+    if(type===other)continue
+    if([type,other].sort().join(',')===[TYPE.argument,TYPE.number].sort().join(','))continue
+    return false
+  }
+  return true
 }
 
 function collect(value, keys, file, nodes) {
@@ -30,7 +65,21 @@ function collect(value, keys, file, nodes) {
     throw new Error(where + (keys.length ? ' must be a message or a group' : ' must be a group'))
   }
 
-  nodes.set(id, { keys, isGroup })
+  const key = keys.at(-1)
+  if (!isGroup && /(?:emptyState|Aria|Label|Tooltip|Hint|Button|Subtitle|(?:page|dialog)Title)$/u.test(key)) {
+    const words = key.replace(/([a-z])([A-Z])/gu, '$1 $2').toLowerCase()
+    if (words.includes(' ') && value.trim().toLowerCase() === words) {
+      throw new Error(where + ' unfinished UI message')
+    }
+  }
+  if (!isGroup && /placeholder/i.test(keys.at(-1))) {
+    const normalized = (text) => text.replace(/[\s_-]/gu, '').toLowerCase()
+    const hint = normalized(value)
+    if (!hint || hint === 'placeholder' || hint === normalized(keys.at(-1))) {
+      throw new Error(where + ' unfinished input hint')
+    }
+  }
+  nodes.set(id, { keys, isGroup, args:isGroup?null:argumentsOf(value,where) })
   if (isGroup) {
     for (const [key, child] of Object.entries(value)) {
       collect(child, [...keys, key], file, nodes)
@@ -54,7 +103,7 @@ async function load(locale) {
 
 try {
   const [ko, en] = await Promise.all([load('ko'), load('en')])
-  for (const [id, { keys, isGroup }] of ko.nodes) {
+  for (const [id, { keys, isGroup,args }] of ko.nodes) {
     const other = en.nodes.get(id)
     if (!other) {
       console.error(location(en.file, keys) + ' is missing')
@@ -62,6 +111,9 @@ try {
     } else if (isGroup !== other.isGroup) {
       console.error(location(ko.file, keys) + ' and ' + location(en.file, keys) + ' differ in type')
       process.exitCode = 1
+    } else if(args&&!compatible(args,other.args)){
+      console.error(location(en.file,keys)+' ICU arguments differ: '+JSON.stringify([...args])+' vs '+JSON.stringify([...other.args]))
+      process.exitCode=1
     }
   }
   for (const [id, { keys }] of en.nodes) {

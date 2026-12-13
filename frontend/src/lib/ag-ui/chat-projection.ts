@@ -182,6 +182,7 @@ function restoredRoot(
     ...like.metadata?.custom,
     ...(record.message.role === 'user' && {
       moldyOutputPolicyVersion: outputPolicyVersion ?? null,
+      ...(record.message.name === 'moldy_goal_followup' && { isGoalFollowup: true }),
     }),
     ...(record.message.role === 'user' && isSteerAuthor(record.message.name) && { isSteer: true }),
     ...(record.message.role === 'user' &&

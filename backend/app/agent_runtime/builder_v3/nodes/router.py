@@ -38,7 +38,7 @@ _SYSTEM_PROMPT = (
     "응답은 반드시 다음 5개 중 하나의 라벨만을 포함한 JSON 객체로만 합니다:\n"
     " - intent: 에이전트 이름/설명/역할 변경\n"
     " - tools: 도구 추천 변경\n"
-    " - middlewares: 미들웨어 추천 변경\n"
+    " - middlewares: 실행 보조 기능(미들웨어) 추천 변경\n"
     " - prompt: 시스템 프롬프트 수정\n"
     " - image: 에이전트 이미지 변경\n\n"
     '응답 형식: {"target": "<label>", "reason": "<짧은 설명>"}'
@@ -81,7 +81,7 @@ async def router(state: BuilderState) -> Command:
             "options": [
                 "에이전트 이름/설명",
                 "도구 추천",
-                "미들웨어 추천",
+                "실행 보조 기능 추천",
                 "시스템 프롬프트",
                 "에이전트 이미지",
             ],
@@ -94,7 +94,7 @@ async def router(state: BuilderState) -> Command:
         fallback_target = "phase2_analyze_intent"
     elif "도구" in text or "tool" in text:
         fallback_target = "phase3_recommend_tools"
-    elif "미들웨어" in text or "middleware" in text:
+    elif any(label in text for label in ("실행 보조 기능", "미들웨어", "실행 규칙", "middleware")):
         fallback_target = "phase4_recommend_middlewares"
     elif "프롬프트" in text or "prompt" in text:
         fallback_target = "phase5_generate_prompt"

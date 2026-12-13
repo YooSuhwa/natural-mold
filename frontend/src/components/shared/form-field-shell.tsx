@@ -28,7 +28,7 @@ export function FormFieldShell({
   const descriptionId = id ? `${id}-description` : undefined
   const errorId = id ? `${id}-error` : undefined
   const labelNode = (
-    <label htmlFor={id} className="moldy-ui-label text-foreground">
+    <label htmlFor={id} className="text-xs text-foreground">
       {label}
       {required ? <span className="text-status-danger"> *</span> : null}
     </label>
@@ -41,12 +41,12 @@ export function FormFieldShell({
         <div className="min-w-0 space-y-1">
           {labelNode}
           {description ? (
-            <p id={descriptionId} className="moldy-ui-caption text-muted-foreground">
+            <p id={descriptionId} className="text-xs text-muted-foreground">
               {description}
             </p>
           ) : null}
           {error ? (
-            <p id={errorId} className="moldy-ui-caption text-status-danger">
+            <p id={errorId} className="text-xs text-status-danger">
               {error}
             </p>
           ) : null}
@@ -66,13 +66,13 @@ export function FormFieldShell({
         labelNode
       )}
       {description ? (
-        <p id={descriptionId} className="moldy-ui-caption text-muted-foreground">
+        <p id={descriptionId} className="text-xs text-muted-foreground">
           {description}
         </p>
       ) : null}
       {children}
       {error ? (
-        <p id={errorId} className="moldy-ui-caption text-status-danger">
+        <p id={errorId} className="text-xs text-status-danger">
           {error}
         </p>
       ) : null}

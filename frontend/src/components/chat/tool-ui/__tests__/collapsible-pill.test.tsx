@@ -37,7 +37,7 @@ describe('CollapsiblePill expansion', () => {
     rerender(pill(true))
     expect(screen.getByText(BODY)).toBeInTheDocument()
 
-    fireEvent.click(screen.getByLabelText('Collapse'))
+    fireEvent.click(screen.getByLabelText('접기'))
     expect(screen.queryByText(BODY)).not.toBeInTheDocument()
 
     rerender(pill(false))
@@ -47,7 +47,7 @@ describe('CollapsiblePill expansion', () => {
 
   it('keeps a user collapse on a card mounted expanded across a later oscillation', () => {
     const { rerender } = render(pill(true))
-    fireEvent.click(screen.getByLabelText('Collapse'))
+    fireEvent.click(screen.getByLabelText('접기'))
     expect(screen.queryByText(BODY)).not.toBeInTheDocument()
 
     rerender(pill(false))

@@ -122,14 +122,14 @@ export function GuardrailTemplateEditor({
               </span>
               <span
                 id="guardrail-warning-history-hint"
-                className="moldy-ui-caption block text-muted-foreground"
+                className="text-xs block text-muted-foreground"
               >
                 {t('templates.editor.replaceWarningsHint')}
               </span>
             </span>
           </div>
           <section className="space-y-3">
-            <h3 className="moldy-ui-label text-foreground">{t('templates.editor.rules')}</h3>
+            <h3 className="text-xs text-foreground">{t('templates.editor.rules')}</h3>
             {rules.length === 0 ? (
               <p className="text-sm text-destructive">{t('templates.editor.needRule')}</p>
             ) : null}
@@ -236,9 +236,7 @@ function RuleEditor({
         ) : null}
       </div>
       <fieldset className="space-y-1" aria-label={`${label} · ${t('templates.editor.stages')}`}>
-        <legend className="moldy-ui-caption text-muted-foreground">
-          {t('templates.editor.stages')}
-        </legend>
+        <legend className="text-xs text-muted-foreground">{t('templates.editor.stages')}</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-2">
           {GUARDRAIL_STAGES.map((stage) => (
             <label key={stage} className="flex items-center gap-2 text-sm">
@@ -269,7 +267,7 @@ function RuleEditor({
             <span id={restoreId} className="block text-foreground">
               {t('templates.editor.restoreForTools')}
             </span>
-            <span id={`${restoreId}-hint`} className="moldy-ui-caption block text-muted-foreground">
+            <span id={`${restoreId}-hint`} className="text-xs block text-muted-foreground">
               {t('templates.editor.restoreForToolsHint')}
             </span>
           </span>

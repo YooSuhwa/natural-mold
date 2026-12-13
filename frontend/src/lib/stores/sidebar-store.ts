@@ -2,7 +2,7 @@ import { atom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
 import { clampPanelWidth, createStoredPanelWidthAtom, DRAG_START_THRESHOLD_PX } from './panel-width'
 
-export const SIDEBAR_WIDTH_DEFAULT_PX = 256
+export const SIDEBAR_WIDTH_DEFAULT_PX = 248
 export const SIDEBAR_WIDTH_MIN_PX = 224
 export const SIDEBAR_WIDTH_MAX_PX = 420
 export const SIDEBAR_COLLAPSE_THRESHOLD_PX = 180

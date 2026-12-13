@@ -80,7 +80,7 @@ export function FormMode({
 }: FormModeProps) {
   const subAgents = useLinkedSubAgents(onRuntimePolicyChange ? selectedSubAgentIds : undefined)
   const content = (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-4">
+    <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-auto p-3 sm:p-4">
       <SectionInstructions
         systemPrompt={systemPrompt}
         onSystemPromptChange={onSystemPromptChange}

@@ -51,7 +51,7 @@ from app.services.ag_ui_snapshot_history import (
 from app.services.ag_ui_snapshot_journal import SnapshotRunReplay, replay_snapshot_run
 from app.services.ag_ui_snapshot_legacy import read_unlinked_legacy_transcript
 from app.services.ag_ui_snapshot_legacy_assembly import insert_legacy_transcript
-from app.services.ag_ui_snapshot_messages import public_checkpoint_message
+from app.services.ag_ui_snapshot_messages import public_checkpoint_message, public_goal_input
 from app.services.ag_ui_snapshot_runs import SnapshotRuns, snapshot_runs
 from app.services.ag_ui_snapshot_targets import load_completed_root_targets
 from app.services.ag_ui_snapshot_widgets import restore_snapshot_widgets
@@ -350,7 +350,11 @@ async def load_ag_ui_snapshot(
         linked = []
         idless_checkpoint_ids: set[str] = set()
         parent = None
+        queue_owners = {run.id: run.metadata_json for run in candidates if run.source != "resume"}
         for ref, message in entries:
+            owner = runs.message_runs.get(message["id"])
+            if owner:
+                message = public_goal_input(message, queue_owners.get(owner))
             linked.append((message, _message_link(conversation, ref, message, runs, parent)))
             saved = ref.message
             raw_id = saved.get("id") if isinstance(saved, dict) else saved.id

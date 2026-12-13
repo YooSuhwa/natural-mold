@@ -1,4 +1,5 @@
 'use client'
+import buildStyle from '@/components/chat/builder.module.css'
 
 import { useMemo, type ReactNode } from 'react'
 import Image from 'next/image'
@@ -13,7 +14,7 @@ import {
   useMessagePartText,
   type EnrichedPartState,
 } from '@assistant-ui/react'
-import { LayoutGridIcon, PaperclipIcon, SendIcon } from 'lucide-react'
+import { SendIcon } from 'lucide-react'
 import { useAtomValue } from 'jotai'
 
 import { buildMarkdownComponents } from './markdown-components'
@@ -32,7 +33,6 @@ import { ImeSafeComposerInput } from './ime-safe-composer-input'
 import {
   BuilderAssistantName,
   BuilderAssistantSubtitle,
-  BuilderIconButton,
   BuilderMessageBubble,
   BuilderMessageText,
 } from './tool-ui/builder-primitives'
@@ -65,21 +65,21 @@ export function BuilderUserEditComposer() {
   return (
     <div className="flex justify-end">
       <div className="flex w-full max-w-[72%] flex-col items-end">
-        <MessageEditComposerRoot className="moldy-builder-edit-composer">
-          <MessageEditComposerInput className="moldy-builder-edit-input" autoFocus />
+        <MessageEditComposerRoot className={buildStyle.editComposer}>
+          <MessageEditComposerInput className={buildStyle.editInput} autoFocus />
           <div className="flex items-center justify-end gap-1">
             <button
               type="button"
               disabled={!canCancel}
               onClick={cancel}
-              className="moldy-builder-button moldy-builder-button-ghost h-7 px-2 disabled:pointer-events-none disabled:opacity-50"
+              className={`${buildStyle.button} ${buildStyle.buttonGhost} h-7 px-2 disabled:pointer-events-none disabled:opacity-50`}
             >
               {t('editCancel')}
             </button>
             <button
               type="submit"
               disabled={!canSend}
-              className="moldy-builder-button moldy-builder-button-primary h-7 px-2 disabled:pointer-events-none disabled:opacity-50"
+              className={`${buildStyle.button} ${buildStyle.buttonPrimary} h-7 px-2 disabled:pointer-events-none disabled:opacity-50`}
             >
               {t('editSave')}
             </button>
@@ -224,30 +224,18 @@ export function BuilderAssistantMessage({
   const resolvedAgentSubtitle = agentSubtitle ?? t('builderAgentSubtitle')
   return (
     <div className="group relative flex items-start gap-3">
-      <Image
-        src={MASCOT_SRC}
-        alt={t('builderAgentName')}
-        width={38}
-        height={38}
-        className="shrink-0"
-      />
+      <Image src={MASCOT_SRC} alt="" width={38} height={38} className="shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-baseline gap-1.5">
           <BuilderAssistantName>{t('builderAgentName')}</BuilderAssistantName>
-          <BuilderAssistantSubtitle>{resolvedAgentSubtitle}</BuilderAssistantSubtitle>
+          {resolvedAgentSubtitle && resolvedAgentSubtitle !== t('builderAgentName') && (
+            <BuilderAssistantSubtitle>{resolvedAgentSubtitle}</BuilderAssistantSubtitle>
+          )}
         </div>
         {children}
         {metaRow}
       </div>
     </div>
-  )
-}
-
-function IconBtn({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <BuilderIconButton aria-label={label} title={label}>
-      {children}
-    </BuilderIconButton>
   )
 }
 
@@ -270,9 +258,9 @@ function BuilderStopButton() {
       disabled={isCanceling}
       aria-label={tMsg('stop')}
       data-moldy-stop-button="true"
-      className="moldy-builder-stop"
+      className={buildStyle.stop}
     >
-      <span aria-hidden className="moldy-builder-stop-mark" />
+      <span aria-hidden className={buildStyle.stopMark} />
       {tMsg('stop')}
     </button>
   )
@@ -282,7 +270,7 @@ function BuilderSendButton() {
   const t = useTranslations('chat.input')
   return (
     <ComposerPrimitive.Send
-      className="moldy-builder-send disabled:cursor-not-allowed"
+      className={`${buildStyle.send} disabled:cursor-not-allowed`}
       aria-label={t('sendButton')}
     >
       <SendIcon className="size-3.5" />
@@ -293,26 +281,19 @@ function BuilderSendButton() {
 export function BuilderComposer({ modelLabel }: { modelLabel?: string }) {
   const t = useTranslations('chat.input')
   return (
-    <div className="moldy-builder-composer-shell">
-      <div className="moldy-builder-composer-inner mx-auto">
-        <ComposerPrimitive.Root className="moldy-builder-composer-root group">
+    <div className={buildStyle.composerShell}>
+      <div className={`${buildStyle.composerInner} mx-auto`}>
+        <ComposerPrimitive.Root className={`${buildStyle.composerRoot} group`}>
           <ImeSafeComposerInput
             autoFocus
             placeholder={t('placeholder')}
             submitMode="enter"
-            className="moldy-builder-composer-input"
+            className={buildStyle.composerInput}
             rows={2}
           />
-          <div className="moldy-builder-composer-toolbar flex items-center justify-between">
+          <div className={`${buildStyle.composerToolbar} flex items-center justify-between`}>
             <div className="flex items-center gap-1">
-              <IconBtn label={t('attachComingSoon')}>
-                <PaperclipIcon className="size-4" />
-              </IconBtn>
-              <IconBtn label={t('templateComingSoon')}>
-                <LayoutGridIcon className="size-4" />
-              </IconBtn>
-              <span aria-hidden className="moldy-builder-composer-divider" />
-              {modelLabel && <span className="moldy-builder-model-label">{modelLabel}</span>}
+              {modelLabel && <span className={buildStyle.modelLabel}>{modelLabel}</span>}
             </div>
             <AuiIf condition={(s) => !s.thread.isRunning}>
               <BuilderSendButton />

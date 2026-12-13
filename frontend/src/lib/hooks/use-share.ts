@@ -12,6 +12,11 @@ export function useActiveShare(conversationId: string, enabled = true) {
   return useQuery({
     queryKey: shareKeys.active(conversationId),
     queryFn: () => sharesApi.getActive(conversationId),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    retry: false,
     enabled: !!conversationId && enabled,
   })
 }

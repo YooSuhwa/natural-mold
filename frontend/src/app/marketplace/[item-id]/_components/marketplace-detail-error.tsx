@@ -16,7 +16,7 @@ export function MarketplaceDetailError({ error }: { error: unknown }) {
       <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-6 py-7 pb-20 md:px-8">
         <Link
           href="/marketplace"
-          className="inline-flex items-center gap-1 text-sm text-primary-strong"
+          className="inline-flex items-center gap-1 text-sm text-primary-strong-text"
         >
           <ChevronLeftIcon className="size-4" />
           {t('back')}

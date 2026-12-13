@@ -42,7 +42,7 @@ describe('sidebar-store atoms', () => {
     expect(SIDEBAR_OPEN_COOKIE_MAX_AGE).toBe(60 * 60 * 24 * 7)
     expect(SIDEBAR_WIDTH_COOKIE_NAME).toBe('moldy_sidebar_width')
     expect(SIDEBAR_WIDTH_COOKIE_MAX_AGE).toBe(60 * 60 * 24 * 400)
-    expect(SIDEBAR_WIDTH_DEFAULT_PX).toBe(256)
+    expect(SIDEBAR_WIDTH_DEFAULT_PX).toBe(248)
     expect(SIDEBAR_WIDTH_MIN_PX).toBe(224)
     expect(SIDEBAR_WIDTH_MAX_PX).toBe(420)
     expect(SIDEBAR_COLLAPSE_THRESHOLD_PX).toBe(180)
@@ -73,7 +73,7 @@ describe('sidebar-store atoms', () => {
   it('persists a clamped sidebar width preference', () => {
     const store = createStore()
 
-    expect(store.get(sidebarWidthAtom)).toBe(256)
+    expect(store.get(sidebarWidthAtom)).toBe(248)
     store.set(sidebarWidthAtom, 120)
 
     expect(store.get(sidebarWidthAtom)).toBe(224)

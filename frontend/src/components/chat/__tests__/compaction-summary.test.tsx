@@ -82,7 +82,9 @@ beforeEach(() => {
 describe('CompactionSummary', () => {
   it('근거 식별자가 없는 예전 요약에는 조회 버튼이 없다', () => {
     render(<CompactionSummary />)
-    expect(screen.getByText('이전 대화를 요약해 컨텍스트를 정리했어요')).toBeInTheDocument()
+    expect(
+      screen.getByText('이 지점 앞의 대화 일부를 요약해 다음 답변에 참고해요.'),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
   })

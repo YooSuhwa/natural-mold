@@ -346,7 +346,7 @@ function AgentSettings({
         {known ? (
           <Link
             href={`/agents/${node.agent_id}/settings`}
-            className="flex items-center gap-1 text-xs text-primary-strong underline"
+            className="flex items-center gap-1 text-xs text-primary-strong-text underline"
           >
             <ExternalLinkIcon className="size-3" aria-hidden />
             {t('openAgent')}

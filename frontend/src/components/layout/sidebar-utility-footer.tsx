@@ -6,6 +6,7 @@ import { useTheme } from 'next-themes'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
+import { ProductHelp } from '@/components/shared/product-help'
 import { UserMenu } from '@/components/auth/UserMenu'
 import { NotificationsBell } from '@/components/notifications/notifications-bell'
 import {
@@ -65,7 +66,7 @@ export function SidebarUtilityFooter() {
         </button>
         <DropdownMenu open={languageOpen} onOpenChange={setLanguageOpen}>
           <DropdownMenuTrigger
-            render={<button type="button" />}
+            render={<button type="button" aria-label={languageLabel} />}
             className="moldy-sidebar-control inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-xs font-semibold data-open:bg-sidebar-accent data-open:text-sidebar-accent-foreground"
             aria-label={languageLabel}
             title={languageLabel}
@@ -82,7 +83,7 @@ export function SidebarUtilityFooter() {
               >
                 <span>{t(`language.${option}`)}</span>
                 {option === currentLocale ? (
-                  <CheckIcon className="size-4 text-primary-strong" />
+                  <CheckIcon className="size-4 text-primary-strong-text" />
                 ) : (
                   <span className="size-4" />
                 )}
@@ -91,6 +92,7 @@ export function SidebarUtilityFooter() {
           </DropdownMenuContent>
         </DropdownMenu>
         {user ? <NotificationsBell /> : null}
+        <ProductHelp icon />
       </div>
       <SidebarMenu>
         <SidebarMenuItem>

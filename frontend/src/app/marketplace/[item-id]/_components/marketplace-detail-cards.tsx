@@ -1,5 +1,6 @@
 'use client'
 
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 
 import { Badge } from '@/components/ui/badge'
@@ -41,6 +42,8 @@ export function MarketplaceDetailCards({
   item: MarketplaceItem
   versions: MarketplaceVersionSummary[] | undefined
 }) {
+  const locale = useLocale()
+
   const t = useTranslations('marketplace.detail')
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -65,23 +68,23 @@ export function MarketplaceDetailCards({
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-medium">v{v.version_label}</span>
-                      <Badge variant="secondary" className="moldy-ui-micro">
+                      <Badge variant="secondary" className="text-xs">
                         #{v.version_number}
                       </Badge>
                       {v.id === item.latest_version?.id ? (
-                        <Badge className="bg-status-success/10 text-status-success moldy-ui-micro">
+                        <Badge className="bg-status-success/10 text-status-success text-xs">
                           {t('versions.latest')}
                         </Badge>
                       ) : null}
                     </div>
                     {shortHash(v.content_hash) ? (
-                      <code className="font-mono moldy-ui-caption text-muted-foreground">
+                      <code className="font-mono text-xs text-muted-foreground">
                         {shortHash(v.content_hash)}
                       </code>
                     ) : null}
                   </div>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatMediumDate(v.created_at)}
+                    {formatMediumDate(v.created_at, locale)}
                   </span>
                 </li>
               ))}

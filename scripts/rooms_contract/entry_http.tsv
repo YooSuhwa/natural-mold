@@ -177,6 +177,7 @@ POST	/api/skill-builder/{session_id}/trigger-eval/run	related	separate-resource
 POST	/api/skill-builder/{session_id}/validate	related	separate-resource
 GET	/api/tenants/{tenant_id}/audit-events	query.run_id,related	safe-room-audit
 GET	/api/triggers	related	separate-resource
+GET	/api/triggers/preview	related	separate-resource
 GET	/api/triggers/summary	related	separate-resource
 DELETE	/api/triggers/{trigger_id}	related	separate-resource
 PATCH	/api/triggers/{trigger_id}	body.target_conversation_id,related	deny-room-id

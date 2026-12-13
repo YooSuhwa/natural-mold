@@ -39,6 +39,15 @@ describe('ApiErrorState (plan 13.1 shared error display)', () => {
     expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument()
   })
 
+  it.each([
+    [403, 'permission_required'],
+    [404, 'not_found'],
+  ] as const)('uses a neutral exit for %s', (status, code) => {
+    render(<ApiErrorState error={new ApiError(status, code, 'secret name')} />)
+    expect(screen.getByRole('alert')).not.toHaveClass('moldy-error-state')
+    expect(screen.getByRole('link', { name: '홈으로 돌아가기' })).toHaveAttribute('href', '/')
+    expect(screen.queryByText('secret name')).toBeNull()
+  })
   it('opens the check panel for agent_not_ready', async () => {
     const error = new ApiError(409, 'agent_not_ready', 'x', { agent_id: 'a-1' })
     render(<ApiErrorState error={error} />)

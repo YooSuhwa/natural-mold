@@ -1,12 +1,14 @@
 'use client'
 
+import { useConfirmDialog } from '@/components/shared/confirm-dialog'
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 
 import { useRegisterUnsavedOrgDraft } from '@/lib/org-scope/unsaved-drafts'
 
-export function useSettingsLeaveGuard(agentId: string, isDirty: boolean): () => void {
+export function useSettingsLeaveGuard(agentId: string, isDirty: boolean) {
+  const { ask, dialog } = useConfirmDialog(agentId)
   const router = useRouter()
   const t = useTranslations('agent.settings')
 
@@ -21,8 +23,8 @@ export function useSettingsLeaveGuard(agentId: string, isDirty: boolean): () => 
     return () => window.removeEventListener('beforeunload', handler)
   }, [isDirty])
 
-  return function handleBack() {
-    if (isDirty && !window.confirm(t('unsavedWarning'))) return
+  async function handleBack() {
+    if (isDirty && !(await ask(t('unsavedWarning')))) return
     const hasAppHistory =
       typeof document !== 'undefined' &&
       document.referrer &&
@@ -33,4 +35,5 @@ export function useSettingsLeaveGuard(agentId: string, isDirty: boolean): () => 
       router.push(`/agents/${agentId}`)
     }
   }
+  return { handleBack, dialog }
 }

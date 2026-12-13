@@ -61,7 +61,7 @@ test.describe('Agent schedule triggers', () => {
 
   test('a created interval trigger renders in the settings triggers tab', async ({ page }) => {
     await page.goto(`/agents/${agentId}/settings`)
-    await page.getByRole('tab', { name: '스케줄' }).click()
+    await page.getByRole('tab', { name: '예약 실행' }).click()
 
     await expect(page.getByText('매 30분').first()).toBeVisible()
   })

@@ -84,7 +84,7 @@ export function ChatEmptyState({ agent, fallback }: ChatEmptyStateProps) {
       </button>
       {capabilities.length > 0 && (
         <div className="mt-5 flex max-w-2xl flex-col items-center gap-2">
-          <span className="moldy-ui-caption text-muted-foreground">{t('emptyState.canDo')}</span>
+          <span className="text-xs text-muted-foreground">{t('emptyState.canDo')}</span>
           <div
             className="flex flex-wrap justify-center gap-1.5"
             data-moldy-empty-capabilities="true"

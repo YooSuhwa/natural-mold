@@ -1,4 +1,5 @@
 'use client'
+import buildStyle from '@/components/chat/builder.module.css'
 
 import { useRef, useState } from 'react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
@@ -90,13 +91,16 @@ function ToolRecommendationHeader({
   cardKind,
   title,
   count,
+  reviewing,
   phase,
 }: {
   cardKind: ItemKind
   title: string
   count: number
+  reviewing: boolean
   phase: number
 }) {
+  const t = useTranslations('chat.builderApproval')
   const HeaderIcon = cardKind === 'middleware' ? BlocksIcon : WrenchIcon
   return (
     <PhaseCardHeader>
@@ -104,9 +108,10 @@ function ToolRecommendationHeader({
         <HeaderIcon className="size-3" />
       </BuilderHeaderIcon>
       <BuilderTitle>{title}</BuilderTitle>
-      <BuilderMuted>· {count}개 · 검토 필요</BuilderMuted>
+      {count > 0 && <BuilderMuted>{t('count', { count })}</BuilderMuted>}
+      {reviewing && <BuilderMuted>{t('reviewRequiredPrefix')}</BuilderMuted>}
       <div className="flex-1" />
-      <BuilderPhaseLabel>PHASE {phase}</BuilderPhaseLabel>
+      <BuilderPhaseLabel>{t('phaseNumber', { phase })}</BuilderPhaseLabel>
     </PhaseCardHeader>
   )
 }
@@ -125,16 +130,16 @@ function ToolRow({ item, cardKind }: { item: ToolItem; cardKind: ItemKind }) {
       </BuilderRowIcon>
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-center gap-2">
-          <code className="moldy-builder-code font-mono">{name}</code>
+          <code className={`${buildStyle.code} font-mono`}>{name}</code>
           <BuilderTag>{t('recommended')}</BuilderTag>
         </div>
-        <div className="mb-1.5 inline-flex items-center gap-1 moldy-builder-color-muted">
+        <div className={`mb-1.5 inline-flex items-center gap-1 ${buildStyle.colorMuted}`}>
           <FolderIcon className="size-2.5" />
           <BuilderPath>{path}</BuilderPath>
         </div>
         {item.reason && (
-          <p className="moldy-builder-copy">
-            <span className="mr-1.5 font-semibold moldy-builder-color-muted">{t('reason')}</span>
+          <p className={buildStyle.copy}>
+            <span className={`mr-1.5 font-semibold ${buildStyle.colorMuted}`}>{t('reason')}</span>
             {item.reason}
           </p>
         )}
@@ -171,6 +176,7 @@ function FeedbackTextarea({
             e.stopPropagation()
           }
         }}
+        aria-label={t('writeFeedback')}
         placeholder={t('feedbackPlaceholder')}
         rows={2}
         disabled={disabled}
@@ -264,7 +270,7 @@ function RecommendationApproval({
       )
     : []
   const cardKind = args.item_kind ?? 'tool'
-  const title = args.title || (cardKind === 'middleware' ? t('middlewareTitle') : t('toolTitle'))
+  const title = cardKind === 'middleware' ? t('middlewareTitle') : t('toolTitle')
 
   return (
     <div className="my-3">
@@ -274,6 +280,7 @@ function RecommendationApproval({
             cardKind={cardKind}
             title={title}
             count={items.length}
+            reviewing={!form.isLocked}
             phase={args.phase}
           />
         }
@@ -298,13 +305,13 @@ function RecommendationApproval({
       >
         <BuilderBody>
           {items.length === 0 && (
-            <p className="px-2.5 py-3 moldy-ui-body-sm moldy-builder-color-muted">{t('empty')}</p>
+            <p className={`px-2.5 py-3 text-sm ${buildStyle.colorMuted}`}>{t('empty')}</p>
           )}
           {items.map((item, idx) => (
             <ToolRow key={idx} item={item} cardKind={cardKind} />
           ))}
         </BuilderBody>
-        {args.summary && <BuilderSummary>{args.summary}</BuilderSummary>}
+        {!form.isLocked && <BuilderSummary>{items.length ? t('next') : t('skip')}</BuilderSummary>}
       </PhaseCard>
     </div>
   )

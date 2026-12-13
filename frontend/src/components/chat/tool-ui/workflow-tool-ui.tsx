@@ -99,7 +99,7 @@ function RunCard({ run }: { run: WorkflowRunDetail }) {
         <span className="flex-1" />
         <Link
           href={`/workflows/${run.workflow_id}/runs/${run.id}`}
-          className="flex items-center gap-1 text-xs text-primary-strong underline"
+          className="flex items-center gap-1 text-xs text-primary-strong-text underline"
         >
           <ExternalLinkIcon className="size-3" aria-hidden />
           {t('openRun')}

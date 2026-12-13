@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation'
 import { ShieldCheckIcon, XIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { permissionToolName } from '@/lib/display/tool-labels'
 import { toast } from 'sonner'
 
 import { useChatConversationId } from '@/components/chat/conversation-context'
@@ -36,6 +37,7 @@ function GrantButton({
 }) {
   const t = useTranslations('toolApproval.grant')
   const view = useToolApproval(agentId)
+  const catalog = useTranslations('tool.catalog')
   const grants = useToolGrants(conversationId)
   const { grant } = useToolGrantMutations(conversationId)
   const named = view.data?.tools.filter((item) => item.name === tool) ?? []
@@ -47,11 +49,11 @@ function GrantButton({
   return (
     <button
       type="button"
-      className="text-xs text-primary-strong underline disabled:opacity-50"
+      className="text-xs text-primary-strong-text underline disabled:opacity-50"
       disabled={grant.isPending}
       onClick={() =>
         grant.mutate(row.key, {
-          onSuccess: () => toast.success(t('done', { tool })),
+          onSuccess: () => toast.success(t('done', { tool: permissionToolName(tool, catalog) })),
           onError: (error) => toast.error(error instanceof ApiError ? error.message : t('failed')),
         })
       }
@@ -70,10 +72,11 @@ export function ConversationToolGrantChips() {
 function GrantChips({ conversationId, agentId }: { conversationId: string; agentId?: string }) {
   const t = useTranslations('toolApproval.grant')
   const view = useToolApproval(agentId)
+  const catalog = useTranslations('tool.catalog')
   const label = (key: string) => {
     const row = view.data?.tools.find((item) => item.key === key)
-    if (!row) return key
-    return row.source ? `${row.name} (${row.source})` : row.name
+    const name = permissionToolName(row?.name ?? key, catalog)
+    return row?.source ? `${name} (${row.source})` : name
   }
   const grants = useToolGrants(conversationId)
   const { revoke } = useToolGrantMutations(conversationId)
@@ -92,10 +95,10 @@ function GrantChips({ conversationId, agentId }: { conversationId: string; agent
           key={item.id}
           className="moldy-status-surface moldy-status-info flex items-center gap-1 rounded-full px-2 py-0.5"
         >
-          <span className="font-mono">{label(item.tool_name)}</span>
+          <span className="wrap-anywhere">{label(item.tool_name)}</span>
           <button
             type="button"
-            className="rounded-full hover:bg-accent"
+            className="inline-flex size-6 items-center justify-center rounded-full hover:bg-accent"
             aria-label={t('revoke', { tool: label(item.tool_name) })}
             disabled={revoke.isPending}
             onClick={() => revoke.mutate(item.tool_name)}

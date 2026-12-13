@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -44,7 +45,7 @@ const MEMBER_ROLES: readonly DefaultMemberRole[] = ['member', 'builder']
 export function CompanyOrganizationsContent() {
   const t = useTranslations('orgAdmin.company')
   return (
-    <OrgPageFrame title={t('title')} description={t('description')}>
+    <OrgPageFrame heading="h2" title={t('title')} description={t('description')}>
       {(organization) => <CompanyOrganizationsBody organization={organization} />}
     </OrgPageFrame>
   )
@@ -314,6 +315,8 @@ export function AdministratorResult({
 }: {
   administrator: TenantOrganizationAdministratorResult
 }) {
+  const locale = useLocale()
+
   const t = useTranslations('orgAdmin.company.created')
   if (administrator.kind === 'none') {
     return <p className="text-sm text-muted-foreground">{t('noAdministrator')}</p>
@@ -327,7 +330,7 @@ export function AdministratorResult({
     <div className="space-y-2">
       <p className="text-sm">{t('invitationSent', { email: invitation.email })}</p>
       <p className="text-xs text-muted-foreground">
-        {t('invitationExpires', { date: formatDisplayDateTime(invitation.expires_at) })}
+        {t('invitationExpires', { date: formatDisplayDateTime(invitation.expires_at, { locale }) })}
       </p>
       {token ? (
         <>

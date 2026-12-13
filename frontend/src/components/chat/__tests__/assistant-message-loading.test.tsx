@@ -90,7 +90,7 @@ describe('StreamingMessageLoadingIndicator', () => {
     expect(screen.queryByTestId('witty-loading')).not.toBeInTheDocument()
   })
 
-  it('keeps witty loading when only interrupt activities exist', () => {
+  it('hides playful progress while waiting for a decision', () => {
     render(
       <StreamingMessageLoadingIndicator
         activities={[
@@ -110,7 +110,7 @@ describe('StreamingMessageLoadingIndicator', () => {
       />,
     )
 
-    expect(screen.getByTestId('witty-loading')).toBeInTheDocument()
+    expect(screen.queryByTestId('witty-loading')).toBeNull()
     expect(screen.queryByTestId('run-activity-strip')).not.toBeInTheDocument()
   })
 
@@ -183,7 +183,7 @@ describe('StreamingMessageLoadingIndicator', () => {
     )
 
     expect(screen.getByTestId('run-activity-strip')).toBeInTheDocument()
-    expect(screen.getByText('web_search 실행 중')).toBeInTheDocument()
+    expect(screen.getByText('에이전트 · 웹 검색 실행 중')).toBeInTheDocument()
     expect(screen.queryByTestId('witty-loading')).not.toBeInTheDocument()
   })
 
@@ -211,8 +211,8 @@ describe('StreamingMessageLoadingIndicator', () => {
     await user.click(screen.getByRole('button', { name: '활동 보기' }))
 
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
-    expect(screen.getByText('completed_search')).toBeInTheDocument()
-    expect(screen.getByText('running_fetch')).toBeInTheDocument()
+    expect(screen.getAllByText('도구 실행')).toHaveLength(2)
+    expect(screen.queryByText(/running_fetch|completed_search/)).toBeNull()
   })
 
   it('shows the live panel for files but defers todos to the message plan card', () => {
@@ -294,8 +294,8 @@ describe('StreamingMessageLoadingIndicator', () => {
     )
 
     expect(mocks.useSubagentProgressSummary).toHaveBeenCalledWith(['tc-current'], 'current-message')
-    expect(screen.getByText('서브 에이전트 1/1 완료')).toBeInTheDocument()
-    expect(screen.queryByText('서브 에이전트 2/2 완료')).not.toBeInTheDocument()
+    expect(screen.getByText('하위 에이전트 1/1 완료')).toBeInTheDocument()
+    expect(screen.queryByText('하위 에이전트 2/2 완료')).not.toBeInTheDocument()
   })
 
   it('renders background subagent tasks as activity rows distinct from inline progress cards', () => {
@@ -313,13 +313,13 @@ describe('StreamingMessageLoadingIndicator', () => {
     )
 
     expect(screen.getByTestId('run-activity-strip')).toBeInTheDocument()
-    expect(screen.getByText('Background writer 작업 중')).toBeInTheDocument()
-    expect(screen.getByText('Background writer 작업 중').closest('[data-kind]')).toHaveAttribute(
+    expect(screen.getByRole('status')).toHaveTextContent('에이전트 · Background writer 작업 중')
+    expect(screen.getByRole('status').closest('[data-kind]')).toHaveAttribute(
       'data-kind',
       'background_subagent',
     )
     expect(
-      screen.queryByRole('progressbar', { name: '서브 에이전트 진행률' }),
+      screen.queryByRole('progressbar', { name: '하위 에이전트 진행률' }),
     ).not.toBeInTheDocument()
   })
 })

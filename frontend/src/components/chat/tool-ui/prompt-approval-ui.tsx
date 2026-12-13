@@ -19,6 +19,7 @@ import {
   BuilderSummary,
   BuilderTitle,
 } from './builder-primitives'
+import { BuilderPrompt } from './builder-prompt'
 import { PhaseCard, PhaseCardFooter, PhaseCardHeader } from './phase-card'
 import { useApprovalForm, type BuilderApprovalTarget } from './use-approval-form'
 
@@ -29,7 +30,15 @@ interface PromptApprovalArgs extends BuilderApprovalTarget {
   summary?: string
 }
 
-function PromptApprovalHeader({ phase, title }: { phase: number; title: string }) {
+function PromptApprovalHeader({
+  phase,
+  title,
+  reviewing,
+}: {
+  phase: number
+  title: string
+  reviewing: boolean
+}) {
   const t = useTranslations('chat.builderApproval')
   return (
     <PhaseCardHeader>
@@ -37,9 +46,9 @@ function PromptApprovalHeader({ phase, title }: { phase: number; title: string }
         <FileTextIcon className="size-3" />
       </BuilderHeaderIcon>
       <BuilderTitle>{title}</BuilderTitle>
-      <BuilderMuted>{t('reviewRequiredPrefix')}</BuilderMuted>
+      {reviewing && <BuilderMuted>{t('reviewRequiredPrefix')}</BuilderMuted>}
       <div className="flex-1" />
-      <BuilderPhaseLabel>PHASE {phase}</BuilderPhaseLabel>
+      <BuilderPhaseLabel>{t('phaseNumber', { phase })}</BuilderPhaseLabel>
     </PhaseCardHeader>
   )
 }
@@ -64,7 +73,9 @@ function PromptApproval({
   return (
     <div className="my-3">
       <PhaseCard
-        header={<PromptApprovalHeader phase={args.phase} title={title} />}
+        header={
+          <PromptApprovalHeader phase={args.phase} title={title} reviewing={!form.isLocked} />
+        }
         footer={
           form.isLocked ? null : (
             <PhaseCardFooter>
@@ -105,9 +116,9 @@ function PromptApproval({
         }
       >
         <BuilderBody loose>
-          <pre className="moldy-builder-pre">{prompt}</pre>
+          <BuilderPrompt text={prompt} />
         </BuilderBody>
-        {args.summary && <BuilderSummary>{args.summary}</BuilderSummary>}
+        {!form.isLocked && <BuilderSummary>{t('next')}</BuilderSummary>}
       </PhaseCard>
     </div>
   )

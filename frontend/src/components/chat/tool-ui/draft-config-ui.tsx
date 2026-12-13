@@ -1,4 +1,5 @@
 'use client'
+import buildStyle from '@/components/chat/builder.module.css'
 
 import { useRef, useState } from 'react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
@@ -24,6 +25,7 @@ import {
   BuilderTextarea,
   BuilderTitle,
 } from './builder-primitives'
+import { BuilderPrompt } from './builder-prompt'
 import { PhaseCard, PhaseCardFooter, PhaseCardHeader } from './phase-card'
 import { useApprovalForm, type BuilderApprovalTarget } from './use-approval-form'
 
@@ -32,6 +34,7 @@ interface DraftConfig {
   name_ko?: string
   description?: string
   system_prompt?: string
+  model_name?: string
   tools?: string[]
   middlewares?: string[]
   primary_task_type?: string
@@ -79,27 +82,31 @@ function DraftConfigSummary({
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={resolveImageUrl(image_url) ?? ''}
-            alt="agent"
-            className="moldy-builder-image-thumb size-16 shrink-0 rounded-lg object-contain"
+            alt=""
+            className={`${buildStyle.imageThumb} size-16 shrink-0 rounded-lg object-contain`}
           />
         ) : (
-          <div className="flex size-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-[var(--builder-border)] moldy-builder-color-muted-soft">
+          <div
+            className={`flex size-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-[var(--builder-border)] ${buildStyle.colorMutedSoft}`}
+          >
             <BotIcon className="size-6" />
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <div className="moldy-ui-card-title font-semibold moldy-builder-color-ink">
-            {draft.name_ko || draft.name}
+          <div className={`text-base font-semibold ${buildStyle.colorInk}`}>
+            {draft.name_ko?.trim() || draft.name}
           </div>
-          {draft.name && draft.name_ko !== draft.name && (
-            <div className="moldy-ui-caption-plus moldy-builder-color-muted-soft">{draft.name}</div>
+          {draft.name && draft.name_ko?.trim() && draft.name_ko.trim() !== draft.name.trim() && (
+            <div className={`text-xs ${buildStyle.colorMutedSoft}`}>{draft.name}</div>
           )}
-          {draft.description && <p className="moldy-builder-copy mt-1">{draft.description}</p>}
+          {draft.description && <p className={`${buildStyle.copy} mt-1`}>{draft.description}</p>}
         </div>
       </div>
-      {tools.length > 0 && (
+      {
         <div>
-          <div className="mb-1.5 flex items-center gap-1.5 moldy-ui-caption-plus font-semibold moldy-builder-color-muted">
+          <div
+            className={`mb-1.5 flex items-center gap-1.5 text-xs font-semibold ${buildStyle.colorMuted}`}
+          >
             <WrenchIcon className="size-3" />
             {t('draftTools', { count: tools.length })}
           </div>
@@ -109,10 +116,12 @@ function DraftConfigSummary({
             ))}
           </div>
         </div>
-      )}
-      {middlewares.length > 0 && (
+      }
+      {
         <div>
-          <div className="mb-1.5 flex items-center gap-1.5 moldy-ui-caption-plus font-semibold moldy-builder-color-muted">
+          <div
+            className={`mb-1.5 flex items-center gap-1.5 text-xs font-semibold ${buildStyle.colorMuted}`}
+          >
             <BlocksIcon className="size-3" />
             {t('draftMiddlewares', { count: middlewares.length })}
           </div>
@@ -122,7 +131,16 @@ function DraftConfigSummary({
             ))}
           </div>
         </div>
-      )}
+      }
+      <dl className="space-y-2 break-words">
+        <dt className="font-semibold">{t('draftModel')}</dt>
+        <dd>{draft.model_name || t('defaultModel')}</dd>
+        <dd className="text-sm text-muted-foreground">{t('draftAvailability')}</dd>
+        <dt className="font-semibold">{t('systemPrompt')}</dt>
+        <dd>
+          {draft.system_prompt ? <BuilderPrompt text={draft.system_prompt} /> : t('emptyPrompt')}
+        </dd>
+      </dl>
     </BuilderBody>
   )
 }
@@ -173,6 +191,7 @@ function FeedbackTextarea({
         onKeyDown={(e) => {
           if (e.key === 'Enter' && composingRef.current) e.stopPropagation()
         }}
+        aria-label={t('writeFeedback')}
         placeholder={t('placeholderWithExample')}
         rows={2}
         disabled={disabled}
@@ -262,7 +281,7 @@ function DraftApprovalView({
         }
       >
         <DraftConfigSummary draft={draft} image_url={image} />
-        {args.summary && <BuilderSummary>{args.summary}</BuilderSummary>}
+        {!form.isLocked && <BuilderSummary>{t('finalHint')}</BuilderSummary>}
       </PhaseCard>
     </div>
   )

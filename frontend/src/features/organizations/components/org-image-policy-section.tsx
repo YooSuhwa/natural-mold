@@ -1,6 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import { hashKey, useIsMutating, useQueryClient } from '@tanstack/react-query'
+import { organizationQueryKeys } from '@/lib/query-keys/organizations'
+import { useRegisterUnsavedOrgDraft } from '@/lib/org-scope/unsaved-drafts'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -25,6 +28,28 @@ const limits = {
 type Limit = keyof typeof limits
 const limitKeys = Object.keys(limits) as Limit[]
 
+type Policy = OrgImageDescriptionPolicy | null
+type Draft = {
+  base: Policy
+  enabled: boolean
+  target: ReturnType<typeof imagePolicyDestination>
+  values: Record<Limit, string>
+}
+
+function snapshot(policy: Policy): Draft {
+  return {
+    base: policy,
+    enabled: Boolean(policy),
+    target: policy,
+    values: {
+      max_input_bytes: String(policy?.max_input_bytes ?? limits.max_input_bytes.initial),
+      max_output_tokens: String(policy?.max_output_tokens ?? limits.max_output_tokens.initial),
+      timeout_seconds: String(policy?.timeout_seconds ?? limits.timeout_seconds.initial),
+      max_cost_usd: String(policy?.max_cost_usd ?? limits.max_cost_usd.initial),
+    },
+  }
+}
+
 export function OrgImagePolicySection({
   view,
   canEdit,
@@ -34,16 +59,41 @@ export function OrgImagePolicySection({
 }) {
   const t = useTranslations('orgAdmin.settings.imageDescription')
   const initial = view.settings.image_description ?? null
-  const [enabled, setEnabled] = useState(Boolean(initial))
+  const review = useTranslations('orgAdmin.settings.review')
+  const client = useQueryClient()
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const form = draft ?? snapshot(initial)
+  const conflict = draft && hashKey([draft.base]) !== hashKey([initial])
+  function change(next: Draft) {
+    const base = snapshot(next.base)
+    setDraft((!next.enabled && !next.base) || hashKey([next]) === hashKey([base]) ? null : next)
+  }
   const update = useUpdateOrganization(view.id)
+  const busy =
+    useIsMutating({ mutationKey: organizationQueryKeys.orgAll(view.id) }) > 0 || update.isPending
+  const [failure, setFailure] = useState('')
+  useRegisterUnsavedOrgDraft(canEdit && !!draft)
   const errorMessage = useOrgErrorMessage()
   function save(policy: OrgImageDescriptionPolicy | null) {
-    if (!canEdit || update.isPending) return
+    if (!canEdit || busy || conflict || !draft) return
+    const current = client.getQueryData<OrganizationView>(organizationQueryKeys.org(view.id))
+    if (
+      current &&
+      (current.updated_at !== view.updated_at ||
+        (current.permissions && !current.permissions.includes('can_manage_policy')))
+    ) {
+      setFailure(review('changed'))
+      return
+    }
+    setFailure('')
     update.mutate(
       { data: { settings: { image_description: policy } }, version: view.updated_at },
       {
-        onSuccess: () => toast.success(t('saved')),
-        onError: (error) => toast.error(errorMessage(error)),
+        onSuccess: () => {
+          setDraft(null)
+          toast.success(t('saved'))
+        },
+        onError: (error) => setFailure(errorMessage(error)),
       },
     )
   }
@@ -54,21 +104,55 @@ export function OrgImagePolicySection({
         <FormFieldShell id="org-image-description" label={t('allow')} layout="inline">
           <Switch
             id="org-image-description"
-            checked={enabled}
-            disabled={!canEdit || update.isPending}
-            onCheckedChange={setEnabled}
+            checked={form.enabled}
+            disabled={!canEdit || busy}
+            onCheckedChange={(enabled) => change({ ...form, enabled })}
           />
         </FormFieldShell>
+        {failure && <p role="alert">{failure}</p>}
+        {canEdit && conflict && (
+          <div className="space-y-2">
+            <div role="alert" className="text-sm">
+              <p>{review('conflict')}</p>
+              <p>
+                {review('diff', {
+                  field: t('allow'),
+                  before: review(initial ? 'on' : 'off'),
+                  after: review(form.enabled ? 'on' : 'off'),
+                })}
+              </p>
+              {initial && <LatestImagePolicy policy={initial} />}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" disabled={busy} onClick={() => setDraft(null)}>
+                {t('useLatest')}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => change({ ...form, base: initial })}
+              >
+                {t('keepDraft')}
+              </Button>
+            </div>
+          </div>
+        )}
         {canEdit &&
-          (enabled ? (
+          (form.enabled ? (
             <ImagePolicyEditor
               orgId={view.id}
               initial={initial}
-              saving={update.isPending}
+              form={form}
+              change={change}
+              saving={busy || !!conflict}
               onSave={save}
             />
           ) : (
-            <Button disabled={!initial || update.isPending} onClick={() => save(null)}>
+            <Button
+              variant="outline"
+              disabled={!initial || busy || !!conflict}
+              onClick={() => save(null)}
+            >
               {t('submit')}
             </Button>
           ))}
@@ -77,14 +161,40 @@ export function OrgImagePolicySection({
   )
 }
 
+function LatestImagePolicy({ policy }: { policy: OrgImageDescriptionPolicy }) {
+  const t = useTranslations('orgAdmin.settings.imageDescription')
+  const models = useModels()
+  const model = models.data?.find((item) => item.id === policy.model_id)
+  const target = model && imagePolicyDestination(model)
+  return (
+    <div className="wrap-anywhere">
+      <p>{t('latest')}</p>
+      <p>
+        {target && target.provider === policy.provider && target.base_url === policy.base_url
+          ? model?.display_name
+          : t('changed')}
+      </p>
+      {limitKeys.map((k) => (
+        <p key={k}>
+          {t(k)} · {policy[k]}
+        </p>
+      ))}
+    </div>
+  )
+}
+
 function ImagePolicyEditor({
   orgId,
   initial,
+  form,
+  change,
   saving,
   onSave,
 }: {
   orgId: string
-  initial: OrgImageDescriptionPolicy | null
+  initial: Policy
+  form: Draft
+  change: (draft: Draft) => void
   saving: boolean
   onSave: (policy: OrgImageDescriptionPolicy) => void
 }) {
@@ -102,13 +212,7 @@ function ImagePolicyEditor({
     const destination = allowed.has(model.id) ? imagePolicyDestination(model) : null
     return destination ? [{ model, destination }] : []
   })
-  const [target, setTarget] = useState<ReturnType<typeof imagePolicyDestination>>(initial)
-  const [values, setValues] = useState<Record<Limit, string>>({
-    max_input_bytes: String(initial?.max_input_bytes ?? limits.max_input_bytes.initial),
-    max_output_tokens: String(initial?.max_output_tokens ?? limits.max_output_tokens.initial),
-    timeout_seconds: String(initial?.timeout_seconds ?? limits.timeout_seconds.initial),
-    max_cost_usd: String(initial?.max_cost_usd ?? limits.max_cost_usd.initial),
-  })
+  const { target, values } = form
   const choice = choices.find(
     ({ destination }) =>
       destination.model_id === target?.model_id &&
@@ -148,9 +252,11 @@ function ImagePolicyEditor({
           disabled={loading || failed || saving}
           className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
           onChange={(event) =>
-            setTarget(
-              choices.find((item) => item.model.id === event.target.value)?.destination ?? null,
-            )
+            change({
+              ...form,
+              target:
+                choices.find((item) => item.model.id === event.target.value)?.destination ?? null,
+            })
           }
         >
           <option value="">{t('choose')}</option>
@@ -191,7 +297,9 @@ function ImagePolicyEditor({
               step={limits[key].step}
               value={values[key]}
               disabled={saving}
-              onChange={(event) => setValues({ ...values, [key]: event.target.value })}
+              onChange={(event) =>
+                change({ ...form, values: { ...values, [key]: event.target.value } })
+              }
             />
           </FormFieldShell>
         ))}
@@ -201,6 +309,7 @@ function ImagePolicyEditor({
         <p className="text-sm text-status-warn">{t('budgetTooLow')}</p>
       )}
       <Button
+        variant="outline"
         disabled={!canSave}
         onClick={() => {
           if (!canSave) return

@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { EmptyStateIcon, type DomainIconId } from '@/components/shared/icon'
 import { cn } from '@/lib/utils'
 
-interface EmptyStateProps {
+export interface EmptyStateProps {
+  kind?: 'first-use' | 'no-results' | 'forbidden'
   icon?: ReactNode
   iconId?: string | null
   iconFallback?: DomainIconId
@@ -13,6 +14,7 @@ interface EmptyStateProps {
 }
 
 export function EmptyState({
+  kind,
   icon,
   iconId,
   iconFallback,
@@ -22,7 +24,7 @@ export function EmptyState({
   className,
 }: EmptyStateProps) {
   return (
-    <div className={cn('moldy-empty-state', className)}>
+    <div data-empty-kind={kind} className={cn('moldy-empty-state', className)}>
       {icon ? (
         <div className="moldy-empty-state-icon">{icon}</div>
       ) : iconId ? (
