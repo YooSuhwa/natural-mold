@@ -163,3 +163,47 @@ async def test_real_structured_edit(client, request_body, monkeypatch, spec, ori
         data = (await client.get(url + "/download")).content
         _, numbers, _ = office_checks.sheet_values(office_checks.check_office(data, "xlsx"))
         assert (numbers["B5"], numbers["D5"]) == ("251", "251000")
+
+
+@pytest.mark.skipif(
+    not os.getenv("TEST_DOCUMENT_ENGINE_IMAGE"), reason="Requires isolated GenOffice image"
+)
+@pytest.mark.asyncio
+async def test_engine_interruption_and_retry_publish_only_one_first_version(
+    client, request_body, monkeypatch
+):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_engine_image", os.environ["TEST_DOCUMENT_ENGINE_IMAGE"])
+    with monkeypatch.context() as unavailable:
+        unavailable.setattr(
+            asyncio, "create_subprocess_exec", AsyncMock(side_effect=OSError("worker unavailable"))
+        )
+        interrupted = await client.post(PATH, json=request_body)
+    assert interrupted.status_code == 503
+    original = asyncio.create_subprocess_exec
+
+    async def change_after_exit(*args, **kwargs):
+        process = await original(*args, **kwargs)
+        wait = process.wait
+
+        async def replaced():
+            code = await wait()
+            monkeypatch.setattr(settings, "document_engine_image", "sha256:" + "c" * 64)
+            return code
+
+        monkeypatch.setattr(process, "wait", replaced)
+        return process
+
+    with monkeypatch.context() as swapped:
+        swapped.setattr(asyncio, "create_subprocess_exec", change_after_exit)
+        failed = await client.post(PATH, json=request_body)
+    assert failed.status_code == 503
+    assert "DOCUMENT_ENGINE_CHANGED" in failed.text
+    monkeypatch.setattr(settings, "document_engine_image", os.environ["TEST_DOCUMENT_ENGINE_IMAGE"])
+    retry = await client.post(PATH, json=request_body)
+    assert retry.status_code == 201 and retry.json()["version_number"] == 1
+    replay = await client.post(PATH, json=request_body)
+    assert replay.status_code == 200 and replay.json() == retry.json()

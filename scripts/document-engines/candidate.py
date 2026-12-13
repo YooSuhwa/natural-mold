@@ -50,6 +50,7 @@ def qualify(office, hangul):
             "tests/test_office_generation.py",
             "tests/test_office_pictures.py",
             "tests/test_document_generation.py",
+            "tests/test_document_engine_lifecycle.py",
             "tests/test_hangul_generation.py",
             "tests/test_pdf_fields.py",
             "tests/test_conversions.py",

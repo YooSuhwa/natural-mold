@@ -45,6 +45,7 @@ async def run(
     engine_key = source if target == "pdf" and action == "convert" else target
     if not enabled(engine_key):
         raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
+    pinned = image(engine_key)
     if len(data) > MAX_EDIT_BYTES:
         raise HTTPException(413, "DOCUMENT_TOO_LARGE")
     payload = json.dumps(
@@ -59,28 +60,33 @@ async def run(
     ).encode()
     name = "moldy-document-" + uuid.uuid4().hex
     async with LIMIT:
-        proc = await asyncio.create_subprocess_exec(
-            "docker",
-            "run",
-            "-i",
-            "--rm",
-            "--pull=never",
-            "--name",
-            name,
-            "--network=none",
-            "--read-only",
-            "--cap-drop=ALL",
-            "--security-opt=no-new-privileges",
-            "--tmpfs=/tmp:rw,size=192m",
-            "--memory=1g",
-            "--cpus=2",
-            "--pids-limit=128",
-            "--user=1001:1001",
-            image(engine_key),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
+        if not enabled(engine_key) or pinned != image(engine_key):
+            raise HTTPException(503, "DOCUMENT_ENGINE_CHANGED")
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "docker",
+                "run",
+                "-i",
+                "--rm",
+                "--pull=never",
+                "--name",
+                name,
+                "--network=none",
+                "--read-only",
+                "--cap-drop=ALL",
+                "--security-opt=no-new-privileges",
+                "--tmpfs=/tmp:rw,size=192m",
+                "--memory=1g",
+                "--cpus=2",
+                "--pids-limit=128",
+                "--user=1001:1001",
+                pinned,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+        except OSError:
+            raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE") from None
         try:
             async with asyncio.timeout(75):
                 if not proc.stdin or not proc.stdout:
@@ -100,6 +106,8 @@ async def run(
                     raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
                 if code or not result:
                     raise HTTPException(422, "DOCUMENT_ENGINE_FAILED")
+                if not enabled(engine_key) or pinned != image(engine_key):
+                    raise HTTPException(503, "DOCUMENT_ENGINE_CHANGED")
                 return bytes(result)
         except (TimeoutError, BrokenPipeError, ConnectionResetError):
             raise HTTPException(503, "DOCUMENT_ENGINE_INTERRUPTED") from None
