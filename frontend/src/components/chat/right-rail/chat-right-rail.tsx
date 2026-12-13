@@ -1,6 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
@@ -63,6 +71,15 @@ function conversationIdForState(state: RightRailState): string | null | undefine
   return undefined
 }
 
+const narrowViewport = '(width < 80rem)'
+function listenViewport(notify: () => void) {
+  const media = window.matchMedia(narrowViewport)
+  media.addEventListener('change', notify)
+  return () => media.removeEventListener('change', notify)
+}
+const isNarrow = () => window.matchMedia(narrowViewport).matches
+const initialViewport = () => false
+
 export function ChatRightRail({ className, conversationId }: Props) {
   const t = useTranslations('chat.rightRail')
   const [state, setState] = useAtom(chatRightRailAtom)
@@ -78,8 +95,10 @@ export function ChatRightRail({ className, conversationId }: Props) {
     stateConversationId !== null &&
     stateConversationId !== conversationId
   const isOpen = state.mode !== 'none' && !isStaleConversation
+  const narrow = useSyncExternalStore(listenViewport, isNarrow, initialViewport)
   const isInlineRailAvailable =
-    splitParentWidth === null || splitParentWidth >= RIGHT_RAIL_WIDTH_MIN_PX + CHAT_MIN_WIDTH_PX
+    (state.mode !== 'artifacts' || !narrow) &&
+    (splitParentWidth === null || splitParentWidth >= RIGHT_RAIL_WIDTH_MIN_PX + CHAT_MIN_WIDTH_PX)
   const maxWidth = clampRightRailWidth(RIGHT_RAIL_WIDTH_MAX_PX, splitParentWidth ?? undefined)
   const stableWidth = clampRightRailWidth(storedWidth, splitParentWidth ?? undefined)
   const effectiveWidth =
@@ -177,7 +196,7 @@ export function ChatRightRail({ className, conversationId }: Props) {
         ) : null}
       </aside>
 
-      {isOpen ? (
+      {isOpen && (state.mode !== 'artifacts' || !isInlineRailAvailable) ? (
         <div
           className={cn('fixed inset-0 z-40', isInlineRailAvailable && 'xl:hidden')}
           role="dialog"

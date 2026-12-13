@@ -4012,6 +4012,8 @@
           "parseError": "Could not parse this file structure."
         },
         "documentPreview": {
+          "chartBody": "Chart checked against the cells. Colors and layout may differ.",
+          "chartUnavailable": "The chart format or values could not be verified. Only the table is shown.",
           "wordBody": "Body preview. Page breaks and headers may differ from the original.",
           "tableWarning": "If text is missing from nested tables, check the extracted text.",
           "extracted": "Show extracted text",

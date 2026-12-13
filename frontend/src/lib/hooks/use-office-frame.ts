@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { viewerFrame } from '@/lib/api/document-viewer'
 
-export function useWordPreview(bytes: ArrayBuffer | undefined, fit: boolean) {
+export function useOfficeFrame(
+  viewer: 'word' | 'chart',
+  bytes: ArrayBuffer | undefined,
+  fit = true,
+) {
   const frame = useRef<HTMLIFrameElement | null>(null)
   const active = useRef<MessagePort | null>(null)
   const [state, setState] = useState<{ file: ArrayBuffer; ready: boolean }>()
@@ -27,7 +31,7 @@ export function useWordPreview(bytes: ArrayBuffer | undefined, fit: boolean) {
     const deadline = setTimeout(fail, 20000)
     async function display() {
       if (!bytes || !target || !bytes.byteLength || bytes.byteLength > 4 * 1024 ** 2) return fail()
-      const html = await viewerFrame('word', abort.signal)
+      const html = await viewerFrame(viewer, abort.signal)
       abort.signal.throwIfAborted()
       port1.onmessage = ({ data }) => {
         if (abort.signal.aborted) return
@@ -50,10 +54,10 @@ export function useWordPreview(bytes: ArrayBuffer | undefined, fit: boolean) {
       clearTimeout(deadline)
       release()
     }
-  }, [bytes])
+  }, [bytes, viewer])
   const ready = state?.file === bytes ? state?.ready : undefined
   useEffect(() => {
-    if (ready) active.current?.postMessage(fit)
-  }, [fit, ready])
+    if (ready && viewer === 'word') active.current?.postMessage(fit)
+  }, [fit, ready, viewer])
   return { frame, ready }
 }

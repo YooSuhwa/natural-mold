@@ -1,6 +1,6 @@
 # 문서 편집기 패키지
 
-이 저장소의 빌드 스크립트는 GenOffice v0.14.625의 원문 편집기와 발표 자료 열람기를 몰디의 메시지 처리 코드와 함께 각각 묶습니다. 사내 시험용 패키지이며 공식 npm 배포본이 아닙니다. 소스 파일과 설치 파일, 브라우저 실행 코드의 SHA-256을 각각 확인합니다. 런타임에서 원격 코드를 내려받지 않습니다.
+이 저장소의 빌드 스크립트는 GenOffice v0.14.625의 원문 편집기, Word와 발표 자료 열람기, Excel 차트 렌더러를 몰디의 메시지 처리 코드와 함께 각각 묶습니다. 사내 시험용 패키지이며 공식 npm 배포본이 아닙니다. 소스 파일과 설치 파일, 브라우저 실행 코드의 SHA-256을 각각 확인합니다. 런타임에서 원격 코드를 내려받지 않습니다.
 
 빌드 호스트에서 GenOffice의 고정 커밋 `347d901290cd7bd946ab7aadb4aeac8df9d862b1`을 체크아웃한 후 해당 저장소의 잠금 파일로 React, CodeMirror, esbuild 의존성을 설치합니다. 원본 저장소를 바꾸지 않고 별도 디렉터리에서 실행합니다.
 
@@ -130,7 +130,15 @@ Word는 4 MiB 이하, 압축 해제 후 총 24 MiB 이하인 DOCX를 대상으�
 
 ### Excel 막대 차트와 인쇄 범위
 
-새 Office 이미지의 ID를 사용해 `candidate.py`에 `--with-sheet-charts`를 추가합니다. 브라우저 시험은 `E2E_DOCUMENT_SHEET_CHARTS=enabled`로 실행합니다. 후보의 `sheet_charts`가 true이고 브라우저 검사를 통과한 개발 환경에서만 `DOCUMENT_SHEET_CHARTS_ENABLED=true`를 사용합니다. 이전 조합을 복구할 때는 이 옵션을 해제합니다.
+GenOffice의 `BarChart`와 좌표 계산 코드를 본문 전용으로 빌드합니다. 소스 커밋과 차트 모듈 해시를 확인하고 시트 메뉴, 편집기, 로케일 의존성은 제외합니다. 표는 기존 셀 열람기를 유지합니다.
+
+```sh
+(cd "$OUT" && node "$ROOT/scripts/document-engines/pack-chart.mjs" "$GENOFFICE_CHECKOUT")
+node scripts/document-engines/install-chart.mjs "$OUT/moldy-document-chart-0.14.625-1.tgz"
+python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-sheet-charts --with-word --with-slides --with-hangul-pdf
+```
+
+새 Office 이미지의 ID를 사용해 `candidate.py`에 `--with-sheet-charts`를 추가합니다. 브라우저 시험은 `E2E_DOCUMENT_SHEET_CHARTS=enabled`로 실행합니다. 후보의 `sheet_charts`가 true이고 브라우저 검사를 통과한 개발 환경에서만 `DOCUMENT_SHEET_CHARTS_ENABLED=true`를 사용합니다. 차트가 포함된 새 후보의 `web.chart` 확인 후 웹 빌드에서 `NEXT_PUBLIC_MOLDY_CHART=true`를 켭니다. 복구할 때는 서버의 `sheet_charts`와 웹의 `web.chart`를 각각 확인합니다. 이전 후보에 웹 항목이 없으면 표만 표시합니다.
 
 `generate-office`의 Excel 사양이나 검증 후 문서 만들기 스킬의 초안에 다음과 같이 지정합니다.
 
@@ -154,4 +162,4 @@ Word는 4 MiB 이하, 압축 해제 후 총 24 MiB 이하인 DOCX를 대상으�
 
 첫 행은 열 이름, A열은 서로 다른 항목 이름입니다. B열 또는 B·C 두 열의 정수를 세로 막대로 표시합니다. `end_row`는 차트에 포함할 마지막 행 번호입니다. 항목은 2~12개, 전체 너비는 최대 6열입니다. 마지막에 합계 행을 하나 더 둘 수 있습니다. 이 사양만 A4 가로 한 쪽에 맞춥니다.
 
-편집 시 원본의 계산값과 차트가 먼저 일치해야 합니다. 원본 차트가 그대로 남아 있고 셀·수식 검사를 통과하면 참조 범위에서 숫자 캐시만 다시 계산합니다. 변경한 파일을 다시 열어 검증합니다. 몰디의 Excel 미리보기에는 셀 값이 표시됩니다. 차트와 인쇄 배치는 내려받은 파일로 확인합니다. 변환 앱과 글꼴을 함께 검증하기 전까지 Excel의 PDF 출력은 제공하지 않습니다.
+편집 시 원본의 계산값과 차트가 먼저 일치해야 합니다. 원본 차트가 그대로 남아 있고 셀·수식 검사를 통과하면 참조 범위에서 숫자 캐시만 다시 계산합니다. 변경한 파일을 다시 열어 검증합니다. 미리보기에서 단일 시트의 묶은 세로 막대 차트 1개를 격리해 읽습니다. 셀과 차트의 연결, 행과 열, 지역 이름, 계열, 숫자, 표시된 막대와 값이 맞는지 검사합니다. 범위가 다르거나 지원하지 않는 형식이면 차트를 숨기고 표와 안내를 표시합니다. 원래 배치와 색상, 인쇄 영역은 내려받은 파일로 확인합니다. 변환 앱과 글꼴을 함께 검증하기 전까지 Excel의 PDF 출력은 제공하지 않습니다.

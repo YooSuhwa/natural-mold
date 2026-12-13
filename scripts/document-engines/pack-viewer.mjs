@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 export function packViewer(viewer, path) {
-  if (!['word', 'slides'].includes(viewer)) throw Error('Unknown viewer')
+  if (!['word', 'slides', 'chart'].includes(viewer)) throw Error('Unknown viewer')
   const repo = resolve(path)
   const revision = '347d901290cd7bd946ab7aadb4aeac8df9d862b1'
   const temp = mkdtempSync(join(tmpdir(), 'moldy-slides-'))
@@ -28,13 +28,18 @@ export function packViewer(viewer, path) {
       revision,
       '-o',
       join(temp, 'src.tar'),
-      viewer === 'word' ? 'apps/docs/src' : 'apps/slides/src',
+      viewer === 'chart'
+        ? 'apps/sheets/src'
+        : viewer === 'word'
+          ? 'apps/docs/src'
+          : 'apps/slides/src',
       'packages',
       'tsconfig.base.json',
       'LICENSE',
       'NOTICE',
     ])
     run('tar', ['-xf', 'src.tar'])
+    if (viewer === 'chart') prepareChart(temp)
     cpSync(new URL('slides', import.meta.url), join(temp, 'slides'), { recursive: true })
     run('npm', [
       'install',
@@ -54,7 +59,13 @@ export function packViewer(viewer, path) {
     const { buildSync } = createRequire(join(repo, 'package.json'))('esbuild')
     const result = buildSync({
       absWorkingDir: temp,
-      entryPoints: [viewer === 'word' ? 'slides/word.js' : 'slides/view.js'],
+      entryPoints: [
+        viewer === 'chart'
+          ? 'slides/chart.jsx'
+          : viewer === 'word'
+            ? 'slides/word.js'
+            : 'slides/view.js',
+      ],
       bundle: true,
       platform: 'browser',
       format: 'iife',
@@ -134,4 +145,25 @@ export function packViewer(viewer, path) {
   } finally {
     rmSync(temp, { recursive: true })
   }
+}
+
+function prepareChart(temp) {
+  const dir = join(temp, 'apps/sheets/src/renderer')
+  const source = readFileSync(join(dir, 'WorkbookVisuals.tsx'), 'utf8')
+  if (
+    createHash('sha256').update(source).digest('hex') !==
+    '69f3b541996bda982469929dc8ebedefb726e6a11280c3384d2f8939d686afae'
+  )
+    throw Error('Unexpected chart renderer')
+  const modules = new Set([
+    'react',
+    '@genoffice/xlsx-gateway/domain/chart-visual',
+    './chart-text-scale',
+  ])
+  const chart = source.replace(/^import [^;]*? from '([^']+)'$/gm, (declaration, name) =>
+    modules.has(name) ? declaration : '',
+  )
+  const formats =
+    "import { formatNumberForDisplay, numberTextToLocal } from '../../../../slides/chart-numbers.js'"
+  writeFileSync(join(dir, 'ChartOnly.tsx'), [formats, chart].join('\n'))
 }

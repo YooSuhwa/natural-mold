@@ -99,7 +99,7 @@ if (
   )
 }
 
-const frontendEnv: Record<string, string> = { NEXT_PUBLIC_MOLDY_SLIDES: String(slides), NEXT_PUBLIC_MOLDY_WORD: String(word) }
+const frontendEnv: Record<string, string> = { NEXT_PUBLIC_MOLDY_CHART: String(sheetCharts), NEXT_PUBLIC_MOLDY_SLIDES: String(slides), NEXT_PUBLIC_MOLDY_WORD: String(word) }
 const runtimeWebServers = [
   ...(skipBackend
     ? []

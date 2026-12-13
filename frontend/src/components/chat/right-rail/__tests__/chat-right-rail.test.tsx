@@ -298,12 +298,8 @@ describe('ChatRightRail', () => {
       width: 'var(--chat-right-rail-width)',
     })
     expect(container.querySelector('[data-slot="chat-right-rail-frame"]')).toHaveClass('w-full')
-    expect(container.querySelector('[role="dialog"] > div')).toHaveClass(
-      'moldy-artifact-mobile-layer',
-    )
-    expect(container.querySelector('[role="dialog"] > div')).not.toHaveClass(
-      'moldy-right-rail-mobile',
-    )
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(screen.getAllByTestId('artifact-panel-content')).toHaveLength(1)
   })
 
   it('keeps the artifact rail in the overlay through tablet widths before using the inline desktop split', () => {
@@ -323,7 +319,8 @@ describe('ChatRightRail', () => {
     )
 
     expect(container.querySelector('aside')).toHaveClass('hidden', 'xl:block')
-    expect(container.querySelector('[role="dialog"]')).toHaveClass('xl:hidden')
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(screen.getAllByTestId('artifact-panel-content')).toHaveLength(1)
     expect(screen.getByRole('separator', { name: '파일 패널 크기 조절' })).toHaveClass('xl:flex')
   })
 
@@ -479,6 +476,8 @@ describe('ChatRightRail', () => {
   })
 
   it('keeps artifact close controls on the left for overlay list and preview headers', () => {
+    const media = window.matchMedia('(width < 80rem)')
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true })
     const listStore = createStore()
     listStore.set(chatRightRailAtom, {
       mode: 'artifacts',
@@ -494,6 +493,10 @@ describe('ChatRightRail', () => {
       </Provider>,
     )
 
+    const layer = listContainer.querySelector('[role="dialog"] > div')
+    expect(layer).toHaveClass('moldy-artifact-mobile-layer')
+    expect(layer).not.toHaveClass('moldy-right-rail-mobile')
+    expect(screen.getAllByTestId('artifact-panel-content')).toHaveLength(1)
     const listHeader = listContainer.querySelector('[role="dialog"] header')
     const listCloseButtons = Array.from(
       listHeader?.querySelectorAll('button[aria-label="패널 닫기"]') ?? [],

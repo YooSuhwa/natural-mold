@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useOfficeFrame } from '@/lib/hooks/use-office-frame'
 import { Button } from '@/components/ui/button'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
 import { DocumentPreviewShell } from './document-preview-shell'
@@ -8,7 +9,30 @@ import { useTranslations } from 'next-intl'
 const MAX_ROWS = 200
 const MAX_COLUMNS = 50
 
+const showCharts = process.env.NEXT_PUBLIC_MOLDY_CHART === 'true'
+
+function SheetChart({ bytes }: { bytes: ArrayBuffer }) {
+  const t = useTranslations('chat.rightRail.artifacts.documentPreview')
+  const { frame, ready } = useOfficeFrame('chart', bytes)
+  return (
+    <div className="border-t border-border/40">
+      <div role="status" className="px-3 py-2 text-xs text-muted-foreground">
+        {ready === false ? t('chartUnavailable') : ready ? t('chartBody') : t('loading')}
+      </div>
+      <iframe
+        ref={frame}
+        data-testid="sheet-chart"
+        title={t('chartBody')}
+        className={ready ? 'block h-64 w-full border-0' : 'hidden'}
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+      />
+    </div>
+  )
+}
+
 interface SheetPreview {
+  hasChart: boolean
   name: string
   rows: string[][]
   totalRows: number
@@ -26,7 +50,11 @@ function normalizeRows(rows: unknown[][]): SheetPreview['rows'] {
   )
 }
 
-export function XlsxPreview({ artifact }: ArtifactPreviewProps) {
+export function XlsxPreview(props: ArtifactPreviewProps) {
+  return <SheetBody key={props.artifact.version_id ?? props.artifact.id} {...props} />
+}
+
+function SheetBody({ artifact }: ArtifactPreviewProps) {
   const t = useTranslations('chat.rightRail.artifacts.documentPreview')
   const binary = useArtifactArrayBuffer(artifact)
   const [sheets, setSheets] = useState<SheetPreview[]>([])
@@ -42,7 +70,18 @@ export function XlsxPreview({ artifact }: ArtifactPreviewProps) {
         setIsParsing(true)
         setRenderError(null)
         const XLSX = await import('xlsx')
-        const workbook = XLSX.read(binary.data, { type: 'array', cellDates: true })
+        const workbook = XLSX.read(binary.data, {
+          type: 'array',
+          cellDates: true,
+          bookFiles: showCharts,
+        })
+        const hasChart =
+          showCharts &&
+          'keys' in workbook &&
+          Array.isArray(workbook.keys) &&
+          workbook.keys.some(
+            (name: unknown) => typeof name === 'string' && /^xl\/charts\/[^/]+\.xml$/i.test(name),
+          )
         const nextSheets = workbook.SheetNames.map((name) => {
           const rawRows = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], {
             header: 1,
@@ -52,6 +91,7 @@ export function XlsxPreview({ artifact }: ArtifactPreviewProps) {
           const totalColumns = rawRows.reduce((max, row) => Math.max(max, row.length), 0)
           return {
             name,
+            hasChart,
             rows: normalizeRows(rawRows),
             totalRows: rawRows.length,
             totalColumns,
@@ -122,6 +162,7 @@ export function XlsxPreview({ artifact }: ArtifactPreviewProps) {
               ))}
             </tbody>
           </table>
+          {activeSheet.hasChart && binary.data ? <SheetChart bytes={binary.data} /> : null}
           {activeSheet.truncated ? (
             <div className="border-t border-border/60 px-3 py-2 text-xs text-muted-foreground">
               {t('truncatedGrid', { rows: MAX_ROWS, columns: MAX_COLUMNS })}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
-import { useWordPreview } from '@/lib/hooks/use-word-preview'
+import { useOfficeFrame } from '@/lib/hooks/use-office-frame'
 import { Button } from '@/components/ui/button'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
 import styles from './docx-preview.module.css'
@@ -18,7 +18,7 @@ function WordBody({ artifact }: ArtifactPreviewProps) {
   const zoom = useTranslations('chat.documentRevision')
   const [fit, setFit] = useState(true)
   const binary = useArtifactArrayBuffer(artifact)
-  const { frame, ready } = useWordPreview(binary.data, fit)
+  const { frame, ready } = useOfficeFrame('word', binary.data, fit)
   return (
     <DocumentPreviewShell
       artifact={artifact}

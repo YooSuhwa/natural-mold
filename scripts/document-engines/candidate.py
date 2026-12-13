@@ -14,14 +14,14 @@ FRONTEND = ROOT / "frontend"
 RHWP = "c196cb8ad98b2b7b05918c064f171f5f5fe8cac9ca25cbca9896fda3c45c77d1"
 
 
-def check_web(slides=False, word=False):
+def check_web(slides=False, word=False, chart=False):
     pin = json.loads((FRONTEND / "src/lib/api/text-engine.json").read_text())
     assets = [
         ("vendor/rhwp/rhwp_bg.wasm", RHWP),
         (f"document-engines/{pin['build']}/text.js", pin["script"]),
     ]
     web = {"text": pin, "rhwp": RHWP, "protocol": 1}
-    for key, active in (("slides", slides), ("word", word)):
+    for key, active in (("slides", slides), ("word", word), ("chart", chart)):
         if active:
             viewer = json.loads((FRONTEND / f"src/lib/api/{key}-engine.json").read_text())
             assets.append((f"document-engines/{viewer['build']}/{key}.js", viewer["script"]))
@@ -120,11 +120,13 @@ def main():
     old = current.read_bytes() if current.exists() else None
     if args.rollback:
         candidate = json.loads(previous.read_text())
-        web = check_web("slides" in candidate["web"], "word" in candidate["web"])
+        web = check_web(
+            "slides" in candidate["web"], "word" in candidate["web"], "chart" in candidate["web"]
+        )
         if candidate["web"] != web:
             raise SystemExit("Install the matching pinned web package before rollback")
     else:
-        web = check_web(args.with_slides, args.with_word)
+        web = check_web(args.with_slides, args.with_word, args.with_sheet_charts)
         candidate = {
             "office": os.environ["DOCUMENT_ENGINE_IMAGE"],
             "hangul": os.environ["DOCUMENT_HANGUL_IMAGE"],
@@ -148,7 +150,7 @@ def main():
         candidate.get("sheet_charts") is True,
     )
     require_images(*pins)
-    if check_web("slides" in web, "word" in web) != web:
+    if check_web("slides" in web, "word" in web, "chart" in web) != web:
         raise SystemExit("Web package changed during validation")
     payload = (json.dumps(candidate, indent=2, sort_keys=True) + "\n").encode()
     if old != payload:

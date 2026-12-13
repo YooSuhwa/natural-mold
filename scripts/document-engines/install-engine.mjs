@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 export function installEngine(name, input) {
-  if (!['slides', 'text', 'word'].includes(name)) throw Error('Unknown engine')
+  if (!['slides', 'text', 'word', 'chart'].includes(name)) throw Error('Unknown engine')
   const archive = resolve(input)
   const pin = JSON.parse(
     readFileSync(new URL('../../frontend/src/lib/api/' + name + '-engine.json', import.meta.url)),

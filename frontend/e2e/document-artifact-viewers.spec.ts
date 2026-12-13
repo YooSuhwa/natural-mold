@@ -326,6 +326,16 @@ function wordText(panel: Locator, text: string) {
   return panel.getByText(text).first()
 }
 
+async function checkChart(panel: Page, values: string[]) {
+  const frame = panel.getByTestId('sheet-chart')
+  await expect(frame).toBeVisible({ timeout: 30000 })
+  const body = frame.contentFrame()
+  await expect(body.getByText('출고 현황')).toBeVisible()
+  await expect(body.locator('svg rect')).toHaveCount(values.length)
+  await expect(body.locator('.data-label')).toHaveText(values)
+  await expect(body.locator('button,input,a[href]')).toHaveCount(0)
+}
+
 async function visibleCanvasPixelCount(canvas: Locator): Promise<number> {
   return canvas.evaluate((element) => {
     const canvasElement = element as HTMLCanvasElement
@@ -933,6 +943,9 @@ test.describe('Document artifact viewers', () => {
             : panel.getByText('부산').first(),
         ).toBeVisible({ timeout: 30000 })
       }
+      if (charts && document.kind === 'xlsx') {
+        await checkChart(page, ['120', '1,000', '85', '1,000', '36', '1,000'])
+      }
       await screenshot(page, captureDir, 'genoffice-' + document.kind + '.png')
       const open = panel.getByRole('button', { name: '항목 편집' })
       const modal = page.getByRole('dialog').last()
@@ -981,6 +994,12 @@ test.describe('Document artifact viewers', () => {
         const body = await requiredPart(zip, 'Contents/section0.xml').async('string')
         expect(body).toContain('서울 130건')
         expect(body).not.toContain('서울 120건')
+      }
+      if (charts && document.kind === 'xlsx') {
+        for (const width of [390, 1440]) {
+          await page.setViewportSize({ width, height: 850 })
+          await checkChart(page, ['130', '1,000', '85', '900', '36', '1,000'])
+        }
       }
       if (document.kind === 'xlsx' && test.info().config.metadata.requireEngines) {
         if (charts) {
