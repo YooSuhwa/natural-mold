@@ -488,15 +488,49 @@ Requirements: [uv](https://docs.astral.sh/uv/) (installs Python 3.12),
 Node.js 26.15.0 (`.node-version`) with [Bun 1.4.5](https://bun.com/), and Docker for
 PostgreSQL.
 
+### Run the stack over local HTTPS (macOS and Linux)
+
+Complete the database and backend setup below through the migration step once in
+the main checkout. In a linked worktree, run `bash scripts/worktree-setup.sh` to
+share that environment and data. From the root of the checkout you want to run, use
+
+```bash
+bun install --frozen-lockfile
+bun run dev
+```
+
+[Portless](https://portless.sh/https) may ask for administrator privileges to trust
+its local CA on first use. Open the URL printed beside `Moldy ready`. The main checkout
+uses `https://moldy.localhost`. Linked worktrees add a prefix from the last branch
+segment or a hash of the checkout path for a detached HEAD. To resolve a name
+collision, use `PORTLESS_PREFIX=chat bun run dev`.
+
+The Office Vite server serves `/office/` and `/office/studio` and proxies web and API
+requests to Next.js and FastAPI. Both workers start with the servers. Each checkout
+gets its own ports and host-only cookies. Worktrees using the same database share
+data and job queues. The launcher respects `PROJECTS_ROOMS_OFFICE_ENABLED=false`.
+
+From any terminal in the same checkout, run `bun run dev:status` to see its URL
+and state. You don't need to repeat a custom prefix. The command returns zero for
+`ready` after checking `/api/health` and `/login` over HTTPS, and one for `starting`,
+`unhealthy`, `stopping`, or `stopped`. If the API stops responding during a reload, the launcher
+allows 30 seconds for recovery before shutting down that checkout's stack.
+
+Use `bun run dev:stop` or Ctrl+C in the original terminal to stop this checkout's
+servers and workers and remove its route. Once all users of the shared proxy have
+finished, `bun run portless proxy stop` stops the proxy too.
+
+### Run individual services over HTTP
+
 ```bash
 # Database
 docker compose up -d postgres
 
 # Backend (http://localhost:8001/docs)
 cd backend
-cp .env.example .env            # set ENCRYPTION_KEYS and JWT_SECRET
+cp -n .env.example .env         # set ENCRYPTION_KEYS and JWT_SECRET on first setup
 uv sync
-uv run alembic upgrade head     # head: i100_agent_office_appearance
+uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # Run worker, in another terminal from the repository root
