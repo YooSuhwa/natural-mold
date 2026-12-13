@@ -12,6 +12,7 @@ export interface ArtifactPreviewProps {
   artifact: ArtifactSummary
   textContent?: ArtifactTextContent | null
   isLoadingText?: boolean
+  largeText?: boolean
 }
 
 export interface ArtifactPreviewProvider {

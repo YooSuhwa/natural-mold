@@ -232,6 +232,21 @@ describe('AG-UI history session', () => {
     session.dispose()
   })
 
+  it('keeps the document recovery actions without a second generic retry notice', async () => {
+    const session = sessionFor(
+      vi.fn().mockResolvedValue(
+        snapshot({
+          failedPhysicalRunId: physical,
+          latestPhysicalRunId: physical,
+          runStatus: 'failed',
+          errorCode: 'document_input_incomplete',
+        }),
+      ),
+    )
+    expect((await session.refreshRepository()).messages).toEqual([])
+    session.dispose()
+  })
+
   it('restores a retry anchor only for the latest failed execution on the selected branch', async () => {
     const failure = {
       failedPhysicalRunId: physical,

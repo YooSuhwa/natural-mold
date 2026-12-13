@@ -36,8 +36,13 @@ export function listConversationArtifacts(conversationId: string): Promise<Artif
   return apiFetch<ArtifactSummary[]>(`/api/conversations/${conversationId}/artifacts`)
 }
 
-export function getArtifactTextContent(artifactId: string): Promise<ArtifactTextContent> {
-  return apiFetch<ArtifactTextContent>(`/api/artifacts/${artifactId}/content`)
+export function getArtifactTextContent(
+  artifactId: string,
+  versionId?: string,
+): Promise<ArtifactTextContent> {
+  return apiFetch<ArtifactTextContent>(
+    withQuery(`/api/artifacts/${artifactId}/content`, { version_id: versionId }),
+  )
 }
 
 export async function getArtifactArrayBuffer(url: string): Promise<ArrayBuffer> {
@@ -84,4 +89,105 @@ export function recordArtifactOpened(artifactId: string): Promise<ArtifactSummar
     method: 'POST',
     body: JSON.stringify({}),
   })
+}
+
+type AttachmentResult = {
+  created_at: string
+  id: string
+  filename: string
+  mime_type: string
+  title: string | null
+  conversation_id: string
+}
+export type VersionResult = Pick<
+  ArtifactSummary,
+  'version_id' | 'version_number' | 'mime_type' | 'size_bytes' | 'sha256'
+> & { original_filename: string; is_current: boolean }
+type DocumentPage<T> = { items: T[]; next_cursor: string | null }
+
+export function searchDocumentAttachments(q: string, signal: AbortSignal) {
+  return apiFetch<DocumentPage<AttachmentResult>>(
+    withQuery('/api/documents/attachments', { q, limit: 100 }),
+    { signal },
+  )
+}
+
+function versionPage(id: string, signal: AbortSignal, cursor?: string) {
+  return apiFetch<
+    DocumentPage<VersionResult> & {
+      current: ArtifactSummary
+      revisions_enabled: boolean
+      read_enabled: boolean
+    }
+  >(withQuery(`/api/artifacts/${id}/versions`, { limit: 100, cursor }), { signal })
+}
+
+export async function listArtifactVersions(id: string, signal: AbortSignal) {
+  const first = await versionPage(id, signal)
+  let cursor = first.next_cursor
+  const items = [...first.items]
+  while (cursor) {
+    const next = await versionPage(id, signal, cursor)
+    if (
+      next.current.version_id !== first.current.version_id ||
+      (next.next_cursor && !(Number(next.next_cursor) < Number(cursor)))
+    )
+      throw new Error('Version history changed')
+    items.push(...next.items)
+    cursor = next.next_cursor
+  }
+  return { ...first, items, next_cursor: null }
+}
+
+export function getRevisionFields(id: string, version: string, signal: AbortSignal) {
+  return apiFetch<{ items: Array<{ path: string; value: string }> }>(
+    `/api/artifacts/${id}/versions/${version}/fields`,
+    { signal },
+  )
+}
+
+export type RevisionMode = 'edit' | 'restore' | 'copy'
+export interface RevisionProposal {
+  proposal_id: string
+  request_id: string
+  base_version_id: string
+  digest: string
+  mode: RevisionMode
+  preview_url: string
+  validation?: { paths?: string[]; preserved_fields?: number }
+}
+
+export function requestRevision(
+  current: ArtifactSummary,
+  selected: ArtifactSummary,
+  mode: RevisionMode,
+  before: string,
+  value: string,
+  path?: string,
+  targetConversationId?: string,
+) {
+  return apiFetch<RevisionProposal>(`/api/artifacts/${current.id}/proposals`, {
+    method: 'POST',
+    body: JSON.stringify({
+      request_id: crypto.randomUUID(),
+      target_conversation_id: targetConversationId ?? current.conversation_id,
+      base_version_id: mode === 'copy' ? selected.version_id : current.version_id,
+      mode,
+      restore_version_id: mode === 'restore' ? selected.version_id : undefined,
+      changes: mode === 'edit' ? [{ op: 'replace', before, value, path: path || undefined }] : [],
+    }),
+  })
+}
+
+export function finishRevision(id: string, proposal: RevisionProposal, commit: boolean) {
+  const url = `/api/artifacts/${id}/proposals/${proposal.proposal_id}`
+  if (!commit) return apiFetch<void>(url, { method: 'DELETE' })
+  const { request_id, base_version_id, digest } = proposal
+  return apiFetch<{ artifact_id: string; version_id: string; version_number: number }>(
+    url + '/commit',
+    {
+      method: 'POST',
+      body: JSON.stringify({ request_id, base_version_id, digest }),
+    },
+  )
 }

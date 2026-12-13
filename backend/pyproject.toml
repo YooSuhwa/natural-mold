@@ -134,7 +134,7 @@ pythonVersion = "3.12"
 typeCheckingMode = "basic"
 venvPath = "."
 venv = ".venv"
-exclude = ["data", ".venv", "alembic/versions"]
+exclude = ["data", ".venv", "document-worker/.venv", "alembic/versions"]
 executionEnvironments = [
     { root = ".", extraPaths = ["scripts", "../scripts"] },
     { root = "../scripts", extraPaths = ["../scripts"] },

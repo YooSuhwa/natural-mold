@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.artifact_scope import readable_artifact_predicate
+from app.authz.artifact_scope import private_artifact_predicate, readable_artifact_predicate
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import (
@@ -21,7 +22,10 @@ from app.authz.private_actor import (
     require_private_actor,
     resolve_private_actor,
 )
-from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+from app.authz.published_conversation import PublishedConversationContext
+from app.authz.scoping import private_scope_predicate
+from app.models.conversation import Conversation
+from app.models.conversation_artifact import ArtifactProposal, ArtifactVersion, ConversationArtifact
 from app.models.message_event import MessageEvent
 from app.schemas.artifact import (
     ArtifactKindStat,
@@ -34,6 +38,7 @@ from app.services.artifacts.summary import (
     _current_version,
     _summaries_from_artifacts,
     _summary_from_artifact,
+    _summary_from_artifact_with_version,
 )
 
 LIBRARY_CURSOR_SEPARATOR = "|"
@@ -70,15 +75,30 @@ async def list_conversation_artifacts(
     conversation_id: uuid.UUID,
 ) -> list[ArtifactSummary]:
     await require_private_actor(db, context)
+    local = ConversationArtifact.conversation_id == conversation_id
+    visible = and_(local, await readable_artifact_predicate(db, context, local))
+    if not isinstance(context, PublishedConversationContext):
+        saved_here = (
+            select(ArtifactProposal.id)
+            .join(Conversation, Conversation.id == ArtifactProposal.target_id)
+            .where(
+                ArtifactProposal.target_id == conversation_id,
+                ArtifactProposal.artifact_id == ConversationArtifact.id,
+                ArtifactProposal.mode.in_(("edit", "restore")),
+                ArtifactProposal.result.is_not(None),
+                Conversation.source == "ui",
+                private_scope_predicate(Conversation, context),
+            )
+            .correlate(ConversationArtifact)
+            .exists()
+        )
+        visible = or_(visible, and_(private_artifact_predicate(context), saved_here))
     artifacts = (
         (
             await db.execute(
                 select(ConversationArtifact)
                 .where(
-                    await readable_artifact_predicate(
-                        db, context, ConversationArtifact.conversation_id == conversation_id
-                    ),
-                    ConversationArtifact.conversation_id == conversation_id,
+                    visible,
                     ConversationArtifact.status != "deleted",
                 )
                 .order_by(
@@ -90,7 +110,60 @@ async def list_conversation_artifacts(
         .scalars()
         .all()
     )
-    return await _summaries_from_artifacts(db, artifacts)
+    return await _conversation_cards(db, artifacts, conversation_id)
+
+
+async def _conversation_cards(
+    db: AsyncSession,
+    artifacts: Sequence[ConversationArtifact],
+    conversation_id: uuid.UUID,
+    *,
+    pins: dict[str, str] | None = None,
+    original: bool = False,
+    before: datetime | None = None,
+) -> list[ArtifactSummary]:
+    """Never follow another chat's edit when projecting an authorized card."""
+    if not artifacts:
+        return []
+    owners = {a.id: a.conversation_id for a in artifacts}
+    query = select(ArtifactVersion).where(ArtifactVersion.artifact_id.in_(owners))
+    if before is not None:
+        query = query.where(ArtifactVersion.created_at <= before)
+    if pins is not None:
+        query = query.where(
+            ArtifactVersion.id.in_(
+                [uuid.UUID(v) for k, v in pins.items() if uuid.UUID(k) in owners]
+            )
+        )
+    saved = set()
+    if not original and pins is None:
+        results = await db.scalars(
+            select(ArtifactProposal.result).where(
+                ArtifactProposal.artifact_id.in_(owners),
+                ArtifactProposal.target_id == conversation_id,
+                ArtifactProposal.result.is_not(None),
+                ArtifactProposal.mode.in_(("edit", "restore")),
+            )
+        )
+        saved = {row["version_id"] for row in results if row}
+    selected: dict[uuid.UUID, ArtifactVersion] = {}
+    for v in await db.scalars(query.order_by(ArtifactVersion.version_number.desc())):
+        if v.artifact_id in selected:
+            continue
+        local = owners[v.artifact_id] == conversation_id
+        if pins is not None:
+            if not local or pins.get(str(v.artifact_id)) != str(v.id):
+                continue
+        elif str(v.id) not in saved and (
+            not local or (v.metadata_json or {}).get("mode") in ("edit", "restore")
+        ):
+            continue
+        selected[v.artifact_id] = v
+    return [
+        _summary_from_artifact_with_version(a, selected[a.id])
+        for a in artifacts
+        if a.id in selected
+    ]
 
 
 async def list_conversation_artifacts_by_message_id(
@@ -98,6 +171,8 @@ async def list_conversation_artifacts_by_message_id(
     *,
     context: OrgContext,
     conversation_id: uuid.UUID,
+    pins: dict[str, str] | None = None,
+    before: datetime | None = None,
 ) -> dict[str, list[ArtifactSummary]]:
     await require_private_actor(db, context)
     artifacts = (
@@ -141,7 +216,9 @@ async def list_conversation_artifacts_by_message_id(
                 ]
 
     by_message_id: dict[str, list[ArtifactSummary]] = defaultdict(list)
-    summaries = await _summaries_from_artifacts(db, artifacts)
+    summaries = await _conversation_cards(
+        db, artifacts, conversation_id, pins=pins, original=True, before=before
+    )
     summary_by_artifact_id = {summary.id: summary for summary in summaries}
 
     for artifact in artifacts:
@@ -149,6 +226,8 @@ async def list_conversation_artifacts_by_message_id(
             artifact.assistant_msg_id
         )
         if not linked_message_ids:
+            continue
+        if artifact.id not in summary_by_artifact_id:
             continue
         summary = summary_by_artifact_id[artifact.id]
         for message_id in linked_message_ids:
@@ -176,11 +255,19 @@ async def list_library_artifacts(
     limit = max(1, min(limit, 100))
     filters = [ConversationArtifact.status != "deleted"]
     if q:
-        pattern = f"%{q.lower()}%"
+        titles = (
+            select(Conversation.id)
+            .where(
+                Conversation.title.icontains(q, autoescape=True),
+                private_scope_predicate(Conversation, context),
+            )
+            .correlate(None)
+        )
         filters.append(
             or_(
-                func.lower(ConversationArtifact.display_name).like(pattern),
-                func.lower(ConversationArtifact.logical_path).like(pattern),
+                ConversationArtifact.display_name.icontains(q, autoescape=True),
+                ConversationArtifact.logical_path.icontains(q, autoescape=True),
+                ConversationArtifact.conversation_id.in_(titles),
             )
         )
     if agent_id is not None:
@@ -402,6 +489,7 @@ async def _get_owned_artifact_with_version(
     context: OrgContext,
     artifact_id: uuid.UUID | str,
     conversation_id: uuid.UUID | None = None,
+    version_id: uuid.UUID | None = None,
 ) -> tuple[ConversationArtifact, ArtifactVersion]:
     artifact = await _get_owned_artifact(
         db,
@@ -409,5 +497,20 @@ async def _get_owned_artifact_with_version(
         artifact_id=artifact_id,
         conversation_id=conversation_id,
     )
-    version = await _current_version(db, artifact)
+    if version_id is None or version_id == artifact.current_version_id:
+        return artifact, await _current_version(db, artifact)
+    from app.authz.artifact_scope import private_artifact_predicate
+
+    version = await db.scalar(
+        select(ArtifactVersion)
+        .join(ConversationArtifact, ConversationArtifact.id == ArtifactVersion.artifact_id)
+        .where(
+            private_artifact_predicate(context),
+            ConversationArtifact.status == "ready",
+            ArtifactVersion.id == version_id,
+            ArtifactVersion.artifact_id == artifact.id,
+        )
+    )
+    if version is None:
+        raise ArtifactNotFoundError("artifact version not found")
     return artifact, version

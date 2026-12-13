@@ -1,0 +1,12 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /backend/document-worker
+    schedule:
+      interval: daily
+      timezone: Asia/Seoul
+      time: "09:00"
+    allow:
+      - dependency-name: kordoc
+    versioning-strategy: increase
+    open-pull-requests-limit: 1

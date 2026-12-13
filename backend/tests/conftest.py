@@ -15,6 +15,10 @@ pytest.register_assert_rewrite("tests.authz")
 
 pytest_plugins = ["tests.agent_lifecycle_sqlite_lock_adapter", "tests.feature_setting_helpers"]
 
+os.environ.setdefault("DOCUMENT_READ_V2", "true")
+os.environ.setdefault("DOCUMENT_RANGE_TOOLS", "true")
+os.environ.setdefault("DOCUMENT_PARSE_FORMATS", "docx,pptx,xlsx,hwp,hwpx")
+os.environ.setdefault("ARTIFACT_REVISIONS", "true")
 os.environ.setdefault("MOLDY_DISABLE_ENV_FILE", "true")
 os.environ.setdefault("PYTHON_DOTENV_DISABLED", "1")
 

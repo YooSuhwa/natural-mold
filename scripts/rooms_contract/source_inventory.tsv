@@ -1473,6 +1473,8 @@ services/agent_invocation_service.py	build_agent_config_for_conversation	source=
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	run_path=source	origin
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source == 'api' and agent.identity_mode != AGENT_IDENTITY_FIXED	origin
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source in ('trigger', 'workflow')	origin
+services/artifacts/library.py	list_conversation_artifacts	Conversation.source == 'ui'	private-only
+services/artifacts/proposals.py	destination	Conversation.source == 'ui'	private-only
 services/assistant_conversation.py	_create_conversation	source=ASSISTANT_EDIT_SOURCE	panel
 services/assistant_conversation.py	require_assistant_conversation	conversation.source != ASSISTANT_EDIT_SOURCE or conversation.agent_id != carrier_id(context, 'assistant-edit') or target is None or (panel not in ('settings', 'global')) or (conversation.id != _conversation_id(context, target, panel))	panel
 services/assistant_conversation.py	resolve_assistant_graph_config	run_path='assistant_edit'	panel
@@ -1507,6 +1509,7 @@ services/chat/conversations.py	delete_conversation	source='ui'	local-origin
 services/chat/conversations.py	gc_orphan_draft_conversations	Conversation.source == 'draft'	private-only
 services/chat/conversations.py	get_owned_ui_conversation_with_agent	Conversation.source.in_(('ui', INDEPENDENT_JOB_SOURCE))	private-only
 services/chat/conversations.py	list_conversations	Conversation.source == 'ui'	private-only
+services/chat/document_inputs.py	resolve_documents	Conversation.source == 'ui'	private-only
 services/chat/image_description_provider.py	_credential_subject	not run or run.run_source != 'CHAT' or run.credential_subject_user_id is None	attachment-model
 services/chat/image_description_read_policy.py	resolve_image_description_read_policy	ConversationRun.run_source == 'CHAT'	attachment-model
 services/chat/messages.py	list_messages_from_checkpointer	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
@@ -1724,6 +1727,7 @@ services/conversation_stream_persistence.py	build_persist_callback._callback	Con
 services/conversation_stream_persistence.py	build_persist_callback._callback	fence is not None and run is not None and isinstance(admitted, dict) and (admitted.get('surface') == 'room_text')	room-journal
 services/conversation_stream_persistence.py	build_persist_callback._callback	owner != checked_room_owner and await session.scalar(select(RoomAssignmentRun.id).join(Conversation, Conversation.id == RoomAssignmentRun.conversation_id).where(RoomAssignmentRun.run_id == run.id, RoomAssignmentRun.conversation_id == conversation_id, RoomAssignmentRun.tenant_id == fence.tenant.tenant_id, RoomAssignmentRun.org_id == fence.tenant.org_id, Conversation.source == ROOM_SOURCE)) is not None	room-journal
 services/conversation_stream_persistence.py	finalize_trace	conversation.source != ROOM_SOURCE	hide-files
+services/documents.py	list_attachments	Conversation.source == 'ui'	private-only
 services/e2e_mcp_apps_fixture_service.py	create_fixture_records	source='chat'	fixture
 services/goal_sandbox_policy.py	_conversation	conversation is None or conversation.agent_id != agent_id or conversation.source != 'ui' or (conversation.side_chat_parent_id is not None) or (conversation.agent_lifecycle_state != 'active')	no-goal
 services/goal_sandbox_policy.py	resolve_goal_sandbox_scope	run is None or run.org_id is None or run.tenant_id != ctx.tenant_id or (run.conversation_id != conversation_id) or (run.agent_id is None) or (run.agent_id != ctx.agent_id) or (run.run_source != 'CHAT') or (run.invoker_type != 'user')	no-goal
@@ -1771,6 +1775,7 @@ services/prepared_run_adapter.py	PreparedRunResolver.__call__	(room or cfg.room_
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	await child_instructions_allowed(db, request.context) or (run.source == 'resume' and run.parent_run_id is not None and await has_open_child_tasks(db, context=request.context, conversation_id=run.conversation_id))	no-child
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	bind_configured_room_news(db, run, room_context, news)	room-runtime
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	bind_run_clock(run, selected_clock_id(cfg.tools_config))	room-runtime
+services/prepared_run_adapter.py	PreparedRunResolver.__call__	cfg.attachment_inputs is not None and cfg.attachment_inputs.files or (not room and await previous_documents(db, request.context, run.conversation_id))	private-only
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	cfg.room_controls_enabled and (room_context := cfg.room_execution) is not None	room-runtime
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	cfg.run_path in {'chat', 'channel'}	privacy
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	configure_room_news(db, cfg)	room-runtime

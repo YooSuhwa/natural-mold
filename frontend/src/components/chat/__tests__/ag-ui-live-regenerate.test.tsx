@@ -10,6 +10,7 @@ import {
 } from '../../../../tests/ag-ui/ordinary-chat-api'
 import { csrfStore } from '@/lib/auth/csrf'
 import { dispatchMoldyBranchSwitched } from '@/lib/chat/branch-switch-events'
+import { EvidenceConversation } from '../context/document-evidence'
 import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
 
 afterEach(() => {
@@ -64,15 +65,17 @@ it.each(['ready', 'missing its parent checkpoint', 'switched before confirmation
       return Response.json(snapshot)
     })
     render(
-      <AgUiRuntimeSection
-        agentId="synthetic-agent"
-        conversationId={threadId}
-        serverMessages={[]}
-        serverLatestRun={null}
-        onRuntimeStatusChange={vi.fn()}
-        onStreamEnd={vi.fn()}
-        threadProps={{ conversationId: threadId }}
-      />,
+      <EvidenceConversation.Provider value={threadId}>
+        <AgUiRuntimeSection
+          agentId="synthetic-agent"
+          conversationId={threadId}
+          serverMessages={[]}
+          serverLatestRun={null}
+          onRuntimeStatusChange={vi.fn()}
+          onStreamEnd={vi.fn()}
+          threadProps={{ conversationId: threadId }}
+        />
+      </EvidenceConversation.Provider>,
     )
     try {
       const user = userEvent.setup()
@@ -93,8 +96,10 @@ it.each(['ready', 'missing its parent checkpoint', 'switched before confirmation
             id,
           ),
         )
+      expect(screen.queryByText('답변에 사용한 문서')).not.toBeInTheDocument()
       await act(async () => history.resolve())
       await assertSavedReply(storedAnswerId)
+      expect(await screen.findByText('답변에 사용한 문서')).toBeVisible()
       if (state === 'missing its parent checkpoint') {
         expect(reload()).toBeDisabled()
         await user.click(reload())

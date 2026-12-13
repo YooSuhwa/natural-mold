@@ -1,0 +1,11 @@
+.viewport :global(.moldy-docx-wrapper) {
+  padding: calc(var(--spacing) * 1.5);
+  max-width: 100%;
+}
+
+.viewport :global(.moldy-docx-wrapper) > section:global(.moldy-docx) {
+  flex-shrink: 0;
+  overflow: visible;
+  margin-inline: auto;
+  box-sizing: border-box;
+}

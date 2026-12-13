@@ -171,3 +171,29 @@ class ArtifactVersion(Base):
         default=lambda: datetime.now(UTC).replace(tzinfo=None),
         nullable=False,
     )
+
+    def media_type(self, artifact: ConversationArtifact) -> str:
+        return (self.metadata_json or {}).get("mime_type") or artifact.mime_type
+
+
+class ArtifactProposal(Base):
+    __tablename__ = "artifact_proposals"
+    __table_args__ = (
+        UniqueConstraint("target_id", "request_id", name="uq_artifact_proposal_request"),
+        Index("ix_artifact_proposal_parent", "artifact_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    artifact_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversation_artifacts.id", ondelete="CASCADE")
+    )
+    target_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
+    base_version_id: Mapped[uuid.UUID]
+    request_id: Mapped[uuid.UUID]
+    mode: Mapped[str] = mapped_column(String(10))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    digest: Mapped[str] = mapped_column(String(64))
+    validation: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    preview: Mapped[bytes | None] = mapped_column(deferred=True)
+    expires_at: Mapped[datetime]
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))

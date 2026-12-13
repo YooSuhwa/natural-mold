@@ -23,6 +23,7 @@ from app.services import conversation_run_service
 from app.services.ag_ui_pending_checkpoint import PendingCheckpoint, read_pending_checkpoint
 from app.services.ag_ui_pending_child_authority import require_pending_child_authority
 from app.services.ag_ui_resume_decisions import checkpoint_response
+from app.services.chat.document_inputs import resume_documents_available
 from app.services.conversation_continuation_gate import require_unprotected_resume
 from app.services.conversation_resume_decisions import INVALID, STALE
 from app.services.conversation_resume_types import (
@@ -210,6 +211,13 @@ async def verify_ag_ui_resume(
         for ident, slot in slots.items()
     )
     responses = {item.interrupt_id: item.response for item in submitted}
+    if not await resume_documents_available(
+        db, context, parent, responses, checkpoint.approval_run_ids
+    ):
+        raise ConflictError(
+            "DOCUMENT_UNAVAILABLE",
+            "문서를 열 수 없어 승인하지 못했습니다. 문서를 다시 선택해 주세요.",
+        )
     rows, reconstructed = await _lock_approval_rows(
         db, parent, conversation, slots, context, checkpoint, verified_legacy_ids
     )

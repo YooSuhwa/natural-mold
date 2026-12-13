@@ -191,7 +191,23 @@ async def _attachment(db: AsyncSession, seeded: akit.Seeded) -> None:
     )
 
 
+async def _mentioned_document(db: AsyncSession, seeded: akit.Seeded) -> None:
+    import uuid
+
+    from app.models.conversation_run import ConversationRun
+
+    run = await db.get(ConversationRun, seeded.run_id)
+    assert run is not None
+    run.metadata_json = {
+        **(run.metadata_json or {}),
+        "attachment_inputs": {
+            "items": [{"id": str(uuid.uuid4()), "document_kind": "artifact", "form": "document"}]
+        },
+    }
+
+
 CASES: dict[str, tuple[dict[str, Any], str]] = {
+    "document_input": ({"mutate": _mentioned_document}, ":document_input"),
     "middleware": ({"mutate": _middleware}, "middleware:model_retry"),
     "moderation": ({"mutate": _moderation}, "middleware:openai_moderation"),
     "provider_middleware": ({"provider_middleware": True}, "provider_middleware:anthropic"),

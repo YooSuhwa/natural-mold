@@ -213,4 +213,54 @@ test.describe('Chat attachments display', () => {
       await anon.close()
     }
   })
+
+  test('pinned attachment from a different conversation reaches the model', async ({ page }) => {
+    const session = page.context().request
+    const headers = await login(session)
+    const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
+    const openChat = async (title: string) => {
+      const created = await session.post(`${API}/api/agents/${agentId}/conversations`, {
+        headers,
+        data: { title },
+      })
+      expect(created.ok()).toBeTruthy()
+      const chat = (await created.json()) as { id: string }
+      await page.goto(`/agents/${agentId}/conversations/${chat.id}`)
+      await expect(composer).toBeEnabled({ timeout: 30000 })
+      return chat.id
+    }
+
+    const sourceId = await openChat('원본 자료')
+    const title = `review${Date.now()}`
+    const name = `${title}.txt`
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: '파일 첨부' }).click(),
+    ])
+    await chooser.setFiles({
+      name,
+      mimeType: 'text/plain',
+      buffer: Buffer.from('E2E_ROOM_HANDOFF_SAMPLE 7'),
+    })
+    await expect(page.getByText(name, { exact: true }).first()).toBeVisible()
+    await composer.fill('첨부 자료를 읽어 주세요.')
+    await composer.press('Enter')
+    const reply = page.locator('[data-moldy-message-role="assistant"]').last()
+    await expect(reply).toContainText('Evidence item 7.', { timeout: 30000 })
+    const search = async () => {
+      const result = await session.get(`${API}/api/documents/attachments?q=${title}`)
+      expect(result.ok()).toBeTruthy()
+      return ((await result.json()) as {items: {id: string; conversation_id: string}[]}).items
+    }
+    const original = await search()
+    expect(original).toHaveLength(1)
+    expect(original[0].conversation_id).toBe(sourceId)
+    await openChat('독립 검토')
+    await composer.pressSequentially(`@${title}`)
+    await page.getByText(name, { exact: true }).first().click()
+    await composer.pressSequentially('이 자료를 읽어 주세요.')
+    await composer.press('Enter')
+    await expect(reply).toContainText('Evidence item 7.', { timeout: 30000 })
+    expect(await search()).toEqual(original)
+  })
 })

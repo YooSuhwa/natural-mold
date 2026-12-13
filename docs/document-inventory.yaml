@@ -78,6 +78,9 @@ documents:
   - path: backend/app/seed/system_skill_packages/xlsx-spreadsheet/SKILL.md
     lifecycle: reference/spec
     status: reference
+  - path: backend/document-worker/README.md
+    lifecycle: canonical-current
+    status: current
   - path: backend/evals/chat_archive/REPORT.md
     lifecycle: generated-evidence
     status: generated
@@ -435,6 +438,10 @@ documents:
     lifecycle: active-plan
     status: active
     index: active-plan
+  - path: docs/exec-plans/active/moldy-attachments-artifacts-plan.html
+    lifecycle: active-plan
+    status: active
+    index: active-plan
   - path: docs/exec-plans/active/moldy-office-3d.html
     lifecycle: active-plan
     status: active
@@ -578,6 +585,10 @@ documents:
     lifecycle: active-plan
     status: active
   - path: docs/references/2026-12-10-post-quantum-research.md
+    lifecycle: reference/spec
+    status: reference
+    index: references
+  - path: docs/references/2026-12-13-moldy-chat-files-and-artifacts.md
     lifecycle: reference/spec
     status: reference
     index: references

@@ -28,6 +28,7 @@ async def read_artifact_text_content(
     context: OrgContext,
     artifact_id: uuid.UUID | str,
     conversation_id: uuid.UUID | None = None,
+    version_id: uuid.UUID | None = None,
     storage: ArtifactStorageBackend | None = None,
     max_bytes: int | None = None,
 ) -> ArtifactTextContent:
@@ -35,6 +36,7 @@ async def read_artifact_text_content(
         db,
         context=context,
         artifact_id=artifact_id,
+        version_id=version_id,
         conversation_id=conversation_id,
     )
     storage = storage or get_artifact_storage_backend()
@@ -44,13 +46,11 @@ async def read_artifact_text_content(
         data = await asyncio.to_thread(_read_file_prefix, path, max_bytes + 1)
     except FileNotFoundError as exc:
         raise ArtifactNotFoundError("artifact object not found") from exc
-    truncated = len(data) > max_bytes
-    text = data[:max_bytes].decode("utf-8", errors="replace")
-    return ArtifactTextContent(
-        text=text,
-        truncated=truncated,
-        mime_type=artifact.mime_type,
-        size_bytes=artifact.size_bytes,
+    return ArtifactTextContent.from_prefix(
+        data,
+        max_bytes,
+        mime_type=version.media_type(artifact),
+        size_bytes=version.size_bytes,
     )
 
 
@@ -60,12 +60,14 @@ async def get_artifact_download_path(
     context: OrgContext,
     artifact_id: uuid.UUID | str,
     conversation_id: uuid.UUID | None = None,
+    version_id: uuid.UUID | None = None,
     storage: ArtifactStorageBackend | None = None,
 ) -> tuple[ConversationArtifact, ArtifactVersion, Path]:
     artifact, version = await _get_owned_artifact_with_version(
         db,
         context=context,
         artifact_id=artifact_id,
+        version_id=version_id,
         conversation_id=conversation_id,
     )
     storage = storage or get_artifact_storage_backend()

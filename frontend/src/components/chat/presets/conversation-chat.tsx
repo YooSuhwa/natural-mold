@@ -1,10 +1,13 @@
 'use client'
 
+import { DocumentRetries } from '../context/document-retry'
+import { useDocumentStatus } from '@/lib/hooks/use-document-status'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { useChatHistoryDisplay } from '@/lib/ag-ui/use-chat-history-display'
+import { EvidenceConversation, EvidenceLinks } from '../context/document-evidence'
 import { useSession } from '@/lib/auth/session'
-import { moldyAttachmentAdapter } from '@/lib/chat/attachment-adapter'
+import { useDocumentUploads } from '@/lib/chat/use-document-uploads'
 import { useLangGraphDraftConversation } from '@/lib/chat/langgraph-runtime/use-langgraph-draft-conversation'
 import { useAgent } from '@/lib/hooks/use-agents'
 import { useConversationDetail, useMessagesEnvelope } from '@/lib/hooks/use-conversations'
@@ -91,6 +94,14 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
     (conversation && !draft && (failed || !source)),
   )
   const attachments = preset !== 'quote' && (props.features?.attachments ?? true)
+  const uploadAdapter = useDocumentUploads(attachments && conversation && !readOnly)
+  const tDocuments = useTranslations('chat.documentJobs')
+  const { jobs, evidence } = useDocumentStatus(
+    conversationId,
+    runId,
+    !!envelope?.active_run,
+    conversation && !readOnly,
+  )
   const steer = props.features?.steer ?? preset !== 'skillBuilder'
   const tBuilder = useTranslations('skill.builderChat')
   const firstRequest = resolveAutoFirstMessage(props.skillSession, failed ? undefined : envelope)
@@ -99,66 +110,93 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
       <SkillBuilderAutoRequest key={conversationId} text={firstRequest} />
       <SkillBuilderTryHint />
     </>
+  ) : jobs.data?.items.length || evidence.data?.items.length ? (
+    <div role="status" className="text-xs text-muted-foreground">
+      <EvidenceLinks evidence={evidence} />
+      {jobs.data?.items.map((job, index) => (
+        <span className="mr-2" key={job.job_id ?? index}>
+          {job.filename ? job.filename + ' · ' : null}
+          {tDocuments(job.status)}
+          {job.missing_pages?.length
+            ? tDocuments('missingPages', { pages: job.missing_pages.join(', ') })
+            : null}
+        </span>
+      ))}
+    </div>
   ) : undefined
   return (
-    <AgentSettingsTarget
-      value={
-        conversation &&
-        !readOnly &&
-        agent?.id === agentId &&
-        agent.my_permissions?.includes('can_view_config')
-          ? `/agents/${encodeURIComponent(agentId)}/settings`
-          : null
-      }
+    <EvidenceConversation
+      value={conversation && !readOnly && source === 'ui' ? conversationId : null}
     >
-      <ChatRuntimeSection
-        chatPreset={preset}
-        activeConversationId={conversationId}
-        agentId={agentId}
-        activeRun={envelope?.active_run ?? null}
-        latestRun={envelope?.latest_run ?? null}
-        agentImageUrl={agent?.image_url}
-        agentName={props.agentName ?? agent?.name}
-        attachmentAdapter={attachments && !readOnly ? moldyAttachmentAdapter : undefined}
-        feedbackAdapter={conversation && !readOnly ? feedback : undefined}
-        enableRunSteer={steer && !readOnly}
-        enableMessageQueue={props.features?.queue}
-        compact={preset === 'quote'}
-        readOnlyConversation={readOnly}
-        showContextGauge={conversation}
-        contextWindow={agent?.model?.context_window}
-        modelName={agent?.model?.display_name}
-        linkedSkills={agent?.skills}
-        messages={messages}
-        user={props.user ?? user}
-        threadHeader={props.threadHeader}
-        emptyContent={
-          props.skillSession && failed ? (
-            <div role="alert">
-              {tBuilder('sessionUnavailableTitle')}
-              <Button onClick={retry}>{tBuilder('retryHistory')}</Button>
-            </div>
-          ) : firstRequest ? (
-            <p
-              role="status"
-              aria-live="polite"
-              className="py-6 text-center text-sm text-muted-foreground"
-            >
-              {tBuilder('sending')}
-            </p>
-          ) : (
-            props.emptyContent
-          )
+      <DocumentRetries
+        value={
+          conversation && !readOnly && !envelope?.active_run
+            ? (jobs.data?.items.flatMap((job) =>
+                job.retry_reference ? [job.retry_reference] : [],
+              ) ?? [])
+            : []
         }
-        composerHint={composerHint}
-        commandActions={props.commandActions}
-        onHistoryDisplay={onHistoryDisplay}
-        onStreamEnd={handleEnd}
-        onBeforeNewMessage={props.onBeforeNewMessage}
-        onNewMessageAccepted={props.onNewMessageAccepted}
-        onRuntimeStatusChange={props.onRuntimeStatusChange ?? idle}
-      />
-    </AgentSettingsTarget>
+      >
+        <AgentSettingsTarget
+          value={
+            conversation &&
+            !readOnly &&
+            agent?.id === agentId &&
+            agent.my_permissions?.includes('can_view_config')
+              ? `/agents/${encodeURIComponent(agentId)}/settings`
+              : null
+          }
+        >
+          <ChatRuntimeSection
+            chatPreset={preset}
+            activeConversationId={conversationId}
+            agentId={agentId}
+            activeRun={envelope?.active_run ?? null}
+            latestRun={envelope?.latest_run ?? null}
+            agentImageUrl={agent?.image_url}
+            agentName={props.agentName ?? agent?.name}
+            attachmentAdapter={attachments && !readOnly ? uploadAdapter : undefined}
+            feedbackAdapter={conversation && !readOnly ? feedback : undefined}
+            enableRunSteer={steer && !readOnly}
+            enableMessageQueue={props.features?.queue}
+            compact={preset === 'quote'}
+            readOnlyConversation={readOnly}
+            showContextGauge={conversation}
+            contextWindow={agent?.model?.context_window}
+            modelName={agent?.model?.display_name}
+            linkedSkills={agent?.skills}
+            messages={messages}
+            user={props.user ?? user}
+            threadHeader={props.threadHeader}
+            emptyContent={
+              props.skillSession && failed ? (
+                <div role="alert">
+                  {tBuilder('sessionUnavailableTitle')}
+                  <Button onClick={retry}>{tBuilder('retryHistory')}</Button>
+                </div>
+              ) : firstRequest ? (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="py-6 text-center text-sm text-muted-foreground"
+                >
+                  {tBuilder('sending')}
+                </p>
+              ) : (
+                props.emptyContent
+              )
+            }
+            composerHint={composerHint}
+            commandActions={props.commandActions}
+            onHistoryDisplay={onHistoryDisplay}
+            onStreamEnd={handleEnd}
+            onBeforeNewMessage={props.onBeforeNewMessage}
+            onNewMessageAccepted={props.onNewMessageAccepted}
+            onRuntimeStatusChange={props.onRuntimeStatusChange ?? idle}
+          />
+        </AgentSettingsTarget>
+      </DocumentRetries>
+    </EvidenceConversation>
   )
 }
 

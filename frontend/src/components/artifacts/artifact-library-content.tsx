@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ArtifactPreview } from '@/components/chat/artifacts/artifact-preview'
+import { DocumentRevisions } from './document-revisions'
 import { ApiErrorState } from '@/components/shared/api-error-state'
 import { ArtifactLibraryFilters } from './artifact-library-filters'
 import { ArtifactLibraryStatsView } from './artifact-library-stats'
@@ -34,6 +35,7 @@ export function ArtifactLibraryContent() {
   const [conversationId, setConversationId] = useState('')
   const [kind, setKind] = useState(ALL)
   const [favorite, setFavorite] = useState(ALL)
+  const [pinned, setPinned] = useState<{ artifactId: string; versionId: string } | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const { data: agents } = useAgentSummaries()
   const params = useMemo(
@@ -63,7 +65,13 @@ export function ArtifactLibraryContent() {
   const selectedFromRecent =
     !hasActiveFilters && selectedId ? recent.data?.find((item) => item.id === selectedId) : null
   const selected = selectedFromItems ?? selectedFromRecent ?? items[0] ?? null
+  const pin = pinned && pinned.artifactId === selected?.id ? pinned.versionId : ''
+  const download =
+    selected && pin
+      ? `/api/artifacts/${selected.id}/download?version_id=${pin}`
+      : selected?.download_url
   function selectArtifact(artifact: ArtifactSummary) {
+    setPinned(null)
     setSelectedId(artifact.id)
     openedMutation.mutate(artifact.id)
   }
@@ -94,7 +102,7 @@ export function ArtifactLibraryContent() {
       </section>
 
       <div className="grid min-h-0 flex-1 gap-5 xl:grid-cols-[minmax(360px,0.95fr)_minmax(420px,1.05fr)]">
-        <section className="moldy-panel min-h-[420px] overflow-hidden">
+        <section className="moldy-panel overflow-hidden xl:min-h-[420px]">
           <div className="moldy-panel-header flex items-center justify-between px-4 py-3">
             <h2 className="text-sm font-semibold text-foreground">{t('listTitle')}</h2>
             <span className="text-xs text-muted-foreground">
@@ -197,7 +205,7 @@ export function ArtifactLibraryContent() {
                   render={
                     <a
                       aria-label={t('download')}
-                      href={resolveImageUrl(selected.download_url) ?? selected.download_url}
+                      href={resolveImageUrl(download) ?? download}
                       download
                     />
                   }
@@ -208,7 +216,19 @@ export function ArtifactLibraryContent() {
             ) : null}
           </div>
           <div className="max-h-[680px] overflow-y-auto p-4">
-            <ArtifactPreview artifact={selected} />
+            {selected ? (
+              <DocumentRevisions
+                key={selected.id}
+                current={selected}
+                pin={pin}
+                setPin={(versionId) =>
+                  setPinned(versionId ? { artifactId: selected.id, versionId } : null)
+                }
+                onSaved={setSelectedId}
+              />
+            ) : (
+              <ArtifactPreview artifact={null} />
+            )}
           </div>
         </section>
       </div>

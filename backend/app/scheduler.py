@@ -652,6 +652,7 @@ async def orphan_attachment_gc_run() -> int:
 
     from app.database import SessionTenant, tenant_session
     from app.services import chat_service
+    from app.services.artifacts.proposals import expire_previews
     from app.services.room_file_objects import pending_object_tenants, sweep_unlinked_files
 
     removed = 0
@@ -663,6 +664,11 @@ async def orphan_attachment_gc_run() -> int:
         except Exception:
             await db.rollback()
             logger.exception("orphan attachment GC failed; will retry next run")
+        try:
+            removed += await expire_previews(db)
+        except Exception:
+            await db.rollback()
+            logger.exception("Document preview GC failed, will retry next run")
         try:
             tenants = await pending_object_tenants(db)
         except Exception:

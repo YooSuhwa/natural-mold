@@ -103,6 +103,7 @@ async def test_archive_before_stream_first_iteration_skips_executor_and_acks(
     assert durable_run.cancellation_acknowledged_at is not None
 
 
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_archive_after_stream_launch_cancels_actual_owner_and_acks(
     client, db, monkeypatch
 ) -> None:

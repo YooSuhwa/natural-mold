@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -16,8 +16,12 @@ from app.schemas.artifact import (
     ArtifactLibraryStats,
     ArtifactSummary,
 )
-from app.services import artifact_service
+from app.services import artifact_service, documents
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
+from app.services.artifacts import proposals
+from app.services.artifacts.library import _get_owned_artifact_with_version
+from app.services.artifacts.summary import _summary_from_artifact_with_version
+from app.services.documents import list_attachments, list_versions
 from app.services.goal_sandbox_file_reads import ConversationFileResponse, hold_goal_sandbox_reads
 
 router = APIRouter(tags=["artifacts"])
@@ -72,36 +76,60 @@ async def get_conversation_artifact(
 async def get_conversation_artifact_content(
     conversation_id: uuid.UUID,
     artifact_id: uuid.UUID,
+    version_id: uuid.UUID | None = None,
+    full_text: bool = False,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ):
+    return await _artifact_content(db, context, artifact_id, version_id, full_text, conversation_id)
+
+
+async def _artifact_content(
+    db: AsyncSession,
+    context: OrgContext,
+    artifact_id: uuid.UUID,
+    version_id: uuid.UUID | None,
+    full_text: bool,
+    conversation_id: uuid.UUID | None = None,
+):
     try:
-        summary = await artifact_service.get_conversation_artifact_summary(
+        artifact, version = await _get_owned_artifact_with_version(
             db,
             context=context,
-            conversation_id=conversation_id,
             artifact_id=artifact_id,
+            version_id=version_id,
+            conversation_id=conversation_id,
         )
-        if is_text_preview_artifact(summary):
+        summary = _summary_from_artifact_with_version(artifact, version)
+        is_text = is_text_preview_artifact(summary)
+        if full_text and not is_text:
+            raise file_not_found()
+        if is_text and not full_text:
             async with hold_goal_sandbox_reads(context, summary.conversation_id):
                 return await artifact_service.read_artifact_text_content(
                     db,
                     context=context,
                     artifact_id=artifact_id,
+                    version_id=version.id,
                     conversation_id=conversation_id,
                 )
         _artifact, _version, path = await artifact_service.get_artifact_download_path(
             db,
             context=context,
             artifact_id=artifact_id,
+            version_id=version.id,
             conversation_id=conversation_id,
         )
+        headers = {"Cache-Control": "private, no-store"}
+        if full_text:
+            headers["X-Content-Type-Options"] = "nosniff"
         return ConversationFileResponse(
             path,
             context=context,
             conversation_id=summary.conversation_id,
-            media_type=summary.mime_type,
-            headers={"Cache-Control": "private, max-age=300"},
+            media_type="text/plain" if full_text else summary.mime_type,
+            filename=version.original_filename if full_text else None,
+            headers=headers,
         )
     except ArtifactNotFoundError as exc:
         raise file_not_found() from exc
@@ -115,14 +143,16 @@ async def get_conversation_artifact_content(
 async def download_conversation_artifact(
     conversation_id: uuid.UUID,
     artifact_id: uuid.UUID,
+    version_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ):
     try:
-        artifact, _version, path = await artifact_service.get_artifact_download_path(
+        artifact, version, path = await artifact_service.get_artifact_download_path(
             db,
             context=context,
             artifact_id=artifact_id,
+            version_id=version_id,
             conversation_id=conversation_id,
         )
         await artifact_service.record_artifact_download(
@@ -135,9 +165,9 @@ async def download_conversation_artifact(
             path,
             context=context,
             conversation_id=artifact.conversation_id,
-            filename=artifact.display_name,
-            media_type=artifact.mime_type,
-            headers={"Cache-Control": "private, max-age=300"},
+            filename=version.original_filename,
+            media_type=version.media_type(artifact),
+            headers={"Cache-Control": "private, no-store"},
         )
     except ArtifactNotFoundError as exc:
         raise file_not_found() from exc
@@ -259,50 +289,28 @@ async def record_artifact_opened(
 @authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
 async def get_artifact_library_content(
     artifact_id: uuid.UUID,
+    version_id: uuid.UUID | None = None,
+    full_text: bool = False,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ):
-    try:
-        summary = await artifact_service.get_artifact_summary(
-            db,
-            context=context,
-            artifact_id=artifact_id,
-        )
-        if is_text_preview_artifact(summary):
-            async with hold_goal_sandbox_reads(context, summary.conversation_id):
-                return await artifact_service.read_artifact_text_content(
-                    db,
-                    context=context,
-                    artifact_id=artifact_id,
-                )
-        _artifact, _version, path = await artifact_service.get_artifact_download_path(
-            db,
-            context=context,
-            artifact_id=artifact_id,
-        )
-        return ConversationFileResponse(
-            path,
-            context=context,
-            conversation_id=summary.conversation_id,
-            media_type=summary.mime_type,
-            headers={"Cache-Control": "private, max-age=300"},
-        )
-    except ArtifactNotFoundError as exc:
-        raise file_not_found() from exc
+    return await _artifact_content(db, context, artifact_id, version_id, full_text)
 
 
 @router.get("/api/artifacts/{artifact_id}/download")
 @authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
 async def download_artifact_library_item(
     artifact_id: uuid.UUID,
+    version_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ):
     try:
-        artifact, _version, path = await artifact_service.get_artifact_download_path(
+        artifact, version, path = await artifact_service.get_artifact_download_path(
             db,
             context=context,
             artifact_id=artifact_id,
+            version_id=version_id,
         )
         await artifact_service.record_artifact_download(
             db,
@@ -314,9 +322,162 @@ async def download_artifact_library_item(
             path,
             context=context,
             conversation_id=artifact.conversation_id,
-            filename=artifact.display_name,
-            media_type=artifact.mime_type,
-            headers={"Cache-Control": "private, max-age=300"},
+            filename=version.original_filename,
+            media_type=version.media_type(artifact),
+            headers={"Cache-Control": "private, no-store"},
         )
     except ArtifactNotFoundError as exc:
         raise file_not_found() from exc
+
+
+@router.get("/api/documents/attachments")
+@authz_policy(PRIVATE("message_attachments"))
+async def search_attachments(
+    q: str = Query("", max_length=255),
+    cursor: str | None = None,
+    limit: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    return await list_attachments(db, context, q, cursor, limit)
+
+
+@router.get("/api/artifacts/{artifact_id}/versions")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def artifact_versions(
+    artifact_id: uuid.UUID,
+    cursor: int | None = Query(None, ge=1, le=2147483647),
+    limit: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    return await list_versions(db, context, artifact_id, cursor, limit)
+
+
+@router.get(
+    "/api/conversations/{conversation_id}/runs/{run_id}/documents",
+    dependencies=[Depends(owned_conversation)],
+)
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def run_documents(
+    conversation_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    return await documents.run_documents(db, context, conversation_id, run_id)
+
+
+@router.get(
+    "/api/conversations/{conversation_id}/messages/{message_id}/evidence",
+    response_model=dict,
+    responses={200: {"content": {"text/plain": {"schema": {"type": "string"}}}}},
+    dependencies=[Depends(owned_conversation)],
+)
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def message_evidence(
+    conversation_id: uuid.UUID,
+    message_id: str,
+    citation_id: uuid.UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict | Response:
+    from app.agent_runtime.message_utils import parse_msg_id
+
+    payload = await documents.message_evidence(
+        db, context, conversation_id, parse_msg_id(message_id, conversation_id, 0), citation_id
+    )
+    if citation_id:
+        return Response(
+            content=payload["excerpt"],
+            media_type="text/plain",
+            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+        )
+    return payload
+
+
+@router.get("/api/artifacts/{artifact_id}/versions/{version_id}/fields")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def editable_version_fields(
+    artifact_id: uuid.UUID,
+    version_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    return await proposals.editable_fields(db, context, artifact_id, version_id)
+
+
+@router.post("/api/artifacts/{artifact_id}/proposals", status_code=202)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def propose_version(
+    artifact_id: uuid.UUID,
+    body: proposals.ProposalRequest,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    return await proposals.propose(db, context, artifact_id, body)
+
+
+@router.get("/api/artifacts/{artifact_id}/proposals/{proposal_id}")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def get_proposal(
+    artifact_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    row, _, _ = await proposals.lookup(db, context, artifact_id, proposal_id)
+    return proposals.describe(row)
+
+
+@router.get("/api/artifacts/{artifact_id}/proposals/{proposal_id}/preview")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def proposal_preview(
+    artifact_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> Response:
+    row, artifact, _ = await proposals.lookup(db, context, artifact_id, proposal_id)
+    if row.preview is None:
+        raise file_not_found()
+    return Response(
+        content=row.preview,
+        media_type=artifact.mime_type,
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "attachment",
+        },
+    )
+
+
+@router.post("/api/artifacts/{artifact_id}/proposals/{proposal_id}/commit", status_code=201)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def commit_proposal(
+    artifact_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    body: proposals.Confirmation,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    result, created = await proposals.confirm(db, context, artifact_id, proposal_id, body)
+    response.status_code = 201 if created else 200
+    return result
+
+
+@router.delete("/api/artifacts/{artifact_id}/proposals/{proposal_id}", status_code=204)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def cancel_proposal(
+    artifact_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> Response:
+    row, artifact, _ = await proposals.lookup(db, context, artifact_id, proposal_id, lock=True)
+    await proposals.cancel(db, row, artifact)
+    return Response(status_code=204)

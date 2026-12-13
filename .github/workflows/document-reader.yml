@@ -1,0 +1,21 @@
+name: Document reader
+on:
+  pull_request:
+    paths:
+      - backend/document-worker/**
+      - .github/workflows/document-reader.yml
+permissions:
+  contents: read
+jobs:
+  offline-reader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the pinned engine and verify OCR assets
+        run: docker build -t document-reader-test backend/document-worker
+      - name: Run regression tests without network access
+        run: |
+          docker run --rm --network=none --read-only --tmpfs /tmp:size=256m \
+            --memory=1g --entrypoint python document-reader-test \
+            -B -m unittest discover -p 'test_*.py'

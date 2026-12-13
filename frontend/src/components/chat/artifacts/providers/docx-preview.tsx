@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslations } from 'next-intl'
+import { Button } from '@/components/ui/button'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
+import styles from './docx-preview.module.css'
 import { DocumentPreviewShell } from './document-preview-shell'
 import { useArtifactArrayBuffer } from './use-artifact-binary'
 
 export function DocxPreview({ artifact }: ArtifactPreviewProps) {
+  const [original, setOriginal] = useState(false)
+  const t = useTranslations('chat.documentRevision')
   const binary = useArtifactArrayBuffer(artifact)
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const styleRef = useRef<HTMLDivElement | null>(null)
@@ -13,6 +18,18 @@ export function DocxPreview({ artifact }: ArtifactPreviewProps) {
   useEffect(() => {
     if (!binary.data || !bodyRef.current || !styleRef.current) return
     let cancelled = false
+    const body = bodyRef.current
+    const observer = new ResizeObserver(fitPage)
+    function fitPage() {
+      const pages = body.querySelectorAll<HTMLElement>('section.moldy-docx')
+      const width = Math.max(0, ...Array.from(pages, (page) => page.offsetWidth))
+      if (width && body.clientWidth) {
+        const wrapper = body.querySelector<HTMLElement>('.moldy-docx-wrapper')
+        const padding = wrapper ? parseFloat(getComputedStyle(wrapper).paddingInlineStart) : 0
+        const scale = Math.min(1, Math.max(0.1, (body.clientWidth - padding * 2 - 2) / width))
+        for (const page of pages) page.style.zoom = `var(--docx-page-scale, ${scale})`
+      }
+    }
     void (async () => {
       try {
         setIsRendering(true)
@@ -25,10 +42,14 @@ export function DocxPreview({ artifact }: ArtifactPreviewProps) {
           className: 'moldy-docx',
           inWrapper: true,
           ignoreFonts: false,
-          ignoreWidth: true,
+          ignoreWidth: false,
           ignoreHeight: true,
           useBase64URL: true,
         })
+        if (!cancelled) {
+          fitPage()
+          observer.observe(body)
+        }
       } catch (error) {
         if (!cancelled) setRenderError(error instanceof Error ? error.message : String(error))
       } finally {
@@ -36,20 +57,41 @@ export function DocxPreview({ artifact }: ArtifactPreviewProps) {
       }
     })()
     return () => {
+      observer.disconnect()
       cancelled = true
     }
   }, [binary.data])
 
+  useEffect(() => {
+    const body = bodyRef.current
+    if (!body) return
+    if (original) body.style.setProperty('--docx-page-scale', '1')
+    else body.style.removeProperty('--docx-page-scale')
+  }, [original, binary.data])
   const error = binary.error instanceof Error ? binary.error.message : renderError
 
   return (
     <DocumentPreviewShell
       artifact={artifact}
       title={artifact.display_name}
+      toolbar={
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-pressed={original}
+          onClick={() => setOriginal(!original)}
+        >
+          {original ? t('fit') : t('actual')}
+        </Button>
+      }
       isLoading={binary.isLoading}
       error={error}
     >
-      <div className="moldy-docx-wrapper max-h-[620px] overflow-auto bg-background p-3">
+      <div
+        data-docx-viewport
+        className={`${styles.viewport} max-h-[620px] overflow-auto bg-background p-2`}
+      >
         {isRendering ? (
           <div className="px-4 py-8 text-center text-sm text-muted-foreground">
             {artifact.display_name}

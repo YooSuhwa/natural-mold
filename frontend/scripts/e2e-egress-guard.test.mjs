@@ -3,10 +3,10 @@
 import { createServer, request as requestHttp } from 'node:http'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, watch } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { startE2EEgressGuard } from './e2e-egress-guard.mjs'
 import { validateConfiguredBaseUrl } from './e2e-egress-policy.mjs'
@@ -424,15 +424,6 @@ describe('live E2E egress guard', () => {
     const runRoot = mkdtempSync(path.join(tmpdir(), 'moldy-egress-'))
     const readyFile = path.join(runRoot, 'ready.json')
     const receiptFile = path.join(runRoot, 'receipt.json')
-    const readyCreated = new Promise((resolve, reject) => {
-      const watcher = watch(runRoot, (event, filename) => {
-        if (event === 'rename' && filename === 'ready.json') {
-          watcher.close()
-          resolve()
-        }
-      })
-      watcher.once('error', reject)
-    })
     const child = spawn(process.execPath, [path.resolve('scripts/e2e-egress-guard.mjs')], {
       cwd: path.resolve('.'),
       env: {
@@ -447,35 +438,39 @@ describe('live E2E egress guard', () => {
       stdio: 'ignore',
     })
 
-    await Promise.race([
-      readyCreated,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('ready timeout')), 5_000)),
-    ])
-    const ready = JSON.parse(readFileSync(readyFile, 'utf8'))
-    const response = await fetch(`${ready.proxyBaseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        authorization: 'Bearer cli-run-scoped-token-that-is-long-enough',
-        'content-type': 'application/json',
-      },
-      body: '{}',
-    })
-    await response.text()
-    child.kill(signal)
-    const [exitCode, exitSignal] = await once(child, 'exit')
+    try {
+      const ready = await vi.waitFor(() => JSON.parse(readFileSync(readyFile, 'utf8')), {
+        interval: 25,
+        timeout: 4_000,
+      })
+      const response = await fetch(`${ready.proxyBaseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer cli-run-scoped-token-that-is-long-enough',
+          'content-type': 'application/json',
+        },
+        body: '{}',
+      })
+      await response.text()
+      const exited = once(child, 'exit')
+      child.kill(signal)
+      const [exitCode, exitSignal] = await exited
 
-    expect({ exitCode, signal: exitSignal }).toEqual({ exitCode: expectedExitCode, signal: null })
-    expect(Object.keys(ready).sort()).toEqual(['pid', 'proxyBaseUrl', 'ready'])
-    const receipt = JSON.parse(readFileSync(receiptFile, 'utf8'))
-    expect(Object.keys(receipt.records[0]).sort()).toEqual([
-      'count',
-      'method',
-      'origin',
-      'path_class',
-      'status',
-    ])
-    expect(`${JSON.stringify(ready)}${JSON.stringify(receipt)}`).not.toMatch(
-      /cli-upstream-secret|cli-run-scoped-token/i,
-    )
+      expect({ exitCode, signal: exitSignal }).toEqual({ exitCode: expectedExitCode, signal: null })
+      expect(Object.keys(ready).sort()).toEqual(['pid', 'proxyBaseUrl', 'ready'])
+      const receipt = JSON.parse(readFileSync(receiptFile, 'utf8'))
+      expect(Object.keys(receipt.records[0]).sort()).toEqual([
+        'count',
+        'method',
+        'origin',
+        'path_class',
+        'status',
+      ])
+      expect(`${JSON.stringify(ready)}${JSON.stringify(receipt)}`).not.toMatch(
+        /cli-upstream-secret|cli-run-scoped-token/i,
+      )
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill()
+    }
   })
 })

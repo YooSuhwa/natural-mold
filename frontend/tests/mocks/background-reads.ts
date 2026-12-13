@@ -56,6 +56,14 @@ export function backgroundReads(base: string) {
     http.get(api + 'agents/:id/readiness', ({ params }) =>
       HttpResponse.json({ agent_id: params.id, overall: 'ready', items: [] }),
     ),
+    http.get(api + 'documents/capabilities', () =>
+      HttpResponse.json({ formats: {}, max_bytes: 20971520, ocr: false }),
+    ),
+    http.get(api + 'documents/attachments', () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
+    http.get(api + 'conversations/:id/runs/:runId/documents', () => HttpResponse.json({ items: [] })),
+    http.get(api + 'conversations/:id/messages/:messageId/evidence', () => HttpResponse.json({ items: [] })),
     http.get(api + 'artifacts', () =>
       HttpResponse.json({ items: [], next_cursor: null, has_more: false }),
     ),

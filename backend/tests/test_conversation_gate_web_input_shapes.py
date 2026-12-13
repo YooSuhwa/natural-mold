@@ -1,5 +1,6 @@
 """Ordinary web admission inspects the complete text and keeps unsupported inputs out."""
 
+import hashlib
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -9,6 +10,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
@@ -20,9 +22,11 @@ from app.models.organization import Tenant
 from app.models.user import User
 from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
 from app.schemas.conversation_graph_input import OMITTED_MEDIA_KEY
+from app.services.chat.document_inputs import document_refs, resolve_documents
 from app.services.chat_resource_context_payload import frozen_resource_context_from_payload
 from tests.authz.g03_support import ag_ui_run_input
-from tests.authz.unit_scope_fixture import TEST_TENANT_ID
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
+from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
 from tests.test_ag_ui_command_http import detached_reader as detached_reader
 from tests.test_chat_resource_context_support import (
@@ -170,9 +174,13 @@ async def test_disabled_company_retains_authorized_resource_snapshots(
     queued = await input_for_command(db, draft.id, command["runId"])
     frozen = frozen_resource_context_from_payload(queued.input_payload)
     assert frozen is not None
-    assert [(item.id, item.text) for item in frozen.resources] == [
-        (attachment.id, "enqueue snapshot")
-    ]
+    assert len(frozen.resources) == 1
+    item = frozen.resources[0]
+    assert item.document and item.id == attachment.id and item.text == ""
+    assert item.content_sha256 == hashlib.sha256(b"enqueue snapshot").hexdigest()
+    assert "enqueue snapshot" not in str(queued.input_payload)
+    files = await resolve_documents(db, unit_context(TEST_USER_ID), document_refs(frozen, False))
+    assert await run_in_threadpool(files[str(attachment.id)].path.read_bytes) == b"enqueue snapshot"
 
 
 async def test_foreign_and_missing_uploads_have_the_same_response_under_enforcement(

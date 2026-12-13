@@ -1,0 +1,33 @@
+import { documentKeys } from '@/lib/api/document-keys'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { apiFetch } from '@/lib/api/client'
+import { MoldyAttachmentAdapter, moldyAttachmentAdapter } from './attachment-adapter'
+
+export function useDocumentCapabilities(enabled: boolean) {
+  return useQuery({
+    queryKey: documentKeys.capabilities,
+    enabled,
+    queryFn: () =>
+      apiFetch<{ formats: Record<string, string>; read_v2?: boolean }>(
+        '/api/documents/capabilities',
+      ),
+    retry: false,
+    staleTime: 60000,
+  })
+}
+
+export function useDocumentUploads(enabled: boolean) {
+  const { data, isPending } = useDocumentCapabilities(enabled)
+  return useMemo(() => {
+    if (enabled && isPending) return undefined
+    if (!enabled || !data || !Object.keys(data.formats).length) return moldyAttachmentAdapter
+    const adapter = new MoldyAttachmentAdapter()
+    adapter.accept = [
+      adapter.accept,
+      ...Object.keys(data.formats).map((ext) => '.' + ext),
+      ...Object.values(data.formats),
+    ].join(',')
+    return adapter
+  }, [data, enabled, isPending])
+}

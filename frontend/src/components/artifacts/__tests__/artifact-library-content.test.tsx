@@ -2,6 +2,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, userEvent } from '../../../../tests/test-utils'
 import type { ArtifactSummary } from '@/lib/types'
 import { ArtifactLibraryContent } from '../artifact-library-content'
+import { DocumentRevisions } from '../document-revisions'
+import { DocumentEditor } from '@/components/chat/context/document-editor'
+import { finishRevision, requestRevision, listArtifactVersions } from '@/lib/api/artifacts'
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+
+vi.mock('@/lib/api/artifacts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/artifacts')>()),
+  finishRevision: vi.fn(),
+  requestRevision: vi.fn(),
+  listArtifactVersions: vi.fn(async () => ({ items: [], next_cursor: null })),
+}))
 
 const mocks = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
@@ -153,5 +164,100 @@ describe('ArtifactLibraryContent', () => {
 
     expect(screen.getByText('조건에 맞는 파일이 없습니다.')).toBeInTheDocument()
     expect(screen.getByTestId('artifact-preview')).toHaveTextContent('empty')
+  })
+})
+
+it('compares a pinned version and keeps editing disabled during rollback', async () => {
+  const current = artifact({ version_number: 2, version_id: 'version-2' })
+  const old = { ...artifact(), original_filename: 'before.md', is_current: false }
+  vi.mocked(listArtifactVersions).mockResolvedValueOnce({
+    current,
+    items: [{ ...current, original_filename: 'report.md', is_current: true }, old],
+    next_cursor: null,
+    read_enabled: true,
+    revisions_enabled: false,
+  })
+  render(<DocumentRevisions current={current} pin="" setPin={vi.fn()} onSaved={vi.fn()} />)
+  const [version, comparison] = await screen.findAllByRole('combobox')
+  expect(version).toHaveValue(current.version_id)
+  await userEvent.setup().selectOptions(comparison, old.version_id)
+  expect(screen.getAllByTestId('artifact-preview').map((n) => n.textContent)).toEqual([
+    'report.md',
+    'before.md',
+  ])
+  expect(screen.getAllByRole('button')).toHaveLength(1)
+})
+
+describe('chat document references', () => {
+  const ref = {
+    kind: 'artifact',
+    id: 'artifact-1',
+    version_id: 'version-2',
+    label: 'report.md v2',
+  } as const
+  async function openEditor() {
+    const current = artifact({ version_number: 2, version_id: ref.version_id })
+    vi.mocked(listArtifactVersions).mockResolvedValue({
+      items: [current, artifact()].map((item) => ({
+        ...item,
+        original_filename: item.display_name,
+        is_current: item.version_number === 2,
+      })),
+      current,
+      read_enabled: true,
+      revisions_enabled: true,
+      next_cursor: null,
+    })
+    const update = vi.fn()
+    render(
+      <DocumentEditor
+        conversationId="conversation-1"
+        selected={[ref]}
+        add={vi.fn()}
+        update={update}
+      />,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /문서 열기/ }))
+    await screen.findByLabelText('문서 버전')
+    return { update, user }
+  }
+  it('pins the chosen version when the editor closes', async () => {
+    const { update, user } = await openEditor()
+    await user.selectOptions(screen.getByLabelText('문서 버전'), 'version-1')
+    await user.keyboard('{Escape}')
+    expect(update).toHaveBeenCalledWith(ref, {
+      ...ref,
+      version_id: 'version-1',
+      label: 'report.md v1',
+    })
+  })
+  it('shows the saved number in the next message', async () => {
+    vi.mocked(requestRevision).mockResolvedValue({
+      proposal_id: 'p',
+      request_id: 'r',
+      base_version_id: ref.version_id,
+      digest: 'd',
+      mode: 'edit',
+      preview_url: '/sample',
+    })
+    vi.mocked(finishRevision).mockResolvedValue({
+      artifact_id: ref.id,
+      version_id: 'version-3',
+      version_number: 3,
+    })
+    const { update, user } = await openEditor()
+    await user.click(screen.getByText('문구 수정'))
+    await user.type(screen.getByPlaceholderText('기존 문구를 정확히 입력하세요'), 'old')
+    await user.type(screen.getByPlaceholderText('새 문구'), 'new')
+    await user.click(screen.getByText('변경 검토'))
+    await user.click(await screen.findByText('저장 확정'))
+    await vi.waitFor(() =>
+      expect(update).toHaveBeenCalledWith(ref, {
+        ...ref,
+        version_id: 'version-3',
+        label: 'report.md v3',
+      }),
+    )
   })
 })

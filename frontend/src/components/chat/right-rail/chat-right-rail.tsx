@@ -26,7 +26,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { getArtifactTextContent, artifactKeys } from '@/lib/api/artifacts'
+import { artifactKeys } from '@/lib/api/artifacts'
+import { copyDocumentSource } from '@/lib/api/document-source'
+import { toast } from 'sonner'
 import { useSetArtifactFavorite } from '@/lib/hooks/use-artifact-library'
 import { reportClientWarning } from '@/lib/logging/client-logger'
 import { cn, resolveImageUrl } from '@/lib/utils'
@@ -347,14 +349,15 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
   const handleCopy = useCallback(async () => {
     if (!canShowSource) return
     try {
-      const content = await getArtifactTextContent(artifact.id)
-      await navigator.clipboard.writeText(content.text)
+      await copyDocumentSource(artifact, false)
+      toast.success(tArtifacts('copied'))
       setCopied(true)
       setTimeout(() => setCopied(false), 1800)
     } catch (error) {
+      toast.error(tArtifacts('copyFailed'))
       reportClientWarning('ArtifactViewerHeader', 'failed to copy artifact text', error)
     }
-  }, [artifact.id, canShowSource])
+  }, [artifact, canShowSource, tArtifacts])
 
   const handleRefresh = useCallback(() => {
     queryClient.invalidateQueries({

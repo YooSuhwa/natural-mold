@@ -6,6 +6,10 @@ _SKIP_NAMES = {".DS_Store"}
 _SKIP_PARTS = {"__pycache__", ".previews"}
 
 
+def is_document_work_path(relative: Path) -> bool:
+    return any(part.casefold() == ".moldy-work" for part in relative.parts)
+
+
 class ArtifactPathError(ValueError):
     pass
 
@@ -17,7 +21,11 @@ def validate_artifact_relative_path(logical_path: str) -> None:
     parts = relative.parts
     if not parts or any(part in {"", ".", ".."} for part in parts):
         raise ArtifactPathError("artifact path contains invalid segments")
-    if any(part in _SKIP_PARTS for part in parts) or relative.name in _SKIP_NAMES:
+    if (
+        is_document_work_path(relative)
+        or any(part in _SKIP_PARTS for part in parts)
+        or relative.name in _SKIP_NAMES
+    ):
         raise ArtifactPathError("artifact path is excluded")
     if len(parts) > 12:
         raise ArtifactPathError("artifact path is too deep")

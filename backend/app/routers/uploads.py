@@ -33,6 +33,15 @@ from app.error_codes import file_not_found
 from app.models.message_attachment import MessageAttachment
 from app.schemas.artifact import ArtifactTextContent
 from app.schemas.upload import UploadResponse
+from app.services.document_jobs import (
+    DOCUMENT_MIMES,
+    MAX_WORKER_BYTES,
+    document_mime,
+    enabled_formats,
+    ocr_available,
+    worker_available,
+)
+from app.services.hangul_preview import hangul_preview
 from app.storage.paths import TENANTS_DIR, ForeignTenantPathError, upload_file_path
 
 logger = logging.getLogger(__name__)
@@ -130,17 +139,21 @@ async def create_upload(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     )
     mime = file.content_type or "application/octet-stream"
-    if not _is_allowed(mime):
+    contents = await file.read(settings.upload_max_bytes + 1)
+    if len(contents) > settings.upload_max_bytes:
+        raise HTTPException(status_code=413, detail="file exceeds max size")
+    try:
+        mime = await asyncio.to_thread(document_mime, file.filename or "", mime, contents)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="invalid document") from exc
+    if mime in enabled_formats().values() and len(contents) > MAX_WORKER_BYTES:
+        raise HTTPException(status_code=413, detail="document exceeds reader limit")
+    if not _is_allowed(mime) and not (
+        mime in enabled_formats().values() and await asyncio.to_thread(worker_available)
+    ):
         raise HTTPException(
             status_code=422,
             detail=f"unsupported mime type: {mime}",
-        )
-
-    contents = await file.read(settings.upload_max_bytes + 1)
-    if len(contents) > settings.upload_max_bytes:
-        raise HTTPException(
-            status_code=413,
-            detail=f"file exceeds max size {settings.upload_max_bytes} bytes",
         )
 
     upload_id = uuid.uuid4()
@@ -207,27 +220,44 @@ async def get_upload_content(
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ) -> ArtifactTextContent:
-    """Text body of a text-ish upload, for in-place previews.
-
-    The artifact preview registry's text providers (markdown/json/csv/code/text)
-    fetch body text by id from the artifact content endpoint — which 404s for an
-    upload id. This is the upload-scoped equivalent so attachment previews aren't
-    empty. Non-text uploads (images/pdf preview from the URL directly) 404 here.
-    """
-
+    """Return an authorized plain text preview of an upload."""
     row = await _get_owned_attachment(db, upload_id, context)
-    if not _is_textual_mime(row.mime_type):
-        raise file_not_found()
     path = _attachment_path(row)
-    if not await asyncio.to_thread(path.is_file):
-        raise file_not_found()
-
     max_bytes = settings.artifact_preview_max_text_bytes
-    data = await asyncio.to_thread(_read_file_prefix, path, max_bytes + 1)
+    partial = False
+    if row.mime_type in DOCUMENT_MIMES.values():
+        if row.mime_type not in enabled_formats().values():
+            raise HTTPException(503, "DOCUMENT_FORMAT_DISABLED")
+        digest = row.content_sha256
+        data, partial = await hangul_preview(path, row.filename, row.mime_type, digest)
+        row = await _get_owned_attachment(db, upload_id, context)
+        if row.content_sha256 != digest or _attachment_path(row) != path:
+            raise file_not_found()
+    elif _is_textual_mime(row.mime_type) and await asyncio.to_thread(path.is_file):
+        data = await asyncio.to_thread(_read_file_prefix, path, max_bytes + 1)
+    else:
+        raise file_not_found()
     response.headers["X-Content-Type-Options"] = "nosniff"
-    return ArtifactTextContent(
-        text=data[:max_bytes].decode("utf-8", errors="replace"),
-        truncated=len(data) > max_bytes,
+    response.headers["Cache-Control"] = "private, no-store"
+    return ArtifactTextContent.from_prefix(
+        data,
+        max_bytes,
+        partial=partial,
         mime_type=row.mime_type,
         size_bytes=row.size_bytes,
     )
+
+
+@router.get("/api/documents/capabilities")
+@authz_policy(PRIVATE("message_attachments"))
+async def document_capabilities(context: OrgContext = Depends(get_org_context)) -> dict:
+    formats = enabled_formats() if await asyncio.to_thread(worker_available) else {}
+    return {
+        "formats": formats,
+        "read_v2": settings.document_read_v2,
+        "revisions": settings.artifact_revisions,
+        "range_tools": settings.document_range_tools,
+        "max_bytes": settings.upload_max_bytes,
+        "document_max_bytes": min(settings.upload_max_bytes, MAX_WORKER_BYTES),
+        "ocr": await asyncio.to_thread(ocr_available),
+    }

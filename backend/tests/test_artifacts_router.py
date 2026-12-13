@@ -20,7 +20,9 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_con
 from tests.conftest import TEST_USER_ID, TestSession
 
 
-async def _create_artifact(tmp_path: Path, *, name: str = "report.md") -> tuple[str, str]:
+async def _create_artifact(
+    tmp_path: Path, *, name: str = "report.md", text: str = "# Artifact\n\nhello"
+) -> tuple[str, str]:
     conv_id, agent_id = await seed_artifact_conversation()
     output_dir = tmp_path / "outputs"
     output_dir.mkdir()
@@ -36,7 +38,7 @@ async def _create_artifact(tmp_path: Path, *, name: str = "report.md") -> tuple[
         storage=LocalArtifactStorageBackend(),
     )
     await recorder.prepare()
-    (output_dir / name).write_text("# Artifact\n\nhello", encoding="utf-8")
+    (output_dir / name).write_text(text, encoding="utf-8")
     events = await recorder.collect_after_tool_result(
         tool_name="execute_in_skill",
         tool_call_id="call-router",
@@ -255,3 +257,31 @@ async def test_legacy_conversation_file_endpoint_hides_other_user_file(
     response = await client.get(f"/api/conversations/{conv.id}/files/secret.txt")
 
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["report.html", "report.md"])
+async def test_full_text_preserves_selected_version_and_preview_boundary(
+    client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+):
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "artifacts"))
+    monkeypatch.setattr(settings, "artifact_preview_max_text_bytes", 5)
+    original = "한글 본문과 마지막 값 END-673"
+    conv, artifact = await _create_artifact(tmp_path, name=name, text=original)
+    base = f"/api/conversations/{conv}/artifacts"
+    info = (await client.get(base)).json()[0]
+    for route in (f"{base}/{artifact}/content", f"/api/artifacts/{artifact}/content"):
+        params = {"version_id": info["version_id"]}
+        preview = (await client.get(route, params=params)).json()
+        assert preview["text"] == "한" and preview["truncated"]
+        full = await client.get(route, params={**params, "full_text": True})
+        assert full.content == original.encode()
+        assert full.headers["content-type"].startswith("text/plain")
+        assert full.headers["x-content-type-options"] == "nosniff"
+        assert "no-store" in full.headers["cache-control"]
+        assert "attachment" in full.headers["content-disposition"]
+        missing = await client.get(
+            route, params={"version_id": str(uuid.uuid4()), "full_text": True}
+        )
+        assert missing.status_code == 404
+    assert (await client.get(base)).json()[0]["download_count"] == info["download_count"]

@@ -23,7 +23,8 @@ const MOLDY_CARD_CLASS_TOKEN_RE = /(?<![A-Za-z0-9_-])moldy-card(?![A-Za-z0-9_-])
 const CONTRAST_RULES = [
   {
     id: 'danger-text-contrast',
-    pattern: /\b(?:bg-destructive\/\d+[^'"\x60<>]*?\btext-destructive\b|text-destructive\b[^'"\x60<>]*?\bbg-destructive\/\d+)/g,
+    pattern:
+      /\b(?:bg-destructive\/\d+[^'"\x60<>]*?\btext-destructive\b|text-destructive\b[^'"\x60<>]*?\bbg-destructive\/\d+)/g,
     message: 'pair text-status-danger-text with bg-status-danger-bg for destructive actions',
   },
   {
@@ -492,6 +493,13 @@ const INLINE_SVG_ALLOWLIST = [
 ]
 
 const STYLE_ATTRIBUTE_ALLOWLIST = [
+  {
+    ...legacyReview,
+    filePath: 'src/components/chat/context/document-evidence.tsx',
+    reason: 'OCR line coordinates as percentages of the source image',
+    context:
+      /^style=\{\{\s*left: box\.x \+ '%',\s*top: box\.y \+ '%',\s*width: box\.w \+ '%',\s*height: box\.h \+ '%',?\s*\}\}/,
+  },
   {
     ...legacyReview,
     filePath: 'src/features/workflows/components/workflow-node.tsx',

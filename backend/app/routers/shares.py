@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import lock_private_conversation
@@ -59,7 +59,12 @@ from app.services.share_rate_scope import public_share_rate_scope
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["shares"])
+
+async def _prevent_reuse(response: Response) -> None:
+    response.headers["Cache-Control"] = "private, no-store"
+
+
+router = APIRouter(tags=["shares"], dependencies=[Depends(_prevent_reuse)])
 
 
 @router.get(
