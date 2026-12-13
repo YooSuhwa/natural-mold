@@ -346,7 +346,7 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
     } catch (error) {
       reportClientWarning('ArtifactViewerHeader', 'failed to copy artifact text', error)
     }
-  }, [artifact.id, canShowSource])
+  }, [artifact.id, artifact.version_id, canShowSource])
 
   const handleRefresh = useCallback(() => {
     queryClient.invalidateQueries({

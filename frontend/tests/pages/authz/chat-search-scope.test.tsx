@@ -1,9 +1,22 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { renderHook } from '@testing-library/react'
 
 import { AgentContextPopover } from '@/components/agent/agent-context-popover'
 import { useResourceContextCandidates } from '@/lib/chat/context/use-resource-context-candidates'
 import type { Agent } from '@/lib/types'
-import { render, screen, userEvent } from '../../test-utils'
+import { render, screen, userEvent, createTestQueryClient } from '../../test-utils'
+
+vi.mock('@assistant-ui/react', () => ({
+  useAuiState: (read: (state: { composer: { isEditing: boolean } }) => unknown) =>
+    read({ composer: { isEditing: false } }),
+}))
+
+function renderCandidates() {
+  const client = createTestQueryClient()
+  return renderHook(() => useResourceContextCandidates({ conversationId: 'c-0' }), {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+}
 
 const server = vi.hoisted(() => ({ files: vi.fn(), artifacts: vi.fn(), conversations: vi.fn() }))
 
@@ -42,9 +55,7 @@ describe('resource context picker scope', () => {
       ]),
     )
     server.conversations.mockReturnValue(page([{ id: 'c-1', title: '내 대화' }]))
-    const { result } = renderHook(() =>
-      useResourceContextCandidates({ conversationId: 'c-0', linkedSkills: [] }),
-    )
+    const { result } = renderCandidates()
     expect(result.current.candidates.map((c) => `${c.kind}:${c.id}`)).toEqual([
       'file:f-1',
       'artifact:art-1',
@@ -56,7 +67,7 @@ describe('resource context picker scope', () => {
     server.files.mockReturnValue({ data: [], isLoading: false, isError: false })
     server.artifacts.mockReturnValue(page([]))
     server.conversations.mockReturnValue(page([]))
-    const { result } = renderHook(() => useResourceContextCandidates({ conversationId: 'c-0' }))
+    const { result } = renderCandidates()
     expect(result.current.candidates).toEqual([])
   })
 })

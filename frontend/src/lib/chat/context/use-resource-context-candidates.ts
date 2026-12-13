@@ -63,7 +63,7 @@ export function useResourceContextCandidates({
           .slice(0, 8)
       : []
     ).map((a) => ({
-      queryKey: ['artifacts', 'versions', a.id, a.version_id],
+      queryKey: ['artifacts', 'mention-versions', a.id, a.version_id],
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
         (await listArtifactVersions(a.id, signal)).items
           .filter((v) => !v.is_current)
