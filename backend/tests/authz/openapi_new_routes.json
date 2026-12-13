@@ -32490,7 +32490,7 @@
     },
     "/api/uploads/{upload_id}/content": {
       "get": {
-        "description": "Text body of a text-ish upload, for in-place previews.\n\nThe artifact preview registry's text providers (markdown/json/csv/code/text)\nfetch body text by id from the artifact content endpoint — which 404s for an\nupload id. This is the upload-scoped equivalent so attachment previews aren't\nempty. Non-text uploads (images/pdf preview from the URL directly) 404 here.",
+        "description": "Return an authorized plain text preview of an upload.",
         "operationId": "get_upload_content_api_uploads__upload_id__content_get",
         "parameters": [
           {
