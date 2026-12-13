@@ -112,6 +112,7 @@ async def issue_tokens(
     auth_method: str | None = None,
     *,
     sso_connection_id: uuid.UUID | None = None,
+    oidc_config_hash: str | None = None,
 ) -> tuple[str, str, str]:
     """Mint access/refresh/csrf and persist the refresh hash.
 
@@ -120,7 +121,12 @@ async def issue_tokens(
     """
 
     access, _refresh_row, refresh, csrf = await _issue_tokens_with_row(
-        db, user, request, auth_method, sso_connection_id=sso_connection_id
+        db,
+        user,
+        request,
+        auth_method,
+        sso_connection_id=sso_connection_id,
+        oidc_config_hash=oidc_config_hash,
     )
     return access, refresh, csrf
 
@@ -133,6 +139,7 @@ async def _issue_tokens_with_row(
     *,
     login: LoginSession | None = None,
     sso_connection_id: uuid.UUID | None = None,
+    oidc_config_hash: str | None = None,
 ) -> tuple[str, RefreshToken, str, str]:
     """Like :func:`issue_tokens` but also returns the new ``RefreshToken``.
 
@@ -147,6 +154,7 @@ async def _issue_tokens_with_row(
             expires_at=expires_at,
             auth_method=auth_method,
             sso_connection_id=sso_connection_id,
+            oidc_config_hash=oidc_config_hash,
         )
         db.add(login)
         await db.flush()

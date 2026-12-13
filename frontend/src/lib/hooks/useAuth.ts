@@ -4,7 +4,7 @@ import { notifyAccessChange } from '@moldy/room-client/access-change'
 import { clearRoomLocations } from '@/lib/rooms/room-view-location'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
-import { forgetLogin } from '@/lib/api/logout'
+import { forgetLogin, logoutDestination } from '@/lib/api/logout'
 import { ApiError } from '@/lib/api/client'
 import type { User } from '@/lib/types/user'
 import { useRouter } from 'next/navigation'
@@ -143,7 +143,7 @@ export function useLogout() {
     onMutate: async () => {
       await queryClient.cancelQueries()
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       forgetLogin()
       notifyAccessChange()
       rememberOfficeReturn(null)
@@ -153,7 +153,7 @@ export function useLogout() {
       resetSessionExpiredFlag()
       queryClient.clear()
       if (typeof window !== 'undefined') {
-        window.location.href = '/login'
+        window.location.href = logoutDestination(result.idp_logout_url)
       } else {
         router.push('/login')
       }

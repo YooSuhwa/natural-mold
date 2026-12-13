@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import clear_auth_cookies, set_active_org_cookie, set_auth_cookies
 from app.auth.sso.link_pending import clear_link_cookie, pending_link_method
+from app.auth.sso.logout import provider_logout_url
 from app.auth.sso.session_gate import login_gate
 from app.authz.membership_apply import apply_for_request
 from app.authz.policies import PUBLIC, SELF, authz_policy
@@ -184,9 +185,11 @@ async def login_endpoint(
         )
         await db.commit()
         raise
-    method = await pending_link_method(db, request, user)
+    method, connection_id, fingerprint = await pending_link_method(db, request, user)
     await login_gate(db, user, request, method)
-    access, refresh, csrf = await auth_service.issue_tokens(db, user, request, method)
+    access, refresh, csrf = await auth_service.issue_tokens(
+        db, user, request, method, sso_connection_id=connection_id, oidc_config_hash=fingerprint
+    )
     await user_service.record_login_success(db, user, ip=auth_service.client_ip(request))
     await audit_service.record_event(
         db,
@@ -214,7 +217,7 @@ async def login_endpoint(
     return AuthResponse(user=UserResponse.model_validate(user), csrf_token=csrf)
 
 
-@router.post("/logout", response_model=LogoutResponse)
+@router.post("/logout", response_model=LogoutResponse, response_model_exclude_none=True)
 @authz_policy(SELF)
 async def logout_endpoint(
     request: Request,
@@ -254,7 +257,8 @@ async def logout_endpoint(
     )
     await db.commit()
     clear_auth_cookies(response)
-    return LogoutResponse(ok=True)
+    url = await provider_logout_url(db, _user.id, _user.login_session_id)
+    return LogoutResponse(ok=True, idp_logout_url=url)
 
 
 @router.post("/refresh", response_model=RefreshResponse)

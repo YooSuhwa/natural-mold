@@ -19,6 +19,7 @@ class LoginSession(Base):
     sso_connection_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sso_connections.id", ondelete="SET NULL")
     )
+    oidc_config_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )

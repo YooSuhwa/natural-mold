@@ -1155,6 +1155,7 @@
         "test": "Test login",
         "testPassed": "Test login passed.",
         "activate": "Activate",
+        "providerLogout": "Sign out of the company account when signing out of Moldy",
         "activateHint": "Pass a test login before activating.",
         "remove": "Remove",
         "status": {
@@ -1183,6 +1184,7 @@
         },
         "startTls": "Use StartTLS (required for ldap:// URLs)",
         "jit": "Create members on first sign-in (JIT)",
+        "providerLogout": "Sign out of the company account when signing out of Moldy",
         "trustEmail": "Trust the email even without an email_verified claim (links existing accounts)",
         "save": "Save as draft",
         "saved": "Connection saved as a draft.",

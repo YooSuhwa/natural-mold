@@ -16,6 +16,7 @@ const sso = vi.hoisted(() => ({
     listConnections: vi.fn(),
     createConnection: vi.fn(),
     testConnection: vi.fn(),
+    setProviderLogout: vi.fn(),
     activateConnection: vi.fn(),
     deleteConnection: vi.fn(),
     getPolicy: vi.fn(),
@@ -37,6 +38,8 @@ const connection = (overrides: Partial<SsoConnection> = {}): SsoConnection => ({
   bind_dn: null,
   user_base_dn: null,
   user_filter: null,
+  idp_logout_enabled: false,
+  trust_email_claim: false,
   jit_enabled: false,
   default_role: 'member',
   tested_at: null,
@@ -83,6 +86,24 @@ describe('CompanySsoContent (S30)', () => {
     expect(await screen.findByText('http://api/auth/callback/c1')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '활성화' })).toBeDisabled()
     expect(screen.getByText('초안')).toBeInTheDocument()
+  })
+
+  it('limits provider logout to OIDC and saves it separately', async () => {
+    sso.tenantSsoApi.listConnections.mockResolvedValue({
+      items: [connection(), connection({ id: 'ldap', protocol: 'ldap', redirect_uri: null })],
+    })
+    sso.tenantSsoApi.setProviderLogout.mockResolvedValue(connection({ idp_logout_enabled: true }))
+    render(<CompanySsoContent />)
+    const choice = await screen.findByRole('checkbox', { name: /회사 계정에서도 로그아웃/ })
+    expect(choice).not.toBeChecked()
+    await userEvent.setup().click(choice)
+    await waitFor(() =>
+      expect(sso.tenantSsoApi.setProviderLogout).toHaveBeenCalledWith(
+        expect.any(String),
+        'c1',
+        true,
+      ),
+    )
   })
 
   it('opens the IdP test login in a new window', async () => {

@@ -1155,6 +1155,7 @@
         "test": "시험 로그인",
         "testPassed": "시험 로그인을 통과했습니다.",
         "activate": "활성화",
+        "providerLogout": "몰디에서 로그아웃할 때 회사 계정에서도 로그아웃",
         "activateHint": "시험 로그인을 통과해야 활성화할 수 있습니다.",
         "remove": "삭제",
         "status": {
@@ -1183,6 +1184,7 @@
         },
         "startTls": "StartTLS 사용 (ldap:// 주소일 때 필수)",
         "jit": "첫 로그인 자동 가입(JIT)",
+        "providerLogout": "몰디에서 로그아웃할 때 회사 계정에서도 로그아웃",
         "trustEmail": "IdP가 이메일 확인 여부를 보내지 않아도 이메일을 신뢰 (기존 계정 연결)",
         "save": "초안으로 저장",
         "saved": "연결을 초안으로 저장했습니다.",

@@ -152,4 +152,5 @@ class RefreshResponse(BaseModel):
 
 
 class LogoutResponse(BaseModel):
+    idp_logout_url: str | None = None
     ok: bool = True

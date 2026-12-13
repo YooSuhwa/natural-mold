@@ -45,6 +45,23 @@ async function recheck(revision: number) {
   return (await snapshot(res, revision)).identity
 }
 
+export function logoutDestination(value?: string | null) {
+  if (!value) return '/login'
+  try {
+    const url = new URL(value)
+    if (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      url.searchParams.get('post_logout_redirect_uri') === window.location.origin + '/login'
+    )
+      return url.href
+  } catch {
+    return '/login'
+  }
+  return '/login'
+}
+
 export async function logout(userId?: string) {
   const start = login
   const revision = accessRevision()
@@ -57,10 +74,13 @@ export async function logout(userId?: string) {
   if (start.user !== userId || start.revision !== revision) changed()
   const send = async () => {
     if (accessRevision() !== revision) changed()
-    const result = await apiFetch<{ ok: boolean }>('/api/auth/logout', {
-      method: 'POST',
-      headers: start.context ? { 'X-Logout-Context': start.context } : undefined,
-    })
+    const result = await apiFetch<{ ok: boolean; idp_logout_url?: string | null }>(
+      '/api/auth/logout',
+      {
+        method: 'POST',
+        headers: start.context ? { 'X-Logout-Context': start.context } : undefined,
+      },
+    )
     if (result?.ok !== true) throw new Error('Logout not acknowledged')
     return result
   }
