@@ -32,6 +32,7 @@ export function ArtifactLibraryContent() {
   const [conversationId, setConversationId] = useState('')
   const [kind, setKind] = useState(ALL)
   const [favorite, setFavorite] = useState(ALL)
+  const [pinned, setPinned] = useState<{ artifactId: string; versionId: string } | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const { data: agents } = useAgentSummaries()
   const params = useMemo(
@@ -61,7 +62,13 @@ export function ArtifactLibraryContent() {
   const selectedFromRecent =
     !hasActiveFilters && selectedId ? recent.data?.find((item) => item.id === selectedId) : null
   const selected = selectedFromItems ?? selectedFromRecent ?? items[0] ?? null
+  const pin = pinned && pinned.artifactId === selected?.id ? pinned.versionId : ''
+  const download =
+    selected && pin
+      ? `/api/artifacts/${selected.id}/download?version_id=${pin}`
+      : selected?.download_url
   function selectArtifact(artifact: ArtifactSummary) {
+    setPinned(null)
     setSelectedId(artifact.id)
     openedMutation.mutate(artifact.id)
   }
@@ -192,12 +199,7 @@ export function ArtifactLibraryContent() {
                   variant="ghost"
                   size="icon-sm"
                   aria-label={t('download')}
-                  render={
-                    <a
-                      href={resolveImageUrl(selected.download_url) ?? selected.download_url}
-                      download
-                    />
-                  }
+                  render={<a href={resolveImageUrl(download) ?? download} download />}
                 >
                   <DownloadIcon className="size-4" />
                 </Button>
@@ -206,7 +208,15 @@ export function ArtifactLibraryContent() {
           </div>
           <div className="max-h-[680px] overflow-y-auto p-4">
             {selected ? (
-              <DocumentRevisions key={selected.id} current={selected} onSaved={setSelectedId} />
+              <DocumentRevisions
+                key={selected.id}
+                current={selected}
+                pin={pin}
+                setPin={(versionId) =>
+                  setPinned(versionId ? { artifactId: selected.id, versionId } : null)
+                }
+                onSaved={setSelectedId}
+              />
             ) : (
               <ArtifactPreview artifact={null} />
             )}

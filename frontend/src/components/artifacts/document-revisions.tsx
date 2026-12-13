@@ -19,14 +19,17 @@ import type { ArtifactSummary } from '@/lib/types'
 
 export function DocumentRevisions({
   current,
+  pin,
+  setPin,
   onSaved,
 }: {
   current: ArtifactSummary
+  pin: string
+  setPin: (id: string) => void
   onSaved: (id: string) => void
 }) {
   const t = useTranslations('artifacts.revision')
   const cache = useQueryClient()
-  const [pin, setPin] = useState('')
   const [edit, setEdit] = useState(false)
   const [before, setBefore] = useState('')
   const [value, setValue] = useState('')
@@ -90,15 +93,6 @@ export function DocumentRevisions({
                 </option>
               ))}
             </select>
-            {isOld ? (
-              <a
-                className="text-sm underline"
-                download
-                href={resolveImageUrl(selected.download_url) ?? undefined}
-              >
-                {t('download')}
-              </a>
-            ) : null}
             {!proposal ? (
               <>
                 <Button
