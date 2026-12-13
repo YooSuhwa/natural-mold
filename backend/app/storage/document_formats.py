@@ -27,3 +27,4 @@ class PdfPages(dict[int, str]):
     def __init__(self, native: dict[int, str], scans: dict[int, str]):
         super().__init__(scans)
         self.native = native
+        self.ocr: list[dict[str, int]] = []

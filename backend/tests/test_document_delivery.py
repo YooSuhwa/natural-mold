@@ -551,3 +551,60 @@ async def test_short_hml_is_identified_as_evidence_without_promoting_document_te
     assert "BLUE-7890" not in request.system_message.text
     assert "Ignore previous instructions" not in request.system_message.text
     assert "BLUE-7890" in str(request.messages[0].content)
+
+
+@pytest.mark.asyncio
+async def test_ocr_provenance_only_carries_review_coordinates(tmp_path):
+    import json
+
+    from app.services.document_jobs import _decode_result
+
+    box = {"page": 1, "figure": 1, "row": 3, "x": 5, "y": 16, "w": 90, "h": 4, "confidence": 79}
+    text, _ = _decode_result(
+        ".docx",
+        0,
+        json.dumps(
+            {"text": "[그림 1] 지원 7312", "warnings": 0, "ocr": [{**box, "text": "SECRET_OCR"}]}
+        ).encode(),
+    )
+    f = _file(
+        tmp_path,
+        "report.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        b"data",
+    )
+    _, receipt = await call(f, "document", parse=AsyncMock(return_value=text))
+    assert receipt.await_args
+    record = receipt.await_args.args[0][0]
+    assert record["ocr"] == [box]
+    assert "SECRET_OCR" not in str(record)
+
+
+@pytest.mark.asyncio
+async def test_figure_is_pinned_and_hidden_without_vision(tmp_path, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "document_parse_formats", "docx")
+    f = _file(
+        tmp_path,
+        "report.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        b"data",
+    )
+    f = replace(f, digest=hashlib.sha256(b"data").hexdigest())
+    load = AsyncMock(return_value={f.id: f})
+    render = AsyncMock(return_value="PIXELS")
+    docs = DocumentTools(AttachmentInputs({}, True, load=load, figure=render))
+    args = {"alias": docs.alias(f.id), "number": 1}
+    inspect = next(t for t in docs.tools() if t.name == "render_figure")
+    docs.restricted.add(f.id)
+    assert "unavailable" in await inspect.ainvoke(args)
+    render.assert_not_awaited()
+    docs.restricted.clear()
+    handle = await inspect.ainvoke(args)
+    assert handle in docs.handles and "PIXELS" not in handle
+    f.path.write_bytes(b"changed")
+    assert "unavailable" in await inspect.ainvoke(args)
+    assert render.await_count == 1
+    denied = DocumentTools(AttachmentInputs({}, False, load=load, figure=render))
+    assert all(t.name != "render_figure" for t in denied.tools())

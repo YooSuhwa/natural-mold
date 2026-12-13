@@ -96,3 +96,49 @@ class FormatTests(unittest.TestCase):
             b"</TEXT></P></SECTION></BODY></HWPML>"
         )
         self.assertIn("NEON-17", json.loads(read_worker(data, ".hml").stdout)["text"])
+
+
+def report_with_image(jpeg: bytes) -> bytes:
+    return archive(
+        {
+            "[Content_Types].xml": "<Types/>",
+            "word/document.xml": (
+                "<w:document "
+                'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+                'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                "<w:body><w:p><w:r><w:t>Annual Report</w:t></w:r></w:p>"
+                '<w:p><w:r><w:drawing><a:blip r:embed="rId5"/></w:drawing></w:r></w:p>'
+                "</w:body></w:document>"
+            ),
+            "word/_rels/document.xml.rels": (
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId5" Target="media/data.jpeg" '
+                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>'
+                "</Relationships>"
+            ),
+            "word/media/data.jpeg": jpeg,
+        }
+    )
+
+
+class EmbeddedTests(unittest.TestCase):
+    def test_figures_respect_ocr_switch_and_page_bounds(self):
+        import base64
+
+        jpeg = base64.b64decode(json.loads(read_worker(pdf_sample(), ".preview", 1).stdout)["text"])
+        data = report_with_image(jpeg)
+        plain = json.loads(read_worker(data, ".docx").stdout)
+        self.assertNotIn("73491", plain["text"])
+        self.assertIn("그림 1", plain["text"])
+        rich = json.loads(read_worker(data, ".docx+ocr").stdout)
+        self.assertIn("73491", rich["text"])
+        self.assertEqual(rich["ocr"][0]["figure"], 1)
+        self.assertNotIn("text", rich["ocr"][0])
+        self.assertNotEqual(read_worker(data, ".figure", 2).returncode, 0)
+        figure = json.loads(read_worker(data, ".figure", 1).stdout)
+        self.assertTrue(base64.b64decode(figure["text"]).startswith(b"\xff\xd8"))
+        detail = read_worker(data, ".figure", 1, 1)
+        self.assertEqual(detail.returncode, 0)
+        self.assertNotEqual(json.loads(detail.stdout)["text"], figure["text"])
+        self.assertNotEqual(read_worker(data, ".figure", 1, 6).returncode, 0)

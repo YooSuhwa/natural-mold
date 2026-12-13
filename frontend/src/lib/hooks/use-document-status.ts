@@ -55,6 +55,16 @@ export function useDocumentEvidence(
         unverified_citation?: boolean
         items: Array<{
           citation_id: string
+          ocr?: Array<{
+            page: number
+            figure: number
+            row: number
+            confidence: number
+            x: number
+            y: number
+            w: number
+            h: number
+          }>
           cited?: boolean
           label?: string
           locator?: number

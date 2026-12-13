@@ -236,8 +236,13 @@ async def parse_document(
     if suffix == ".image":
         if pages or not await asyncio.to_thread(ocr_available):
             raise OcrUnavailableError
-    elif suffix == ".preview":
-        if not pages or len(pages) != 1 or not await asyncio.to_thread(worker_available):
+    elif suffix in {".preview", ".figure"}:
+        valid_lengths = (1, 2) if suffix == ".figure" else (1,)
+        if (
+            not pages
+            or len(pages) not in valid_lengths
+            or not await asyncio.to_thread(worker_available)
+        ):
             raise ValueError("Page rendering unavailable")
     elif suffix == ".pdf":
         if not await asyncio.to_thread(worker_available):
@@ -246,6 +251,8 @@ async def parse_document(
             raise OcrUnavailableError
     elif suffix.lstrip(".") not in DOCUMENT_MIMES or not await asyncio.to_thread(worker_available):
         raise ValueError("worker unavailable")
+    if suffix.lstrip(".") in DOCUMENT_MIMES and await asyncio.to_thread(ocr_available):
+        suffix += "+ocr"
     if path := settings.document_worker_socket:
         async with LIMIT, asyncio.timeout(70):
             code, stdout = await _socket_parse(path, data, suffix, pages or [])
@@ -348,7 +355,39 @@ def _decode_result(suffix: str, code: int | None, stdout: bytes) -> tuple[str, i
         or not result["text"].strip()
     ):
         raise ValueError("empty document")
-    return result["text"], result["warnings"]
+    text = ExtractedText(result["text"])
+    text.ocr = review_locations(result.get("ocr", []))
+    return text, result["warnings"]
+
+
+def review_locations(items: object) -> list[dict[str, int]]:
+    if not isinstance(items, list):
+        return []
+    fields = ("page", "figure", "row", "confidence", "x", "y", "w", "h")
+    approved = []
+    for box in items[:24]:
+        if not isinstance(box, dict) or not all(type(box.get(k)) is int for k in fields):
+            continue
+        if (
+            1 <= box["page"] <= 100000
+            and 0 <= box["figure"] <= 8
+            and 1 <= box["row"] <= 100000
+            and all(0 <= box[k] <= 100 for k in fields[3:])
+        ):
+            approved.append({k: box[k] for k in fields})
+    return approved
+
+
+async def render_document_figure(file: AttachmentFile, number: int, region: int = 0) -> str:
+    ext = Path(file.filename).suffix.lower().lstrip(".")
+    if not file.digest or not 1 <= number <= 8 or enabled_formats().get(ext) != file.mime_type:
+        raise ValueError("Unavailable figure")
+    data = await asyncio.to_thread(file.path.read_bytes)
+    if len(data) > MAX_WORKER_BYTES or hashlib.sha256(data).hexdigest() != file.digest:
+        raise ValueError("Document changed")
+    await asyncio.to_thread(document_mime, file.filename, file.mime_type, data)
+    image, _ = await parse_document(data, ".figure", [number, region] if region else [number])
+    return image
 
 
 async def render_pdf_page(data: bytes, page: int) -> str:
@@ -368,7 +407,12 @@ class DocumentLeaseLost(asyncio.CancelledError):
 
 
 class ExtractedText(str):
-    partial: bool
+    partial: bool = False
+    ocr: list[dict[str, int]]
+
+
+class ScanResults(dict[int, str]):
+    ocr: list[dict[str, int]]
 
 
 class DocumentJobs:
@@ -539,7 +583,13 @@ class DocumentJobs:
                 hashlib.sha256(data).hexdigest(),
                 suffix,
                 tuple(selected or []),
-                settings.document_worker_socket or settings.document_worker_image or "dev",
+                (settings.document_worker_socket or settings.document_worker_image or "dev")
+                + (
+                    "+ocr"
+                    if suffix.lstrip(".") in DOCUMENT_MIMES
+                    and await asyncio.to_thread(ocr_available)
+                    else ""
+                ),
             )
             task = asyncio.create_task(
                 cache.read(scope, lambda: parse_document(data, suffix, selected))
@@ -622,7 +672,9 @@ class DocumentJobs:
                     extra = extra.replace(original, "", 1).strip()
                 if extra:
                     native[page] += "\n[OCR · verify figures against original]\n" + extra
-        return PdfPages(native, scans)
+        combined = PdfPages(native, scans)
+        combined.ocr = getattr(scans, "ocr", [])
+        return combined
 
     async def _ocr(
         self, key: str, data: bytes, pages: list[int], requested: int | None
@@ -635,12 +687,16 @@ class DocumentJobs:
         try:
             text, _ = await self.consume(key, data, ".pdf", pages)
             values = json.loads(text)
-            return {
-                page: ((values.get(str(page)) or "").strip() or "OCR empty")
-                if page in pages[:OCR_PAGE_LIMIT]
-                else "OCR limit reached"
-                for page in pages
-            }
+            scans = ScanResults(
+                {
+                    page: ((values.get(str(page)) or "").strip() or "OCR empty")
+                    if page in pages[:OCR_PAGE_LIMIT]
+                    else "OCR limit reached"
+                    for page in pages
+                }
+            )
+            scans.ocr = getattr(text, "ocr", [])
+            return scans
         except OcrUnavailableError:
             return dict.fromkeys(pages, "OCR unavailable")
         except (ValueError, OSError, TimeoutError):
@@ -663,4 +719,5 @@ class DocumentJobs:
         text, warnings = await self.consume(key, data, Path(filename).suffix.lower())
         result = ExtractedText(text)
         result.partial = bool(warnings)
+        result.ocr = getattr(text, "ocr", [])
         return result

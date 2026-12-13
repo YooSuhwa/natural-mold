@@ -3010,6 +3010,11 @@
       "error": "Unable to save. Check the current version and use text that occurs exactly once."
     },
     "documentJobs": {
+      "ocrReview": "OCR locations and confidence",
+      "ocrReviewHint": "Low-confidence lines and numbers are shown first. Positions refer to the analyzed image. Verify figures against the original.",
+      "ocrFigure": "Figure {number}",
+      "ocrPosition": "Line {row} · {y}% from top · {confidence}% confidence",
+      "ocrCheck": "Check original",
       "missingPages": " Unread pages {pages}",
       "answerSources": "Documents used in this answer",
       "loadingSources": "Loading sources…",

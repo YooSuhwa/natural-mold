@@ -60,6 +60,7 @@ class AttachmentInputs:
     parse: Callable[[str, Path, str, str, str | None], Awaitable[str]] | None = None
     hold: Callable[[list[str], dict[str, str], dict[str, list[int]]], Awaitable[None]] | None = None
     skipped: frozenset[str] = frozenset()
+    figure: Callable[[AttachmentFile, int, int], Awaitable[str]] | None = None
     image_text: Callable[[AttachmentFile], Awaitable[str]] | None = None
 
 

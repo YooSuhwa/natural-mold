@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { parse } from "kordoc";
 
-const suffix = process.argv[2];
+import { documentBody, locations, preview, renderFigure } from "./figures.mjs";
+const embedded = process.argv[2].endsWith("+ocr");
+const suffix = embedded ? process.argv[2].slice(0, -4) : process.argv[2];
 const pages = process.argv.slice(3).map(Number);
 const data = readFileSync(0);
 if (
@@ -27,24 +29,17 @@ async function renderPage() {
   const page = result.pageImages?.find((p) => p.pageNumber === pages[0]);
   if (!result.success || result.fileType !== "pdf" || !page)
     throw new Error("Invalid PDF page");
-  const { default: sharp } = await import("sharp");
-  const jpeg = await sharp(page.data)
-    .resize(1440, 1440, {
-      fit: "inside",
-      withoutEnlargement: true,
-    })
-    .flatten({ background: "white" })
-    .jpeg({ quality: 86 })
-    .toBuffer();
-  if (jpeg.length > 2097152) throw new Error("Page too large");
-  return { text: jpeg.toString("base64"), warnings: 0 };
+  return preview(page.data);
 }
 
 async function read() {
   if (suffix === ".preview") return renderPage();
+  if (suffix === ".figure" && [1, 2].includes(pages.length))
+    return renderFigure(data, pages[0], pages[1]);
   const pdf = suffix === ".pdf";
   const result = await parse(data, {
-    images: false,
+    images: !pdf && suffix !== ".image",
+    ocrLines: suffix === ".image" || (pdf && pages.length > 0),
     ocr: suffix === ".image" || (pdf && pages.length > 0),
     ...(pages.length ? { pages: pages.join(",") } : {}),
   });
@@ -61,16 +56,11 @@ async function read() {
     if (warnings.some((w) => w.code === "OCR_FAILED")) process.exit(78);
     return {
       text: clean(result.markdown).slice(0, 50000),
+      ocr: locations(result),
       warnings: warnings.length,
     };
   }
-  if (!pdf) {
-    const text = result.markdown.slice(0, 2000000);
-    return {
-      text,
-      warnings: warnings.length + Number(text.length < result.markdown.length),
-    };
-  }
+  if (!pdf) return documentBody(result, embedded);
   if (pages.length && warnings.some((w) => w.code === "OCR_FAILED"))
     process.exit(78);
   const native = {};
@@ -79,7 +69,15 @@ async function read() {
     const text = clean(markdown);
     if (text) native[pageNumber] = text;
   }
-  return { text: JSON.stringify(native), warnings: 0 };
+  const degraded = (result.pageQuality ?? [])
+    .filter((p) => p.needsOcr && p.ocrReason && p.ocrReason !== "low_text")
+    .map((p) => p.page);
+  return {
+    text: JSON.stringify(native),
+    warnings: 0,
+    ocr: locations(result),
+    degraded,
+  };
 }
 
 const output = JSON.stringify(await read());

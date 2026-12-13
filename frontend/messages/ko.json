@@ -3010,6 +3010,11 @@
       "error": "저장할 수 없어요. 최신 버전인지, 기존 문구가 한 번만 나오는지 확인해 주세요."
     },
     "documentJobs": {
+      "ocrReview": "OCR 인식 위치와 신뢰도",
+      "ocrReviewHint": "인식한 줄 중 신뢰도가 낮거나 숫자가 있는 줄을 우선 표시합니다. 위치는 분석 이미지 기준이며 숫자는 원본과 대조하세요.",
+      "ocrFigure": "그림 {number}",
+      "ocrPosition": "{row}번째 줄 · 위에서 {y}% · 신뢰도 {confidence}%",
+      "ocrCheck": "확인 필요",
       "missingPages": " 읽지 못한 쪽 {pages}",
       "answerSources": "답변에 사용한 문서",
       "loadingSources": "문서 근거를 불러오는 중이에요.",

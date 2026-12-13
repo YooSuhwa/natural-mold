@@ -9,7 +9,7 @@ import subprocess
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from langchain_core.tools import BaseTool, tool
 
@@ -556,6 +556,24 @@ class DocumentTools:
                     expanded[index] = human.model_copy(
                         update={"content": human.content + "\n" + hint}
                     )
+        for receipt in state.receipts:
+            if receipt.get("partial") or receipt.get("omitted_reason") or receipt.get("selection"):
+                continue
+            key = receipt["ref"]["id"]
+            source = self.scans.get(key)
+            locations = (
+                getattr(source, "ocr", [])
+                if source is not None
+                else getattr(self.documents.get(key) or self.image_text.get(key), "ocr", [])
+            )
+            if locations:
+                matching = [
+                    box
+                    for box in locations
+                    if not receipt.get("page") or box["page"] == receipt["page"]
+                ]
+                if matching:
+                    receipt["ocr"] = matching
         return state.receipts
 
     async def _restore_result(
@@ -615,7 +633,7 @@ class DocumentTools:
                     "selection": selection,
                     "partial": partial,
                     "range_sha256": hashlib.sha256(result.encode()).hexdigest()
-                    if selection and not partial
+                    if selection and not partial and not image
                     else None,
                 }
             )
@@ -714,7 +732,41 @@ class DocumentTools:
             rendered = await self.inputs.render(data, page)
             return self.handle(file, rendered, page, image=True)
 
+        @tool
+        async def render_figure(
+            alias: str,
+            number: int,
+            region: Literal[
+                "full", "top_left", "top_right", "bottom_left", "bottom_right", "center"
+            ] = "full",
+        ) -> str:
+            """View an Office or Hangul image by 그림 number (1–8).
+            For small details, logos, or a specific area use the corresponding zoomed region.
+            Check each distinct color and shape in the requested area.
+            """
+            regions = {
+                "full": "",
+                "top_left": "왼쪽 위",
+                "top_right": "오른쪽 위",
+                "bottom_left": "왼쪽 아래",
+                "bottom_right": "오른쪽 아래",
+                "center": "가운데",
+            }
+            if not 1 <= number <= 8 or not self.inputs.figure:
+                return "Figure unavailable."
+            file = await resolve(alias)
+            if not file or not file.digest or self.inputs.supports_vision is not True:
+                return "Figure unavailable."
+            try:
+                image = await self.inputs.figure(file, number, list(regions).index(region))
+            except (ValueError, OSError, TimeoutError):
+                return "Figure unavailable."
+            label = f"그림 {number}" + (f" · {regions[region]}" if region != "full" else "")
+            return self.handle(file, image, selection=label, image=True)
+
         tools: list[BaseTool] = [inspect_document, read_document, read_sheet]
+        if self.inputs.supports_vision is True and self.inputs.figure:
+            tools.append(render_figure)
         if self.inputs.supports_vision is True and self.inputs.render:
             tools.append(render_page)
         return tools

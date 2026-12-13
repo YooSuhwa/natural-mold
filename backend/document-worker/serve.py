@@ -15,6 +15,7 @@ FORMATS = {
     ".image",
     ".pdf",
     ".preview",
+    ".figure",
     ".docx",
     ".xlsx",
     ".pptx",
@@ -53,7 +54,12 @@ async def receive(reader: asyncio.StreamReader) -> tuple[bytes, str, list[int]]:
     suffix = header["suffix"]
     size = header["size"]
     pages = header["pages"]
-    if suffix not in FORMATS or type(size) is not int or not 0 < size <= 20 * 1024**2:
+    if isinstance(suffix, str) and suffix.endswith("+ocr"):
+        if suffix[:-4] not in FORMATS - {".pdf", ".image", ".preview", ".figure"}:
+            raise ValueError
+    elif not isinstance(suffix, str) or suffix not in FORMATS:
+        raise ValueError
+    if type(size) is not int or not 0 < size <= 20 * 1024**2:
         raise ValueError
     if (
         not isinstance(pages, list)
@@ -61,7 +67,11 @@ async def receive(reader: asyncio.StreamReader) -> tuple[bytes, str, list[int]]:
         or any(type(n) is not int or not 1 <= n <= 100000 for n in pages)
     ):
         raise ValueError
-    if (suffix == ".preview" and len(pages) != 1) or (pages and suffix not in {".preview", ".pdf"}):
+    if suffix == ".figure" and (len(pages) not in (1, 2) or (len(pages) == 2 and pages[1] > 5)):
+        raise ValueError
+    if (suffix == ".preview" and len(pages) != 1) or (
+        pages and suffix not in {".preview", ".figure", ".pdf"}
+    ):
         raise ValueError
     return await reader.readexactly(size), suffix, pages
 

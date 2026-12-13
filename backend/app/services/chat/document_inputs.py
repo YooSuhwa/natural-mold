@@ -437,6 +437,7 @@ async def evidence_for_run(
                 "form": ref["form"],
                 "partial": item["partial"],
                 "cited": bool(item.get("cited")),
+                **({"ocr": item["ocr"]} if item.get("ocr") else {}),
                 "url": url,
             }
         )

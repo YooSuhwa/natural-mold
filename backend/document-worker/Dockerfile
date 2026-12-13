@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils &
 COPY --from=parser /models /models
 COPY --from=parser /usr/local/bin/node /usr/local/bin/node
 COPY --from=parser /worker/node_modules ./node_modules
-COPY parse.py serve.py engine.mjs test_*.py ./
+COPY parse.py serve.py engine.mjs figures.mjs test_*.py ./
 RUN install -d -m 0770 -o 65534 -g 65534 /run/documents
 USER 65534:65534
 ENTRYPOINT ["python","-I","/worker/parse.py"]

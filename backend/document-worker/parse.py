@@ -39,7 +39,7 @@ def parse() -> None:
     data = sys.stdin.buffer.read(20 * 1024**2 + 1)
     if len(data) > 20 * 1024**2:
         raise ValueError("Input too large")
-    suffix = sys.argv[1]
+    suffix = sys.argv[1].removesuffix("+ocr")
     child = subprocess.run(  # noqa: S603
         [  # noqa: S607
             "node",
@@ -61,7 +61,7 @@ def parse() -> None:
     result = json.loads(child.stdout)
     if suffix == ".pdf" and len(sys.argv) == 2:
         native = json.loads(result["text"])
-        images = raster_pages(data)
+        images = raster_pages(data) | set(result.pop("degraded", []))
         text_pages = {int(key) for key in native}
         scans = sorted(images - text_pages)
         mixed = sorted(images & text_pages)

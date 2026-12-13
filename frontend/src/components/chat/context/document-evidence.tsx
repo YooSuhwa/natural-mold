@@ -12,17 +12,60 @@ export function EvidenceLinks({ evidence }: { evidence: ReturnType<typeof useDoc
     <>
       {evidence.data?.items.map((source) =>
         source.url ? (
-          <a
-            className="mr-2 underline"
-            key={source.citation_id}
-            href={resolveImageUrl(source.url) ?? undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {source.cited ? tDocuments('cited') + ' ' : null}
-            {source.label} {source.locator ? tDocuments('page', { page: source.locator }) : null}{' '}
-            {source.partial ? tDocuments('partial') : null}
-          </a>
+          <div key={source.citation_id}>
+            <a
+              className="mr-2 underline"
+              href={resolveImageUrl(source.url) ?? undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {source.cited ? tDocuments('cited') + ' ' : null}
+              {source.label} {source.locator ? tDocuments('page', { page: source.locator }) : null}{' '}
+              {source.partial ? tDocuments('partial') : null}
+            </a>
+            {source.ocr?.length ? (
+              <details className="my-1 max-w-sm rounded-lg border border-border px-3 py-2">
+                <summary className="cursor-pointer font-medium">{tDocuments('ocrReview')}</summary>
+                <p className="mt-2">{tDocuments('ocrReviewHint')}</p>
+                <ul className="mt-1 max-h-48 overflow-y-auto">
+                  {source.ocr.map((box) => (
+                    <li
+                      key={[box.figure, box.page, box.row].join('-')}
+                      className="flex items-center gap-2 py-1"
+                    >
+                      <svg
+                        viewBox="0 0 100 100"
+                        aria-hidden="true"
+                        className="size-7 shrink-0 rounded-sm border border-border"
+                      >
+                        <rect
+                          x={box.x}
+                          y={box.y}
+                          width={Math.max(2, box.w)}
+                          height={Math.max(4, box.h)}
+                          fill="currentColor"
+                        />
+                      </svg>
+                      <span>
+                        {box.figure
+                          ? tDocuments('ocrFigure', { number: box.figure })
+                          : tDocuments('page', { page: box.page })}
+                        {' · '}
+                        {tDocuments('ocrPosition', {
+                          row: box.row,
+                          y: box.y,
+                          confidence: box.confidence,
+                        })}
+                        {box.confidence < 85 && (
+                          <strong className="ml-1">{tDocuments('ocrCheck')}</strong>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </div>
         ) : (
           <span key={source.citation_id}>{tDocuments('unavailable')}</span>
         ),
