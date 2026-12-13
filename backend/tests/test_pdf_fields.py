@@ -47,9 +47,10 @@ async def test_real_pdf_highlight_rotated(monkeypatch):
     assert after.startswith(before)
     reader = PdfReader(io.BytesIO(after))
     page = reader.pages[0]
-    assert page.rotation == 90 and len(page.annotations or []) == 1
+    annotations = page.annotations
+    assert page.rotation == 90 and annotations is not None and len(annotations) == 1
     assert page.extract_text() == "Review date"
-    assert page.annotations[0].get_object()["/Rect"] == pytest.approx(fields[0]["rect"], abs=0.001)
+    assert annotations[0].get_object()["/Rect"] == pytest.approx(fields[0]["rect"], abs=0.001)
     with pytest.raises(HTTPException, match="PDF_NO_TEXT"):
         await structured_edits.get_fields(sample(False), "pdf")
 

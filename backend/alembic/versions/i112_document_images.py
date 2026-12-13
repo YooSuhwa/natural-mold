@@ -32,8 +32,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_document_image_links_attachment_id", TABLE, ["attachment_id"])
     bind = op.get_bind()
-    # Pre-release copies may already carry resource metadata. Preserve only live,
-    # same-owner references. Older product versions had no such metadata.
     if bind.dialect.name == "postgresql":
         op.execute(
             sa.text("""

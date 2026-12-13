@@ -135,7 +135,6 @@ async def create_working_copy(
     await resolve_private_actor(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     )
-    # All copy requests for a conversation serialize on the same owner row.
     target = await proposals.destination(db, context, body.target_conversation_id, lock=True)
     attachment = await load_private_attachment(db, body.source_attachment_id, context)
     if attachment is None:

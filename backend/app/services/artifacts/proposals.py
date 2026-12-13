@@ -283,7 +283,6 @@ async def lookup(
     lock: bool = False,
 ) -> tuple[ArtifactProposal, ConversationArtifact, Conversation]:
     if lock and settings.document_editor_enabled:
-        # Staging, disconnect and commit must all acquire the conversation before the file.
         target_id = await db.scalar(
             select(ArtifactProposal.target_id)
             .join(ConversationArtifact, ConversationArtifact.id == ArtifactProposal.artifact_id)

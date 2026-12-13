@@ -39,9 +39,7 @@ def main():
         if verb == "check":
             dst = src
             args = (
-                ["docs", "check", str(src)]
-                if source == "docx"
-                else ["slides", "audit", str(src)]
+                ["docs", "check", str(src)] if source == "docx" else ["slides", "audit", str(src)]
             )
         elif verb == "edit":
             ops = [
@@ -83,11 +81,7 @@ def main():
             if b"app_unavailable" in result.stdout + result.stderr:
                 sys.exit(20)
             sys.exit(21)
-        if (
-            dst.is_symlink()
-            or not dst.is_file()
-            or not 0 < dst.stat().st_size <= 20 * 1024**2
-        ):
+        if dst.is_symlink() or not dst.is_file() or not 0 < dst.stat().st_size <= 20 * 1024**2:
             sys.exit(22)
         sys.stdout.buffer.write(dst.read_bytes())
 

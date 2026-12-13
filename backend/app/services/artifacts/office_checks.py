@@ -96,7 +96,6 @@ def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str
         )
         if (f := c.find("{*}f")) is not None:
             formulas[addr] = f.text or ""
-    # Require every referenced cell to precede the formula in row order.
     known: dict[str, str] = {}
     budget = 100000
     for addr, value in values.items():

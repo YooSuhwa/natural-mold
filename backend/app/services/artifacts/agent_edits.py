@@ -128,7 +128,6 @@ async def stage(
         .options(undefer(ArtifactProposal.preview))
         .where(ArtifactProposal.target_id == cid, ArtifactProposal.request_id == request)
     )
-    # Cancellation can arrive while the isolated converter is building the proposal.
     active = await db.scalar(
         select(ConversationRun.id)
         .where(

@@ -41,6 +41,7 @@ import logging
 import shutil
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -129,6 +130,10 @@ class SkillToolContext:
     run_id: str | None = None
     audit_kind: SkillExecutionAuditKind = "execute_in_skill"
     goal_sandbox_run_id: str | None = field(default=None, kw_only=True)
+    document_publisher: Callable[[Path, str, str], Awaitable[str]] | None = field(
+        default=None, kw_only=True
+    )
+    document_script: Path | None = field(default=None, kw_only=True)
     requires_sandbox: bool = field(default=False, kw_only=True)
     tenant_id: uuid.UUID = field(kw_only=True)
 
@@ -286,7 +291,18 @@ def build_skill_runtime_context(
             _materialize_skill(descriptor, runtime_root)
             descriptors[descriptor.slug] = descriptor
 
+    publisher = None
+    script = None
+    if "verified-document" in descriptors:
+        from app.services import verified_skill
+
+        if verified_skill.supported():
+            publisher = verified_skill.publish
+            script = verified_skill.SCRIPT
+
     return SkillToolContext(
+        document_publisher=publisher,
+        document_script=script,
         thread_id=cfg.thread_id,
         output_dir=output_dir,
         runtime_root=runtime_root,

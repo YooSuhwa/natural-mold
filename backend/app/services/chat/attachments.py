@@ -81,8 +81,6 @@ async def gc_orphan_attachments(db: AsyncSession, *, retention_hours: int) -> in
     )
     orphans = list(result.scalars().all())
     if orphans:
-        # An FK writer can finish between the first snapshot and acquiring the
-        # upload row lock. Check committed links again while holding that lock.
         referenced = set(
             await db.scalars(
                 select(DocumentImageLink.attachment_id).where(

@@ -1,4 +1,3 @@
-// Build a standalone, offline-installable package from a prepared GenOffice checkout.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'

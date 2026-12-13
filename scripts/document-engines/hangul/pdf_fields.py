@@ -13,11 +13,7 @@ from pypdf.generic import ArrayObject, FloatObject
 
 def fields(data):
     reader = PdfReader(io.BytesIO(data))
-    if (
-        reader.is_encrypted
-        or "/AcroForm" in reader.root_object
-        or len(reader.pages) > 50
-    ):
+    if reader.is_encrypted or "/AcroForm" in reader.root_object or len(reader.pages) > 50:
         raise ValueError("Unsupported PDF")
     with pdf.PdfDocument(data) as document:
         items = []
@@ -37,14 +33,8 @@ def fields(data):
                     continue
                 value = "".join(chars).strip()
                 if boxes and value and len(value) <= 1000:
-                    x0, y0, x1, y1 = (
-                        fn(col) for col, fn in zip(zip(*boxes), (min, min, max, max))
-                    )
-                    if (
-                        left <= x0 < x1 <= right
-                        and bottom <= y0 < y1 <= top
-                        and y1 - y0 <= 72
-                    ):
+                    x0, y0, x1, y1 = (fn(col) for col, fn in zip(zip(*boxes), (min, min, max, max)))
+                    if left <= x0 < x1 <= right and bottom <= y0 < y1 <= top and y1 - y0 <= 72:
                         items.append(
                             {
                                 "index": len(items),
@@ -94,8 +84,6 @@ def quad(field):
 def process(job, data):
     items = fields(data)
     if job["action"] == "extract":
-        # A highlight list intentionally omits unpositioned text. Never use an
-        # incomplete list as the full text export of a multi-page PDF.
         reader = PdfReader(io.BytesIO(data))
 
         def norm(text):
@@ -104,9 +92,7 @@ def process(job, data):
         if not items:
             return b"[]"
         for page_number, page in enumerate(reader.pages, 1):
-            extracted = "".join(
-                field["value"] for field in items if field["page"] == page_number
-            )
+            extracted = "".join(field["value"] for field in items if field["page"] == page_number)
             if not norm(extracted) or norm(extracted) != norm(page.extract_text()):
                 return b"[]"
         return json.dumps(items, ensure_ascii=False).encode()

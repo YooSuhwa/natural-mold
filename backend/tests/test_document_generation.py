@@ -68,7 +68,6 @@ async def test_recover_registration_after_move_and_after_commit(tmp_path, client
     first = recorder()
     await first.prepare()
     assert generate(out).returncode == 0
-    # Process lost after the file move but before the first collection.
     restarted = recorder()
     await restarted.prepare()
     events = await restarted.collect_after_tool_result(

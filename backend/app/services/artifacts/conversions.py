@@ -190,7 +190,6 @@ async def build(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
             fields = json.loads(await document_engine.run("extract", "pdf", "pdf", data))
             if not fields:
                 raise HTTPException(422, "PDF_INCOMPLETE_TEXT")
-            # A literal block prevents extracted markup from activating links or images.
             return ("\n".join("    " + line["value"] for line in fields) + "\n").encode()
         target = ROUTES[ext]
         await asyncio.to_thread(document_mime, "source." + ext, MIMES[ext], data)

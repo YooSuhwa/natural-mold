@@ -28,8 +28,6 @@ def _managed(state: ArtifactFileState, run_id: str) -> bool:
 
 
 def recover_pending(snapshot: ArtifactSnapshot, run_id: str) -> ArtifactSnapshot:
-    # A worker can stop after the atomic link and before the DB transaction.
-    # Re-offer only receipts from this run. Existing v1 rows are deduplicated on ingest.
     return ArtifactSnapshot(
         files={name: state for name, state in snapshot.files.items() if not _managed(state, run_id)}
     )
@@ -76,7 +74,6 @@ def validate_document_output(state: ArtifactFileState, run_id: str, digest: str)
 def generation_receipt(
     artifact_id: UUID, version_id: UUID, conversation_id: UUID, run_id: str, name: str, digest: str
 ) -> DocumentGenerationOutput:
-    # Include the owner conversation even for old clients with non-UUID message ids.
     key = hashlib.sha256(f"{conversation_id}\0{name}".encode()).hexdigest()
     ext = Path(name).suffix.lower().lstrip(".")
     return DocumentGenerationOutput(

@@ -1,4 +1,3 @@
-# Pass a pinned glibc base with Node 26, Python 3 and dpkg-deb. No network install.
 ARG BASE
 FROM ${BASE} AS extract
 USER root

@@ -21,10 +21,7 @@ def check_web():
         (f"document-engines/{pin['build']}/text.js", pin["script"]),
     ):
         source = FRONTEND / "public" / asset
-        if (
-            source.is_symlink()
-            or hashlib.sha256(source.read_bytes()).hexdigest() != expected
-        ):
+        if source.is_symlink() or hashlib.sha256(source.read_bytes()).hexdigest() != expected:
             raise SystemExit(f"Unexpected asset: {asset}")
     return {"text": pin, "rhwp": RHWP, "protocol": 1}
 

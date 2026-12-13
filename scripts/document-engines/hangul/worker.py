@@ -24,11 +24,7 @@ def edit(changes):
         cells = xml.findall(".//{*}tc")
         for change in changes:
             target = cells[change["index"]].findall(".//{*}t")
-            if (
-                len(target) != 1
-                or len(target[0])
-                or (target[0].text or "") != change["before"]
-            ):
+            if len(target) != 1 or len(target[0]) or (target[0].text or "") != change["before"]:
                 raise ValueError("Incorrect target")
             target[0].text = change["after"]
         for entry in src.infolist():
@@ -68,8 +64,6 @@ def main():
             call(sys.executable, STUDIO / "build.py", "input.json", "result.hwpx")
         elif action == "convert" and job.get("target") == "hwp":
             Path("input.hwpx").write_bytes(data)
-            # rhwp 0.7.15 exports nbSpace as a visible hyphen. Normalize only a
-            # disposable input; compare the result to the original after export.
             with (
                 zipfile.ZipFile("input.hwpx") as src,
                 zipfile.ZipFile("layout.hwpx", "w") as out,
@@ -89,11 +83,7 @@ def main():
             raise ValueError("Invalid job")
         call("node", "/engine/reopen.mjs")
         dst = Path("result.hwp" if job.get("target") == "hwp" else "result.hwpx")
-        if (
-            not dst.is_file()
-            or dst.is_symlink()
-            or not 0 < dst.stat().st_size <= 20 * 1024**2
-        ):
+        if not dst.is_file() or dst.is_symlink() or not 0 < dst.stat().st_size <= 20 * 1024**2:
             raise ValueError("Invalid document")
         sys.stdout.buffer.write(dst.read_bytes())
 

@@ -37,7 +37,6 @@ def parse(draft: str):
         or not isinstance(obj["document"], dict)
     ):
         raise ValueError
-    # The standalone validator never persists IDs. Only the scoped recorder can publish.
     ids = {"target_conversation_id": UUID(int=0), "request_id": UUID(int=0)}
     if obj["document"].get("kind") == "hwpx":
         spec = {k: v for k, v in obj["document"].items() if k != "kind"}

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Provide a reviewed checkout, a glibc/Python 3.12/Node 26 base and local output tag.
 set -euo pipefail
 : "${HWPX_STUDIO_DIR:?Set HWPX_STUDIO_DIR}"
 : "${BASE:?Set BASE}"

@@ -355,7 +355,6 @@ async def test_chat_edit_uses_saved_facts_and_requires_user_commit(client, edito
     assert "blocked" in await tool.ainvoke(
         {"alias": "doc1", "changes": [{"before": "정하늘", "value": "이서준"}]}
     )
-    # Returning to the source branch should recover the same draft binding.
     async with TestSession() as db:
         other = await db.get(Conversation, cid)
         assert other is not None

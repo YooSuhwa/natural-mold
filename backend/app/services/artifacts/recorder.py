@@ -223,7 +223,6 @@ async def ingest_changed_files(
             receipt = await db.get(DocumentGenerationOutput, existing.id)
             if receipt is None or receipt.checked_sha256 != sha256:
                 raise ValueError("Conflicting document publication")
-            # Never update the current head or resurrect canceled/deleted documents on retry.
             continue
         if (
             existing is not None

@@ -233,7 +233,6 @@ async def test_disabled_flag_at_publication(client, upload, monkeypatch):
 async def test_long_markdown_reads_and_converts_through_last_multibyte_character(client, upload):
     from defusedxml import ElementTree
 
-    # 1 MiB falls in the middle of a three-byte Korean syllable.
     raw = ("가" * 350000 + "\r\n\r\n문서 마지막 확인").encode()
     incoming = await client.post("/api/uploads", files={"file": ("전체.md", raw, "text/markdown")})
     assert incoming.status_code == 201
