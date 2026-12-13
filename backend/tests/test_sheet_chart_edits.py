@@ -1,0 +1,96 @@
+import io
+from zipfile import ZipFile
+
+import pytest
+from defusedxml import ElementTree
+
+from app.services.artifacts import office_checks, office_fields
+
+
+def package(first=120, price=1000, total=241000, *, title="지역", cache=120, category="서울"):
+    rows = [
+        ("서울", first, 1000),
+        ("대전", 85, price),
+        ("부산", 36, 1000),
+    ]
+    cells = []
+    for i, (place, count, cost) in enumerate(rows, 2):
+        cells.append(
+            f'<c r="A{i}" t="inlineStr"><is><t>{place}</t></is></c>'
+            f'<c r="B{i}"><v>{count}</v></c><c r="C{i}"><v>{cost}</v></c>'
+            f'<c r="D{i}"><f>B{i}*C{i}</f><v>{count * cost}</v></c>'
+        )
+    cells.append(
+        f'<c r="B5"><f>SUM(B2:B4)</f><v>{first + 121}</v></c>'
+        f'<c r="D5"><f>SUM(D2:D4)</f><v>{total}</v></c>'
+    )
+
+    def ref(column, kind, values):
+        points = "".join(f'<pt idx="{i}"><v>{v}</v></pt>' for i, v in enumerate(values))
+        return (
+            f"<{kind}Ref><f>지역!${column}$2:${column}$4</f>"
+            f'<{kind}Cache><ptCount val="3"/>{points}</{kind}Cache></{kind}Ref>'
+        )
+
+    cat = ref("A", "str", [category, "대전", "부산"])
+    series = "".join(
+        f"<ser><cat>{cat}</cat><val>{series}</val></ser>"
+        for series in [ref("B", "num", [cache, 85, 36]), ref("C", "num", [1000] * 3)]
+    )
+    out = io.BytesIO()
+    with ZipFile(out, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("xl/workbook.xml", '<workbook><sheet name="지역"/></workbook>')
+        z.writestr("xl/worksheets/sheet1.xml", f"<cells>{''.join(cells)}</cells>")
+        z.writestr("xl/charts/chart1.xml", f"<chart><title>{title}</title>{series}</chart>")
+    return out.getvalue()
+
+
+EDITS = [
+    {"address": "B2", "before": "120", "after": "130"},
+    {"address": "C3", "before": "1000", "after": "900"},
+]
+
+
+def test_refresh_only_unchanged_chart_parts_and_recheck_all_series():
+    source = package()
+    proposal = package(130, 900, 242500)
+    with pytest.raises(ValueError, match="Stale chart"):
+        office_checks.check_office(proposal, "xlsx")
+    result = office_fields.verify_sheet(source, proposal, EDITS)
+    parts = office_checks.check_office(result, "xlsx")
+    _, values, formulas = office_checks.sheet_values(parts)
+    assert values["B5"] == "251"
+    assert values["D5"] == "242500" and len(formulas) == 5
+    chart = ElementTree.fromstring(parts["xl/charts/chart1.xml"])
+    assert [v.text for v in chart.findall(".//{*}numCache/{*}pt/{*}v")] == [
+        "130",
+        "85",
+        "36",
+        "1000",
+        "900",
+        "1000",
+    ]
+    assert (
+        office_checks.check_office(source, "xlsx")["xl/charts/chart1.xml"]
+        != parts["xl/charts/chart1.xml"]
+    )
+
+
+@pytest.mark.parametrize(
+    "proposed",
+    [
+        package(130, 900, 242500, title="다른 지역"),
+        package(130, 900, 242500, cache=999),
+        package(130, 900, 251000),
+        package(130, 900, 242500, category="부산"),
+    ],
+)
+def test_refuses_unrelated_chart_changes_and_invalid_formula(proposed):
+    with pytest.raises(ValueError, match="Stale|changed"):
+        office_fields.verify_sheet(package(), proposed, EDITS)
+
+
+def test_rejects_wrong_category_even_before_edit():
+    with pytest.raises(ValueError, match="Stale"):
+        office_checks.check_office(package(category="제주"), "xlsx")

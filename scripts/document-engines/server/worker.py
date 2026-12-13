@@ -27,6 +27,7 @@ def main():
         ("check", "docx", "docx"),
         ("check", "pptx", "pptx"),
         ("edit", "xlsx", "xlsx"),
+        ("chart", "xlsx", "xlsx"),
     }:
         raise ValueError("Invalid operation")
     with tempfile.TemporaryDirectory() as folder:
@@ -42,6 +43,37 @@ def main():
             args = (
                 ["docs", "check", str(src)] if source == "docx" else ["slides", "audit", str(src)]
             )
+        elif verb == "chart":
+            spec = request["changes"][0]
+            columns, end, title = spec["columns"], spec["end"], spec["title"]
+            if columns not in ("B", "C") or not 3 <= end <= 13 or not 1 <= len(title) <= 28:
+                raise ValueError("Invalid chart")
+            ops = [
+                {"op": "set_col_width", "column": "A", "count": 6, "widthPx": 128},
+                {
+                    "op": "format_range",
+                    "range": "A1:" + spec["last"] + "1",
+                    "format": {"bold": True, "fillColor": "#155E53", "fontColor": "#FFFFFF"},
+                },
+                {
+                    "op": "add_chart",
+                    "chartType": "column",
+                    "title": title,
+                    "dataRange": "A1:" + columns + str(end),
+                    "anchorCell": "A" + str(end + 3),
+                },
+                {
+                    "op": "set_page_setup",
+                    "paperSize": 9,
+                    "orientation": "landscape",
+                    "fitToWidth": 1,
+                    "fitToHeight": 1,
+                    "margins": "narrow",
+                    "printArea": "A1:H" + str(end + 22),
+                },
+            ]
+            Path("ops.json").write_text(json.dumps(ops))
+            args = ["sheet", "apply", str(src), "--ops", "ops.json", "--out", str(dst)]
         elif verb == "edit":
             ops = [
                 {

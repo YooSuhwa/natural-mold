@@ -224,3 +224,71 @@ async def test_engine_interruption_and_retry_publish_only_one_first_version(
     assert retry.status_code == 201 and retry.json()["version_number"] == 1
     replay = await client.post(PATH, json=request_body)
     assert replay.status_code == 200 and replay.json() == retry.json()
+
+
+def with_chart(count=2):
+    return {**SPECS[2], "chart": {"title": "출고 현황", "series": count, "end_row": 4}}
+
+
+@pytest.mark.asyncio
+async def test_sheet_chart_is_optional_and_preserves_saved_request_hash(
+    client, request_body, monkeypatch
+):
+    import json
+
+    from app.services.artifacts.office_generation import OfficeRequest
+
+    plain = {**request_body, "document": SPECS[2]}
+    assert OfficeRequest.model_validate(plain).model_dump_json() == json.dumps(
+        plain, ensure_ascii=False, separators=(",", ":")
+    )
+    monkeypatch.setattr(settings, "document_sheet_charts_enabled", False)
+    assert (await client.post(PATH, json={**plain, "document": with_chart()})).status_code == 503
+    for bad in [with_chart(3), {**with_chart(), "rows": SPECS[2]["rows"][:2]}]:
+        assert (await client.post(PATH, json={**plain, "document": bad})).status_code == 422
+
+
+@pytest.mark.skipif(os.getenv("TEST_SHEET_CHARTS") != "enabled", reason="Requires chart worker")
+@pytest.mark.parametrize(("count", "expected"), [(1, "251000"), (2, "242500")])
+@pytest.mark.asyncio
+async def test_generate_printable_chart_and_reopen_after_edit(
+    client, request_body, monkeypatch, count, expected
+):
+    from app.services.artifacts import office_fields
+
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_sheet_charts_enabled", True)
+    monkeypatch.setattr(settings, "document_engine_image", os.environ["TEST_DOCUMENT_ENGINE_IMAGE"])
+    request = {**request_body, "document": with_chart(count)}
+    response = await client.post(PATH, json=request)
+    assert response.status_code == 201, response.text
+    output = response.json()
+    data = (await client.get("/api/artifacts/" + output["artifact_id"] + "/download")).content
+    edits = [
+        {"address": "B2", "before": "120", "after": "130"},
+        {"address": "C3", "before": "1000", "after": "900"},
+    ][:count]
+    change = await document_engine.run("edit", "xlsx", "xlsx", data, changes=edits)
+    verified = office_fields.verify_sheet(data, change, edits)
+    parts = office_checks.check_office(verified, "xlsx")
+    _, values, formulas = office_checks.sheet_values(parts)
+    assert values["D5"] == expected and values["B5"] == "251" and len(formulas) == 5
+    from app.services.artifacts import office_generation
+
+    sheet = office_generation.Sheet.model_validate(request["document"])
+    assert sheet.chart is not None
+    office_generation.verify_chart(parts, sheet, sheet.chart)
+    for path, old, new in [
+        ("xl/workbook.xml", b"$H$26", b"$F$26"),
+        ("xl/drawings/drawing1.xml", b"<xdr:col>7", b"<xdr:col>12"),
+        ("xl/drawings/_rels/drawing1.xml.rels", b"rId1", b"rId2"),
+    ]:
+        assert old in parts[path]
+        with pytest.raises(ValueError, match="Print area|Chart exceeds|Detached"):
+            office_generation.verify_chart(
+                {**parts, path: parts[path].replace(old, new)}, sheet, sheet.chart
+            )
+    assert b"<c:v>130</c:v>" in parts["xl/charts/chart1.xml"]
+    if count == 2:
+        assert b"<c:v>900</c:v>" in parts["xl/charts/chart1.xml"]
+    assert (await client.post(PATH, json=request)).json() == output

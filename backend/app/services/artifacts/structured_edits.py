@@ -111,8 +111,7 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
             edits = [{**indexed[c.index], **c.model_dump()} for c in body.changes]
             if ext == "xlsx":
                 result = await document_engine.run("edit", ext, ext, data, changes=edits)
-                await asyncio.to_thread(office_fields.verify_sheet, data, result, edits)
-                return result
+                return await asyncio.to_thread(office_fields.verify_sheet, data, result, edits)
             result = await asyncio.to_thread(office_fields.replace_runs, data, ext, edits)
             if await document_engine.run("check", ext, ext, result) != result:
                 raise ValueError("Unexpected result")

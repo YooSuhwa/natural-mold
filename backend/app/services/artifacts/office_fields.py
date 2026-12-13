@@ -4,6 +4,7 @@ import io
 import posixpath
 import re
 import zipfile
+from decimal import InvalidOperation
 from xml.etree.ElementTree import tostring
 from xml.sax.saxutils import escape
 
@@ -115,12 +116,57 @@ def replace_runs(data: bytes, ext: str, changes: list[dict]) -> bytes:
     return output.getvalue()
 
 
-def verify_sheet(before: bytes, after: bytes, changes: list[dict]) -> None:
+CHART_VALUE = re.compile(rb"<((?:\w+:)?v)>([^<]*)</\1>")
+
+
+def refresh_chart(raw: bytes, name: str, values: dict[str, str]) -> bytes:
+    chart = ElementTree.fromstring(raw)
+    replacements = {}
+    for node, value in office_checks.chart_points(chart, name, values):
+        if office_checks.number(node.text or "") != office_checks.number(value):
+            replacements[node] = value
+    if not replacements:
+        return raw
+    nodes = chart.findall(".//{*}v")
+    matches = list(CHART_VALUE.finditer(raw))
+    out = bytearray()
+    cursor = 0
+    for node, match in zip(nodes, matches, strict=True):
+        if node in replacements:
+            start, end = match.span(2)
+            out.extend(raw[cursor:start])
+            node.text = replacements[node]
+            out.extend(replacements[node].encode("ascii"))
+            cursor = end
+    out.extend(raw[cursor:])
+    if tostring(chart) != tostring(ElementTree.fromstring(bytes(out))):
+        raise ValueError("Unexpected chart changes")
+    return bytes(out)
+
+
+def verify_sheet(before: bytes, after: bytes, changes: list[dict]) -> bytes:
     a = office_checks.check_office(before, "xlsx")
-    b = office_checks.check_office(after, "xlsx")
+    try:
+        b = office_checks.read_package(after)
+        return checked_sheet_edit(a, b, changes, after)
+    except (
+        InvalidOperation,
+        KeyError,
+        ElementTree.ParseError,
+        zipfile.BadZipFile,
+        RuntimeError,
+        OverflowError,
+        OSError,
+    ) as exc:
+        raise ValueError("Invalid Excel document") from exc
+
+
+def checked_sheet_edit(a: dict, b: dict, changes: list[dict], after: bytes) -> bytes:
     name, values, formulas = office_checks.sheet_values(a)
     new_name, new_values, new_formulas = office_checks.sheet_values(b)
     for c in changes:
+        if values[c["address"]] != c["before"] or c["address"] in formulas:
+            raise ValueError("Target changed")
         values[c["address"]] = c["after"]
 
     def literals(cells):
@@ -143,3 +189,19 @@ def verify_sheet(before: bytes, after: bytes, changes: list[dict]) -> None:
 
     if structure(a) != structure(b):
         raise ValueError("Sheet structure changed")
+
+    updated = False
+    for path in b:
+        if path.startswith("xl/charts/chart") and path.endswith(".xml"):
+            raw = refresh_chart(b[path], name, new_values)
+            if raw != b[path]:
+                b[path] = raw
+                updated = True
+    if updated:
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for path, content in b.items():
+                archive.writestr(path, content)
+        after = out.getvalue()
+    office_checks.check_office(after, "xlsx")
+    return after

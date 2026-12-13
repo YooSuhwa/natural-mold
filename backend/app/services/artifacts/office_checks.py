@@ -108,29 +108,59 @@ def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str
     return sheets[0].attrib["name"], values, formulas
 
 
+def chart_points(chart, name: str, values: dict[str, str]):
+    series = chart.findall(".//{*}ser")
+    if not 1 <= len(series) <= 32:
+        raise ValueError("Missing or excessive series")
+    for item in series:
+        refs = item.findall("{*}val/{*}numRef")
+        if len(refs) != 1:
+            raise ValueError("Unsupported series")
+        labels = item.find("{*}cat")
+        pairs = [(refs[0], "num")]
+        if labels is not None:
+            categories = labels.findall("{*}strRef")
+            if len(categories) != 1:
+                raise ValueError("Unsupported categories")
+            pairs.append((categories[0], "str"))
+        length = None
+        for ref, kind in pairs:
+            sheet, _, span = (ref.findtext("{*}f") or "").rpartition("!")
+            cells = addresses(span)
+            caches = ref.findall("{*}" + kind + "Cache")
+            if (
+                sheet not in (name, "'" + name.replace("'", "''") + "'")
+                or len(caches) != 1
+                or len(ref.findall("{*}f")) != 1
+                or (length is not None and length != len(cells))
+            ):
+                raise ValueError("Unsupported chart reference")
+            length = len(cells)
+            count = caches[0].find("{*}ptCount")
+            pts = caches[0].findall("{*}pt")
+            if len(pts) != length or (count is not None and count.get("val") != str(length)):
+                raise ValueError("Stale chart size")
+            for i, point in enumerate(pts):
+                nodes = point.findall("{*}v")
+                if point.get("idx") != str(i) or len(nodes) != 1 or len(nodes[0]):
+                    raise ValueError("Stale chart index")
+                node = nodes[0]
+                value = values[cells[i]]
+                if kind == "str":
+                    if node.text != value:
+                        raise ValueError("Stale chart category")
+                else:
+                    yield node, value
+
+
 def check_sheet(parts: dict[str, bytes]) -> None:
     name, values, _ = sheet_values(parts)
     for path, raw in parts.items():
-        if not path.startswith("xl/charts/chart") or not path.endswith(".xml"):
-            continue
-        chart = ElementTree.fromstring(raw)
-        series = chart.findall(".//{*}ser")
-        if not series:
-            raise ValueError("Missing series")
-        for item in series:
-            ref = item.find("{*}val/{*}numRef")
-            if ref is None:
-                raise ValueError("Unsupported series")
-            sheet, _, span = (ref.findtext("{*}f") or "").rpartition("!")
-            expected = [number(values[a]) for a in addresses(span)]
-            pts = ref.findall("{*}numCache/{*}pt")
-            cache = {int(p.attrib["idx"]): number(p.findtext("{*}v") or "") for p in pts}
-            if (
-                sheet not in (name, "'" + name.replace("'", "''") + "'")
-                or len(pts) != len(expected)
-                or cache != dict(enumerate(expected))
-            ):
-                raise ValueError("Stale chart")
+        if path.startswith("xl/charts/chart") and path.endswith(".xml"):
+            chart = ElementTree.fromstring(raw)
+            for node, value in chart_points(chart, name, values):
+                if number(node.text or "") != number(value):
+                    raise ValueError("Stale chart")
 
 
 def check_office(data: bytes, ext: str) -> dict[str, bytes]:

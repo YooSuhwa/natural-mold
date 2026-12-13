@@ -823,6 +823,7 @@ test.describe('Document artifact viewers', () => {
       api,
       API_BASE + '/api/documents/capabilities',
     )
+    const charts = test.info().config.metadata.sheetCharts === true
     const specs = [
       { kind: 'docx', paragraphs: ['서울 120건', '확인일 12월 18일'] },
       {
@@ -833,17 +834,30 @@ test.describe('Document artifact viewers', () => {
           { title: '부산', lines: ['36건'] },
         ],
       },
-      {
-        kind: 'xlsx',
-        sheet: '지역별',
-        rows: [
-          ['지역', '건수'],
-          ['서울', 120],
-          ['대전', 85],
-          ['부산', 36],
-          ['합계', { formula: 'SUM(B2:B4)' }],
-        ],
-      },
+      charts
+        ? {
+            kind: 'xlsx',
+            sheet: '지역별',
+            chart: { title: '출고 현황', series: 2, end_row: 4 },
+            rows: [
+              ['지역', '건수', '단가', '금액'],
+              ['서울', 120, 1000, { formula: 'B2*C2' }],
+              ['대전', 85, 1000, { formula: 'B3*C3' }],
+              ['부산', 36, 1000, { formula: 'B4*C4' }],
+              ['합계', { formula: 'SUM(B2:B4)' }, null, { formula: 'SUM(D2:D4)' }],
+            ],
+          }
+        : {
+            kind: 'xlsx',
+            sheet: '지역별',
+            rows: [
+              ['지역', '건수'],
+              ['서울', 120],
+              ['대전', 85],
+              ['부산', 36],
+              ['합계', { formula: 'SUM(B2:B4)' }],
+            ],
+          },
     ]
     const url = API_BASE + '/api/documents/generate-office'
     for (const document of specs) {
@@ -920,6 +934,11 @@ test.describe('Document artifact viewers', () => {
             : ['서울 120건', '서울 130건']
       await open.click()
       await modal.locator('input[value="' + before + '"]').fill(after)
+      if (charts && document.kind === 'xlsx') {
+        const prices = modal.locator('input[value="1000"]')
+        await expect(prices).toHaveCount(3)
+        await prices.nth(1).fill('900')
+      }
       for (const width of [390, 1440]) {
         await page.setViewportSize({ width, height: 850 })
         await expect(modal.locator('input[value="' + after + '"]')).toBeVisible()
@@ -950,6 +969,21 @@ test.describe('Document artifact viewers', () => {
         expect(body).not.toContain('서울 120건')
       }
       if (document.kind === 'xlsx' && test.info().config.metadata.requireEngines) {
+        if (charts) {
+          const xlsx = await api.get(
+            API_BASE + '/api/artifacts/' + result.artifact_id + '/download',
+          )
+          expect(xlsx.status()).toBe(200)
+          const workbook = await JSZip.loadAsync(await xlsx.body())
+          const source = await requiredPart(workbook, 'xl/worksheets/sheet1.xml').async('string')
+          expect(source).toContain('<v>242500</v>')
+          expect(source).toContain('orientation="landscape"')
+          expect(source).toContain('fitToPage="1"')
+          const graph = await requiredPart(workbook, 'xl/charts/chart1.xml').async('string')
+          expect(graph).toContain('<c:v>130</c:v>')
+          expect(graph).toContain('<c:v>900</c:v>')
+          expect(graph).not.toContain('<c:v>120</c:v>')
+        }
         const csv = await convertWorkingFile(
           page,
           name,
@@ -958,7 +992,9 @@ test.describe('Document artifact viewers', () => {
           '합계,251',
         )
         expect(csv.toString()).toBe(
-          '\ufeff지역,건수\r\n서울,130\r\n대전,85\r\n부산,36\r\n합계,251\r\n',
+          charts
+            ? '\ufeff지역,건수,단가,금액\r\n서울,130,1000,130000\r\n대전,85,900,76500\r\n부산,36,1000,36000\r\n합계,251,,242500\r\n'
+            : '\ufeff지역,건수\r\n서울,130\r\n대전,85\r\n부산,36\r\n합계,251\r\n',
         )
       }
     }

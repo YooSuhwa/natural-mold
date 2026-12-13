@@ -46,7 +46,9 @@ def require_images(*pins):
             raise SystemExit(f"Local engine unavailable: {pin}")
 
 
-def qualify(office, hangul, previous_office, previous_hangul, hangul_import, hangul_pdf):
+def qualify(
+    office, hangul, previous_office, previous_hangul, hangul_import, hangul_pdf, sheet_charts
+):
     if not all(
         re.fullmatch("sha256:[a-f0-9]{64}", v)
         for v in (office, hangul, previous_office, previous_hangul)
@@ -61,6 +63,7 @@ def qualify(office, hangul, previous_office, previous_hangul, hangul_import, han
         TEST_PREVIOUS_OFFICE_IMAGE=previous_office,
         TEST_PREVIOUS_HANGUL_IMAGE=previous_hangul,
         TEST_HANGUL_IMPORT="enabled" if hangul_import else "disabled",
+        TEST_SHEET_CHARTS="enabled" if sheet_charts else "disabled",
         TEST_HANGUL_PDF="enabled" if hangul_pdf else "disabled",
     )
     subprocess.run(
@@ -72,6 +75,7 @@ def qualify(office, hangul, previous_office, previous_hangul, hangul_import, han
             "-x",
             "--tb=short",
             "tests/test_office_generation.py",
+            "tests/test_sheet_chart_edits.py",
             "tests/test_office_pictures.py",
             "tests/test_document_generation.py",
             "tests/test_document_engine_lifecycle.py",
@@ -104,9 +108,10 @@ def main():
     mode.add_argument("--rollback", action="store_true")
     mode.add_argument("--with-hangul-pdf", action="store_true")
     parser.add_argument("--with-slides", action="store_true")
+    parser.add_argument("--with-sheet-charts", action="store_true")
     args = parser.parse_args()
-    if args.with_slides and args.rollback:
-        parser.error("Rollback derives web features from the previous candidate")
+    if (args.with_slides or args.with_sheet_charts) and args.rollback:
+        parser.error("Rollback derives features from the previous candidate")
     args.directory.mkdir(parents=True, exist_ok=True)
     current = args.directory / "candidate.json"
     previous = args.directory / "previous.json"
@@ -124,6 +129,7 @@ def main():
             "web": web,
             "hangul_import": True,
             "hangul_pdf": args.with_hangul_pdf,
+            "sheet_charts": args.with_sheet_charts,
         }
     prior = json.loads(old) if old else candidate
     pins = [candidate["office"], candidate["hangul"]]
@@ -137,6 +143,7 @@ def main():
         prior["hangul"],
         candidate.get("hangul_import") is True,
         candidate.get("hangul_pdf") is True,
+        candidate.get("sheet_charts") is True,
     )
     require_images(*pins)
     if check_web("slides" in web) != web:

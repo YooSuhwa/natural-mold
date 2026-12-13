@@ -42812,6 +42812,37 @@
       "title": "Clause",
       "type": "object"
     },
+    "ColumnChart": {
+      "additionalProperties": false,
+      "properties": {
+        "end_row": {
+          "maximum": 13.0,
+          "minimum": 3.0,
+          "title": "End Row",
+          "type": "integer"
+        },
+        "series": {
+          "maximum": 2.0,
+          "minimum": 1.0,
+          "title": "Series",
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 28,
+          "minLength": 1,
+          "pattern": "^[가-힣a-zA-Z0-9 _()-]+$",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "series",
+        "end_row"
+      ],
+      "title": "ColumnChart",
+      "type": "object"
+    },
     "CompanyExecutionSettings": {
       "additionalProperties": false,
       "properties": {
@@ -67040,6 +67071,16 @@
     "Sheet": {
       "additionalProperties": false,
       "properties": {
+        "chart": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ColumnChart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "kind": {
           "const": "xlsx",
           "title": "Kind",

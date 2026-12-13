@@ -38,6 +38,12 @@ class Formula(EditorInput):
     formula: str = Field(pattern=r"^([A-Z]\d{1,3}\*[A-Z]\d{1,3}|SUM\([A-Z]\d{1,3}:[A-Z]\d{1,3}\))$")
 
 
+class ColumnChart(EditorInput):
+    title: str = Field(min_length=1, max_length=28, pattern=r"^[가-힣a-zA-Z0-9 _()-]+$")
+    series: int = Field(strict=True, ge=1, le=2)
+    end_row: int = Field(strict=True, ge=3, le=13)
+
+
 class Sheet(EditorInput):
     kind: Literal["xlsx"]
     sheet: str = Field(pattern=r"^[가-힣a-zA-Z0-9 _-]{1,31}$")
@@ -50,10 +56,36 @@ class Sheet(EditorInput):
         ]
     ] = Field(min_length=1, max_length=300)
 
+    chart: ColumnChart | None = Field(default=None, exclude_if=lambda v: v is None)
+
     @model_validator(mode="after")
     def typed_cells(self):
         if any(isinstance(v, str) and v.lstrip().startswith("=") for row in self.rows for v in row):
             raise ValueError("Use a typed formula")
+        if self.chart:
+            header, *rows = self.rows
+            end, width = self.chart.end_row, self.chart.series + 1
+            if (
+                not width <= len(header) <= 6
+                or not end <= len(self.rows) <= end + 1
+                or any(len(row) != len(header) for row in rows)
+                or any(not isinstance(h, str) or not h.strip() or len(h) > 12 for h in header)
+                or len(set(map(str, header))) != len(header)
+                or self.sheet.strip() != self.sheet
+            ):
+                raise ValueError("Invalid chart dimensions or headings")
+            for row in rows:
+                if (
+                    not isinstance(row[0], str)
+                    or not row[0].strip()
+                    or len(row[0]) > 10
+                    or any(isinstance(v, str) and len(v) > 12 for v in row)
+                ):
+                    raise ValueError("Invalid chart label")
+            if len({str(row[0]) for row in rows[: end - 1]}) != end - 1 or any(
+                type(val) is not int for row in rows[: end - 1] for val in row[1:width]
+            ):
+                raise ValueError("Use unique categories and integer data")
         return self
 
 
@@ -142,12 +174,104 @@ def verify(req: OfficeRequest, data: bytes) -> None:
         }
         if name != doc.sheet or actual != expected:
             raise ValueError("Cell mismatch")
+        if doc.chart:
+            verify_chart(parts, doc, doc.chart)
+        elif any(path.startswith("xl/charts/chart") for path in parts):
+            raise ValueError("Unexpected chart")
+
+
+def verify_chart(parts: dict, doc: Sheet, chart: ColumnChart):
+    paths = [p for p in parts if p.startswith("xl/charts/chart") and p.endswith(".xml")]
+    if paths != ["xl/charts/chart1.xml"]:
+        raise ValueError("Missing chart")
+    root = ElementTree.fromstring(parts[paths[0]])
+    labels = root.findall(".//{*}title//{*}t")
+    series = root.findall(".//{*}barChart/{*}ser")
+    if "".join(n.text or "" for n in labels) != chart.title or len(series) != chart.series:
+        raise ValueError("Chart content changed")
+    for index, item in enumerate(series, 1):
+        col = chr(65 + index)
+        if (
+            item.findtext("{*}tx/{*}v") != doc.rows[0][index]
+            or (item.findtext("{*}val/{*}numRef/{*}f") or "").split("!")[-1].replace("$", "")
+            != f"{col}2:{col}{chart.end_row}"
+            or (item.findtext("{*}cat/{*}strRef/{*}f") or "").split("!")[-1].replace("$", "")
+            != f"A2:A{chart.end_row}"
+        ):
+            raise ValueError("Chart references changed")
+    drawing = ElementTree.fromstring(parts.get("xl/drawings/drawing1.xml", b"<missing/>"))
+    anchors = drawing.findall("{*}twoCellAnchor")
+    if len(anchors) != 1 or len(drawing) != 1:
+        raise ValueError("Missing chart anchor")
+    anchor = anchors[0]
+    if (
+        anchor.findtext("{*}from/{*}col") != "0"
+        or anchor.findtext("{*}from/{*}row") != str(chart.end_row + 2)
+        or anchor.findtext("{*}to/{*}col") != "7"
+        or anchor.findtext("{*}to/{*}row") != str(chart.end_row + 17)
+        or any(
+            node.text != "0"
+            for key in ("colOff", "rowOff")
+            for node in anchor.findall(".//{*}" + key)
+        )
+    ):
+        raise ValueError("Chart exceeds print area")
+    workbook = ElementTree.fromstring(parts["xl/workbook.xml"])
+    sheet = ElementTree.fromstring(parts["xl/worksheets/sheet1.xml"])
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    for parent, kind, path, target in [
+        (sheet, "drawing", "xl/worksheets/_rels/sheet1.xml.rels", "../drawings/drawing1.xml"),
+        (anchor, "chart", "xl/drawings/_rels/drawing1.xml.rels", "../charts/chart1.xml"),
+    ]:
+        references = parent.findall(".//{*}" + kind)
+        links = ElementTree.fromstring(parts.get(path, b"<missing/>"))
+        if (
+            len(references) != 1
+            or len(links) != 1
+            or not links[0].get("Id")
+            or links[0].get("Id") != references[0].get("{" + rel + "}id")
+            or links[0].get("Type") != rel + "/" + kind
+            or links[0].get("Target") != target
+        ):
+            raise ValueError("Detached chart")
+    setup = sheet.find("{*}pageSetup")
+    fit = sheet.find("{*}sheetPr/{*}pageSetUpPr")
+    areas = [
+        n.text
+        for n in workbook.findall(".//{*}definedName")
+        if n.get("name") == "_xlnm.Print_Area" and n.get("localSheetId") == "0"
+    ]
+    if (
+        setup is None
+        or setup.get("paperSize") != "9"
+        or setup.get("orientation") != "landscape"
+        or setup.get("fitToWidth", "1") != "1"
+        or setup.get("fitToHeight", "1") != "1"
+        or fit is None
+        or fit.get("fitToPage") not in ("1", "true")
+        or areas != [f"'{doc.sheet}'!$A$1:$H${chart.end_row + 22}"]
+    ):
+        raise ValueError("Print area changed")
 
 
 async def build_document(body: OfficeRequest) -> bytes:
     ext = body.document.kind
     source, payload = prepare(body)
+    doc = body.document
+    if isinstance(doc, Sheet) and doc.chart and not settings.document_sheet_charts_enabled:
+        raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
+    image = settings.document_engine_image
     result = await document_engine.run("create", source, ext, payload)
+    if isinstance(doc, Sheet) and doc.chart:
+        if image != settings.document_engine_image:
+            raise HTTPException(503, "DOCUMENT_ENGINE_CHANGED")
+        chart = {
+            "end": doc.chart.end_row,
+            "columns": chr(65 + doc.chart.series),
+            "last": chr(64 + len(doc.rows[0])),
+            "title": doc.chart.title,
+        }
+        result = await document_engine.run("chart", ext, ext, result, changes=[chart])
     try:
         await asyncio.to_thread(verify, body, result)
     except ValueError:
