@@ -110,6 +110,41 @@ async def test_artifacts_use_the_exact_start_when_the_finish_omits_its_name(reve
 
 
 @pytest.mark.asyncio
+async def test_late_text_completes_a_result_without_registering_the_file_twice() -> None:
+    def event(seq: int, **data: Any) -> dict[str, Any]:
+        return {
+            "type": "event",
+            "method": "tools",
+            "params": {"namespace": [], "data": {"tool_call_id": "a", **data}},
+            "seq": seq,
+            "event_id": str(seq),
+        }
+
+    recorder = FakeArtifactRecorder()
+    events = [
+        event(1, event="tool-started", name="execute_in_skill"),
+        event(2, event="tool-finished", output={"content": "internal"}),
+        event(3, event="tool-finished", name="other", content="wrong tool"),
+        event(4, event="tool-finished", name="execute_in_skill", content="document created"),
+        event(5, event="tool-finished", name="execute_in_skill", content="replayed"),
+    ]
+    chunks = [
+        chunk
+        async for chunk in stream_agent_response_langgraph(
+            ProtocolAgent(events),
+            {"messages": []},
+            {"configurable": {"thread_id": "thread-artifacts"}},
+            artifact_recorder=recorder,
+            run_id="run-artifacts",
+        )
+    ]
+    assert recorder.calls == [("execute_in_skill", "a")]
+    assert sum("file_event" in chunk for chunk in chunks) == 1
+    rows = [sse_payload(chunk)["params"]["data"] for chunk in chunks if "ui_data" in chunk]
+    assert [row["payload"]["props"] for row in rows] == [{"lines": "document created"}]
+
+
+@pytest.mark.asyncio
 async def test_langgraph_streaming_emits_file_event_after_artifact_tool_result() -> None:
     raw_event = {
         "type": "event",

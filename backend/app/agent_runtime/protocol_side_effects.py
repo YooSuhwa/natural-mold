@@ -30,6 +30,38 @@ class ToolResultIndex:
         self._starts: dict[tuple[str, str, tuple[str, ...], str], str | None] = {}
         self._early: dict[tuple[str, str, tuple[str, ...], str], StoredProtocolEvent] = {}
         self._ended: set[tuple[str, str, tuple[str, ...], str]] = set()
+        self._awaiting_text: dict[tuple[str, str, tuple[str, ...], str], str] = {}
+
+    async def collect(
+        self,
+        event: StoredProtocolEvent,
+        *,
+        artifact_recorder: ArtifactEventRecorder | None,
+        next_seq: int,
+    ) -> tuple[list[StoredProtocolEvent], int]:
+        source = self.resolve(event)
+        if source is None and not self._awaiting_text:
+            return [], next_seq
+        result = _tool_result(source or event)
+        if result is None:
+            return [], next_seq
+        name, call, output = result
+        if call:
+            key = event["thread_id"], event["run_id"], tuple(event["namespace"]), call
+            data = (source or event)["data"]
+            failed = data.get("status") == "error" or data.get("event") == "tool-error"
+            # A native finish may carry a structured result before the final tool
+            # message supplies its display text. Never register files a second time.
+            if source is None:
+                if failed or not output or self._awaiting_text.get(key) != name:
+                    return [], next_seq
+                del self._awaiting_text[key]
+                artifact_recorder = None
+            elif not failed and not output:
+                self._awaiting_text[key] = name
+        return await collect_protocol_side_effect_events(
+            source or event, artifact_recorder=artifact_recorder, next_seq=next_seq
+        )
 
     def resolve(self, event: StoredProtocolEvent) -> StoredProtocolEvent | None:
         data = event["data"]

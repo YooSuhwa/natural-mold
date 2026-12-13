@@ -27,7 +27,6 @@ from app.agent_runtime.offload_protocol_projection import project_offload_egress
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 from app.agent_runtime.protocol_side_effects import (
     ToolResultIndex,
-    collect_protocol_side_effect_events,
     prepare_artifact_recorder,
 )
 from app.agent_runtime.protocol_usage import DeferredFinishUsage, collect_protocol_usage_event
@@ -337,16 +336,14 @@ async def stream_agent_response_langgraph(
                     yield chunk
             if output_policy is not None:
                 continue
-            source = side_effect_calls.resolve(event)
-            if source is not None:
-                side_effect_events, side_effect_seq = await collect_protocol_side_effect_events(
-                    source,
-                    artifact_recorder=artifact_recorder,
-                    next_seq=side_effect_seq,
-                )
-                for side_effect_event in side_effect_events:
-                    async for chunk in emit(side_effect_event):
-                        yield chunk
+            side_effect_events, side_effect_seq = await side_effect_calls.collect(
+                event,
+                artifact_recorder=artifact_recorder,
+                next_seq=side_effect_seq,
+            )
+            for side_effect_event in side_effect_events:
+                async for chunk in emit(side_effect_event):
+                    yield chunk
 
             if ingested.source == "v3":
                 tool_source: StoredProtocolEvent = event
@@ -371,11 +368,8 @@ async def stream_agent_response_langgraph(
                         continue
                     async for chunk in emit(tool_event):
                         yield chunk
-                    source = side_effect_calls.resolve(tool_event)
-                    if source is None:
-                        continue
-                    tool_side_effects, side_effect_seq = await collect_protocol_side_effect_events(
-                        source,
+                    tool_side_effects, side_effect_seq = await side_effect_calls.collect(
+                        tool_event,
                         artifact_recorder=artifact_recorder,
                         next_seq=side_effect_seq,
                     )
