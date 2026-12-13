@@ -294,7 +294,15 @@ class DocumentTools:
         image_notes: dict[str, str] = {}
         image_results: set[str] = set()
         page = requested_page(request.messages)
-        total = sum(len(_refs_of(m)) for m in request.messages)
+
+        def direct_segment(file: AttachmentFile):
+            return state.segment(file, page if file.mime_type == "application/pdf" else None)
+
+        pending = {
+            direct_segment(file)
+            for key, source in sources.items()
+            if source.get("form") in {"text", "pdf", "document"} and (file := files.get(key))
+        }
         for index in reversed(range(len(expanded))):
             original = request.messages[index]
             if (
@@ -358,7 +366,8 @@ class DocumentTools:
                     blocks[offset + position] = {"type": "text", "text": f"[{alias}]"}
                     continue
                 seen.add(key)
-                token = state.segment(file, page if file.mime_type == "application/pdf" else None)
+                token = direct_segment(file)
+                pending.discard(token)
                 if token in state.supplied:
                     blocks[offset + position] = {
                         "type": "text",
@@ -379,7 +388,7 @@ class DocumentTools:
                             "text": f"[{alias}: requested page unavailable]",
                         }
                         continue
-                allocation = min(4096, state.remaining // max(1, total - len(seen) + 1))
+                allocation = min(4096, state.remaining // (len(pending) + 1))
                 body, truncated, used = bounded_excerpt(
                     text,
                     allocation,

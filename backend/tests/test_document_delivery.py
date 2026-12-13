@@ -318,7 +318,8 @@ def test_input_budget_reserves_tool_arguments():
 
 
 @pytest.mark.asyncio
-async def test_equal_pdfs_share_a_complete_requested_page(tmp_path):
+@pytest.mark.parametrize(("window", "padding"), [(64000, 0), (4096, 1900)])
+async def test_equal_pdfs_share_a_complete_requested_page(tmp_path, window, padding):
     import uuid
 
     data = _pdf("", "")
@@ -333,11 +334,13 @@ async def test_equal_pdfs_share_a_complete_requested_page(tmp_path):
         AttachmentInputs(
             files,
             False,
-            recognize=AsyncMock(return_value={1: "OCR failed", 2: "complete result"}),
+            recognize=AsyncMock(
+                return_value={1: "OCR failed", 2: "x" * padding + "complete result"}
+            ),
             load=AsyncMock(return_value=files),
             receipt=receipt,
         ),
-        context_window=64000,
+        context_window=window,
     )
     handler = AsyncMock(return_value=AIMessage(content="answer [doc1:p2]"))
     request = ModelRequest(
