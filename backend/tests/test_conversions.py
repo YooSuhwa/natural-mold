@@ -226,3 +226,50 @@ async def test_disabled_flag_at_publication(client, upload, monkeypatch):
     monkeypatch.setattr(conversions, "enabled", lambda ext: ext == "md")
     response = await client.post(PATH, json=upload)
     assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEST_DOCUMENT_ENGINE_IMAGE"), reason="Requires GenOffice")
+async def test_long_markdown_reads_and_converts_through_last_multibyte_character(client, upload):
+    from defusedxml import ElementTree
+
+    # 1 MiB falls in the middle of a three-byte Korean syllable.
+    raw = ("가" * 350000 + "\r\n\r\n문서 마지막 확인").encode()
+    incoming = await client.post("/api/uploads", files={"file": ("전체.md", raw, "text/markdown")})
+    assert incoming.status_code == 201
+    ref = incoming.json()["id"]
+    digest = hashlib.sha256(raw).hexdigest()
+    created = await client.post(
+        "/api/documents/working-copies",
+        json={
+            "target_conversation_id": upload["target_conversation_id"],
+            "source_attachment_id": ref,
+            "expected_sha256": digest,
+            "request_id": str(uuid.uuid4()),
+            "intent": "resume",
+        },
+    )
+    assert created.status_code == 201, created.text
+    copy = created.json()
+    assert copy["sha256"] == digest
+    url = f"/api/artifacts/{copy['artifact_id']}"
+    read = await client.get(url + "/content?full_text=true&version_id=" + copy["version_id"])
+    assert read.content == raw
+    for item in (
+        {"source": "attachment", "source_id": ref},
+        {
+            "source": "artifact",
+            "source_id": copy["artifact_id"],
+            "source_version_id": copy["version_id"],
+        },
+    ):
+        converted = await client.post(
+            PATH, json={**upload, **item, "source_sha256": digest, "request_id": str(uuid.uuid4())}
+        )
+        assert converted.status_code == 201, converted.text
+        output = await client.get("/api/artifacts/" + converted.json()["artifact_id"] + "/download")
+        root = ElementTree.fromstring(ZipFile(io.BytesIO(output.content)).read("word/document.xml"))
+        text = "".join(n.text or "" for n in root.findall(".//{*}t"))
+        assert text.count("가") == 350000 and text.endswith("문서 마지막 확인")
+    assert (await client.get(url + "/download")).content == raw
+    assert (await client.get("/api/uploads/" + ref)).content == raw
