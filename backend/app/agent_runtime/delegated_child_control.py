@@ -34,6 +34,7 @@ from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.model_input_receipt import observe_message_delivery, text_digest
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.authz.org_context import OrgContext
+from app.chat_recovery.fence import current_run_fence
 from app.child_tasks import persistence as store
 from app.child_tasks.errors import ChildTaskStopped
 from app.database import tenant_session
@@ -85,7 +86,14 @@ class ChildTaskLifecycle:
                 db, context=self.context, child_id=task.child_id, run_id=task.run_id
             )
 
-    async def _finish(self, task: _Invocation, status: str, result: str | None = None) -> None:
+    async def _finish(
+        self,
+        task: _Invocation,
+        status: str,
+        result: str | None = None,
+        *,
+        plain_result: tuple[object, str] | None = None,
+    ) -> None:
         async with self.session() as db:
             await store.set_child_task_status(
                 db,
@@ -94,6 +102,7 @@ class ChildTaskLifecycle:
                 run_id=task.run_id,
                 status=status,
                 result=result,
+                plain_result=plain_result,
             )
             await db.commit()
 
@@ -150,7 +159,27 @@ class ChildTaskLifecycle:
         ):
             raise ValueError("Unbound child invocation")
         run_id = UUID(str(cfg.get("moldy_run_id")))
+        from app.agent_runtime.recovery_stream import recovery_stream_cursor
+        from app.chat_recovery.child_results import plain_return
+
         args = request.tool_call.get("args")
+        fence = current_run_fence()
+        enrolled = self.recovery_pin and fence and fence.run_id == run_id
+        if enrolled:
+            cursor = recovery_stream_cursor(str(run_id), str(self.conversation_id))
+            if cursor and (restored := cursor.child_returns.get(namespace)):
+                async with self.session() as db:
+                    await store.authorize_child_return(
+                        db,
+                        self.context,
+                        run_id,
+                        self.child_agent_id,
+                        namespace,
+                        call_id,
+                        args,
+                        restored,
+                    )
+                return plain_return(call_id, namespace, restored.text)
         description = args.get("description") if isinstance(args, Mapping) else None
         brief = (
             redact_protocol_data("messages", description) if isinstance(description, str) else None
@@ -186,6 +215,14 @@ class ChildTaskLifecycle:
                     task,
                     "failed" if summary and summary.status == "error" else "completed",
                     redact_protocol_data("messages", summary.text) if summary else None,
+                    plain_result=(args, summary.content)
+                    if (
+                        enrolled
+                        and summary
+                        and isinstance(summary.content, str)
+                        and result == plain_return(call_id, namespace, summary.content)
+                    )
+                    else None,
                 )
                 return result
             except GraphInterrupt:

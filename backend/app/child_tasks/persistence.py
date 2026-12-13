@@ -18,6 +18,7 @@ from app.authz.conversation_run_scope import owned_run_predicate, private_run_pr
 from app.authz.execution_transaction_tracker import claimed_locks
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.chat_recovery.child_results import ChildReturn, record_child_return
 from app.chat_recovery.fence import lock_current_output
 from app.child_tasks.errors import ChildTaskStopped
 from app.models.agent_lifecycle import ConversationRunAgent
@@ -374,11 +375,42 @@ async def set_child_task_status(
     run_id: UUID,
     status: str,
     result: str | None = None,
+    plain_result: tuple[object, str] | None = None,
 ) -> None:
     child = await _locked_child(db, context, child_id, run_id, require_active=status != "cancelled")
     if child.status in _TERMINAL and child.status != status:
         raise _stopped(child.status)
+    if status == "completed" and child.status == "running" and plain_result is not None:
+        run = await db.get(ConversationRun, run_id)
+        if run is not None and run.recovery_runtime_digest:
+            record_child_return(run, child, *plain_result)
     await settle_child_status_locked(db, child, status=status, result=result)
+
+
+async def authorize_child_return(
+    db: AsyncSession,
+    context: OrgContext,
+    run_id: UUID,
+    child_agent_id: UUID,
+    namespace: str,
+    call_id: str,
+    args: object,
+    restored: ChildReturn,
+) -> None:
+    from app.chat_recovery.child_results import verified_child_return
+
+    child = await _locked_child(db, context, restored.child_id, run_id)
+    run = await db.get(ConversationRun, run_id)
+    if (
+        child.status != "completed"
+        or child.child_agent_id != child_agent_id
+        or child.run_id != run_id
+        or child.checkpoint_ns != namespace
+        or child.tool_call_id != call_id
+        or not run
+        or verified_child_return(run, child, args, restored.text) != restored
+    ):
+        raise ChildTaskStopped("revoked")
 
 
 async def settle_parent_children(db: AsyncSession, run: ConversationRun) -> None:

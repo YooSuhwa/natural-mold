@@ -8,11 +8,13 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.checkpoint_messages import checkpoint_messages
 from app.agent_runtime.delegated_child_checkpoint import checked_child_id
 from app.agent_runtime.delegated_child_control import task_lifecycles
 from app.agent_runtime.recovery_stream import ChildScope
 from app.agent_runtime.run_recovery_checkpoint import RecoveryCheckpointBlocked
 from app.agent_runtime.runtime_config import AgentConfig
+from app.chat_recovery.child_results import verified_child_return
 from app.models.conversation_child_task import ConversationChildInstruction, ConversationChildTask
 from app.models.conversation_run import ConversationRun
 
@@ -28,8 +30,8 @@ async def verified_child_scopes(
     if not cfg.subagents_config:
         return {}
     targets = task_lifecycles(cfg.subagents_config)
-    roles = {
-        call["id"]: call["args"].get("subagent_type")
+    arguments = {
+        call["id"]: call["args"]
         for msg in turn
         if isinstance(msg, AIMessage)
         for call in msg.tool_calls
@@ -65,7 +67,7 @@ async def verified_child_scopes(
             or not target
             or not target.recovery_pin
             or target.child_agent_id != row.child_agent_id
-            or roles.get(call) != row.role
+            or arguments.get(call, {}).get("subagent_type") != row.role
             or not ns.startswith("tools:")
             or "|" in ns
             or ns in scopes
@@ -94,10 +96,27 @@ async def verified_child_scopes(
         if call in pending_tasks and ns != f"tools:{pending_tasks[call]}":
             raise RecoveryCheckpointBlocked()
         if row.status == "completed":
+            if row.checkpoint_id != head:
+                raise RecoveryCheckpointBlocked()
+            if result is None:
+                # The child may have committed just before the parent could append
+                # the tool write. Only a signed, plain text return is reconstructible.
+                messages = await checkpoint_messages(saver, saved)
+                text = next(
+                    (
+                        m.text.rstrip()
+                        for m in reversed(messages)
+                        if isinstance(m, AIMessage) and m.text.rstrip()
+                    ),
+                    "",
+                )
+                restored = verified_child_return(run, row, arguments[call], text)
+                if restored is None:
+                    raise RecoveryCheckpointBlocked()
+                scopes[ns] = ChildScope(call, row.status, restored)
+                continue
             if (
-                row.checkpoint_id != head
-                or not result
-                or result.status != "success"
+                result.status != "success"
                 or result.name != "task"
                 or not isinstance(result.artifact, dict)
                 or result.artifact.get("checkpoint_ns") != ns

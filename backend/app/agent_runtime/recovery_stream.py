@@ -7,7 +7,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import orjson
@@ -17,6 +17,9 @@ from app.agent_runtime.chat_steer_model_delivery import steer_message_id
 from app.agent_runtime.model_input_receipt import text_digest
 from app.chat_recovery.steer_delivery import verified_attachment_kwargs
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER, validated_steer_metadata
+
+if TYPE_CHECKING:
+    from app.chat_recovery.child_results import ChildReturn
 
 
 class RecoveryOutputStarted(ValueError):
@@ -254,6 +257,7 @@ def _child_start(event: Mapping[str, Any]) -> tuple[str, str] | None:
 class ChildScope:
     call_id: str
     status: str
+    restored: ChildReturn | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +278,8 @@ class RecoveryStreamCursor:
 
     child_starts: frozenset[tuple[str, str]] = frozenset()
     child_tool_phases: frozenset[tuple[tuple[str, ...], str, str]] = frozenset()
+
+    child_returns: Mapping[str, ChildReturn] = field(default_factory=dict, repr=False)
 
     def already_started_child(self, event: Mapping[str, Any]) -> bool:
         key = _child_start(event)
@@ -430,6 +436,11 @@ class RecoveryStreamCursor:
             resumable_steers,
             frozenset(starts),
             frozenset(child_phases),
+            {
+                ns: child.restored
+                for ns, child in (children or {}).items()
+                if child.restored is not None
+            },
         )
 
 
