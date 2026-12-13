@@ -342,7 +342,7 @@ async def test_user_b_cannot_modify_user_a_conversation(raw_client: AsyncClient)
 
 @pytest.mark.asyncio
 async def test_user_b_cannot_touch_user_a_conversation_surfaces(
-    raw_client: AsyncClient, raw_test_app: FastAPI
+    raw_client: AsyncClient, raw_test_app: FastAPI, monkeypatch
 ):
     """BE-D1 gate matrix — every ``owned_conversation``-guarded route → 404 for B.
 
@@ -381,7 +381,31 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(
     owner_resp = await raw_client.get(f"/api/conversations/{conv_id}/runs/active")
     assert owner_resp.status_code == 200
 
+    from app.config import settings
+    from app.models.document_editing import DocumentConversionCancellation
+
+    path = "/api/documents/convert/cancel"
+    key = (uuid.UUID(conv_id), uuid.uuid4())
+    cancel = {"target_conversation_id": conv_id, "request_id": str(key[1])}
+    assert (await raw_client.post(path, json=cancel)).status_code == 403
     _apply(raw_client, b)
+    denied = await raw_client.post(path, json=cancel, headers=b.headers())
+    assert denied.status_code == 404
+    async with TestSession() as db:
+        assert await db.get(DocumentConversionCancellation, key) is None
+    _apply(raw_client, a)
+    monkeypatch.setattr(settings, "document_editor_enabled", False)
+    assert (await raw_client.post(path, json=cancel, headers=a.headers())).status_code == 503
+    async with TestSession() as db:
+        assert await db.get(DocumentConversionCancellation, key) is None
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(settings, "artifact_revisions", True)
+    allowed = await raw_client.post(path, json=cancel, headers=a.headers())
+    assert allowed.status_code == 200 and allowed.json() == {"canceled": True}
+    monkeypatch.setattr(settings, "document_editor_enabled", False)
+    assert (await raw_client.post(path, json=cancel, headers=a.headers())).json() == allowed.json()
+    _apply(raw_client, b)
+    assert (await raw_client.post(path, json=cancel, headers=b.headers())).status_code == 404
     for route in raw_test_app.routes:
         if not isinstance(route, APIRoute) or not route.path.startswith("/api/conversations/"):
             continue

@@ -112,13 +112,13 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
     assert policies["GET", "/api/uploads/{upload_id}/metadata"] == PRIVATE(
         "message_attachments", param="upload_id"
     )
-    for operation in ("generate-office", "generate-hwpx", "convert"):
+    for operation in ("generate-office", "generate-hwpx", "convert", "convert/cancel"):
         assert policies["POST", f"/api/documents/{operation}"] == PRIVATE("conversations")
     for verb in ("GET", "PUT", "DELETE"):
         assert policies[verb, "/api/conversations/{conversation_id}/working-document"] == PRIVATE(
             "conversations", param="conversation_id"
         )
-    assert len(routes) == 132
+    assert len(routes) == 133
     conversation = "/api/conversations/{conversation_id}"
     protocol = conversation + "/ag-ui"
     scoped_routes = {

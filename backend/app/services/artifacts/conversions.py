@@ -244,6 +244,8 @@ async def cancel(
     if await db.get(DocumentCopyRequest, key):
         return False
     if not await db.get(DocumentConversionCancellation, key):
+        if not settings.document_editor_enabled or not settings.artifact_revisions:
+            raise HTTPException(503, "DOCUMENT_EDITOR_DISABLED")
         db.add(DocumentConversionCancellation(target_id=key[0], request_id=key[1]))
         await db.commit()
     return True
