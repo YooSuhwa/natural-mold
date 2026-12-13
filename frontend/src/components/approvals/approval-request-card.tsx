@@ -70,6 +70,8 @@ export function ApprovalRequestCard(props: Props) {
         request.attempt,
         request.policy_version,
         request.source,
+        request.kind,
+        request.workflow_run_id,
         request.room_id,
         request.assignment_id,
         request.actions,
@@ -89,6 +91,7 @@ function RequestFields({
 }: Props) {
   const catalog = useTranslations('tool.catalog')
   const approval = useTranslations('chat.approval')
+  const [answer, setAnswer] = useState('')
   const decide = useRequestDecision(request, checkingAccess)
   const { expired, formatted, isUrgent, pending } = decide
   const t = useTranslations('approvals')
@@ -350,6 +353,8 @@ function RequestFields({
       decide.canChoose('approve') ? (
         <div className="mt-4">
           <AskAnswerForm
+            answer={answer}
+            setAnswer={setAnswer}
             busy={decide.isPending}
             onAnswer={(message) => submit([{ type: 'approve', message }])}
           />

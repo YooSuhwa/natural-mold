@@ -1,6 +1,5 @@
 'use client'
 
-import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -8,12 +7,15 @@ import { Textarea } from '@/components/ui/textarea'
 export function AskAnswerForm({
   onAnswer,
   busy,
+  answer,
+  setAnswer,
 }: {
+  answer: string
+  setAnswer: (text: string) => void
   onAnswer: (text: string) => void
   busy: boolean
 }) {
   const t = useTranslations('workflows.ask')
-  const [answer, setAnswer] = useState('')
   const text = answer.trim()
   return (
     <form

@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
@@ -62,6 +63,7 @@ export function RunApprovalCard({ run }: { run: WorkflowRunDetail }) {
 function BusinessDecision({ request, checking }: { request: ApprovalView; checking: boolean }) {
   const t = useTranslations('workflows.runs')
   const approval = useTranslations('chat.approval')
+  const [answer, setAnswer] = useState('')
   const decide = useRequestDecision(request, checking)
   if (checking) return null
   if (!decide.pending)
@@ -100,7 +102,12 @@ function BusinessDecision({ request, checking }: { request: ApprovalView; checki
         {args.body ? <p className="text-sm whitespace-pre-wrap">{args.body}</p> : null}
         {clock}
         {decide.canChoose('approve') && (
-          <AskAnswerForm busy={decide.isPending} onAnswer={(text) => send('approve', text)} />
+          <AskAnswerForm
+            answer={answer}
+            setAnswer={setAnswer}
+            busy={decide.isPending}
+            onAnswer={(text) => send('approve', text)}
+          />
         )}
       </section>
     )

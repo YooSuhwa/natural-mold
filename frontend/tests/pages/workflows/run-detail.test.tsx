@@ -3,6 +3,7 @@ import type { WorkflowRunDetail } from '@/lib/types/workflow'
 import { render, screen, userEvent } from '../../test-utils'
 
 const state = vi.hoisted(() => ({
+  checking: false,
   run: undefined as unknown,
   requests: [] as unknown[],
   decide: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('@/lib/hooks/use-workflows', () => ({
 vi.mock('@/lib/hooks/use-approvals', () => ({
   useWorkflowRunApproval: (runId: string, _status: string, _node: string | null, on: boolean) => ({
     isFetchedAfterMount: true,
-    fetchStatus: 'idle',
+    fetchStatus: state.checking ? 'fetching' : 'idle',
     data: on
       ? ((state.requests as { workflow_run_id: string }[]).find(
           (item) => item.workflow_run_id === runId,
@@ -188,12 +189,19 @@ describe('RunDetailClient nodes plan', () => {
         ],
       },
     ]
-    render(<RunDetailClient workflowId="wf-1" runId="run-1" />)
+    const card = () => <RunDetailClient workflowId="wf-1" runId="run-1" />
+    const { rerender } = render(card())
     expect(screen.getByText('어느 지역인가요?')).toBeInTheDocument()
     const send = screen.getByRole('button', { name: '답 보내기' })
     expect(send).toBeDisabled()
     await userEvent.type(screen.getByRole('textbox', { name: '답' }), '서울')
-    await userEvent.click(send)
+    state.checking = true
+    rerender(card())
+    state.checking = false
+    expect(screen.queryByRole('textbox', { name: '답' })).toBeNull()
+    rerender(card())
+    expect(screen.getByRole('textbox', { name: '답' })).toHaveValue('서울')
+    await userEvent.click(screen.getByRole('button', { name: '답 보내기' }))
     expect(state.decide.mock.calls[0][0]).toEqual({
       id: 'req-2',
       decisions: [{ type: 'approve', message: '서울' }],
