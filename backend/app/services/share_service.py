@@ -152,7 +152,15 @@ async def create_or_get_active_share(
     if existing is not None:
         return existing
 
+    from app.services.artifacts.library import list_conversation_artifacts
+
+    cards = await list_conversation_artifacts(db, context=context, conversation_id=conversation.id)
     link = ShareLink(
+        artifact_versions={
+            str(a.id): str(a.version_id)
+            for a in cards
+            if a.conversation_id == conversation.id and a.status == "ready"
+        },
         share_token=_new_token(),
         conversation_id=conversation.id,
         created_by=context.user_id,

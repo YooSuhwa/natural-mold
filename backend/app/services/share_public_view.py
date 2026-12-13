@@ -137,6 +137,8 @@ async def _list_public_share_visible_artifacts(
         db,
         context=share.context,
         conversation_id=share.conversation.id,
+        pins=share.link.artifact_versions,
+        before=share.link.created_at if share.link.artifact_versions is None else None,
     )
     visible_artifacts: list[ArtifactSummary] = []
     seen_artifact_ids: set[str] = set()
@@ -200,10 +202,18 @@ async def public_artifact_file(
     context, conversation = share.context, share.conversation
     if not download and is_text_preview_artifact(summary):
         return await artifact_service.read_artifact_text_content(
-            db, context=context, artifact_id=artifact_id, conversation_id=conversation.id
+            db,
+            context=context,
+            artifact_id=artifact_id,
+            conversation_id=conversation.id,
+            version_id=summary.version_id,
         )
-    artifact, _version, path = await artifact_service.get_artifact_download_path(
-        db, context=context, artifact_id=summary.id, conversation_id=conversation.id
+    _, _version, path = await artifact_service.get_artifact_download_path(
+        db,
+        context=context,
+        artifact_id=summary.id,
+        conversation_id=conversation.id,
+        version_id=summary.version_id,
     )
     if not download:
         return FileResponse(
@@ -213,8 +223,8 @@ async def public_artifact_file(
         )
     return FileResponse(
         path,
-        filename=artifact.display_name,
-        media_type=artifact.mime_type,
+        filename=summary.display_name,
+        media_type=summary.mime_type,
         headers={"Cache-Control": "private, no-store"},
     )
 

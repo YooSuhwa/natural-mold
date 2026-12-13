@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import JSON, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
 from app.database import Base
@@ -35,4 +35,5 @@ class ShareLink(RequiredOrgScope, Base):
         default=lambda: datetime.now(UTC).replace(tzinfo=None),
         nullable=False,
     )
+    artifact_versions: Mapped[dict[str, str] | None] = mapped_column(JSON, nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(nullable=True)

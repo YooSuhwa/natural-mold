@@ -37,6 +37,7 @@ from app.services.artifacts.summary import (
     _current_version,
     _summaries_from_artifacts,
     _summary_from_artifact,
+    _summary_from_artifact_with_version,
 )
 
 LIBRARY_CURSOR_SEPARATOR = "|"
@@ -108,7 +109,60 @@ async def list_conversation_artifacts(
         .scalars()
         .all()
     )
-    return await _summaries_from_artifacts(db, artifacts)
+    return await _conversation_cards(db, artifacts, conversation_id)
+
+
+async def _conversation_cards(
+    db: AsyncSession,
+    artifacts: list[ConversationArtifact],
+    conversation_id: uuid.UUID,
+    *,
+    pins: dict[str, str] | None = None,
+    original: bool = False,
+    before: datetime | None = None,
+) -> list[ArtifactSummary]:
+    """Never follow another chat's edit when projecting an authorized card."""
+    if not artifacts:
+        return []
+    owners = {a.id: a.conversation_id for a in artifacts}
+    query = select(ArtifactVersion).where(ArtifactVersion.artifact_id.in_(owners))
+    if before is not None:
+        query = query.where(ArtifactVersion.created_at <= before)
+    if pins is not None:
+        query = query.where(
+            ArtifactVersion.id.in_(
+                [uuid.UUID(v) for k, v in pins.items() if uuid.UUID(k) in owners]
+            )
+        )
+    saved = set()
+    if not original and pins is None:
+        results = await db.scalars(
+            select(ArtifactProposal.result).where(
+                ArtifactProposal.artifact_id.in_(owners),
+                ArtifactProposal.target_id == conversation_id,
+                ArtifactProposal.result.is_not(None),
+                ArtifactProposal.mode.in_(("edit", "restore")),
+            )
+        )
+        saved = {row["version_id"] for row in results if row}
+    selected: dict[uuid.UUID, ArtifactVersion] = {}
+    for v in await db.scalars(query.order_by(ArtifactVersion.version_number.desc())):
+        if v.artifact_id in selected:
+            continue
+        local = owners[v.artifact_id] == conversation_id
+        if pins is not None:
+            if not local or pins.get(str(v.artifact_id)) != str(v.id):
+                continue
+        elif str(v.id) not in saved and (
+            not local or (v.metadata_json or {}).get("mode") in ("edit", "restore")
+        ):
+            continue
+        selected[v.artifact_id] = v
+    return [
+        _summary_from_artifact_with_version(a, selected[a.id])
+        for a in artifacts
+        if a.id in selected
+    ]
 
 
 async def list_conversation_artifacts_by_message_id(
@@ -116,6 +170,8 @@ async def list_conversation_artifacts_by_message_id(
     *,
     context: OrgContext,
     conversation_id: uuid.UUID,
+    pins: dict[str, str] | None = None,
+    before: datetime | None = None,
 ) -> dict[str, list[ArtifactSummary]]:
     await require_private_actor(db, context)
     artifacts = (
@@ -159,7 +215,9 @@ async def list_conversation_artifacts_by_message_id(
                 ]
 
     by_message_id: dict[str, list[ArtifactSummary]] = defaultdict(list)
-    summaries = await _summaries_from_artifacts(db, artifacts)
+    summaries = await _conversation_cards(
+        db, artifacts, conversation_id, pins=pins, original=True, before=before
+    )
     summary_by_artifact_id = {summary.id: summary for summary in summaries}
 
     for artifact in artifacts:
@@ -167,6 +225,8 @@ async def list_conversation_artifacts_by_message_id(
             artifact.assistant_msg_id
         )
         if not linked_message_ids:
+            continue
+        if artifact.id not in summary_by_artifact_id:
             continue
         summary = summary_by_artifact_id[artifact.id]
         for message_id in linked_message_ids:
