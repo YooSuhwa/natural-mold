@@ -182,3 +182,50 @@ async def test_refresh_logout_serialized(maker, monkeypatch, first):
             is None
         )
         await auth_service.rotate_refresh(db, other, _request())
+
+
+async def test_legacy_refresh_race_attaches_one_login_and_preserves_the_other(maker, monkeypatch):
+    from app.auth import jwt
+    from app.models.login_session import LoginSession
+
+    now = datetime.now(UTC)
+    monkeypatch.setattr(settings, "auth_sid_cutover_at", int(now.timestamp()) - 1)
+    async with maker() as db:
+        _, _, actor, other = await _seed(db)
+        monkeypatch.setattr(jwt, "_now", lambda: now - timedelta(seconds=5))
+        _, legacy, _ = await auth_service.issue_tokens(db, actor, _request())
+        await db.commit()
+    monkeypatch.setattr(jwt, "_now", lambda: now)
+    assert jwt.decode_token(legacy, expected_type="refresh").sid is None
+    start = asyncio.Barrier(2)
+
+    async def renew():
+        async with maker() as db:
+            await start.wait()
+            access, refresh, csrf, _ = await auth_service.rotate_refresh(db, legacy, _request())
+            await db.commit()
+            sid = jwt.decode_token(access, expected_type="access").sid
+            assert sid and jwt.decode_token(refresh, expected_type="refresh").sid == sid
+            assert jwt.decode_token(csrf, expected_type="csrf").sid == sid
+            return sid
+
+    one, two = await asyncio.wait_for(asyncio.gather(renew(), renew()), 15)
+    assert one == two
+    async with maker() as db:
+        assert (
+            await db.scalar(
+                select(func.count())
+                .select_from(LoginSession)
+                .where(LoginSession.user_id == actor.id)
+            )
+            == 2
+        )
+        await auth_service.end_login(db, actor.id, actor.session_version, None, legacy, None)
+        await db.commit()
+    async with maker() as db:
+        assert not await db.scalar(
+            select(RefreshToken).where(
+                RefreshToken.login_session_id == one, RefreshToken.revoked_at.is_(None)
+            )
+        )
+        await auth_service.rotate_refresh(db, other, _request())

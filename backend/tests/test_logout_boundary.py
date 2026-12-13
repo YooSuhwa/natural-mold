@@ -158,3 +158,26 @@ async def test_old_cookie_gets_one_login_even_when_reused(raw_client, monkeypatc
             t.login_session_id == row.id and t.revoked_at is not None
             for t in await db.scalars(select(RefreshToken))
         )
+
+
+@pytest.mark.parametrize("state", ["missing", "foreign", "expired"])
+async def test_valid_signature_needs_a_current_owned_session(raw_client, monkeypatch, state):
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from app.auth.jwt import create_access_token
+    from app.models.login_session import LoginSession
+    from tests.conftest import make_user
+
+    monkeypatch.setattr("app.services.audit_service.async_session", TestSession)
+    async with TestSession() as db:
+        user = await make_user(db)
+        sid = uuid4()
+        if state != "missing":
+            owner = await make_user(db) if state == "foreign" else user
+            expires = datetime.now(UTC) + timedelta(hours=-1 if state == "expired" else 1)
+            db.add(LoginSession(id=sid, user_id=owner.id, expires_at=expires))
+        await db.commit()
+        access = create_access_token(user.id, sid=sid)
+    response = await raw_client.get("/api/auth/me", headers={"Authorization": f"Bearer {access}"})
+    assert response.status_code == 401
