@@ -57,6 +57,23 @@ describe('model catalog by role (plan 13.9 모델)', () => {
     state.models = models
   })
 
+  it('shows only company-scoped counts to an operator, including zero', () => {
+    state.user = { id: 'op', is_super_user: true }
+    state.models = models.map((model, i) => i === 0
+      ? {...model, agent_count_scope: 'company', agent_count: 0}
+      : {...model, agent_count: 947})
+    render(<ModelsPage />)
+    expect(screen.getByRole('columnheader',{name:/현재 회사의 에이전트 수/})).toBeVisible()
+    expect(screen.getByRole('cell',{name:'0'})).toBeVisible()
+    expect(screen.queryByText('947')).toBeNull()
+  })
+
+  it('hides the usage column for previous servers', () => {
+    state.user = {id: 'op', is_super_user: true}
+    render(<ModelsPage />)
+    expect(screen.queryByText('현재 회사의 에이전트 수')).toBeNull()
+  })
+
   it('operator: add and edit', async () => {
     state.user = { id: 'op', is_super_user: true }
     render(<ModelsPage />)
@@ -67,7 +84,10 @@ describe('model catalog by role (plan 13.9 모델)', () => {
 
   it('member: sees allowed models but cannot add or edit', async () => {
     state.user = { id: 'u', is_super_user: false }
+    state.models = models.map((model) => ({...model, agent_count_scope: 'company', agent_count: 947}))
     render(<ModelsPage />)
+    expect(screen.queryByText('현재 회사의 에이전트 수')).toBeNull()
+    expect(screen.queryByText('947')).toBeNull()
     expect(screen.getByText('GPT-4o')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /새 모델/ })).toBeNull()
     await userEvent.click(screen.getByText('GPT-4o'))

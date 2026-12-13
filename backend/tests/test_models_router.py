@@ -122,6 +122,10 @@ async def test_get_model_404(client: AsyncClient) -> None:
 
 @pytest.mark.asyncio
 async def test_list_models_returns_agent_count(client: AsyncClient, db: AsyncSession) -> None:
+    from tests.authz.unit_scope_fixture import ensure_unit_scope
+    from tests.conftest import override_get_current_user
+
+    await ensure_unit_scope(db, await override_get_current_user())
     model = Model(provider="openai", model_name="gpt-4o", display_name="GPT-4o")
     db.add(model)
     await db.flush()
@@ -203,7 +207,9 @@ async def test_delete_in_use_model_409(client: AsyncClient, db: AsyncSession) ->
 
     response = await client.delete(f"/api/models/{model.id}")
     assert response.status_code == 409
-    assert "agent" in response.json()["error"]["message"]
+    assert (
+        response.json()["error"]["message"] == "사용 중인 모델이라 변경하거나 삭제할 수 없습니다."
+    )
 
 
 @pytest.mark.asyncio

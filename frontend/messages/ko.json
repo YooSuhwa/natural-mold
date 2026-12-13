@@ -6579,7 +6579,7 @@
         "benchmarks": "벤치마크",
         "source": "출처",
         "status": "상태",
-        "agents": "에이전트"
+        "agents": "현재 회사의 에이전트 수"
       },
       "actions": {
         "checkNow": "상태 확인",
@@ -6765,7 +6765,7 @@
         "reasoning": "추론",
         "setDefault": "기본값으로 설정"
       },
-      "usage": "{count}개 에이전트에서 사용 중",
+      "usage": "현재 회사에서 에이전트 {count}개가 사용 중입니다.",
       "delete": "삭제",
       "deleteConfirm": "이 모델을 삭제할까요?",
       "cancel": "취소",

@@ -122,6 +122,10 @@ export default function ModelsPage() {
   const columns = useMemo(
     () =>
       available.filter((c) => {
+        if (c.id === 'agent_count')
+          return (
+            showOperatorControls && allModels.some((model) => model.agent_count_scope === 'company')
+          )
         if (c.id === 'health') return hasHealth
         if (c.id === 'cost')
           return allModels.some(
@@ -131,7 +135,7 @@ export default function ModelsPage() {
         if (c.id === 'benchmarks') return allModels.some(modelHasAnyRanking)
         return true
       }),
-    [available, allModels, hasHealth],
+    [available, allModels, hasHealth, showOperatorControls],
   )
   const filters = useMemo<FilterDef[]>(
     () =>
@@ -238,8 +242,8 @@ export default function ModelsPage() {
 
         <ModelAddDialog open={addOpen} onOpenChange={setAddOpen} />
         <ModelEditDialog
-          model={editing}
-          open={!!editing}
+          model={showOperatorControls ? editing : null}
+          open={showOperatorControls && !!editing}
           onOpenChange={(open) => !open && setEditing(null)}
         />
         <ModelTestDialog

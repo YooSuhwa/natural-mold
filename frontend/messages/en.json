@@ -6579,7 +6579,7 @@
         "benchmarks": "Benchmarks",
         "source": "Source",
         "status": "Status",
-        "agents": "Agents"
+        "agents": "Agents in this company"
       },
       "actions": {
         "checkNow": "Check Now",
@@ -6765,7 +6765,7 @@
         "reasoning": "Reasoning",
         "setDefault": "Set Default"
       },
-      "usage": "Used by {count} agents",
+      "usage": "Used by {count} agents in this company",
       "delete": "Delete",
       "deleteConfirm": "Delete this model?",
       "cancel": "Cancel",
