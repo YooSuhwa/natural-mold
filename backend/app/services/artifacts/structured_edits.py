@@ -21,6 +21,7 @@ from app.services.artifacts import document_engine, file_proposals, hangul, offi
 class FieldEdit(EditorInput):
     index: int = Field(ge=0, lt=10000)
     before: str = Field(max_length=1000)
+    png: str | None = Field(default=None, max_length=699052)
     after: str = Field(max_length=1000, pattern=r"^[^\x00-\x1f]*$")
 
 
@@ -32,6 +33,8 @@ class Request(EditorInput):
 
     @model_validator(mode="after")
     def unique(self):
+        if sum(c.png is not None for c in self.changes) > 1:
+            raise ValueError("한 번에 그림 하나만 교체할 수 있습니다.")
         if len({c.index for c in self.changes}) != len(self.changes) or any(
             c.before == c.after for c in self.changes
         ):
@@ -86,13 +89,15 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
         field = indexed.get(change.index)
         if field is None or field["value"] != change.before:
             raise HTTPException(409, "TARGET_CHANGED")
+        if (field["kind"] == "picture") != (change.png is not None):
+            raise HTTPException(422, "INVALID_PICTURE")
         if field["kind"] == "number" and not office_fields.INTEGER.fullmatch(change.after):
             raise HTTPException(422, "INVALID_NUMBER")
         if field["kind"] == "slide" and len(change.after) > len(change.before):
             raise HTTPException(422, "SLIDE_TEXT_OVERFLOW")
         if field["kind"] == "cell" and len(change.after) > 45:
             raise HTTPException(422, "CELL_TOO_LONG")
-    changes = [c.model_dump() for c in body.changes]
+    changes = [c.model_dump(exclude_none=True) for c in body.changes]
     ext = artifact.extension or ""
     try:
         if ext == "pdf":
@@ -122,7 +127,7 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
 async def stage(
     db: AsyncSession, context: OrgContext, artifact_id: uuid.UUID, body: Request
 ) -> dict:
-    fingerprint = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    fingerprint = hashlib.sha256(body.model_dump_json(exclude_none=True).encode()).hexdigest()
     item = await proposals.source(db, context, artifact_id)
     target_id = item.conversation_id
     build = engine(item)

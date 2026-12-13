@@ -1,3 +1,4 @@
+import JSZip from 'jszip'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import editorPin from '../src/lib/api/text-engine.json'
 import { createHash, randomUUID } from 'node:crypto'
@@ -537,7 +538,7 @@ test.describe('Document artifact viewers', () => {
       headers: setup.csrfHeaders,
       multipart: { file: { name, mimeType: 'text/markdown', buffer: bytes } },
     })
-    expect(upload.status()).toBe(201)
+    expect(upload.status(), await upload.text()).toBe(201)
     const source = await upload.json()
     const copy = () =>
       api.post(API_BASE + '/api/documents/working-copies', {
@@ -784,6 +785,158 @@ test.describe('Document artifact viewers', () => {
       await modal.getByRole('button', { name: '취소', exact: true }).click()
     }
   })
+
+  function requiredPart(archive: JSZip, name: string) {
+    const part = archive.file(name)
+    if (!part) throw Error('Missing slide part ' + name)
+    return part
+  }
+
+  for (const shared of [false, true])
+    test(
+      'replaces one ' +
+        (shared ? 'shared' : 'unshared') +
+        ' slide picture without changing layout or original bytes',
+      async ({ page }) => {
+        const images = await page.evaluate(() => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 60
+          canvas.height = 40
+          const ctx = canvas.getContext('2d')
+          if (!ctx) throw Error('Canvas unavailable')
+          return ['red', 'blue'].map((fill) => {
+            ctx.fillStyle = fill
+            ctx.fillRect(0, 0, 60, 40)
+            return canvas.toDataURL('image/png').split(',')[1]
+          })
+        })
+        expect(images[0]).not.toEqual(images[1])
+        const apiUrl = API_BASE + '/api/documents/generate-office'
+        const data = {
+          title: shared ? '공유 그림 검수' : '도표 검수',
+          target_conversation_id: setup.conversationId,
+          request_id: randomUUID(),
+          document: {
+            kind: 'pptx',
+            slides: Array.from({ length: shared ? 2 : 1 }, (_, i) => ({
+              title: '도표 ' + (i + 1),
+              lines: ['그림을 확인하세요'],
+            })),
+          },
+        }
+        const created = await api.post(apiUrl, { headers: setup.csrfHeaders, data })
+        if (created.status() === 503) {
+          expect(test.info().config.metadata.requireEngines).toBeFalsy()
+          return
+        }
+        expect(created.status()).toBe(201)
+        const id = (await created.json()).artifact_id
+        const zip = await JSZip.loadAsync(
+          await (await api.get(API_BASE + '/api/artifacts/' + id + '/download')).body(),
+        )
+        const path = 'ppt/slides/slide1.xml',
+          media = 'ppt/media/thumb.png',
+          rels = 'ppt/slides/_rels/slide1.xml.rels'
+
+        const ct = await requiredPart(zip, '[Content_Types].xml').async('string')
+        const picture =
+          '<p:pic><p:nvPicPr><p:cNvPr id="900" name="Chart"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId900"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="1100000" y="2500000"/><a:ext cx="1800000" cy="1200000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
+        const secondRels = rels.replace('slide1', 'slide2')
+        for (const slide of shared ? [1, 2] : [1]) {
+          const part = path.replace('slide1', 'slide' + slide)
+          const rel = slide === 1 ? rels : secondRels
+          const xml = await requiredPart(zip, part).async('string')
+          const r = await requiredPart(zip, rel).async('string')
+          zip.file(part, xml.replace('</p:spTree>', picture + '</p:spTree>'))
+          zip.file(
+            rel,
+            r.replace(
+              '</Relationships>',
+              '<Relationship Id="rId900" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/thumb.png"/></Relationships>',
+            ),
+          )
+        }
+        if (!ct.includes('Extension="png"'))
+          zip.file(
+            '[Content_Types].xml',
+            ct.replace('</Types>', '<Default Extension="png" ContentType="image/png"/></Types>'),
+          )
+        zip.file(media, Buffer.from(images[0], 'base64'))
+        const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+        const name = shared ? '공유 그림.pptx' : '검수용 그림.pptx'
+        const upload = await api.post(API_BASE + '/api/uploads', {
+          headers: setup.csrfHeaders,
+          multipart: {
+            file: {
+              name,
+              mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+              buffer,
+            },
+          },
+        })
+        expect(upload.status(), await upload.text()).toBe(201)
+        const source = (await upload.json()).id
+        const copy = await api.post(API_BASE + '/api/documents/working-copies', {
+          headers: setup.csrfHeaders,
+          data: {
+            source_attachment_id: source,
+            target_conversation_id: setup.conversationId,
+            request_id: randomUUID(),
+            intent: 'new',
+            expected_sha256: createHash('sha256').update(buffer).digest('hex'),
+          },
+        })
+        expect(copy.status(), await copy.text()).toBe(201)
+        const savedId = (await copy.json()).artifact_id
+        await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
+        await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
+        await openArtifactViewer(page, name)
+        const panel = artifactViewerPanel(page, name)
+        await panel.getByRole('button', { name: '항목 편집' }).click()
+        const dialog = page.getByRole('dialog').last()
+        await dialog
+          .getByLabel(shared ? '2번 슬라이드 그림 900 교체' : '1번 슬라이드 그림 900 교체')
+          .setInputFiles({
+            name: 'new.png',
+            mimeType: 'image/png',
+            buffer: Buffer.from(images[1], 'base64'),
+          })
+        await expect(dialog.getByAltText('교체할 그림')).toBeVisible()
+        await dialog.getByRole('button', { name: '변경 검토' }).click()
+        await expect(dialog.getByRole('button', { name: '저장 확정' })).toBeVisible({
+          timeout: 30000,
+        })
+        await expect(dialog.getByAltText('원래 그림')).toBeVisible()
+        await expect(dialog.getByAltText('교체할 그림')).toBeVisible()
+        if (shared) await expect(dialog.getByText(/2번 슬라이드 · 그림 900/)).toBeVisible()
+        await dialog.getByRole('button', { name: '저장 확정' }).click()
+        await expect(dialog).not.toBeVisible()
+        const output = await JSZip.loadAsync(
+          await (await api.get(API_BASE + '/api/artifacts/' + savedId + '/download')).body(),
+        )
+        const newPath = shared
+          ? 'ppt/media/replacement-' +
+            createHash('sha256').update(Buffer.from(images[1], 'base64')).digest('hex') +
+            '.png'
+          : media
+        expect(await requiredPart(output, newPath).async('base64')).toBe(images[1])
+        if (shared)
+          expect(await requiredPart(output, secondRels).async('string')).toContain(
+            newPath.substring(4),
+          )
+        for (const file of Object.values(zip.files)) {
+          if (!file.dir && file.name !== (shared ? secondRels : media))
+            expect(await requiredPart(output, file.name).async('base64')).toBe(
+              await file.async('base64'),
+            )
+        }
+        expect(await (await api.get(API_BASE + '/api/uploads/' + source)).body()).toEqual(buffer)
+        await expect(panel.getByTestId('pptx-preview-canvas')).toBeVisible()
+        await panel.getByRole('button', { name: '항목 편집' }).click()
+        await expect(dialog.getByAltText('원래 그림')).toHaveCount(shared ? 2 : 1)
+        await dialog.getByRole('button', { name: '취소', exact: true }).click()
+      },
+    )
 
   test('edits only the selected HWPX cell when two names match', async ({ page }) => {
     const { generation } = await getJson<{ generation?: string[] }>(

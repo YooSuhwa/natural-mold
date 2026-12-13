@@ -47530,6 +47530,18 @@
           "minimum": 0.0,
           "title": "Index",
           "type": "integer"
+        },
+        "png": {
+          "anyOf": [
+            {
+              "maxLength": 699052,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Png"
         }
       },
       "required": [

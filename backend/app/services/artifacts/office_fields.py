@@ -1,6 +1,7 @@
 """Address single text runs by part and position, or integers by sheet address."""
 
 import io
+import posixpath
 import re
 import zipfile
 from xml.etree.ElementTree import tostring
@@ -8,7 +9,7 @@ from xml.sax.saxutils import escape
 
 from defusedxml import ElementTree
 
-from app.services.artifacts import office_checks
+from app.services.artifacts import office_checks, slide_pictures
 
 TEXT = re.compile(rb"<(\w+):t(?:\s+[^<>]*)?>([^<]*)</\1:t>")
 INTEGER = re.compile(r"-?(0|[1-9][0-9]{0,11})")
@@ -17,10 +18,23 @@ INTEGER = re.compile(r"-?(0|[1-9][0-9]{0,11})")
 def slides(parts: dict, ext: str) -> list[str]:
     if ext == "docx":
         return ["word/document.xml"]
-    return sorted(
-        (n for n in parts if re.fullmatch(r"ppt/slides/slide\d+.xml", n)),
-        key=lambda n: int(n[16:-4]),
-    )
+    root = ElementTree.fromstring(parts["ppt/presentation.xml"])
+    paths = {name for name in parts if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)}
+    ids = root.findall("{*}sldIdLst/{*}sldId")
+    if not ids and len(paths) == 1:
+        return list(paths)
+    mapping = {}
+    for entry in ElementTree.fromstring(parts["ppt/_rels/presentation.xml.rels"]):
+        if entry.get("Type") != slide_pictures.REL + "/slide":
+            continue
+        key = entry.attrib["Id"]
+        if key in mapping:
+            raise ValueError("Duplicate slide id")
+        mapping[key] = posixpath.normpath(posixpath.join("ppt", entry.attrib["Target"])).lstrip("/")
+    order = [mapping[el.attrib["{" + slide_pictures.REL + "}id"]] for el in ids]
+    if set(order) != paths or len(order) != len(paths):
+        raise ValueError("Ambiguous slide order")
+    return order
 
 
 def fields(data: bytes, ext: str) -> list[dict]:
@@ -62,11 +76,20 @@ def fields(data: bytes, ext: str) -> list[dict]:
                         "value": run.text,
                     }
                 )
+    if ext == "pptx":
+        for _, target in slide_pictures.targets(parts, slides(parts, ext)):
+            items.append({"index": len(items), **target})
     return items
 
 
 def replace_runs(data: bytes, ext: str, changes: list[dict]) -> bytes:
     parts = office_checks.check_office(data, ext)
+    pictures = [c for c in changes if c.get("kind") == "picture"]
+    if pictures:
+        if ext != "pptx":
+            raise ValueError
+        slide_pictures.replace(parts, slides(parts, ext), pictures)
+        changes = [c for c in changes if c.get("kind") != "picture"]
     for slide, path in enumerate(slides(parts, ext), 1):
         changes_here = [c for c in changes if c["slide"] == slide]
         if not changes_here:
