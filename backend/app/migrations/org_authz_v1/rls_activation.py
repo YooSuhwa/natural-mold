@@ -9,9 +9,8 @@ not an owner, not ``BYPASSRLS``, DML grants only.
 m92 always installs the (inert) policies; ``ENABLE``/``FORCE ROW LEVEL
 SECURITY`` happens only when ``DB_RLS_ENABLED=true`` at migration time, or
 later with ``python -m app.migrations.org_authz_v1.rls_activation enable``.
-Order: set ``DB_RLS_ENABLED=true`` for the app, restart it (sessions start
-issuing transaction settings; nothing is enforced yet), then ``enable``. The
-CLI refuses ``enable`` while its own environment has the flag off.
+Drain writers and enable RLS in the migration environment before starting
+the API and workers. The CLI requires the flag in its own environment.
 """
 
 from __future__ import annotations
@@ -115,7 +114,7 @@ async def _run(action: str, lock_timeout: str) -> int:
         print("RLS is only supported on PostgreSQL")
         return 2
     if action == "enable" and not settings.db_rls_enabled:
-        print("Refusing to enable: set DB_RLS_ENABLED=true for the app and restart it first")
+        print("Refusing to enable: set DB_RLS_ENABLED=true in the migration environment first")
         return 2
     engine = create_async_engine(url)
     try:

@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from app.auth.jwt import create_access_token, create_csrf_token
+from app.database import identity_scope
 from app.models.login_session import LoginSession
 
 
@@ -22,7 +23,7 @@ async def fixture_access(user_id: UUID, *, is_super_user: bool = False, sessions
         from tests.sqlite_test_engine import TestSession
 
         sessions = TestSession
-    async with sessions() as db:
+    async with sessions() as db, identity_scope(db, user_id):
         if await db.get(LoginSession, fixture_sid(user_id)) is None:
             db.add(fixture_login(user_id))
             await db.commit()

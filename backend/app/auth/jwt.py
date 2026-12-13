@@ -106,6 +106,14 @@ def issue_session_ids() -> bool:
     return cutover is not None and int(_now().timestamp()) >= cutover
 
 
+def _session_token(payload: dict[str, object], sid: uuid.UUID | None) -> str:
+    if sid is not None:
+        payload["sid"] = str(sid)
+    elif issue_session_ids():
+        raise ValueError("session id required after cutover")
+    return _encode(payload)
+
+
 def _check_session_claim(raw: dict, kind: TokenType) -> None:
     if "sid" in raw:
         if not isinstance(raw["sid"], str):
@@ -145,9 +153,7 @@ def create_access_token(
         "exp": int(exp.timestamp()),
         "jti": uuid.uuid4().hex,
     }
-    if sid is not None:
-        payload["sid"] = str(sid)
-    return _encode(payload)
+    return _session_token(payload, sid)
 
 
 def create_refresh_token(
@@ -170,9 +176,7 @@ def create_refresh_token(
         "exp": int(exp.timestamp()),
         "jti": jti,
     }
-    if sid is not None:
-        payload["sid"] = str(sid)
-    token = _encode(payload)
+    token = _session_token(payload, sid)
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
     return token, jti, digest
 
@@ -190,9 +194,7 @@ def create_csrf_token(
         "exp": int(exp.timestamp()),
         "jti": uuid.uuid4().hex,
     }
-    if sid is not None:
-        payload["sid"] = str(sid)
-    return _encode(payload)
+    return _session_token(payload, sid)
 
 
 def decode_token(token: str, *, expected_type: TokenType) -> TokenPayload:
