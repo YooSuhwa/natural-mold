@@ -8019,9 +8019,25 @@
             "name": "message_id",
             "required": true,
             "schema": {
-              "format": "uuid",
               "title": "Message Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "citation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Citation Id"
             }
           }
         ],
@@ -8033,6 +8049,11 @@
                   "additionalProperties": true,
                   "title": "Response Message Evidence Api Conversations  Conversation Id  Messages  Message Id  Evidence Get",
                   "type": "object"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },
@@ -59379,6 +59400,11 @@
         "comment": {
           "title": "Comment",
           "type": "string"
+        },
+        "document_selection": {
+          "additionalProperties": true,
+          "title": "Document Selection",
+          "type": "object"
         },
         "id": {
           "title": "Id",

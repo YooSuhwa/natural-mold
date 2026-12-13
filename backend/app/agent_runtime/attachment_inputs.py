@@ -526,10 +526,12 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 request if expanded is None else request.override(messages=expanded)
             )
         evidence = await self._documents.fit(request, expanded, self._files, self._window)
+        target_page = requested_page(request.messages)
         complete_pages = {
-            item["ref"]["id"]
+            (file.digest or file.id, file.mime_type, item["page"])
             for item in evidence
             if item.get("page")
+            and (file := self._files.get(item["ref"]["id"]))
             and not item.get("partial")
             and not item.get("omitted_reason")
             and item["ref"].get("form") == "pdf"
@@ -559,7 +561,9 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 continue
             digest = hashlib.sha256(block.encode()).hexdigest()
             choices[key] = digest
-            if key in issues and key not in complete_pages and ref.get("approved_block") != digest:
+            file = self._files[key]
+            complete = (file.digest or file.id, file.mime_type, target_page) in complete_pages
+            if key in issues and not complete and ref.get("approved_block") != digest:
                 unavailable.add(key)
             if ref.get("approved_block") and ref["approved_block"] != digest:
                 unavailable.add(key)

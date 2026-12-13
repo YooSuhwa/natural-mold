@@ -315,3 +315,38 @@ def test_input_budget_reserves_tool_arguments():
     with_args = input_limit(4096, request)
     request.tools = [tool.description]
     assert with_args < input_limit(4096, request)
+
+
+@pytest.mark.asyncio
+async def test_equal_pdfs_share_a_complete_requested_page(tmp_path):
+    import uuid
+
+    data = _pdf("", "")
+    f = replace(
+        _file(tmp_path, "scan.pdf", "application/pdf", data),
+        digest=hashlib.sha256(data).hexdigest(),
+    )
+    other = replace(f, id=str(uuid.uuid4()), filename="copy.pdf")
+    files = {f.id: f, other.id: other}
+    receipt = AsyncMock()
+    mid = AttachmentInputMiddleware(
+        AttachmentInputs(
+            files,
+            False,
+            recognize=AsyncMock(return_value={1: "OCR failed", 2: "complete result"}),
+            load=AsyncMock(return_value=files),
+            receipt=receipt,
+        ),
+        context_window=64000,
+    )
+    handler = AsyncMock(return_value=AIMessage(content="answer [doc1:p2]"))
+    request = ModelRequest(
+        model=FakeMessagesListChatModel(responses=[]),
+        messages=[_human("2쪽 읽어줘", [_ref(f, "pdf"), _ref(other, "pdf")])],
+        system_message=None,
+    )
+    await mid.awrap_model_call(request, handler)
+    assert handler.await_args
+    assert str(handler.await_args.args[0].messages[0].content).count("complete result") == 1
+    assert receipt.await_args and len(receipt.await_args.args[0]) == 1
+    assert receipt.await_args.args[0][0]["cited"]

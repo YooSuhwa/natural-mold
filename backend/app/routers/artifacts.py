@@ -380,7 +380,8 @@ async def run_documents(
 
 @router.get(
     "/api/conversations/{conversation_id}/messages/{message_id}/evidence",
-    response_model=None,
+    response_model=dict,
+    responses={200: {"content": {"text/plain": {"schema": {"type": "string"}}}}},
     dependencies=[Depends(owned_conversation)],
 )
 @authz_policy(PRIVATE("conversations", param="conversation_id"))

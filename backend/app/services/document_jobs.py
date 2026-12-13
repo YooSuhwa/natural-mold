@@ -24,6 +24,7 @@ from app.database import tenant_sessions
 from app.models.conversation_run import ConversationRun
 from app.services.document_cache import ParseKey, cache
 from app.storage.document_formats import DOCUMENT_MIMES
+from app.storage.document_formats import enabled_formats as enabled_formats
 
 MAX_WORKER_BYTES = 20 * 1024**2
 
@@ -37,11 +38,6 @@ PARTS = {
     "xlsx": "xl/workbook.xml",
     "hwpx": "Contents/content.hpf",
 }
-
-
-def enabled_formats() -> dict[str, str]:
-    allowed = {s.strip().lower() for s in settings.document_parse_formats.split(",")}
-    return {k: v for k, v in DOCUMENT_MIMES.items() if k in allowed}
 
 
 def worker_available() -> bool:

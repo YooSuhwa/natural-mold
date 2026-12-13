@@ -517,7 +517,7 @@ class DocumentTools:
         @tool
         async def read_sheet(alias: str, sheet: str, address: str) -> str:
             """Read XLSX A1:C120 incl. hidden rows. Null sum is unverified."""
-            from app.services.document_jobs import enabled_formats
+            from app.storage.document_formats import enabled_formats
 
             file = await self.file(alias)
 
