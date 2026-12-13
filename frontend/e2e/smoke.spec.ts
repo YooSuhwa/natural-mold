@@ -61,8 +61,15 @@ test.describe('Smoke Test - Static Pages', () => {
       await expect(organization.getByText('몰디 컴퍼니', { exact: true })).toBeVisible()
     }
 
-    await expect(main.getByText('대화로 만들기')).toBeVisible()
-    await expect(main.getByText('템플릿으로 만들기')).toBeVisible()
+    for (const [name, href] of [
+      ['대화로 만들기', '/agents/new'],
+      ['직접 만들기', '/agents/new/manual'],
+      ['템플릿으로 만들기', '/agents/new/template'],
+    ]) {
+      const link = main.getByRole('link', { name, exact: true })
+      await expect(link).toBeVisible()
+      await expect(link).toHaveAttribute('href', href)
+    }
 
     expect(errors.console).toEqual([])
     expect(errors.network).toEqual([])
@@ -438,7 +445,7 @@ test.describe('Smoke Test - Dialogs', () => {
 
     await expect(page.getByRole('tab', { name: '대화로 수정하기' })).toBeVisible()
     await expect(page.getByRole('heading', { name: '일정 관리 도우미 수정' })).toBeVisible()
-    await expect(page.getByText('자연어로 에이전트를 수정하세요')).toBeVisible()
+    await expect(page.getByText('예시를 누르면 채팅창에 입력돼요.', { exact: true })).toBeVisible()
 
     expect(errors.console).toEqual([])
     expect(errors.network).toEqual([])
