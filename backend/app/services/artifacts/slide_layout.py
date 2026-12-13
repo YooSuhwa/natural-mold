@@ -1,4 +1,4 @@
-"""Validate only the plain text slides generated from the fixed Office template."""
+"""Validate the text and column chart slides generated from the fixed Office template."""
 
 import io
 import re
@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from defusedxml import ElementTree
 
-from app.services.artifacts import office_checks, office_fields
+from app.services.artifacts import office_checks, office_fields, slide_charts
 
 UNIT = 9525
 BOX = re.compile(
@@ -26,7 +26,9 @@ def expected_box(index: int) -> bytes:
     ).encode()
 
 
-def corrections(parts: dict[str, bytes], pages: list[list[str]]) -> dict[str, bytes]:
+def corrections(
+    parts: dict[str, bytes], pages: list[tuple[list[str], slide_charts.SlideChart | None]]
+) -> dict[str, bytes]:
     root = ElementTree.fromstring(parts["ppt/presentation.xml"])
     size = root.find("{*}sldSz")
     if size is None or (size.get("cx"), size.get("cy")) != ("12192000", "6858000"):
@@ -38,7 +40,8 @@ def corrections(parts: dict[str, bytes], pages: list[list[str]]) -> dict[str, by
     if len(order) != len(pages) or len(root.findall("{*}sldIdLst/{*}sldId")) != len(pages):
         raise ValueError("Slide count mismatch")
     changes = {}
-    for path, lines in zip(order, pages, strict=True):
+    chart_count = 0
+    for path, (lines, chart) in zip(order, pages, strict=True):
         raw = parts[path]
         slide = ElementTree.fromstring(raw)
         tree = slide.find("{*}cSld/{*}spTree")
@@ -46,6 +49,7 @@ def corrections(parts: dict[str, bytes], pages: list[list[str]]) -> dict[str, by
             "nvGrpSpPr",
             "grpSpPr",
             *(["sp"] * len(lines)),
+            *(["graphicFrame"] if chart else []),
         ]:
             raise ValueError("Unexpected slide elements")
         shapes = tree.findall("{*}sp")
@@ -70,6 +74,21 @@ def corrections(parts: dict[str, bytes], pages: list[list[str]]) -> dict[str, by
                 "y": str(box["y"] * UNIT),
             } or extent.attrib != {"cx": str(box["w"] * UNIT), "cy": str(box["h"] * UNIT)}:
                 matches = False
+        if chart:
+            chart_count += 1
+            frame = slide_charts.one(tree, "graphicFrame")
+            slide_charts.verify(parts, path, frame, chart_count, chart)
+            spec = chart.spec()
+            coords = (
+                f'<p:xfrm><a:off x="{spec["x"] * UNIT}" y="{spec["y"] * UNIT}"/>'
+                f'<a:ext cx="{spec["w"] * UNIT}" cy="{spec["h"] * UNIT}"/></p:xfrm>'
+            ).encode()
+            frames = slide_charts.BOX.findall(raw)
+            if len(frames) != 1 or len(slide_charts.one(frame, "xfrm")) != 2:
+                raise ValueError("Unsupported chart position")
+            if frames[0] != coords:
+                raw = slide_charts.BOX.sub(coords, raw)
+                changes[path] = raw
         if matches:
             continue
         if len(BOX.findall(raw)) != len(lines):
@@ -79,10 +98,13 @@ def corrections(parts: dict[str, bytes], pages: list[list[str]]) -> dict[str, by
         if fixed == raw:
             raise ValueError("Ambiguous slide layout")
         changes[path] = fixed
+    for prefix, ending in [("ppt/charts/", ".xml"), ("ppt/embeddings/", ".xlsx")]:
+        if sum(k.startswith(prefix) and k.endswith(ending) for k in parts) != chart_count:
+            raise ValueError("Unexpected chart count")
     return changes
 
 
-def restore(data: bytes, pages: list[list[str]]) -> bytes:
+def restore(data: bytes, pages: list[tuple[list[str], slide_charts.SlideChart | None]]) -> bytes:
     parts = office_checks.check_office(data, "pptx")
     changes = corrections(parts, pages)
     if not changes:

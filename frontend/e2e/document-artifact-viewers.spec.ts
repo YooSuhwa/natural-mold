@@ -880,7 +880,19 @@ test.describe('Document artifact viewers', () => {
         kind: 'pptx',
         slides: [
           { title: '서울', lines: ['120건'] },
-          { title: '대전', lines: ['85건'] },
+          {
+            title: '대전',
+            lines: ['85건'],
+            ...(test.info().config.metadata.slides
+              ? {
+                  chart: {
+                    name: '수량',
+                    categories: ['서울', '대전', '부산'],
+                    values: [120, 85, 36],
+                  },
+                }
+              : {}),
+          },
           { title: '부산', lines: ['36건'] },
         ],
       },
@@ -957,6 +969,24 @@ test.describe('Document artifact viewers', () => {
               ),
             )
             .toBe(true)
+          await expect
+            .poll(() =>
+              canvas.evaluate((element) => {
+                const c = element as HTMLCanvasElement
+                const ctx = c.getContext('2d')
+                if (!ctx) return []
+                const data = ctx.getImageData(0, 0, c.width, c.height).data
+                return [0.19, 0.42, 0.66].map((ratio) => {
+                  let height = 0
+                  for (let y = Math.round(c.height * 0.3); y < c.height * 0.8; y++) {
+                    const i = 4 * (y * c.width + Math.round(c.width * ratio))
+                    if (data[i] > data[i + 1] + 75 && data[i] > data[i + 2] + 75) height++
+                  }
+                  return Math.round((height * 100) / c.height)
+                })
+              }),
+            )
+            .toEqual([expect.closeTo(36, -1), expect.closeTo(25, -1), expect.closeTo(11, -1)])
           await previous.click()
           await expect(previous).toBeDisabled()
           await expect

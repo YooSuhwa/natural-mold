@@ -69694,6 +69694,16 @@
     "Slide": {
       "additionalProperties": false,
       "properties": {
+        "chart": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SlideChart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "lines": {
           "items": {
             "maxLength": 30,
@@ -69719,6 +69729,48 @@
         "lines"
       ],
       "title": "Slide",
+      "type": "object"
+    },
+    "SlideChart": {
+      "additionalProperties": false,
+      "properties": {
+        "categories": {
+          "items": {
+            "maxLength": 10,
+            "minLength": 1,
+            "pattern": "^[가-힣a-zA-Z0-9_-]+$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 2,
+          "title": "Categories",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 10,
+          "minLength": 1,
+          "pattern": "^[가-힣a-zA-Z0-9_-]+$",
+          "title": "Name",
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "maximum": 999999.0,
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "maxItems": 6,
+          "minItems": 2,
+          "title": "Values",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "categories",
+        "values"
+      ],
+      "title": "SlideChart",
       "type": "object"
     },
     "Slides": {

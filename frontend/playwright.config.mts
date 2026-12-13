@@ -47,7 +47,7 @@ if (requireEngines && (e2eProject !== 'scripted-full' ||
 }
 const documentEditorEnv = e2eLane === 'scripted' && e2eProject === 'scripted-full'
   ? { ARTIFACT_REVISIONS: 'true', DOCUMENT_EDITOR_ENABLED: 'true',
-    ...(office && hangul ? { DOCUMENT_ENGINE_IMAGE: office, DOCUMENT_HANGUL_IMAGE: hangul, DOCUMENT_WORD_IMPORT_ENABLED: 'true', DOCUMENT_SHEET_CHARTS_ENABLED: String(sheetCharts), DOCUMENT_HANGUL_IMPORT_ENABLED: String(hangulImport), DOCUMENT_HANGUL_PDF_ENABLED: String(hangulPdf), DOCUMENT_READ_V2:'true', DOCUMENT_PARSE_FORMATS: 'pptx,docx,xlsx,hwp,hwpx' } : {}) }
+    ...(office && hangul ? { DOCUMENT_ENGINE_IMAGE: office, DOCUMENT_HANGUL_IMAGE: hangul, DOCUMENT_WORD_IMPORT_ENABLED: 'true', DOCUMENT_SHEET_CHARTS_ENABLED: String(sheetCharts), DOCUMENT_SLIDE_CHARTS_ENABLED: String(slides), DOCUMENT_HANGUL_IMPORT_ENABLED: String(hangulImport), DOCUMENT_HANGUL_PDF_ENABLED: String(hangulPdf), DOCUMENT_READ_V2:'true', DOCUMENT_PARSE_FORMATS: 'pptx,docx,xlsx,hwp,hwpx' } : {}) }
   : undefined
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]

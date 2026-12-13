@@ -5,6 +5,7 @@ from zipfile import ZipFile
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from app.config import settings
 from app.services.artifacts import document_engine, office_checks, office_generation
@@ -359,3 +360,87 @@ async def test_repair_only_misplaced_slide_boxes(request_body, monkeypatch):
     monkeypatch.setattr(document_engine, "run", AsyncMock(return_value=wrong_title))
     with pytest.raises(HTTPException, match="DOCUMENT_VALIDATION_FAILED"):
         await office_generation.build_document(request)
+
+
+def chart_slides():
+    slides = [dict(slide) for slide in SPECS[1]["slides"]]
+    slides[1]["chart"] = {
+        "name": "수량",
+        "categories": ["서울", "대전", "부산"],
+        "values": [120, 85, 36],
+    }
+    return {"kind": "pptx", "slides": slides}
+
+
+@pytest.mark.asyncio
+async def test_slide_chart_bounds_and_saved_requests(request_body, monkeypatch):
+    assert office_generation.Slides.model_validate(SPECS[1]).model_dump() == SPECS[1]
+    doc = chart_slides()
+    req = office_generation.OfficeRequest.model_validate({**request_body, "document": doc})
+    monkeypatch.setattr(settings, "document_slide_charts_enabled", False)
+    with pytest.raises(HTTPException, match="DOCUMENT_ENGINE_UNAVAILABLE"):
+        await office_generation.build_document(req)
+    item = doc["slides"][1]
+    for change in (
+        {"values": [1]},
+        {"values": [1, True, 3]},
+        {"categories": ["서울", "서울", "부산"]},
+    ):
+        with pytest.raises(ValidationError):
+            office_generation.Slide.model_validate({**item, "chart": {**item["chart"], **change}})
+    with pytest.raises(ValidationError):
+        office_generation.Slide.model_validate({**item, "lines": ["내용", "겹침"]})
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DOCUMENT_ENGINE_IMAGE"), reason="Requires GenOffice")
+@pytest.mark.asyncio
+async def test_repair_slide_chart_position_and_reject_stale_data(request_body, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_slide_charts_enabled", True)
+    monkeypatch.setattr(settings, "document_engine_image", os.environ["TEST_DOCUMENT_ENGINE_IMAGE"])
+    request = office_generation.OfficeRequest.model_validate(
+        {**request_body, "document": chart_slides()}
+    )
+    data = await office_generation.build_document(request)
+    original = office_checks.check_office(data, "pptx")
+
+    def pack(parts):
+        buf = io.BytesIO()
+        with ZipFile(buf, "w") as z:
+            for k, v in parts.items():
+                z.writestr(k, v)
+        return buf.getvalue()
+
+    path = "ppt/slides/slide2.xml"
+    for position in [b"428625", b"6858000"]:
+        bad = pack(
+            {**original, path: original[path].replace(b'y="2266950"', b'y="' + position + b'"')}
+        )
+        with pytest.raises(ValueError, match="layout"):
+            office_generation.verify(request, bad)
+        monkeypatch.setattr(document_engine, "run", AsyncMock(return_value=bad))
+        fixed = await office_generation.build_document(request)
+        assert office_checks.check_office(fixed, "pptx") == original
+    book = "ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx"
+    sheet = "xl/worksheets/sheet1.xml"
+    nested = office_checks.read_package(original[book])
+    nested[sheet] = nested[sheet].replace(b">120<", b">130<")
+    for path, changed in [
+        (book, pack(nested)),
+        *[
+            (k, original[k].replace(a, b))
+            for k, a, b in [
+                ("ppt/charts/chart1.xml", b">120<", b">130<"),
+                ("ppt/charts/chart1.xml", b"$B$4", b"$B$5"),
+                ("ppt/slides/_rels/slide2.xml.rels", b'Id="rId2"', b'Id="rId9"'),
+            ]
+        ],
+    ]:
+        assert changed != original[path]
+        monkeypatch.setattr(
+            document_engine, "run", AsyncMock(return_value=pack({**original, path: changed}))
+        )
+        with pytest.raises(HTTPException, match="DOCUMENT_VALIDATION_FAILED"):
+            await office_generation.build_document(request)

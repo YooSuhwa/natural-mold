@@ -14,6 +14,7 @@ from app.authz.org_context import OrgContext
 from app.config import settings
 from app.schemas.document_editing import EditorInput
 from app.services.artifacts import document_engine, document_output, office_checks, slide_layout
+from app.services.artifacts.slide_charts import SlideChart
 from app.services.document_jobs import DOCUMENT_MIMES, document_mime
 
 Text = Annotated[str, Field(min_length=1, max_length=500, pattern=r"^[^\x00-\x1f]+$")]
@@ -53,13 +54,21 @@ class Slide(EditorInput):
     title: Annotated[Text, Field(max_length=22)]
     lines: list[Annotated[Text, Field(max_length=30)]] = Field(min_length=1, max_length=5)
 
+    chart: SlideChart | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def fit_chart(self):
+        if self.chart and len(self.lines) > 1:
+            raise ValueError("Chart slides have one caption")
+        return self
+
 
 class Slides(EditorInput):
     kind: Literal["pptx"]
     slides: list[Slide] = Field(min_length=1, max_length=30)
 
-    def pages(self) -> list[list[str]]:
-        return [[slide.title, *slide.lines] for slide in self.slides]
+    def pages(self) -> list[tuple[list[str], SlideChart | None]]:
+        return [([slide.title, *slide.lines], slide.chart) for slide in self.slides]
 
 
 class Formula(EditorInput):
@@ -146,6 +155,8 @@ def page(slide: Slide) -> dict:
                 ],
             }
         )
+    if slide.chart:
+        elements.append(slide.chart.spec())
     return {"background": "#FFFFFF", "elements": elements}
 
 
@@ -289,6 +300,12 @@ async def build_document(body: OfficeRequest) -> bytes:
     source, payload = prepare(body)
     doc = body.document
     if isinstance(doc, Sheet) and doc.chart and not settings.document_sheet_charts_enabled:
+        raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
+    if (
+        isinstance(doc, Slides)
+        and any(slide.chart for slide in doc.slides)
+        and not settings.document_slide_charts_enabled
+    ):
         raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
     image = settings.document_engine_image
     result = await document_engine.run("create", source, ext, payload)
