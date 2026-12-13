@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -37,6 +38,7 @@ export function RunDetailClient({ workflowId, runId }: { workflowId: string; run
   if (run.isError) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
+        <h1 className="sr-only">{t('detailTitle')}</h1>
         <ApiErrorState error={run.error} onRetry={() => void run.refetch()} />
       </div>
     )
@@ -57,6 +59,8 @@ export function RunDetailClient({ workflowId, runId }: { workflowId: string; run
 }
 
 function RunBody({ workflowId, run }: { workflowId: string; run: WorkflowRunDetail }) {
+  const locale = useLocale()
+
   const t = useTranslations('workflows.runs')
   const tk = useTranslations('workflows')
   const version = useWorkflowVersion(workflowId, run.version_no)
@@ -93,7 +97,7 @@ function RunBody({ workflowId, run }: { workflowId: string; run: WorkflowRunDeta
               {run.parent_agent_id ? (
                 <Link
                   href={`/agents/${run.parent_agent_id}/conversations/${run.parent_conversation_id}`}
-                  className="text-primary-strong underline"
+                  className="text-primary-strong-text underline"
                 >
                   {t('fromChat')}
                 </Link>
@@ -106,7 +110,7 @@ function RunBody({ workflowId, run }: { workflowId: string; run: WorkflowRunDeta
             {t('meta', {
               id: run.id.slice(0, 8),
               version: run.version_no ?? '-',
-              time: formatDisplayDateTime(run.created_at),
+              time: formatDisplayDateTime(run.created_at, { locale }),
             })}
           </p>
           {run.error_message ? (

@@ -2,16 +2,17 @@
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
-import { toast } from 'sonner'
-
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { ApiError } from '@/lib/api/client'
-import { useDecideApproval } from '@/lib/hooks/use-approvals'
 
-export function AskAnswerForm({ requestId }: { requestId: string }) {
+export function AskAnswerForm({
+  onAnswer,
+  busy,
+}: {
+  onAnswer: (text: string) => void
+  busy: boolean
+}) {
   const t = useTranslations('workflows.ask')
-  const decide = useDecideApproval()
   const [answer, setAnswer] = useState('')
   const text = answer.trim()
   return (
@@ -19,25 +20,19 @@ export function AskAnswerForm({ requestId }: { requestId: string }) {
       className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!text) return
-        decide.mutate(
-          { id: requestId, decisions: [{ type: 'approve', message: text }] },
-          {
-            onError: (error) =>
-              toast.error(error instanceof ApiError ? error.message : t('failed')),
-          },
-        )
+        if (text && !busy) onAnswer(text)
       }}
     >
       <Textarea
         rows={3}
         maxLength={2000}
         value={answer}
+        disabled={busy}
         aria-label={t('answer')}
         placeholder={t('placeholder')}
         onChange={(event) => setAnswer(event.target.value)}
       />
-      <Button type="submit" size="sm" className="self-start" disabled={!text || decide.isPending}>
+      <Button type="submit" size="sm" className="self-start" disabled={!text || busy}>
         {t('send')}
       </Button>
     </form>

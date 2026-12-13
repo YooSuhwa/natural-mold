@@ -61,7 +61,7 @@ function metadataForAction(
   }
 }
 
-function isAskUserRespondOnly(action: ActionRequest, reviewConfig: ReviewConfig): boolean {
+export function isAskUserRespondOnly(action: ActionRequest, reviewConfig: ReviewConfig): boolean {
   return (
     action.name === 'ask_user' &&
     reviewConfig.allowed_decisions.length === 1 &&

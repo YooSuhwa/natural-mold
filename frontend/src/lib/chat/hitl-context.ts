@@ -12,6 +12,8 @@ export interface HiTLContextValue {
     interruptId?: string | null,
   ) => Promise<void>
   canRespond?: boolean
+  deadlineFor?: (interruptId?: string | null, actionIndex?: number) => string | null | undefined
+  refreshPending?: () => void
   approvalGeneration?: string | null
   canRespondTo?: (interruptId?: string | null, actionIndex?: number) => boolean
   agentId?: string

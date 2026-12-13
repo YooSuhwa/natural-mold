@@ -2,6 +2,7 @@
 
 import { LockIcon, XIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { permissionToolName } from '@/lib/display/tool-labels'
 
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -102,9 +103,9 @@ export function ToolApprovalSettings({
         <h3 id="tool-approval-title" className="font-semibold">
           {t('title')}
         </h3>
-        <p className="moldy-ui-caption text-muted-foreground">{t('description')}</p>
+        <p className="text-xs text-muted-foreground">{t('description')}</p>
         {value === null ? (
-          <p className="moldy-ui-caption text-muted-foreground">{t('becomesCustom')}</p>
+          <p className="text-xs text-muted-foreground">{t('becomesCustom')}</p>
         ) : null}
       </div>
 
@@ -125,7 +126,7 @@ export function ToolApprovalSettings({
             </label>
           ))}
         </div>
-        <p className="moldy-ui-caption text-muted-foreground">{t('modesHint')}</p>
+        <p className="text-xs text-muted-foreground">{t('modesHint')}</p>
       </fieldset>
 
       <div className="flex flex-col gap-2">
@@ -147,7 +148,7 @@ export function ToolApprovalSettings({
         {parts.length > 0 ? (
           <>
             <h4 className="text-sm font-medium">{t('parts')}</h4>
-            <p className="moldy-ui-caption text-muted-foreground">{t('partsHint')}</p>
+            <p className="text-xs text-muted-foreground">{t('partsHint')}</p>
             <ul className="flex flex-col divide-y" aria-label={t('parts')}>
               {parts.map((part) => (
                 <ApprovalRow
@@ -160,7 +161,7 @@ export function ToolApprovalSettings({
             </ul>
           </>
         ) : null}
-        <p className="moldy-ui-caption text-muted-foreground">{t('effectiveHint')}</p>
+        <p className="text-xs text-muted-foreground">{t('effectiveHint')}</p>
         {unresolved.length > 0 ? (
           <div className="moldy-status-surface moldy-status-warn flex flex-col gap-2 rounded-md p-2">
             <p className="text-xs">{t('unresolvedHint')}</p>
@@ -203,11 +204,13 @@ function ApprovalRow({
   const kind = 'kind' in tool ? tool.kind : null
   const source = 'source' in tool ? tool.source : null
   const choice: ToolChoice = current?.mode ?? 'default'
-  const label = source ? `${tool.name} (${source})` : tool.name
+  const catalog = useTranslations('tool.catalog')
+  const name = kind ? tool.name : permissionToolName(tool.name, catalog)
+  const label = source ? `${name} (${source})` : name
   return (
     <li className="flex flex-col gap-2 py-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className={kind ? 'text-sm' : 'font-mono text-sm'}>{tool.name}</span>
+        <span className="text-sm wrap-anywhere">{name}</span>
         {source ? <span className="text-xs text-muted-foreground">{source}</span> : null}
         {kind ? <Badge variant="secondary">{t(`partKind.${kind}`)}</Badge> : null}
         {tool.level ? <Badge variant="outline">{t(`level.${tool.level}`)}</Badge> : null}
@@ -254,7 +257,7 @@ function ApprovalRow({
         </select>
       </div>
       {tool.allowed_modes && !tool.locked ? (
-        <p className="moldy-ui-caption text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t('companyAllows', {
             modes: tool.allowed_modes.map((item) => t(`toolMode.${item}`)).join(', '),
           })}

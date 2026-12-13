@@ -77,17 +77,19 @@ describe('ApprovalCard', () => {
           addResult,
         })
       }
+      const expiresAt = new Date(Date.now() + 1000).toISOString()
       const context: HiTLContextValue =
         mode !== 'legacy'
           ? {
               canRespond: true,
               approvalGeneration: 'timed-checkpoint',
+              deadlineFor: () => expiresAt,
               canRespondTo: (id, index) =>
                 id === 'timed' && (index === 0 || (mode === 'signed group' && index === 1)),
               registerDecision,
               onResumeDecisions,
             }
-          : { onResumeDecisions }
+          : { onResumeDecisions, deadlineFor: () => expiresAt }
       vi.useFakeTimers()
       try {
         render(
@@ -102,39 +104,15 @@ describe('ApprovalCard', () => {
             )}
           </HiTLContext.Provider>,
         )
-        if (mode === 'signed group') {
-          expect(screen.queryByText('0:01')).toBeNull()
-          expect(screen.getByRole('button', { name: 'approveAll' })).toBeEnabled()
-        } else {
-          expect(screen.getByText('0:01')).toBeVisible()
-        }
+        expect(screen.getAllByText('0:01')[0]).toBeVisible()
         await act(async () => {
           await vi.advanceTimersByTimeAsync(3000)
         })
-        if (mode !== 'legacy') {
-          if (mode === 'signed group') {
-            expect(screen.queryByText('expired')).toBeNull()
-            expect(screen.getByTestId('approval-group')).toHaveAttribute(
-              'data-hitl-pending-actions',
-              '2',
-            )
-          } else {
-            expect(screen.getByText('expired')).toBeVisible()
-          }
-          expect(onResumeDecisions).not.toHaveBeenCalled()
-          expect(registerDecision).not.toHaveBeenCalled()
-          expect(addResult).not.toHaveBeenCalled()
-        } else {
-          expect(screen.getByText('rejected')).toBeVisible()
-          expect(onResumeDecisions).toHaveBeenCalledExactlyOnceWith(
-            [{ type: 'reject', message: 'autoRejected' }],
-            'rejected',
-          )
-          expect(addResult).toHaveBeenCalledExactlyOnceWith({
-            decision: 'rejected',
-            reason: 'autoRejected',
-          })
-        }
+        expect(screen.getAllByText('expired')[0]).toBeVisible()
+        expect(screen.queryByRole('button', { name: 'approve' })).toBeNull()
+        expect(onResumeDecisions).not.toHaveBeenCalled()
+        expect(registerDecision).not.toHaveBeenCalled()
+        expect(addResult).not.toHaveBeenCalled()
       } finally {
         vi.useRealTimers()
       }
@@ -197,15 +175,9 @@ describe('ApprovalCard', () => {
     )
     const { rerender } = render(view(false, 'interrupt', 0))
     function expectLocked() {
-      for (const name of ['approve', 'edit', 'reject']) {
-        const action = screen.getByRole('button', { name })
-        expect(action).toBeDisabled()
-        action.click()
-      }
-      const consent = screen.getByRole('checkbox', { name: 'allowForSession' })
-      expect(consent).toBeDisabled()
-      consent.click()
-      expect(consent).not.toBeChecked()
+      for (const name of ['approve', 'edit', 'reject'])
+        expect(screen.queryByRole('button', { name })).toBeNull()
+      expect(screen.queryByRole('checkbox', { name: 'allowForSession' })).toBeNull()
       expect(registerDecision).not.toHaveBeenCalled()
       expect(onResumeDecisions).not.toHaveBeenCalled()
     }
@@ -270,6 +242,7 @@ describe('ApprovalCard', () => {
     await waitFor(() => expect(screen.getByTestId('approval-action-1')).toBeVisible())
     expect(registerDecision).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'approve' }))
+    fireEvent.click(await screen.findByTestId('approval-send-batch'))
     expect(await screen.findByText('allActionsCompleted')).toBeVisible()
     expect(registerDecision.mock.calls).toEqual([
       [0, { type: 'reject' }, 'rejected', 'interrupt'],
@@ -502,14 +475,9 @@ describe('ApprovalCard', () => {
     )
 
     expect(document.body.textContent).not.toContain('raw-secret-value')
-    expect(document.body.textContent).toContain('<redacted>')
-
-    fireEvent.click(screen.getByText('args'))
-    expect(document.body.textContent).not.toContain('raw-secret-value')
-    expect(document.body.textContent).toContain('prompt_tokens')
-
-    fireEvent.click(screen.getByText('edit'))
-    expect(document.body.textContent).not.toContain('raw-secret-value')
+    expect(document.body.textContent).not.toContain('prompt_tokens')
+    expect(document.body.textContent).not.toContain('create_docx')
+    expect(screen.queryByText('edit')).toBeNull()
   })
 
   it('renders tool args as a readable key/value list, not a raw JSON dump', () => {
@@ -530,12 +498,9 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    fireEvent.click(screen.getByText('args'))
-
-    expect(screen.getByText('file_path')).toBeInTheDocument()
+    expect(screen.queryByText('file_path')).toBeNull()
     expect(screen.getByText('report.md')).toBeInTheDocument()
-    expect(screen.getByText('overwrite')).toBeInTheDocument()
-    expect(screen.getByText('true')).toBeInTheDocument()
+    expect(screen.queryByText('overwrite')).toBeNull()
     expect(document.body.textContent).not.toContain('"file_path"')
     expect(document.body.textContent).not.toContain('{\n')
   })
@@ -562,7 +527,7 @@ describe('ApprovalCard', () => {
 
     expect(document.body.textContent).not.toContain('Tool execution requires approval')
     expect(document.body.textContent).not.toContain('Args: {')
-    expect(screen.getByText('execute_in_skill')).toBeInTheDocument()
+    expect(screen.getByText('builtins.execute_in_skill.name')).toBeInTheDocument()
   })
 
   it('names the skill in the headline instead of the generic execute_in_skill', () => {
@@ -586,7 +551,8 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    expect(screen.getByText('docx-document')).toBeInTheDocument()
+    expect(screen.getByText('builtins.document.name')).toBeInTheDocument()
+    expect(screen.queryByText('docx-document')).toBeNull()
     expect(document.body.textContent).not.toContain('execute_in_skill')
   })
 
@@ -619,13 +585,13 @@ describe('ApprovalCard', () => {
 
     fireEvent.click(screen.getByText('edit'))
 
-    const secretField = screen.getByLabelText('api_key') as HTMLInputElement
-    expect(secretField).toBeDisabled()
-    expect(secretField).toHaveValue('<redacted>')
-    expect(screen.getByLabelText('destination')).toBeDisabled()
-
-    fireEvent.change(screen.getByLabelText('file_path'), {
-      target: { value: '/runtime/updated.md' },
+    expect(screen.queryByLabelText('api_key')).toBeNull()
+    expect(screen.queryByLabelText('destination')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'approve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'reject' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'editAndApprove' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('fields.file_path'), {
+      target: { value: 'updated.md' },
     })
     fireEvent.click(screen.getByText('editAndApprove'))
 
@@ -649,7 +615,7 @@ describe('ApprovalCard', () => {
     })
   })
 
-  it('submits an edit without a tool name (backend fills it by index)', async () => {
+  it('never presents an unregistered command as an editable field', async () => {
     const registerDecision = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
     function ApprovalUnderTest() {
       return renderApproval({
@@ -671,21 +637,9 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    fireEvent.click(screen.getByText('edit'))
-    fireEvent.change(screen.getByLabelText('command'), {
-      target: { value: 'node new.cjs' },
-    })
-    fireEvent.click(screen.getByText('editAndApprove'))
-
-    await waitFor(() => {
-      expect(registerDecision).toHaveBeenCalledWith(
-        0,
-        { type: 'edit', edited_action: { args: { command: 'node new.cjs' } } },
-        'editApproved',
-        'interrupt-approval',
-      )
-    })
-    expect(screen.queryByText('invalidJson')).toBeNull()
+    expect(screen.queryByText('edit')).toBeNull()
+    expect(screen.queryByText('node old.cjs')).toBeNull()
+    expect(registerDecision).not.toHaveBeenCalled()
   })
 
   function renderCard(args: Record<string, unknown>, hitl?: Record<string, unknown>) {
@@ -740,6 +694,80 @@ describe('ApprovalCard', () => {
     expect(screen.getByText('approve')).toBeInTheDocument()
     expect(screen.getByText('edit')).toBeInTheDocument()
     expect(screen.getByText('reject')).toBeInTheDocument()
+    expect(screen.getAllByRole('button').map((node) => node.textContent)).toEqual([
+      'edit',
+      'reject',
+      'approve',
+    ])
+  })
+
+  it('keeps the draft and announces a failed rejection before explicit retry', async () => {
+    const onResumeDecisions = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('retry'))
+      .mockResolvedValue(undefined)
+    renderCard(
+      {
+        approval_id: 'rejection-failure',
+        tool_name: 'write_file',
+        tool_args: { file_path: 'report.md' },
+        allowed_decisions: ['approve', 'reject'],
+      },
+      { onResumeDecisions, refreshPending: vi.fn() },
+    )
+    fireEvent.click(screen.getByText('reject'))
+    const reason = () => screen.getByRole('textbox', { name: 'rejectReasonLabel' })
+    fireEvent.change(reason(), { target: { value: '수정이 필요해요' } })
+    fireEvent.click(screen.getByText('rejectConfirm'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('resumeFailed')
+    expect(reason()).toHaveValue('수정이 필요해요')
+    expect(reason()).toHaveFocus()
+    expect(screen.queryByText('approve')).toBeNull()
+    expect(onResumeDecisions).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText('rejectConfirm'))
+    expect(await screen.findByRole('status')).toHaveTextContent(/^rejected$/)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(onResumeDecisions).toHaveBeenCalledTimes(2)
+    expect(onResumeDecisions).toHaveBeenLastCalledWith(
+      [{ type: 'reject', message: '수정이 필요해요' }],
+      'rejected',
+    )
+  })
+
+  it.each([undefined, { decision: 'unknown' }, 'invalid'])(
+    'does not claim approval for a completed tool without a valid decision (%j)',
+    (result) => {
+      function Completed() {
+        return renderApproval({ args: {}, status: { type: 'complete' }, result })
+      }
+      render(<Completed />)
+      expect(screen.queryByText('approved')).toBeNull()
+    },
+  )
+
+  it('preserves a saved rejection without announcing the private reason', () => {
+    function Completed() {
+      return renderApproval({
+        args: {},
+        status: { type: 'complete' },
+        result: JSON.stringify({ decision: 'rejected', reason: 'private' }),
+      })
+    }
+    render(<Completed />)
+    expect(document.body).not.toHaveTextContent('private')
+    expect(screen.getByRole('status')).toHaveTextContent(/^rejected$/)
+    expect(screen.queryByText('approved')).toBeNull()
+  })
+
+  it('links to the original review route when no arguments are safe to show', () => {
+    renderCard({
+      approval_id: 'masked',
+      tool_name: 'unknown_operation',
+      tool_args: { internal: 'private-marker' },
+      allowed_decisions: ['approve', 'reject'],
+    })
+    expect(screen.getByRole('link', { name: 'reviewInbox' })).toHaveAttribute('href', '/approvals')
+    expect(document.body).not.toHaveTextContent('private-marker')
   })
 
   it('falls back to approve+reject (no edit) when allowed_decisions is missing', () => {
@@ -853,7 +881,60 @@ describe('ApprovalCard', () => {
     })
   })
 
-  it('shows one approval at a time and flushes the existing decision batch on the last step', async () => {
+  it.each(['expire', 'partial'])('guards final submission after %s', async (mode) => {
+    const registerDecision = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('retry'))
+      .mockResolvedValue(undefined)
+    const deadline = Date.now() + 50000
+    const view = (expired = false) => (
+      <HiTLContext.Provider
+        value={{
+          onResumeDecisions: vi.fn(),
+          registerDecision,
+          deadlineFor: (_, index) =>
+            new Date(expired && index === 1 ? 1000 : deadline).toISOString(),
+        }}
+      >
+        <GroupedApprovalCard count={2}>
+          {[0, 1].map((index) => (
+            <div key={index}>
+              {renderApproval({
+                args: {
+                  approval_id: 'a' + index,
+                  tool_name: 'send_email',
+                  tool_args: {},
+                  hitl_action_index: index,
+                  hitl_total_actions: 2,
+                  hitl_interrupt_id: 'intr',
+                  allowed_decisions: ['approve', 'reject'],
+                },
+                status: { type: 'requires-action' },
+              })}
+            </div>
+          ))}
+        </GroupedApprovalCard>
+      </HiTLContext.Provider>
+    )
+    const { rerender } = render(view())
+    fireEvent.click(screen.getByTestId('approval-approve-all-button'))
+    const button = await screen.findByTestId('approval-send-batch')
+    if (mode === 'expire') {
+      rerender(view(true))
+      expect(button).toBeDisabled()
+      fireEvent.click(button)
+      expect(registerDecision).not.toHaveBeenCalled()
+    } else {
+      fireEvent.click(button)
+      await screen.findByRole('alert')
+      fireEvent.click(screen.getByTestId('approval-send-batch'))
+      await waitFor(() =>
+        expect(registerDecision.mock.calls.map((args) => args[0])).toEqual([0, 1, 1]),
+      )
+    }
+  })
+  it('shows one approval at a time and sends only after explicit confirmation', async () => {
     const registerDecision = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
     function Card({ index }: { index: number }) {
       return renderApproval({
@@ -889,6 +970,10 @@ describe('ApprovalCard', () => {
     fireEvent.click(
       within(screen.getByTestId('approval-action-1')).getByTestId('approval-approve-button'),
     )
+    const send = await screen.findByTestId('approval-send-batch')
+    expect(registerDecision).not.toHaveBeenCalled()
+    fireEvent.click(send)
+    fireEvent.click(send)
     await waitFor(() => expect(registerDecision).toHaveBeenCalledTimes(2))
     expect(registerDecision).toHaveBeenNthCalledWith(1, 0, { type: 'approve' }, 'approved', 'intr')
     expect(registerDecision).toHaveBeenNthCalledWith(2, 1, { type: 'approve' }, 'approved', 'intr')
@@ -933,21 +1018,18 @@ describe('ApprovalCard', () => {
 
     const group = screen.getByTestId('approval-group')
     fireEvent.click(screen.getByTestId('approval-approve-all-button'))
-
+    const send = await screen.findByTestId('approval-send-batch')
+    expect(registerDecision).not.toHaveBeenCalled()
+    fireEvent.click(send)
     await waitFor(() => {
       expect(registerDecision).toHaveBeenCalledWith(0, { type: 'approve' }, 'approved', 'intr')
       expect(registerDecision).toHaveBeenCalledWith(1, { type: 'approve' }, 'approved', 'intr')
     })
-    await waitFor(() => {
-      expect(group).toHaveAttribute('data-hitl-pending-actions', '1')
-    })
-    expect(screen.getByText('pendingCount')).toBeInTheDocument()
+    expect(screen.getByTestId('approval-send-batch')).toBeDisabled()
     expect(screen.queryByText('allActionsCompleted')).toBeNull()
 
     resolveActionZero?.()
-    await waitFor(() => {
-      expect(group).toHaveAttribute('data-hitl-pending-actions', '1')
-    })
+    expect(screen.getByTestId('approval-send-batch')).toBeDisabled()
     expect(screen.queryByText('allActionsCompleted')).toBeNull()
 
     resolveActionOne?.()
@@ -955,6 +1037,39 @@ describe('ApprovalCard', () => {
       expect(screen.getByText('allActionsCompleted')).toBeInTheDocument()
     })
     expect(group).toHaveAttribute('data-hitl-pending-actions', '0')
+  })
+
+  it('keeps a rejected item draft after the entire batch fails', async () => {
+    const onResumeDecisions = vi.fn().mockRejectedValueOnce(new Error('retry'))
+    const item = (index: number) =>
+      renderApproval({
+        args: {
+          approval_id: 'row' + index,
+          tool_name: 'write_file',
+          tool_args: { file_path: 'report.md' },
+          hitl_action_index: index,
+          hitl_total_actions: 2,
+          hitl_interrupt_id: 'intr',
+          allowed_decisions: ['approve', 'reject'],
+        },
+        status: { type: 'requires-action' },
+      })
+    render(
+      <HiTLContext.Provider value={{ onResumeDecisions }}>
+        <GroupedApprovalCard count={2}>
+          {item(0)}
+          {item(1)}
+        </GroupedApprovalCard>
+      </HiTLContext.Provider>,
+    )
+    fireEvent.click(screen.getAllByText('reject')[0])
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '먼저 확인해 주세요' } })
+    fireEvent.click(screen.getByText('rejectConfirm'))
+    fireEvent.click(await screen.findByRole('button', { name: 'approve' }))
+    fireEvent.click(await screen.findByTestId('approval-send-batch'))
+    await screen.findByRole('alert')
+    expect(await screen.findByRole('textbox')).toHaveValue('먼저 확인해 주세요')
+    expect(onResumeDecisions).toHaveBeenCalledTimes(1)
   })
 
   it('retries the full coordinator batch after the final grouped approval resume fails', async () => {
@@ -998,7 +1113,7 @@ describe('ApprovalCard', () => {
     const group = screen.getByTestId('approval-group')
     const approveAll = screen.getByTestId('approval-approve-all-button')
     fireEvent.click(approveAll)
-
+    fireEvent.click(await screen.findByTestId('approval-send-batch'))
     expect(await screen.findByRole('alert')).toHaveTextContent('resumeFailed')
     await waitFor(() => {
       expect(group).toHaveAttribute('data-hitl-pending-actions', '2')
@@ -1015,7 +1130,7 @@ describe('ApprovalCard', () => {
     )
 
     fireEvent.click(approveAll)
-
+    fireEvent.click(await screen.findByTestId('approval-send-batch'))
     await waitFor(() => {
       expect(onResumeDecisions).toHaveBeenCalledTimes(2)
       expect(screen.getByText('allActionsCompleted')).toBeInTheDocument()
@@ -1034,8 +1149,8 @@ describe('ApprovalCard', () => {
       return renderApproval({
         args: {
           approval_id: `intr:${index}`,
-          tool_name: 'execute_in_skill',
-          tool_args: { command: `cmd-${index}` },
+          tool_name: 'write_file',
+          tool_args: { file_path: `report-${index}.md` },
           hitl_action_index: index,
           hitl_total_actions: 3,
           hitl_interrupt_id: 'intr',
@@ -1056,7 +1171,9 @@ describe('ApprovalCard', () => {
     )
 
     const group = screen.getByTestId('approval-group')
-    fireEvent.click(screen.getByTestId('approval-action-0').querySelectorAll('button')[2])
+    fireEvent.click(
+      within(screen.getByTestId('approval-action-0')).getByRole('button', { name: 'reject' }),
+    )
     fireEvent.click(screen.getByText('rejectConfirm'))
     await waitFor(() => {
       expect(group).toHaveAttribute('data-hitl-pending-actions', '2')
@@ -1064,6 +1181,7 @@ describe('ApprovalCard', () => {
     expect(registerDecision).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByText('edit'))
+    fireEvent.change(screen.getByLabelText('fields.file_path'), { target: { value: 'changed.md' } })
     fireEvent.click(screen.getByText('editAndApprove'))
     await waitFor(() => {
       expect(group).toHaveAttribute('data-hitl-pending-actions', '1')
@@ -1071,10 +1189,26 @@ describe('ApprovalCard', () => {
     expect(registerDecision).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByTestId('approval-approve-button'))
+    await screen.findByTestId('approval-send-batch')
+    expect(registerDecision).not.toHaveBeenCalled()
+    fireEvent.click(screen.getAllByText('changeChoice')[2])
+    fireEvent.click(await screen.findByRole('button', { name: 'reject' }))
+    fireEvent.click(screen.getByText('rejectConfirm'))
+    fireEvent.click(await screen.findByTestId('approval-send-batch'))
     await waitFor(() => {
       expect(screen.getByText('allActionsCompleted')).toBeInTheDocument()
     })
     expect(registerDecision).toHaveBeenCalledTimes(3)
+    expect(registerDecision.mock.calls).toEqual([
+      [0, { type: 'reject' }, 'rejected', 'intr'],
+      [
+        1,
+        { type: 'edit', edited_action: { name: 'write_file', args: { file_path: 'changed.md' } } },
+        'editApproved',
+        'intr',
+      ],
+      [2, { type: 'reject' }, 'rejected', 'intr'],
+    ])
     expect(group).toHaveAttribute('data-hitl-pending-actions', '0')
   })
 
@@ -1122,6 +1256,7 @@ describe('ApprovalCard', () => {
     )
 
     fireEvent.click(screen.getByText('rejectConfirm'))
+    fireEvent.click(await screen.findByTestId('approval-send-batch'))
     await waitFor(() => expect(registerDecision).toHaveBeenCalledTimes(2))
     expect(registerDecision).toHaveBeenCalledWith(0, { type: 'reject' }, 'rejected', 'intr')
     expect(registerDecision).toHaveBeenCalledWith(1, { type: 'approve' }, 'approved', 'intr')

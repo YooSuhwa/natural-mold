@@ -43,6 +43,8 @@ it('labels the exact pending projected room clock tool without rendering argumen
   expect(screen.getByText('실행 인자는 이 화면에서 숨겨요.')).toBeVisible()
   expect(document.body).not.toHaveTextContent('current_datetime')
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '결정 보내기' })).toBeDisabled()
+  await userEvent.setup().click(screen.getByRole('button', { name: '승인' }))
   await userEvent.setup().click(screen.getByRole('button', { name: '결정 보내기' }))
   expect(mutate).toHaveBeenCalledWith(
     { id: 'approval', decisions: [{ type: 'approve' }] },

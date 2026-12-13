@@ -1,6 +1,20 @@
 'use client'
 
+import { ConversationRecipient } from '@/components/shared/conversation-recipient'
+import { escapeWithin } from '@/lib/display/escape-within'
+
 import { useState } from 'react'
+import { hashKey } from '@tanstack/react-query'
+import { ApprovalSummary } from '@/components/shared/approval-summary'
+import {
+  displayAction,
+  publicArguments,
+  editedArguments,
+  validField,
+} from '@/lib/display/tool-labels'
+import { redactSensitiveRecord } from '@/lib/chat/sensitive-display'
+import { useRequestDecision } from '@/lib/hooks/use-request-decision'
+import { ConfirmRejection } from '@/components/approvals/confirm-rejection'
 import Link from 'next/link'
 import { useFormatter, useNow, useTranslations } from 'next-intl'
 import { toast } from 'sonner'
@@ -9,10 +23,8 @@ import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
 import { AskAnswerForm } from '@/features/workflows/components/ask-answer-form'
 import { ApiError } from '@/lib/api/client'
-import { useDecideApproval } from '@/lib/hooks/use-approvals'
 import type {
   ApprovalAction,
   ApprovalDecisionType,
@@ -20,12 +32,10 @@ import type {
   InboxDecision,
 } from '@/lib/types/approval'
 
-function argsText(value: unknown): string {
-  try {
-    return JSON.stringify(value ?? {}, null, 2)
-  } catch {
-    return String(value)
-  }
+function safeRecord(value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? redactSensitiveRecord(value as Record<string, unknown>)
+    : {}
 }
 
 function approvalHref(request: ApprovalView, conversationLink?: string | null): string | null {
@@ -40,26 +50,50 @@ function approvalHref(request: ApprovalView, conversationLink?: string | null): 
     : '/'
 }
 
-const DECISION_ORDER: readonly ApprovalDecisionType[] = ['approve', 'edit', 'reject']
+const DECISION_ORDER: readonly ApprovalDecisionType[] = ['edit', 'reject', 'approve']
 
-export function ApprovalRequestCard({
-  request,
-  title,
-  conversationLink,
-  checkingAccess = false,
-  onDecided,
-}: {
+interface Props {
   request: ApprovalView
   title?: string
   conversationLink?: string | null
   checkingAccess?: boolean
   onDecided?: () => void
-}) {
+}
+
+export function ApprovalRequestCard(props: Props) {
+  const { request } = props
+  return (
+    <RequestFields
+      key={hashKey([
+        request.id,
+        request.status,
+        request.attempt,
+        request.policy_version,
+        request.source,
+        request.room_id,
+        request.assignment_id,
+        request.actions,
+        request.expires_at,
+      ])}
+      {...props}
+    />
+  )
+}
+
+function RequestFields({
+  request,
+  title,
+  conversationLink,
+  checkingAccess = false,
+  onDecided,
+}: Props) {
+  const catalog = useTranslations('tool.catalog')
+  const approval = useTranslations('chat.approval')
+  const decide = useRequestDecision(request, checkingAccess)
+  const { expired, formatted, isUrgent, pending } = decide
   const t = useTranslations('approvals')
   const format = useFormatter()
   const now = useNow({ updateInterval: 60_000 })
-  const decide = useDecideApproval()
-  const pending = request.status === 'pending'
   const room = request.source === 'room'
   const onlyAction = request.actions.length === 1 ? request.actions[0] : undefined
   const projectedTool =
@@ -93,47 +127,81 @@ export function ApprovalRequestCard({
         ),
       }))
     : request.actions
-  const [choices, setChoices] = useState<ApprovalDecisionType[]>(() =>
-    actions.map((action) => (action.allowed_decisions.includes('approve') ? 'approve' : 'reject')),
+  const [choices, setChoices] = useState<Array<ApprovalDecisionType | null>>(() =>
+    actions.map(() => null),
   )
-  const [edits, setEdits] = useState<string[]>(() => actions.map((a) => argsText(a.args)))
+  const [edits, setEdits] = useState<Record<string, string>[]>(() => actions.map(() => ({})))
+  const reviews = actions.map((action) => {
+    const args = safeRecord(action.args)
+    if (
+      !room &&
+      request.kind === 'business' &&
+      ['workflow_approval', 'workflow_ask', 'workflow_unknown_check'].includes(action.name)
+    ) {
+      return {
+        args,
+        fields: [],
+        title: typeof args.title === 'string' ? args.title : t('source.workflow'),
+        description: typeof args.body === 'string' ? args.body : undefined,
+      }
+    }
+    const tool = displayAction(action.name, args, catalog)
+    return {
+      args,
+      fields: room ? [] : publicArguments(action.name, args, catalog),
+      title: room ? action.name : tool.display_name,
+      description: room ? undefined : tool.description,
+    }
+  })
   if (checkingAccess) return <Skeleton className="h-24 w-full" />
   const href = approvalHref(request, conversationLink)
 
-  const submit = (decisions: InboxDecision[]) =>
-    decide.mutate(
-      { id: request.id, decisions },
-      {
-        onSuccess: () => {
-          toast.success(t(room ? 'toast.roomDecided' : 'toast.decided'))
-          onDecided?.()
-        },
-        onError: (error) => {
-          const code = error instanceof ApiError ? error.code : ''
-          const known = ['approval_stale', 'approval_expired', 'agent_emergency_stopped']
-          toast.error(t(known.includes(code) ? `errors.${code}` : 'errors.generic'))
-        },
+  function submit(decisions: InboxDecision[]) {
+    if (decisions.some((d, i) => !actions[i]?.allowed_decisions.includes(d.type))) return
+    decide.submit(decisions, {
+      onSuccess: () => {
+        toast.success(t(room ? 'toast.roomDecided' : 'toast.decided'))
+        onDecided?.()
       },
-    )
+      onError: (error) => {
+        const code = error instanceof ApiError ? error.code : ''
+        if (code === 'approval_stale' || code === 'approval_expired') {
+          setChoices(actions.map(() => null))
+          setEdits(actions.map(() => ({})))
+        }
+        const known = ['approval_stale', 'approval_expired', 'agent_emergency_stopped']
+        toast.error(t(known.includes(code) ? `errors.${code}` : 'errors.generic'))
+      },
+    })
+  }
 
-  const built = (): InboxDecision[] | null => {
+  const build = (): InboxDecision[] | null => {
+    if (!pending || !actions.length) return null
     const decisions: InboxDecision[] = []
-    for (const [index, choice] of choices.entries()) {
+    for (const [i, choice] of choices.entries()) {
+      if (!choice || !actions[i].allowed_decisions.includes(choice)) return null
       if (choice !== 'edit') {
         decisions.push({ type: choice })
         continue
       }
-      try {
-        const parsed: unknown = JSON.parse(edits[index] ?? '{}')
-        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-        decisions.push({ type: 'edit', edited_action: { args: parsed as Record<string, unknown> } })
-      } catch {
-        return null
-      }
+      const review = reviews[i]
+      const args = editedArguments(review.args, review.fields, edits[i])
+      if (!args) return null
+      decisions.push({ type: 'edit', edited_action: { args } })
     }
     return decisions
   }
-
+  const built = build()
+  const single = !!onlyAction && !room
+  // Require a final review for masked or unidentifiable targets, even for one action.
+  const direct =
+    single &&
+    request.kind === 'tool' &&
+    reviews[0].fields.some(
+      (field) =>
+        ['to', 'file_path', 'path', 'query'].includes(field.field) &&
+        validField(field, field.value),
+    )
   return (
     <SettingsSectionCard
       title={title ?? (request.agent_name || t(room ? 'roomRequest' : 'unknownAgent'))}
@@ -141,11 +209,7 @@ export function ApprovalRequestCard({
       <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <Badge variant="outline">{t(`source.${request.source}`)}</Badge>
         <Badge variant={pending ? 'secondary' : 'outline'}>{t(`status.${request.status}`)}</Badge>
-        {pending ? (
-          <span>
-            {t('expires', { when: format.relativeTime(new Date(request.expires_at), now) })}
-          </span>
-        ) : request.decided_at ? (
+        {request.decided_at ? (
           <span>{format.relativeTime(new Date(request.decided_at), now)}</span>
         ) : null}
         {request.attempt > 1 ? <span>{t('attempt', { n: request.attempt })}</span> : null}
@@ -160,52 +224,160 @@ export function ApprovalRequestCard({
             : t(toolLabel ? 'roomClockPrivacy' : 'roomActionPrivacy')}
         </p>
       ) : null}
+      {request.status === 'pending' && expired && (
+        <p role="status">
+          {approval(decide.invalid ? 'deadlineUnknown' : 'expired')} ·{' '}
+          {approval('checkingDeadline')}
+        </p>
+      )}
       <ol className="space-y-3">
-        {actions.map((action, index) => (
-          <ActionRow
-            key={`${request.id}-${index}`}
-            action={action}
-            showArguments={!room}
-            pending={pending}
-            choice={choices[index] ?? 'reject'}
-            onChoice={(choice) =>
-              setChoices((current) => current.map((c, i) => (i === index ? choice : c)))
-            }
-            edit={edits[index] ?? ''}
-            onEdit={(text) =>
-              setEdits((current) => current.map((e, i) => (i === index ? text : e)))
-            }
-          />
-        ))}
+        {actions.map((action, index) => {
+          const review = reviews[index]
+          const editing = choices[index] === 'edit'
+          const choose = (choice: ApprovalDecisionType | null) => {
+            setChoices((current) => current.map((previous, i) => (i === index ? choice : previous)))
+            setEdits((current) => current.map((previous, i) => (i === index ? {} : previous)))
+          }
+          const allowed = DECISION_ORDER.filter(
+            (d) =>
+              action.allowed_decisions.includes(d) &&
+              (d !== 'edit' || review.fields.some((field) => field.editable)),
+          )
+          return (
+            <li key={index} className="space-y-2 rounded-lg border bg-background p-3">
+              <div
+                role="group"
+                aria-label={review.title}
+                {...escapeWithin(
+                  editing && !decide.isPending
+                    ? (row) => {
+                        choose(null)
+                        requestAnimationFrame(() =>
+                          row.querySelector<HTMLButtonElement>('[data-edit]')?.focus(),
+                        )
+                      }
+                    : undefined,
+                )}
+              >
+                {!room && pending && action.name === 'send_to_conversation' && (
+                  <ConversationRecipient id={review.args.conversation_id} />
+                )}
+                <ApprovalSummary
+                  title={review.title}
+                  description={review.description}
+                  fields={review.fields}
+                  onChange={
+                    editing && pending && !decide.isPending
+                      ? (next) =>
+                          setEdits((current) =>
+                            current.map((prev, i) => (i === index ? next : prev)),
+                          )
+                      : undefined
+                  }
+                  edits={edits[index]}
+                />
+                {pending && index === 0 && (
+                  <div role="timer" aria-live="off" className="mt-2 text-xs tabular-nums">
+                    {approval('expiresIn')} {formatted}
+                  </div>
+                )}
+                {pending && action.name !== 'workflow_ask' && (
+                  <div
+                    className="mt-3 flex flex-wrap gap-2"
+                    role="group"
+                    aria-label={t('decisionFor', { tool: review.title })}
+                  >
+                    {editing ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={decide.isPending}
+                        onClick={(event) => {
+                          const row = event.currentTarget.closest('li')
+                          choose(null)
+                          requestAnimationFrame(() =>
+                            row?.querySelector<HTMLButtonElement>('[data-edit]')?.focus(),
+                          )
+                        }}
+                      >
+                        {approval('approvalCancel')}
+                      </Button>
+                    ) : (
+                      allowed.map((value) =>
+                        single && value === 'reject' ? (
+                          <ConfirmRejection
+                            key={value}
+                            subject={review.title}
+                            reason={decide.rejectionReason}
+                            label={t('decision.reject')}
+                            busy={decide.isPending}
+                            onConfirm={(message) =>
+                              submit([message ? { type: 'reject', message } : { type: 'reject' }])
+                            }
+                          />
+                        ) : (
+                          <Button
+                            key={value}
+                            size="sm"
+                            disabled={decide.isPending}
+                            data-edit={value === 'edit' ? '' : undefined}
+                            variant={choices[index] === value ? 'default' : 'outline'}
+                            aria-pressed={
+                              direct && value === 'approve' ? undefined : choices[index] === value
+                            }
+                            onClick={() =>
+                              direct && value === 'approve'
+                                ? submit([{ type: 'approve' }])
+                                : choose(value)
+                            }
+                          >
+                            {t(`decision.${value}`)}
+                          </Button>
+                        ),
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+            </li>
+          )
+        })}
       </ol>
-      {pending && actions[0]?.name === 'workflow_ask' ? (
+      {pending && decide.unconfirmed && <p role="alert">{approval('unconfirmed')}</p>}
+      {pending && isUrgent && <p>{approval('oneMinute')}</p>}
+      {pending &&
+      actions[0]?.name === 'workflow_ask' &&
+      request.kind === 'business' &&
+      decide.canChoose('approve') ? (
         <div className="mt-4">
-          <AskAnswerForm requestId={request.id} />
+          <AskAnswerForm
+            busy={decide.isPending}
+            onAnswer={(message) => submit([{ type: 'approve', message }])}
+          />
         </div>
-      ) : pending ? (
+      ) : pending && (!direct || choices.includes('edit')) ? (
         <div className="mt-4 flex flex-wrap justify-end gap-2">
+          {!single &&
+            !choices.includes('edit') &&
+            actions.length > 0 &&
+            actions.every((action) => action.allowed_decisions.includes('reject')) && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={decide.isPending}
+                onClick={() => setChoices(actions.map(() => 'reject'))}
+              >
+                {t('rejectAll')}
+              </Button>
+            )}
           <Button
             size="sm"
-            variant="outline"
-            disabled={
-              decide.isPending || !actions.every((a) => a.allowed_decisions.includes('reject'))
-            }
-            onClick={() => submit(actions.map(() => ({ type: 'reject' })))}
-          >
-            {t('rejectAll')}
-          </Button>
-          <Button
-            size="sm"
-            disabled={
-              decide.isPending || !actions.every((a, i) => a.allowed_decisions.includes(choices[i]))
-            }
+            disabled={decide.isPending || !built}
             onClick={() => {
-              const decisions = built()
-              if (decisions === null) toast.error(t('errors.invalidArgs'))
-              else submit(decisions)
+              if (built) submit(built)
             }}
           >
-            {t('submit')}
+            {single && choices.includes('edit') ? approval('editAndApprove') : t('submit')}
           </Button>
         </div>
       ) : null}
@@ -217,70 +389,5 @@ export function ApprovalRequestCard({
         </div>
       ) : null}
     </SettingsSectionCard>
-  )
-}
-
-function ActionRow({
-  action,
-  showArguments,
-  pending,
-  choice,
-  onChoice,
-  edit,
-  onEdit,
-}: {
-  action: ApprovalAction
-  showArguments: boolean
-  pending: boolean
-  choice: ApprovalDecisionType
-  onChoice: (choice: ApprovalDecisionType) => void
-  edit: string
-  onEdit: (text: string) => void
-}) {
-  const t = useTranslations('approvals')
-  const allowed = DECISION_ORDER.filter((d) => action.allowed_decisions.includes(d))
-  return (
-    <li className="rounded-lg border bg-background p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <code className="text-sm font-medium">{action.name}</code>
-        {pending && action.name !== 'workflow_ask' ? (
-          <div
-            className="flex gap-1"
-            role="group"
-            aria-label={t('decisionFor', { tool: action.name })}
-          >
-            {allowed.map((decision) => (
-              <Button
-                key={decision}
-                size="xs"
-                variant={choice === decision ? 'default' : 'outline'}
-                aria-pressed={choice === decision}
-                onClick={() => onChoice(decision)}
-              >
-                {t(`decision.${decision}`)}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      {action.description ? (
-        <p className="mt-2 whitespace-pre-wrap text-xs text-muted-foreground">
-          {action.description}
-        </p>
-      ) : null}
-      {pending && choice === 'edit' ? (
-        <Textarea
-          className="mt-2 font-mono text-xs"
-          aria-label={t('editArgs', { tool: action.name })}
-          value={edit}
-          onChange={(event) => onEdit(event.target.value)}
-          rows={6}
-        />
-      ) : showArguments ? (
-        <pre className="mt-2 max-h-48 overflow-auto rounded bg-muted p-2 text-xs">
-          {argsText(action.args)}
-        </pre>
-      ) : null}
-    </li>
   )
 }

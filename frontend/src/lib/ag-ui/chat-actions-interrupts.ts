@@ -1,6 +1,14 @@
 'use client'
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { notifyApprovals, listenApprovals } from '@/lib/approval-attention'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react'
 import type {
   AgUiAssistantRuntime,
   AgUiInterrupt,
@@ -9,6 +17,7 @@ import type {
 import { authRequiredAttempt } from '@/lib/chat/auth-required-interrupt'
 import type { HiTLContextValue } from '@/lib/chat/hitl-context'
 import { standardPayloadFromInterrupt } from '@/lib/chat/interrupt-payload'
+import { isAskUserRespondOnly } from '@/lib/chat/standard-interrupt'
 import { useHitlDecisionController } from '@/lib/chat/langgraph-runtime/use-hitl-decision-controller'
 import type { Decision, StandardInterruptPayload } from '@/lib/types'
 
@@ -73,6 +82,7 @@ interface Options {
   readonly runtime: Runtime
   readonly conversationId: string
   readonly agentId: string
+  readonly refreshPending?: () => void
   readonly getReadyBatchKey: (native: readonly AgUiInterrupt[]) => string | null
 }
 
@@ -101,6 +111,7 @@ export function useAgUiHitlActions({
   conversationId,
   agentId,
   getReadyBatchKey,
+  refreshPending,
 }: Options): Required<HiTLContextValue> {
   const subscribe = useCallback((notify: () => void) => runtime.thread.subscribe(notify), [runtime])
   const getPending = useCallback(() => {
@@ -144,6 +155,16 @@ export function useAgUiHitlActions({
     return current
   }, [byId, getPending, getReadyBatchKey, owner, pending, readyBatchKey])
 
+  useEffect(() => {
+    if (!readyBatchKey) return
+    notifyApprovals('arrival')
+  }, [readyBatchKey])
+  useEffect(() => {
+    if (!readyBatchKey || !refreshPending) return
+    return listenApprovals((reason, peer) => {
+      if (peer && reason === 'decision') refreshPending()
+    })
+  }, [readyBatchKey, refreshPending])
   const submissions = useRef(new Set<string>())
   const respond = useCallback(
     async (responses: ReadonlyMap<string, { readonly decisions: Decision[] }>) => {
@@ -173,6 +194,7 @@ export function useAgUiHitlActions({
         await submission
       } finally {
         submissions.current.delete(key)
+        notifyApprovals('decision')
       }
     },
     [agentId, byId, conversationId, currentBatch, runtime],
@@ -205,6 +227,28 @@ export function useAgUiHitlActions({
     agentId,
     canRespond: readyBatchKey !== null,
     approvalGeneration: readyBatchKey,
+    refreshPending: refreshPending ?? finish,
+    deadlineFor: (id, index) => {
+      if (
+        !id ||
+        index === undefined ||
+        !Number.isInteger(index) ||
+        !byId.get(id)?.action_requests[index]
+      )
+        return undefined
+      const slot = pending.find((item) => item.id === id)
+      if (!slot || readyBatchKey === null) return undefined
+      if (slot.expiresAt !== undefined || slot.reason !== 'moldy.tool_approval')
+        return slot.expiresAt
+      // Middleware may wrap a question without creating an approval request.
+      // A mixed batch still requires its server deadline.
+      const payload = byId.get(id)
+      const questionsOnly = payload?.action_requests.every((action, i) => {
+        const review = payload.review_configs[i]
+        return review?.action_name === action.name && isAskUserRespondOnly(action, review)
+      })
+      return questionsOnly ? undefined : null
+    },
     canRespondTo: (interruptId, actionIndex) =>
       readyBatchKey !== null &&
       !!interruptId &&

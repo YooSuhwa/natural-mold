@@ -1,92 +1,82 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-const DEFAULT_TIMEOUT_S = 300
-const EXTEND_AMOUNT_S = 60
-const EXTEND_COOLDOWN_MS = 30_000
-const URGENT_THRESHOLD_S = 60
-
-export interface UseApprovalDeadlineOptions {
+interface DeadlineOptions {
   approvalId: string
-  initialTimeoutSeconds?: number
-  onExpire: () => void
+  expiresAt?: string | null
+  onExpire?: () => void
   active?: boolean
 }
 
-export interface UseApprovalDeadlineReturn {
-  remaining: number
-  isUrgent: boolean
-  formatted: string
-  extend: () => void
+// The server owns expiration. A missing optional time has no timer and a
+// required but unverified deadline (null) cannot authorize a response.
+export function parseDeadline(value: string | null | undefined) {
+  if (
+    !value ||
+    !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(
+      value,
+    )
+  )
+    return NaN
+  const date = value.slice(0, 10)
+  const midnight = Date.parse(date + 'T00:00:00Z')
+  if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== date)
+    return NaN
+  return Date.parse(value)
+}
+
+function formatClock(seconds: number) {
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const prefix = hours ? `${hours}:${String(minutes).padStart(2, '0')}` : minutes
+  return `${prefix}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 export function useApprovalDeadline({
   approvalId,
-  initialTimeoutSeconds,
+  expiresAt,
   onExpire,
   active = true,
-}: UseApprovalDeadlineOptions): UseApprovalDeadlineReturn {
-  const initial = initialTimeoutSeconds ?? DEFAULT_TIMEOUT_S
-  const deadlineRef = useRef<number | null>(null)
-  const lastExtendRef = useRef<number>(0)
-  const expiredFiredRef = useRef(false)
-  const onExpireRef = useRef(onExpire)
-  const [remaining, setRemaining] = useState<number>(initial)
+}: DeadlineOptions) {
+  const [now, setNow] = useState(Date.now)
+  const fired = useRef<string | null>(null)
+  const deadline = parseDeadline(expiresAt)
+  const hasDeadline = expiresAt !== undefined
+  const invalid = hasDeadline && !Number.isFinite(deadline)
+  const remaining = Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now) / 1000)) : 0
+  const expired = hasDeadline && remaining === 0
+  const id = JSON.stringify([approvalId, expiresAt])
 
   useEffect(() => {
-    onExpireRef.current = onExpire
-  }, [onExpire])
-
-  useEffect(() => {
-    deadlineRef.current = Date.now() + initial * 1000
-    lastExtendRef.current = 0
-    expiredFiredRef.current = false
-  }, [approvalId, initial])
-
-  useEffect(() => {
-    if (!active) return undefined
-
-    const tick = () => {
-      const deadline = deadlineRef.current
-      if (deadline === null) return
-      const next = Math.max(0, (deadline - Date.now()) / 1000)
-      setRemaining((prev) => (Math.ceil(prev) === Math.ceil(next) ? prev : next))
-      if (next <= 0 && !expiredFiredRef.current) {
-        expiredFiredRef.current = true
-        onExpireRef.current()
-      }
-    }
-    const start = setTimeout(tick, 0)
-    const id = setInterval(tick, 1000)
+    if (!active || expired || !Number.isFinite(deadline)) return
+    const tick = () => setNow(Date.now())
+    const first = setTimeout(tick, 0)
+    const interval = setInterval(tick, 1000)
+    const end = setTimeout(tick, Math.max(0, Math.min(deadline - Date.now(), 2147483647)))
+    document.addEventListener('visibilitychange', tick)
+    window.addEventListener('pageshow', tick)
     return () => {
-      clearTimeout(start)
-      clearInterval(id)
+      clearTimeout(first)
+      clearInterval(interval)
+      clearTimeout(end)
+      document.removeEventListener('visibilitychange', tick)
+      window.removeEventListener('pageshow', tick)
     }
-  }, [active, approvalId, initial])
+  }, [deadline, active, expired])
 
-  const extend = useCallback(() => {
-    if (!active) return
-    const now = Date.now()
-    if (now - lastExtendRef.current < EXTEND_COOLDOWN_MS) return
-    lastExtendRef.current = now
-    const current = deadlineRef.current ?? now
-    const base = Math.max(current, now)
-    deadlineRef.current = base + EXTEND_AMOUNT_S * 1000
-    expiredFiredRef.current = false
-  }, [active])
+  useEffect(() => {
+    if (!active || !expired || !onExpire || fired.current === id) return
+    fired.current = id
+    onExpire()
+  }, [active, expired, id, onExpire])
 
   return {
+    hasDeadline,
+    expired,
+    invalid,
     remaining,
-    isUrgent: active && remaining > 0 && remaining <= URGENT_THRESHOLD_S,
-    formatted: formatTime(remaining),
-    extend,
+    isUrgent: remaining > 0 && remaining <= 60,
+    formatted: hasDeadline ? formatClock(remaining) : '',
   }
-}
-
-function formatTime(seconds: number): string {
-  const total = Math.ceil(Math.max(0, seconds))
-  const m = Math.floor(total / 60)
-  const s = total % 60
-  return `${m}:${s.toString().padStart(2, '0')}`
 }

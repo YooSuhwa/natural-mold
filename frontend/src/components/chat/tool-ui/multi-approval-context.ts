@@ -4,6 +4,12 @@ import { createContext, useContext } from 'react'
 import type { Decision } from '@/lib/types'
 
 export interface MultiApprovalContextValue {
+  confirmed: (index: number) => boolean
+  completed: boolean
+  sending: boolean
+  revision: (index: number) => number
+  retryReason?: (index: number, id?: string | null) => string | undefined
+  changeChoice: (index: number) => void
   register: (actionIndex: number, approve: () => Promise<boolean>) => void
   unregister: (actionIndex: number) => void
   resolve: (actionIndex: number) => void

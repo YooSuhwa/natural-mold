@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useLocale } from 'next-intl'
 import { useTranslations } from 'next-intl'
 
 import { EmptyState } from '@/components/shared/empty-state'
@@ -16,6 +17,8 @@ import { useWorkflow, useWorkflowRuns } from '@/lib/hooks/use-workflows'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
 export function RunsPageClient({ workflowId }: { workflowId: string }) {
+  const locale = useLocale()
+
   const t = useTranslations('workflows.runs')
   const workflow = useWorkflow(workflowId)
   const runs = useWorkflowRuns(workflowId)
@@ -56,7 +59,7 @@ export function RunsPageClient({ workflowId }: { workflowId: string }) {
                   {run.version_no ? t('version', { version: run.version_no }) : null}
                 </span>
                 <span className="text-sm text-muted-foreground">
-                  {formatDisplayDateTime(run.created_at)}
+                  {formatDisplayDateTime(run.created_at, { locale })}
                 </span>
                 {run.started_from && run.started_from !== 'manual' ? (
                   <span className="moldy-status-surface moldy-status-info rounded-full px-2 py-0.5 text-xs">

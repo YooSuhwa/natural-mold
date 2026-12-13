@@ -21,6 +21,8 @@ vi.mock('@/lib/hooks/use-workflows', () => ({
 }))
 vi.mock('@/lib/hooks/use-approvals', () => ({
   useWorkflowRunApproval: (runId: string, _status: string, _node: string | null, on: boolean) => ({
+    isFetchedAfterMount: true,
+    fetchStatus: 'idle',
     data: on
       ? ((state.requests as { workflow_run_id: string }[]).find(
           (item) => item.workflow_run_id === runId,
@@ -52,9 +54,17 @@ function run(status: WorkflowRunDetail['status']): WorkflowRunDetail {
 function request(name: string) {
   return {
     id: 'req-1',
+    status: 'pending',
+    expires_at: new Date(Date.now() + 60000).toISOString(),
     kind: 'business',
     workflow_run_id: 'run-1',
-    actions: [{ name, args: { title: '결과를 알 수 없는 단계: 문의 분류', body: '확인하세요' } }],
+    actions: [
+      {
+        allowed_decisions: ['approve', 'reject'],
+        name,
+        args: { title: '결과를 알 수 없는 단계: 문의 분류', body: '확인하세요' },
+      },
+    ],
   }
 }
 
@@ -69,7 +79,16 @@ describe('RunDetailClient approval card', () => {
     await userEvent.click(screen.getByRole('button', { name: '다시 실행하고 계속' }))
     expect(state.decide.mock.calls[0][0]).toEqual({ id: 'req-1', decisions: [{ type: 'approve' }] })
     await userEvent.click(screen.getByRole('button', { name: '실패로 끝내기' }))
-    expect(state.decide.mock.calls[1][0]).toEqual({ id: 'req-1', decisions: [{ type: 'reject' }] })
+    expect(state.decide).toHaveBeenCalledTimes(1)
+  })
+  it('can reject a separate pending request', async () => {
+    state.run = run('unknown')
+    state.requests = [request('workflow_unknown_check')]
+    render(<RunDetailClient workflowId="wf-1" runId="run-1" />)
+    await userEvent.click(screen.getByRole('button', { name: '실패로 끝내기' }))
+    expect(state.decide).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '종료 확인' }))
+    expect(state.decide.mock.calls[0][0]).toEqual({ id: 'req-1', decisions: [{ type: 'reject' }] })
   })
 
   it('keeps the approval-node wording for an approval node', () => {
@@ -156,9 +175,17 @@ describe('RunDetailClient nodes plan', () => {
     state.requests = [
       {
         id: 'req-2',
+        status: 'pending',
+        expires_at: new Date(Date.now() + 60000).toISOString(),
         kind: 'business',
         workflow_run_id: 'run-1',
-        actions: [{ name: 'workflow_ask', args: { title: '확인 질문', body: '어느 지역인가요?' } }],
+        actions: [
+          {
+            allowed_decisions: ['approve'],
+            name: 'workflow_ask',
+            args: { title: '확인 질문', body: '어느 지역인가요?' },
+          },
+        ],
       },
     ]
     render(<RunDetailClient workflowId="wf-1" runId="run-1" />)

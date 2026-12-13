@@ -11,7 +11,9 @@ vi.mock('@/lib/api/approvals', () => ({
 }))
 
 function wrapper() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+  })
   return function Wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>
   }
@@ -25,6 +27,19 @@ describe('useWorkflowRunApproval', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
   })
   afterEach(() => vi.useRealTimers())
+
+  it('revalidates a waiting approval on immediate return even with a fresh cache', async () => {
+    const shared = wrapper()
+    const usePending = () => useWorkflowRunApproval('run-1', 'waiting', 'review', true)
+    list.mockResolvedValueOnce({ items: [request] }).mockResolvedValueOnce({ items: [] })
+    const first = renderHook(usePending, { wrapper: shared })
+    await waitFor(() => expect(first.result.current.data).toEqual(request))
+    first.unmount()
+    const again = renderHook(usePending, { wrapper: shared })
+    await waitFor(() => expect(again.result.current.isFetchedAfterMount).toBe(true))
+    expect(again.result.current.data).toBeNull()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
 
   it('keeps asking until the request of a run that just started waiting shows up', async () => {
     list.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [request] })
