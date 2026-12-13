@@ -26,10 +26,11 @@ import logging
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from sqlalchemy import update
+from sqlalchemy import and_, or_, true, update
 
 from app.agent_runtime.mcp_auth_errors import McpAuthError
 from app.credentials.mcp_oauth_step_up import ScopeStepUpBudget, merge_scopes, plan_scope_step_up
@@ -66,6 +67,11 @@ class McpAuthContext:
     run_source: str | None
     tenant_id: str | None
     definition_key: str | None = None
+    resource_type: str = "mcp_server"
+    """``tool``: a built-in tool's provider 401 (3-5); ``server_*`` then name the tool."""
+    credential_read_at: datetime | None = None
+    """When the run read the credential: a 401 marks it only if it is unchanged since, so a
+    stale token's 401 does not mark a credential another run has just refreshed."""
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> McpAuthContext | None:
@@ -150,7 +156,7 @@ def step_up_budget(scope: str) -> ScopeStepUpBudget:
 
 def _interrupt(error: McpAuthError, context: McpAuthContext, tool_name: str) -> dict[str, Any]:
     item = {
-        "resource_type": "mcp_server",
+        "resource_type": context.resource_type,
         "resource_id": context.server_id,
         "resource_name": context.server_name,
         "tool_names": [tool_name],
@@ -240,6 +246,7 @@ async def auth_error_result(
         "server_id": context.server_id if context else None,
         "credential_id": context.credential_id if context else None,
         "step_up_exhausted": exhausted,
+        "call_unsent": error.call_unsent,
         "interrupt": interrupt,
     }
     content = f"[MCP Auth Error] {tool_name}: {error.kind} (HTTP {error.status_code}): {detail}"
@@ -247,7 +254,11 @@ async def auth_error_result(
 
 
 async def mark_credential_auth_needed(context: McpAuthContext) -> None:
-    """``active`` → ``auth_needed`` on the run's credential (own session; best effort)."""
+    """``active`` → ``auth_needed`` on the run's credential (own session; best effort),
+    left as it is when it changed after ``credential_read_at`` (a write moves
+    ``updated_at``, a token refresh ``connection_kept_at``). The connection revision stays
+    (``Credential.connection_revision``): the mark records the token's state, as a refresh
+    does."""
 
     credential_id, tenant_id = _uuid(context.credential_id), _uuid(context.tenant_id)
     if credential_id is None or tenant_id is None:
@@ -256,12 +267,25 @@ async def mark_credential_auth_needed(context: McpAuthContext) -> None:
 
     invalidate_mcp_tool_cache(credential_id=str(credential_id))
     scope = SessionTenant(tenant_id)
+    read_at = context.credential_read_at
+    unchanged = (
+        and_(
+            Credential.updated_at <= read_at,
+            or_(Credential.connection_kept_at.is_(None), Credential.connection_kept_at <= read_at),
+        )
+        if read_at is not None
+        else true()
+    )
     try:
         async with tenant_session(scope, maker=async_session) as db:
             await db.execute(
                 update(Credential)
-                .where(Credential.id == credential_id, Credential.status == "active")
-                .values(status="auth_needed")
+                .where(Credential.id == credential_id, Credential.status == "active", unchanged)
+                .values(
+                    status="auth_needed",
+                    updated_at=Credential.updated_at,
+                    connection_kept_at=datetime.now(UTC).replace(tzinfo=None),
+                )
             )
             await db.commit()
     except Exception:

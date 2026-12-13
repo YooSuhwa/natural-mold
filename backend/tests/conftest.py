@@ -175,7 +175,7 @@ def _patch_conversation_run_worker_session(monkeypatch):
     monkeypatch.setattr("app.services.conversation_run_queue_worker.async_session", TestSession)
     monkeypatch.setattr("app.services.conversation_stream_service.async_session", TestSession)
     monkeypatch.setattr("app.services.skill_builder_finalize.async_session", TestSession)
-    monkeypatch.setattr("app.mcp.auth.async_session", TestSession)
+    monkeypatch.setattr("app.credentials.oauth_refresh.async_session", TestSession)
     monkeypatch.setattr("app.services.tool_connection_wait_worker.async_session", TestSession)
     monkeypatch.setattr("app.scheduler_tool_connection_waits.async_session", TestSession)
     monkeypatch.setattr("app.services.tool_connection_wait_cleanup.async_session", TestSession)

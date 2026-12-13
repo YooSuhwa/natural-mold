@@ -32,6 +32,7 @@ from app.authz.runtime_capability_scope import (
 )
 from app.authz.scoping import private_scope_predicate, private_scoped
 from app.authz.service import AuthzService
+from app.chat_recovery.identity import CONNECTION_REVISION
 from app.credentials.run_resolution import RunCredentialResolver
 from app.credentials.run_subject import subject_for_agent
 from app.mcp import review
@@ -210,6 +211,11 @@ async def build_tools_config(
                 "credentials": resolved.values.reveal() if resolved else None,
                 "credential_id": str(resolved.credential_id) if resolved else None,
                 "credential_destination": destination_config(resolved, identity, agent.user_id),
+                **(
+                    {CONNECTION_REVISION: resolved.connection_revision}
+                    if resolved and resolved.connection_revision
+                    else {}
+                ),
                 **room_connection_fields(context, tool, resolved),
                 **default_config(tool.approval_default),
                 **actor,

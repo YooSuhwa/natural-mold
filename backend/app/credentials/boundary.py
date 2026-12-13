@@ -10,7 +10,7 @@ Purposes and who judges them (11.3 table):
 * ``run`` — agent runs, through ``run_resolution`` (mode, binding and ``can_use``
   decided there).
 * ``redaction`` — read-only resolution for response masking; makes no decision.
-* ``refresh`` — OAuth refresh/authorization (``mcp/auth``, ``mcp/oauth``,
+* ``refresh`` — OAuth refresh/authorization (``credentials/oauth_refresh``,
   ``oauth_service``); the caller already holds the row it may use.
 * ``probe`` — tests, health checks and model discovery after the requester's
   ``credential#can_use``/``can_edit`` gate.
@@ -51,7 +51,11 @@ class SecretValues:
 
 @dataclass(frozen=True)
 class ResolvedCredential:
-    """One run's resolution of a tool/MCP server credential (11.3)."""
+    """One run's resolution of a tool/MCP server credential (11.3).
+
+    ``revision``: a room run's pin of the connection; ``connection_revision``: the same
+    for an OAuth credential whose tokens the platform refreshes, in every run (the
+    recovery pin of its tool, ``recovery_runtime_digest``)."""
 
     credential_id: uuid.UUID
     mode: CredentialMode
@@ -62,6 +66,7 @@ class ResolvedCredential:
     allowed_hosts: tuple[str, ...]
     values: SecretValues = field(repr=False)
     revision: str | None = None
+    connection_revision: str | None = None
 
 
 async def open_values(credential: Credential, purpose: DecryptPurpose) -> dict[str, Any]:

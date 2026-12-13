@@ -1267,7 +1267,7 @@ conversation_runs/sources.py	web_input_path	conversation_source == ROOM_SOURCE	w
 conversation_runs/sources.py	web_input_path	conversation_source in ('ui', 'draft') and runtime_profile == 'standard'	web
 credentials/company_use.py	company_credential_usable	run_source='CHAT'	credential
 credentials/run_resolution.py	RunCredentialResolver._company	self.db is None or not await company_credential_usable(self.db, credential, user_id=self.subject.account_user_id, org_id=ctx.org_id, tenant_id=ctx.tenant_id, run_source=self.subject.principal.run_source, authz=self.authz)	credential
-credentials/run_resolution.py	RunCredentialResolver._resolved	credential.updated_at.isoformat() if isinstance(self.subject.context, RoomExecutionContext) else None	credential
+credentials/run_resolution.py	RunCredentialResolver._resolved	credential.connection_revision if isinstance(self.subject.context, RoomExecutionContext) else None	credential
 credentials/run_subject.py	<module>	_SOURCES: dict[str, RunSource] = {'chat': 'CHAT', 'trigger': 'TRIGGER', 'channel': 'CHANNEL', 'subagent': 'SUBAGENT', 'workflow': 'WORKFLOW'}	credential
 credentials/run_subject.py	subject_for_agent	AgentRunSource.require(identity.source)	mapper
 credentials/run_subject.py	subject_for_agent	_SOURCES[AgentRunSource.require(identity.source)]	mapper

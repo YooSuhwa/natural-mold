@@ -23,7 +23,7 @@ from app.authz.conversation_run_scope import (
 )
 from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.worker_conversation_scope import WorkerConversationTarget, load_worker_conversation
-from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
+from app.chat_recovery.identity import ATTACHMENT_LOADER, pin_recovery_digest
 from app.chat_recovery.model_attempts import new_model_attempt_budget
 from app.config import settings
 from app.conversation_runs.room_controls import supports_room_controls
@@ -340,9 +340,7 @@ async def _transition_to_running(
             and run.tenant_id
         ):
             configure_run_steering(run, recovery_config)
-            digest = recovery_runtime_digest(recovery_config)
-            if digest is not None:
-                run.recovery_runtime_digest = digest
+            if pin_recovery_digest(run, recovery_config):
                 if recovery_config.attachment_inputs is not None:
                     run.metadata_json = {**(run.metadata_json or {}), ATTACHMENT_LOADER: 1}
                 if recovery_model_attempt_limit is not None:

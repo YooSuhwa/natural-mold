@@ -67,6 +67,12 @@ def wait_enabled() -> bool:
     return bool(settings.tool_connection_wait_enabled) and card_enabled()
 
 
+def runtime_enabled() -> bool:
+    """In-run changes (3-5's provider 401, 3-7's ``auth_rejected`` receipts): the runtime
+    flag, with the card flag on."""
+    return bool(settings.tool_connection_runtime_enabled) and card_enabled()
+
+
 def waitable(items: Sequence[Mapping[str, Any]]) -> bool:
     """Every requirement is one the request can wait for; transient trouble never is."""
     return bool(items) and all(item.get("reason") in WAITABLE for item in items)
@@ -211,14 +217,16 @@ def from_mcp_auth(
     required: bool = True,
     tool_names: Iterable[str] = (),
     phase: Phase = "admission",
+    resource_type: str = "mcp_server",
 ) -> dict[str, Any] | None:
-    """A failed MCP token refresh. A company credential (no owner) is not a requirement."""
+    """A failed MCP token refresh (``resource_type="tool"``: a built-in tool's, 3-5). A
+    company credential (no owner) is not a requirement."""
 
     if credential_user_id is None and not transient:
         return None
     return requirement(
         reason="transient" if transient else "expired",
-        resource_type="mcp_server",
+        resource_type=resource_type,
         resource_id=server_id,
         resource_name=server_name,
         subject_user_id=credential_user_id,

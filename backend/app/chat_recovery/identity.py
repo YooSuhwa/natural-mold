@@ -18,12 +18,13 @@ from dataclasses import fields
 from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from app.agent_runtime.middleware_registry import never_runs
+from app.agent_runtime.run_secrets import collect_secret_values
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_snapshot_catalog import (
     SnapshotCatalogBuilder,
@@ -35,8 +36,13 @@ from app.config import settings
 from app.guardrails.pinning import _snapshot
 from app.security import key_provider
 
+if TYPE_CHECKING:
+    from app.models.conversation_run import ConversationRun
+
 PREPARATION_DIGEST = "recovery_preparation_digest"
 ATTACHMENT_LOADER = "recovery_steer_attachment_loader"
+RUNTIME_DIGEST_VERSION = "recovery_runtime_digest_version"
+CONNECTION_REVISION = "credential_connection_revision"
 
 
 class RecoveryPolicyChanged(RuntimeError):
@@ -113,8 +119,22 @@ _SEPARATE_FIELDS = frozenset(
 )
 
 
-def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
-    """The authorized configuration before graph preparation, or None for an unpinnable run."""
+def _pinned_tool(entry: dict[str, Any], version: int) -> dict[str, Any]:
+    pinned = {key: value for key, value in entry.items() if key != CONNECTION_REVISION}
+    revision = entry.get(CONNECTION_REVISION)
+    if version == 2 and revision is not None:
+        pinned["credentials"] = {CONNECTION_REVISION: revision}
+    return pinned
+
+
+def recovery_runtime_digest(cfg: AgentConfig, *, version: int = 1) -> str | None:
+    """The authorized configuration before graph preparation, or None for an unpinnable run.
+
+    Version 2 (``pin_recovery_digest``) pins a tool's OAuth credential by its connection
+    revision instead of its token values: another run's token refresh of the same
+    connection does not stop a takeover, a reconnect or key change does. Version 1 hashes
+    the values, as runs pinned before version 2 were.
+    """
     attachments = cfg.attachment_inputs
     if (
         cfg.runtime_profile != "standard"
@@ -150,6 +170,12 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         for field in fields(cfg)
         if field.name not in _SEPARATE_FIELDS
     }
+    values["tools_config"] = [_pinned_tool(entry, version) for entry in cfg.tools_config]
+    redaction = set(cfg.secret_values)
+    if version == 2:
+        for entry in cfg.tools_config:
+            if entry.get(CONNECTION_REVISION) is not None:
+                redaction -= collect_secret_values(entry.get("credentials"))
     if cfg.room_instructions is not None:
         values["room_instructions"] = cfg.room_instructions
     if attachments is not None:
@@ -167,7 +193,7 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         "scope": _scope(cfg),
         "runtime_policy": [cfg.runtime_policy.source, cfg.runtime_policy.canonical_json],
         "tool_grants": sorted(cfg.tool_grants),
-        "redaction_values": sorted(cfg.secret_values),
+        "redaction_values": sorted(redaction),
         "guardrails": _snapshot(cfg.guardrail_rules, cfg.tool_risk, cfg.conversation_gate),
     }
     if room := cfg.room_execution:
@@ -184,6 +210,29 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         return recovery_digest(context.tenant_id, "config", material)
     except (TypeError, ValueError):
         return None
+
+
+def pin_recovery_digest(run: ConversationRun, cfg: AgentConfig) -> bool:
+    """Pin ``cfg`` on ``run`` for a later takeover (version 2); ``False`` for an
+    unpinnable run."""
+    digest = recovery_runtime_digest(cfg, version=2)
+    if digest is None:
+        return False
+    run.recovery_runtime_digest = digest
+    run.metadata_json = {**(run.metadata_json or {}), RUNTIME_DIGEST_VERSION: 2}
+    return True
+
+
+def recovery_digest_version(run: ConversationRun) -> int:
+    """The digest version ``run`` was pinned with (1 for runs pinned before version 2)."""
+    return 2 if (run.metadata_json or {}).get(RUNTIME_DIGEST_VERSION) == 2 else 1
+
+
+def recovery_pin_matches(run: ConversationRun, cfg: AgentConfig) -> bool:
+    """``cfg`` is what ``run`` pinned, in the digest version it was pinned with."""
+    version = recovery_digest_version(run)
+    pinned = run.recovery_runtime_digest
+    return bool(pinned) and recovery_runtime_digest(cfg, version=version) == pinned
 
 
 def _memo_hash(root: Path, virtual_path: str) -> str | None:

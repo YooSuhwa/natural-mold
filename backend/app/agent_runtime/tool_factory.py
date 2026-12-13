@@ -19,14 +19,16 @@ import logging
 import re
 import time
 import uuid as _uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from langchain_core.messages import ToolMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
 from langgraph.errors import GraphBubbleUp
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, Field, PrivateAttr, create_model
 
 from app.agent_runtime.recovery_read_tool import RecoverySafeReadTool
 from app.agent_runtime.temporal import (
@@ -593,6 +595,54 @@ def _build_tool_hook_context(
     )
 
 
+AuthRejection = Callable[[str, str | None], Awaitable[tuple[str, dict[str, Any]] | None]]
+"""``(tool name, run id)`` -> the auth error result ``(content, artifact)`` for the
+provider's 401, or ``None`` to fail as before."""
+
+
+class RegistryTool(StructuredTool):
+    """A registry tool. In a run whose connection guard asks for connections (3-5) the
+    guard arms it, and the provider's 401 becomes the same auth error result as an MCP
+    tool's instead of an exception.
+
+    Only a call that itself ends with the provider's 401 counts: any other failure, even
+    one raised after a 401, ends the call as before (the tool may have done more).
+    """
+
+    _auth_rejection: AuthRejection | None = PrivateAttr(default=None)
+
+    def on_auth_rejection(self, handler: AuthRejection) -> None:
+        self._auth_rejection = handler
+
+    async def ainvoke(
+        self,
+        input: Any,
+        config: RunnableConfig | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        try:
+            return await super().ainvoke(input, config=config, **kwargs)
+        except httpx.HTTPStatusError as exc:
+            call_id = input.get("id") if isinstance(input, dict) else None
+            if (
+                self._auth_rejection is None
+                or not isinstance(call_id, str)
+                or exc.response.status_code != 401
+            ):
+                raise
+            configurable = (config or {}).get("configurable", {})
+            run_id = configurable.get("moldy_run_id") if isinstance(configurable, dict) else None
+            result = await self._auth_rejection(
+                self.name, run_id if isinstance(run_id, str) else None
+            )
+            if result is None:
+                raise
+            content, artifact = result
+            return ToolMessage(
+                content, artifact=artifact, tool_call_id=call_id, name=self.name, status="error"
+            )
+
+
 def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
     """Translate a chat_service ``tools_config`` entry into a LangChain tool.
 
@@ -723,7 +773,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
     )
 
     args_schema = _build_runtime_args_schema(definition, stored_params)
-    tool = StructuredTool.from_function(
+    tool = RegistryTool.from_function(
         coroutine=_invoke,
         name=safe_name,
         description=description,
@@ -735,6 +785,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
 
 
 __all__ = [
+    "RegistryTool",
     "close_tool_http_client",
     "create_builtin_tool",
     "create_tool_for_runtime",

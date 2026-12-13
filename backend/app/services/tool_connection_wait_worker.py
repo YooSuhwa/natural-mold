@@ -57,13 +57,13 @@ from app.authz.registration_state import registered
 from app.authz.runtime_access_planner import RuntimeAccessPlan, child_link_required
 from app.conversation_gate.decisions import GateRejected
 from app.credentials import connection_requirements as requirements
+from app.credentials.oauth_refresh import company_keys_after_transaction
 from app.database import SessionTenant, async_session, tenant_session
 from app.database_errors import CONNECTION_ERRORS, connection_lost
 from app.error_codes import agent_not_found
 from app.exceptions import AppError
 from app.guardrails.pinning import queue_admission_policy
 from app.mcp import review
-from app.mcp.auth import company_keys_after_transaction
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput

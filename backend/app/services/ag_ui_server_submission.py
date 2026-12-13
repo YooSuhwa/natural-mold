@@ -24,8 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.credentials import connection_requirements as requirements
+from app.credentials.oauth_refresh import company_keys_after_transaction
 from app.dependencies import CurrentUser
-from app.mcp.auth import company_keys_after_transaction
 from app.models.conversation import Conversation
 from app.models.tool_connection_wait import ToolConnectionWait
 from app.services.ag_ui_commands import AgUiRunBinding

@@ -235,6 +235,48 @@ class ConnectionGuardMiddleware(AgentMiddleware):
     def _resource(self, name: str | None) -> tuple[str, str] | None:
         return self.policy.resources.get(name or "")
 
+    async def provider_rejected(
+        self, name: str, run_id: str | None
+    ) -> tuple[str, dict[str, Any]] | None:
+        """The auth error result for a built-in OAuth tool's provider 401 (3-5), the same
+        as an MCP 401's: the actor's own credential becomes ``auth_needed``, so a resumed
+        run's check does not find it healthy and repeat the 401 (unless it changed after the
+        run read it, such as by another run's refresh). ``None`` (the call fails
+        as before) for a tool that is not guarded or not OAuth, or an unknown state."""
+        from app.agent_runtime.mcp_auth_context import McpAuthContext, auth_error_result
+        from app.agent_runtime.mcp_auth_errors import McpAuthError
+        from app.credentials.connection_requirements import kind_for_definition
+
+        tool = self.policy.guarded.get(name)
+        if tool is None:
+            return None
+        try:
+            state = (await self.policy.read_states([tool])).get(name)
+        except Exception:
+            logger.warning("connection state unavailable for tool %s", name, exc_info=True)
+            return None
+        if state is None or kind_for_definition(state.definition_key) != "oauth":
+            return None
+        mine = state.user_id is not None and state.user_id == self.policy.actor_user_id
+        context = McpAuthContext(
+            server_url="",
+            server_name=tool.resource_name,
+            server_id=tool.resource_id,
+            credential_id=tool.credential_id,
+            credential_mode=tool.credential_mode,
+            fixable_by="me" if mine else "owner",
+            connect_kind="oauth",
+            granted_scope=None,
+            conversation_id=None,
+            run_source=None,
+            tenant_id=tool.tenant_id,
+            definition_key=state.definition_key,
+            resource_type=tool.resource_type,
+            credential_read_at=self.policy.prepared_at,
+        )
+        refused = McpAuthError("auth_required", 401, error_code="invalid_token", call_unsent=True)
+        return await auth_error_result(refused, context, name, run_id=run_id)
+
     async def _still_broken(self, payload: dict[str, Any]) -> bool:
         ids = {str(i["credential_id"]) for i in payload["items"] if i.get("credential_id")}
         tools = [t for t in self.policy.guarded.values() if t.credential_id in ids]
@@ -372,7 +414,11 @@ def with_connection_guard(
     mode: GuardMode,
     installed: bool | None = None,
 ) -> list[Any]:
-    """``middleware`` plus the run's guard when ``installed`` (default: ``guard_wanted``)."""
+    """``middleware`` plus the run's guard when ``installed`` (default: ``guard_wanted``).
+
+    With the runtime flag the root (``interrupt``) guard also arms the run's credentialed
+    registry tools, so their provider 401 asks for the connection (3-5).
+    """
 
     if installed is None:
         from app.credentials.connection_requirements import card_enabled
@@ -380,8 +426,16 @@ def with_connection_guard(
         installed = guard_wanted(cfg, tools, mode=mode, card=card_enabled())
     if not installed:
         return middleware
+    from app.agent_runtime.tool_factory import RegistryTool
+    from app.credentials.connection_requirements import runtime_enabled
+
     policy = build_connection_guard_policy(cfg, tools, mode=mode)
-    return [*middleware, ConnectionGuardMiddleware(policy)]
+    guard = ConnectionGuardMiddleware(policy)
+    if mode == "interrupt" and runtime_enabled():
+        for tool in tools:
+            if isinstance(tool, RegistryTool) and tool.name in policy.guarded:
+                tool.on_auth_rejection(guard.provider_rejected)
+    return [*middleware, guard]
 
 
 __all__ = [

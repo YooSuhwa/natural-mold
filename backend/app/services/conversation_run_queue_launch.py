@@ -25,6 +25,7 @@ from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
 from app.conversation_runs.sources import AGENT_SOURCES
 from app.credentials import connection_requirements as requirements
+from app.credentials.oauth_refresh import after_company_keys
 from app.credentials.run_resolution import connections_strict
 from app.exceptions import AppError
 from app.guardrails.pinning import (
@@ -33,7 +34,6 @@ from app.guardrails.pinning import (
     queue_admission_policy,
 )
 from app.jobs.registry import JobDeferred
-from app.mcp.auth import after_company_keys
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput

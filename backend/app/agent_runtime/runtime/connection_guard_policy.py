@@ -21,6 +21,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from langchain_core.tools import BaseTool
@@ -130,6 +131,9 @@ class ConnectionGuardPolicy:
     notify_connection_owners: bool = True
     resources: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     """Tool name -> ``(resource type, id)`` for every configured tool, credentialed or not."""
+    prepared_at: datetime = field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None))
+    """Built right after the run read its credentials: a credential changed since then (another
+    run's refresh, a reconnect) is not the one a later 401 refused."""
 
     @property
     def interactive(self) -> bool:

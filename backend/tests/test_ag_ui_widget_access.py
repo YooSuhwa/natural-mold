@@ -236,8 +236,8 @@ async def test_widget_requires_current_connection_without_opening_credentials_or
 
     for path in (
         "app.credentials.tenant_encryption.open_payload",
-        "app.mcp.auth.open_values",
-        "app.mcp.auth.refresh_oauth_token",
+        "app.credentials.oauth_refresh.open_values",
+        "app.credentials.oauth_refresh.refresh_oauth_token",
         "app.services.mcp_apps_service.resolve_mcp_auth",
         "app.services.mcp_apps_service.read_mcp_resource_once",
         "app.services.mcp_apps_service.call_mcp_tool_once",

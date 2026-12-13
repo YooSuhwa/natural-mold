@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.dispatch_block import TRANSIENT, block_reason
 from app.config import settings
 from app.credentials import connection_requirements as requirements
-from app.credentials import tenant_encryption
+from app.credentials import oauth_refresh, tenant_encryption
 from app.credentials.oauth2_base import classify_refresh_failure
 from app.credentials.registry import registry
 from app.exceptions import AppError, ValidationError
@@ -219,7 +219,7 @@ async def test_a_missing_company_key_is_made_after_the_request_not_during_it(
     tenant.data_keys = {}
     await db.commit()
     calls = _provider(monkeypatch, None)
-    async with mcp_auth.company_keys_after_transaction():
+    async with oauth_refresh.company_keys_after_transaction():
         resolved = await mcp_auth.resolve_mcp_auth(db, credential_id=credential_id, user_id=CALLER)
         assert resolved.status == "transient" and resolved.tenant_key_pending
         assert not await tenant_keys.has_active_key(db, TEST_TENANT_ID)
@@ -248,7 +248,7 @@ async def test_without_a_collector_the_company_key_is_made_in_the_background(
     resolved = await mcp_auth.resolve_mcp_auth(db, credential_id=credential_id, user_id=CALLER)
     assert resolved.status == "transient" and resolved.tenant_key_pending
     await db.rollback()
-    await asyncio.gather(*mcp_auth._background)
+    await asyncio.gather(*oauth_refresh._background)
     async with TestSession() as fresh:
         assert await tenant_keys.has_active_key(fresh, TEST_TENANT_ID)
     assert calls == []
@@ -278,8 +278,8 @@ async def test_a_failed_commit_of_the_refresh_is_transient_not_a_crash(
     credential_id = (await _expired_oauth(db)).id
     _provider(monkeypatch, outcome)
 
-    monkeypatch.setattr(mcp_auth, "_audit", _failing_audit)
-    caplog.set_level(logging.WARNING, logger="app.mcp.auth")
+    monkeypatch.setattr(oauth_refresh, "_audit", _failing_audit)
+    caplog.set_level(logging.WARNING, logger="app.credentials.oauth_refresh")
     resolved = await mcp_auth.resolve_mcp_auth(db, credential_id=credential_id, user_id=CALLER)
     expected = "transient" if outcome is None else "auth_needed"
     assert resolved.status == expected

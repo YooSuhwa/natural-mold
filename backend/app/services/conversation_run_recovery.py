@@ -21,12 +21,21 @@ from app.authz.conversation_run_scope import (
 from app.authz.conversation_scope import resolve_conversation_actor
 from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
-from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
+from app.chat_recovery.identity import (
+    ATTACHMENT_LOADER,
+    recovery_digest_version,
+    recovery_pin_matches,
+)
+from app.chat_recovery.receipts import AUTH_REJECTED
 from app.chat_recovery.timing import takeover_before
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_runs.site import runs_held_by_workers
+from app.credentials.run_resolution import (
+    credentials_as_stored,
+    credentials_refreshed_or_as_stored,
+)
 from app.database import SessionTenant, tenant_session
 from app.exceptions import AppError
 from app.guardrails.pinning import (
@@ -137,9 +146,10 @@ async def _stop(
 
 
 async def _external_effect_needs_review(db: AsyncSession, run_id: uuid.UUID, *, room: bool) -> bool:
+    """A write whose effect is unknown (Rooms: any write); ``auth_rejected`` had none."""
     receipt = ConversationRunToolReceipt
     query = select(receipt.tool_call_id).where(
-        receipt.run_id == run_id, receipt.effect_kind != "read"
+        receipt.run_id == run_id, receipt.effect_kind != "read", receipt.status != AUTH_REJECTED
     )
     if not room:
         query = query.where(receipt.status == "started")
@@ -265,17 +275,22 @@ async def _recover(
             return False
         user = queue_current_user(owner)
         try:
-            cfg = await resolve_agent_context(
-                db,
-                row.conversation_id,
-                user,
-                context=context,
-                room_text_policy=(
-                    room_gate
-                    if room_gate is not None and room_gate.surface == "room_text"
-                    else None
-                ),
-            )
+            with (
+                credentials_refreshed_or_as_stored()
+                if recovery_digest_version(run) == 2 and not room
+                else credentials_as_stored()
+            ):
+                cfg = await resolve_agent_context(
+                    db,
+                    row.conversation_id,
+                    user,
+                    context=context,
+                    room_text_policy=(
+                        room_gate
+                        if room_gate is not None and room_gate.surface == "room_text"
+                        else None
+                    ),
+                )
         except RoomBudgetExceeded as error:
             await _stop(
                 db, run, run_error_code(error, "recovery_authority_revoked"), authorized=False
@@ -351,8 +366,7 @@ async def _recover(
                 ),
             )
         if (
-            not run.recovery_runtime_digest
-            or recovery_runtime_digest(cfg) != run.recovery_runtime_digest
+            not recovery_pin_matches(run, cfg)
             or not (run.metadata_json or {}).get("recovery_preparation_digest")
             or cfg.runtime_policy.policy_hash != run.runtime_policy_hash
         ):

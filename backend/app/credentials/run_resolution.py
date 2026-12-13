@@ -44,6 +44,12 @@ from app.authz.service_types import Verdict
 from app.credentials import connection_requirements as requirements
 from app.credentials.boundary import ResolvedCredential, SecretValues, open_values
 from app.credentials.company_use import company_credential_usable, is_company_credential
+from app.credentials.oauth_refresh import (
+    ResolvedOAuthCredential,
+    needs_refresh,
+    refreshable,
+    resolve_oauth_credential,
+)
 from app.credentials.run_subject import RunSubject
 from app.error_codes import mcp_server_not_found, tool_not_found
 from app.exceptions import AppError, ValidationError
@@ -83,6 +89,9 @@ def connections_strict(left_out: Iterable[requirements.LeftOut] | None) -> Itera
 _COLLECTED: ContextVar[list[dict[str, Any]] | None] = ContextVar(
     "connections_collected", default=None
 )
+_AS_STORED: ContextVar[Literal["refresh", "as_stored", "stored_on_failure"]] = ContextVar(
+    "credentials_as_stored", default="refresh"
+)
 
 
 @contextmanager
@@ -96,6 +105,43 @@ def connections_collected(collected: list[dict[str, Any]] | None) -> Iterator[No
         yield
     finally:
         _COLLECTED.reset(token)
+
+
+@contextmanager
+def credentials_as_stored() -> Iterator[None]:
+    """Inside the block a tool's expired OAuth token is used as stored, not refreshed
+    before the run (3-5).
+
+    A recovery generation of a run pinned with digest version 1 resolves the run's
+    configuration again and must find what the first generation pinned (that digest covers
+    the credential values); a refresh there would only stop it with
+    ``recovery_policy_changed``. A Room run's takeover reads them as stored too: a refused
+    refresh would leave the connection ``auth_needed``, and the room guard then refuses the
+    next model call (``room_not_found``) without a card, even when the run never calls that
+    tool.
+    """
+    token = _AS_STORED.set("as_stored")
+    try:
+        yield
+    finally:
+        _AS_STORED.reset(token)
+
+
+@contextmanager
+def credentials_refreshed_or_as_stored() -> Iterator[None]:
+    """Inside the block a tool's expired OAuth token is refreshed before the run as usual
+    (3-5), but a refresh that fails (provider trouble or a refusal) leaves the token as
+    stored instead of failing the resolution.
+
+    A recovery generation of a run pinned by connection revision (version 2) keeps its pin
+    across the refresh, so it sends with a usable token; when the refresh fails it goes on
+    as a takeover did before, and the tool's own 401 handling answers the call.
+    """
+    token = _AS_STORED.set("stored_on_failure")
+    try:
+        yield
+    finally:
+        _AS_STORED.reset(token)
 
 
 USABLE_STATUSES = frozenset({"active", "auth_needed"})
@@ -161,6 +207,7 @@ class RunCredentialResolver:
         self.skipped: list[dict[str, Any]] = []
         self._skipped: set[tuple[str, uuid.UUID]] = set()
         self._opened: dict[uuid.UUID, dict[str, Any] | None] = {}
+        self._refreshes: dict[uuid.UUID, ResolvedOAuthCredential] = {}
         self._servers: dict[uuid.UUID, McpResolution | None] = {}
 
     def skipped_resource(self, kind: str, resource_id: uuid.UUID) -> bool:
@@ -438,7 +485,11 @@ class RunCredentialResolver:
                     expired.user_id if expired is not None else self.subject.account_user_id
                 ),
                 "credential_id": expired.id if expired is not None else None,
-                "definition_key": _loaded(row, "credential_definition_key"),
+                "definition_key": (
+                    expired.definition_key
+                    if expired is not None
+                    else _loaded(row, "credential_definition_key")
+                ),
                 "tool_names": [name] if kind == "tool" and name else [],
             }
         )
@@ -518,9 +569,12 @@ class RunCredentialResolver:
             allowed_hosts=tuple(credential.allowed_hosts or ()),
             values=SecretValues(values),
             revision=(
-                credential.updated_at.isoformat()
+                credential.connection_revision
                 if isinstance(self.subject.context, RoomExecutionContext)
                 else None
+            ),
+            connection_revision=(
+                credential.connection_revision if refreshable(credential) else None
             ),
         )
 
@@ -544,7 +598,61 @@ class RunCredentialResolver:
         credential = await self.credential_for(tool, "tool")
         if credential is None:
             return None
-        return self._resolved(credential, tool, "tool", await self._open(credential))
+        values = await self._open(credential)
+        if (
+            values is not None
+            and self.db is not None
+            and not self.read_only
+            and requirements.card_enabled()
+            and _AS_STORED.get() != "as_stored"
+            and needs_refresh(credential, values)
+        ):
+            stored = values if _AS_STORED.get() == "stored_on_failure" else None
+            values = await self._refreshed(self.db, tool, credential, stored)
+            if values is None:
+                return None
+        return self._resolved(credential, tool, "tool", values)
+
+    async def _refreshed(
+        self,
+        db: AsyncSession,
+        tool: Tool,
+        credential: Credential,
+        stored: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """The values after refreshing the expired OAuth token before the run (3-5, card
+        flag), once per credential.
+
+        A refusal leaves the credential ``auth_needed`` and the tool's connection
+        ``unusable`` (``credential_binding_required``); a company credential, which no one
+        reconnects from a card, answers ``MCP_CREDENTIAL_AUTH_NEEDED`` as an MCP server's
+        does. Provider trouble is ``CREDENTIAL_TEMPORARILY_UNAVAILABLE``. With ``stored``
+        (:func:`credentials_refreshed_or_as_stored`) both answer ``stored`` instead.
+        """
+        outcome = self._refreshes.get(credential.id)
+        if outcome is None:
+            outcome = await resolve_oauth_credential(db, credential)
+            self._refreshes[credential.id] = outcome
+        if stored is not None and outcome.status in ("transient", "auth_needed"):
+            logger.info(
+                "tool credential refresh failed, using the stored token credential_id=%s: %s",
+                credential.id,
+                outcome.status,
+            )
+            return stored
+        if outcome.status == "transient":
+            raise self._temporarily_unavailable(tool, credential)
+        if outcome.status == "credential_not_found":
+            raise subject_mismatch(reason="not_found")
+        if outcome.values is None:
+            if is_company_credential(credential, self.subject.context.tenant_id):
+                raise self._auth_needed(tool, credential, outcome.error or "")
+            logger.info(
+                "tool credential refresh failed credential_id=%s: %s", credential.id, outcome.error
+            )
+            return self._missing("tool", tool, "unusable", credential)
+        self._opened[credential.id] = outcome.values
+        return outcome.values
 
     async def mcp(
         self, server: McpServer, *, required: bool = True, tool_names: Sequence[str] = ()
@@ -596,45 +704,51 @@ class RunCredentialResolver:
         resolved = self._resolved(credential, server, "mcp_server", values)
         return McpResolution(resolved, values, headers)
 
-    def _auth_needed(self, server: McpServer, credential: Credential, raw: str) -> AppError:
+    def _auth_needed(self, row: Resource, credential: Credential, raw: str) -> AppError:
         """``MCP_CREDENTIAL_AUTH_NEEDED``. With the card flag the message is the fixed
         sentence and the provider's text stays in the log."""
         if not requirements.card_enabled():
             return ValidationError("MCP_CREDENTIAL_AUTH_NEEDED", raw)
         logger.info("mcp credential refresh failed credential_id=%s: %s", credential.id, raw)
-        name = _loaded(server, "name") or ""
+        name = _loaded(row, "name") or ""
         message = (
             f"{name} 계정 연결이 만료됐어요."
             if credential.user_id is not None
             else f"{name} 회사 계정 연결을 쓸 수 없어요. 관리자에게 알려 주세요."
         )
         error = ValidationError("MCP_CREDENTIAL_AUTH_NEEDED", message)
+        kind = _kind_of(row)
         req = requirements.from_mcp_auth(
-            server_id=server.id,
+            server_id=row.id,
             server_name=name,
             credential_id=credential.id,
             credential_user_id=credential.user_id,
             definition_key=credential.definition_key,
             requester_user_id=self.subject.context.user_id,
+            tool_names=[name] if kind == "tool" and name else (),
+            resource_type=kind,
         )
         return requirements.attach(error, [req] if req is not None else [])
 
-    def _temporarily_unavailable(self, server: McpServer, credential: Credential) -> AppError:
+    def _temporarily_unavailable(self, row: Resource, credential: Credential) -> AppError:
         """``CREDENTIAL_TEMPORARILY_UNAVAILABLE`` (503): the refresh hit provider/network
-        trouble and the credential was left as it was. Without the card flag the caller
-        keeps answering the old 422 ``MCP_CREDENTIAL_AUTH_NEEDED``."""
-        name = _loaded(server, "name") or ""
+        trouble and the credential was left as it was. Without the card flag an MCP
+        server keeps answering the old 422 ``MCP_CREDENTIAL_AUTH_NEEDED``."""
+        name = _loaded(row, "name") or ""
         error = AppError(
             "CREDENTIAL_TEMPORARILY_UNAVAILABLE", f"{name}에 잠시 연결할 수 없어요.", 503
         )
+        kind = _kind_of(row)
         req = requirements.from_mcp_auth(
-            server_id=server.id,
+            server_id=row.id,
             server_name=name,
             credential_id=credential.id,
             credential_user_id=credential.user_id,
             definition_key=credential.definition_key,
             requester_user_id=self.subject.context.user_id,
             transient=True,
+            tool_names=[name] if kind == "tool" and name else (),
+            resource_type=kind,
         )
         return requirements.attach(error, [req] if req is not None else [])
 
@@ -673,5 +787,7 @@ __all__ = [
     "RunCredentialResolver",
     "connections_collected",
     "connections_strict",
+    "credentials_as_stored",
+    "credentials_refreshed_or_as_stored",
     "subject_mismatch",
 ]

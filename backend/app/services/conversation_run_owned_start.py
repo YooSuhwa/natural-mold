@@ -24,7 +24,7 @@ from app.agent_runtime.runtime_config import (
 from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.chat_recovery.identity import (
     RecoveryPolicyChanged,
-    recovery_runtime_digest,
+    recovery_pin_matches,
 )
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -111,10 +111,7 @@ async def prepare_owned_start(
                     session, run, room, selected_room_news(cfg.tools_config), recovering=True
                 )
             configure_run_steering(run, cfg)
-            if (
-                not run.recovery_runtime_digest
-                or run.recovery_runtime_digest != recovery_runtime_digest(cfg)
-            ):
+            if not recovery_pin_matches(run, cfg):
                 raise RecoveryPolicyChanged
             session.expunge(run)
         return prepared_start.PreparedRunStart(run, True), cfg, input_payload

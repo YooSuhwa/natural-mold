@@ -408,7 +408,7 @@ async def open_skill_credentials(
             continue
         resolved[req.key] = ResolvedCredentialEntry(
             credential_id=credential.id,
-            revision=credential.updated_at.isoformat(),
+            revision=credential.connection_revision,
             definition_key=credential.definition_key,
             env_map=dict(req.env_map or {}),
             decrypted={k: str(v) for k, v in decrypted.items() if v is not None},

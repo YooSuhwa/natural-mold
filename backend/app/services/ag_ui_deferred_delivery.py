@@ -23,12 +23,12 @@ from app.authz.run_decisions import fresh_run_decision_scope
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
 from app.credentials import connection_requirements as requirements
+from app.credentials.oauth_refresh import after_company_keys
 from app.credentials.run_resolution import connections_strict
 from app.database import SessionTenant
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.guardrails.pinning import ADMISSION_METADATA_KEY
-from app.mcp.auth import after_company_keys
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import DEDICATED_CHAT_SOURCES, Conversation
 from app.models.conversation_run import ConversationRun

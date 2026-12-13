@@ -12,6 +12,7 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.types import Command
 from sqlalchemy import select
 
+from app.agent_runtime.mcp_auth_context import ARTIFACT_KEY as MCP_AUTH_ARTIFACT
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.recovery_read_tool import RecoverySafeReadTool, before_read_return
 from app.agent_runtime.runtime.middleware_slots import place_recovery_boundary
@@ -20,15 +21,19 @@ from app.agent_runtime.tools.room_question import is_room_question_tool
 from app.chat_recovery.fence import RunFence, current_run_fence, lock_run_fence, open_run_session
 from app.chat_recovery.identity import recovery_digest
 from app.chat_recovery.receipts import (
+    AUTH_REJECTED,
     ToolDispatch,
     ToolRecoveryBlocked,
     confirm_dispatch,
     reserve_dispatch,
 )
+from app.credentials.connection_requirements import runtime_enabled
 from app.models.room_work_execution import RoomAssignmentRun
 from app.tools.keys import ref_of
 
 _MAX_RESULT_BYTES = 32_768
+_READ_RESULT = frozenset({"id", "name", "content", "tool_call_id"})
+_REJECTED_RESULT = _READ_RESULT | {"status", "artifact"}
 
 
 def _require_fence() -> RunFence:
@@ -74,6 +79,54 @@ def _stored_result(call: ToolDispatch, message: ToolMessage | Command) -> dict[s
     return payload
 
 
+def _asks_connection(artifact: object) -> bool:
+    """An ``mcp_auth_error`` artifact whose ``interrupt`` asks for a connection, for a
+    refusal that shows the call was never sent (``call_unsent``: nothing of the call
+    reached the server before it)."""
+    auth = artifact.get(MCP_AUTH_ARTIFACT) if isinstance(artifact, Mapping) else None
+    if not isinstance(auth, Mapping) or auth.get("call_unsent") is not True:
+        return False
+    interrupt = auth.get("interrupt")
+    return isinstance(interrupt, Mapping) and bool(interrupt)
+
+
+def _rejected_result(call: ToolDispatch, message: ToolMessage) -> dict[str, Any] | None:
+    """The storable auth error result of a write the provider refused (3-7), else ``None``.
+
+    Only an error result that asks for a connection (an MCP auth error, or a built-in
+    tool's provider 401 turned into one) proves the provider refused the call; any other
+    error may follow an external effect.
+    """
+    if message.status != "error" or not _asks_connection(message.artifact):
+        return None
+    if message.tool_call_id != call.call_id or (message.name and message.name != call.tool_name):
+        return None
+    if message.response_metadata or message.additional_kwargs:
+        return None
+    if not isinstance(message.content, str) or len(message.content.encode()) > _MAX_RESULT_BYTES:
+        return None
+    payload = message.model_dump(mode="json", include=set(_REJECTED_RESULT))
+    if redact_protocol_data("messages", payload) != payload:
+        return None
+    return payload
+
+
+def _replayed(call: ToolDispatch, cached: Mapping[str, Any]) -> ToolMessage:
+    """The stored result as the tool's answer: a read's, or a write's auth error result."""
+    if (
+        set(cached) != (_READ_RESULT if call.read_only else _REJECTED_RESULT)
+        or cached.get("tool_call_id") != call.call_id
+        or cached.get("name") not in (None, call.tool_name)
+        or not isinstance(cached.get("content"), str)
+        or (
+            not call.read_only
+            and (cached.get("status") != "error" or not _asks_connection(cached.get("artifact")))
+        )
+    ):
+        raise ToolRecoveryBlocked("tool_result_unavailable")
+    return ToolMessage.model_validate(cached)
+
+
 async def _confirm(fence: RunFence, call: ToolDispatch, result: ToolMessage | Command) -> None:
     try:
         await confirm_dispatch(fence, call, _stored_result(call, result))
@@ -82,6 +135,15 @@ async def _confirm(fence: RunFence, call: ToolDispatch, result: ToolMessage | Co
     except Exception as exc:
         code = "tool_result_unavailable" if call.read_only else "recovery_effect_unconfirmed"
         raise ToolRecoveryBlocked(code) from exc
+
+
+async def _reject(fence: RunFence, call: ToolDispatch, result: dict[str, Any]) -> None:
+    try:
+        await confirm_dispatch(fence, call, result, status=AUTH_REJECTED)
+    except GraphBubbleUp:
+        raise
+    except Exception as exc:
+        raise ToolRecoveryBlocked("recovery_effect_unconfirmed") from exc
 
 
 async def _require_owner(fence: RunFence) -> None:
@@ -148,14 +210,7 @@ class RecoveryToolMiddleware(AgentMiddleware):
         call = _dispatch(request, fence)
         cached = await reserve_dispatch(fence, call)
         if cached is not None:
-            if (
-                set(cached) != {"id", "name", "content", "tool_call_id"}
-                or cached.get("tool_call_id") != call.call_id
-                or cached.get("name") not in (None, call.tool_name)
-                or not isinstance(cached.get("content"), str)
-            ):
-                raise ToolRecoveryBlocked("tool_result_unavailable")
-            return ToolMessage.model_validate(cached)
+            return _replayed(call, cached)
         recorded = False
 
         async def record_read(name: str, value: Any) -> None:
@@ -178,7 +233,11 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 raise
             raise ToolRecoveryBlocked("recovery_effect_unconfirmed") from exc
         if not call.read_only and isinstance(response, ToolMessage) and response.status == "error":
-            raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
+            rejected = _rejected_result(call, response) if runtime_enabled() else None
+            if rejected is None:
+                raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
+            await _reject(fence, call, rejected)
+            return response
         if not recorded:
             await _confirm(fence, call, response)
         return response

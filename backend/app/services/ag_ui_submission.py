@@ -19,9 +19,9 @@ from app.conversation_gate.decisions import GateRejected
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_on_worker
 from app.credentials import connection_requirements as requirements
+from app.credentials.oauth_refresh import after_company_keys
 from app.dependencies import CurrentUser
 from app.exceptions import AppError, ValidationError
-from app.mcp.auth import after_company_keys
 from app.models.conversation import Conversation
 from app.services.ag_ui_commands import AgUiRunBinding, find_or_reserve, has_command_receipt
 from app.services.ag_ui_request_digest import ag_ui_request_digest
