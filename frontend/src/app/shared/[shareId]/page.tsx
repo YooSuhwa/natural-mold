@@ -1,6 +1,6 @@
 'use client'
 
-import { use, useMemo } from 'react'
+import { use, useMemo, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { AlertCircleIcon, ArrowLeftIcon, MessageSquareIcon } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
@@ -19,16 +19,32 @@ interface PageProps {
   params: Promise<{ shareId: string }>
 }
 
+function onVisibilityChange(check: () => void) {
+  document.addEventListener('visibilitychange', check)
+  return () => document.removeEventListener('visibilitychange', check)
+}
+
 export default function SharedConversationPage({ params }: PageProps) {
   const { shareId } = use(params)
-  const { data, isLoading, isError } = usePublicShare(shareId)
+  const visible = useSyncExternalStore(
+    onVisibilityChange,
+    () => !document.hidden,
+    () => false,
+  )
+  return visible ? <VisibleShare key={shareId} shareId={shareId} /> : <SharedSkeleton />
+}
 
-  if (isLoading) return <SharedSkeleton />
+function VisibleShare({ shareId }: { shareId: string }) {
+  const { data, isLoading, isError, isFetching } = usePublicShare(shareId)
+
+  if (isLoading || isFetching) return <SharedSkeleton />
   if (isError || !data) return <SharedError />
   return <SharedArticle data={data} />
 }
 
-function SharedArticle({ data }: { data: SharedConversationView }) {
+function SharedArticle({ data: view }: { data: SharedConversationView }) {
+  // Public links do not grant access to the owner’s private avatar endpoint.
+  const data = useMemo(() => ({ ...view, agent: { ...view.agent, image_url: null } }), [view])
   const visibleMessages = useMemo(() => data.messages.filter(isVisibleInPublic), [data.messages])
 
   return (

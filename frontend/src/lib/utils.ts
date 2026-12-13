@@ -1,3 +1,4 @@
+import { withProtectedFileVersion } from '@/lib/api/protected-url'
 import { clsx, type ClassValue } from 'clsx'
 import { extendTailwindMerge } from 'tailwind-merge'
 import { API_BASE } from '@/lib/api/client'
@@ -21,10 +22,15 @@ export function cn(...inputs: ClassValue[]) {
 
 export function resolveImageUrl(url: string | null | undefined): string | null {
   if (!url) return null
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
-    return url
+  if (
+    url.startsWith('http://') ||
+    url.startsWith('https://') ||
+    url.startsWith('data:') ||
+    url.startsWith('blob:')
+  ) {
+    return withProtectedFileVersion(url)
   }
-  return `${API_BASE}${url}`
+  return withProtectedFileVersion(`${API_BASE}${url}`)
 }
 
 export function toggleSetItem<T>(set: Set<T>, item: T): Set<T> {

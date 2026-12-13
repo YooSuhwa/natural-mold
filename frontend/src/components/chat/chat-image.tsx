@@ -1,5 +1,6 @@
 'use client'
 
+import { withProtectedFileVersion } from '@/lib/api/protected-url'
 import { useState } from 'react'
 import { ImageOffIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -16,8 +17,7 @@ const CONVERSATION_IMAGE_FILE_RE =
 
 export function getChatImagePreviewSrc(resolvedSrc: string): string {
   if (!CONVERSATION_IMAGE_FILE_RE.test(resolvedSrc)) return resolvedSrc
-  if (resolvedSrc.includes('variant=preview')) return resolvedSrc
-  return `${resolvedSrc}${resolvedSrc.includes('?') ? '&' : '?'}variant=preview`
+  return withProtectedFileVersion(resolvedSrc, 'preview')
 }
 
 export function ChatImage({
@@ -32,7 +32,11 @@ export function ChatImage({
   const t = useTranslations('chat.markdown')
   const [open, setOpen] = useState(false)
 
-  const resolvedSrc = src.startsWith('/api/') ? `${API_BASE}${src}` : src
+  const url = src.startsWith('/api/') ? API_BASE + src : src
+  const resolvedSrc = withProtectedFileVersion(
+    url,
+    CONVERSATION_IMAGE_FILE_RE.test(url) && /[?&]variant=/.test(url) ? 'original' : undefined,
+  )
   const previewSrc = getChatImagePreviewSrc(resolvedSrc)
   const [previewErrorSrc, setPreviewErrorSrc] = useState<string | null>(null)
   const displaySrc = previewErrorSrc === previewSrc ? resolvedSrc : previewSrc

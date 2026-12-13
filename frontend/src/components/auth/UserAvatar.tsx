@@ -1,5 +1,6 @@
 'use client'
 
+import { withProtectedFileVersion } from '@/lib/api/protected-url'
 import Image from 'next/image'
 import { useTranslations } from 'next-intl'
 
@@ -35,8 +36,11 @@ function avatarText(user: User | null | undefined): string {
 
 function avatarImageSrc(user: User | null | undefined): string | null {
   if (user?.avatar_mode !== 'image' || !user.avatar_image_url) return null
-  if (user.avatar_image_url.startsWith('http')) return user.avatar_image_url
-  return `${API_BASE}${user.avatar_image_url}`
+  return withProtectedFileVersion(
+    user.avatar_image_url.startsWith('http')
+      ? user.avatar_image_url
+      : API_BASE + user.avatar_image_url,
+  )
 }
 
 interface UserAvatarProps {

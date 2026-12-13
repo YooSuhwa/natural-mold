@@ -1,5 +1,6 @@
 'use client'
 
+import { notifyAccessChange } from '@moldy/room-client/access-change'
 import { clearRoomLocations } from '@/lib/rooms/room-view-location'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -26,6 +27,8 @@ export function isSafeCallback(url: string | null | undefined): url is string {
 }
 
 export function persistAuth(res: AuthResponse, queryClient: ReturnType<typeof useQueryClient>) {
+  notifyAccessChange()
+  queryClient.clear()
   csrfStore.set(res.csrf_token)
   resetRefreshBackoff()
   resetSessionExpiredFlag()
@@ -116,7 +119,8 @@ export function useLogout() {
       resetRefreshBackoff()
       await queryClient.cancelQueries()
     },
-    onSettled: () => {
+    onSuccess: () => {
+      notifyAccessChange()
       rememberOfficeReturn(null)
       clearRoomLocations()
       csrfStore.clear()

@@ -1,3 +1,4 @@
+import { versionProtectedUrl } from './protected-urls'
 import { csrfStore } from './csrf'
 import { authGate } from './session-gate'
 import { withOrgScopeSignal } from './org-scope-signal'
@@ -160,8 +161,9 @@ async function withAuthRetry(
 export async function apiFetchResponse(path: string, options?: RequestInit): Promise<Response> {
   const method = (options?.method ?? 'GET').toUpperCase()
   const signal = withOrgScopeSignal(path, options?.signal)
+  const url = API_BASE + path
   const send = (): Promise<Response> =>
-    fetch(`${API_BASE}${path}`, {
+    fetch(method === 'GET' ? versionProtectedUrl(url, API_BASE) : url, {
       ...options,
       method,
       credentials: 'include',
@@ -200,7 +202,7 @@ export async function apiFetchBinary(pathOrUrl: string, signal?: AbortSignal): P
   const path = pathOrUrl.startsWith(API_BASE) ? pathOrUrl.slice(API_BASE.length) : pathOrUrl
   const scopedSignal = withOrgScopeSignal(path, signal)
   const send = (): Promise<Response> =>
-    fetch(url, {
+    fetch(versionProtectedUrl(url, API_BASE), {
       method: 'GET',
       credentials: 'include',
       signal: scopedSignal,

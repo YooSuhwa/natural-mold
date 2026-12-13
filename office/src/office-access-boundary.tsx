@@ -1,3 +1,4 @@
+import { guardAccessChanges } from "@moldy/room-client/access-change";
 import {
   useCallback,
   useEffect,
@@ -90,6 +91,7 @@ export function OfficeAccessBoundary({
   room?: boolean;
 }) {
   const client = useQueryClient();
+  useEffect(() => guardAccessChanges(() => client.clear()), [client]);
   const [covered, setCovered] = useState(document.hidden);
   const previous = useRef<string | null>(null);
   const access = useQuery({

@@ -58,8 +58,13 @@ test.describe('Auth — signup', () => {
 test.describe('Auth — logout', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
+  test.use(LOGGED_OUT)
   test('logs out from the user menu and returns to /login', async ({ page }) => {
-    await page.goto('/')
+    await page.goto('/login')
+    await page.locator('#login-email').fill(EMAIL)
+    await page.locator('#login-password').fill(PASSWORD)
+    await page.getByRole('button', { name: '로그인', exact: true }).click()
+    await page.waitForURL((url) => url.pathname === '/')
     await page.getByRole('button', { name: E2E_USER_NAME }).first().click()
     await page.getByRole('menuitem', { name: '로그아웃' }).click()
 

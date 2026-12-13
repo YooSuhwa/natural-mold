@@ -1,3 +1,4 @@
+import { withProtectedFileVersion } from '@/lib/api/protected-url'
 import { API_BASE, apiFetch, apiFetchText, apiUpload } from './client'
 import type {
   Skill,
@@ -45,11 +46,12 @@ export const skillsApi = {
     const search = new URLSearchParams()
     if (params?.includeEvals) search.set('include_evals', 'true')
     const qs = search.toString()
-    return `${API_BASE}/api/skills/${id}/export${qs ? `?${qs}` : ''}`
+    return withProtectedFileVersion(`${API_BASE}/api/skills/${id}/export${qs ? `?${qs}` : ''}`)
   },
 
   listFiles: (id: string) => apiFetch<SkillFileEntry[]>(`/api/skills/${id}/files`),
-  fileUrl: (id: string, path: string) => `${API_BASE}/api/skills/${id}/files/${encodeURI(path)}`,
+  fileUrl: (id: string, path: string) =>
+    withProtectedFileVersion(`${API_BASE}/api/skills/${id}/files/${encodeURI(path)}`),
   getFileText: (id: string, path: string) =>
     apiFetchText(`/api/skills/${id}/files/${encodeURI(path)}`),
 

@@ -40,10 +40,12 @@ export function useRevokeShare(conversationId: string) {
 export function usePublicShare(shareToken: string) {
   return useQuery({
     queryKey: shareKeys.public(shareToken),
-    queryFn: () => sharesApi.getPublic(shareToken),
+    queryFn: ({ signal }) => sharesApi.getPublic(shareToken, signal),
     enabled: !!shareToken,
     refetchOnWindowFocus: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: 'always',
   })
 }

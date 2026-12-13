@@ -1,5 +1,6 @@
 'use client'
 
+import { withProtectedFileVersion } from '@/lib/api/protected-url'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
 import { BookOpenIcon, FileIcon } from 'lucide-react'
@@ -72,7 +73,9 @@ function SkillExecutionRender({
                 key={name}
                 href={
                   conversationId
-                    ? `${API_BASE}/api/conversations/${conversationId}/files/${encodeURIComponent(name)}`
+                    ? withProtectedFileVersion(
+                        `${API_BASE}/api/conversations/${conversationId}/files/${encodeURIComponent(name)}`,
+                      )
                     : undefined
                 }
                 target="_blank"
