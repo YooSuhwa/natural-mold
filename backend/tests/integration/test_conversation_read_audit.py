@@ -31,6 +31,7 @@ async def test_read_audit_waits_for_organization_before_locking_conversation() -
             )
             pid = await reader.scalar(select(func.pg_backend_pid()))
             writer_pid = await writer.scalar(select(func.pg_backend_pid()))
+            assert isinstance(pid, int) and isinstance(writer_pid, int)
 
             async def read_and_audit() -> None:
                 await mark_conversation_read(reader, conversation_id, unit_context(user_id))
@@ -49,6 +50,7 @@ async def test_read_audit_waits_for_organization_before_locking_conversation() -
                     tasks.start_soon(read_and_audit)
                     while True:
                         blockers = await writer.scalar(select(func.pg_blocking_pids(pid)))
+                        assert isinstance(blockers, list)
                         if writer_pid in blockers:
                             break
                         await anyio.sleep(0.01)
