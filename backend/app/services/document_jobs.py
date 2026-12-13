@@ -7,8 +7,10 @@ import json
 import os
 import shutil
 import signal
+import time
 import uuid
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from zipfile import BadZipFile, ZipFile
 
@@ -156,11 +158,15 @@ async def parse_document(
     elif suffix.lstrip(".") not in DOCUMENT_MIMES or not await asyncio.to_thread(worker_available):
         raise ValueError("worker unavailable")
     command = [str(PYTHON), "-I", str(ROOT / "parse.py"), suffix]
+    container_name = None
     if settings.document_worker_image:
+        container_name = "moldy-doc-" + uuid.uuid4().hex
         command = [
             "docker",
             "run",
             "--rm",
+            "--name",
+            container_name,
             "-i",
             "--network=none",
             "--read-only",
@@ -194,12 +200,41 @@ async def parse_document(
                 with suppress(ProcessLookupError):
                     os.killpg(proc.pid, signal.SIGKILL)
                 await proc.wait()
+                if container_name:
+                    cleanup = await asyncio.create_subprocess_exec(
+                        "docker",
+                        "rm",
+                        "-f",
+                        container_name,
+                        env=env,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.DEVNULL,
+                    )
+                    try:
+                        await asyncio.wait_for(cleanup.wait(), timeout=5)
+                    except TimeoutError:
+                        with suppress(ProcessLookupError):
+                            cleanup.kill()
+                        await cleanup.wait()
+    if proc.returncode in (-9, 137, 143):
+        raise OSError("Document worker stopped")
     if proc.returncode or not stdout:
         raise ValueError("document parsing failed")
     result = json.loads(stdout)
     if not result["text"].strip():
         raise ValueError("empty document")
     return result["text"], result["warnings"]
+
+
+@dataclass(frozen=True)
+class DocumentLease:
+    worker: str
+    attempt: int
+    generation: int
+
+
+class DocumentLeaseLost(asyncio.CancelledError):
+    """The owning chat or document attempt is no longer current."""
 
 
 class DocumentJobs:
@@ -231,7 +266,15 @@ class DocumentJobs:
             }
             await db.commit()
 
-    async def record(self, key: str, status: str, warning_count: int = 0) -> None:
+    async def record(
+        self,
+        key: str,
+        status: str,
+        warning_count: int = 0,
+        *,
+        lease: DocumentLease | None = None,
+    ) -> DocumentLease | None:
+        claiming = status in {"parsing", "ocr"} and not lease
         async with tenant_sessions(self.context)() as db:
             run = await db.scalar(
                 select(ConversationRun)
@@ -240,22 +283,93 @@ class DocumentJobs:
                     ConversationRun.conversation_id == self.conversation_id,
                     private_run_predicate(self.context),
                 )
-                .with_for_update()
+                .with_for_update(skip_locked=claiming)
             )
-            if run is None or run.cancel_requested_at and status != "canceled":
-                raise asyncio.CancelledError
+            if run is None and claiming:
+                return None
+            if run is None or (run.cancel_requested_at and status != "canceled"):
+                raise DocumentLeaseLost
             meta = run.metadata_json or {}
             jobs = dict(meta.get("document_jobs", {}))
+            prev = jobs.get(key, {})
+            now = time.time()
+            attempt = prev.get("attempt", 0)
+            live = (
+                prev.get("lease_until", 0) > now and prev.get("generation") == run.owner_generation
+            )
+            if lease:
+                if not live or (prev.get("worker"), attempt, run.owner_generation) != (
+                    lease.worker,
+                    lease.attempt,
+                    lease.generation,
+                ):
+                    raise DocumentLeaseLost
+            elif live:
+                if claiming:
+                    return None
+                raise DocumentLeaseLost
+            if claiming:
+                if prev.get("status") != "queued":
+                    raise DocumentLeaseLost
+                attempt += 1
+                lease = DocumentLease(uuid.uuid4().hex, attempt, run.owner_generation)
             jobs[key] = {
                 "job_id": str(uuid.uuid5(self.run_id, key)),
                 "ref_key": key,
                 "status": status,
-                "revision": jobs.get(key, {}).get("revision", 0) + 1,
+                "revision": prev.get("revision", 0) + 1,
                 "warnings": warning_count,
                 "retryable": status == "failed",
+                "attempt": attempt,
             }
+            if lease and status in {"parsing", "ocr"}:
+                jobs[key].update(
+                    worker=lease.worker, generation=lease.generation, lease_until=now + 60
+                )
             run.metadata_json = {**meta, "document_jobs": jobs}
             await db.commit()
+            return lease
+
+    async def consume(
+        self, key: str, data: bytes, suffix: str, pages: list[int] | None = None
+    ) -> tuple[str, int]:
+        status = "ocr" if pages else "parsing"
+        for retry in range(2):
+            await self.record(key, "queued")
+            lease = None
+            for _ in range(40):
+                lease = await self.record(key, status)
+                if lease:
+                    break
+                await asyncio.sleep(0.1)
+            if not lease:
+                raise DocumentLeaseLost
+            task = asyncio.create_task(parse_document(data, suffix, pages[:8] if pages else None))
+            try:
+                while not (await asyncio.wait({task}, timeout=15))[0]:
+                    await self.record(key, status, lease=lease)
+                text, warnings = task.result()
+                if pages:
+                    values = json.loads(text)
+                    warnings = sum(not values.get(str(page)) for page in pages)
+                    result = "ocr_partial" if warnings else "ocr_ready"
+                else:
+                    result = "partial" if warnings else "ready"
+                await self.record(key, result, warnings, lease=lease)
+                return text, warnings
+            except asyncio.CancelledError:
+                with suppress(DocumentLeaseLost):
+                    await self.record(key, "canceled", lease=lease)
+                raise
+            except (OSError, ValueError, TimeoutError) as error:
+                await self.record(key, "failed", lease=lease)
+                if retry or isinstance(error, ValueError):
+                    raise
+            finally:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+        raise ValueError("Document worker exhausted retries")
 
     async def recognize(self, key: str, path: Path, digest: str | None) -> dict[int, str]:
         data = await asyncio.to_thread(path.read_bytes)
@@ -270,39 +384,26 @@ class DocumentJobs:
         if not await asyncio.to_thread(ocr_available):
             await self.record(key, "ocr_unavailable", len(pages))
             return dict.fromkeys(pages, "OCR unavailable")
-        await self.record(key, "ocr")
         try:
-            text, _ = await parse_document(data, ".pdf", pages[:8])
+            text, _ = await self.consume(key, data, ".pdf", pages)
             values = json.loads(text)
-            results = {
+            return {
                 page: (values.get(str(page)) or "OCR empty")
                 if page in pages[:8]
                 else "OCR limit reached"
                 for page in pages
             }
-            count = sum(not values.get(str(page)) for page in pages)
-            await self.record(key, "ocr_partial" if count else "ocr_ready", count)
-            return results
-        except asyncio.CancelledError:
-            await self.record(key, "canceled")
-            raise
         except (ValueError, OSError, TimeoutError):
-            await self.record(key, "failed")
             return dict.fromkeys(pages, "OCR failed")
 
     async def read(self, key: str, path: Path, filename: str, mime: str, digest: str | None) -> str:
-        await self.record(key, "parsing")
         try:
             data = await asyncio.to_thread(path.read_bytes)
             if digest and hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
             await asyncio.to_thread(document_mime, filename, mime, data)
-            text, warnings = await parse_document(data, Path(filename).suffix.lower())
-            await self.record(key, "partial" if warnings else "ready", warnings)
-            return text
-        except asyncio.CancelledError:
-            await self.record(key, "canceled")
-            raise
         except (OSError, ValueError, TimeoutError):
             await self.record(key, "failed")
             raise
+        text, _ = await self.consume(key, data, Path(filename).suffix.lower())
+        return text

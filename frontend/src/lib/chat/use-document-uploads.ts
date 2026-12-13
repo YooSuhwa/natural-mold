@@ -4,13 +4,15 @@ import { apiFetch } from '@/lib/api/client'
 import { MoldyAttachmentAdapter, moldyAttachmentAdapter } from './attachment-adapter'
 
 export function useDocumentUploads(enabled: boolean) {
-  const { data } = useQuery({
+  const { data, isPending } = useQuery({
     queryKey: ['document-capabilities'],
     enabled,
     queryFn: () => apiFetch<{ formats: Record<string, string> }>('/api/documents/capabilities'),
+    retry: false,
     staleTime: 60000,
   })
   return useMemo(() => {
+    if (enabled && isPending) return undefined
     if (!enabled || !data || !Object.keys(data.formats).length) return moldyAttachmentAdapter
     const adapter = new MoldyAttachmentAdapter()
     adapter.accept = [
@@ -19,5 +21,5 @@ export function useDocumentUploads(enabled: boolean) {
       ...Object.values(data.formats),
     ].join(',')
     return adapter
-  }, [data, enabled])
+  }, [data, enabled, isPending])
 }

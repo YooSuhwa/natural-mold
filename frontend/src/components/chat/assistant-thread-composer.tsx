@@ -106,6 +106,7 @@ export function ThreadComposer({
   const resourceConversationId = enableComposerResources ? conversationId : null
   useInvalidateFilesOnRunComplete(resourceConversationId)
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const uploadPicker = useRef<HTMLInputElement>(null)
   const [attachmentButton, setAttachmentButton] = useState<HTMLButtonElement | null>(null)
   const aui = useAui()
   const isRunning = useAuiState((state) => state.thread.isRunning)
@@ -389,8 +390,25 @@ export function ThreadComposer({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5">
         <div className="flex min-w-0 flex-wrap items-center gap-1">
-          {enableAttachments && (
-            <ComposerPrimitive.AddAttachment asChild>
+          {enableAttachments && agUi?.attachmentAdapter ? (
+            <>
+              <input
+                key={conversationId}
+                hidden
+                ref={uploadPicker}
+                type="file"
+                accept={agUi.attachmentAdapter.accept}
+                multiple
+                onChange={(event) => {
+                  const files = Array.from(event.currentTarget.files ?? [])
+                  event.currentTarget.value = ''
+                  for (const file of files) {
+                    void aui.composer
+                      .addAttachment(file)
+                      .catch(() => toast.error(tMsg('attachFailed')))
+                  }
+                }}
+              />
               <Button
                 ref={setAttachmentButton}
                 type="button"
@@ -398,10 +416,26 @@ export function ThreadComposer({
                 variant="ghost"
                 className="text-muted-foreground"
                 aria-label={tMsg('attach')}
+                onClick={() => uploadPicker.current?.click()}
               >
                 <PaperclipIcon className="size-4" />
               </Button>
-            </ComposerPrimitive.AddAttachment>
+            </>
+          ) : (
+            enableAttachments && (
+              <ComposerPrimitive.AddAttachment asChild>
+                <Button
+                  ref={setAttachmentButton}
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  aria-label={tMsg('attach')}
+                >
+                  <PaperclipIcon className="size-4" />
+                </Button>
+              </ComposerPrimitive.AddAttachment>
+            )
           )}
           <ComposerDictationControl
             availability={dictationAvailability}

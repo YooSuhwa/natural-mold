@@ -107,6 +107,7 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
             | 'failed'
             | 'partial'
             | 'canceled'
+            | 'queued'
             | 'parsing'
             | 'ocr'
             | 'ocr_ready'

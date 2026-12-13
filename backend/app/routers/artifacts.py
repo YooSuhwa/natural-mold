@@ -389,7 +389,13 @@ async def run_documents(
     )
     if not run:
         raise file_not_found()
-    return {"items": list((run.metadata_json or {}).get("document_jobs", {}).values())}
+    fields = {"job_id", "ref_key", "revision", "attempt", "status", "warnings", "retryable"}
+    return {
+        "items": [
+            {k: v for k, v in job.items() if k in fields}
+            for job in (run.metadata_json or {}).get("document_jobs", {}).values()
+        ]
+    }
 
 
 @router.get(

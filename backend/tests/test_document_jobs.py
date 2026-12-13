@@ -174,3 +174,49 @@ async def test_vision_page_is_expanded_only_for_the_authorized_model(monkeypatch
     assert request.messages[1].content == handle
     assert not await tools.fit(request, expanded, {}, 16000)
     assert "encoded-jpeg" not in str(expanded)
+
+
+@pytest.mark.asyncio
+async def test_job_reclaims_expired_attempt_and_discards_old_results(monkeypatch, db):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from app.models.conversation_run import ConversationRun
+    from app.services import document_jobs
+    from tests.authz.unit_scope_fixture import unit_context
+    from tests.conftest import TEST_USER_ID, TestSession
+    from tests.integration._seed import seed_conversation_with_agent
+    from tests.test_attachment_inputs import _seed_run
+
+    cid = await seed_conversation_with_agent()
+    rid = await _seed_run(cid, supports_vision=False)
+    monkeypatch.setattr(document_jobs, "tenant_sessions", lambda _context: TestSession)
+    jobs = document_jobs.DocumentJobs(unit_context(TEST_USER_ID), cid, rid)
+    await jobs.record("pdf", "queued")
+    original = await jobs.record("pdf", "ocr")
+    assert original and original.attempt == 1
+    assert not await jobs.record("pdf", "ocr")
+    await jobs.record("pdf", "ocr", lease=original)
+    async with TestSession() as session:
+        run = await session.get(ConversationRun, rid)
+        assert run and run.metadata_json
+        job = run.metadata_json["document_jobs"]["pdf"]
+        run.metadata_json = {
+            **run.metadata_json,
+            "document_jobs": {"pdf": {**job, "lease_until": 0}},
+        }
+        await session.commit()
+    await jobs.record("pdf", "queued")
+    current = await jobs.record("pdf", "ocr")
+    assert current and current.attempt == 2
+    with pytest.raises(asyncio.CancelledError):
+        await jobs.record("pdf", "ocr_ready", lease=original)
+    await jobs.record("pdf", "ocr_ready", lease=current)
+    parser = AsyncMock(side_effect=[TimeoutError(), ("recovered", 0)])
+    monkeypatch.setattr(document_jobs, "parse_document", parser)
+    assert await jobs.consume("other", b"data", ".docx") == ("recovered", 0)
+    async with TestSession() as session:
+        run = await session.get(ConversationRun, rid)
+        assert run and run.metadata_json
+        assert run.metadata_json["document_jobs"]["other"]["attempt"] == 2
+        assert run.metadata_json["document_jobs"]["other"]["status"] == "ready"
