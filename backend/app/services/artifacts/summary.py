@@ -199,6 +199,7 @@ def _summary_from_artifact_with_version(
     agent_name: str | None = None,
     conversation_title: str | None = None,
 ) -> ArtifactSummary:
+    url = f"/api/conversations/{artifact.conversation_id}/artifacts/{artifact.id}"
     return ArtifactSummary(
         id=artifact.id,
         agent_id=artifact.agent_id,
@@ -208,12 +209,12 @@ def _summary_from_artifact_with_version(
         tool_call_id=artifact.tool_call_id,
         source_tool_name=artifact.source_tool_name,
         path=artifact.logical_path,
-        display_name=artifact.display_name,
-        mime_type=artifact.mime_type,
+        display_name=version.original_filename,
+        mime_type=version.media_type(artifact),
         extension=artifact.extension,
         artifact_kind=cast(ArtifactKind, artifact.artifact_kind),
-        size_bytes=artifact.size_bytes,
-        sha256=artifact.sha256,
+        size_bytes=version.size_bytes,
+        sha256=version.sha256,
         status=cast(ArtifactStatus, artifact.status),
         is_favorite=artifact.is_favorite,
         last_opened_at=artifact.last_opened_at,
@@ -226,8 +227,8 @@ def _summary_from_artifact_with_version(
         agent_name=agent_name,
         conversation_title=conversation_title,
         url=f"/api/conversations/{artifact.conversation_id}/artifacts/{artifact.id}",
-        preview_url=f"/api/conversations/{artifact.conversation_id}/artifacts/{artifact.id}/content",
-        download_url=f"/api/conversations/{artifact.conversation_id}/artifacts/{artifact.id}/download",
+        preview_url=f"{url}/content?version_id={version.id}",
+        download_url=f"{url}/download?version_id={version.id}",
         linked_message_ids=artifact.linked_message_ids,
     )
 

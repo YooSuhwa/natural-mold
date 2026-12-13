@@ -1,0 +1,92 @@
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.artifact_scope import private_artifact_predicate
+from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
+from app.error_codes import file_not_found
+from app.models.conversation import Conversation
+from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+from app.models.message_attachment import MessageAttachment
+from app.services.artifacts.library import _decode_library_cursor
+
+
+async def list_attachments(
+    db: AsyncSession, context: OrgContext, q: str, cursor: str | None, limit: int
+) -> dict:
+    file = MessageAttachment
+    stmt = (
+        select(file, Conversation.title)
+        .join(Conversation, Conversation.id == file.conversation_id)
+        .where(
+            private_scope_predicate(file, context),
+            private_scope_predicate(Conversation, context),
+            Conversation.source == "ui",
+        )
+    )
+    if q.strip():
+        stmt = stmt.where(file.filename.icontains(q.strip(), autoescape=True))
+    if cursor is not None:
+        after = _decode_library_cursor(cursor)
+        if not after or not after[1]:
+            raise HTTPException(422, "Invalid cursor")
+        stmt = stmt.where(tuple_(file.created_at, file.id) < tuple_(*after))
+    rows = (
+        await db.execute(stmt.order_by(file.created_at.desc(), file.id.desc()).limit(limit + 1))
+    ).all()
+    items = [
+        {
+            "id": f.id,
+            "filename": f.filename,
+            "mime_type": f.mime_type,
+            "size_bytes": f.size_bytes,
+            "conversation_id": f.conversation_id,
+            "title": title,
+            "created_at": f.created_at,
+        }
+        for f, title in rows[:limit]
+    ]
+    next_cursor = None
+    if len(rows) > limit:
+        last = rows[limit - 1][0]
+        next_cursor = f"{last.created_at.isoformat()}|{last.id}"
+    return {"items": items, "next_cursor": next_cursor}
+
+
+async def list_versions(
+    db: AsyncSession, context: OrgContext, artifact_id: UUID, cursor: int | None, limit: int
+) -> dict:
+    artifact = await db.scalar(
+        select(ConversationArtifact).where(
+            private_artifact_predicate(context),
+            ConversationArtifact.id == artifact_id,
+            ConversationArtifact.status == "ready",
+        )
+    )
+    if not artifact:
+        raise file_not_found()
+    stmt = select(ArtifactVersion).where(ArtifactVersion.artifact_id == artifact.id)
+    if cursor is not None:
+        stmt = stmt.where(ArtifactVersion.version_number < cursor)
+    rows = (
+        await db.scalars(stmt.order_by(ArtifactVersion.version_number.desc()).limit(limit + 1))
+    ).all()
+    return {
+        "items": [
+            {
+                "version_id": v.id,
+                "version_number": v.version_number,
+                "original_filename": v.original_filename,
+                "mime_type": v.media_type(artifact),
+                "size_bytes": v.size_bytes,
+                "sha256": v.sha256,
+                "created_at": v.created_at,
+                "is_current": v.id == artifact.current_version_id,
+            }
+            for v in rows[:limit]
+        ],
+        "next_cursor": str(rows[limit - 1].version_number) if len(rows) > limit else None,
+    }

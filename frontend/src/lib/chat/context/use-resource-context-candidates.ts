@@ -1,6 +1,9 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useDeferredValue } from 'react'
+import { useAuiState } from '@assistant-ui/react'
+import { useQuery, useQueries } from '@tanstack/react-query'
+import { listArtifactVersions, searchDocumentAttachments } from '@/lib/api/artifacts'
 
 import { useArtifactLibrary } from '@/lib/hooks/use-artifact-library'
 import { useConversationFiles } from '@/lib/hooks/use-conversation-files'
@@ -25,6 +28,20 @@ export function useResourceContextCandidates({
   readonly isLoading: boolean
   readonly hasError: boolean
 } {
+  const search = useDeferredValue(
+    useAuiState((state) =>
+      state.composer.isEditing
+        ? /(?:^|\s)@([^@\n]{0,255})$/.exec(state.composer.text)?.[1]
+        : undefined,
+    ),
+  )
+  const active = enabled && search !== undefined
+  const documents = useQuery({
+    queryKey: ['document-attachments', conversationId, search],
+    enabled: active,
+    queryFn: ({ signal }) => searchDocumentAttachments(search ?? '', signal),
+    gcTime: 0,
+  })
   const files = useConversationFiles(enabled ? conversationId : null)
   const artifacts = useArtifactLibrary({ limit: 100 }, { enabled })
   const conversations = useGlobalConversationPages({ limit: 100 }, { enabled })
@@ -36,20 +53,47 @@ export function useResourceContextCandidates({
     () => conversations.data?.pages.flatMap((page) => page.items) ?? [],
     [conversations.data?.pages],
   )
+  const historical = useQueries({
+    queries: (active
+      ? artifactRows
+          .filter(
+            (a) =>
+              a.version_number > 1 && a.display_name.toLowerCase().includes(search.toLowerCase()),
+          )
+          .slice(0, 8)
+      : []
+    ).map((a) => ({
+      queryKey: ['artifacts', 'versions', a.id, a.version_id],
+      queryFn: async ({ signal }: { signal: AbortSignal }) =>
+        (await listArtifactVersions(a.id, signal)).items
+          .filter((v) => !v.is_current)
+          .map((v) => ({ ...a, ...v, display_name: v.original_filename })),
+      gcTime: 0,
+      retry: false,
+    })),
+  })
   const candidates = useMemo(
     () =>
       buildResourceContextCandidates({
-        files: files.data ?? [],
-        artifacts: artifactRows,
+        files: [
+          ...(files.data ?? []),
+          ...(documents.data?.items ?? []).map((f) => ({
+            ...f,
+            source: 'attached' as const,
+            name: f.filename,
+          })),
+        ],
+        artifacts: [...artifactRows, ...historical.flatMap((r) => r.data ?? [])],
         skills: linkedSkills,
         conversations: conversationRows,
       }),
-    [artifactRows, conversationRows, files.data, linkedSkills],
+    [artifactRows, conversationRows, files.data, linkedSkills, documents.data, historical],
   )
 
   return {
     candidates: enabled ? candidates : [],
-    isLoading: files.isLoading || artifacts.isLoading || conversations.isLoading,
-    hasError: files.isError || artifacts.isError || conversations.isError,
+    isLoading:
+      documents.isLoading || files.isLoading || artifacts.isLoading || conversations.isLoading,
+    hasError: documents.isError || files.isError || artifacts.isError || conversations.isError,
   }
 }

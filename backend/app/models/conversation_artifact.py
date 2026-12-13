@@ -171,3 +171,6 @@ class ArtifactVersion(Base):
         default=lambda: datetime.now(UTC).replace(tzinfo=None),
         nullable=False,
     )
+
+    def media_type(self, artifact: ConversationArtifact) -> str:
+        return (self.metadata_json or {}).get("mime_type") or artifact.mime_type

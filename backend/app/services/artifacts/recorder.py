@@ -294,7 +294,7 @@ async def ingest_changed_files(
             original_filename=normalized.display_name,
             size_bytes=state.size_bytes,
             sha256=sha256,
-            metadata_json={},
+            metadata_json={"mime_type": normalized.mime_type},
         )
         db.add(version)
 

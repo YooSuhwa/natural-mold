@@ -30,7 +30,8 @@ export function ArtifactPreview({
     queryKey: textLoader
       ? ['upload-content', artifact?.id ?? '']
       : artifactKeys.content(artifact?.id, artifact?.version_id),
-    queryFn: () => (textLoader ? textLoader() : getArtifactTextContent(artifact?.id ?? '')),
+    queryFn: () =>
+      textLoader ? textLoader() : getArtifactTextContent(artifact?.id ?? '', artifact?.version_id),
     enabled: shouldLoadText,
     staleTime: 30_000,
   })

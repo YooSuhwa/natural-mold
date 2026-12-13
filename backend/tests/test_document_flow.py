@@ -225,3 +225,41 @@ async def test_work_files_in_output_snapshot(tmp_path: Path) -> None:
     )
     paths = sorted(row["path"] for row in rows)
     assert paths == ["input.json", "result.md"]
+
+
+@pytest.mark.asyncio
+async def test_version_routes(client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "store"))
+    cid, aid = await seed_artifact_conversation()
+    recorder = ArtifactDeltaRecorder(
+        session_factory=SessionFactory,
+        context=ArtifactRuntimeContext(
+            conversation_id=cid,
+            org_context=unit_context(TEST_USER_ID),
+            agent_id=aid,
+            assistant_msg_id="document-version",
+            output_dir=tmp_path,
+        ),
+    )
+    await recorder.prepare()
+    for text in ["first", "second"]:
+        await asyncio.to_thread((tmp_path / "item.md").write_text, text)
+        events = await recorder.collect_after_tool_result(tool_name="write_file", tool_call_id=text)
+        if text == "first":
+            first = events[0]
+    aid = first["id"]
+    versions = await client.get(f"/api/artifacts/{aid}/versions?limit=1")
+    assert versions.json()["items"][0]["version_number"] == 2
+    assert versions.json()["next_cursor"] == "2"
+    for prefix in ["/api", f"/api/conversations/{cid}"]:
+        for action in ["content", "download"]:
+            url = f"{prefix}/artifacts/{aid}/{action}"
+            for pin, expected in [(f"?version_id={first['version_id']}", "first"), ("", "second")]:
+                response = await client.get(url + pin)
+                assert response.status_code == 200
+                assert (
+                    response.json()["text"] if action == "content" else response.text
+                ) == expected
+            assert (await client.get(url + f"?version_id={uuid.uuid4()}")).status_code == 404

@@ -402,6 +402,7 @@ async def _get_owned_artifact_with_version(
     context: OrgContext,
     artifact_id: uuid.UUID | str,
     conversation_id: uuid.UUID | None = None,
+    version_id: uuid.UUID | None = None,
 ) -> tuple[ConversationArtifact, ArtifactVersion]:
     artifact = await _get_owned_artifact(
         db,
@@ -409,5 +410,20 @@ async def _get_owned_artifact_with_version(
         artifact_id=artifact_id,
         conversation_id=conversation_id,
     )
-    version = await _current_version(db, artifact)
+    if version_id is None or version_id == artifact.current_version_id:
+        return artifact, await _current_version(db, artifact)
+    from app.authz.artifact_scope import private_artifact_predicate
+
+    version = await db.scalar(
+        select(ArtifactVersion)
+        .join(ConversationArtifact, ConversationArtifact.id == ArtifactVersion.artifact_id)
+        .where(
+            private_artifact_predicate(context),
+            ConversationArtifact.status == "ready",
+            ArtifactVersion.id == version_id,
+            ArtifactVersion.artifact_id == artifact.id,
+        )
+    )
+    if version is None:
+        raise ArtifactNotFoundError("artifact version not found")
     return artifact, version

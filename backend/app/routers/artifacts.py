@@ -18,6 +18,9 @@ from app.schemas.artifact import (
 )
 from app.services import artifact_service
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
+from app.services.artifacts.library import _get_owned_artifact_with_version
+from app.services.artifacts.summary import _summary_from_artifact_with_version
+from app.services.documents import list_attachments, list_versions
 from app.services.goal_sandbox_file_reads import ConversationFileResponse, hold_goal_sandbox_reads
 
 router = APIRouter(tags=["artifacts"])
@@ -72,28 +75,33 @@ async def get_conversation_artifact(
 async def get_conversation_artifact_content(
     conversation_id: uuid.UUID,
     artifact_id: uuid.UUID,
+    version_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ):
     try:
-        summary = await artifact_service.get_conversation_artifact_summary(
+        artifact, version = await _get_owned_artifact_with_version(
             db,
             context=context,
-            conversation_id=conversation_id,
             artifact_id=artifact_id,
+            version_id=version_id,
+            conversation_id=conversation_id,
         )
+        summary = _summary_from_artifact_with_version(artifact, version)
         if is_text_preview_artifact(summary):
             async with hold_goal_sandbox_reads(context, summary.conversation_id):
                 return await artifact_service.read_artifact_text_content(
                     db,
                     context=context,
                     artifact_id=artifact_id,
+                    version_id=version.id,
                     conversation_id=conversation_id,
                 )
         _artifact, _version, path = await artifact_service.get_artifact_download_path(
             db,
             context=context,
             artifact_id=artifact_id,
+            version_id=version.id,
             conversation_id=conversation_id,
         )
         return ConversationFileResponse(
@@ -101,7 +109,7 @@ async def get_conversation_artifact_content(
             context=context,
             conversation_id=summary.conversation_id,
             media_type=summary.mime_type,
-            headers={"Cache-Control": "private, max-age=300"},
+            headers={"Cache-Control": "private, no-store"},
         )
     except ArtifactNotFoundError as exc:
         raise file_not_found() from exc
@@ -115,14 +123,16 @@ async def get_conversation_artifact_content(
 async def download_conversation_artifact(
     conversation_id: uuid.UUID,
     artifact_id: uuid.UUID,
+    version_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ):
     try:
-        artifact, _version, path = await artifact_service.get_artifact_download_path(
+        artifact, version, path = await artifact_service.get_artifact_download_path(
             db,
             context=context,
             artifact_id=artifact_id,
+            version_id=version_id,
             conversation_id=conversation_id,
         )
         await artifact_service.record_artifact_download(
@@ -135,9 +145,9 @@ async def download_conversation_artifact(
             path,
             context=context,
             conversation_id=artifact.conversation_id,
-            filename=artifact.display_name,
-            media_type=artifact.mime_type,
-            headers={"Cache-Control": "private, max-age=300"},
+            filename=version.original_filename,
+            media_type=version.media_type(artifact),
+            headers={"Cache-Control": "private, no-store"},
         )
     except ArtifactNotFoundError as exc:
         raise file_not_found() from exc
@@ -259,33 +269,38 @@ async def record_artifact_opened(
 @authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
 async def get_artifact_library_content(
     artifact_id: uuid.UUID,
+    version_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ):
     try:
-        summary = await artifact_service.get_artifact_summary(
+        artifact, version = await _get_owned_artifact_with_version(
             db,
             context=context,
             artifact_id=artifact_id,
+            version_id=version_id,
         )
+        summary = _summary_from_artifact_with_version(artifact, version)
         if is_text_preview_artifact(summary):
             async with hold_goal_sandbox_reads(context, summary.conversation_id):
                 return await artifact_service.read_artifact_text_content(
                     db,
                     context=context,
                     artifact_id=artifact_id,
+                    version_id=version.id,
                 )
         _artifact, _version, path = await artifact_service.get_artifact_download_path(
             db,
             context=context,
             artifact_id=artifact_id,
+            version_id=version.id,
         )
         return ConversationFileResponse(
             path,
             context=context,
             conversation_id=summary.conversation_id,
             media_type=summary.mime_type,
-            headers={"Cache-Control": "private, max-age=300"},
+            headers={"Cache-Control": "private, no-store"},
         )
     except ArtifactNotFoundError as exc:
         raise file_not_found() from exc
@@ -295,14 +310,16 @@ async def get_artifact_library_content(
 @authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
 async def download_artifact_library_item(
     artifact_id: uuid.UUID,
+    version_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ):
     try:
-        artifact, _version, path = await artifact_service.get_artifact_download_path(
+        artifact, version, path = await artifact_service.get_artifact_download_path(
             db,
             context=context,
             artifact_id=artifact_id,
+            version_id=version_id,
         )
         await artifact_service.record_artifact_download(
             db,
@@ -314,9 +331,33 @@ async def download_artifact_library_item(
             path,
             context=context,
             conversation_id=artifact.conversation_id,
-            filename=artifact.display_name,
-            media_type=artifact.mime_type,
-            headers={"Cache-Control": "private, max-age=300"},
+            filename=version.original_filename,
+            media_type=version.media_type(artifact),
+            headers={"Cache-Control": "private, no-store"},
         )
     except ArtifactNotFoundError as exc:
         raise file_not_found() from exc
+
+
+@router.get("/api/documents/attachments")
+@authz_policy(PRIVATE("message_attachments"))
+async def search_attachments(
+    q: str = Query("", max_length=255),
+    cursor: str | None = None,
+    limit: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    return await list_attachments(db, context, q, cursor, limit)
+
+
+@router.get("/api/artifacts/{artifact_id}/versions")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def artifact_versions(
+    artifact_id: uuid.UUID,
+    cursor: int | None = Query(None, ge=1, le=2147483647),
+    limit: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    return await list_versions(db, context, artifact_id, cursor, limit)

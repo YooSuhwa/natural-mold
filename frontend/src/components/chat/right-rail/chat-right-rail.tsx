@@ -339,7 +339,7 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
   const handleCopy = useCallback(async () => {
     if (!canShowSource) return
     try {
-      const content = await getArtifactTextContent(artifact.id)
+      const content = await getArtifactTextContent(artifact.id, artifact.version_id)
       await navigator.clipboard.writeText(content.text)
       setCopied(true)
       setTimeout(() => setCopied(false), 1800)

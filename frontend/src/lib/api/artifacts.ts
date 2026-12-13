@@ -36,8 +36,13 @@ export function listConversationArtifacts(conversationId: string): Promise<Artif
   return apiFetch<ArtifactSummary[]>(`/api/conversations/${conversationId}/artifacts`)
 }
 
-export function getArtifactTextContent(artifactId: string): Promise<ArtifactTextContent> {
-  return apiFetch<ArtifactTextContent>(`/api/artifacts/${artifactId}/content`)
+export function getArtifactTextContent(
+  artifactId: string,
+  versionId?: string,
+): Promise<ArtifactTextContent> {
+  return apiFetch<ArtifactTextContent>(
+    withQuery(`/api/artifacts/${artifactId}/content`, { version_id: versionId }),
+  )
 }
 
 export async function getArtifactArrayBuffer(url: string): Promise<ArrayBuffer> {
@@ -84,4 +89,31 @@ export function recordArtifactOpened(artifactId: string): Promise<ArtifactSummar
     method: 'POST',
     body: JSON.stringify({}),
   })
+}
+
+type AttachmentResult = {
+  id: string
+  filename: string
+  mime_type: string
+  title: string | null
+  conversation_id: string
+}
+export type VersionResult = Pick<
+  ArtifactSummary,
+  'version_id' | 'version_number' | 'mime_type' | 'size_bytes' | 'sha256'
+> & { original_filename: string; is_current: boolean }
+type DocumentPage<T> = { items: T[]; next_cursor: string | null }
+
+export function searchDocumentAttachments(q: string, signal: AbortSignal) {
+  return apiFetch<DocumentPage<AttachmentResult>>(
+    withQuery('/api/documents/attachments', { q, limit: 100 }),
+    { signal },
+  )
+}
+
+export function listArtifactVersions(id: string, signal: AbortSignal) {
+  return apiFetch<DocumentPage<VersionResult>>(
+    withQuery(`/api/artifacts/${id}/versions`, { limit: 100 }),
+    { signal },
+  )
 }
