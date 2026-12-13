@@ -1,11 +1,8 @@
 'use client'
-import { useRouter } from 'next/navigation'
-import { useMutation } from '@tanstack/react-query'
+import { useNewDocumentChat } from '@/lib/hooks/use-chat-document'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
-import { conversationsApi } from '@/lib/api/conversations'
 import type { ArtifactSummary } from '@/lib/types'
-import type { VersionResult } from '@/lib/api/artifacts'
 
 export function DocumentVersionActions({
   selected,
@@ -15,25 +12,13 @@ export function DocumentVersionActions({
   allowNew,
 }: {
   selected: ArtifactSummary
-  items: VersionResult[]
+  items: readonly Pick<ArtifactSummary, 'version_id' | 'version_number'>[]
   comparison: string
   setComparison: (v: string) => void
   allowNew: boolean
 }) {
   const t = useTranslations('chat.documentRevision')
-  const router = useRouter()
-  const start = useMutation({
-    mutationFn: async () => {
-      const agent = selected.agent_id
-      if (!agent) return
-      const chat = await conversationsApi.create(agent)
-      sessionStorage.setItem(
-        'document:' + chat.id,
-        JSON.stringify({ kind: 'artifact', id: selected.id, version_id: selected.version_id }),
-      )
-      router.push('/agents/' + agent + '/conversations/' + chat.id)
-    },
-  })
+  const start = useNewDocumentChat(selected)
   return (
     <>
       {items.length > 1 && (
