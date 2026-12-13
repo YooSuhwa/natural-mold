@@ -1,3 +1,4 @@
+import { documentKeys } from '@/lib/api/document-keys'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { apiFetch } from '@/lib/api/client'
@@ -5,7 +6,7 @@ import { MoldyAttachmentAdapter, moldyAttachmentAdapter } from './attachment-ada
 
 export function useDocumentUploads(enabled: boolean) {
   const { data, isPending } = useQuery({
-    queryKey: ['document-capabilities'],
+    queryKey: documentKeys.capabilities,
     enabled,
     queryFn: () => apiFetch<{ formats: Record<string, string> }>('/api/documents/capabilities'),
     retry: false,

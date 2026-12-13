@@ -1,5 +1,6 @@
 'use client'
 
+import { documentKeys } from '@/lib/api/document-keys'
 import { useMemo, useDeferredValue } from 'react'
 import { useAuiState } from '@assistant-ui/react'
 import { useQuery, useQueries } from '@tanstack/react-query'
@@ -37,7 +38,7 @@ export function useResourceContextCandidates({
   )
   const active = enabled && search !== undefined
   const documents = useQuery({
-    queryKey: ['document-attachments', conversationId, search],
+    queryKey: documentKeys.attachments(conversationId, search),
     enabled: active,
     queryFn: ({ signal }) => searchDocumentAttachments(search ?? '', signal),
     gcTime: 0,
@@ -63,7 +64,7 @@ export function useResourceContextCandidates({
           .slice(0, 8)
       : []
     ).map((a) => ({
-      queryKey: ['artifacts', 'mention-versions', a.id, a.version_id],
+      queryKey: documentKeys.versions(a.id, a.version_id, 'mention'),
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
         (await listArtifactVersions(a.id, signal)).items
           .filter((v) => !v.is_current)

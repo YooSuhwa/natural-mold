@@ -1,13 +1,12 @@
 'use client'
 
+import { useDocumentStatus } from '@/lib/hooks/use-document-status'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { useChatHistoryDisplay } from '@/lib/ag-ui/use-chat-history-display'
 import { resolveImageUrl } from '@/lib/utils'
 import { useSession } from '@/lib/auth/session'
 import { useDocumentUploads } from '@/lib/chat/use-document-uploads'
-import { useQuery } from '@tanstack/react-query'
-import { apiFetch } from '@/lib/api/client'
 import { useLangGraphDraftConversation } from '@/lib/chat/langgraph-runtime/use-langgraph-draft-conversation'
 import { useAgent } from '@/lib/hooks/use-agents'
 import { useConversationDetail, useMessagesEnvelope } from '@/lib/hooks/use-conversations'
@@ -95,44 +94,12 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
   const attachments = preset !== 'quote' && (props.features?.attachments ?? true)
   const uploadAdapter = useDocumentUploads(attachments && conversation && !readOnly)
   const tDocuments = useTranslations('chat.documentJobs')
-  const jobs = useQuery({
-    queryKey: ['document-jobs', conversationId, runId, !!envelope?.active_run],
-    enabled: conversation && !readOnly && !!runId,
-    queryFn: () =>
-      apiFetch<{
-        items: Array<{
-          job_id: string
-          status:
-            | 'ready'
-            | 'failed'
-            | 'partial'
-            | 'canceled'
-            | 'queued'
-            | 'parsing'
-            | 'ocr'
-            | 'ocr_ready'
-            | 'ocr_unavailable'
-            | 'ocr_partial'
-        }>
-      }>(`/api/conversations/${conversationId}/runs/${runId}/documents`),
-    refetchInterval: envelope?.active_run ? 2000 : false,
-  })
-  const evidence = useQuery({
-    queryKey: ['document-evidence', conversationId, runId],
-    enabled: conversation && !readOnly && !!runId && !envelope?.active_run,
-    queryFn: () =>
-      apiFetch<{
-        items: Array<{
-          citation_id: string
-          label?: string
-          locator?: number
-          url?: string
-          partial?: boolean
-        }>
-      }>(`/api/conversations/${conversationId}/messages/${runId}/evidence`),
-    gcTime: 0,
-    retry: false,
-  })
+  const { jobs, evidence } = useDocumentStatus(
+    conversationId,
+    runId,
+    !!envelope?.active_run,
+    conversation && !readOnly,
+  )
   const steer = props.features?.steer ?? preset !== 'skillBuilder'
   const composerHint = props.skillSession ? (
     <>
@@ -151,7 +118,7 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
             key={source.citation_id}
             href={resolveImageUrl(source.url) ?? undefined}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
           >
             {source.label} {source.locator ? tDocuments('page', { page: source.locator }) : null}{' '}
             {source.partial ? tDocuments('partial') : null}

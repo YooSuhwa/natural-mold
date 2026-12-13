@@ -1,0 +1,52 @@
+'use client'
+
+import { documentKeys } from '@/lib/api/document-keys'
+import { useQuery } from '@tanstack/react-query'
+import { apiFetch } from '@/lib/api/client'
+
+export function useDocumentStatus(
+  conversationId: string,
+  runId: string | null | undefined,
+  active: boolean,
+  enabled: boolean,
+) {
+  const jobs = useQuery({
+    queryKey: documentKeys.jobs(conversationId, runId, active),
+    enabled: enabled && !!runId,
+    queryFn: () =>
+      apiFetch<{
+        items: Array<{
+          job_id: string
+          status:
+            | 'ready'
+            | 'failed'
+            | 'partial'
+            | 'canceled'
+            | 'queued'
+            | 'parsing'
+            | 'ocr'
+            | 'ocr_ready'
+            | 'ocr_unavailable'
+            | 'ocr_partial'
+        }>
+      }>(`/api/conversations/${conversationId}/runs/${runId}/documents`),
+    refetchInterval: active ? 2000 : false,
+  })
+  const evidence = useQuery({
+    queryKey: documentKeys.evidence(conversationId, runId),
+    enabled: enabled && !!runId && !active,
+    queryFn: () =>
+      apiFetch<{
+        items: Array<{
+          citation_id: string
+          label?: string
+          locator?: number
+          url?: string
+          partial?: boolean
+        }>
+      }>(`/api/conversations/${conversationId}/messages/${runId}/evidence`),
+    gcTime: 0,
+    retry: false,
+  })
+  return { jobs, evidence }
+}

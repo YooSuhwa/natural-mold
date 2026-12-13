@@ -1,19 +1,10 @@
 'use client'
 
-import { useState } from 'react'
 import { useTranslations } from 'next-intl'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ArtifactPreview } from '@/components/chat/artifacts/artifact-preview'
-import {
-  artifactKeys,
-  listArtifactVersions,
-  requestRevision,
-  finishRevision,
-  type RevisionMode,
-  type RevisionProposal,
-} from '@/lib/api/artifacts'
+import { useDocumentRevisions } from '@/lib/hooks/use-document-revisions'
 import { resolveImageUrl } from '@/lib/utils'
 import type { ArtifactSummary } from '@/lib/types'
 
@@ -29,46 +20,19 @@ export function DocumentRevisions({
   onSaved: (id: string) => void
 }) {
   const t = useTranslations('artifacts.revision')
-  const cache = useQueryClient()
-  const [edit, setEdit] = useState(false)
-  const [before, setBefore] = useState('')
-  const [value, setValue] = useState('')
-  const [proposal, setProposal] = useState<RevisionProposal | null>(null)
-  const versions = useQuery({
-    queryKey: ['artifacts', 'versions', current.id, current.version_id],
-    queryFn: ({ signal }) => listArtifactVersions(current.id, signal),
-    retry: false,
-    gcTime: 0,
-  })
-  const old = versions.data?.items.find((v) => v.version_id === pin)
-  const selected = old
-    ? {
-        ...current,
-        ...old,
-        display_name: old.original_filename,
-        preview_url: `/api/artifacts/${current.id}/content?version_id=${old.version_id}`,
-        download_url: `/api/artifacts/${current.id}/download?version_id=${old.version_id}`,
-      }
-    : current
-  const action = useMutation({
-    mutationFn: async (mode: RevisionMode | 'confirm' | 'cancel') => {
-      if (mode === 'confirm' || mode === 'cancel') {
-        if (!proposal) return
-        const saved = await finishRevision(current.id, proposal, mode === 'confirm')
-        setProposal(null)
-        setEdit(false)
-        if (saved) {
-          setPin('')
-          setBefore('')
-          setValue('')
-          await cache.invalidateQueries({ queryKey: artifactKeys.all })
-          onSaved(saved.artifact_id)
-        }
-      } else {
-        setProposal(await requestRevision(current, selected, mode, before, value))
-      }
-    },
-  })
+  const {
+    edit,
+    setEdit,
+    before,
+    setBefore,
+    value,
+    setValue,
+    proposal,
+    versions,
+    old,
+    selected,
+    action,
+  } = useDocumentRevisions(current, pin, setPin, onSaved)
   const isOld = selected.version_id !== current.version_id
   const canEdit = current.extension === 'docx' || current.mime_type.startsWith('text/')
   return (
