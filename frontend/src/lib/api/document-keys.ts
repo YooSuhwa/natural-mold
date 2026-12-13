@@ -1,4 +1,8 @@
 export const documentKeys = {
+  source: (id: string, version: string, upload: boolean) =>
+    upload
+      ? (['upload-content', id, 'source'] as const)
+      : (['artifacts', 'source', id, version] as const),
   hangulText: (id: string) => ['upload-content', id, 'hangul-text'] as const,
   capabilities: ['document-capabilities'] as const,
   attachments: (conversationId: string | null | undefined, search?: string) =>

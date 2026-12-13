@@ -169,3 +169,24 @@ async def test_hangul_text_preview_rechecks_bytes_and_exposes_nested_cells(
     await asyncio.to_thread(path.write_bytes, b"changed")
     assert (await client.get(url)).status_code == 404
     parser.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("limit", "prefix", "truncated"), [(4, "한", True), (6, "한글", False)])
+async def test_upload_preview_boundary(
+    client: AsyncClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: int,
+    prefix: str,
+    truncated: bool,
+):
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
+    monkeypatch.setattr(settings, "artifact_preview_max_text_bytes", limit)
+    raw = "한글".encode()
+    uploaded = await client.post("/api/uploads", files={"file": ("memo.md", raw, "text/markdown")})
+    path = uploaded.json()["url"]
+    preview = (await client.get(f"{path}/content")).json()
+    assert preview["text"] == prefix
+    assert preview["truncated"] is truncated
+    assert (await client.get(path)).content == raw

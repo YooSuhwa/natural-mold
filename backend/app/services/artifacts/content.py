@@ -46,11 +46,9 @@ async def read_artifact_text_content(
         data = await asyncio.to_thread(_read_file_prefix, path, max_bytes + 1)
     except FileNotFoundError as exc:
         raise ArtifactNotFoundError("artifact object not found") from exc
-    truncated = len(data) > max_bytes
-    text = data[:max_bytes].decode("utf-8", errors="replace")
-    return ArtifactTextContent(
-        text=text,
-        truncated=truncated,
+    return ArtifactTextContent.from_prefix(
+        data,
+        max_bytes,
         mime_type=version.media_type(artifact),
         size_bytes=version.size_bytes,
     )

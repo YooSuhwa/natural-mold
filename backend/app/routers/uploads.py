@@ -239,9 +239,10 @@ async def get_upload_content(
         raise file_not_found()
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "private, no-store"
-    return ArtifactTextContent(
-        text=data[:max_bytes].decode("utf-8", errors="replace"),
-        truncated=partial or len(data) > max_bytes,
+    return ArtifactTextContent.from_prefix(
+        data,
+        max_bytes,
+        partial=partial,
         mime_type=row.mime_type,
         size_bytes=row.size_bytes,
     )

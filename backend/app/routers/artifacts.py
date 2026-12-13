@@ -77,8 +77,20 @@ async def get_conversation_artifact_content(
     conversation_id: uuid.UUID,
     artifact_id: uuid.UUID,
     version_id: uuid.UUID | None = None,
+    full_text: bool = False,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
+):
+    return await _artifact_content(db, context, artifact_id, version_id, full_text, conversation_id)
+
+
+async def _artifact_content(
+    db: AsyncSession,
+    context: OrgContext,
+    artifact_id: uuid.UUID,
+    version_id: uuid.UUID | None,
+    full_text: bool,
+    conversation_id: uuid.UUID | None = None,
 ):
     try:
         artifact, version = await _get_owned_artifact_with_version(
@@ -89,7 +101,10 @@ async def get_conversation_artifact_content(
             conversation_id=conversation_id,
         )
         summary = _summary_from_artifact_with_version(artifact, version)
-        if is_text_preview_artifact(summary):
+        is_text = is_text_preview_artifact(summary)
+        if full_text and not is_text:
+            raise file_not_found()
+        if is_text and not full_text:
             async with hold_goal_sandbox_reads(context, summary.conversation_id):
                 return await artifact_service.read_artifact_text_content(
                     db,
@@ -105,12 +120,16 @@ async def get_conversation_artifact_content(
             version_id=version.id,
             conversation_id=conversation_id,
         )
+        headers = {"Cache-Control": "private, no-store"}
+        if full_text:
+            headers["X-Content-Type-Options"] = "nosniff"
         return ConversationFileResponse(
             path,
             context=context,
             conversation_id=summary.conversation_id,
-            media_type=summary.mime_type,
-            headers={"Cache-Control": "private, no-store"},
+            media_type="text/plain" if full_text else summary.mime_type,
+            filename=version.original_filename if full_text else None,
+            headers=headers,
         )
     except ArtifactNotFoundError as exc:
         raise file_not_found() from exc
@@ -271,40 +290,11 @@ async def record_artifact_opened(
 async def get_artifact_library_content(
     artifact_id: uuid.UUID,
     version_id: uuid.UUID | None = None,
+    full_text: bool = False,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ):
-    try:
-        artifact, version = await _get_owned_artifact_with_version(
-            db,
-            context=context,
-            artifact_id=artifact_id,
-            version_id=version_id,
-        )
-        summary = _summary_from_artifact_with_version(artifact, version)
-        if is_text_preview_artifact(summary):
-            async with hold_goal_sandbox_reads(context, summary.conversation_id):
-                return await artifact_service.read_artifact_text_content(
-                    db,
-                    context=context,
-                    artifact_id=artifact_id,
-                    version_id=version.id,
-                )
-        _artifact, _version, path = await artifact_service.get_artifact_download_path(
-            db,
-            context=context,
-            artifact_id=artifact_id,
-            version_id=version.id,
-        )
-        return ConversationFileResponse(
-            path,
-            context=context,
-            conversation_id=summary.conversation_id,
-            media_type=summary.mime_type,
-            headers={"Cache-Control": "private, no-store"},
-        )
-    except ArtifactNotFoundError as exc:
-        raise file_not_found() from exc
+    return await _artifact_content(db, context, artifact_id, version_id, full_text)
 
 
 @router.get("/api/artifacts/{artifact_id}/download")

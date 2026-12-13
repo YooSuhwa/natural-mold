@@ -52,6 +52,11 @@ async def test_edit_conflict_replay_copy_restore_and_cancel(
     assert (await client.get(other)).status_code == 410
     assert (await client.get(url + "/download?version_id=" + v1)).content == original
     assert b"revised" in (await client.get(url + "/download")).content
+    assert (await client.get(url + "/content?full_text=true&version_id=" + v1)).content == original
+    current = await client.get(
+        url + "/content?full_text=true&version_id=" + saved.json()["version_id"]
+    )
+    assert b"revised" in current.content
     copy, params = await stage("copy")
     copied = (await client.post(copy + "/commit", json=params)).json()
     assert copied["artifact_id"] != aid and copied["version_number"] == 1

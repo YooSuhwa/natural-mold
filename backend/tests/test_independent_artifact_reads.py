@@ -59,6 +59,7 @@ async def _record_file(
 async def _assert_hidden(client: AsyncClient, artifact_id: str) -> None:
     item = f"/api/artifacts/{artifact_id}"
     assert (await client.get(f"{item}/content")).status_code == 404
+    assert (await client.get(f"{item}/content?full_text=true")).status_code == 404
     assert (await client.get(f"{item}/download")).status_code == 404
     assert (await client.post(f"{item}/opened")).status_code == 404
     assert (await client.patch(item, json={"is_favorite": True})).status_code == 404
