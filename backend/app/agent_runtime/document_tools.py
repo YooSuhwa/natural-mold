@@ -80,13 +80,30 @@ def requested_page(messages: list[Any]) -> int | None:
         (attachment_question(m.content) for m in reversed(messages) if m.type == "human"),
         "",
     )
-    page_match = re.search(
-        r"(?:page\s+([1-9]\d{0,4})|([1-9]\d{0,4})\s*(?:쪽|페이지))", latest, re.I
+    matches = list(
+        re.finditer(
+            r"(?:\bpage\s+([1-9]\d{0,4})|(?<!\d)([1-9]\d{0,4})\s*(?:쪽|페이지))", latest, re.I
+        )
     )
-    return int(page_match.group(1) or page_match.group(2)) if page_match else None
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    before, after = latest[: match.start()], latest[match.end() :]
+    if re.search(r"\d(?:[\W_ㆍ]|과|와|및|부터|and|to|through|or)*$", before, re.I):
+        return None
+    if re.match(r"(?:[\W_ㆍ]|과|와|및|and|or)*\d", after, re.I):
+        return None
+    if re.search(
+        r"부터|까지|이후|이전|이상|이하|전체|모든\s*쪽|다음\s*쪽|마지막\s*쪽|끝까지|비교|"
+        r"\b(?:from|until|through|onwards?|compare|between|pages|rest|entire|all)\b",
+        latest,
+        re.I,
+    ) or re.match(r"\s*(?:[~～–—-]|to\b)", after, re.I):
+        return None
+    return int(match.group(1) or match.group(2))
 
 
-def image_budget(encoded: str) -> int:
+def image_budget(encoded: str) -> int | None:
     import base64
     import io
 
@@ -96,7 +113,7 @@ def image_budget(encoded: str) -> int:
         with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as image:
             width, height = image.size
     except (ValueError, OSError, Image.DecompressionBombError):
-        return 2048
+        return None
     return 256 + ((width + 511) // 512) * ((height + 511) // 512) * 256
 
 
@@ -105,7 +122,11 @@ def input_limit(window: int | None, request: Any) -> int:
         return 0
     from langchain_core.messages.utils import count_tokens_approximately
 
-    profile = getattr(getattr(request, "model", None), "profile", None) or {}
+    model = getattr(request, "model", None)
+    native = getattr(model, "_moldy_native_input_limit", None)
+    if isinstance(native, int):
+        window = min(window, native)
+    profile = getattr(model, "profile", None) or {}
     model_limit = profile.get("max_input_tokens")
     if isinstance(model_limit, int):
         window = min(window, model_limit)
@@ -113,9 +134,16 @@ def input_limit(window: int | None, request: Any) -> int:
     if getattr(request, "system_message", None):
         history.insert(0, request.system_message)
     used = count_tokens_approximately(history)
-    tools = sum(
-        len(str(getattr(tool, "description", tool))) for tool in getattr(request, "tools", [])
-    )
+    tools = 0
+    for definition in getattr(request, "tools", []):
+        if isinstance(definition, BaseTool):
+            from langchain_core.utils.function_calling import convert_to_openai_tool
+
+            try:
+                definition = convert_to_openai_tool(definition)
+            except (TypeError, ValueError, NotImplementedError):
+                return 0
+        tools += len(json.dumps(definition, ensure_ascii=False, default=str).encode())
     return max(0, min(8192, int(window * 0.9) - used - tools - min(4096, max(1024, window // 4))))
 
 
@@ -161,7 +189,7 @@ class Delivery:
         if self.images >= MAX_IMAGES_PER_CALL:
             return False
         cost = await asyncio.to_thread(image_budget, encoded)
-        if self.remaining < cost:
+        if cost is None or self.remaining < cost:
             return False
         self.images += 1
         self.remaining -= cost
@@ -353,7 +381,10 @@ class DocumentTools:
                         continue
                 allocation = min(4096, state.remaining // max(1, total - len(seen) + 1))
                 body, truncated, used = bounded_excerpt(
-                    text, allocation, citation(alias, locator), incomplete=key in self.restricted
+                    text,
+                    allocation,
+                    citation(alias, locator),
+                    incomplete=key in self.restricted and locator is None,
                 )
                 state.remaining -= used
                 if not used or (

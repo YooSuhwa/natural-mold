@@ -160,6 +160,9 @@ def scan_pages(data: bytes) -> list[int]:
     return pages
 
 
+OCR_PAGE_LIMIT = 8
+
+
 class OcrUnavailableError(ValueError):
     pass
 
@@ -460,7 +463,7 @@ class DocumentJobs:
         self, key: str, data: bytes, suffix: str, pages: list[int] | None = None
     ) -> tuple[str, int]:
         status = "ocr" if pages else "parsing"
-        selected = pages[:8] if pages else None
+        selected = pages[:OCR_PAGE_LIMIT] if pages else None
         for retry in range(2):
             await self.record(key, "queued")
             lease = None
@@ -537,14 +540,17 @@ class DocumentJobs:
             values = json.loads(text)
             return {
                 page: ((values.get(str(page)) or "").strip() or "OCR empty")
-                if page in pages[:8]
+                if page in pages[:OCR_PAGE_LIMIT]
                 else "OCR limit reached"
                 for page in pages
             }
         except OcrUnavailableError:
             return dict.fromkeys(pages, "OCR unavailable")
         except (ValueError, OSError, TimeoutError):
-            return dict.fromkeys(pages, "OCR failed")
+            return {
+                page: "OCR failed" if index < OCR_PAGE_LIMIT else "OCR limit reached"
+                for index, page in enumerate(pages)
+            }
 
     async def read(self, key: str, path: Path, filename: str, mime: str, digest: str | None) -> str:
         try:

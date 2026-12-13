@@ -455,8 +455,12 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 for r in _refs_of(m)
                 if r.get("form") == "pdf"
             }
-            for key in pdfs - self._documents.scans.keys() - self._skipped:
+            for key in pdfs - self._skipped:
+                cached = self._documents.scans.get(key)
+                if cached is not None and (not page or cached.get(page) != "OCR limit reached"):
+                    continue
                 if (pdf := self._files.get(key)) and pdf.digest:
+                    self._blocks.pop(key, None)
                     self._documents.scans[key] = await self._recognize(
                         key, pdf.path, pdf.digest, page
                     )
@@ -522,6 +526,14 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 request if expanded is None else request.override(messages=expanded)
             )
         evidence = await self._documents.fit(request, expanded, self._files, self._window)
+        complete_pages = {
+            item["ref"]["id"]
+            for item in evidence
+            if item.get("page")
+            and not item.get("partial")
+            and not item.get("omitted_reason")
+            and item["ref"].get("form") == "pdf"
+        }
         supplied_images = {
             file.digest or file.id
             for item in evidence
@@ -547,13 +559,13 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 continue
             digest = hashlib.sha256(block.encode()).hexdigest()
             choices[key] = digest
-            if key in issues and ref.get("approved_block") != digest:
+            if key in issues and key not in complete_pages and ref.get("approved_block") != digest:
                 unavailable.add(key)
             if ref.get("approved_block") and ref["approved_block"] != digest:
                 unavailable.add(key)
         for item in evidence:
             key = item["ref"]["id"]
-            if key in issues and not item.get("omitted_reason"):
+            if key in issues and not item.get("page") and not item.get("omitted_reason"):
                 item["partial"] = True
             if (
                 key in active

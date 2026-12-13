@@ -139,8 +139,12 @@ async def test_missing_ocr_model_does_not_fabricate_text(tmp_path, monkeypatch):
     assert record.await_args is not None
     assert record.await_args.args == ("id", "ocr_unavailable", 1)
     monkeypatch.setattr(document_jobs, "scan_pages", lambda _: [*range(1, 9), 101])
-    parser = AsyncMock(return_value=('{"101":"last","1":"first"}', 0))
+    parser = AsyncMock()
     monkeypatch.setattr(document_jobs, "parse_document", parser)
+    parser.side_effect = [("{}", 0), ('{"101":"last","1":"first"}', 0)]
+    failed = await jobs.recognize("id", path, hashlib.sha256(data).hexdigest())
+    assert failed[1] == "OCR failed" and failed[101] == "OCR limit reached"
+    parser.reset_mock()
     scans = await jobs.recognize("id", path, hashlib.sha256(data).hexdigest(), 101)
     parser.assert_awaited_once_with(data, ".pdf", [101, *range(1, 8)])
     assert scans[101] == "last" and scans[8] == "OCR limit reached" and scans[1] == "first"
@@ -172,7 +176,12 @@ async def test_vision_page_is_expanded_only_for_the_authorized_model(monkeypatch
     async def load(ids):
         return {file.id: file} if file.id in ids else {}
 
-    parser = AsyncMock(return_value=("encoded-jpeg", 0))
+    import base64
+
+    from tests.test_attachment_inputs import _png
+
+    encoded = base64.b64encode(_png()).decode()
+    parser = AsyncMock(return_value=(encoded, 0))
     monkeypatch.setattr(document_jobs, "parse_document", parser)
     tools = DocumentTools(
         AttachmentInputs({}, True, load=load, render=document_jobs.render_pdf_page)
@@ -192,11 +201,11 @@ async def test_vision_page_is_expanded_only_for_the_authorized_model(monkeypatch
         request.messages[1],
     ]
     receipts = await tools.fit(request, expanded, {file.id: file}, 16000)
-    assert expanded[1].content[0]["base64"] == "encoded-jpeg"
+    assert expanded[1].content[0]["base64"] == encoded
     assert receipts[0]["page"] == 2
     assert request.messages[1].content == handle
     assert not await tools.fit(request, expanded, {}, 16000)
-    assert "encoded-jpeg" not in str(expanded)
+    assert encoded not in str(expanded)
 
 
 @pytest.mark.asyncio

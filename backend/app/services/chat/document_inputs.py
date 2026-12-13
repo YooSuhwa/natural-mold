@@ -65,6 +65,7 @@ async def previous_documents(
             ConversationRun.metadata_json["attachment_inputs"],
             ConversationRun.metadata_json["document_jobs"],
             ConversationRun.metadata_json["document_hold"],
+            ConversationRun.metadata_json["document_evidence"],
         )
         .where(
             ConversationRun.conversation_id == conversation_id,
@@ -74,15 +75,28 @@ async def previous_documents(
         .order_by(ConversationRun.created_at)
     )
     prior = {}
-    for manifest, jobs, held in manifests:
+    for manifest, jobs, held, evidence in manifests:
         if not isinstance(manifest, dict):
             continue
+        delivered = (
+            {
+                entry["ref"].get("id")
+                for entry in evidence or []
+                if isinstance(entry, dict)
+                and isinstance(entry.get("ref"), dict)
+                and not entry.get("omitted_reason")
+            }
+            if failed
+            else set()
+        )
         for item in manifest.get("items", []):
             if not isinstance(item, dict):
                 continue
             key = item["id"]
             if item.get("document_kind"):
                 prior[key] = item
+            if failed is not None and key in delivered and item.get("form") in {"text", "image"}:
+                failed.discard(key)
             if failed is not None and item.get("form") in {"document", "pdf"}:
                 state = (jobs or {}).get(key, {}).get("status")
                 if state == "failed":

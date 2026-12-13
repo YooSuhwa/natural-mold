@@ -267,3 +267,39 @@ async def test_empty_pdf_cannot_be_ready(monkeypatch, tmp_path):
         run = await session.get(ConversationRun, jobs.run_id)
         assert run and run.metadata_json
         assert run.metadata_json["document_jobs"]["blank"]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_successful_reselection_clears_only_delivered_files(monkeypatch, db):
+    from app.services.chat.document_inputs import previous_documents
+
+    jobs = await worker(monkeypatch)
+    refs = [
+        {"id": name, "form": form}
+        for name, form in (("text", "text"), ("pic", "image"), ("skipped", "image"))
+    ]
+    run = await db.get(ConversationRun, jobs.run_id)
+    assert run
+    run.status = "failed"
+    run.is_active = False
+    manifest = {"items": refs}
+    run.metadata_json = {
+        "attachment_inputs": manifest,
+        "document_hold": {r["id"]: {} for r in refs},
+    }
+    await db.commit()
+    repeated = await _seed_run(jobs.conversation_id, supports_vision=True)
+    retry = await db.get(ConversationRun, repeated)
+    assert retry
+    retry.metadata_json = {
+        "attachment_inputs": manifest,
+        "document_evidence": [
+            {"ref": refs[0]},
+            {"ref": refs[1]},
+            {"ref": refs[2], "omitted_reason": "budget"},
+        ],
+    }
+    await db.commit()
+    failed = set()
+    await previous_documents(db, unit_context(TEST_USER_ID), jobs.conversation_id, failed=failed)
+    assert failed == {"skipped"}

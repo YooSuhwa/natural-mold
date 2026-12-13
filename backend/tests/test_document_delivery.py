@@ -209,7 +209,11 @@ async def test_active_model_limit_and_image_resolution(tmp_path, size, profile_l
     )
     handler = AsyncMock(return_value=AIMessage(content="ok"))
     model = FakeMessagesListChatModel(responses=[])
+    from app.agent_runtime.model_provider_builders import _apply_context_window_profile
+
     model.profile = {"max_input_tokens": profile_limit}
+    _apply_context_window_profile(model, 64000)
+    model = model.model_copy()
     await mid.awrap_model_call(
         ModelRequest(
             model=model, messages=[_human("compare", [_ref(f, "image")])], system_message=None
@@ -230,3 +234,84 @@ async def test_page_request_reaches_ocr_before_selection(tmp_path):
     handler, _ = await call(f, "pdf", question="2쪽을 읽어줘", recognize=recognize)
     assert handler.await_args and "scanned" in str(handler.await_args.args[0].messages)
     recognize.assert_awaited_once_with(f.id, f.path, f.digest, 2)
+
+
+@pytest.mark.asyncio
+async def test_retarget_suppressed_scan_uses_only_complete_page(tmp_path):
+    data = _pdf("", "")
+    f = replace(
+        _file(tmp_path, "scans.pdf", "application/pdf", data),
+        digest=hashlib.sha256(data).hexdigest(),
+    )
+    files = {f.id: f}
+    receipt = AsyncMock()
+    recognize = AsyncMock(
+        side_effect=[{1: "first", 2: "OCR limit reached"}, {1: "OCR limit reached", 2: "second"}]
+    )
+    mid = AttachmentInputMiddleware(
+        AttachmentInputs(
+            files, False, recognize=recognize, load=AsyncMock(return_value=files), receipt=receipt
+        ),
+        context_window=64000,
+    )
+    handler = AsyncMock(return_value=AIMessage(content="answer [doc1:p2]"))
+
+    async def ask(question):
+        request = ModelRequest(
+            model=FakeMessagesListChatModel(responses=[]),
+            messages=[_human(question, [_ref(f, "pdf")])],
+            system_message=None,
+        )
+        await mid.awrap_model_call(request, handler)
+
+    await ask("전체를 읽어줘")
+    handler.assert_not_awaited()
+    await ask("2쪽을 확인해 줘")
+    assert handler.await_args
+    content = str(handler.await_args.args[0].messages[0].content)
+    assert "second" in content and "first" not in content
+    assert receipt.await_args and receipt.await_args.args[0][0]["cited"]
+    assert recognize.await_count == 2
+    await ask("2쪽을 다시 확인해 줘. 1,234가 맞아?")
+    assert handler.await_count == 2 and recognize.await_count == 2
+    await ask("1·2쪽을 비교해 줘")
+    await ask("1ㆍ2쪽 비교")
+    await ask("2쪽부터 끝까지 읽어 줘")
+    await ask("from page 2 onwards")
+    await ask("1~2쪽을 모두 비교해 줘")
+    await ask("2쪽 내용과 1쪽 내용을 비교해 줘")
+    assert handler.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_invalid_png_is_not_forwarded(tmp_path):
+    f = _file(tmp_path, "invalid.png", "image/png", b"not a png")
+    files = {f.id: f}
+    handler = AsyncMock(return_value=AIMessage(content="unreachable"))
+    mid = AttachmentInputMiddleware(
+        AttachmentInputs(files, True, receipt=AsyncMock()), context_window=64000
+    )
+    await mid.awrap_model_call(
+        ModelRequest(
+            model=FakeMessagesListChatModel(responses=[]),
+            messages=[_human("image", [_ref(f, "image")])],
+            system_message=None,
+        ),
+        handler,
+    )
+    handler.assert_not_awaited()
+
+
+def test_input_budget_reserves_tool_arguments():
+    from langchain_core.tools import StructuredTool
+
+    from app.agent_runtime.document_tools import input_limit
+
+    def search(query: str) -> str:
+        return query
+
+    tool = StructuredTool.from_function(search, description="lookup")
+    request = SimpleNamespace(messages=[], tools=[tool])
+    with_args = input_limit(4096, request)
+    request.tools = [tool.description]
+    assert with_args < input_limit(4096, request)
