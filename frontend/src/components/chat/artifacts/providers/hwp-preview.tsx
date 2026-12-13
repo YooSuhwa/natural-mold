@@ -1,10 +1,8 @@
 /* eslint-disable @next/next/no-img-element */
-import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
-import { Button } from '@/components/ui/button'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
-import { DocumentPreviewShell } from './document-preview-shell'
+import { DocumentPreviewShell, PageButtons } from './document-preview-shell'
 import { useArtifactArrayBuffer } from './use-artifact-binary'
 
 type RhwpModule = typeof import('@rhwp/core')
@@ -101,29 +99,7 @@ export function HangulPages({
       isLoading={binary.isLoading}
       error={error}
       toolbar={
-        <>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => setPageIndex((current) => Math.max(0, current - 1))}
-            disabled={pageIndex <= 0}
-            aria-label={t('previousPage')}
-          >
-            <ChevronLeftIcon className="size-3.5" />
-          </Button>
-          <span className="min-w-16 text-center text-xs text-muted-foreground">
-            {t('page', { current: pageIndex + 1, total: pageCount || 1 })}
-          </span>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => setPageIndex((current) => Math.min((pageCount || 1) - 1, current + 1))}
-            disabled={pageIndex >= (pageCount || 1) - 1}
-            aria-label={t('nextPage')}
-          >
-            <ChevronRightIcon className="size-3.5" />
-          </Button>
-        </>
+        <PageButtons pageIndex={pageIndex} pageCount={pageCount || 1} setPageIndex={setPageIndex} />
       }
     >
       <div className="max-h-[620px] overflow-auto bg-background p-3">

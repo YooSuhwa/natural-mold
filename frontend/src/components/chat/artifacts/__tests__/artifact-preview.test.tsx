@@ -11,6 +11,22 @@ vi.mock('@/lib/api/client', async (importOriginal) => ({
   apiFetchBinary: vi.fn(),
 }))
 
+const pdfEngine = vi.hoisted(() => ({
+  getDocument: vi.fn(),
+  destroy: vi.fn(),
+  cancel: vi.fn(),
+  GlobalWorkerOptions: { workerSrc: '' },
+}))
+
+vi.mock('pdfjs-dist', () => ({
+  ...pdfEngine,
+  version: '6.2.108',
+  TextLayer: class {
+    render = vi.fn()
+    cancel = pdfEngine.cancel
+  },
+}))
+
 vi.mock('@rhwp/core', () => ({
   default: vi.fn(),
   HwpDocument: class {
@@ -78,6 +94,7 @@ function content(text: string): ArtifactTextContent {
 
 describe('ArtifactPreview data viewers', () => {
   beforeEach(() => {
+    pdfEngine.getDocument.mockReset()
     mockedGetArtifactTextContent.mockReset()
     vi.mocked(apiFetchBinary).mockReset()
   })
@@ -211,7 +228,7 @@ describe('ArtifactPreview data viewers', () => {
   })
 
   it.each(['denied', 'wrong type', 'missing header'])(
-    'keeps %s responses out of the PDF frame',
+    'keeps %s responses out of the PDF renderer',
     async (reason) => {
       const api = vi.mocked(apiFetchBinary)
       if (reason === 'denied') api.mockRejectedValueOnce(new Error('rhwp internal'))
@@ -225,35 +242,72 @@ describe('ArtifactPreview data viewers', () => {
       await screen.findByRole('alert')
       expect(screen.queryByText(/rhwp/i)).not.toBeInTheDocument()
       expect(container.querySelector('iframe')).toBeNull()
+      expect(screen.queryByTestId('pdf-page')).toBeNull()
+      expect(pdfEngine.getDocument).not.toHaveBeenCalled()
     },
   )
 
   it('checks the versioned PDF before opening it and releases it on close', async () => {
-    const revoke = vi.fn()
-    vi.stubGlobal(
-      'URL',
-      class extends URL {
-        static createObjectURL = vi.fn(() => 'blob:checked')
-        static revokeObjectURL = revoke
-      },
-    )
-    try {
-      vi.mocked(apiFetchBinary).mockResolvedValueOnce(
-        new Blob(['%PDF-1.7'], { type: 'application/pdf' }),
-      )
-      const { container, unmount } = render(<ArtifactPreview artifact={pdf} />)
-      await waitFor(() =>
-        expect(container.querySelector('iframe')).toHaveAttribute('src', 'blob:checked'),
-      )
-      expect(apiFetchBinary).toHaveBeenCalledWith(
-        'http://localhost:8001' + pdf.preview_url,
-        expect.any(AbortSignal),
-      )
-      unmount()
-      expect(revoke).toHaveBeenCalledWith('blob:checked')
-    } finally {
-      vi.unstubAllGlobals()
+    vi.mocked(apiFetchBinary).mockResolvedValue(new Blob(['%PDF-1.7'], { type: 'application/pdf' }))
+    const page = {
+      getViewport: () => ({ width: 320, height: 240, userUnit: 1 }),
+      render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+      streamTextContent: vi.fn(),
+      cleanup: vi.fn(),
     }
+    const getPage = vi.fn(async () => page)
+    pdfEngine.getDocument.mockReturnValue({
+      promise: Promise.resolve({ numPages: 2, getPage }),
+      destroy: pdfEngine.destroy,
+    })
+    const { container, rerender, unmount } = render(<ArtifactPreview artifact={pdf} />)
+    await screen.findByTestId('pdf-page')
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(apiFetchBinary).toHaveBeenCalledWith(
+      'http://localhost:8001' + pdf.preview_url,
+      expect.any(AbortSignal),
+    )
+    expect(new TextDecoder().decode(pdfEngine.getDocument.mock.calls[0][0].data)).toEqual(
+      '%PDF-1.7',
+    )
+    expect(pdfEngine.GlobalWorkerOptions.workerSrc).toEqual(
+      new URL('/vendor/pdfjs/6.2.108/pdf.worker.min.mjs', window.location.href).href,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
+    await waitFor(() => expect(getPage).toHaveBeenLastCalledWith(2))
+    rerender(
+      <ArtifactPreview
+        artifact={{
+          ...pdf,
+          version_id: 'v2',
+          preview_url: '/api/artifacts/artifact-1/content?version_id=v2',
+        }}
+      />,
+    )
+    await waitFor(() => expect(getPage).toHaveBeenLastCalledWith(1))
+    expect(pdfEngine.destroy).toHaveBeenCalledTimes(1)
+    expect(apiFetchBinary).toHaveBeenLastCalledWith(
+      'http://localhost:8001/api/artifacts/artifact-1/content?version_id=v2',
+      expect.any(AbortSignal),
+    )
+    unmount()
+    expect(pdfEngine.destroy).toHaveBeenCalledTimes(2)
+    expect(pdfEngine.cancel).toHaveBeenCalled()
+    expect(page.cleanup).toHaveBeenCalled()
+  })
+
+  it('shows a safe error when the PDF worker rejects the checked bytes', async () => {
+    vi.mocked(apiFetchBinary).mockResolvedValueOnce(
+      new Blob(['%PDF-1.7'], { type: 'application/pdf' }),
+    )
+    pdfEngine.getDocument.mockImplementationOnce(() => ({
+      promise: Promise.reject(new Error('worker-internal')),
+      destroy: vi.fn(),
+    }))
+    render(<ArtifactPreview artifact={pdf} />)
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.queryByText(/worker-internal/)).toBeNull()
+    expect(screen.queryByTestId('pdf-page')).toBeNull()
   })
 
   it('uses preview urls for embeddable media artifacts', () => {
@@ -333,9 +387,11 @@ describe('Large document preview', () => {
     render(<ArtifactPreview artifact={doc} textLoader={async () => prefix} previewMode="code" />)
     await userEvent.click(await screen.findByRole('button', { name: '전체 보기' }))
     expect(await screen.findByRole('alert')).toBeVisible()
-    expect(screen.getByText(prefix.text)).toBeVisible()
+    const visibleSource = (text: string) =>
+      screen.findByText((_, node) => node?.tagName === 'CODE' && node.textContent === text)
+    expect(await visibleSource(prefix.text)).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
-    expect(await screen.findByText(source)).toBeVisible()
+    expect(await visibleSource(source)).toBeVisible()
     expect(apiFetchBinary).toHaveBeenLastCalledWith(
       '/api/uploads/artifact-1',
       expect.any(AbortSignal),

@@ -513,7 +513,7 @@ def test_word_report_never_omits_unsupported_content(monkeypatch, extra):
 
 @pytest.mark.asyncio
 async def test_hangul_pdf_requires_qualified_worker(monkeypatch):
-    monkeypatch.setattr(conversions.document_engine, "enabled", lambda _: True)
+    monkeypatch.setattr(conversions.document_engine, "enabled", lambda key: key != "print")
     monkeypatch.setattr(settings, "document_hangul_pdf_enabled", False)
     for ext in ["hwpx", "hwp"]:
         assert "pdf" not in conversions.targets(ext)
@@ -866,3 +866,39 @@ async def test_centered_page_number_survives_form_conversion(upload, client, mon
             hangul_word.form(
                 report_package(numbered, part, lambda raw, v=wrong: raw.replace(marker, v))
             )
+
+
+@pytest.mark.asyncio
+async def test_pdf_needs_both_images_and_preserves_default_routes(monkeypatch):
+    from app.services.artifacts import document_engine, printed_documents
+
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(settings, "artifact_revisions", True)
+    monkeypatch.setattr(settings, "document_hangul_import_enabled", False)
+    monkeypatch.setattr(document_engine.shutil, "which", lambda _: "docker")
+    monkeypatch.setattr(settings, "document_engine_image", "sha256:" + "a" * 64)
+    monkeypatch.setattr(settings, "document_hangul_image", "")
+    printer = "sha256:" + "b" * 64
+    audit = "sha256:" + "c" * 64
+    monkeypatch.setattr(settings, "document_print_image", printer)
+    assert not conversions.targets("pptx")
+    assert conversions.targets("md") == ["docx"]
+    monkeypatch.setattr(settings, "document_hangul_image", audit)
+    for ext in ("pptx", "html", "docx", "xlsx", "md", "markdown"):
+        assert "pdf" in conversions.targets(ext)
+        assert conversions.engine_id(ext, "pdf") == printer + "+" + audit
+    assert conversions.targets("xlsx") == ["csv", "pdf"]
+    assert conversions.targets("markdown") == ["docx", "pdf"]
+    assert conversions.targets("pdf") == ["md"]
+    assert conversions.targets("docx") == ["pdf"]
+
+    async def render(ext, data, resources):
+        assert (ext, data, resources) == ("html", b"report", {})
+        return b"report PDF"
+
+    monkeypatch.setattr(printed_documents, "export", render)
+    assert await conversions.build_with_deadline("html", b"report", {}, "pdf") == b"report PDF"
+    monkeypatch.setattr(settings, "document_print_image", "disabled")
+    assert not conversions.targets("html")
+    assert conversions.targets("xlsx") == ["csv"]

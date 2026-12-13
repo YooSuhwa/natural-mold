@@ -81,3 +81,5 @@ backend/app/data/model_catalog/sources/
 
 certs/
 /frontend/public/document-engines/
+
+/frontend/public/vendor/pdfjs/

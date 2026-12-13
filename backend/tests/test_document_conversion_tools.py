@@ -13,6 +13,7 @@ from tests.conftest import TEST_USER_ID
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("printing", [False, True])
 @pytest.mark.parametrize(
     ("ext", "target"),
     [
@@ -25,10 +26,10 @@ from tests.conftest import TEST_USER_ID
     ],
 )
 async def test_conversion_tool_requires_one_working_document_and_exact_format(
-    tmp_path, monkeypatch, ext, target
+    tmp_path, monkeypatch, ext, target, printing
 ):
     monkeypatch.setattr(settings, "document_editor_enabled", True)
-    monkeypatch.setattr(document_engine, "enabled", lambda _: True)
+    monkeypatch.setattr(document_engine, "enabled", lambda key: key != "print" or printing)
     monkeypatch.setattr(settings, "document_hangul_import_enabled", True)
     key = str(uuid.uuid4())
     file = AttachmentFile(key, "문서." + ext, "application/octet-stream", tmp_path / "input")
@@ -57,7 +58,8 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
     assert bool(inputs.propose_hangul_import) == (ext == "md")
     assert inputs.conversion_format == target and inputs.propose_conversion
     assert bool(inputs.propose_edit) == (ext == "md")
-    assert bool(inputs.propose_pdf) == (ext in ("hwp", "hwpx"))
+    has_pdf = ext in ("hwp", "hwpx") or (printing and ext != "pdf")
+    assert bool(inputs.propose_pdf) == has_pdf
     assert bool(inputs.propose_sheet) == (ext == "xlsx")
     sheet = AsyncMock(return_value="selected")
     to_hangul = AsyncMock(return_value="han")
@@ -84,7 +86,11 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
         extra = next(t for t in mid.tools if t.name == "propose_document_conversion")
         assert await extra.ainvoke({**args, "target_format": "hwpx"}) == "han"
         to_hangul.assert_awaited_once_with(key)
-        assert "Unsupported" in await extra.ainvoke({**args, "target_format": "pdf"})
+        if printing:
+            assert await extra.ainvoke({**args, "target_format": "pdf"}) == "page"
+            to_pdf.assert_awaited_once_with(key)
+        else:
+            assert "Unsupported" in await extra.ainvoke({**args, "target_format": "pdf"})
     if ext != "md":
         wrong = "md" if target != "md" else "csv"
         assert "Unsupported" in await tool.ainvoke({**args, "target_format": wrong})
@@ -95,7 +101,7 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
             submit.assert_not_called()
         else:
             assert "Unsupported" in await tool.ainvoke({**args, "target_format": "docx"})
-        if ext in ("hwp", "hwpx"):
+        if has_pdf:
             assert await tool.ainvoke({**args, "target_format": "pdf"}) == "page"
             to_pdf.assert_awaited_once_with(key)
         else:
@@ -114,7 +120,7 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
     submit.assert_awaited_once_with(key)
 
 
-@pytest.mark.parametrize("ext", ["pdf", "hwpx", "hwp", "xlsx", "docx"])
+@pytest.mark.parametrize("ext", ["pdf", "hwpx", "hwp", "xlsx", "docx", "pptx"])
 def test_binary_binding_requires_chat_reader(monkeypatch, ext):
     from fastapi import HTTPException
 

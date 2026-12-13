@@ -717,10 +717,12 @@ class DocumentTools:
             """On request, propose HWP, simple Markdown or DOCX to HWPX, HWPX to HWP,
             simple HWP or HWPX to Word (docx),
             HWP or HWPX to searchable PDF, PDF text to Markdown (md) or one XLSX sheet to CSV.
+            Simple DOCX, PPTX, XLSX, static HTML or Markdown can be proposed for PDF export
+            when printing is enabled. Only pass sheet_name for CSV.
             For multiple sheets ask which sheet to export and pass its exact name as sheet_name.
             The user must approve the new file before publication.
             """
-            if target_format == "docx":
+            if target_format == "docx" and self.inputs.conversion_format != "docx":
                 submit = self.inputs.propose_word_import
             elif target_format == "pdf":
                 submit = self.inputs.propose_pdf

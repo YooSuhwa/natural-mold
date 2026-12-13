@@ -49,6 +49,10 @@ ROUTES = {
 }
 
 
+PRINTABLE = ("docx", "xlsx", "pptx", "md", "markdown", "html")
+SOURCES = tuple(dict.fromkeys((*ROUTES, *PRINTABLE)))
+
+
 class Conversion(document_output.OutputRequest):
     source: Literal["attachment", "artifact"]
     source_id: uuid.UUID
@@ -70,8 +74,11 @@ def enabled(ext: str) -> bool:
 
 
 def targets(ext: str) -> list[str]:
+    printing = (
+        ext in PRINTABLE and document_engine.enabled("print") and document_engine.enabled("pdf")
+    )
     if not enabled(ext):
-        return []
+        return ["pdf"] if printing else []
     formats = [ROUTES[ext]]
     if (
         ext in ("hwpx", "hwp")
@@ -87,10 +94,14 @@ def targets(ext: str) -> list[str]:
         and document_engine.enabled("hwpx")
     ):
         formats.append("hwpx")
+    if printing:
+        formats.append("pdf")
     return formats
 
 
 def engine_id(ext: str, target: str) -> str:
+    if target == "pdf" and ext in PRINTABLE:
+        return document_engine.image("print") + "+" + document_engine.image("pdf")
     if (ext in ("docx", "md", "markdown") and target == "hwpx") or (
         ext == "hwp" and target == "docx"
     ):
@@ -291,6 +302,10 @@ async def build_with_deadline(
                     return await asyncio.to_thread(export_csv, data, sheet_name)
                 except ValueError as exc:
                     raise HTTPException(422, "CONVERSION_LOSS") from exc
+            if target == "pdf" and ext in PRINTABLE:
+                from app.services.artifacts import printed_documents
+
+                return await printed_documents.export(ext, data, resources)
             if target == "pdf" and ext in ("hwpx", "hwp"):
                 if len(data) > 4 * 1024**2:
                     raise HTTPException(413, "DOCUMENT_TOO_LARGE")

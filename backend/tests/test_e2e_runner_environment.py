@@ -187,3 +187,17 @@ def test_optional_word_only_in_full_scripted_lane(monkeypatch, tmp_path):
     monkeypatch.setenv("E2E_DOCUMENT_WORD", "invalid")
     with pytest.raises(E2eContractError, match="invalid_document_word"):
         _environment(tmp_path, "scripted-full")
+
+
+def test_printer_requires_full_local_image_set(monkeypatch, tmp_path):
+    key = "E2E_DOCUMENT_PRINT_IMAGE"
+    pin = "sha256:" + "d" * 64
+    monkeypatch.setenv(key, pin)
+    with pytest.raises(E2eContractError, match="invalid_document_print_image"):
+        _environment(tmp_path, "scripted-full")
+    monkeypatch.setenv("E2E_DOCUMENT_ENGINE_IMAGE", pin)
+    monkeypatch.setenv("E2E_DOCUMENT_HANGUL_IMAGE", pin)
+    assert _environment(tmp_path, "scripted-full")[key] == pin
+    monkeypatch.setenv(key, "latest")
+    with pytest.raises(E2eContractError, match="invalid_document_print_image"):
+        _environment(tmp_path, "scripted-full")

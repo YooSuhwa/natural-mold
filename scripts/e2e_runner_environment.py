@@ -73,6 +73,13 @@ def _optional_frontend_controls(project: Project) -> dict[str, str]:
         if not all(images.values()) or os.environ[option] != "disabled":
             raise E2eContractError("invalid_hangul_import")
         controls[option] = "disabled"
+    print_image = "E2E_DOCUMENT_PRINT_IMAGE"
+    if print_image in os.environ:
+        if not all(images.values()) or not re.fullmatch(
+            r"sha256:[a-f0-9]{64}", os.environ[print_image]
+        ):
+            raise E2eContractError("invalid_document_print_image")
+        controls[print_image] = os.environ[print_image]
     pdf_option = "E2E_DOCUMENT_HANGUL_PDF"
     if pdf_option in os.environ:
         if not all(images.values()) or os.environ[pdf_option] != "enabled":

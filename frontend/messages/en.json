@@ -3016,6 +3016,7 @@
       "sourceSheet": "Sheet to save · {name}",
       "incompleteText": "Conversion stopped because text could not be verified on every page. Check for blank or scanned pages.",
       "textLoss": "Only extracted text is saved in Markdown. Images, table layout and scans may be missing. The original stays unchanged.",
+      "officePrintLoss": "Save a simple document as PDF. The original stays unchanged. Fonts and line breaks may change, and pictures may shrink to fit the page. Conversion takes about a minute and stops if content is missing or too complex.",
       "printLoss": "Save Hangul pages as images with searchable text in a PDF. Nanum Myeongjo may change fonts and line breaks. Blank pages and complex objects prevent conversion.",
       "reportLoss": "Copy text, up to 8 simple tables and up to 8 pictures in separate paragraphs to a new Hangul file. Large pictures shrink proportionally. Fonts and page breaks may change.",
       "formLoss": "Copy text, up to 8 simple tables and up to 8 pictures in separate paragraphs to a new Word file. Only standard bottom-centered numeric page numbers are supported. They may be hidden in the preview. Merged cells prevent conversion. Fonts and line breaks may change.",

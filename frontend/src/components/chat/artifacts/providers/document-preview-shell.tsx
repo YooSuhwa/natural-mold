@@ -1,4 +1,10 @@
-import { DownloadIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
+} from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
@@ -112,5 +118,42 @@ function DocumentBody({
         </div>
       </div>
     </div>
+  )
+}
+
+export function PageButtons({
+  pageIndex,
+  pageCount,
+  setPageIndex,
+}: {
+  pageIndex: number
+  pageCount: number
+  setPageIndex: (index: number) => void
+}) {
+  const t = useTranslations('chat.rightRail.artifacts.documentPreview')
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        onClick={() => setPageIndex(pageIndex - 1)}
+        disabled={pageIndex <= 0}
+        aria-label={t('previousPage')}
+      >
+        <ChevronLeftIcon className="size-3.5" />
+      </Button>
+      <span className="min-w-16 text-center text-xs text-muted-foreground">
+        {t('page', { current: pageIndex + 1, total: pageCount })}
+      </span>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        onClick={() => setPageIndex(pageIndex + 1)}
+        disabled={pageIndex >= pageCount - 1}
+        aria-label={t('nextPage')}
+      >
+        <ChevronRightIcon className="size-3.5" />
+      </Button>
+    </>
   )
 }

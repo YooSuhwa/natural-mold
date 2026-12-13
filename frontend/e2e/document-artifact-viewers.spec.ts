@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import sharp from 'sharp'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import editorPin from '../src/lib/api/text-engine.json'
 import { createHash, randomUUID } from 'node:crypto'
@@ -262,6 +263,7 @@ async function waitForRunStatus(
   conversationId: string,
   runId: string,
   status: string,
+  timeout = 20_000,
 ): Promise<RunRow> {
   let latest: RunRow | null = null
   await expect
@@ -273,7 +275,7 @@ async function waitForRunStatus(
         )
         return latest.status
       },
-      { timeout: 20_000, intervals: [300, 500, 1000] },
+      { timeout, intervals: [300, 500, 1000] },
     )
     .toBe(status)
   if (!latest) throw new Error(`Run ${runId} polling never returned a row`)
@@ -341,13 +343,48 @@ async function checkChart(panel: Page, values: string[]) {
   await expect(body.locator('button,input,a[href]')).toHaveCount(0)
 }
 
+async function printedChart(frame: Locator, captureDir: string) {
+  const { data, info } = await sharp(
+    await frame.screenshot({ path: path.join(captureDir, 'pdf-surface.png') }),
+  )
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const columns: number[] = []
+  for (let x = 0; x < info.width; x++) {
+    let run = 0
+    let longest = 0
+    for (let y = 0; y < info.height; y++) {
+      const pos = (y * info.width + x) * info.channels
+      const orange =
+        data[pos] > 204 && data[pos + 1] > 75 && data[pos + 1] < 165 && data[pos + 2] < 95
+      run = orange ? run + 1 : 0
+      longest = Math.max(longest, run)
+    }
+    columns.push(longest)
+  }
+  const bars: number[] = []
+  for (let i = 0; i < columns.length; i++) {
+    if (columns[i] < 25) continue
+    if (i === 0 || columns[i - 1] < 25) bars.push(columns[i])
+    else bars[bars.length - 1] = Math.max(bars[bars.length - 1], columns[i])
+  }
+  return (
+    bars.length === 3 &&
+    bars[0] > info.width * 0.1 &&
+    Math.abs(bars[0] - bars[2]) <= 2 &&
+    Math.abs(bars[1] / bars[0] - 0.9) < 0.035
+  )
+}
+
 async function visibleCanvasPixelCount(canvas: Locator): Promise<number> {
   return canvas.evaluate((element) => {
     const canvasElement = element as HTMLCanvasElement
     const context = canvasElement.getContext('2d')
     if (!context) return 0
-    const width = Math.min(canvasElement.width, 640)
-    const height = Math.min(canvasElement.height, 360)
+    const width = canvasElement.width
+    const height = canvasElement.height
+    if (!width || !height) return 0
     const data = context.getImageData(0, 0, width, height).data
     let count = 0
     for (let index = 0; index < data.length; index += 4) {
@@ -826,7 +863,13 @@ test.describe('Document artifact viewers', () => {
     const run = await waitForAcceptedRunStart(page, setup.conversationId, () =>
       sendMessage(page, request),
     )
-    await waitForRunStatus(api, setup.conversationId, run, 'completed')
+    await waitForRunStatus(
+      api,
+      setup.conversationId,
+      run,
+      'completed',
+      expected.endsWith('.pdf') ? 105000 : 20000,
+    )
     const review = page.getByRole('button', { name: '변환 검토' })
     await expect(review).toBeVisible({ timeout: 25000 })
     const [previewResponse] = await Promise.all([
@@ -835,7 +878,24 @@ test.describe('Document artifact viewers', () => {
     ])
     if (expected.endsWith('.pdf')) {
       expect(previewResponse.headers()['content-type']).toBe('application/pdf')
-      await expect(page.getByRole('dialog').last().locator('iframe[src^="blob:"]')).toBeVisible()
+      const dialog = page.getByRole('dialog').last()
+      await expect(dialog.getByTestId('pdf-page')).toBeVisible({ timeout: 15000 })
+      if (name.endsWith('.pptx')) {
+        const next = dialog.getByRole('button', { name: '다음 페이지' })
+        const previous = dialog.getByRole('button', { name: '이전 페이지' })
+        await expect(previous).toBeDisabled()
+        for (const [index, amount] of ['130건', '85건', '36건'].entries()) {
+          if (index) await next.click()
+          await expect(dialog.getByText(index + 1 + ' / 3', { exact: true })).toBeVisible()
+          await expect(dialog.getByTestId('pdf-text')).toContainText(amount)
+          await expect
+            .poll(() => visibleCanvasPixelCount(dialog.getByTestId('pdf-page')))
+            .toBeGreaterThan(100)
+        }
+        await expect(next).toBeDisabled()
+        await previous.click()
+        await expect(dialog.getByTestId('pdf-text')).toContainText('85건')
+      }
     }
     if (expected.endsWith('.hwpx')) {
       expect(previewResponse.headers()['content-type']).toBe('application/x-hwpx')
@@ -868,7 +928,8 @@ test.describe('Document artifact viewers', () => {
   test('publishes verified Office files or keeps the optional engine disabled', async ({
     page,
   }) => {
-    test.setTimeout(120000)
+    const printing = test.info().config.metadata.officePrint === true
+    test.setTimeout(printing ? 330000 : 120000)
     const { generation } = await getJson<{ generation?: string[] }>(
       api,
       API_BASE + '/api/documents/capabilities',
@@ -924,7 +985,7 @@ test.describe('Document artifact viewers', () => {
     const url = API_BASE + '/api/documents/generate-office'
     for (const document of specs) {
       const data = {
-        title: '출고 자료',
+        title: printing && document.kind === 'pptx' ? '출고 발표' : '출고 자료',
         target_conversation_id: setup.conversationId,
         request_id: randomUUID(),
         document,
@@ -1039,6 +1100,53 @@ test.describe('Document artifact viewers', () => {
       if (document.kind === 'docx') {
         await expect(wordText(panel, after)).toBeVisible({ timeout: 30000 })
         await expect(wordText(panel, before)).toHaveCount(0)
+      }
+      const pdfButton = panel.getByRole('button', { name: '변환 · PDF', exact: true })
+      await expect(pdfButton).toHaveCount(printing ? 1 : 0)
+      if (printing && document.kind === 'pptx') {
+        const pdf = await convertWorkingFile(
+          page,
+          name,
+          2,
+          'E2E_WORKING_PRINTFORM 수정한 발표 자료를 PDF로 바꿔 주세요.',
+          data.title + '.pdf',
+        )
+        expect(pdf.toString('ascii', 0, 5)).toBe('%PDF-')
+      }
+      if (printing && document.kind === 'xlsx') {
+        await pdfButton.click()
+        await expect(modal.getByText(/그림이 여백에 맞게/)).toBeVisible()
+        const [printed] = await Promise.all([
+          page.waitForResponse(
+            (r) => r.url().endsWith('/api/documents/convert') && r.request().method() === 'POST',
+            { timeout: 105000 },
+          ),
+          modal.getByRole('button', { name: '변환본 만들기' }).click(),
+        ])
+        expect(printed.status(), await printed.text()).toBe(201)
+        const receipt = await printed.json()
+        expect(receipt.version_number).toBe(1)
+        expect(receipt.artifact_id).not.toBe(result.artifact_id)
+        const output = await api.get(
+          API_BASE + '/api/artifacts/' + receipt.artifact_id + '/download',
+        )
+        expect(output.status()).toBe(200)
+        expect((await output.body()).toString('ascii', 0, 5)).toBe('%PDF-')
+        await expect(modal.getByTestId('pdf-page')).toBeVisible({ timeout: 15000 })
+        if (charts) {
+          try {
+            await expect(modal.getByTestId('pdf-text')).toContainText('242500')
+            await expect
+              .poll(() => printedChart(modal.getByTestId('pdf-page'), captureDir), {
+                timeout: 20000,
+              })
+              .toBe(true)
+          } finally {
+            await screenshot(page, captureDir, 'printed-excel.png')
+          }
+        }
+        await modal.getByRole('button', { name: '닫기', exact: true }).last().click()
+        await expect(modal).not.toBeVisible()
       }
       if (document.kind === 'docx' && !test.info().config.metadata.hangulImport) {
         await expect(panel.getByRole('button', { name: '변환 · HWPX' })).toHaveCount(0)
@@ -1774,6 +1882,14 @@ test.describe('Document artifact viewers', () => {
     }
     await page.reload()
     await expect(composer).toBeEnabled()
+    const pdfHeaders: string[][] = []
+    page.on('response', async (response) => {
+      const mime = response.headers()['content-type']
+      if (response.ok() && mime === 'application/pdf') {
+        const buffer = await response.body()
+        pdfHeaders.push([mime, buffer.toString('ascii', 0, 5)])
+      }
+    })
     const verifyBody = async (dialog: Locator, { kind, name }: (typeof originals)[number]) => {
       await expect(dialog).toHaveCount(1)
       await expect(dialog.getByText(/\bv0\b|GenOffice|rhwp/i)).toHaveCount(0)
@@ -1791,14 +1907,11 @@ test.describe('Document artifact viewers', () => {
       } else if (kind === 'html')
         await expect(dialog.frameLocator('iframe').getByText('봄 일정')).toBeVisible()
       else if (kind === 'pdf') {
-        const frame = dialog.locator('iframe[src^="blob:"]')
-        await expect(frame).toBeVisible()
-        expect(
-          await frame.evaluate(async (element: HTMLIFrameElement) => {
-            const file = await (await fetch(element.src)).blob()
-            return [file.type, await file.slice(0, 5).text()]
-          }),
-        ).toEqual(['application/pdf', '%PDF-'])
+        await expect(dialog.getByTestId('pdf-page')).toBeVisible({ timeout: 15000 })
+        await expect.poll(() => pdfHeaders.at(-1)).toEqual(['application/pdf', '%PDF-'])
+        await expect
+          .poll(() => visibleCanvasPixelCount(dialog.getByTestId('pdf-page')))
+          .toBeGreaterThan(100)
       } else if (kind === 'pptx')
         await expect
           .poll(() => visibleCanvasPixelCount(dialog.getByTestId('pptx-preview-canvas')))
@@ -2179,7 +2292,19 @@ test.describe('Document artifact viewers', () => {
     const convertedPanel = artifactViewerPanel(page, convertedName)
     await expect(convertedPanel.getByText('Review date', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: '변환 전 문서 열기' }).click()
-    await expect(panel.locator('iframe[src^="blob:"]')).toBeVisible()
+    await expect(panel.getByTestId('pdf-page')).toBeVisible({ timeout: 15000 })
+    const words = panel.getByTestId('pdf-text').getByText('Review date', { exact: true })
+    await expect(words).toBeVisible()
+    expect(
+      await words.evaluate((element) => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        const selection = window.getSelection()
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+        return selection?.toString()
+      }),
+    ).toBe('Review date')
     await expect(page.getByText('작업 문서 · quarterly-review.md v1')).toBeVisible()
     await openCopy.click()
     const edit = convertedPanel.getByRole('button', { name: '원문 편집', exact: true })

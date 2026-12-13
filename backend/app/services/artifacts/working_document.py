@@ -36,7 +36,7 @@ def check_binding(artifact: ConversationArtifact) -> None:
     from app.storage.document_formats import enabled_formats
 
     ext = artifact.extension or ""
-    if ext in ("hwpx", "hwp", "xlsx", "pdf", "docx") and conversions.enabled(ext):
+    if ext in ("hwpx", "hwp", "xlsx", "pdf", "docx", "pptx") and conversions.targets(ext):
         if not settings.document_read_v2 or (ext != "pdf" and ext not in enabled_formats()):
             raise HTTPException(422, "DOCUMENT_READING_DISABLED")
         if artifact.size_bytes > edit_sessions.TEXT_LIMIT:

@@ -310,7 +310,9 @@ class AttachmentInputMiddleware(AgentMiddleware):
             self.tools.append(self._documents.edit_tool())
         if settings.document_editor_enabled and inputs.propose_conversion:
             self.tools.append(self._documents.conversion_tool())
-            if inputs.propose_hangul_import:
+            if inputs.conversion_format == "docx" and (
+                inputs.propose_hangul_import or inputs.propose_pdf
+            ):
                 self.tools.append(self._documents.conversion_tool(generic=True))
         self._recognize = inputs.recognize
         self._parse = inputs.parse

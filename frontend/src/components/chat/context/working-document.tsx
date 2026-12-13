@@ -84,10 +84,9 @@ export function WorkingDocumentBar({
                 ).map(([k, body]) => (
                   <section key={k} className="min-w-0">
                     <h4 className="font-semibold">{t(k)}</h4>
-                    {k === 'editedText' && diff.data?.pdf && body && (
+                    {k === 'editedText' && diff.data?.pdf && body ? (
                       <PdfReview key={proposal.proposal_id} data={diff.data.pdf} name={body} />
-                    )}
-                    {k === 'editedText' && diff.data?.hangul && body ? (
+                    ) : k === 'editedText' && diff.data?.hangul && body ? (
                       <HangulPages
                         key={proposal.proposal_id}
                         title={body}
