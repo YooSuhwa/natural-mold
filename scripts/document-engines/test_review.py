@@ -30,7 +30,9 @@ class BrowserReportTests(unittest.TestCase):
 
     def test_receipt_is_a_checklist_not_a_human_approval(self):
         record = review.record(self.report, self.results)
-        self.assertEqual(set(record["formats"]), set("docx pptx xlsx hwp hwpx html md pdf".split()))
+        self.assertEqual(
+            set(record["formats"]), {"docx", "pptx", "xlsx", "hwp", "hwpx", "html", "md", "pdf"}
+        )
         for item in record["formats"].values():
             self.assertTrue(item["checks"])
             self.assertEqual(item["review"], "pending")

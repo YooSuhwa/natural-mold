@@ -260,3 +260,25 @@ python3 scripts/document-engines/review.py "$CANDIDATES"
 ```
 
 실행 전후에 같은 후보, 브라우저 패키지, 읽기 코드와 세 이미지가 확인되고 실제 앱 시나리오와 자원 정리가 모두 통과하면 `reviews/<후보 SHA-256>/<실행별 ID>.json`이 생깁니다. 이전 검수 자료는 덮어쓰지 않습니다. 파일에는 후보 명세, PDF.js 버전과 모듈·정적 자산·의존성 잠금 파일의 해시, 증거 묶음의 SHA-256, 실행 기록 위치와 8개 형식별 검사 목록이 들어 있습니다. `pending`은 담당자가 검수하기 전 상태입니다. 이 기록만으로 사내 배포나 운영 승인이 처리되지는 않습니다.
+
+### 담당자가 검수한 결과 보관
+
+담당자가 승인 또는 반려한 기록을 받은 뒤 해당 실행의 JSON에 연결합니다. 원본 기록은 권한을 관리하는 사내 검수 시스템에 둡니다. 이 도구는 검수자 신원이나 서명을 인증하지 않으며, 보관한 값으로 배포를 허용하지 않습니다.
+
+```bash
+shasum -a 256 "$CANDIDATES/reviews/$CANDIDATE_SHA256/$RUN.json"
+python3 scripts/document-engines/record_review.py "$CANDIDATES" "$RUN" "$DECISION_JSON"
+```
+
+`RUN`에는 검수 파일 이름에서 확장자를 뺀 32자리 식별자를 사용합니다. 결정 파일은 다음 여섯 필드를 갖는 JSON 객체입니다.
+
+| 필드 | 값 |
+| --- | --- |
+| `receipt_sha256` | 검수에 사용한 실행 JSON 원본의 SHA-256 |
+| `format` | 해당 실행에서 검증한 확장자 하나. 소문자로 입력 |
+| `reviewer` | 담당자 식별자 |
+| `reference` | 외부 검수 문서 번호. 접근 토큰이나 문서 내용은 제외 |
+| `verdict` | 담당자 결정에 따라 `approved` 또는 `rejected` |
+| `reviewed_at` | 시간대가 포함된 검수 시각. ISO 8601 형식 |
+
+결과는 같은 위치의 `<RUN>.decisions/<format>.json`에 따로 저장합니다. 후보나 근거가 바뀌면 보관을 중단합니다. 같은 결정은 다시 보관해도 한 건입니다. 결정이 바뀌면 다시 실행해 새 검수 기록에 연결합니다.
