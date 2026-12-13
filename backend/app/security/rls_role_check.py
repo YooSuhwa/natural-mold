@@ -113,7 +113,7 @@ async def read_role_facts(db: AsyncSession) -> RoleFacts:
     return _facts(role, rows)
 
 
-_NO_UPDATE = frozenset(
+ROOM_TABLES_WITHOUT_UPDATE = frozenset(
     {
         "room_assignment_status_outbox",
         "room_execution_bindings",
@@ -136,7 +136,10 @@ def _facts(role, rows) -> RoleFacts:
                 r.relname
                 for r in rows
                 if r.relname in protected
-                and (not r.writable or (not r.updatable and r.relname not in _NO_UPDATE))
+                and (
+                    not r.writable
+                    or (not r.updatable and r.relname not in ROOM_TABLES_WITHOUT_UPDATE)
+                )
             )
         ),
         superuser=bool(role.rolsuper),

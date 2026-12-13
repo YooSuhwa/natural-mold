@@ -286,6 +286,16 @@ bash scripts/run-internal-tls-lane.sh
 
 ### 8.3 점검
 
+같은 릴리스와 PostgreSQL 버전을 사용하는 빈 DB에 앱 역할을 분리하고 이관과 강제 정책 적용을 마칩니다. 아래 첫 명령은 이 격리 DB에서, 두 번째 명령은 운영 복제본에서 실행합니다. 모두 이관 작업의 두 역할 설정이 필요합니다. 각 환경에서 실제로 객체를 만드는 이관 역할을 사용합니다.
+
+```bash
+python -m app.migrations.org_authz_v1.rls_activation reference --file /tmp/moldy-rls-release.json
+python -m app.migrations.org_authz_v1.rls_activation audit --file /tmp/moldy-rls-release.json
+```
+
+기준 파일은 테이블 이름과 정책 해시만 포함합니다. 신뢰할 수 있는 경로로 옮기고 릴리스마다 새 경로를 사용합니다. 명령은 읽기 전용 트랜잭션에서 테이블 목록, 정책 식, 역할 권한과 시퀀스 및 기본 권한을 대조합니다. i80의 `room_assignment_status_outbox_seq_seq`에는 USAGE만 허용합니다. 실패하면 출력된 항목을 복구하고 다시 검사합니다. API의 기동 검사는 별도로 실행합니다.
+
+
 - `python -m app.tenancy.checkpoint_audit --json`: 체크포인트 메타데이터의 회사와 대화의 회사를 대조합니다. 다른 회사로 기록된 스레드가 있으면 종료 코드 1.
 - m92 이후 새 테이블은 `app/migrations/org_authz_v1/rls_manifest.py`에 분류하고 정책을 넣는 마이그레이션이 필요합니다(분류가 없으면 단위 테스트와 `enable`이 실패).
 

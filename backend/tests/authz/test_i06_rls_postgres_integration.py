@@ -174,3 +174,34 @@ async def test_verify_runtime_connections(lab: RlsLab, app_maker: Maker) -> None
         assert not await verify_targets(db, config)
         config.database_url_sync = lab.admin_url.render_as_string(hide_password=False)
         assert any("targets differ" in x for x in await verify_targets(db, config))
+
+
+def test_compare_migrated_reference_and_grants(lab, tmp_path, monkeypatch):
+    from app.migrations.org_authz_v1.rls_activation import main
+    from app.migrations.org_authz_v1.rls_audit import audit, check_reference
+
+    monkeypatch.setattr(settings, "database_url", async_url(lab.app_url))
+    monkeypatch.setattr(settings, "migration_database_url", async_url(lab.admin_url))
+    path = tmp_path / "reference.json"
+    assert main(["reference", "--file", str(path)]) == 0
+    assert main(["reference", "--file", str(path)]) == 1
+    assert main(["audit", "--file", str(path)]) == 0
+    with lab.admin.connect() as db:
+        db.execute(sa.text("ALTER POLICY tenant_boundary ON login_sessions USING (false)"))
+        with pytest.raises(ValueError, match="login_sessions"):
+            check_reference(audit(db, lab.role), path, write=False)
+        db.rollback()
+        role = db.dialect.identifier_preparer.quote(lab.role)
+        db.execute(sa.text(f"REVOKE INSERT ON login_sessions FROM {role}"))
+        with pytest.raises(ValueError, match="login_sessions DML"):
+            audit(db, lab.role)
+        db.rollback()
+        db.execute(
+            sa.DDL(
+                "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT "
+                "ON SEQUENCES FROM %(role)s",
+                context={"role": role},
+            )
+        )
+        with pytest.raises(ValueError, match="default S SELECT"):
+            audit(db, lab.role)
