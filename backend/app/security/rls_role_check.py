@@ -10,18 +10,26 @@ environments log warnings. Nothing runs when the flag is off or off PostgreSQL.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.pool import NullPool
 
 from app.config import Settings
 from app.database import platform_session
-from app.migrations.org_authz_v1.rls_manifest import protected_tables
+from app.migrations.org_authz_v1.rls_manifest import CLASSIFIED, protected_tables
 
 logger = logging.getLogger(__name__)
+
+_TARGET = text(
+    "SELECT current_user, current_database(), current_schema(), "
+    "inet_server_addr()::text, inet_server_port(), pg_postmaster_start_time()"
+)
 
 _ROLE = text(
     "SELECT coalesce(bool_or(rolsuper), false) AS rolsuper, "
@@ -32,7 +40,12 @@ _TABLES = text(
     "SELECT c.relname, pg_has_role(current_user, c.relowner, 'MEMBER') AS owned, "
     "c.relrowsecurity AND c.relforcerowsecurity AS forced, "
     "EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid "
-    "AND p.polname = 'tenant_boundary') AS policed "
+    "AND p.polname = 'tenant_boundary' AND p.polcmd='*' "
+    "AND p.polqual IS NOT NULL AND p.polwithcheck IS NOT NULL) "
+    "AND (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) = 1 AS policed, "
+    "has_table_privilege(c.oid, 'SELECT') AND has_table_privilege(c.oid, 'INSERT') "
+    "AND has_table_privilege(c.oid, 'DELETE') AS writable, "
+    "has_table_privilege(c.oid, 'UPDATE') AS updatable "
     "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
     "WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')"
 )
@@ -45,6 +58,9 @@ class RoleFacts:
     owned: tuple[str, ...]
     unforced: tuple[str, ...]
     unpoliced: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
+    ungranted: tuple[str, ...] = ()
+    unknown: tuple[str, ...] = ()
 
 
 def _sample(names: Iterable[str]) -> str:
@@ -55,6 +71,12 @@ def _sample(names: Iterable[str]) -> str:
 
 def rls_role_issues(facts: RoleFacts) -> list[str]:
     issues: list[str] = []
+    if facts.missing:
+        issues.append("Missing RLS tables: " + _sample(facts.missing))
+    if facts.unknown:
+        issues.append("Unclassified RLS tables: " + _sample(facts.unknown))
+    if facts.ungranted:
+        issues.append("Missing DML grants: " + _sample(facts.ungranted))
     if facts.superuser:
         issues.append(
             "DATABASE_URL role is (or is a member of) a superuser; superusers bypass RLS."
@@ -88,8 +110,36 @@ def rls_role_issues(facts: RoleFacts) -> list[str]:
 async def read_role_facts(db: AsyncSession) -> RoleFacts:
     role = (await db.execute(_ROLE)).one()
     rows = (await db.execute(_TABLES)).all()
+    return _facts(role, rows)
+
+
+# i80 and i81 grant SELECT, INSERT and DELETE only on these immutable rows.
+_NO_UPDATE = frozenset(
+    {
+        "room_assignment_status_outbox",
+        "room_execution_bindings",
+        "room_file_publications",
+        "room_instruction_files",
+        "room_message_file_outputs",
+        "room_message_files",
+        "room_progress_sources",
+    }
+)
+
+
+def _facts(role, rows) -> RoleFacts:
     protected = set(protected_tables(row.relname for row in rows))
     return RoleFacts(
+        missing=tuple(sorted(set(protected_tables(CLASSIFIED)) - protected)),
+        unknown=tuple(sorted(protected - CLASSIFIED)),
+        ungranted=tuple(
+            sorted(
+                r.relname
+                for r in rows
+                if r.relname in protected
+                and (not r.writable or (not r.updatable and r.relname not in _NO_UPDATE))
+            )
+        ),
         superuser=bool(role.rolsuper),
         bypass_rls=bool(role.rolbypassrls),
         owned=tuple(sorted(row.relname for row in rows if row.relname in protected and row.owned)),
@@ -102,11 +152,35 @@ async def read_role_facts(db: AsyncSession) -> RoleFacts:
     )
 
 
+def _sync_target(dsn: str):
+    url = make_url(dsn).set(drivername="postgresql+psycopg")
+    engine = create_engine(url, poolclass=NullPool, connect_args={"connect_timeout": 10})
+    try:
+        with engine.connect() as conn:
+            facts = _facts(conn.execute(_ROLE).one(), conn.execute(_TABLES).all())
+            return tuple(conn.execute(_TARGET).one()), rls_role_issues(facts)
+    finally:
+        engine.dispose()
+
+
+async def verify_targets(db: AsyncSession, config: Settings) -> list[str]:
+    try:
+        primary = tuple((await db.execute(_TARGET)).one())
+        sync, issues = await asyncio.to_thread(_sync_target, config.database_url_sync)
+    except Exception:
+        raise RuntimeError("Unable to verify RLS database targets.") from None
+    if primary != sync or primary[0] != make_url(config.database_url).username:
+        issues.append("RLS roles or actual database targets differ.")
+    return issues
+
+
 async def enforce_rls_role_safety(settings: Settings) -> None:
     if not settings.db_rls_enabled or not settings.database_url.startswith("postgresql"):
         return
     async with platform_session("startup.rls_role_check") as db:
         issues = rls_role_issues(await read_role_facts(db))
+        if not issues and settings.app_env == "production":
+            issues.extend(await verify_targets(db, settings))
     if not issues:
         return
     if settings.app_env == "production":

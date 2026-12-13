@@ -14,6 +14,9 @@ from __future__ import annotations
 import logging
 from urllib.parse import urlsplit
 
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
+
 from app.auth.jwt import MIN_JWT_SECRET_LEN
 from app.config import Settings
 from app.security.internal_tls_check import collect_internal_tls_issues
@@ -40,6 +43,20 @@ def collect_production_warnings(settings: Settings) -> list[str]:
     """Return a list of human-readable hardening issues. Empty ⇒ production-safe."""
 
     issues: list[str] = []
+
+    if settings.deployment_mode == "multi_tenant" and not settings.db_rls_enabled:
+        issues.append("Multi-tenant production requires DB_RLS_ENABLED=true.")
+    if settings.db_rls_enabled:
+        try:
+            urls = [
+                make_url(value) for value in (settings.database_url, settings.database_url_sync)
+            ]
+            if not all(url.get_backend_name() == "postgresql" for url in urls):
+                issues.append("RLS requires PostgreSQL for both database connections.")
+            if not urls[0].username or urls[0].username != urls[1].username:
+                issues.append("RLS requires the same explicit app role on both connections.")
+        except (ValueError, ArgumentError):
+            issues.append("RLS database configuration is invalid.")
 
     if settings.e2e_test_helpers_enabled:
         issues.append("E2E_TEST_HELPERS_ENABLED must be false in production.")

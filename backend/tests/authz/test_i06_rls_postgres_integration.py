@@ -159,3 +159,18 @@ async def test_disabling_rls_reopens_rows_and_enabling_closes_them(
             set_rls(connection, enabled=True)
     async with tenant_session(None, maker=app_maker) as db:
         assert (await db.execute(COUNT)).scalar_one() == 0
+
+
+async def test_verify_runtime_connections(lab: RlsLab, app_maker: Maker) -> None:
+    from app.security.rls_role_check import verify_targets
+
+    config = settings.model_copy(
+        update={
+            "database_url": async_url(lab.app_url),
+            "database_url_sync": lab.app_url.render_as_string(hide_password=False),
+        }
+    )
+    async with platform_session("startup.rls_role_check", maker=app_maker) as db:
+        assert not await verify_targets(db, config)
+        config.database_url_sync = lab.admin_url.render_as_string(hide_password=False)
+        assert any("targets differ" in x for x in await verify_targets(db, config))
