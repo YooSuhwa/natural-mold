@@ -32,9 +32,13 @@ async def test_edit_conflict_replay_copy_restore_and_cancel(
         assert (await client.post(url + "/proposals", json=body)).json() == res.json()
         data = res.json()
         link = url + "/proposals/" + data["proposal_id"]
-        assert (await client.get(link)).json() == data
-        preview = (await client.get(link + "/preview")).content
-        assert hashlib.sha256(preview).hexdigest() == data["digest"]
+        proposal = await client.get(link)
+        preview = await client.get(link + "/preview")
+        for response in (proposal, preview):
+            assert response.status_code == 200
+            assert response.headers.get_list("cache-control") == ["private, no-store"]
+        assert proposal.json() == data
+        assert hashlib.sha256(preview.content).hexdigest() == data["digest"]
         return link, {k: data[k] for k in ["request_id", "base_version_id", "digest"]}
 
     changes = [{"op": "replace", "before": "hello", "value": "revised"}]

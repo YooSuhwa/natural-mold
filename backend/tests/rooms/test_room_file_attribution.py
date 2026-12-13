@@ -207,6 +207,9 @@ async def test_file_views_separate_authority_to_read_and_follow_a_result(
     private = await raw_client.get(f"{base}/candidates", params=params)
     assert private.status_code == 200, private.text
     [candidate] = private.json()["items"]
+    preview = await raw_client.get(f"{base}/candidates/{candidate['id']}/preview")
+    assert preview.status_code == 200
+    assert preview.headers.get_list("cache-control") == ["private, no-store"]
     assert not (
         {"source_kind", "author", "related_assignment_id", "assignment_id", "run_id"}
         & candidate.keys()
