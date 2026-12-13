@@ -501,3 +501,27 @@ async def test_a_retired_approval_leaves_the_held_instruction_for_review(
 
     await db.refresh(steer)
     assert steer.status == "needs_review"
+
+
+@pytest.mark.asyncio
+async def test_missing_document_refuses_approval_before_tool_resume(client, db, monkeypatch):
+    conversation, row = await _request(db, source="CHAT")
+    started = _started(monkeypatch)
+    run = await db.get(ConversationRun, row.run_id)
+    assert run
+    ref = {
+        "id": str(uuid.uuid4()),
+        "source_id": str(uuid.uuid4()),
+        "document_kind": "artifact",
+        "source_conversation": str(uuid.uuid4()),
+        "mime_type": "text/plain",
+        "content_sha256": "a" * 64,
+    }
+    run.metadata_json = {**(run.metadata_json or {}), "attachment_inputs": {"items": [ref]}}
+    await db.commit()
+    result = await client.post(_url(row), json=APPROVE)
+    assert result.status_code == 409
+    assert not started
+    assert not await resume_runs(db, conversation)
+    reject = {"decisions": [{"type": "reject"}, {"type": "reject"}]}
+    assert (await client.post(_url(row), json=reject)).status_code == 200

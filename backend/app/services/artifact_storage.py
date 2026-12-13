@@ -102,6 +102,11 @@ def open_verified_object(path: Path, object_key: str) -> Iterator[BinaryIO]:
         yield source
 
 
+def _copy_new(source: Path, target: Path) -> None:
+    with source.open("rb") as reader, target.open("xb") as writer:
+        shutil.copyfileobj(reader, writer)
+
+
 class LocalArtifactStorageBackend:
     provider = "local"
 
@@ -133,7 +138,7 @@ class LocalArtifactStorageBackend:
         if not target.is_relative_to(root):
             raise ValueError("artifact object key escapes storage root")
         await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
-        await asyncio.to_thread(shutil.copy2, source_path, target)
+        await asyncio.to_thread(_copy_new, source_path, target)
         return StoredArtifactObject(
             storage_provider=self.provider,
             bucket=None,

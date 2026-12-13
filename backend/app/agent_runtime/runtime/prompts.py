@@ -81,6 +81,10 @@ def _artifact_file_instruction_prompt(thread_id: str) -> str:
         f"`/conversations/{thread_id}/charts/summary.csv`.\n"
         "- Do not use `/tmp`, `/runtime`, `/skills`, or `/agents` for user-visible "
         "generated files; those paths are not shown as chat artifacts and may be rejected.\n"
+        "- Put intermediate JSON, temporary images and drafts inside "
+        f"`/conversations/{thread_id}/.moldy-work/`. This directory is excluded from "
+        "artifact cards and downloads. Write final deliverables outside it, including "
+        "JSON requested by the user. Only announce final files.\n"
         "- After a file tool succeeds, briefly tell the user the file is ready. "
         "Do not claim the file was saved if the tool result reports an error."
     )

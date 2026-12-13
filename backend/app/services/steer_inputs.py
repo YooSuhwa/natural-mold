@@ -47,9 +47,13 @@ from app.models.message_attachment import MessageAttachment
 from app.schemas.chat_resource_context import ChatResourceContextRequest, FrozenChatResourceContext
 from app.services.chat.attachment_inputs import model_supports_vision
 from app.services.chat.attachments import link_attachments_to_conversation
+from app.services.chat.document_inputs import document_refs, resolve_documents
 from app.services.chat.image_description_admission import ADMISSION_KEY, capture_admission
 from app.services.chat.image_descriptions import pin_description
-from app.services.chat_resource_context import ChatResourceContextResolver
+from app.services.chat_resource_context import (
+    ChatResourceContextResolver,
+    ResourceContextDependencies,
+)
 from app.services.chat_resource_context_errors import (
     ResourceContextLimitError,
     ResourceContextNotFoundError,
@@ -143,7 +147,9 @@ async def accept_extras(
     if resources is not None:
         scope = ResourceContextScope(context, agent_id, conversation_id)
         try:
-            resolved = await ChatResourceContextResolver(db, scope).resolve(resources)
+            resolved = await ChatResourceContextResolver(
+                db, scope, ResourceContextDependencies(defer_documents=True)
+            ).resolve(resources)
         except ResourceContextNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ResourceContextLimitError as exc:
@@ -178,7 +184,15 @@ async def authorize_queued_extras(
 
 def _identity(item: Any) -> tuple[object, ...]:
     """What the sender chose; the label and role are display fields the server fills."""
-    return (item.kind, item.id, item.version_id, item.message_id, item.quote, item.comment)
+    return (
+        item.kind,
+        item.id,
+        item.version_id,
+        item.message_id,
+        item.quote,
+        item.comment,
+        item.document_selection,
+    )
 
 
 def same_references(
@@ -266,11 +280,7 @@ async def stage_extras(
     carrying = [row for row in rows if row.attachment_ids or row.resource_context]
     if not carrying:
         return staged
-    supports_vision = (
-        await model_supports_vision(db, model_id)
-        if any(row.attachment_ids for row in carrying)
-        else None
-    )
+    supports_vision = await model_supports_vision(db, model_id)
     scope = ResourceContextScope(context, agent_id, conversation_id)
     for row in carrying:
         try:
@@ -306,14 +316,19 @@ async def _stage_one(
     message_id: str,
 ) -> StagedExtras:
     context_text: str | None = None
+    documents = []
     if row.resource_context:
         frozen = FrozenChatResourceContext.model_validate(row.resource_context)
         try:
             await ChatResourceContextResolver(db, scope).reauthorize(frozen)
+            documents = document_refs(frozen, supports_vision)
+            await resolve_documents(db, context, documents)
         except ResourceContextNotFoundError:
+            documents = []
             context_text = REFERENCES_WITHDRAWN
         else:
-            context_text = _context_text(row.resource_context)
+            if any(not item.document for item in frozen.resources):
+                context_text = _context_text(row.resource_context)
     refs = await _attachment_refs(
         db,
         row,
@@ -324,6 +339,29 @@ async def _stage_one(
         supports_vision=supports_vision,
         message_id=message_id,
     )
+    if documents or refs:
+        run = await db.scalar(
+            select(ConversationRun)
+            .where(
+                ConversationRun.id == run_id,
+                ConversationRun.conversation_id == conversation_id,
+                private_run_predicate(context),
+            )
+            .with_for_update()
+        )
+        if not run:
+            raise ResourceContextNotFoundError()
+        meta = run.metadata_json or {}
+        manifest = meta.get("attachment_inputs") or {}
+        items = {item["id"]: item for item in manifest.get("items", [])}
+        for doc in documents:
+            if doc["id"] not in (row.attachment_ids or []):
+                refs.append(doc)
+        items.update({ref["id"]: ref for ref in refs})
+        run.metadata_json = {
+            **meta,
+            "attachment_inputs": {**manifest, "items": list(items.values())},
+        }
     return StagedExtras(refs, context_text)
 
 
@@ -361,6 +399,9 @@ async def _attachment_refs(
         )
         for item in present
     ]
+    for ref, item in zip(refs, present, strict=True):
+        if item.content_sha256:
+            ref["content_sha256"] = item.content_sha256
     if supports_vision is False and row.image_description_admission:
         await _merge_admission(db, run_id, context, row.image_description_admission)
         images = [ref for ref in refs if ref["form"] == "image_no_vision"]

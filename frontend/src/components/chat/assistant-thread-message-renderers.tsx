@@ -42,6 +42,7 @@ import {
   AssistantArtifactCards,
   AssistantCompactionMarker,
 } from '@/components/chat/assistant-message-artifacts'
+import { MessageEvidence } from './context/document-evidence'
 import { AssistantMessageParts } from '@/components/chat/assistant-message-parts'
 import { MessageRunSummary } from '@/components/chat/run-summary'
 import { useAssistantThreadDynamicContext } from '@/components/chat/assistant-thread-context'
@@ -54,13 +55,11 @@ import { parseInboxMessage } from '@/lib/chat/inbox-message'
 
 function useTranscriptAnchor() {
   const agUi = useContext(AgUiChatActionContext)
-  const messageId = useAuiState((s) =>
-    agUi && s.message
-      ? (storedChatMessageId(s.message) ?? wireChatMessageId(s.message))
-      : s.message?.id,
+  const storedId = useAuiState((s) =>
+    agUi && s.message ? storedChatMessageId(s.message) : s.message?.id,
   )
   const wireId = useAuiState((s) => (agUi && s.message ? wireChatMessageId(s.message) : undefined))
-  return { messageId, wireId }
+  return { messageId: storedId ?? wireId, wireId, storedId }
 }
 
 function UserMessage() {
@@ -187,7 +186,7 @@ function AssistantMessage() {
     readOnlyConversation,
     showMessageTimestamp,
   } = useAssistantThreadDynamicContext()
-  const { messageId, wireId } = useTranscriptAnchor()
+  const { messageId, wireId, storedId } = useTranscriptAnchor()
   const tChat = useTranslations('chat')
   const terminalNotice = useAuiState(
     (s) =>
@@ -268,6 +267,7 @@ function AssistantMessage() {
           <>
             <AssistantMessageParts />
             <AssistantArtifactCards />
+            {!readOnlyConversation && storedId && <MessageEvidence messageId={storedId} />}
             <AssistantCompactionMarker />
             {position !== 'earlier' && <MessageRunSummary showTokenUsage={position === 'final'} />}
           </>

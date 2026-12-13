@@ -1,5 +1,10 @@
 'use client'
 
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { documentKeys } from '@/lib/api/document-keys'
+import { readDocumentSource, copyDocumentSource } from '@/lib/api/document-source'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { ApiErrorState } from '@/components/shared/api-error-state'
@@ -30,7 +35,8 @@ export function ArtifactPreview({
     queryKey: textLoader
       ? ['upload-content', artifact?.id ?? '']
       : artifactKeys.content(artifact?.id, artifact?.version_id),
-    queryFn: () => (textLoader ? textLoader() : getArtifactTextContent(artifact?.id ?? '')),
+    queryFn: () =>
+      textLoader ? textLoader() : getArtifactTextContent(artifact?.id ?? '', artifact?.version_id),
     enabled: shouldLoadText,
     staleTime: 30_000,
   })
@@ -47,37 +53,106 @@ export function ArtifactPreview({
     return <ApiErrorState error={textQuery.error} onRetry={() => void textQuery.refetch()} />
   }
 
-  if (previewMode === 'code') {
-    if (!canShowArtifactSource(artifact)) {
-      return (
-        <div className="moldy-muted-panel px-4 py-8 text-center text-sm text-muted-foreground">
-          {t('sourceUnavailable')}
-        </div>
-      )
-    }
-    if (textQuery.isLoading) {
-      return <div className="text-sm text-muted-foreground">{t('loading')}</div>
-    }
+  if (previewMode === 'code' && !canShowArtifactSource(artifact)) {
     return (
-      <div className="moldy-muted-panel max-h-96 overflow-auto p-3">
-        <ArtifactCodeBlock text={textQuery.data?.text ?? ''} extension={artifact.extension} />
-        {textQuery.data?.truncated ? (
-          <p className="mt-3 text-xs text-muted-foreground">{t('truncated')}</p>
-        ) : null}
+      <div className="moldy-muted-panel px-4 py-8 text-center text-sm text-muted-foreground">
+        {t('sourceUnavailable')}
       </div>
     )
   }
 
+  const renderContent = (data: ArtifactTextContent | null) => {
+    if (previewMode === 'code') {
+      if (textQuery.isLoading)
+        return <div className="text-sm text-muted-foreground">{t('loading')}</div>
+      return (
+        <div className="moldy-muted-panel max-h-96 overflow-auto p-3">
+          <ArtifactCodeBlock text={data?.text ?? ''} extension={artifact.extension} />
+        </div>
+      )
+    }
+    return provider.render({
+      artifact,
+      textContent: data,
+      isLoadingText: textQuery.isLoading,
+      largeText: textQuery.data?.truncated,
+    })
+  }
+
+  if (textQuery.data?.truncated) {
+    return (
+      <PartialPreview
+        key={JSON.stringify([!!textLoader, artifact.id, artifact.version_id])}
+        artifact={artifact}
+        upload={!!textLoader}
+        preview={textQuery.data}
+        renderContent={renderContent}
+      />
+    )
+  }
+  return <div className="space-y-3">{renderContent(textQuery.data ?? null)}</div>
+}
+
+function PartialPreview({
+  artifact,
+  upload,
+  preview,
+  renderContent,
+}: {
+  artifact: ArtifactSummary
+  upload: boolean
+  preview: ArtifactTextContent
+  renderContent: (data: ArtifactTextContent) => React.ReactNode
+}) {
+  const t = useTranslations('chat.rightRail.artifacts')
+  const [copying, setCopying] = useState(false)
+  const source = { ...artifact, size_bytes: preview.size_bytes }
+  const full = useQuery({
+    queryKey: documentKeys.source(artifact.id, artifact.version_id, upload),
+    queryFn: ({ signal }) => readDocumentSource(source, upload, signal),
+    enabled: false,
+    retry: false,
+    gcTime: 0,
+  })
+  const copy = async () => {
+    setCopying(true)
+    try {
+      await copyDocumentSource(source, upload)
+      toast.success(t('copied'))
+    } catch {
+      toast.error(t('copyFailed'))
+    } finally {
+      setCopying(false)
+    }
+  }
+  const canRead = canShowArtifactSource(artifact)
+  const expanded = full.data !== undefined
   return (
     <div className="space-y-3">
-      {provider.render({
-        artifact,
-        textContent: textQuery.data ?? null,
-        isLoadingText: textQuery.isLoading,
-      })}
-      {textQuery.data?.truncated ? (
-        <p className="text-xs text-muted-foreground">{t('truncated')}</p>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 p-2 text-xs">
+        {!expanded && (
+          <span className="mr-auto" role="status">
+            {t('truncated')}
+          </span>
+        )}
+        {full.isError && <span role="alert">{t('fullFailed')}</span>}
+        {canRead && !expanded && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={full.isFetching}
+            onClick={() => void full.refetch()}
+          >
+            {full.isFetching ? t('loadingFull') : full.isError ? t('retryFull') : t('showFull')}
+          </Button>
+        )}
+        {canRead && (
+          <Button size="sm" variant="ghost" disabled={copying} onClick={() => void copy()}>
+            {t('copyFull')}
+          </Button>
+        )}
+      </div>
+      {renderContent(expanded ? { ...preview, text: full.data, truncated: false } : preview)}
     </div>
   )
 }

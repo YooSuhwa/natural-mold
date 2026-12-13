@@ -47,6 +47,7 @@ class LoadedResource:
     content_sha256: str
     path: Path | None
     binary_size: int | None = None
+    source_conversation: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +76,8 @@ async def load_file_source(
     if not await run_in_threadpool(path.is_file):
         raise ResourceContextNotFoundError()
     digest = await run_in_threadpool(_sha256_path, path)
+    if attachment.content_sha256 and attachment.content_sha256 != digest:
+        raise ResourceContextNotFoundError()
     return LoadedResource(
         reference=reference,
         resolved_label=attachment.filename,
@@ -83,6 +86,7 @@ async def load_file_source(
         content_sha256=digest,
         path=path if is_textual_mime(attachment.mime_type) else None,
         binary_size=attachment.size_bytes,
+        source_conversation=attachment.conversation_id,
     )
 
 
@@ -115,12 +119,13 @@ async def load_artifact_source(
     exact_reference = reference.model_copy(update={"version_id": version.id})
     return LoadedResource(
         reference=exact_reference,
-        resolved_label=artifact.display_name,
-        mime_type=artifact.mime_type,
+        resolved_label=version.original_filename,
+        mime_type=version.media_type(artifact),
         source_version=f"artifact-version:{version.id}",
         content_sha256=version.sha256,
-        path=path if is_textual_mime(artifact.mime_type) else None,
+        path=path if is_textual_mime(version.media_type(artifact)) else None,
         binary_size=version.size_bytes,
+        source_conversation=artifact.conversation_id,
     )
 
 

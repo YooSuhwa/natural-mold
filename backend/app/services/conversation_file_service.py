@@ -8,6 +8,7 @@ from typing import Literal
 
 from app.error_codes import file_not_found
 from app.services.image_preview import get_or_create_image_preview_async
+from app.storage.artifact_paths import is_document_work_path
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,10 @@ async def resolve_conversation_file(
     resolved_base = base.resolve()
     target = (base / file_path).resolve()
     if not target.is_relative_to(resolved_base):
+        raise file_not_found()
+    if is_document_work_path(Path(file_path)) or is_document_work_path(
+        target.relative_to(resolved_base)
+    ):
         raise file_not_found()
     target_exists = await asyncio.to_thread(target.is_file)
     if not target_exists:

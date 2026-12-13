@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import uuid
 from datetime import datetime
 from typing import Literal
@@ -84,6 +85,19 @@ class ArtifactTextContent(BaseModel):
     truncated: bool
     mime_type: str
     size_bytes: int
+
+    @classmethod
+    def from_prefix(
+        cls, data: bytes, limit: int, *, mime_type: str, size_bytes: int, partial: bool = False
+    ) -> ArtifactTextContent:
+        truncated = partial or len(data) > limit
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        return cls(
+            text=decoder.decode(data[:limit], final=not truncated),
+            truncated=truncated,
+            mime_type=mime_type,
+            size_bytes=size_bytes,
+        )
 
 
 class ArtifactFavoriteUpdate(BaseModel):

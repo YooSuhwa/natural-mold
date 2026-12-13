@@ -145,7 +145,12 @@ async def reauthorize_resource_context_payload(
         await ChatResourceContextResolver(db, scope).reauthorize(frozen)
     except ResourceContextNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return resource_context_user_message(input_payload)
+    result = resource_context_user_message(input_payload)
+    if any(item.document for item in frozen.resources):
+        from app.services.chat.document_inputs import DOCUMENTS
+
+        result[DOCUMENTS] = frozen.model_dump(mode="json")
+    return result
 
 
 async def _resolve_or_http_error(
@@ -154,7 +159,11 @@ async def _resolve_or_http_error(
     request: ChatResourceContextRequest,
 ) -> FrozenChatResourceContext:
     try:
-        return await ChatResourceContextResolver(db, scope).resolve(request)
+        from app.services.chat_resource_context import ResourceContextDependencies
+
+        return await ChatResourceContextResolver(
+            db, scope, ResourceContextDependencies(defer_documents=True)
+        ).resolve(request)
     except ResourceContextNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ResourceContextLimitError as exc:

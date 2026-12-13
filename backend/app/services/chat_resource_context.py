@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
+from app.config import settings
 from app.guardrails.history import has_refusal_record, model_copy
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.schemas.chat_resource_context import (
@@ -21,6 +22,7 @@ from app.schemas.chat_resource_context import (
     FrozenChatResourceContext,
 )
 from app.services.artifact_storage import ArtifactStorageBackend, get_artifact_storage_backend
+from app.services.chat.document_inputs import check_selection
 from app.services.chat_quote_context import freeze_message_quote
 from app.services.chat_resource_context_errors import (
     ResourceContextLimitError,
@@ -49,6 +51,7 @@ class ConversationTranscript:
 @dataclass(frozen=True, slots=True)
 class ResourceContextDependencies:
     artifact_storage: ArtifactStorageBackend | None = None
+    defer_documents: bool = False
 
 
 class ChatResourceContextResolver:
@@ -95,11 +98,19 @@ class ChatResourceContextResolver:
                 kind=resource.kind,
                 id=resource.id,
                 version_id=resource.version_id,
+                document_selection=resource.document_selection,
                 label=resource.label,
                 message_id=resource.message_id,
                 quote=resource.quote,
                 comment=resource.comment,
                 message_role=resource.message_role,
+            )
+            await check_selection(
+                self._db,
+                self._scope.context,
+                self._scope.conversation_id,
+                reference,
+                resource.content_sha256,
             )
             match resource.kind:
                 case "file":
@@ -180,8 +191,23 @@ class ChatResourceContextResolver:
                 assert_never(unreachable)
 
     async def _freeze_loaded(self, loaded: LoadedResource) -> FrozenChatResource:
+        document = self._dependencies.defer_documents and (
+            loaded.reference.kind in {"artifact", "file"}
+            and (settings.document_read_v2 or loaded.path is not None)
+        )
+        if loaded.reference.document_selection and (not document or not settings.document_read_v2):
+            raise ResourceContextNotFoundError()
+        await check_selection(
+            self._db,
+            self._scope.context,
+            self._scope.conversation_id,
+            loaded.reference,
+            loaded.content_sha256,
+        )
         content_available = loaded.path is not None
-        if loaded.path is not None:
+        if document:
+            text = ""
+        elif loaded.path is not None:
             raw = await run_in_threadpool(
                 _read_prefix,
                 loaded.path,
@@ -200,6 +226,7 @@ class ChatResourceContextResolver:
             kind=loaded.reference.kind,
             id=loaded.reference.id,
             version_id=loaded.reference.version_id,
+            document_selection=loaded.reference.document_selection,
             label=loaded.reference.label,
             resolved_label=loaded.resolved_label,
             mime_type=loaded.mime_type,
@@ -207,6 +234,8 @@ class ChatResourceContextResolver:
             content_sha256=loaded.content_sha256,
             text=text,
             content_available=content_available,
+            document=document,
+            source_conversation=loaded.source_conversation,
         )
 
     def _artifact_storage(self) -> ArtifactStorageBackend:

@@ -57,6 +57,7 @@ def unsupported(reason: str) -> PreparedRunUnsupportedError:
 LEGACY_FALLBACK_REASONS: frozenset[str] = frozenset(
     {
         "attachment_input",
+        "document_input",
         "child_model_missing",
         "child_skills",
         "guardrail_policy",

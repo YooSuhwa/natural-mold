@@ -59,6 +59,9 @@ def _apply_context_window_profile(model: BaseChatModel, context_window: int | No
         return
     try:
         existing = getattr(model, "profile", None) or {}
+        native_limit = existing.get("max_input_tokens")
+        if isinstance(native_limit, int) and not hasattr(model, "_moldy_native_input_limit"):
+            object.__setattr__(model, "_moldy_native_input_limit", native_limit)
         setattr(model, "profile", {**existing, "max_input_tokens": cw})  # noqa: B010
     except Exception:
         logger.debug("context_window profile injection failed", exc_info=True)

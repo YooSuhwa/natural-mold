@@ -16,6 +16,7 @@ vi.mock('@/lib/hooks/use-artifact-library', () => ({
 }))
 vi.mock('@/lib/api/artifacts', async (importActual) => ({
   ...(await importActual<typeof import('@/lib/api/artifacts')>()),
+  listArtifactVersions: async () => ({ items: [], next_cursor: null }),
   getArtifactTextContent: () => mocks.content(),
 }))
 

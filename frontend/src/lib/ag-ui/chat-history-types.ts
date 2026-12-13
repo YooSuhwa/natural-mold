@@ -489,6 +489,7 @@ function publicTranscript(
 }
 
 const standardErrors = new Set([
+  'document_input_incomplete',
   'run_failed',
   'runtime_error',
   'stream_error',

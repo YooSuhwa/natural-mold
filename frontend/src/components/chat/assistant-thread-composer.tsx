@@ -1,5 +1,7 @@
 'use client'
 
+import { DocumentRetryActions } from './context/document-retry'
+import { DocumentEditor } from './context/document-editor'
 import { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
 import { CoinsIcon, FolderOpenIcon, PaperclipIcon, SendIcon, WandSparklesIcon } from 'lucide-react'
@@ -107,6 +109,7 @@ export function ThreadComposer({
   const resourceConversationId = enableComposerResources ? conversationId : null
   useInvalidateFilesOnRunComplete(resourceConversationId)
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const uploadPicker = useRef<HTMLInputElement>(null)
   const [attachmentButton, setAttachmentButton] = useState<HTMLButtonElement | null>(null)
   const aui = useAui()
   const isRunning = useAuiState((state) => state.thread.isRunning)
@@ -299,6 +302,20 @@ export function ThreadComposer({
           )}
         </div>
       )}
+      {enableComposerResources && !isRunning && (
+        <>
+          {resourceConversationId && (
+            <DocumentEditor
+              key={resourceConversationId}
+              conversationId={resourceConversationId}
+              selected={resourceContext.references}
+              add={resourceContext.add}
+              update={resourceContext.update}
+            />
+          )}
+          <DocumentRetryActions selected={resourceContext.references} add={resourceContext.add} />
+        </>
+      )}
       {enableAttachments && (
         <ComposerPrimitive.Attachments>{() => <AttachmentChip />}</ComposerPrimitive.Attachments>
       )}
@@ -395,8 +412,26 @@ export function ThreadComposer({
         className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5"
       >
         <div className="flex min-w-0 flex-wrap items-center gap-1">
-          {enableAttachments && (
-            <ComposerPrimitive.AddAttachment asChild>
+          {enableAttachments && agUi?.attachmentAdapter ? (
+            <>
+              <input
+                key={conversationId}
+                hidden
+                aria-label={tMsg('attach')}
+                ref={uploadPicker}
+                type="file"
+                accept={agUi.attachmentAdapter.accept}
+                multiple
+                onChange={(event) => {
+                  const files = Array.from(event.currentTarget.files ?? [])
+                  event.currentTarget.value = ''
+                  for (const file of files) {
+                    void aui.composer
+                      .addAttachment(file)
+                      .catch(() => toast.error(tMsg('attachFailed')))
+                  }
+                }}
+              />
               <IconButton
                 ref={setAttachmentButton}
                 type="button"
@@ -404,10 +439,26 @@ export function ThreadComposer({
                 variant="ghost"
                 className="text-muted-foreground"
                 label={tMsg('attach')}
+                onClick={() => uploadPicker.current?.click()}
               >
                 <PaperclipIcon className="size-4" />
               </IconButton>
-            </ComposerPrimitive.AddAttachment>
+            </>
+          ) : (
+            enableAttachments && (
+              <ComposerPrimitive.AddAttachment asChild>
+                <IconButton
+                  ref={setAttachmentButton}
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  label={tMsg('attach')}
+                >
+                  <PaperclipIcon className="size-4" />
+                </IconButton>
+              </ComposerPrimitive.AddAttachment>
+            )
           )}
           <ComposerDictationControl
             availability={dictationAvailability}

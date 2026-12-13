@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 from unittest.mock import AsyncMock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from ag_ui.core import RunAgentInput
@@ -18,6 +18,7 @@ from app.agent_runtime import checkpointer, langgraph_agent_stream_runner
 from app.agent_runtime.runtime_config import AgentConfig
 from app.approvals import service as approvals
 from app.config import settings
+from app.exceptions import ConflictError
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import ConversationRun
@@ -39,10 +40,21 @@ from tests.test_ag_ui_pending_checkpoint import chat as chat
 
 
 @pytest.mark.parametrize(
-    ("worker_available", "reject_job"), [(False, False), (True, False), (True, True)]
+    ("worker_available", "reject_job", "missing"),
+    [
+        (False, False, None),
+        (True, False, None),
+        (True, True, None),
+        (False, False, "submit"),
+        (True, False, "delivery"),
+    ],
 )
 async def test_recovery_delivers_one_confirmed_approval_to_its_native_graph(
-    chat: PausedChat, monkeypatch: pytest.MonkeyPatch, worker_available: bool, reject_job: bool
+    chat: PausedChat,
+    monkeypatch: pytest.MonkeyPatch,
+    worker_available: bool,
+    reject_job: bool,
+    missing: str | None,
 ) -> None:
     for module in (
         conversation_run_queue_worker,
@@ -91,12 +103,34 @@ async def test_recovery_delivers_one_confirmed_approval_to_its_native_graph(
             run_input=command,
         )
 
+    async def invalidate_document():
+        ref = {
+            "id": str(uuid4()),
+            "source_id": str(uuid4()),
+            "document_kind": "artifact",
+            "source_conversation": str(uuid4()),
+            "mime_type": "text/plain",
+            "content_sha256": "a" * 64,
+        }
+        chat.run.metadata_json = {
+            **(chat.run.metadata_json or {}),
+            "attachment_inputs": {"items": [ref]},
+        }
+        await chat.db.commit()
+
     with monkeypatch.context() as before_crash:
         before_crash.setattr(
             "app.services.ag_ui_submission.runs_on_worker", AsyncMock(return_value=worker_available)
         )
         lost_launch = AsyncMock()
         before_crash.setattr(delivery, "dispatch_ag_ui_run", lost_launch)
+        if missing == "submit":
+            await invalidate_document()
+            with pytest.raises(ConflictError) as exc:
+                await submit()
+            assert exc.value.code == "DOCUMENT_UNAVAILABLE"
+            lost_launch.assert_not_awaited()
+            return
         if reject_job:
             before_crash.setattr(
                 "app.services.ag_ui_submission.enqueue_run",
@@ -141,6 +175,8 @@ async def test_recovery_delivers_one_confirmed_approval_to_its_native_graph(
     assert await chat.db.scalar(select(func.count(ConversationRunInput.id))) == 0
     await chat.db.commit()
 
+    if missing == "delivery":
+        await invalidate_document()
     deliveries: list[tuple[UUID, object]] = []
 
     async def resume_graph(
@@ -157,7 +193,13 @@ async def test_recovery_delivers_one_confirmed_approval_to_its_native_graph(
     monkeypatch.setattr(langgraph_agent_stream_runner, "_run_langgraph_agent_stream", resume_graph)
     registry = RunTaskRegistry(worker_instance_id="approval-recovery")
     try:
-        assert await delivery.recover_ag_ui_deliveries(registry=registry) == 1
+        count = await delivery.recover_ag_ui_deliveries(registry=registry)
+        if missing == "delivery":
+            assert not count and not deliveries and registry.get(accepted.run_id) is None
+            await chat.db.refresh(bound_run)
+            assert bound_run.status == "failed"
+            return
+        assert count == 1
         worker = registry.get(accepted.run_id)
         assert worker is not None
         await asyncio.wait_for(worker, timeout=15)

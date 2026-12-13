@@ -68,6 +68,7 @@ async def _waiting_step(client: AsyncClient, db: AsyncSession, fake: FakeAgent) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_an_approval_inside_a_step_waits_with_the_step_on_the_request(
     client: AsyncClient, db: AsyncSession, fake: FakeAgent, paused: list[PendingInterrupt]
 ) -> None:

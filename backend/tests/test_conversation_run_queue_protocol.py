@@ -223,6 +223,7 @@ async def test_enqueue_request_retry_returns_same_durable_input(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_enqueue_does_not_cancel_same_process_active_run(
     client: AsyncClient,
     detached_reader: list[str],

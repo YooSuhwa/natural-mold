@@ -1,8 +1,14 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, within } from '../../../../../tests/test-utils'
+import { render, screen, userEvent, waitFor, within } from '../../../../../tests/test-utils'
+import { apiFetchBinary } from '@/lib/api/client'
 import { getArtifactTextContent } from '@/lib/api/artifacts'
 import type { ArtifactSummary, ArtifactTextContent } from '@/lib/types'
 import { ArtifactPreview } from '../artifact-preview'
+
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/client')>()),
+  apiFetchBinary: vi.fn(),
+}))
 
 vi.mock('@/lib/api/artifacts', () => ({
   artifactKeys: {
@@ -193,5 +199,116 @@ describe('ArtifactPreview data viewers', () => {
     expect(container.querySelector('audio')?.getAttribute('src')).toBe(
       'http://localhost:8001/api/artifacts/artifact-1/content',
     )
+  })
+})
+
+describe('Large document preview', () => {
+  const source = '<p>처음</p><p>끝</p>'
+  const blob = new Blob([source], { type: 'text/plain' })
+  const doc = artifact({
+    artifact_kind: 'html',
+    extension: 'html',
+    mime_type: 'text/html',
+    size_bytes: blob.size,
+  })
+  const prefix = { ...content('<p>처음</p>'), truncated: true, size_bytes: blob.size }
+  beforeEach(() => {
+    mockedGetArtifactTextContent.mockResolvedValue(prefix)
+    vi.mocked(apiFetchBinary).mockReset().mockResolvedValue(blob)
+  })
+
+  it('requests full HTML only on demand, keeps sandbox and drops it on version change', async () => {
+    const { container, rerender } = render(<ArtifactPreview artifact={doc} />)
+    const show = await screen.findByRole('button', { name: '전체 보기' })
+    expect(apiFetchBinary).not.toHaveBeenCalled()
+    await userEvent.click(show)
+    await waitFor(() => expect(container.querySelector('iframe')).toHaveAttribute('srcdoc', source))
+    expect(container.querySelector('iframe')).toHaveAttribute('sandbox', '')
+    expect(apiFetchBinary).toHaveBeenCalledWith(
+      '/api/artifacts/artifact-1/content?version_id=version-1&full_text=true',
+      expect.any(AbortSignal),
+    )
+    rerender(<ArtifactPreview artifact={{ ...doc, version_id: 'v2' }} />)
+    expect(await screen.findByRole('button', { name: '전체 보기' })).toBeVisible()
+    expect(container.querySelector('iframe')).toHaveAttribute('srcdoc', prefix.text)
+  })
+
+  it('keeps the partial preview on an incomplete response and retries with the upload id', async () => {
+    vi.mocked(apiFetchBinary).mockResolvedValueOnce(new Blob(['short']))
+    render(<ArtifactPreview artifact={doc} textLoader={async () => prefix} previewMode="code" />)
+    await userEvent.click(await screen.findByRole('button', { name: '전체 보기' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.getByText(prefix.text)).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect(await screen.findByText(source)).toBeVisible()
+    expect(apiFetchBinary).toHaveBeenLastCalledWith(
+      '/api/uploads/artifact-1',
+      expect.any(AbortSignal),
+    )
+  })
+  it('keeps existing untruncated Markdown in a single view', async () => {
+    const markdown = '# 시작\n\n' + ('a'.repeat(21000) + '\n\n').repeat(5) + '## 마지막'
+    mockedGetArtifactTextContent.mockResolvedValue(content(markdown))
+    render(
+      <ArtifactPreview
+        artifact={artifact({
+          artifact_kind: 'markdown',
+          extension: 'md',
+          mime_type: 'text/markdown',
+        })}
+      />,
+    )
+    expect(await screen.findByText('시작', {}, { timeout: 5000 })).toBeVisible()
+    expect(screen.getByText('마지막')).toBeVisible()
+    expect(screen.queryByRole('combobox', { name: '문서 구간' })).toBeNull()
+    expect(apiFetchBinary).not.toHaveBeenCalled()
+  })
+  it('paginates full Markdown on block boundaries and shows the last section', async () => {
+    const markdown =
+      '# 시작\n\n' +
+      ('a'.repeat(21000) + '\n\n').repeat(5) +
+      '| 항목 | 값 |\n| --- | --- |\n| 합계 | 검토완료 |\n\n## 마지막'
+    const raw = new Blob([markdown], { type: 'text/plain' })
+    mockedGetArtifactTextContent.mockResolvedValue({
+      ...prefix,
+      text: '# 시작',
+      size_bytes: raw.size,
+    })
+    vi.mocked(apiFetchBinary).mockResolvedValue(raw)
+    render(
+      <ArtifactPreview
+        artifact={artifact({
+          artifact_kind: 'markdown',
+          extension: 'md',
+          mime_type: 'text/markdown',
+        })}
+      />,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: '전체 보기' }))
+    const select = await screen.findByRole('combobox', { name: '문서 구간' })
+    const options = within(select).getAllByRole('option')
+    await userEvent.selectOptions(select, String(options.length - 1))
+    expect(screen.getByRole('cell', { name: '검토완료' })).toBeVisible()
+    expect(screen.getByText('마지막')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '이전' }))
+    expect(screen.queryByText('마지막')).toBeNull()
+  })
+
+  it('copies the entire selected version even before expanding it', async () => {
+    const user = userEvent.setup()
+    render(<ArtifactPreview artifact={doc} />)
+    await user.click(await screen.findByRole('button', { name: '원문 복사' }))
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(source))
+    expect(screen.getByRole('button', { name: '전체 보기' })).toBeVisible()
+  })
+  it('leaves the clipboard alone if permission is revoked while the prefix is visible', async () => {
+    const user = userEvent.setup()
+    await navigator.clipboard.writeText('keep')
+    vi.mocked(apiFetchBinary).mockRejectedValueOnce(new Error('not found'))
+    render(<ArtifactPreview artifact={doc} />)
+    await user.click(await screen.findByRole('button', { name: '원문 복사' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '원문 복사' })).toBeEnabled())
+    expect(apiFetchBinary).toHaveBeenCalledTimes(1)
+    expect(await navigator.clipboard.readText()).toBe('keep')
   })
 })
