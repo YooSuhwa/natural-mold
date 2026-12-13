@@ -710,10 +710,13 @@ class DocumentTools:
 
         @tool
         async def propose_document_conversion(
-            alias: str, target_format: Literal["hwpx", "hwp", "md", "csv", "docx", "pdf"]
+            alias: str,
+            target_format: Literal["hwpx", "hwp", "md", "csv", "docx", "pdf"],
+            sheet_name: str | None = None,
         ) -> str:
             """On request, propose HWP or simple DOCX to HWPX, simple HWPX to HWP or Word (docx),
             HWP or HWPX to searchable PDF, PDF text to Markdown (md) or one XLSX sheet to CSV.
+            For multiple sheets ask which sheet to export and pass its exact name as sheet_name.
             The user must approve the new file before publication.
             """
             if target_format == "docx":
@@ -728,6 +731,10 @@ class DocumentTools:
                 return "Unsupported conversion. Keep the source unchanged."
             try:
                 file = await self.working_file(alias)
+                if sheet_name is not None:
+                    if target_format != "csv" or not self.inputs.propose_sheet:
+                        return "Unsupported conversion. Keep the source unchanged."
+                    return await self.inputs.propose_sheet(file.id, sheet_name)
                 return await submit(file.id)
             except (ValueError, KeyError, OSError):
                 return "Conversion unavailable."

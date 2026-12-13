@@ -61,6 +61,7 @@ async def stage(
     version: uuid.UUID,
     changes: Replacements | None,
     output: str = "docx",
+    sheet_name: str | None = None,
 ) -> str:
     await require_private_actor(db, context)
     branch, row = await working_document.lookup(db, context, cid, lock=True)
@@ -105,13 +106,16 @@ async def stage(
             raise ValueError
         images = await document_resources.read_resources(db, context, artifact.id, version)
         engine = conversions.engine_id(artifact.extension, output)
-        after = await conversions.build_with_deadline(artifact.extension, before, images, output)
+        after = await conversions.build_with_deadline(
+            artifact.extension, before, images, output, sheet_name
+        )
         if engine != conversions.engine_id(artifact.extension, output):
             raise ValueError
         validation = {
             "operation": "agent_convert",
             "target_format": output,
-            "filename": conversions.result_name(artifact.display_name, output),
+            "filename": conversions.result_name(artifact.display_name, output, sheet_name),
+            **({"sheet_name": sheet_name} if sheet_name is not None else {}),
             "engine": engine,
         }
     else:
@@ -126,6 +130,8 @@ async def stage(
     request = uuid.uuid5(run_id, f"{branch}/{row.generation}/{version}/{digest}")
     if changes is None:
         request = uuid.uuid5(run_id, f"convert/{branch}/{row.generation}/{version}/{output}")
+        if sheet_name is not None:
+            request = uuid.uuid5(request, sheet_name)
     existing = await db.scalar(
         select(ArtifactProposal)
         .options(undefer(ArtifactProposal.preview))
@@ -172,10 +178,12 @@ async def stage(
 
 
 def converter(context: OrgContext, cid: uuid.UUID, run_id: uuid.UUID, output: str = "docx"):
-    async def convert(key: str) -> str:
+    async def convert(key: str, sheet_name: str | None = None) -> str:
         try:
             async with tenant_session(context, maker=async_session) as db:
-                return await stage(db, context, cid, run_id, uuid.UUID(key), None, output)
+                return await stage(
+                    db, context, cid, run_id, uuid.UUID(key), None, output, sheet_name
+                )
         except (HTTPException, ValueError, KeyError):
             return "Conversion unavailable. Select one complete, current, supported document."
 

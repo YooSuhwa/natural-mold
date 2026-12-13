@@ -4,6 +4,7 @@ import { ApiError } from '@/lib/api/client'
 import { useDocumentConversion } from '@/lib/hooks/use-document-conversion'
 import { conversionNotice } from '@/lib/chat/document-conversion-notice'
 import { useState } from 'react'
+import { SheetChoices } from '@/components/chat/artifacts/providers/xlsx-preview'
 import { useTranslations } from 'next-intl'
 import { useWorkingDocument } from '@/lib/hooks/use-working-document'
 import { Button } from '@/components/ui/button'
@@ -41,7 +42,7 @@ export function ConvertDocument({
 }) {
   const [open, setOpen] = useState(false)
   const t = useTranslations('chat.documentRevision')
-  const { caps, ext, formats, format, select, convert, cancel, resetConversion } =
+  const { sheet, setSheet, caps, ext, formats, format, select, convert, cancel, resetConversion } =
     useDocumentConversion(artifact, target, upload)
   if (!formats.length || artifact.size_bytes > 4 * 1024 ** 2) return null
   const label = t('convertTo', { format: format.toUpperCase() })
@@ -88,6 +89,14 @@ export function ConvertDocument({
           />
           <DialogShell.Body>
             {result ? <ArtifactPreview artifact={result} /> : <p className="text-sm">{warning}</p>}
+            {!result && format === 'csv' && (
+              <SheetChoices
+                artifact={artifact}
+                selected={sheet}
+                onSelect={setSheet}
+                disabled={convert.isPending || cancel.isPending}
+              />
+            )}
             {convert.isPending && <p role="status">{t('converting')}</p>}
             {cancel.isSuccess && (
               <p role="status">{cancel.data ? t('conversionStopped') : t('conversionSaved')}</p>
@@ -118,7 +127,9 @@ export function ConvertDocument({
             </Button>
             {!result && (
               <Button
-                disabled={convert.isPending || cancel.isPending}
+                disabled={
+                  convert.isPending || cancel.isPending || (format === 'csv' && sheet === null)
+                }
                 onClick={() => {
                   cancel.reset()
                   convert.mutate()

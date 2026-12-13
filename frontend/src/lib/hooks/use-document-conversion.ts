@@ -15,12 +15,15 @@ export function useDocumentConversion(artifact: ArtifactSummary, target: string,
   const formats = caps?.conversions?.[ext] ?? []
   const [choice, select] = useState('')
   const format = choice || formats[0]
+  const [sheet, setSheet] = useState<string | null>(null)
+  const requestKey = JSON.stringify([format, sheet])
   const requests = useRef(new Map<string, string>())
   const convert = useMutation({
     mutationFn: async () => {
       if (!format || !formats.includes(format)) throw Error('Unsupported conversion')
-      const id = requests.current.get(format) ?? crypto.randomUUID()
-      requests.current.set(format, id)
+      if (format === 'csv' && sheet === null) throw Error('Select one worksheet')
+      const id = requests.current.get(requestKey) ?? crypto.randomUUID()
+      requests.current.set(requestKey, id)
       const source_sha256 = upload
         ? await sha256(await readDocumentBytes(artifact, true))
         : artifact.sha256
@@ -36,6 +39,7 @@ export function useDocumentConversion(artifact: ArtifactSummary, target: string,
             target_conversation_id: target,
             request_id: id,
             target_format: format,
+            sheet_name: format === 'csv' && sheet ? sheet : undefined,
             accept_layout_changes: true,
           }),
         },
@@ -50,14 +54,14 @@ export function useDocumentConversion(artifact: ArtifactSummary, target: string,
   })
   const cancel = useMutation({
     mutationFn: async () => {
-      const id = requests.current.get(format)
+      const id = requests.current.get(requestKey)
       if (!id) throw Error('Missing conversion')
       const { canceled } = await apiFetch<{ canceled: boolean }>('/api/documents/convert/cancel', {
         method: 'POST',
         body: JSON.stringify({ target_conversation_id: target, request_id: id }),
       })
-      if (canceled && requests.current.get(format) === id) {
-        requests.current.delete(format)
+      if (canceled && requests.current.get(requestKey) === id) {
+        requests.current.delete(requestKey)
         convert.reset()
       }
       return canceled
@@ -65,8 +69,9 @@ export function useDocumentConversion(artifact: ArtifactSummary, target: string,
   })
   function resetConversion() {
     cancel.reset()
-    if (convert.data) requests.current.delete(format)
+    setSheet(null)
+    if (convert.data) requests.current.delete(requestKey)
     convert.reset()
   }
-  return { caps, ext, formats, format, select, convert, cancel, resetConversion }
+  return { sheet, setSheet, caps, ext, formats, format, select, convert, cancel, resetConversion }
 }

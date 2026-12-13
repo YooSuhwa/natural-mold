@@ -45065,6 +45065,19 @@
           "title": "Request Id",
           "type": "string"
         },
+        "sheet_name": {
+          "anyOf": [
+            {
+              "maxLength": 31,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sheet Name"
+        },
         "source": {
           "enum": [
             "attachment",

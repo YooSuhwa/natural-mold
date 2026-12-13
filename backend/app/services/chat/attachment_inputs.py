@@ -304,6 +304,9 @@ def scoped_attachment_loader(
         propose_word_import=converter(context, conversation_id, run_id, "docx")
         if ext == "hwpx" and "docx" in formats
         else None,
+        propose_sheet=converter(context, conversation_id, run_id, "csv")
+        if output == "csv"
+        else None,
         propose_conversion=converter(context, conversation_id, run_id, output) if output else None,
         propose_edit=editor(context, conversation_id, run_id)
         if allow_edit and ext in TEXT_FORMATS

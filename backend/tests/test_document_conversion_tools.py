@@ -57,6 +57,8 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
     assert inputs.conversion_format == target and inputs.propose_conversion
     assert bool(inputs.propose_edit) == (ext == "md")
     assert bool(inputs.propose_pdf) == (ext in ("hwp", "hwpx"))
+    assert bool(inputs.propose_sheet) == (ext == "xlsx")
+    sheet = AsyncMock(return_value="selected")
     to_pdf = AsyncMock(return_value="page")
     submit = AsyncMock(return_value="staged")
     word = AsyncMock(return_value="word")
@@ -64,6 +66,7 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
         replace(
             inputs,
             propose_conversion=submit,
+            propose_sheet=sheet if inputs.propose_sheet else None,
             propose_pdf=to_pdf if inputs.propose_pdf else None,
             propose_word_import=word if inputs.propose_word_import else None,
             load=AsyncMock(return_value={key: file, old.id: old}),
@@ -90,6 +93,13 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
         else:
             assert "Unsupported" in await tool.ainvoke({**args, "target_format": "pdf"})
         args["target_format"] = target
+        result = await tool.ainvoke({**args, "sheet_name": "발주"})
+        if ext == "xlsx":
+            assert result == "selected"
+            sheet.assert_awaited_once_with(key, "발주")
+        else:
+            assert "Unsupported" in result
+            sheet.assert_not_called()
     assert "unavailable" in await tool.ainvoke({**args, "alias": "doc2"})
     submit.assert_not_called()
     assert await tool.ainvoke(args) == "staged"

@@ -1300,6 +1300,65 @@ test.describe('Document artifact viewers', () => {
     }
   })
 
+  test('saves only the selected worksheet as a separate CSV', async ({ page }) => {
+    if (!test.info().config.metadata.requireEngines) return
+    const XLSX = await import('xlsx')
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['첫 장'], ['제외']]), '대기')
+    XLSX.utils.book_append_sheet(
+      book,
+      XLSX.utils.aoa_to_sheet([
+        ['코드', '수량'],
+        ['00123', 120],
+      ]),
+      '발주',
+    )
+    const buffer = Buffer.from(XLSX.write(book, { bookType: 'xlsx', type: 'array', bookSST: true }))
+    await page.goto('/agents/' + setup.agentId + '/conversations/' + setup.conversationId)
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: '파일 첨부' }).click(),
+    ])
+    const name = '주문 자료.xlsx'
+    await chooser.setFiles({
+      name,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer,
+    })
+    await expect(page.getByText(name, { exact: true }).first()).toBeVisible()
+    const run = await waitForAcceptedRunStart(page, setup.conversationId, () =>
+      sendMessage(page, '이 파일의 시트 이름을 알려 주세요.'),
+    )
+    await waitForRunStatus(api, setup.conversationId, run, 'completed')
+    await page
+      .locator('[data-moldy-message-role="user"]')
+      .last()
+      .getByRole('button', { name: name + ' 파일 열기' })
+      .click({ timeout: 15000 })
+    const original = page.getByRole('dialog', { name, exact: true })
+    await original.getByRole('button', { name: '변환 · CSV' }).click({ timeout: 10000 })
+    const dialog = page.getByRole('dialog').last()
+    const publish = dialog.getByRole('button', { name: '변환본 만들기' })
+    await expect(publish).toBeDisabled()
+    await dialog.getByRole('button', { name: '발주', exact: true }).click({ timeout: 10000 })
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().endsWith('/api/documents/convert') && r.request().method() === 'POST',
+      ),
+      publish.click(),
+    ])
+    expect(response.request().postDataJSON().sheet_name).toBe('발주')
+    expect(response.status(), await response.text()).toBe(201)
+    const result = await response.json()
+    const saved = await api.get(API_BASE + '/api/artifacts/' + result.artifact_id + '/download')
+    expect((await saved.body()).toString()).toBe('\ufeff코드,수량\r\n00123,120\r\n')
+    expect(
+      await (
+        await api.get(API_BASE + '/api/uploads/' + response.request().postDataJSON().source_id)
+      ).body(),
+    ).toEqual(buffer)
+  })
+
   test('limits access to uploaded Hangul pages when text extraction fails', async ({ page }) => {
     const name = '추출 권한 확인.hwpx'
     const generated = await api.post(API_BASE + '/api/documents/generate-hwpx', {

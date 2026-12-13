@@ -601,3 +601,32 @@ async def test_searchable_hangul_output(upload, client, monkeypatch):
     complex_form = change(lambda d: d.replace(b"</hs:sec>", b"<hp:equation/></hs:sec>"))
     with pytest.raises(HTTPException, match="DOCUMENT_ENGINE_FAILED"):
         await conversions.build_with_deadline("hwpx", complex_form, {}, "pdf")
+
+
+@pytest.mark.asyncio
+async def test_csv_selection_is_part_of_the_request_and_uses_original_bytes(
+    client, upload, monkeypatch
+):
+    from tests.test_document_csv_sheets import workbook
+
+    monkeypatch.setattr(conversions, "enabled", lambda ext: ext == "xlsx")
+    data = workbook()
+    file = await client.post(
+        "/api/uploads", files={"file": ("주문.xlsx", data, conversions.MIMES["xlsx"])}
+    )
+    assert file.status_code == 201, file.text
+    base = {
+        **upload,
+        "source_id": file.json()["id"],
+        "source_sha256": hashlib.sha256(data).hexdigest(),
+        "target_format": "csv",
+    }
+    assert (await client.post(PATH, json=base)).status_code == 422
+    selected = {**base, "sheet_name": "발주"}
+    saved = await client.post(PATH, json=selected)
+    assert saved.status_code == 201, saved.text
+    assert (await client.post(PATH, json=selected)).json() == saved.json()
+    assert (await client.post(PATH, json={**base, "sheet_name": "첫 장"})).status_code == 409
+    result = await client.get("/api/artifacts/" + saved.json()["artifact_id"] + "/download")
+    assert result.content.decode("utf-8-sig") == "00123,120\r\n"
+    assert (await client.get("/api/uploads/" + file.json()["id"])).content == data

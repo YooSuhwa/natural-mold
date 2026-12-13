@@ -13,6 +13,7 @@ from typing import Literal
 from defusedxml import ElementTree
 from fastapi import HTTPException
 from markdown_it import MarkdownIt
+from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.attachment_scope import load_private_attachment
@@ -23,6 +24,7 @@ from app.models.conversation_artifact import ArtifactProposal, ConversationArtif
 from app.models.document_editing import DocumentConversionCancellation, DocumentCopyRequest
 from app.schemas.document_editing import Sha256
 from app.services.artifacts import (
+    csv_sheet,
     document_engine,
     document_output,
     document_resources,
@@ -53,6 +55,9 @@ class Conversion(document_output.OutputRequest):
     source_sha256: Sha256
     target_format: Literal["docx", "hwpx", "hwp", "csv", "md", "pdf"]
     accept_layout_changes: Literal[True]
+    sheet_name: str | None = Field(
+        default=None, min_length=1, max_length=31, exclude_if=lambda v: v is None
+    )
 
 
 def enabled(ext: str) -> bool:
@@ -80,7 +85,7 @@ def engine_id(ext: str, target: str) -> str:
     return document_engine.image("docx" if target == "docx" else ext)
 
 
-def result_name(name: str, target: str) -> str:
+def result_name(name: str, target: str, sheet_name: str | None = None) -> str:
     stem = Path(name.replace("\\", "/")).stem
     if (
         not stem.strip()
@@ -89,6 +94,18 @@ def result_name(name: str, target: str) -> str:
         or any(ord(c) < 32 for c in stem)
     ):
         raise HTTPException(422, "INVALID_FILENAME")
+    if sheet_name is not None:
+        if (
+            target != "csv"
+            or len(sheet_name) > 31
+            or not sheet_name.strip()
+            or any(ch in '/\\:*?"<>|' or not ch.isprintable() for ch in sheet_name)
+        ):
+            raise HTTPException(422, "INVALID_FILENAME")
+        suffix = " - " + sheet_name
+        while len((stem + suffix).encode()) > 232:
+            stem = stem[:-1]
+        stem += suffix
     return stem + "." + target
 
 
@@ -172,9 +189,8 @@ def check_word(result: bytes, assets: dict[str, str], expected: str, tables: int
         raise ValueError("Image changed")
 
 
-def export_csv(data: bytes) -> bytes:
-    parts = office_checks.check_office(data, "xlsx")
-    _, values, _ = office_checks.sheet_values(parts)
+def export_csv(data: bytes, sheet_name: str | None = None) -> bytes:
+    values = csv_sheet.values(data, sheet_name)
     rows = {}
     width = 0
     for address, value in values.items():
@@ -234,12 +250,19 @@ CONVERSION_SECONDS = 80
 
 
 async def build_with_deadline(
-    ext: str, data: bytes, resources: dict[str, str], target: str
+    ext: str, data: bytes, resources: dict[str, str], target: str, sheet_name: str | None = None
 ) -> bytes:
     try:
         async with asyncio.timeout(CONVERSION_SECONDS):
             if target not in targets(ext):
                 raise HTTPException(422, "UNSUPPORTED_CONVERSION")
+            if sheet_name is not None:
+                if ext != "xlsx" or target != "csv" or not 1 <= len(sheet_name) <= 31:
+                    raise HTTPException(422, "UNSUPPORTED_CONVERSION")
+                try:
+                    return await asyncio.to_thread(export_csv, data, sheet_name)
+                except ValueError as exc:
+                    raise HTTPException(422, "CONVERSION_LOSS") from exc
             if target == "pdf" and ext in ("hwpx", "hwp"):
                 if len(data) > 4 * 1024**2:
                     raise HTTPException(413, "DOCUMENT_TOO_LARGE")
@@ -285,6 +308,9 @@ async def convert(db: AsyncSession, context: OrgContext, body: Conversion):
         "source_version_id": str(body.source_version_id) if body.source_version_id else None,
         "target_format": target,
     }
+
+    if body.sheet_name is not None:
+        metadata["sheet_name"] = body.sheet_name
 
     async def load(lock: bool):
         images = {}
@@ -338,9 +364,9 @@ async def convert(db: AsyncSession, context: OrgContext, body: Conversion):
         context,
         body,
         operation="convert",
-        name=result_name(original, target),
+        name=result_name(original, target, body.sheet_name),
         mime=MIMES[target],
-        build=lambda: build_with_deadline(ext, data, resources, target),
+        build=lambda: build_with_deadline(ext, data, resources, target, body.sheet_name),
         metadata=metadata,
         recheck=check,
     )

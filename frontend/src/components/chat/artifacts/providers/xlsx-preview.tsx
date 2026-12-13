@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useOfficeFrame } from '@/lib/hooks/use-office-frame'
+import type { ArtifactSummary } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
 import { DocumentPreviewShell } from './document-preview-shell'
@@ -186,4 +187,69 @@ export const XlsxPreviewProvider: ArtifactPreviewProvider = {
     'application/vnd.ms-excel',
   ],
   render: (props) => <XlsxPreview {...props} />,
+}
+
+export function SheetChoices({
+  artifact,
+  selected,
+  onSelect,
+  disabled,
+}: {
+  artifact: ArtifactSummary
+  selected: string | null
+  onSelect: (name: string | null) => void
+  disabled: boolean
+}) {
+  const t = useTranslations('chat.documentRevision')
+  const { data, error } = useArtifactArrayBuffer(artifact)
+  const [names, setNames] = useState<string[]>()
+  useEffect(() => {
+    let active = true
+    if (!data) return
+    void import('xlsx')
+      .then((XLSX) => {
+        if (!active) return
+        const book = XLSX.read(data, {
+          type: 'array',
+          bookVBA: false,
+          bookFiles: false,
+          sheetRows: 1,
+        })
+        const visible = book.SheetNames.filter((_, i) => !book.Workbook?.Sheets?.[i]?.Hidden)
+        if (book.SheetNames.length > 100 || !visible.length) throw Error('No worksheet')
+        setNames(visible)
+        if (book.SheetNames.length === 1) onSelect('')
+      })
+      .catch(() => {
+        if (active) {
+          setNames([])
+          onSelect(null)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [data, onSelect])
+  if (error || names?.length === 0) return <p role="alert">{t('convertFailed')}</p>
+  if (!names) return <p role="status">{t('preparingSheets')}</p>
+  if (selected === '') return <p className="text-sm">{t('sourceSheet', { name: names[0] })}</p>
+  return (
+    <fieldset className="mt-3 max-h-48 overflow-y-auto" disabled={disabled}>
+      <legend className="text-sm font-medium">{t('chooseSheet')}</legend>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {names.map((name) => (
+          <Button
+            key={name}
+            type="button"
+            size="sm"
+            variant={selected === name ? 'default' : 'outline'}
+            aria-pressed={selected === name}
+            onClick={() => onSelect(name)}
+          >
+            {name}
+          </Button>
+        ))}
+      </div>
+    </fieldset>
+  )
 }
