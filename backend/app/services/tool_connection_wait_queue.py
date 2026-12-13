@@ -5,7 +5,9 @@ is the first, in that order, of the inputs held by an active ``input`` or ``retr
 wait: the pending input itself, or the failed original input of a retry. The basis
 and every input ordered at or after it stay in the queue; inputs ordered strictly
 before it are claimed as usual. The rule reads the current order values, so a reorder
-moves the basis. It applies whenever an active wait exists, whatever the flags say.
+moves the basis of an input wait; the failed input of a retry wait is not pending, so a
+reorder numbers the pending inputs after it. It applies whenever an active wait exists,
+whatever the flags say.
 
 An input ordered before the first target is ordered before every target, so the rule
 is written as "no active wait has a target ordered at or before this input": the same
@@ -18,7 +20,7 @@ import uuid
 from collections.abc import Sequence
 from typing import Final
 
-from sqlalchemy import ColumnElement, and_, case, exists, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -72,6 +74,22 @@ def held_input(row: type[ConversationRunInput] = ConversationRunInput) -> Column
         target.id == ToolConnectionWait.input_id,
         or_(ToolConnectionWait.target_kind == "retry", target.status == "pending"),
         ~ordered_before(row, target),
+    )
+
+
+async def retry_basis_position(db: AsyncSession, conversation_id: uuid.UUID) -> int | None:
+    """The last queue position of a failed input an active retry wait holds the queue from.
+
+    A reorder numbers only the pending inputs; it starts after this position, so an input
+    held behind the failed one stays behind it, and the retry keeps its place (2-4, 2-A9).
+    """
+    return await db.scalar(
+        select(func.max(ConversationRunInput.position)).where(
+            ConversationRunInput.id == ToolConnectionWait.input_id,
+            ToolConnectionWait.conversation_id == conversation_id,
+            ToolConnectionWait.target_kind == "retry",
+            ToolConnectionWait.status.in_(ACTIVE),
+        )
     )
 
 
@@ -218,5 +236,6 @@ __all__ = [
     "queue_connection_waits",
     "record_continuation_run",
     "require_not_waiting",
+    "retry_basis_position",
     "supersede_retry_waits",
 ]

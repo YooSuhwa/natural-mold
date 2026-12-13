@@ -14,7 +14,7 @@ import {
   type ConnectionRequirement,
 } from '@/lib/chat/connection-requirement'
 import { claimConnectionRetry } from '@/lib/chat/connection-required-signal'
-import { isActiveConnectionWait } from '@/lib/chat/connection-wait'
+import { isActiveConnectionWait, returnsConnectionWaitText } from '@/lib/chat/connection-wait'
 import { useOptionalServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-context'
 
 import { ConnectionRequiredCard } from './connection-required-card'
@@ -119,7 +119,9 @@ export function FailedRunConnectionCard({
       </div>
     )
   }
-  const surface = retryAction || retrying ? 'failed' : queueRead ? 'noContinue' : null
+  const returned = !!waiting && returnsConnectionWaitText(waiting.wait)
+  const surface =
+    retrying || (retryAction && !returned) ? 'failed' : queueRead || returned ? 'noContinue' : null
   if (!surface) return null
   const continues = surface === 'failed'
   return (

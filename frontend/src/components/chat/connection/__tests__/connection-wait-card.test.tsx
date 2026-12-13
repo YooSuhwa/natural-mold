@@ -92,6 +92,8 @@ const waitingInput = (overrides: Partial<ConversationRunInput> = {}) =>
 function serve() {
   const waits = new Map<string, Wire>()
   const cancels = new Map<string, () => Response>()
+  const checks = new Map<string, () => Response>()
+  const gets = new Map<string, () => Response | undefined>()
   let inputs: readonly ConversationRunInput[] = []
   const calls: { method: string; path: string }[] = []
   vi.stubGlobal(
@@ -103,8 +105,11 @@ function serve() {
       calls.push({ method, path })
       if (method === 'GET' && path === queuePath) return Response.json(queueList(inputs))
       for (const [id, wait] of waits) {
-        if (method === 'GET' && path === waitPath(id)) return Response.json(wait)
+        if (method === 'GET' && path === waitPath(id))
+          return gets.get(id)?.() ?? Response.json(wait)
         if (method === 'POST' && path === waitPath(id) + '/check') {
+          const refused = checks.get(id)?.()
+          if (refused) return refused
           const checked = { ...wait, status: 'verifying', check_requested: true }
           waits.set(id, checked)
           return Response.json(checked, { status: 202 })
@@ -118,6 +123,8 @@ function serve() {
   return {
     waits,
     cancels,
+    checks,
+    gets,
     setInputs: (next: readonly ConversationRunInput[]) => {
       inputs = next
     },
@@ -198,6 +205,7 @@ function Harness({
         store={connection.store}
         waits={composerConnectionWaits(connection.waits, null)}
         agentId="agent-1"
+        failedRunId={null}
       />
     </>
   )
@@ -483,6 +491,60 @@ describe('connection wait card (2-7)', () => {
     expect(readiness.get).not.toHaveBeenCalled()
   })
 
+  it('says to check again a little later when the server turns down 다시 확인 for too many checks, and the wait stays as it was', async () => {
+    const api = serve()
+    api.waits.set(waitId, restWait({ last_outcome: 'unresolved', check_requested: true }))
+    api.checks.set(waitId, () =>
+      Response.json({ error: 'Rate limit exceeded: 30 per 1 minute' }, { status: 429 }),
+    )
+    api.setInputs([waitingInput()])
+    render(
+      <Harness
+        waits={snapshotWaits({ lastOutcome: 'unresolved', checkRequested: true })}
+        composer={fakeComposer()}
+      />,
+    )
+    await flush()
+    const shown = card('Confluence 연결이 필요해요')
+    expect(within(shown).getByRole('status')).toHaveTextContent(failedCheck)
+
+    await click(within(shown).getByRole('button', { name: '다시 확인' }))
+    await flush()
+    expect(api.posts()).toEqual([waitPath(waitId) + '/check'])
+    expect(within(shown).getByRole('status')).toHaveTextContent(
+      '지금은 연결을 확인하지 못했어요. 잠시 뒤에 ‘다시 확인’을 눌러 주세요.',
+    )
+    expect(within(shown).getByRole('button', { name: '다시 확인' })).toBeEnabled()
+    expect(submit).not.toHaveBeenCalled()
+    expect(readiness.get).not.toHaveBeenCalled()
+  })
+
+  it('offers 다시 시도 when the connection is only briefly unavailable, and it only asks the server to check (1-4, 2-7)', async () => {
+    const api = serve()
+    const transient = wireRequirement({ reason: 'transient' }, { kind: 'none' })
+    api.waits.set(
+      waitId,
+      restWait({ last_outcome: 'check_unavailable', requirements: [transient] }),
+    )
+    api.setInputs([waitingInput()])
+    render(
+      <Harness
+        waits={snapshotWaits({ lastOutcome: 'check_unavailable', requirements: [transient] })}
+        composer={fakeComposer()}
+      />,
+    )
+    await flush()
+    const shown = card('Confluence에 잠시 연결할 수 없어요')
+    expect(shown).toHaveTextContent('잠시 뒤에 ‘다시 시도’를 눌러 주세요.')
+
+    await click(within(shown).getByRole('button', { name: '다시 시도' }))
+    await flush()
+    expect(api.posts()).toEqual([waitPath(waitId) + '/check'])
+    expect(within(shown).getByRole('status')).toHaveTextContent('연결을 확인하고 있어요.')
+    expect(submit).not.toHaveBeenCalled()
+    expect(readiness.get).not.toHaveBeenCalled()
+  })
+
   it('cancels the wait, puts the sent text back, and reads the queue again', async () => {
     const api = serve()
     api.waits.set(waitId, restWait())
@@ -659,6 +721,26 @@ describe('connection wait card (2-7)', () => {
     expect(ended).toHaveTextContent('보낸 글은 입력창에 다시 넣어 두었어요.')
     expect(composer.setText).toHaveBeenCalledExactlyOnceWith(sentText)
     expect(api.count('GET', waitPath(waitId))).toBe(1)
+  })
+
+  it('reads the text of an expired input wait again while its card shows, when the first read fails (2-7)', async () => {
+    const api = serve()
+    api.waits.set(waitId, restWait({ status: 'expired', input_text: sentText }))
+    let reads = 0
+    api.gets.set(waitId, () =>
+      ++reads === 1 ? Response.json({ detail: 'Bad gateway' }, { status: 502 }) : undefined,
+    )
+    const composer = fakeComposer()
+    render(<Harness waits={snapshotWaits({ status: 'expired' })} composer={composer} />)
+    await flush()
+    const ended = card('24시간 동안 연결되지 않아 요청을 취소했어요')
+    expect(composer.setText).not.toHaveBeenCalled()
+
+    await advance(3_000)
+    expect(composer.setText).toHaveBeenCalledExactlyOnceWith(sentText)
+    expect(ended).toHaveTextContent('보낸 글은 입력창에 다시 넣어 두었어요.')
+    await advance(60_000)
+    expect(api.count('GET', waitPath(waitId))).toBe(2)
   })
 
   it('restores the same card in two tabs from the snapshot, and both tabs only ask the server to check (2-A13)', async () => {

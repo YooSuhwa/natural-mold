@@ -1,11 +1,14 @@
 """Release every active tool connection wait (rollout "되돌리기").
 
 Run it after turning ``tool_connection_wait_enabled`` off, and before turning
-``tool_connection_card_enabled`` off. Every active wait ends as ``released`` with
-``continuation="rolled_back"``, ``continuing`` ones included; no row is deleted. The API
-and the AG-UI snapshot hide rolled-back waits, so no wait card is left behind:
+``tool_connection_card_enabled`` off; it warns when the wait flag is still on where it
+runs, because new sends can wait again until the flag is off in every process. Every
+active wait ends as ``released`` with ``continuation="rolled_back"``, ``continuing`` ones
+included; no row is deleted. The API and the AG-UI snapshot hide rolled-back waits, so no
+wait card is left behind:
 
-* input: the input stays queued; the queue recovery runs it into the stage 1 card.
+* input: the input stays queued; the queue recovery runs it into the stage 1 card, and a
+  failure there opens no new wait even while the flag is on.
 * retry: the failed message shows its stage 1 card again.
 * checkpoint: the run stays interrupted and its card answers with a retry.
 
@@ -26,12 +29,18 @@ from collections.abc import Sequence
 
 import anyio
 
+from app.credentials import connection_requirements as requirements
 from app.services import tool_connection_wait_cleanup as cleanup
 
 logger = logging.getLogger(__name__)
 
 
 async def _run(args: argparse.Namespace) -> None:
+    if requirements.wait_enabled():
+        logger.warning(
+            "tool_connection_wait_enabled is still on: new sends can wait again until it is "
+            "off in every process; turn it off, then run this command again"
+        )
     if args.dry_run:
         logger.info(
             "would release %d active tool connection wait(s)", len(await cleanup.active_waits())

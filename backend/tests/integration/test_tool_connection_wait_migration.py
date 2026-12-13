@@ -226,3 +226,31 @@ def test_another_company_never_reads_or_writes_a_wait(
                 )
     finally:
         app.dispose()
+
+
+def test_a_deleted_run_or_input_finds_its_waits_by_an_index(
+    migrated: tuple[RlsLab, list[dict[str, UUID]]],
+) -> None:
+    """Rollout: wait rows are never deleted, so deleting a run or a queue input must find
+    its waits through an index, not by reading every company's waits. The statement is
+    the one the cascading foreign key runs, with a generic plan."""
+    lab, _ = migrated
+    with lab.admin.begin() as db:
+        db.exec_driver_sql("SET LOCAL enable_seqscan = off")
+        db.exec_driver_sql("SET LOCAL plan_cache_mode = force_generic_plan")
+        for prepared in (
+            "PREPARE wait_cascade(uuid) AS "
+            "DELETE FROM ONLY tool_connection_waits WHERE $1 = input_id",
+            "PREPARE wait_cascade(uuid) AS "
+            "DELETE FROM ONLY tool_connection_waits WHERE $1 = source_run_id",
+        ):
+            db.exec_driver_sql(prepared)
+            plan = "\n".join(
+                str(line)
+                for line in db.exec_driver_sql(
+                    "EXPLAIN EXECUTE wait_cascade('0b5e7c1a-4d2f-4a6b-9c3e-8f1d2a7b6c5e')"
+                ).scalars()
+            )
+            db.exec_driver_sql("DEALLOCATE wait_cascade")
+            assert "Seq Scan" not in plan, plan
+            assert "Index" in plan, plan

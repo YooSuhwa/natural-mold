@@ -261,7 +261,12 @@ async def target_open(db: AsyncSession, context: OrgContext, claimed: WaitTarget
         )
         .execution_options(populate_existing=True)
     )
-    if conversation is None or queued is None or conversation.agent_id != queued.agent_id:
+    if (
+        conversation is None
+        or queued is None
+        or conversation.agent_id is None
+        or conversation.agent_id != queued.agent_id
+    ):
         return False
     if claimed.target_kind == "input" and queued.status != "pending":
         return False
@@ -480,6 +485,12 @@ async def finish_check(
         return None
     now = utc_now_naive()
     wait.last_checked_at = now
+    logger.info(
+        "metric=tool_connection_wait_checked wait_id=%s kind=%s outcome=%s",
+        claimed.id,
+        wait.target_kind,
+        "resolved" if outcome.resolved else "transient" if outcome.transient_only else "unresolved",
+    )
     if outcome.resolved:
         wait.transient_streak = 0
         if wait.target_kind == "input":

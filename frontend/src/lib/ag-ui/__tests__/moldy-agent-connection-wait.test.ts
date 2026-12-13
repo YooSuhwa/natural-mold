@@ -16,7 +16,7 @@ const base = `/api/conversations/${threadId}/ag-ui`
 const question = '이번 주 일정 정리해 줘'
 const requirement = wireRequirement({}, { kind: 'oauth', credential_id: 'cred-1' })
 
-type Call = { url: URL; method: string; headers: Headers }
+type Call = { url: URL; method: string; headers: Headers; body: unknown }
 
 function intercept(reply: (call: Call) => Response) {
   const calls: Call[] = []
@@ -27,6 +27,7 @@ function intercept(reply: (call: Call) => Response) {
         url: new URL(input instanceof Request ? input.url : input.toString()),
         method: (init.method ?? 'GET').toUpperCase(),
         headers: new Headers(init.headers),
+        body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
       }
       calls.push(call)
       return reply(call)
@@ -78,16 +79,23 @@ afterEach(() => {
   resetRefreshBackoff()
 })
 
-function agent(onAccepted = vi.fn()) {
-  const moldy = new MoldyAgUiAgent({ conversationId: threadId, onAccepted })
+function agent(onAccepted = vi.fn(), onConnectionWaitAccepted = vi.fn()) {
+  const moldy = new MoldyAgUiAgent({
+    conversationId: threadId,
+    onAccepted,
+    onConnectionWaitAccepted,
+  })
   moldy.messages = [{ id: 'user-1', role: 'user', content: question }]
   return moldy
 }
 
 describe('MoldyAgUiAgent connection wait (2-2, 2-7)', () => {
-  it('says it can wait for a connection on chat sends, queue sends, and retries', async () => {
+  it('asks for the wait in the address of every chat command and sends no wait header (2-2, 2-A8c)', async () => {
     const calls = intercept(() => refused())
     const moldy = agent()
+    const branch = (operation: 'edit' | 'regenerate') => ({
+      runConfig: { moldy: { operation, checkpointId: 'checkpoint-1', expectedHead: 'head-1' } },
+    })
     await expect(moldy.runAgent({ runId })).rejects.toMatchObject({ status: 409 })
     await expect(
       moldy.submitQueuedInput(
@@ -99,29 +107,53 @@ describe('MoldyAgUiAgent connection wait (2-2, 2-7)', () => {
     await expect(moldy.retryFailedInput(inputId, 'request-2')).rejects.toMatchObject({
       status: 409,
     })
-    expect(calls.map(({ method, url }) => [method, url.pathname])).toEqual([
-      ['POST', `${base}/runs`],
-      ['POST', `${base}/runs`],
-      ['POST', `${base}/runs`],
-    ])
-    expect(calls.map(({ headers }) => headers.get('X-Moldy-Connection-Wait'))).toEqual([
-      '1',
-      '1',
-      '1',
-    ])
+    await expect(
+      moldy.runAgent({ runId: 'edit-run', forwardedProps: branch('edit') }),
+    ).rejects.toMatchObject({ status: 409 })
+    await expect(
+      moldy.runAgent({ runId: 'regenerate-run', forwardedProps: branch('regenerate') }),
+    ).rejects.toMatchObject({ status: 409 })
+    moldy.pendingInterrupts = [{ id: 'approval-1', reason: 'approval' }]
+    await expect(
+      moldy.runAgent({
+        runId: 'resume-run',
+        resume: [
+          { interruptId: 'approval-1', status: 'resolved', payload: { decision: 'approve' } },
+        ],
+      }),
+    ).rejects.toMatchObject({ status: 409 })
+
+    expect(
+      calls.map(({ body }) => {
+        const command = body as {
+          resume?: unknown[]
+          forwardedProps?: { moldy?: { operation?: string; strategy?: string } }
+        }
+        const moldyProps = command.forwardedProps?.moldy
+        return command.resume ? 'resume' : (moldyProps?.operation ?? moldyProps?.strategy ?? 'send')
+      }),
+    ).toEqual(['send', 'enqueue', 'retry', 'edit', 'regenerate', 'resume'])
+    expect(calls.map(({ method, url }) => [method, url.pathname, url.search])).toEqual(
+      Array(6).fill(['POST', `${base}/runs`, '?connectionWait=1']),
+    )
+    expect(calls.map(({ headers }) => headers.has('X-Moldy-Connection-Wait'))).toEqual(
+      Array(6).fill(false),
+    )
   })
 
   it('shows the wait instead of starting a run when a composer send waits', async () => {
     const calls = intercept(() => waiting())
     const signals = listen()
     const onAccepted = vi.fn()
-    const moldy = agent(onAccepted)
+    const waitAccepted = vi.fn()
+    const moldy = agent(onAccepted, waitAccepted)
 
     await expect(moldy.runAgent({ runId })).rejects.toMatchObject({
       code: 'connection_required',
     })
     expect(calls).toHaveLength(1)
     expect(onAccepted).not.toHaveBeenCalled()
+    expect(waitAccepted).toHaveBeenCalledOnce()
     expect(signals.refusals).toEqual([])
     expect(signals.waits).toEqual([
       {
@@ -141,7 +173,8 @@ describe('MoldyAgUiAgent connection wait (2-2, 2-7)', () => {
   it('returns the pending input of a queue send that waits', async () => {
     const calls = intercept(() => waiting())
     const signals = listen()
-    const moldy = agent()
+    const waitAccepted = vi.fn()
+    const moldy = agent(vi.fn(), waitAccepted)
     const receipt = await moldy.submitQueuedInput(
       { id: 'request-1', text: question, attachmentIds: [] },
       'interrupt',
@@ -150,6 +183,7 @@ describe('MoldyAgUiAgent connection wait (2-2, 2-7)', () => {
     expect(receipt).toMatchObject({ inputId, inputStatus: 'pending', position: 1, revision: 1 })
     expect(calls).toHaveLength(1)
     expect(signals.waits.map((signal) => signal.waitId)).toEqual([waitId])
+    expect(waitAccepted).not.toHaveBeenCalled()
   })
 
   it('refuses a wait body that names another input', async () => {

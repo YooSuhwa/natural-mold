@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.private_actor import (
@@ -236,6 +237,24 @@ async def test_the_actor_check_reads_each_table_on_its_own() -> None:
         "tenants",
         "users",
     ]
+
+
+async def test_every_check_of_the_cleanup_reads_one_table_but_the_run_order() -> None:
+    """Every EXISTS of the cleanup reads one table on the wait's own ids, so no plan
+    compares the rows of two tables, also when PostgreSQL runs a check once for all waits
+    with a nested loop: chat inputs were compared with every agent then. The run order
+    alone reads the failed run with the later runs of its chat, and it compares with the
+    wait's own source run id, which keeps that check per wait."""
+    statement = select(ToolConnectionWait.id).where(
+        cleanup.cleanup_due(utc_now_naive(), "postgresql")
+    )
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    checked = re.findall(r"EXISTS \(SELECT \*\s+FROM (.+?)\s+WHERE", sql, re.S)
+
+    assert [found for found in checked if "," in found] == [
+        "conversation_runs AS conversation_runs_1, conversation_runs AS conversation_runs_2"
+    ]
+    assert "agents" in checked
 
 
 async def _candidates(db: AsyncSession) -> set[UUID]:

@@ -292,7 +292,7 @@ async def test_a_cancel_committed_first_rolls_the_submission_back(
     try:
         lease = _leased()
         await lane.seed(**lease)
-        lane.pause(wait_service, "lock_owned_conversation")
+        lane.pause(cleanup, "lock_owned_conversation")
         canceled: list[wait_service.CanceledWait] = []
 
         async def cancel() -> None:

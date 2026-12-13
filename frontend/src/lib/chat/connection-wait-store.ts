@@ -116,12 +116,13 @@ export function createConnectionWaitStore(
     try {
       apply(await api.get(conversationId, waitId))
     } catch (error) {
+      textReads.delete(waitId)
       if (isGone(error)) forget(waitId)
-    } finally {
-      textReads.set(waitId, 'done')
-      const current = find(waitId)
-      if (current) settle(current)
+      return
     }
+    textReads.set(waitId, 'done')
+    const current = find(waitId)
+    if (current) settle(current)
   }
 
   const apply = (incoming: Incoming) => {

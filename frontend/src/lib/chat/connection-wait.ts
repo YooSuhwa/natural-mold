@@ -8,8 +8,6 @@ import {
   type ConnectionRequirement,
 } from '@/lib/chat/connection-requirement'
 
-export const CONNECTION_WAIT_HEADER = 'X-Moldy-Connection-Wait'
-
 const CONNECTION_WAIT_STATUSES = [
   'waiting',
   'verifying',
@@ -207,13 +205,18 @@ export type ConnectionWaitEnding =
   | 'expiredInput'
   | 'expiredRun'
 
-type EndedWait = Pick<ConnectionWait, 'status' | 'targetKind' | 'continuation'>
+interface EndedWait extends Pick<ConnectionWait, 'status' | 'targetKind' | 'continuation'> {
+  readonly sourceRunId?: string | null
+}
 
 function retriedByUser(wait: EndedWait): boolean {
   return wait.targetKind === 'retry' && wait.continuation === 'retry_submitted'
 }
 
-export function connectionWaitEnding(wait: EndedWait): ConnectionWaitEnding | null {
+export function connectionWaitEnding(
+  wait: EndedWait,
+  failedRunId?: string | null,
+): ConnectionWaitEnding | null {
   switch (wait.status) {
     case 'canceled':
       return wait.targetKind === 'checkpoint' ? null : 'canceled'
@@ -222,7 +225,8 @@ export function connectionWaitEnding(wait: EndedWait): ConnectionWaitEnding | nu
     case 'superseded':
       if (wait.targetKind === 'input') return 'supersededInput'
       if (retriedByUser(wait)) return null
-      return wait.targetKind === 'retry' ? 'supersededRetry' : 'superseded'
+      if (wait.targetKind !== 'retry') return 'superseded'
+      return wait.sourceRunId && wait.sourceRunId === failedRunId ? 'superseded' : 'supersededRetry'
     default:
       return null
   }

@@ -7,6 +7,7 @@ outbox. ``requirements`` keeps the unfiltered connection requirements (no secret
 values); every response passes them through ``to_public`` first.
 """
 
+import logging
 from datetime import datetime, timedelta
 from typing import Any, Final
 from uuid import UUID, uuid4
@@ -19,9 +20,11 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    event,
+    inspect,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, Session, SessionTransaction, mapped_column, object_session
 
 from app.database import Base
 from app.models.conversation_run import utc_now_naive
@@ -41,6 +44,9 @@ CONTINUATIONS: Final = (
     "rolled_back",
 )
 WAIT_TTL: Final = timedelta(hours=24)
+
+logger = logging.getLogger(__name__)
+_METRICS_KEY: Final = "tool_connection_wait_metrics"
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -119,6 +125,8 @@ class ToolConnectionWait(RequiredOrgScope, Base):
         ),
         Index("ix_tool_conn_wait_user", "user_id", "org_id", "status"),
         Index("ix_tool_conn_wait_conversation", "conversation_id", "status"),
+        Index("ix_tool_conn_wait_input", "input_id"),
+        Index("ix_tool_conn_wait_source_run", "source_run_id"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -153,6 +161,92 @@ class ToolConnectionWait(RequiredOrgScope, Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), default=utc_now_naive, onupdate=utc_now_naive
     )
+
+
+def _pending_metrics(wait: ToolConnectionWait) -> dict[UUID, dict[str, Any]] | None:
+    session = object_session(wait)
+    return None if session is None else session.info.setdefault(_METRICS_KEY, {})
+
+
+def _note_opened(_mapper: object, _connection: object, wait: ToolConnectionWait) -> None:
+    """Rollout observation, noted at flush and logged at commit: a new wait and the reason
+    of each requirement it waits for. Ids, kinds and reason codes only: no token, auth URL
+    or question text."""
+    pending = _pending_metrics(wait)
+    if pending is None:
+        return
+    pending[wait.id] = {
+        "opened": True,
+        "before": wait.status,
+        "reasons": ",".join(
+            sorted(
+                str(item.get("reason"))
+                for item in wait.requirements or ()
+                if isinstance(item, dict)
+            )
+        ),
+    }
+    _note_state(pending[wait.id], wait)
+
+
+def _note_ended(_mapper: object, _connection: object, wait: ToolConnectionWait) -> None:
+    """Note the wait's status at the start of the transaction and its latest state, so the
+    commit logs one ending per wait however many flushes moved it."""
+    pending = _pending_metrics(wait)
+    if pending is None:
+        return
+    entry = pending.get(wait.id)
+    if entry is None:
+        before = inspect(wait).attrs.status.history.deleted
+        if not before or before[0] == wait.status:
+            return
+        entry = pending[wait.id] = {"opened": False, "before": before[0]}
+    _note_state(entry, wait)
+
+
+def _note_state(entry: dict[str, Any], wait: ToolConnectionWait) -> None:
+    entry.update(
+        kind=wait.target_kind,
+        status=wait.status,
+        continuation=wait.continuation,
+        held_s=(utc_now_naive() - wait.created_at).total_seconds(),
+    )
+
+
+def _log_committed(session: Session) -> None:
+    """Rollout observation: what a committed transaction did to its waits. A savepoint's
+    commit waits for the outer one; a rolled-back transaction logs nothing."""
+    if session.get_nested_transaction() is not None:
+        return
+    for wait_id, entry in session.info.pop(_METRICS_KEY, {}).items():
+        if entry["opened"]:
+            logger.info(
+                "metric=tool_connection_wait_opened wait_id=%s kind=%s reasons=%s",
+                wait_id,
+                entry["kind"],
+                entry["reasons"],
+            )
+        if entry["before"] not in FINISHED and entry["status"] in FINISHED:
+            logger.info(
+                "metric=tool_connection_wait_ended wait_id=%s kind=%s status=%s "
+                "continuation=%s held_s=%d",
+                wait_id,
+                entry["kind"],
+                entry["status"],
+                entry["continuation"],
+                entry["held_s"],
+            )
+
+
+def _drop_uncommitted(session: Session, transaction: SessionTransaction) -> None:
+    if transaction.parent is None:
+        session.info.pop(_METRICS_KEY, None)
+
+
+event.listen(ToolConnectionWait, "after_insert", _note_opened)
+event.listen(ToolConnectionWait, "after_update", _note_ended)
+event.listen(Session, "after_commit", _log_committed)
+event.listen(Session, "after_transaction_end", _drop_uncommitted)
 
 
 class ToolConnectionWaitCredential(Base):

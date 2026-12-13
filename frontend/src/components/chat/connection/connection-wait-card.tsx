@@ -11,6 +11,7 @@ import {
   connectionWaitEnding,
   connectionWaitStatus,
   isActiveConnectionWait,
+  returnsConnectionWaitText,
 } from '@/lib/chat/connection-wait'
 import type { ConnectionWaitStore, TrackedConnectionWait } from '@/lib/chat/connection-wait-store'
 import { reportClientWarning } from '@/lib/logging/client-logger'
@@ -122,6 +123,7 @@ export function ConnectionWaitCard({
       initialStatus={statusEvent.status}
       statusEvent={statusEvent}
       onCheck={check}
+      onRetry={check}
       onCancel={cancel}
       className={className}
     />
@@ -129,17 +131,26 @@ export function ConnectionWaitCard({
 }
 
 export function EndedConnectionWaitCard({
+  store,
   wait,
+  failedRunId,
   onClose,
   className,
 }: {
+  readonly store: ConnectionWaitStore
   readonly wait: TrackedConnectionWait
+  readonly failedRunId: string | null
   readonly onClose: () => void
   readonly className?: string
 }) {
   const copy = useConnectionCopy()
   const close = useTranslations('common')('close')
-  const ending = connectionWaitEnding(wait)
+  useConnectionWaitPolling(
+    store,
+    wait.waitId,
+    !wait.dismissed && wait.restore === undefined && returnsConnectionWaitText(wait),
+  )
+  const ending = connectionWaitEnding(wait, failedRunId)
   if (!ending) return null
   const { restore } = wait
   const missed =
@@ -161,10 +172,12 @@ export function EndedConnectionWaitCard({
     )
   } else if (ending === 'expiredRun') {
     body = <p className="text-muted-foreground break-keep">{copy.endedBody('expiredRun')}</p>
-  } else if (ending !== 'superseded') {
+  } else {
     body =
       restore?.kind === 'restored' ? (
-        <p className="text-muted-foreground break-keep">{copy.endedBody(ending)}</p>
+        <p className="text-muted-foreground break-keep">
+          {ending === 'superseded' ? copy.textRestored() : copy.endedBody(ending)}
+        </p>
       ) : (
         missed
       )
@@ -199,16 +212,20 @@ export function ConnectionWaitCards({
   store,
   waits,
   agentId,
+  failedRunId,
 }: {
   readonly store: ConnectionWaitStore
   readonly waits: readonly TrackedConnectionWait[]
   readonly agentId: string
+  readonly failedRunId: string | null
 }) {
   return waits.map((wait) =>
     connectionWaitEnding(wait) ? (
       <EndedConnectionWaitCard
         key={wait.waitId}
+        store={store}
         wait={wait}
+        failedRunId={failedRunId}
         onClose={() => store.dismiss(wait.waitId)}
         className="mb-2"
       />

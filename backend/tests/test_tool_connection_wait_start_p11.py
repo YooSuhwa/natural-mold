@@ -301,6 +301,34 @@ async def test_without_the_wait_header_the_send_is_refused_like_stage_one(
     assert waiting.json()["connectionWait"]["requirements"][0]["reason"] == item["reason"]
 
 
+@pytest.mark.parametrize(
+    ("strategy", "accept"), [(None, "text/event-stream"), ("enqueue", RECEIPT)]
+)
+async def test_a_send_that_asks_for_the_wait_in_its_address_waits_as_with_the_header(
+    client: AsyncClient, db: AsyncSession, strategy: str | None, accept: str
+) -> None:
+    """2-2, 2-A8c, rollout: a browser may ask for the wait with ``connectionWait=1`` in the
+    address and no wait header, which an older server's CORS list refuses before the send;
+    the send, from the composer or the queue, waits and gets the same answer."""
+    conversation_id = await seed_conversation_with_agent()
+    await _tool(db, conversation_id)
+    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+
+    response = await client.post(
+        f"/api/conversations/{conversation_id}/ag-ui/runs?connectionWait=1",
+        json=_body(conversation_id, strategy=strategy),
+        headers={"Accept": accept},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith(RECEIPT)
+    [queued] = await _rows(db, ConversationRunInput, conversation_id)
+    [wait] = await _rows(db, ToolConnectionWait, conversation_id)
+    assert response.json()["inputId"] == str(queued.id)
+    assert response.json()["connectionWait"]["waitId"] == str(wait.id)
+    assert (queued.status, wait.input_id) == ("pending", queued.id)
+
+
 async def test_with_the_wait_flag_off_the_send_is_refused_like_stage_one(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

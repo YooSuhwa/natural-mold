@@ -25,11 +25,7 @@ import {
   connectionRequiredQueueError,
   type ConnectionCommand,
 } from '@/lib/chat/connection-required-signal'
-import {
-  announceConnectionWait,
-  CONNECTION_WAIT_HEADER,
-  parseConnectionWaitStart,
-} from '@/lib/chat/connection-wait'
+import { announceConnectionWait, parseConnectionWaitStart } from '@/lib/chat/connection-wait'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
 import type { QueueRunStartAcceptance } from '@/lib/chat/message-queue/server-message-queue-contract'
 import { queueInputText } from '@/lib/chat/message-queue/queue-message-projection'
@@ -63,6 +59,7 @@ export interface MoldyAgUiAgentOptions {
   readonly onQuotaDenied?: (stop: BudgetRecovery) => void
   readonly onBeforeSubmit?: () => void
   readonly onAccepted?: (receipt: MoldyAgUiAcceptance) => void
+  readonly onConnectionWaitAccepted?: () => void
   readonly onRunClaimed?: (binding: { publicRunId: string; physicalRunId: string }) => void
   readonly onPublicEvent?: (
     event: BaseEvent,
@@ -328,13 +325,10 @@ export class MoldyAgUiAgent extends HttpAgent {
     let response: Response
     try {
       response = await this.request(
-        session.path + '/runs',
+        session.path + '/runs?connectionWait=1',
         {
           method: 'POST',
-          headers: {
-            Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE,
-            [CONNECTION_WAIT_HEADER]: '1',
-          },
+          headers: { Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE },
           body: JSON.stringify(command),
           signal,
         },
@@ -378,7 +372,10 @@ export class MoldyAgUiAgent extends HttpAgent {
             conversationId: session.options.conversationId,
             command: connection,
           })
-        if (activate) throw connectionRequiredQueueError()
+        if (activate) {
+          session.options.onConnectionWaitAccepted?.()
+          throw connectionRequiredQueueError()
+        }
         return { response, receipt }
       }
       if (localInputId) void this.replaceAcceptedInput(localInputId, response.headers)

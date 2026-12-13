@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Final
 
-from fastapi import HTTPException
 from sqlalchemy import ColumnElement, Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +20,7 @@ from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.tool_connection_wait_scope import owned_wait_predicate
 from app.credentials import connection_requirements as requirements
-from app.exceptions import AppError, ConflictError, NotFoundError
+from app.exceptions import ConflictError, NotFoundError
 from app.models.conversation import Conversation
 from app.models.conversation_run import utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
@@ -34,11 +33,7 @@ from app.schemas.tool_connection_wait import ToolConnectionWaitResponse
 from app.services.ag_ui_read_target import conversation_output_policy
 from app.services.connection_publish import config_viewable_for
 from app.services.conversation_gate_queue_display import _complete_input_text
-from app.services.conversation_run_queue_mutations import (
-    delete_pending_input,
-    lock_owned_conversation,
-    require_queue_executable,
-)
+from app.services.conversation_run_queue_mutations import delete_pending_input
 from app.services.tool_connection_wait_store import set_requirements
 
 logger = logging.getLogger(__name__)
@@ -356,15 +351,12 @@ async def cancel_wait(
     A checkpoint wait on a conversation that can still run is refused with nothing
     changed: the run cancel path stops only queued or running runs, and ending an
     interrupted run takes a server-sent cancel decision, which comes with the checkpoint
-    resume (3-A18). Ending only the wait would leave the run interrupted.
+    resume (3-A18). Ending only the wait would leave the run interrupted. An
+    authorization outage is refused with nothing changed too (503, ``authz_unavailable``).
     """
-    executable = True
-    try:
-        await require_queue_executable(db, conversation_id, context)
-        await lock_owned_conversation(db, conversation_id=conversation_id, context=context)
-    except (HTTPException, AppError):
-        await db.rollback()
-        executable = False
+    from app.services.tool_connection_wait_cleanup import lock_conversation_first
+
+    executable = await lock_conversation_first(db, conversation_id, context)
     wait = await db.scalar(
         select(ToolConnectionWait)
         .where(

@@ -639,13 +639,6 @@ def _reconnect(
     )
 
 
-async def check_requirement(
-    db: AsyncSession, subject: RunSubject, req: Mapping[str, Any]
-) -> CheckResult:
-    """``resolved`` | ``unresolved`` | ``transient`` for one stored requirement (2-5)."""
-    return (await inspect_requirement(db, subject, req)).verdict
-
-
 __all__ = [
     "CONNECTION_KEY",
     "CheckResult",
@@ -656,7 +649,6 @@ __all__ = [
     "VERSION",
     "attach",
     "card_semantics",
-    "check_requirement",
     "connection_error",
     "card_enabled",
     "details_of",

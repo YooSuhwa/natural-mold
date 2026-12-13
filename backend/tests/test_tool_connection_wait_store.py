@@ -1,5 +1,6 @@
 """The wait table keeps one active hold per target and the credential rows that wake it."""
 
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,7 +12,6 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.tool_connection_wait import (
-    WAIT_TTL,
     ToolConnectionWait,
     ToolConnectionWaitCredential,
 )
@@ -98,7 +98,8 @@ async def test_a_new_wait_is_checked_at_once_and_lives_one_day(db: AsyncSession)
     after = utc_now_naive()
     assert wait.status == "verifying"
     assert before <= wait.available_at <= after
-    assert before + WAIT_TTL <= wait.expires_at <= after + WAIT_TTL
+    day = timedelta(hours=24)
+    assert before + day <= wait.expires_at <= after + day
     assert (wait.check_seq, wait.transient_streak, wait.submit_failures) == (0, 0, 0)
     assert (wait.lease_until, wait.lease_token, wait.continuation, wait.last_outcome) == (
         None,

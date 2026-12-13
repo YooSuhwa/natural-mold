@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from httpx import AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +25,7 @@ from app.models.conversation_run_input import ConversationRunInput
 from app.models.organization import Organization, OrganizationMember, Tenant, TenantMember
 from app.models.tool_connection_wait import ToolConnectionWait
 from app.models.user import User
+from app.rate_limit import limiter
 from app.routers import tool_connection_waits as wait_routes
 from app.schemas.ag_ui_snapshot import AgUiSnapshot
 from app.services import conversation_run_queue_service, conversation_run_service
@@ -308,6 +309,58 @@ async def test_check_wakes_a_waiting_wait_now(client: AsyncClient, db: AsyncSess
     await db.refresh(wait)
     assert (wait.status, wait.check_seq, wait.transient_streak) == ("verifying", 3, 0)
     assert before <= wait.available_at <= utc_now_naive()
+
+
+@pytest.fixture
+def limited(test_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """The rate limiter on, and the acting caller's context on the request as the real
+    dependency puts it there (the limiter's caller key reads it)."""
+
+    def act(context: OrgContext) -> None:
+        async def user() -> CurrentUser:
+            return CurrentUser(id=context.user_id, email="caller@test.com", name="Caller")
+
+        async def org(request: Request) -> OrgContext:
+            request.state.org_context = context
+            return context
+
+        test_app.dependency_overrides[get_current_user] = user
+        test_app.dependency_overrides[get_org_context] = org
+
+    saved = dict(test_app.dependency_overrides)
+    limiter.reset()
+    monkeypatch.setattr(limiter, "enabled", True)
+    yield act
+    limiter.reset()
+    test_app.dependency_overrides.clear()
+    test_app.dependency_overrides.update(saved)
+
+
+async def test_check_requests_are_limited_per_caller_across_their_waits(
+    client: AsyncClient, db: AsyncSession, limited: Any
+) -> None:
+    """2-5: a check request makes its wait due now and starts its transient count over, so
+    each caller gets 30 a minute for all of their waits together. The one over the limit
+    changes nothing; another member of the company keeps their own count."""
+    conversation_id = await seed_conversation_with_agent()
+    first = await _wait(db, conversation_id, status="waiting")
+    second = await _wait(db, conversation_id, status="waiting")
+    stranger = await _member(db, TEST_TENANT_ID, TEST_ORG_ID)
+    limited(OWNER)
+
+    accepted = [
+        (await client.post(_path(conversation_id, wait.id, "check"))).status_code
+        for wait in (first, second) * 15
+    ]
+    over = await client.post(_path(conversation_id, first.id, "check"))
+
+    assert accepted == [202] * 30
+    assert over.status_code == 429
+    await db.refresh(first)
+    await db.refresh(second)
+    assert (first.check_seq, second.check_seq) == (15, 15)
+    limited(stranger)
+    assert (await client.post(_path(conversation_id, first.id, "check"))).status_code == 404
 
 
 async def test_check_keeps_a_continuing_waits_submission_spacing(

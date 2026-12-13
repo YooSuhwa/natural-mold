@@ -29,7 +29,7 @@ from app.routers.conversation_gate_http import (
 from app.services.ag_ui_control_commands import submit_control_command
 from app.services.ag_ui_start_input import start_message_id
 from app.services.ag_ui_submission import submit_ag_ui_run
-from app.services.tool_connection_wait_open import CONNECTION_WAIT_HEADER
+from app.services.tool_connection_wait_open import connection_wait_requested
 from app.services.tool_connection_waits import input_connection_wait
 
 QUEUE_RECEIPT_MEDIA_TYPE = "application/vnd.moldy.run-receipt+json"
@@ -105,7 +105,7 @@ async def post_ag_ui_run(
             if operation == "send" and binding.input_id is not None
             else start_message_id(conversation_id, run_input.run_id, last.id)
         )
-    if request.headers.get(CONNECTION_WAIT_HEADER) == "1" and binding.input_id is not None:
+    if connection_wait_requested(request) and binding.input_id is not None:
         wait = await input_connection_wait(db, context, conversation_id, binding.input_id)
         if wait is not None:
             return JSONResponse(

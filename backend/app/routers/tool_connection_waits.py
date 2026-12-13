@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import uuid
+from typing import Final
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
+from app.rate_limit import caller_key, limiter
 from app.schemas.tool_connection_wait import ToolConnectionWaitResponse
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
 from app.services.tool_connection_waits import (
@@ -22,6 +24,12 @@ from app.services.tool_connection_waits import (
 router = APIRouter(tags=["tool-connection-waits"])
 
 _PATH = "/api/conversations/{conversation_id}/tool-connection-waits/{wait_id}"
+
+CHECK_RATE: Final = "30/minute"
+"""Check requests per caller across all of their waits: each makes a wait due now and
+starts its transient count over (2-5), so the limit keeps one caller from filling the
+check job's rounds."""
+_CHECK_SCOPE: Final = "tool-connection-wait-check"
 
 
 async def _current(
@@ -47,7 +55,9 @@ async def get_tool_connection_wait(
 
 @router.post(f"{_PATH}/check", response_model=ToolConnectionWaitResponse, status_code=202)
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
+@limiter.shared_limit(CHECK_RATE, scope=_CHECK_SCOPE, key_func=caller_key(_CHECK_SCOPE))
 async def check_tool_connection_wait(
+    request: Request,
     conversation_id: uuid.UUID,
     wait_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

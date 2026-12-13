@@ -13,8 +13,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
+from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import QueryParams
 
 from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
@@ -28,7 +30,24 @@ from app.services.ag_ui_start_input import RETRY_REQUEST_PREFIX
 from app.services.tool_connection_wait_store import set_requirements
 
 CONNECTION_WAIT_HEADER: Final = "X-Moldy-Connection-Wait"
-"""The browser's ``1`` says it shows a wait card for a start that waits (2-2, 2-A8c)."""
+"""The browser's ``1`` says it shows a wait card for a start that waits (2-2, 2-A8c). The
+browser now sends ``CONNECTION_WAIT_QUERY``; a tab opened before that still sends this
+header, so the server and its CORS list keep accepting it."""
+
+CONNECTION_WAIT_QUERY: Final = "connectionWait"
+"""The same ``1`` as a query parameter of the start. A cross-origin start that carries it
+asks the server's CORS list for no new header, which a server from before the wait
+refuses; that server ignores the parameter and answers as stage 1 does."""
+
+
+def connection_wait_requested(request: Request) -> bool:
+    """The browser shows a wait card for this start, by the header or the parameter. A
+    request built in the process without a query string has no parameter."""
+    query = QueryParams(request.scope.get("query_string", b""))
+    return (
+        request.headers.get(CONNECTION_WAIT_HEADER) == "1"
+        or query.get(CONNECTION_WAIT_QUERY) == "1"
+    )
 
 
 def _new_wait(
@@ -103,6 +122,20 @@ async def _user_retry(db: AsyncSession, conversation_id: uuid.UUID, input_id: uu
     return continued is None
 
 
+async def _rolled_back(db: AsyncSession, input_id: uuid.UUID) -> bool:
+    """The rollback command ended a wait of this input: it runs into the stage 1 card, also
+    while a process still has the wait flag on (2-A23)."""
+    found = await db.scalar(
+        select(ToolConnectionWait.id)
+        .where(
+            ToolConnectionWait.input_id == input_id,
+            ToolConnectionWait.continuation == "rolled_back",
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
 @dataclass(frozen=True, slots=True)
 class _RetryTarget:
     """What the check job's target check reads of the retry wait about to open."""
@@ -128,9 +161,9 @@ async def open_retry_wait(
     for the server to retry the input once connected. Only with the wait flag, when every
     reason is one connecting fixes, the input could be retried as a new chat turn
     (``retry_eligible``: no goal followup, steer, agent input, resume or run command), the
-    conversation is not protected (the check job's target check, which locks nothing) and
-    the input is not a retry the user pressed. Returns the new wait's id, else ``None``
-    (the failed run's card alone, 1-5)."""
+    conversation is not protected (the check job's target check, which locks nothing), the
+    input is not a retry the user pressed and the rollback command did not end a wait of
+    it. Returns the new wait's id, else ``None`` (the failed run's card alone, 1-5)."""
     if (
         agent_id is None
         or not requirements.wait_enabled()
@@ -138,6 +171,7 @@ async def open_retry_wait(
         or conversation_source in (ROOM_SOURCE, INDEPENDENT_JOB_SOURCE)
         or isinstance(context, RoomExecutionContext)
         or await _user_retry(db, conversation_id, input_id)
+        or await _rolled_back(db, input_id)
         or not await retry_eligible(
             db,
             context=context,
@@ -196,4 +230,11 @@ async def open_run_retry_wait(
     )
 
 
-__all__ = ["CONNECTION_WAIT_HEADER", "open_input_wait", "open_retry_wait", "open_run_retry_wait"]
+__all__ = [
+    "CONNECTION_WAIT_HEADER",
+    "CONNECTION_WAIT_QUERY",
+    "connection_wait_requested",
+    "open_input_wait",
+    "open_retry_wait",
+    "open_run_retry_wait",
+]

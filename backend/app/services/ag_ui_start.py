@@ -58,7 +58,7 @@ from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.conversation_run_queue_payload import input_preview, string_content
 from app.services.conversation_run_queue_promotion import interrupt_active_for_input
-from app.services.tool_connection_wait_open import CONNECTION_WAIT_HEADER, open_input_wait
+from app.services.tool_connection_wait_open import connection_wait_requested, open_input_wait
 from app.services.tool_connection_wait_queue import is_held, supersede_retry_waits
 from app.tenancy.limits import Subject, UsageLimits
 
@@ -95,8 +95,9 @@ async def accept_start(
     Without ``request`` (a command the server submits for the user) the command can
     neither fork nor interrupt the active run.
 
-    A browser send that says it shows a wait card (``X-Moldy-Connection-Wait: 1``) on an
-    unprotected conversation, with the wait flag, waits instead of failing when every
+    A browser send that says it shows a wait card (``X-Moldy-Connection-Wait: 1``, or
+    ``connectionWait=1`` in the address, which an older server's CORS check does not see)
+    on an unprotected conversation, with the wait flag, waits instead of failing when every
     required connection is missing, expired or for its owner to repair (2-2): the input is
     saved pending with its ``input`` wait, whose id goes to
     ``request.state.tool_connection_wait_id``. A retry the user pressed ends the active
@@ -174,7 +175,7 @@ async def accept_start(
     collect = (
         request is not None
         and parsed.operation == "send"
-        and request.headers.get(CONNECTION_WAIT_HEADER) == "1"
+        and connection_wait_requested(request)
         and checked is None
         and conversation.source != ROOM_SOURCE
         and (intake is None or intake.policy.mode == "off")

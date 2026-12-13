@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { act } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -22,8 +22,9 @@ import type { AgentReadiness } from '@/lib/types/readiness'
 import { FailedMessageRetryProvider } from '@/components/chat/failed-message-retry'
 
 import { render, screen, userEvent, waitFor, within } from '../../../../../tests/test-utils'
+import { ConnectionWaitCards } from '../connection-wait-card'
 import { FailedRunConnectionCard } from '../failed-run-connection-card'
-import { ConnectionWaitContext } from '../use-connection-waits'
+import { composerConnectionWaits, ConnectionWaitContext } from '../use-connection-waits'
 
 const readiness = vi.hoisted(() => ({ get: vi.fn(), notifyOwner: vi.fn(), summary: vi.fn() }))
 const credentials = vi.hoisted(() => ({
@@ -73,7 +74,10 @@ function restWait(status: string) {
   }
 }
 
-function serve(cancel = () => Response.json(restWait('canceled'))) {
+function serve(
+  cancel = () => Response.json(restWait('canceled')),
+  get = () => Response.json(restWait('waiting')),
+) {
   const posts: string[] = []
   vi.stubGlobal(
     'fetch',
@@ -84,14 +88,14 @@ function serve(cancel = () => Response.json(restWait('canceled'))) {
       if (method === 'POST' && url.pathname === waitPath + '/check')
         return Response.json(restWait('verifying'), { status: 202 })
       if (method === 'POST' && url.pathname === waitPath + '/cancel') return cancel()
-      if (method === 'GET' && url.pathname === waitPath) return Response.json(restWait('waiting'))
+      if (method === 'GET' && url.pathname === waitPath) return get()
       return Response.json({ detail: 'Unconfigured test endpoint' }, { status: 404 })
     }),
   )
   return posts
 }
 
-function waitStore(status = 'waiting') {
+function waitStore(status = 'waiting', requirements = [wire]) {
   const store = createConnectionWaitStore(conversationId, () => ({
     onEnded: vi.fn(),
     onGone: vi.fn(),
@@ -108,7 +112,7 @@ function waitStore(status = 'waiting') {
         sourceRunId: failedRun,
         inputId: 'input-failed',
         continuationRunId: null,
-        requirements: [wire],
+        requirements,
       },
     ]),
   )
@@ -148,6 +152,18 @@ function Harness({ store }: { readonly store: ConnectionWaitStore }) {
         </FailedMessageRetryProvider>
       </ServerMessageQueueProvider>
     </HiTLContext.Provider>
+  )
+}
+
+function ComposerCards({ store }: { readonly store: ConnectionWaitStore }) {
+  const waits = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  return (
+    <ConnectionWaitCards
+      store={store}
+      waits={composerConnectionWaits(waits, failedRun)}
+      agentId="agent-1"
+      failedRunId={failedRun}
+    />
   )
 }
 
@@ -204,6 +220,20 @@ describe('FailedRunConnectionCard with a server retry wait (2-7)', () => {
     expect(posts).toEqual([waitPath + '/check'])
   })
 
+  it('offers 다시 시도 when the connection is only briefly unavailable, and it only asks the server to check (1-5, 2-7)', async () => {
+    const posts = serve()
+    const user = userEvent.setup()
+    const transient = wireRequirement({ reason: 'transient', phase: 'launch' }, { kind: 'none' })
+    render(<Harness store={waitStore('waiting', [transient])} />)
+    const shown = screen.getByRole('region', { name: 'Confluence에 잠시 연결할 수 없어요' })
+    expect(shown).toHaveTextContent('잠시 뒤에 ‘다시 시도’를 눌러 주세요.')
+
+    await user.click(within(shown).getByRole('button', { name: '다시 시도' }))
+    await waitFor(() => expect(posts).toEqual([waitPath + '/check']))
+    expect(retried).not.toHaveBeenCalled()
+    expect(readiness.get).not.toHaveBeenCalled()
+  })
+
   it('cancels the wait from the bubble and closes the card like stage 1', async () => {
     const posts = serve()
     const user = userEvent.setup()
@@ -213,6 +243,37 @@ describe('FailedRunConnectionCard with a server retry wait (2-7)', () => {
     expect(await screen.findByText('plain failed bubble')).toBeVisible()
     expect(posts).toEqual([waitPath + '/cancel'])
     expect(retried).not.toHaveBeenCalled()
+  })
+
+  it('names the true reason above the composer and stops continuing from the bubble once the server ends the retry wait of the latest run (2-7)', async () => {
+    serve(undefined, () =>
+      Response.json({ ...restWait('superseded'), input_text: '이번 주 일정 정리해 줘' }),
+    )
+    const user = userEvent.setup()
+    const store = waitStore()
+    render(
+      <>
+        <Harness store={store} />
+        <ComposerCards store={store} />
+      </>,
+    )
+    expect(screen.getByRole('region', { name: 'Confluence에 다시 연결해 주세요' })).toBeVisible()
+
+    await act(() => store.refresh(waitId))
+    const ended = await screen.findByRole('region', {
+      name: '상황이 바뀌어서 이 요청은 이어서 진행하지 않아요',
+    })
+    expect(ended).toHaveTextContent('보낸 글은 입력창에 다시 넣어 두었어요.')
+    const bubble = screen.getByRole('region', { name: 'Confluence에 다시 연결해 주세요' })
+    expect(bubble).toHaveTextContent('Confluence 계정을 연결한 뒤 다시 요청해 주세요.')
+    await user.click(within(bubble).getByRole('button', { name: '다시 연결하기' }))
+    await within(bubble).findByText('열린 창에서 연결을 마쳐 주세요.')
+    completeOAuth()
+    await waitFor(() =>
+      expect(within(bubble).queryByText('열린 창에서 연결을 마쳐 주세요.')).toBeNull(),
+    )
+    expect(retried).not.toHaveBeenCalled()
+    expect(readiness.get).not.toHaveBeenCalled()
   })
 
   it('keeps the plain bubble for a retry wait canceled in another tab or before a reload', () => {

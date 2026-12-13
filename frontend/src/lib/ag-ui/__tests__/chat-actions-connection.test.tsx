@@ -134,6 +134,41 @@ describe('connection waits around a send the chat makes itself', () => {
     expect(reloaded.store.getSnapshot()[0].dismissed).toBe(true)
     expect(reloaded.callbacks.restoreText).not.toHaveBeenCalled()
   })
+
+  it('closes the notice of a retry wait the server ended once the user’s own retry is accepted, so a reload does not put the text back', async () => {
+    const ended = () =>
+      wait({
+        targetKind: 'retry',
+        status: 'superseded',
+        sourceRunId: 'failed-run',
+        inputId: 'input-failed',
+      })
+    const { store, callbacks } = waitStore()
+    store.sync(ended())
+    await waitFor(() => expect(callbacks.restoreText).toHaveBeenCalledExactlyOnceWith(sentText))
+    agent.retryFailedInput.mockResolvedValue({
+      inputId: 'input-retry',
+      inputStatus: 'pending',
+      revision: 1,
+      position: 1,
+    })
+    const { result } = renderHook(() =>
+      useAgUiChatActions({ ...options, connectionWaitStore: store }),
+    )
+    await act(() =>
+      result.current.retryFailedInput(
+        queuedInput({ id: 'input-failed', status: 'failed', run_id: 'failed-run' }),
+      ),
+    )
+    expect(agent.retryFailedInput).toHaveBeenCalledOnce()
+    expect(store.getSnapshot()[0].dismissed).toBe(true)
+
+    const reloaded = waitStore()
+    reloaded.store.sync(ended())
+    await act(async () => {})
+    expect(reloaded.store.getSnapshot()[0].dismissed).toBe(true)
+    expect(reloaded.callbacks.restoreText).not.toHaveBeenCalled()
+  })
 })
 
 describe('a retry wait the user’s own retry ends (2-A20h)', () => {

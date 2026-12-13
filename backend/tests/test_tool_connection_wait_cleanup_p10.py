@@ -7,6 +7,7 @@ input-cancel path, the wait API and the snapshot are real; the queue wake-up is 
 from __future__ import annotations
 
 import importlib.util
+import logging
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -15,24 +16,34 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
+from langchain_core.messages import HumanMessage
+from langgraph.checkpoint.base import empty_checkpoint
+from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import JsonValue
 from sqlalchemy import func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import scheduler_tool_connection_waits as job
+from app.config import settings
 from app.conversation_gate.policy import GatePolicy
+from app.dependencies import CurrentUser
 from app.models.agent import AGENT_RUNTIME_PROFILE_SKILL_BUILDER, Agent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.organization import Tenant
 from app.models.tool_connection_wait import ToolConnectionWait
+from app.models.user import User
 from app.schemas.conversation_gate import WEB_PUBLISHED_KEY
-from app.services import conversation_run_service
+from app.services import agent_purge_cleanup, conversation_run_service
 from app.services import tool_connection_wait_cleanup as cleanup
 from app.services import tool_connection_wait_worker as worker
+from app.services.agent_purge_service import purge_agent
+from app.services.agent_purge_types import AgentPurgeCommand
+from tests.agent_purge_cleanup_cases import RecordingSaver
+from tests.agent_purge_service_cases import grant_test_org_admin
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID
-from tests.conftest import TEST_USER_ID
+from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
 from tests.test_tool_connection_wait_api_p8 import (
     OWNER,
@@ -110,6 +121,59 @@ async def test_an_expired_input_wait_cancels_its_input_and_gives_the_text_back(
     body = (await client.get(_path(conversation_id, wait.id))).json()
     assert (body["status"], body["input_text"]) == ("expired", "draft the weekly report")
     assert woken == [conversation_id]
+
+
+def _endings(caplog: pytest.LogCaptureFixture, wait_id: UUID) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith(f"metric=tool_connection_wait_ended wait_id={wait_id} ")
+    ]
+
+
+async def test_an_expired_input_wait_is_counted_once_as_expired_in_the_rollout_metrics(
+    db: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Rollout 관찰 지표: the expiry cancels the input (which cancels its waits) before it
+    writes ``expired``; the wait still ends once, as expired, not also as canceled."""
+    conversation_id = await seed_conversation_with_agent()
+    sent = await _input(db, conversation_id, "draft the weekly report")
+    wait = await _wait(db, conversation_id, input_id=sent.id, status="waiting", expires_at=_past())
+    wait_id = wait.id
+    caplog.set_level(logging.INFO)
+
+    await _tick()
+
+    assert (await _reload(db, wait)).status == "expired"
+    [ended] = _endings(caplog, wait_id)
+    assert ended.startswith(
+        f"metric=tool_connection_wait_ended wait_id={wait_id} kind=input status=expired "
+        "continuation=None held_s="
+    )
+
+
+async def test_an_ending_that_is_rolled_back_is_not_counted_in_the_rollout_metrics(
+    db: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Rollout 관찰 지표: an ending written to the database and then rolled back did not
+    happen; only the ending that is committed is counted."""
+    conversation_id = await seed_conversation_with_agent()
+    wait = await _wait(db, conversation_id, status="waiting")
+    wait_id = wait.id
+    caplog.set_level(logging.INFO)
+
+    wait.status = "superseded"
+    await db.flush()
+    await db.rollback()
+    assert _endings(caplog, wait_id) == []
+
+    wait = await _reload(db, wait)
+    wait.status = "canceled"
+    await db.commit()
+    [ended] = _endings(caplog, wait_id)
+    assert ended.startswith(
+        f"metric=tool_connection_wait_ended wait_id={wait_id} kind=input status=canceled "
+    )
 
 
 async def test_an_expired_retry_wait_ends_and_frees_the_queue(
@@ -373,6 +437,69 @@ async def test_a_waiting_wait_with_its_target_open_is_left_alone(db: AsyncSessio
     assert (await _reload(db, retry)).status == "waiting"
 
 
+async def _purge_agent(
+    client: AsyncClient, db: AsyncSession, conversation_id: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Archive and purge the conversation's agent as a company admin does; the purge keeps
+    the conversation's history, read from its checkpoint."""
+    conversation = await db.get_one(Conversation, conversation_id)
+    agent = await db.get_one(Agent, conversation.agent_id)
+    agent_id, name = agent.id, agent.name
+    await db.commit()
+    saver = InMemorySaver()
+    checkpoint = empty_checkpoint()
+    checkpoint["channel_values"] = {"messages": [HumanMessage(id="question", content="hi")]}
+    checkpoint["channel_versions"] = {"messages": "1"}
+    await saver.aput(
+        {"configurable": {"thread_id": str(conversation_id), "checkpoint_ns": ""}},
+        checkpoint,
+        {"source": "input", "step": 0},
+        {"messages": "1"},
+    )
+    monkeypatch.setattr(agent_purge_cleanup.checkpointer, "get_checkpointer", RecordingSaver)
+    await grant_test_org_admin()
+    assert (await client.delete(f"/api/agents/{agent_id}")).status_code == 204
+    async with TestSession() as purging:
+        actor = await purging.get_one(User, TEST_USER_ID)
+        receipt = await purge_agent(
+            AgentPurgeCommand(
+                db=purging,
+                actor=CurrentUser(id=actor.id, email=actor.email, name=actor.name),
+                agent_id=agent_id,
+                confirmation_name=name,
+                checkpointer=saver,
+            )
+        )
+    assert receipt.state == "completed"
+
+
+async def test_a_retry_wait_whose_agent_was_purged_is_superseded(
+    client: AsyncClient, db: AsyncSession, woken: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2-5 cleanup: a purged agent leaves the conversation with no agent to continue with,
+    so its target has ended; the next cycle supersedes the waiting retry wait and wakes the
+    queue. A settings test chat has no web chat protection that would end it instead."""
+    conversation_id = await seed_conversation_with_agent()
+    conversation = await db.get_one(Conversation, conversation_id)
+    conversation.source = "settings_test"
+    await db.commit()
+    failed, run_id = await _failed(db, conversation_id)
+    wait = await _wait(
+        db,
+        conversation_id,
+        kind="retry",
+        input_id=failed.id,
+        source_run_id=run_id,
+        status="waiting",
+    )
+
+    await _purge_agent(client, db, conversation_id, monkeypatch)
+    await _tick()
+
+    assert (await _reload(db, wait)).status == "superseded"
+    assert woken == [conversation_id]
+
+
 async def test_an_archived_agents_expired_wait_ends_without_failing_the_cycle(
     client: AsyncClient, db: AsyncSession, woken: list[UUID]
 ) -> None:
@@ -472,3 +599,23 @@ async def test_the_rollback_command_ends_an_archived_agents_wait(db: AsyncSessio
     row = await _reload(db, wait)
     assert (row.status, row.continuation) == ("released", "rolled_back")
     assert (await db.get_one(ConversationRunInput, row.input_id)).status == "pending"
+
+
+async def test_the_rollback_command_warns_while_the_wait_flag_is_on(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Rollout: the wait flag goes off before the command, or new sends wait again; the
+    command says so when it still sees the flag on, and says nothing once it is off."""
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
+    monkeypatch.setattr(settings, "tool_connection_wait_enabled", True)
+    dry_run = release_script._build_parser().parse_args(["--dry-run"])
+
+    with caplog.at_level(logging.WARNING):
+        await release_script._run(dry_run)
+    assert "tool_connection_wait_enabled is still on" in caplog.text
+
+    caplog.clear()
+    monkeypatch.setattr(settings, "tool_connection_wait_enabled", False)
+    with caplog.at_level(logging.WARNING):
+        await release_script._run(dry_run)
+    assert "tool_connection_wait_enabled" not in caplog.text

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
@@ -30,7 +31,7 @@ from sqlalchemy.orm import aliased
 from app.authz.client import AuthzUnavailable
 from app.authz.conversation_scope import resolve_conversation_actor
 from app.authz.org_context import OrgContext
-from app.authz.private_actor import private_actor_current_rows
+from app.authz.private_actor import exists_per_row, private_actor_current_rows
 from app.database import SessionTenant, async_session, platform_session, tenant_session
 from app.exceptions import AppError
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
@@ -78,30 +79,37 @@ def _target_gone(dialect: str) -> ColumnElement[bool]:
     (since the wait began, 2-A19b).
 
     PostgreSQL may run an EXISTS once for all waits (a hashed subplan, without the wait's
-    own values); tables tied to each other only through the wait would then pair every row
-    of one with every row of the other. So the web chat's input, conversation and company
-    are three checks, and the run order compares with the wait's own source run id, which
-    keeps that check per wait."""
-    pending = exists().where(
+    own values); tables tied to each other only through the wait, or joined to each other
+    inside one check, would then pair every row of one with every row of the other. So the
+    web chat's input, agent, conversation and company are four checks, each of one table
+    on the wait's own ids: the input's agent is the wait's agent (both are the
+    conversation's when the wait opens, and a purge clears the input's). The run order
+    compares with the wait's own source run id, which keeps that check per wait; every
+    other check is run per wait (``exists_per_row``), so a cycle reads a few rows per wait
+    and not every company's chats, inputs or members."""
+    pending = exists_per_row(
         ConversationRunInput.id == ToolConnectionWait.input_id,
         ConversationRunInput.status == "pending",
     )
-    pinned = exists().where(
+    pinned = exists_per_row(
         ConversationRunInput.id == ToolConnectionWait.input_id,
         ConversationRunInput.admission_policy_snapshot["mode"].as_string() != "off",
     )
     web_protected = and_(
-        exists().where(
+        exists_per_row(
             ConversationRunInput.id == ToolConnectionWait.input_id,
             ConversationRunInput.source == "chat",
-            Agent.id == ConversationRunInput.agent_id,
+            ConversationRunInput.agent_id == ToolConnectionWait.agent_id,
+        ),
+        exists_per_row(
+            Agent.id == ToolConnectionWait.agent_id,
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
         ),
-        exists().where(
+        exists_per_row(
             Conversation.id == ToolConnectionWait.conversation_id,
             Conversation.source.in_(("draft", "ui")),
         ),
-        exists().where(Tenant.id == ToolConnectionWait.tenant_id, _published(dialect)),
+        exists_per_row(Tenant.id == ToolConnectionWait.tenant_id, _published(dialect)),
     )
     source = aliased(ConversationRun)
     newer = aliased(ConversationRun)
@@ -116,7 +124,7 @@ def _target_gone(dialect: str) -> ColumnElement[bool]:
             ),
         ),
     )
-    same_agent = exists().where(
+    same_agent = exists_per_row(
         Conversation.id == ToolConnectionWait.conversation_id,
         Conversation.agent_id == ToolConnectionWait.agent_id,
     )
@@ -187,12 +195,19 @@ async def lock_conversation_first(
     db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
 ) -> bool:
     """Take the conversation execution lock (2-5 lock order); ``False`` when the
-    conversation cannot run any more, and then nothing is held."""
+    conversation cannot run any more, and then nothing is held.
+
+    An authorization outage says nothing about the conversation: it is raised as
+    ``authz_unavailable`` after the rollback, also when the queue reports it as its 404,
+    so the caller changes nothing and the wait is left for later."""
     try:
         await require_queue_executable(db, conversation_id, context)
         await lock_owned_conversation(db, conversation_id=conversation_id, context=context)
-    except (HTTPException, AppError):
+    except (HTTPException, AppError) as error:
         await db.rollback()
+        cause = error.__cause__ if isinstance(error, HTTPException) else error
+        if isinstance(cause, AppError) and cause.code == "authz_unavailable":
+            raise cause from None
         return False
     return True
 
@@ -299,8 +314,9 @@ async def roll_back_wait(
     """End one active wait as ``released``/``rolled_back`` (rollout); ``continuing`` too.
 
     The conversation lock comes first, so no submission is half done; one that commits
-    later rolls back on its lease check. The input or run stays as it is: the queue runs
-    the input into the stage 1 card, a failed run keeps its stage 1 card.
+    later rolls back on its lease check. Without the user's membership, or during an
+    authorization outage, only the wait row is locked. The input or run stays as it is:
+    the queue runs the input into the stage 1 card, a failed run keeps its stage 1 card.
     """
     async with tenant_session(SessionTenant(tenant_id, user_id), maker=async_session) as db:
         try:
@@ -309,7 +325,8 @@ async def roll_back_wait(
             await db.rollback()
             context = None
         if context is not None:
-            await lock_conversation_first(db, conversation_id, context)
+            with suppress(AppError):
+                await lock_conversation_first(db, conversation_id, context)
         wait = await _lock_wait(db, wait_id, ACTIVE)
         if wait is None:
             await db.rollback()

@@ -164,6 +164,8 @@ def upgrade() -> None:
     )
     op.create_index("ix_tool_conn_wait_user", _WAITS, ["user_id", "org_id", "status"])
     op.create_index("ix_tool_conn_wait_conversation", _WAITS, ["conversation_id", "status"])
+    op.create_index("ix_tool_conn_wait_input", _WAITS, ["input_id"])
+    op.create_index("ix_tool_conn_wait_source_run", _WAITS, ["source_run_id"])
     op.create_table(
         _LINKS,
         sa.Column(

@@ -170,7 +170,7 @@ function serve({
   return { posts, waitCalls, readinessReads }
 }
 
-function openChat() {
+function openChat(onNewMessageAccepted?: () => void) {
   return render(
     <AgUiRuntimeSection
       agentId={agentId}
@@ -179,6 +179,7 @@ function openChat() {
       serverLatestRun={null}
       onRuntimeStatusChange={vi.fn()}
       onStreamEnd={vi.fn()}
+      onNewMessageAccepted={onNewMessageAccepted}
       threadProps={{ conversationId: threadId, emptyContent: '대화를 시작하세요' }}
     />,
   )
@@ -247,6 +248,30 @@ it('keeps a send that waits for a connection on the server, shows the wait card,
   expect(api.readinessReads).not.toHaveBeenCalled()
 })
 
+it('tells the page that a send the server keeps waiting was accepted, so a new chat is kept for the reload that restores its card (2-7, 2-A13)', async () => {
+  installChatApi({ textOnly: true })
+  let sent = false
+  serve({
+    runs: (command) => {
+      sent = true
+      return waitingSend(command)
+    },
+    wait: () => restWait({ status: 'verifying' }),
+    inputs: () => (sent ? [pendingInput('verifying')] : []),
+  })
+  const accepted = vi.fn()
+  const user = userEvent.setup()
+  openChat(accepted)
+  const composer = await screen.findByRole('textbox')
+  await waitFor(() => expect(composer).toBeEnabled())
+  await user.type(composer, question + '{Enter}')
+
+  expect(await card('Confluence 연결이 필요해요')).toBeVisible()
+  await waitFor(() => expect(accepted).toHaveBeenCalledOnce())
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+  expect(accepted).toHaveBeenCalledOnce()
+})
+
 it('restores the wait card from the snapshot after a reload or on another device (2-A13)', async () => {
   installChatApi({ textOnly: true })
   const api = serve({
@@ -285,6 +310,115 @@ it('puts the text of a retry wait that another request overtook back into the co
   const ended = await card('다른 요청이 먼저 처리돼서 이 요청은 이어서 진행하지 못했어요')
   await waitFor(() => expect(composer).toHaveValue(question))
   expect(ended).toHaveTextContent('보낸 글은 입력창에 다시 넣어 두었어요.')
+})
+
+it('names the true reason and stops continuing from the failed bubble when the server ended the retry wait of the latest run (2-7)', async () => {
+  installChatApi({ textOnly: true })
+  const failedInput = '0c9b8a7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d'
+  serve({
+    wait: () =>
+      restWait({
+        target_kind: 'retry',
+        status: 'superseded',
+        requirements: [expired],
+        input_text: question,
+      }),
+    waits: () => [
+      snapshotWait({
+        targetKind: 'retry',
+        status: 'superseded',
+        sourceRunId: failedRun,
+        inputId: failedInput,
+        requirements: [expired],
+      }),
+    ],
+    snapshot: () => failedSnapshot(failedRun),
+    inputs: () => [
+      queuedInput({
+        id: failedInput,
+        conversation_id: threadId,
+        attachment_ids: [],
+        input_payload: { messages: [{ role: 'user', content: question }] },
+        status: 'failed',
+        run_id: failedRun,
+        claimed_at: '2026-12-12T09:10:00Z',
+      }),
+    ],
+  })
+  openChat()
+  const composer = await screen.findByRole('textbox')
+  const ended = await card('상황이 바뀌어서 이 요청은 이어서 진행하지 않아요')
+  await waitFor(() => expect(composer).toHaveValue(question))
+  expect(ended).toHaveTextContent('보낸 글은 입력창에 다시 넣어 두었어요.')
+  await waitFor(() =>
+    expect(
+      screen.getByRole('region', { name: 'Confluence에 다시 연결해 주세요' }),
+    ).toHaveTextContent('Confluence 계정을 연결한 뒤 다시 요청해 주세요.'),
+  )
+  expect(
+    screen.queryByRole('region', {
+      name: '다른 요청이 먼저 처리돼서 이 요청은 이어서 진행하지 못했어요',
+    }),
+  ).toBeNull()
+})
+
+it('queues a composer send behind the retry wait of the failed request, so it shows as waiting its turn and not as a running answer (2-4, 2-7)', async () => {
+  installChatApi({ textOnly: true })
+  const failedInput = '0c9b8a7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d'
+  const laterInput = '7d6c5b4a-3e2f-4a1b-8c9d-0e1f2a3b4c5d'
+  const later = '다음 주 일정도 정리해 줘'
+  let sent = false
+  const api = serve({
+    runs: (command) => {
+      sent = true
+      return queuedSend(command, laterInput)
+    },
+    wait: () => restWait({ target_kind: 'retry', requirements: [expired] }),
+    waits: () => [
+      snapshotWait({
+        targetKind: 'retry',
+        sourceRunId: failedRun,
+        inputId: failedInput,
+        requirements: [expired],
+      }),
+    ],
+    snapshot: () => failedSnapshot(failedRun),
+    inputs: () => [
+      queuedInput({
+        id: failedInput,
+        conversation_id: threadId,
+        attachment_ids: [],
+        input_payload: { messages: [{ role: 'user', content: question }] },
+        status: 'failed',
+        run_id: failedRun,
+        claimed_at: '2026-12-12T09:10:00Z',
+      }),
+      ...(sent
+        ? [
+            queuedInput({
+              id: laterInput,
+              conversation_id: threadId,
+              attachment_ids: [],
+              input_payload: { messages: [{ role: 'user', content: later }] },
+              position: 2,
+            }),
+          ]
+        : []),
+    ],
+  })
+  const user = userEvent.setup()
+  openChat()
+  await card('Confluence에 다시 연결해 주세요')
+  const composer = await screen.findByRole('textbox')
+  await waitFor(() => expect(composer).toBeEnabled())
+  await user.type(composer, later + '{Enter}')
+
+  expect(
+    await screen.findByText('앞 요청이 연결을 기다리고 있어요. 그다음 차례로 보낼게요.'),
+  ).toBeVisible()
+  expect(api.posts).toHaveLength(1)
+  expect(api.posts[0].forwardedProps).toMatchObject({ moldy: { strategy: 'enqueue' } })
+  expect(composer).toHaveValue('')
 })
 
 it('shows no notice and leaves the composer alone for a retry wait the user’s own retry ended, after a reload or in another tab (2-A20h)', async () => {

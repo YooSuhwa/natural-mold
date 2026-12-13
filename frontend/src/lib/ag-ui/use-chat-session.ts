@@ -38,6 +38,7 @@ function createChatConnection(initial: ChatSessionOptions) {
       session.onRunAccepted({ runId: publicRunId, physicalRunId })
       current.onNewMessageAccepted?.()
     },
+    onConnectionWaitAccepted: () => current.onNewMessageAccepted?.(),
     onRunClaimed: ({ publicRunId, physicalRunId }) => {
       session.onRunClaimed({ runId: publicRunId, physicalRunId })
     },

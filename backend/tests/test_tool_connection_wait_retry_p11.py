@@ -9,6 +9,7 @@ real; the queue wake-ups after a commit are spies, so each test claims explicitl
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock
@@ -44,7 +45,9 @@ from app.services import (
     tool_connection_wait_open,
 )
 from app.services import conversation_goal_worker as goal_worker
+from app.services import tool_connection_wait_cleanup as cleanup
 from app.services import tool_connection_wait_worker as worker
+from app.services import tool_connection_waits as wait_service
 from app.services.conversation_goal_worker import GOAL_INPUT_SOURCE
 from app.services.conversation_run_queue_launch import _fail_claimed_input
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
@@ -59,6 +62,8 @@ from tests.test_connection_card_queue_p4 import (  # noqa: F401
 )
 from tests.test_conversation_goal_worker import _accept as _accept_goal_turn
 from tests.test_conversation_goal_worker import _seed as _seed_goal
+from tests.test_tool_connection_wait_api_p8 import _snapshot_waits
+from tests.test_tool_connection_wait_api_p8 import _wait as _api_wait
 from tests.test_tool_connection_wait_check_p9 import _bind, _credential, _input, _reload
 from tests.test_tool_connection_wait_outcomes_p9 import (  # noqa: F401
     _oauth_server,
@@ -206,6 +211,117 @@ async def test_a_queued_chat_failing_for_its_connection_waits_and_is_retried_in_
     order = [await _claim(db, conversation_id) for _ in range(4)]
     assert [row.id if row else None for row in order] == [retry.id, second.id, third.id, None]
     assert len(await _inputs(db, conversation_id)) == 4
+
+
+def _metrics(caplog: pytest.LogCaptureFixture, wait_id: UUID) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith("metric=tool_connection_wait_")
+        and f"wait_id={wait_id}" in record.getMessage()
+    ]
+
+
+async def test_a_retry_wait_logs_its_opening_checks_and_ending_for_the_rollout(
+    db: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Rollout 관찰 지표: the wait's creation with the reason of each requirement, every
+    check's result, and how it ended with how long it held the queue are logged, and no
+    log line carries the question."""
+    conversation_id, tool = await _queued_chat(db)
+    caplog.set_level(logging.INFO)
+
+    await _launch_by_worker(conversation_id)
+    [wait] = await _waits(db, conversation_id)
+    wait_id = wait.id
+    reasons = ",".join(sorted(str(item["reason"]) for item in wait.requirements))
+    await job.check_due_tool_connection_waits()
+    await _connect(db, tool)
+    await wait_service.request_checks(db, [wait_id])
+    await db.commit()
+    await job.check_due_tool_connection_waits()
+
+    assert (await _reload(db, wait)).continuation == "retry_submitted"
+    lines = _metrics(caplog, wait_id)
+    assert lines[:3] == [
+        f"metric=tool_connection_wait_opened wait_id={wait_id} kind=retry reasons={reasons}",
+        f"metric=tool_connection_wait_checked wait_id={wait_id} kind=retry outcome=unresolved",
+        f"metric=tool_connection_wait_checked wait_id={wait_id} kind=retry outcome=resolved",
+    ]
+    [ended] = lines[3:]
+    assert ended.startswith(
+        f"metric=tool_connection_wait_ended wait_id={wait_id} kind=retry status=released "
+        "continuation=retry_submitted held_s="
+    )
+    assert all("고객 정보" not in record.getMessage() for record in caplog.records)
+
+
+async def test_a_reorder_behind_a_retry_wait_keeps_the_later_inputs_behind_the_failed_one(
+    db: AsyncSession, waits: list[UUID]
+) -> None:
+    """2-4, D11, 2-A9: a reorder moves only the inputs behind the failed one. Later in a
+    conversation the failed input's position is past 1; the inputs behind it stay held
+    while its wait is active, and once connected the server's retry runs first, then the
+    inputs in their new order."""
+    conversation_id, tool = await _queued_chat(db)
+    assert await _claim(db, conversation_id) is not None
+    first = await _input(db, conversation_id)
+    second = await _input(db, conversation_id)
+    third = await _input(db, conversation_id)
+    first_id, second_id, third_id = first.id, second.id, third.id
+    _, failed = await _stored(await _launch_by_worker(conversation_id))
+    assert (failed.id, failed.status, failed.position) == (first_id, "failed", 2)
+    [wait] = await _waits(db, conversation_id)
+    revisions = {row.id: row.revision for row in await _inputs(db, conversation_id)}
+
+    await conversation_run_queue_service.reorder_pending_inputs(
+        db,
+        conversation_id=conversation_id,
+        context=OWNER,
+        ordered_input_ids=[third_id, second_id],
+        expected_revisions={third_id: revisions[third_id], second_id: revisions[second_id]},
+    )
+    await db.commit()
+
+    assert (
+        await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id) is None
+    )
+    assert {row.id: row.status for row in await _inputs(db, conversation_id)}[third_id] == (
+        "pending"
+    )
+    await _connect(db, tool)
+    await job.check_due_tool_connection_waits()
+    done = await _reload(db, wait)
+    assert (done.status, done.continuation) == ("released", "retry_submitted")
+    order = [await _claim(db, conversation_id) for _ in range(4)]
+    assert [row.id if row else None for row in order] == [
+        done.continuation_input_id,
+        third_id,
+        second_id,
+        None,
+    ]
+
+
+async def test_an_input_the_rollback_command_released_fails_into_the_stage_one_card(
+    db: AsyncSession, waits: list[UUID]
+) -> None:
+    """2-A23, rollout: the rollback command runs while a process still has the wait flag
+    on. The waiting input it released runs and fails for the same connection; its run
+    shows the stage 1 card, no new wait is opened for it and the snapshot lists none."""
+    conversation_id, _ = await _queued_chat(db)
+    [queued] = await _inputs(db, conversation_id)
+    queued_id = queued.id
+    await _api_wait(db, conversation_id, input_id=queued_id, status="waiting")
+
+    assert await cleanup.release_all_waits() == 1
+    run, failed = await _stored(await _launch_by_worker(conversation_id))
+
+    assert (failed.id, failed.status) == (queued_id, "failed")
+    assert (run.status, run.error_code) == ("failed", "credential_binding_required")
+    assert (run.metadata_json or {})[requirements.CONNECTION_KEY]
+    ended = [(wait.status, wait.continuation) for wait in await _waits(db, conversation_id)]
+    assert ended == [("released", "rolled_back")]
+    assert await _snapshot_waits(conversation_id) == []
 
 
 async def test_a_server_retry_that_fails_again_waits_again_and_keeps_the_queue_held(

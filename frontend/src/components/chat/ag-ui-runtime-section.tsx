@@ -372,6 +372,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
                 store={connectionWaits.store}
                 waits={waitCards}
                 agentId={agentId}
+                failedRunId={currentFailure ?? null}
               />
               {connection.card && (
                 <StartConnectionCard

@@ -189,6 +189,7 @@ export function useAgUiChatActions({
         }
         if (mounted.current?.scope !== scope) return
         scope.retryRequests.delete(input.id)
+        connectionWaitStore?.dismissEnded()
         for (const wait of connectionWaitStore?.getSnapshot() ?? []) {
           if (
             wait.targetKind === 'retry' &&
@@ -280,12 +281,18 @@ export function useAgUiChatActions({
     queueEnabled,
   ])
 
+  const queueHeldByWait = Boolean(
+    connectionWaits?.some(
+      (wait) => wait.targetKind !== 'checkpoint' && isActiveConnectionWait(wait),
+    ),
+  )
   const shouldQueue =
     queueEnabled &&
-    shouldRouteComposerToServerQueue(
-      snapshot,
-      runtimeIsRunning || Boolean(activeRunId || activePhysicalRunId),
-    )
+    (queueHeldByWait ||
+      shouldRouteComposerToServerQueue(
+        snapshot,
+        runtimeIsRunning || Boolean(activeRunId || activePhysicalRunId),
+      ))
   const actions = useMemo<AgUiChatActions>(
     () => ({
       outputPolicyVersion,

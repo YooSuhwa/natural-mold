@@ -290,6 +290,19 @@ describe('connection wait copy keys (2-7)', () => {
     expect(end('retry', 'superseded', 'retry_submitted')).toBeNull()
   })
 
+  it('says another request went first only once the retry wait’s failed run is no longer the latest failure (2-A22)', () => {
+    const retry = {
+      targetKind: 'retry',
+      status: 'superseded',
+      continuation: null,
+      sourceRunId: runId,
+    } as const
+    expect(connectionWaitEnding(retry, runId)).toBe('superseded')
+    expect(connectionWaitEnding(retry, 'run-later')).toBe('supersededRetry')
+    expect(connectionWaitEnding(retry, null)).toBe('supersededRetry')
+    expect(connectionWaitEnding({ ...retry, continuation: 'retry_submitted' }, runId)).toBeNull()
+  })
+
   it('gives the text back for a retry wait another request overtook, not for one the user retried (2-A20h, 2-A22)', () => {
     const back = (status: string, continuation: string | null) =>
       returnsConnectionWaitText({ targetKind: 'retry', status, continuation } as Parameters<
@@ -403,6 +416,26 @@ describe('connection wait store', () => {
     store.sync(snapshotItem({ status: 'expired' }))
     expect(callbacks.restoreText).toHaveBeenCalledWith(text)
     expect(api.get).toHaveBeenCalledOnce()
+    expect(store.getSnapshot()[0].restore).toEqual({ kind: 'restored' })
+  })
+
+  it('reads the text of an ended input wait again after a failed read, and offers it once (2-7)', async () => {
+    const text = '이번 주 일정 정리'
+    let reads = 0
+    const { api, callbacks, store } = setup(async () => {
+      reads += 1
+      if (reads === 1) throw new ApiError(502, 'bad_gateway', 'Bad gateway')
+      return parseConnectionWaitResponse(restWait({ status: 'expired', input_text: text }))
+    })
+    store.sync(snapshotItem({ status: 'expired' }))
+    await vi.waitFor(() => expect(api.get).toHaveBeenCalledOnce())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(store.getSnapshot()[0].restore).toBeUndefined()
+    expect(callbacks.restoreText).not.toHaveBeenCalled()
+
+    await store.refresh(waitId)
+    store.sync(snapshotItem({ status: 'expired' }))
+    expect(callbacks.restoreText).toHaveBeenCalledExactlyOnceWith(text)
     expect(store.getSnapshot()[0].restore).toEqual({ kind: 'restored' })
   })
 

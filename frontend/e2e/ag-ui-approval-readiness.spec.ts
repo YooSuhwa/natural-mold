@@ -11,6 +11,7 @@ import {
   standardCommand,
 } from './helpers/ag-ui-cutover'
 import { observeSelectedApprovalReads } from './helpers/approval-readiness-fetch'
+import { isAgUiRunsUrl } from './helpers/ag-ui-stream-acceptance'
 
 const question = z.object({
   mode: z.literal('option_list'),
@@ -178,7 +179,7 @@ for (const profile of ['native', 'middleware-backed'] as const) {
             observations.targetedRequests++
           else if (!url.searchParams.has('before')) observations.selectedRequests++
         }
-        if (req.method() === 'POST' && req.url() === api + '/ag-ui/runs') {
+        if (req.method() === 'POST' && isAgUiRunsUrl(req.url(), api + '/ag-ui/runs')) {
           const post = z
             .object({ resume: z.array(z.unknown()).min(1) })
             .safeParse(req.postDataJSON())
@@ -313,7 +314,7 @@ for (const profile of ['native', 'middleware-backed'] as const) {
         const [resumed, submitted] = await Promise.all([
           standardCommand(page, conversationId, () => confirm.click(), 'success', finalAnswer),
           page.waitForRequest(
-            (req) => req.method() === 'POST' && req.url() === api + '/ag-ui/runs',
+            (req) => req.method() === 'POST' && isAgUiRunsUrl(req.url(), api + '/ag-ui/runs'),
           ),
         ])
         expect(resumed.body.runId).not.toBe(first.body.runId)

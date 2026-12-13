@@ -6,12 +6,21 @@ subquery then runs without the wait's own values and returns every row that meet
 rest of its conditions. Two tables tied to each other only through the wait then come
 back as every pairing of their rows, in every 5-second cycle: each organization member
 with each member of its company, each chat input with each web chat, each run with each
-later run. Each test seeds a company where one such pairing is large, then runs EXPLAIN
-ANALYZE of the statement ``cleanup_candidates`` runs for it and of the check job's
-company selection, as planned and with every scan made so costly that one run of each
-subplan beats a run per wait. A check that reads one table, or keeps its tables tied to
-each other, returns at most a row per row of one of them, so no subplan may return more
-than ten times as many rows as the largest table the statement reads.
+later run. Two tables joined inside one check are compared row by row when the plan joins
+them in a nested loop, as it does on a database without statistics: each chat input with
+each standard agent. Each test seeds a company where one such pairing is large, then runs
+EXPLAIN ANALYZE of the statement ``cleanup_candidates`` runs for it and of the check job's
+company selection: as planned, with every scan made so costly that one run of each
+subplan beats a run per wait, and that again with nested loops for every join. A check
+that reads one table, or keeps its tables tied to each other, reads at most a row per
+row of one of them, so no node of a subplan may read (return, or drop by a filter or a
+join filter) more than ten times as many rows as the largest table the statement reads.
+
+A check run once for all waits also reads every row of its table that meets the rest of
+its conditions, every company's, in every cycle however few waits there are. So no
+subplan may run once for all waits, even where that is the cheapest plan, and with many
+members, chats and inputs beside a few waits no node of a subplan may read more than ten
+rows per wait.
 """
 
 from __future__ import annotations
@@ -53,6 +62,7 @@ _EVERY_SUBPLAN_ONCE = (
     "work_mem = '512MB'",
     "jit = off",
 )
+_NESTED_LOOPS = (*_EVERY_SUBPLAN_ONCE, "enable_hashjoin = off", "enable_mergejoin = off")
 _SLACK = 10
 
 
@@ -83,12 +93,18 @@ def _input(company: _Company, chat: uuid.UUID, **values: Any) -> dict[str, Any]:
 
 
 async def _seed(
-    sessions: Sessions, *, members: int = 1, chats: int = 5, runs: int = 0, published: bool = False
+    sessions: Sessions,
+    *,
+    members: int = 1,
+    agents: int = 1,
+    chats: int = 5,
+    runs: int = 0,
+    published: bool = False,
 ) -> _Company:
-    """A company with ``members`` members of its organization, an agent and ``chats`` web
-    chats of the first member with a pending chat input each. Without ``runs`` the first
-    five inputs wait; with them the first chat has ``runs`` failed runs and the input of
-    the newest one waits for its retry."""
+    """A company with ``members`` members of its organization, ``agents`` standard agents
+    and ``chats`` web chats of the first member and agent with a pending chat input each.
+    Without ``runs`` the first five inputs wait; with them the first chat has ``runs``
+    failed runs and the input of the newest one waits for its retry."""
     company = _Company(users=[uuid.uuid4() for _ in range(members)])
     company.chats = [uuid.uuid4() for _ in range(chats)]
     owner, scope = company.users[0], {"org_id": company.org_id, "tenant_id": company.tenant_id}
@@ -129,15 +145,16 @@ async def _seed(
         await db.execute(
             insert(OrganizationMember), [{**scope, "user_id": user} for user in company.users]
         )
-        db.add(
+        db.add_all(
             Agent(
-                id=company.agent_id,
+                id=agent_id,
                 user_id=owner,
                 name="Plan",
                 system_prompt="x",
                 model_id=company.model_id,
                 **scope,
             )
+            for agent_id in (company.agent_id, *(uuid.uuid4() for _ in range(agents - 1)))
         )
         await db.flush()
         await db.execute(
@@ -224,7 +241,7 @@ async def _remove(sessions: Sessions, company: _Company) -> None:
         )
         await db.execute(delete(ConversationRun).where(ConversationRun.tenant_id == tenant_id))
         await db.execute(delete(Conversation).where(Conversation.tenant_id == tenant_id))
-        await db.execute(delete(Agent).where(Agent.id == company.agent_id))
+        await db.execute(delete(Agent).where(Agent.tenant_id == tenant_id))
         await db.execute(
             delete(OrganizationMember).where(OrganizationMember.tenant_id == tenant_id)
         )
@@ -261,6 +278,26 @@ def _nodes(node: dict[str, Any]) -> Iterator[dict[str, Any]]:
         yield from _nodes(child)
 
 
+def _subplan_nodes(node: dict[str, Any], inside: bool = False) -> Iterator[dict[str, Any]]:
+    """Every node of every subplan, the subplan's own top node included."""
+    inside = inside or node.get("Parent Relationship") == "SubPlan"
+    if inside:
+        yield node
+    for child in node.get("Plans", []):
+        yield from _subplan_nodes(child, inside)
+
+
+def _rows_read(node: dict[str, Any]) -> float:
+    """The rows a node returned or dropped by a filter or a join filter, in all its runs
+    (EXPLAIN gives each count per run)."""
+    per_run = (
+        node["Actual Rows"]
+        + node.get("Rows Removed by Filter", 0)
+        + node.get("Rows Removed by Join Filter", 0)
+    )
+    return per_run * node["Actual Loops"]
+
+
 async def _plan(
     sessions: Sessions, statement: str, parameters: Any, settings: tuple[str, ...]
 ) -> dict[str, Any]:
@@ -284,20 +321,35 @@ async def _largest_table(sessions: Sessions, plan: dict[str, Any]) -> int:
     return max(count or 0 for count in counts)
 
 
-async def _assert_no_pairing(monkeypatch: pytest.MonkeyPatch, **seed: Any) -> None:
+async def _waits(sessions: Sessions, _: dict[str, Any]) -> int:
+    async with sessions() as db:
+        return await db.scalar(select(func.count()).select_from(ToolConnectionWait)) or 0
+
+
+async def _assert_no_pairing(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    per: Callable[[Sessions, dict[str, Any]], Awaitable[int]] = _largest_table,
+    **seed: Any,
+) -> None:
     sessions, engine = _postgres_session_factory()
     monkeypatch.setattr(job, "async_session", sessions)
     try:
         company = await _seed(sessions, **seed)
         try:
-            await _assert_plans(sessions, engine, company)
+            await _assert_plans(sessions, engine, company, per)
         finally:
             await _remove(sessions, company)
     finally:
         await engine.dispose()
 
 
-async def _assert_plans(sessions: Sessions, engine: AsyncEngine, company: _Company) -> None:
+async def _assert_plans(
+    sessions: Sessions,
+    engine: AsyncEngine,
+    company: _Company,
+    per: Callable[[Sessions, dict[str, Any]], Awaitable[int]],
+) -> None:
     async def candidates() -> None:
         async with sessions() as db:
             await cleanup.cleanup_candidates(db, company.tenant_id)
@@ -305,20 +357,23 @@ async def _assert_plans(sessions: Sessions, engine: AsyncEngine, company: _Compa
     async def companies() -> None:
         await job._due_tenant_ids(None)
 
+    modes = (
+        ("as planned", ()),
+        ("every subplan once", _EVERY_SUBPLAN_ONCE),
+        ("every subplan once with nested loops", _NESTED_LOOPS),
+    )
     pairings: list[str] = []
     for name, call in (("cleanup_candidates", candidates), ("_due_tenant_ids", companies)):
         statement, parameters = await _statement(engine, call)
-        for mode, settings in (("as planned", ()), ("every subplan once", _EVERY_SUBPLAN_ONCE)):
+        for mode, settings in modes:
             plan = await _plan(sessions, statement, parameters, settings)
-            if settings:
-                assert "hashed SubPlan" in json.dumps(plan), f"{name}: no subplan ran once"
-            bound = _SLACK * await _largest_table(sessions, plan)
+            assert "hashed SubPlan" not in json.dumps(plan), f"{name} {mode}: a subplan ran once"
+            bound = _SLACK * await per(sessions, plan)
             pairings += [
-                f"{name} {mode}: {node.get('Subplan Name')} {node['Node Type']} returned "
-                f"{node['Actual Rows'] * node['Actual Loops']:.0f} rows (bound {bound})"
-                for node in _nodes(plan)
-                if node.get("Parent Relationship") == "SubPlan"
-                and node["Actual Rows"] * node["Actual Loops"] > bound
+                f"{name} {mode}: {node['Node Type']} read {_rows_read(node):.0f} rows "
+                f"(bound {bound})"
+                for node in _subplan_nodes(plan)
+                if _rows_read(node) > bound
             ]
     assert not pairings, "\n".join(pairings)
 
@@ -343,9 +398,29 @@ async def test_the_web_chat_check_does_not_pair_chat_inputs_with_web_chats(
 
 
 @pytest.mark.asyncio
+async def test_the_web_chat_check_does_not_pair_chat_inputs_with_agents(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Five waits in a published company with 400 standard agents and 400 web chats with a
+    chat input each: comparing every chat input with every agent would read 160,000 rows
+    from this company alone."""
+    await _assert_no_pairing(monkeypatch, agents=400, chats=400, published=True)
+
+
+@pytest.mark.asyncio
 async def test_the_run_order_check_does_not_pair_the_runs_of_a_chat(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A retry wait in a chat of 600 failed runs: pairing every run with every later run
     would return 179,700 rows from these runs alone."""
     await _assert_no_pairing(monkeypatch, chats=1, runs=600)
+
+
+@pytest.mark.asyncio
+async def test_a_cycle_reads_a_few_rows_per_wait_however_many_rows_the_companies_have(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Five waits in a published company with 2,000 members and 2,000 web chats with a chat
+    input each: a check run once for all waits would read 2,000 users, members, chats or
+    inputs in every cycle; run per wait, each reads a few rows of each wait's own."""
+    await _assert_no_pairing(monkeypatch, per=_waits, members=2000, chats=2000, published=True)
