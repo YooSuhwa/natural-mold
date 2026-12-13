@@ -53,12 +53,14 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
     assert load({old.id: old}, True, [key]).propose_edit is None
     monkeypatch.setattr(settings, "document_hangul_pdf_enabled", True)
     inputs = load({old.id: old, key: file}, True, [key])
-    assert bool(inputs.propose_word_import) == (ext == "hwpx")
+    assert bool(inputs.propose_word_import) == (ext in ("hwp", "hwpx"))
+    assert bool(inputs.propose_hangul_import) == (ext == "md")
     assert inputs.conversion_format == target and inputs.propose_conversion
     assert bool(inputs.propose_edit) == (ext == "md")
     assert bool(inputs.propose_pdf) == (ext in ("hwp", "hwpx"))
     assert bool(inputs.propose_sheet) == (ext == "xlsx")
     sheet = AsyncMock(return_value="selected")
+    to_hangul = AsyncMock(return_value="han")
     to_pdf = AsyncMock(return_value="page")
     submit = AsyncMock(return_value="staged")
     word = AsyncMock(return_value="word")
@@ -66,6 +68,7 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
         replace(
             inputs,
             propose_conversion=submit,
+            propose_hangul_import=to_hangul if inputs.propose_hangul_import else None,
             propose_sheet=sheet if inputs.propose_sheet else None,
             propose_pdf=to_pdf if inputs.propose_pdf else None,
             propose_word_import=word if inputs.propose_word_import else None,
@@ -77,11 +80,16 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
     name = "propose_word_conversion" if ext == "md" else "propose_document_conversion"
     tool = next(t for t in mid.tools if t.name == name)
     args = {"alias": "doc1"}
+    if ext == "md":
+        extra = next(t for t in mid.tools if t.name == "propose_document_conversion")
+        assert await extra.ainvoke({**args, "target_format": "hwpx"}) == "han"
+        to_hangul.assert_awaited_once_with(key)
+        assert "Unsupported" in await extra.ainvoke({**args, "target_format": "pdf"})
     if ext != "md":
         wrong = "md" if target != "md" else "csv"
         assert "Unsupported" in await tool.ainvoke({**args, "target_format": wrong})
         submit.assert_not_called()
-        if ext == "hwpx":
+        if ext in ("hwpx", "hwp"):
             assert await tool.ainvoke({**args, "target_format": "docx"}) == "word"
             word.assert_awaited_once_with(key)
             submit.assert_not_called()

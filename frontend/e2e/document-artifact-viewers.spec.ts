@@ -598,6 +598,7 @@ test.describe('Document artifact viewers', () => {
   test('concurrent copy requests produce one working file and keep its source', async ({
     page,
   }) => {
+    if (test.info().config.metadata.requireEngines) test.setTimeout(120000)
     const name = 'working-copy.md'
     const bytes = Buffer.from('# 원본 보존 확인\r\n\r\n담당자 이서준\r\n')
     const upload = await api.post(API_BASE + '/api/uploads', {
@@ -773,6 +774,23 @@ test.describe('Document artifact viewers', () => {
         await page.keyboard.press('Escape')
         await expect(conversion).not.toBeVisible()
       }
+      if (test.info().config.metadata.hangulImport) {
+        const panel = artifactViewerPanel(page, name)
+        await expect(panel.getByRole('button', { name: '변환 · HWPX' })).toBeVisible()
+        const count = await countArtifacts('working-copy.docx')
+        const bytes = await convertWorkingFile(
+          page,
+          name,
+          3,
+          'E2E_WORKING_MDHANGUL 이 원문을 한글로 바꿔 주세요.',
+          'working-copy.hwpx',
+        )
+        const zip = await JSZip.loadAsync(bytes)
+        const xml = await requiredPart(zip, 'Contents/section0.xml').async('string')
+        expect(xml).toContain('행사 안내')
+        expect(xml).toContain('김하늘')
+        expect(await countArtifacts('working-copy.docx')).toBe(count)
+      }
       await page.getByRole('button', { name: '연결 해제', exact: true }).click()
       await expect(page.getByText('작업 문서 · working-copy.md v3')).toBeHidden()
     } else {
@@ -781,6 +799,14 @@ test.describe('Document artifact viewers', () => {
     }
     expect(await (await api.get(API_BASE + source.url)).body()).toEqual(bytes)
   })
+
+  async function countArtifacts(name: string) {
+    const items = await getJson<ArtifactRow[]>(
+      api,
+      API_BASE + '/api/conversations/' + setup.conversationId + '/artifacts',
+    )
+    return items.filter((item) => item.display_name === name).length
+  }
 
   async function convertWorkingFile(
     page: Page,
@@ -793,7 +819,8 @@ test.describe('Document artifact viewers', () => {
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
     await expect(composer).toBeVisible({ timeout: UI_TIMEOUT_MS })
     await expect(composer).toBeEnabled({ timeout: UI_TIMEOUT_MS })
-    await panel.getByRole('button', { name: '채팅에서 변환 요청하기' }).click()
+    if (!name.endsWith('.md'))
+      await panel.getByRole('button', { name: '채팅에서 변환 요청하기' }).click()
     const source = page.getByText('작업 문서 · ' + name + ' v' + version)
     await expect(source).toBeVisible()
     const run = await waitForAcceptedRunStart(page, setup.conversationId, () =>
@@ -1191,6 +1218,7 @@ test.describe('Document artifact viewers', () => {
     )
 
   test('edits only the selected HWPX cell when two names match', async ({ page }) => {
+    if (test.info().config.metadata.requireEngines) test.setTimeout(150000)
     const { generation } = await getJson<{ generation?: string[] }>(
       api,
       API_BASE + '/api/documents/capabilities',
@@ -1291,6 +1319,25 @@ test.describe('Document artifact viewers', () => {
         artifactViewerPanel(page, legacy).getByRole('img', { name: legacy, exact: true }),
       ).toBeVisible({ timeout: 30000 })
       await checkPreviewZoom(artifactViewerPanel(page, legacy))
+      await expect(
+        artifactViewerPanel(page, legacy).getByRole('button', { name: '변환 · DOCX' }),
+      ).toBeVisible()
+      const count = await countArtifacts(name)
+      const imported = await convertWorkingFile(
+        page,
+        legacy,
+        1,
+        'E2E_WORKING_HWPWORD HWP 파일을 Word로 만들어 주세요.',
+        data.title + '.docx',
+      )
+      const converted = await requiredPart(
+        await JSZip.loadAsync(imported),
+        'word/document.xml',
+      ).async('string')
+      expect(converted).toContain('김하늘')
+      expect(converted).toContain('박지수')
+      expect(converted.match(/<w:tc>/g)).toHaveLength(16)
+      expect(await countArtifacts(name)).toBe(count)
       const restored = await convertWorkingFile(
         page,
         legacy,

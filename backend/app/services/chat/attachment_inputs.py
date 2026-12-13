@@ -302,7 +302,10 @@ def scoped_attachment_loader(
         else None,
         working_id=source.id if source else None,
         propose_word_import=converter(context, conversation_id, run_id, "docx")
-        if ext == "hwpx" and "docx" in formats
+        if ext in ("hwp", "hwpx") and "docx" in formats
+        else None,
+        propose_hangul_import=converter(context, conversation_id, run_id, "hwpx")
+        if ext in ("md", "markdown") and "hwpx" in formats
         else None,
         propose_sheet=converter(context, conversation_id, run_id, "csv")
         if output == "csv"

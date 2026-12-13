@@ -22,6 +22,8 @@ _ALLOWED = frozenset(
         "grid",
         "inMargin",
         "lineNumberShape",
+        "linesegarray",
+        "lineseg",
         "margin",
         "nbSpace",
         "fwSpace",

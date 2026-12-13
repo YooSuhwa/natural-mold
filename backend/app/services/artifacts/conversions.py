@@ -72,15 +72,27 @@ def targets(ext: str) -> list[str]:
     if not enabled(ext):
         return []
     formats = [ROUTES[ext]]
-    if ext == "hwpx" and settings.document_word_import_enabled and document_engine.enabled("docx"):
+    if (
+        ext in ("hwpx", "hwp")
+        and settings.document_word_import_enabled
+        and document_engine.enabled("docx")
+    ):
         formats.append("docx")
     if ext in ("hwpx", "hwp") and settings.document_hangul_pdf_enabled:
         formats.append("pdf")
+    if (
+        ext in ("md", "markdown")
+        and settings.document_hangul_import_enabled
+        and document_engine.enabled("hwpx")
+    ):
+        formats.append("hwpx")
     return formats
 
 
 def engine_id(ext: str, target: str) -> str:
-    if ext == "docx" and target == "hwpx":
+    if (ext in ("docx", "md", "markdown") and target == "hwpx") or (
+        ext == "hwp" and target == "docx"
+    ):
         return document_engine.image(ext) + "+" + document_engine.image(target)
     return document_engine.image("docx" if target == "docx" else ext)
 
@@ -285,10 +297,14 @@ async def build_with_deadline(
                 if not result.startswith(b"%PDF-") or not result.rstrip().endswith(b"%%EOF"):
                     raise HTTPException(422, "CONVERSION_LOSS")
                 return result
-            if ext == "hwpx" and target == "docx":
+            if ext in ("md", "markdown") and target == "hwpx":
+                intermediate = await build(ext, data, resources)
+                return await build("docx", intermediate, {})
+            if ext in ("hwp", "hwpx") and target == "docx":
                 from app.services.artifacts.hangul_word import import_word
 
-                return await import_word(data)
+                source = await build("hwp", data, {}) if ext == "hwp" else data
+                return await import_word(source)
             return await build(ext, data, resources)
     except TimeoutError as error:
         raise HTTPException(503, "CONVERSION_TIMEOUT") from error

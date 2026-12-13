@@ -654,3 +654,55 @@ def test_markdown_table_keeps_empty_cell_position():
     conversions.check_word(document(["00123", "김하늘", ""]), assets, text, tables)
     with pytest.raises(ValueError, match="table"):
         conversions.check_word(document(["00123", "", "김하늘"]), assets, text, tables)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not (os.getenv("TEST_DOCUMENT_ENGINE_IMAGE") and os.getenv("TEST_HANGUL_IMAGE"))
+    or os.getenv("TEST_HANGUL_IMPORT") == "disabled",
+    reason="Requires both importers",
+)
+async def test_chain_conversions_preserve_fields_without_intermediate_artifacts(
+    upload, client, monkeypatch
+):
+    from app.services.artifacts import hangul, hangul_word
+
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    for flag in ("document_word_import_enabled", "document_hangul_import_enabled"):
+        monkeypatch.setattr(settings, flag, False)
+    assert "hwpx" not in conversions.targets("md")
+    assert "docx" not in conversions.targets("hwp")
+    monkeypatch.setattr(settings, "document_word_import_enabled", True)
+    monkeypatch.setattr(settings, "document_hangul_import_enabled", True)
+    assert "hwpx" in conversions.targets("markdown")
+    for source, target in [("md", "hwpx"), ("hwp", "docx")]:
+        pin = conversions.engine_id(source, target)
+        assert settings.document_engine_image in pin and settings.document_hangul_image in pin
+    body = {**upload, "target_format": "hwpx"}
+    result = await client.post(PATH, json=body)
+    assert result.status_code == 201, result.text
+
+    async def download(item):
+        return (await client.get("/api/artifacts/" + item["artifact_id"] + "/download")).content
+
+    data = await download(result.json())
+    root, _ = hangul.section(data)
+    assert "부산" in "".join(root.itertext())
+    assert (await client.get("/api/uploads/" + upload["source_id"])).content == TEXT
+    hwp = await conversions.build("hwpx", data, {})
+    legacy = await client.post(
+        "/api/uploads", files={"file": ("지역.hwp", hwp, "application/x-hwp")}
+    )
+    assert legacy.status_code == 201, legacy.text
+    req = {
+        **upload,
+        "request_id": str(uuid.uuid4()),
+        "source_id": legacy.json()["id"],
+        "source_sha256": hashlib.sha256(hwp).hexdigest(),
+    }
+    doc = await client.post(PATH, json=req)
+    assert doc.status_code == 201, doc.text
+    assert (await client.post(PATH, json=req)).json() == doc.json()
+    word = await download(doc.json())
+    hangul_word.compare(root, word)
+    assert (await client.get("/api/uploads/" + legacy.json()["id"])).content == hwp

@@ -694,7 +694,7 @@ class DocumentTools:
             raise ValueError("Not the working document")
         return await self.file(alias)
 
-    def conversion_tool(self) -> BaseTool:
+    def conversion_tool(self, *, generic: bool = False) -> BaseTool:
         @tool
         async def propose_word_conversion(alias: str) -> str:
             """Only when asked to convert the entire working Markdown document to DOCX.
@@ -714,7 +714,8 @@ class DocumentTools:
             target_format: Literal["hwpx", "hwp", "md", "csv", "docx", "pdf"],
             sheet_name: str | None = None,
         ) -> str:
-            """On request, propose HWP or simple DOCX to HWPX, simple HWPX to HWP or Word (docx),
+            """On request, propose HWP, simple Markdown or DOCX to HWPX, HWPX to HWP,
+            simple HWP or HWPX to Word (docx),
             HWP or HWPX to searchable PDF, PDF text to Markdown (md) or one XLSX sheet to CSV.
             For multiple sheets ask which sheet to export and pass its exact name as sheet_name.
             The user must approve the new file before publication.
@@ -723,6 +724,8 @@ class DocumentTools:
                 submit = self.inputs.propose_word_import
             elif target_format == "pdf":
                 submit = self.inputs.propose_pdf
+            elif target_format == "hwpx" and self.inputs.propose_hangul_import:
+                submit = self.inputs.propose_hangul_import
             elif target_format == self.inputs.conversion_format:
                 submit = self.inputs.propose_conversion
             else:
@@ -741,7 +744,7 @@ class DocumentTools:
 
         return (
             propose_word_conversion
-            if self.inputs.conversion_format in (None, "docx")
+            if not generic and self.inputs.conversion_format in (None, "docx")
             else propose_document_conversion
         )
 
