@@ -4,6 +4,7 @@ import asyncio
 import base64
 import csv
 import io
+import json
 import re
 import uuid
 from pathlib import Path
@@ -27,7 +28,6 @@ from app.services.artifacts import (
     hangul,
     office_checks,
     proposals,
-    structured_edits,
     working_copies,
 )
 from app.services.document_jobs import DOCUMENT_MIMES, document_mime
@@ -185,7 +185,11 @@ async def build(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
         if ext == "xlsx":
             return await asyncio.to_thread(export_csv, data)
         if ext == "pdf":
-            fields = await structured_edits.get_fields(data, "pdf")
+            if not data.startswith(b"%PDF-"):
+                raise ValueError("Invalid PDF")
+            fields = json.loads(await document_engine.run("extract", "pdf", "pdf", data))
+            if not fields:
+                raise HTTPException(422, "PDF_INCOMPLETE_TEXT")
             # A literal block prevents extracted markup from activating links or images.
             return ("\n".join("    " + line["value"] for line in fields) + "\n").encode()
         target = ROUTES[ext]

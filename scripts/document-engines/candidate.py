@@ -48,6 +48,7 @@ def qualify(office, hangul):
             "-x",
             "--tb=short",
             "tests/test_office_generation.py",
+            "tests/test_document_generation.py",
             "tests/test_hangul_generation.py",
             "tests/test_pdf_fields.py",
             "tests/test_conversions.py",

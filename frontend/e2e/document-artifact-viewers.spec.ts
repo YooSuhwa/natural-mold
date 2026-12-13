@@ -909,6 +909,24 @@ test.describe('Document artifact viewers', () => {
     expect(after.subarray(0, buffer.length)).toEqual(buffer)
     expect(after.toString('latin1')).toContain('/Highlight')
     expect(await (await api.get(API_BASE + '/api/uploads/' + id)).body()).toEqual(buffer)
+    await panel.getByRole('button', { name: '변환 · MD' }).click()
+    const sheet = page.getByRole('dialog').last()
+    const [converted] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().endsWith('/api/documents/convert') && r.request().method() === 'POST',
+      ),
+      sheet.getByRole('button', { name: '변환본 만들기' }).click(),
+    ])
+    expect(converted.status(), await converted.text()).toBe(201)
+    const output = await converted.json()
+    expect(output.version_number).toBe(1)
+    expect(output.artifact_id).not.toBe(artifact_id)
+    const file = await api.get(API_BASE + '/api/artifacts/' + output.artifact_id + '/download')
+    expect(await file.text()).toBe('    Review date\n')
+    await expect(sheet.getByText('quarterly-review.md').first()).toBeVisible()
+    expect(
+      await (await api.get(API_BASE + '/api/artifacts/' + artifact_id + '/download')).body(),
+    ).toEqual(after)
   })
 
   test('links a local picture when making a new HTML copy from an uploaded message', async ({

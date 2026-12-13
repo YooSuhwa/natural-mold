@@ -52,3 +52,22 @@ async def test_real_pdf_highlight_rotated(monkeypatch):
     assert page.annotations[0].get_object()["/Rect"] == pytest.approx(fields[0]["rect"], abs=0.001)
     with pytest.raises(HTTPException, match="PDF_NO_TEXT"):
         await structured_edits.get_fields(sample(False), "pdf")
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEST_HANGUL_IMAGE"), reason="Requires PDF worker")
+async def test_text_export_requires_readable_content_on_every_page(monkeypatch):
+    from app.services.artifacts import conversions
+
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(settings, "app_env", "dev")
+    assert await conversions.build("pdf", sample(), {}) == b"    Review date\n"
+    mixed = PdfWriter()
+    mixed.add_page(PdfReader(io.BytesIO(sample())).pages[0])
+    mixed.add_blank_page(width=300, height=220)
+    buf = io.BytesIO()
+    mixed.write(buf)
+    with pytest.raises(HTTPException) as error:
+        await conversions.build("pdf", buf.getvalue(), {})
+    assert error.value.status_code == 422

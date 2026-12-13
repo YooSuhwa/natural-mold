@@ -3006,6 +3006,7 @@
       "pdfNoText": "No selectable text. Scanned pages need text recognition.",
       "convertTo": "Convert to {format}",
       "csvLoss": "Only cell values are saved. Formulas, charts and formatting are excluded. The original stays unchanged.",
+      "incompleteText": "Conversion stopped because text could not be verified on every page. Check for blank or scanned pages.",
       "textLoss": "Only extracted text is saved in Markdown. Images, table layout and scans may be missing. The original stays unchanged.",
       "layoutLoss": "Create a separate copy. Fonts, spacing, line breaks and page layout may change.",
       "converting": "Converting and checking the document…",

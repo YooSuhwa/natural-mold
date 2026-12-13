@@ -93,6 +93,23 @@ def quad(field):
 
 def process(job, data):
     items = fields(data)
+    if job["action"] == "extract":
+        # A highlight list intentionally omits unpositioned text. Never use an
+        # incomplete list as the full text export of a multi-page PDF.
+        reader = PdfReader(io.BytesIO(data))
+
+        def norm(text):
+            return "".join(text.split())
+
+        if not items:
+            return b"[]"
+        for page_number, page in enumerate(reader.pages, 1):
+            extracted = "".join(
+                field["value"] for field in items if field["page"] == page_number
+            )
+            if not norm(extracted) or norm(extracted) != norm(page.extract_text()):
+                return b"[]"
+        return json.dumps(items, ensure_ascii=False).encode()
     if job["action"] == "fields":
         return json.dumps(items, ensure_ascii=False).encode()
     if job["action"] != "edit":

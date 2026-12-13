@@ -96,7 +96,10 @@ export function ConvertDocument({
               <p role="alert">
                 {convert.error instanceof ApiError && convert.error.status === 409
                   ? t('conflict')
-                  : t('convertFailed')}
+                  : convert.error instanceof ApiError &&
+                      convert.error.message === 'PDF_INCOMPLETE_TEXT'
+                    ? t('incompleteText')
+                    : t('convertFailed')}
               </p>
             )}
           </DialogShell.Body>
