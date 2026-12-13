@@ -73,6 +73,9 @@ def main():
                     if name.startswith("Contents/section") and name.endswith(".xml"):
                         part = part.replace(b"<hp:nbSpace/>", b" ")
                     out.writestr(name, part)
+        elif action == "convert" and job.get("source") == "docx" and job.get("target") == "hwpx":
+            Path("input.html").write_bytes(data)
+            call("node", "/engine/import-word.mjs")
         elif action == "convert":
             Path("input.hwp").write_bytes(data)
             call(sys.executable, STUDIO / "hwp2hwpx.py", "input.hwp", "result.hwpx")

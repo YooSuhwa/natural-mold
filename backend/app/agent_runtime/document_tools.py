@@ -707,7 +707,7 @@ class DocumentTools:
         async def propose_document_conversion(
             alias: str, target_format: Literal["hwpx", "hwp", "md", "csv", "docx"]
         ) -> str:
-            """Only on request, propose HWP to HWPX, simple HWPX to HWP or Word (docx),
+            """On request, propose HWP or simple DOCX to HWPX, simple HWPX to HWP or Word (docx),
             PDF text to Markdown (md) or one XLSX sheet to CSV.
             The user must approve the new file before publication.
             """

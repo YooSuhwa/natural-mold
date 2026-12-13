@@ -13,7 +13,7 @@ const zoomClasses: Record<number, string> = {
 }
 
 interface DocumentPreviewShellProps {
-  artifact: ArtifactSummary
+  artifact?: ArtifactSummary
   title: string
   isLoading?: boolean
   error?: string | null
@@ -24,7 +24,10 @@ interface DocumentPreviewShellProps {
 export function DocumentPreviewShell(props: DocumentPreviewShellProps) {
   const { artifact } = props
   return (
-    <DocumentBody key={artifact.id + '/' + (artifact.version_id ?? artifact.sha256)} {...props} />
+    <DocumentBody
+      key={artifact ? artifact.id + '/' + (artifact.version_id ?? artifact.sha256) : props.title}
+      {...props}
+    />
   )
 }
 
@@ -38,7 +41,9 @@ function DocumentBody({
 }: DocumentPreviewShellProps) {
   const [zoom, setZoom] = useState(100)
   const t = useTranslations('chat.rightRail.artifacts.documentPreview')
-  const downloadUrl = resolveImageUrl(artifact.download_url) ?? artifact.download_url
+  const downloadUrl = artifact
+    ? (resolveImageUrl(artifact.download_url) ?? artifact.download_url)
+    : null
 
   if (isLoading) {
     return (
@@ -60,10 +65,12 @@ function DocumentBody({
         <div>
           <p className="text-sm font-medium text-foreground">{t('errorTitle')}</p>
         </div>
-        <Button size="sm" render={<a aria-label={t('downloadInstead')} href={downloadUrl} />}>
-          <DownloadIcon className="size-4" />
-          {t('downloadInstead')}
-        </Button>
+        {downloadUrl && (
+          <Button size="sm" render={<a aria-label={t('downloadInstead')} href={downloadUrl} />}>
+            <DownloadIcon className="size-4" />
+            {t('downloadInstead')}
+          </Button>
+        )}
       </div>
     )
   }

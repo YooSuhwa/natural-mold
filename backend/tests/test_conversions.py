@@ -406,3 +406,101 @@ def test_word_import_rejects_moving_text_between_cells(monkeypatch):
     monkeypatch.setattr(hangul_word.office_checks, "check_office", lambda raw, ext: parts)
     with pytest.raises(ValueError, match="Converted content changed"):
         hangul_word.compare(source, b"word")
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not (os.getenv("TEST_DOCUMENT_ENGINE_IMAGE") and os.getenv("TEST_HANGUL_IMAGE")),
+    reason="Requires both engines",
+)
+async def test_word_report_print_area_and_broken_relationship(upload, client, monkeypatch):
+    import base64
+
+    from PIL import Image
+
+    from app.services.artifacts import word_hangul
+
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    monkeypatch.setattr(settings, "document_hangul_import_enabled", False)
+    assert conversions.targets("docx") == []
+    monkeypatch.setattr(settings, "document_hangul_import_enabled", True)
+    assert conversions.targets("docx") == ["hwpx"]
+    buf = io.BytesIO()
+    Image.new("RGB", (1200, 600), "green").save(buf, "PNG")
+    png = buf.getvalue()
+    data = await conversions.build(
+        "md",
+        TEXT + b"\n![report](assets/report.png)",
+        {"assets/report.png": "data:image/png;base64," + base64.b64encode(png).decode()},
+    )
+    fragment, source, image = word_hangul.fragment(data)
+    assert b'width="550" height="275"' in fragment
+    with pytest.raises(HTTPException, match="DOCUMENT_ENGINE_FAILED"):
+        await conversions.document_engine.run(
+            "convert",
+            "docx",
+            "hwpx",
+            fragment.replace(b'"550"', b'"1200"').replace(b'"275"', b'"600"'),
+        )
+
+    async def convert(doc):
+        row = await client.post(
+            "/api/uploads", files={"file": ("출고.docx", doc, conversions.MIMES["docx"])}
+        )
+        assert row.status_code == 201
+        body = {
+            **upload,
+            "target_format": "hwpx",
+            "source_id": row.json()["id"],
+            "source_sha256": hashlib.sha256(doc).hexdigest(),
+            "request_id": str(uuid.uuid4()),
+        }
+        result = await client.post(PATH, json=body)
+        assert (await client.get("/api/uploads/" + body["source_id"])).content == doc
+        return result, body
+
+    missing = io.BytesIO()
+    with ZipFile(io.BytesIO(data)) as old, ZipFile(missing, "w") as new:
+        for part in old.namelist():
+            if not part.startswith("word/media/"):
+                new.writestr(part, old.read(part))
+    broken, _ = await convert(missing.getvalue())
+    assert broken.status_code == 422 and "CONVERSION_LOSS" in broken.text
+    result, body = await convert(data)
+    assert result.status_code == 201, result.text
+    assert result.json()["version_number"] == 1
+    assert (await client.post(PATH, json=body)).json() == result.json()
+    output = (
+        await client.get("/api/artifacts/" + result.json()["artifact_id"] + "/download")
+    ).content
+    word_hangul.verify(source, image, output)
+    with ZipFile(io.BytesIO(output)) as archive:
+        assert archive.read("BinData/image1.png") == png
+        xml = archive.read("Contents/section0.xml")
+        assert xml.count(b"<hp:tbl ") == 1 and xml.count(b"<hp:pic ") == 1
+        assert b'width="41250"' in xml and b'height="20625"' in xml
+    with pytest.raises(ValueError, match="Content changed"):
+        word_hangul.verify(source, None, output)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ["<w:hyperlink/>", "<w:fldChar/>", "<w:drawing/>", "<w:gridSpan/>", "<w:del/>", "<w:vanish/>"],
+)
+def test_word_report_never_omits_unsupported_content(monkeypatch, extra):
+    from app.services.artifacts import word_hangul
+
+    def source(data, ext):
+        return {
+            "word/document.xml": (
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                '<w:body><w:p><w:r><w:t>&lt;img src="remote"&gt;</w:t>'
+                + data.decode()
+                + "</w:r></w:p></w:body></w:document>"
+            ).encode()
+        }
+
+    monkeypatch.setattr(word_hangul.office_checks, "check_office", source)
+    assert word_hangul.fragment(b"")[0] == b"<p>&lt;img src=&quot;remote&quot;&gt;</p>"
+    with pytest.raises(ValueError, match="Unsupported"):
+        word_hangul.fragment(extra.encode())

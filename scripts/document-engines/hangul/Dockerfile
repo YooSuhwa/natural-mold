@@ -4,7 +4,8 @@ USER root
 COPY deps/ /engine/deps/
 COPY studio/ /engine/studio/
 COPY rhwp/ /engine/rhwp/
-COPY worker.py pdf_fields.py reopen.mjs /engine/
+COPY import/ /engine/import/
+COPY import-word.mjs worker.py pdf_fields.py reopen.mjs /engine/
 ENV PYTHONPATH=/engine/deps PYTHONDONTWRITEBYTECODE=1 HOME=/tmp
 WORKDIR /tmp
 USER 1001:1001

@@ -15,13 +15,21 @@ from tests.conftest import TEST_USER_ID
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("ext", "target"),
-    [("pdf", "md"), ("xlsx", "csv"), ("hwpx", "hwp"), ("hwp", "hwpx"), ("md", "docx")],
+    [
+        ("docx", "hwpx"),
+        ("pdf", "md"),
+        ("xlsx", "csv"),
+        ("hwpx", "hwp"),
+        ("hwp", "hwpx"),
+        ("md", "docx"),
+    ],
 )
 async def test_conversion_tool_requires_one_working_document_and_exact_format(
     tmp_path, monkeypatch, ext, target
 ):
     monkeypatch.setattr(settings, "document_editor_enabled", True)
     monkeypatch.setattr(document_engine, "enabled", lambda _: True)
+    monkeypatch.setattr(settings, "document_hangul_import_enabled", True)
     key = str(uuid.uuid4())
     file = AttachmentFile(key, "문서." + ext, "application/octet-stream", tmp_path / "input")
 
@@ -68,7 +76,7 @@ async def test_conversion_tool_requires_one_working_document_and_exact_format(
     submit.assert_awaited_once_with(key)
 
 
-@pytest.mark.parametrize("ext", ["pdf", "hwpx", "hwp", "xlsx"])
+@pytest.mark.parametrize("ext", ["pdf", "hwpx", "hwp", "xlsx", "docx"])
 def test_binary_binding_requires_chat_reader(monkeypatch, ext):
     from fastapi import HTTPException
 
@@ -77,6 +85,7 @@ def test_binary_binding_requires_chat_reader(monkeypatch, ext):
 
     item = ConversationArtifact(extension=ext, size_bytes=20)
     monkeypatch.setattr(document_engine, "enabled", lambda _: True)
+    monkeypatch.setattr(settings, "document_hangul_import_enabled", True)
     monkeypatch.setattr(settings, "document_read_v2", False)
     with pytest.raises(HTTPException, match="DOCUMENT_READING_DISABLED"):
         check_binding(item)

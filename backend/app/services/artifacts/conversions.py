@@ -36,6 +36,7 @@ from app.services.document_jobs import DOCUMENT_MIMES, document_mime
 
 MIMES = {**DOCUMENT_MIMES, "csv": "text/csv", "md": "text/markdown"}
 ROUTES = {
+    "docx": "hwpx",
     "md": "docx",
     "markdown": "docx",
     "hwp": "hwpx",
@@ -55,6 +56,10 @@ class Conversion(document_output.OutputRequest):
 
 
 def enabled(ext: str) -> bool:
+    if ext == "docx" and not (
+        settings.document_hangul_import_enabled and document_engine.enabled("hwpx")
+    ):
+        return False
     return ext in ROUTES and document_engine.enabled(ext)
 
 
@@ -68,6 +73,8 @@ def targets(ext: str) -> list[str]:
 
 
 def engine_id(ext: str, target: str) -> str:
+    if ext == "docx" and target == "hwpx":
+        return document_engine.image(ext) + "+" + document_engine.image(target)
     return document_engine.image("docx" if target == "docx" else ext)
 
 
@@ -197,6 +204,10 @@ async def build(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
             result = await document_engine.run("convert", "md", "docx", source, assets=assets)
             await asyncio.to_thread(check_word, result, assets, expected, tables)
             return result
+        if ext == "docx":
+            from app.services.artifacts.word_hangul import import_hangul
+
+            return await import_hangul(data)
         if ext == "xlsx":
             return await asyncio.to_thread(export_csv, data)
         if ext == "pdf":

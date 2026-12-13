@@ -21,6 +21,7 @@ from app.schemas.document_editing import DirectEdit
 from app.services import artifact_service, documents
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
 from app.services.artifacts import (
+    conversions,
     edit_sessions,
     file_proposals,
     proposals,
@@ -452,7 +453,9 @@ async def proposal_preview(
         raise file_not_found()
     return Response(
         content=row.preview,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        media_type=conversions.MIMES.get(
+            (row.validation or {}).get("target_format", "docx"), "application/octet-stream"
+        )
         if row.mode == "convert"
         else artifact.mime_type,
         headers={

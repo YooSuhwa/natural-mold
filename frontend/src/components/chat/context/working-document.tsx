@@ -1,5 +1,6 @@
 'use client'
 import { conversionNotice } from '@/lib/chat/document-conversion-notice'
+import { HangulPages } from '../artifacts/providers/hwp-preview'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
@@ -66,7 +67,15 @@ export function WorkingDocumentBar({
                 ).map(([k, body]) => (
                   <section key={k} className="min-w-0">
                     <h4 className="font-semibold">{t(k)}</h4>
-                    <pre className="whitespace-pre-wrap break-words text-sm">{body}</pre>
+                    {k === 'editedText' && diff.data?.hangul && body ? (
+                      <HangulPages
+                        key={proposal.proposal_id}
+                        title={body}
+                        binary={{ data: diff.data.hangul }}
+                      />
+                    ) : (
+                      <pre className="whitespace-pre-wrap break-words text-sm">{body}</pre>
+                    )}
                   </section>
                 ))}
               </div>

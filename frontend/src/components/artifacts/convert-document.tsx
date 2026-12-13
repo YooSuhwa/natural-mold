@@ -70,7 +70,7 @@ export function ConvertDocument({
       {!upload &&
         target === artifact.conversation_id &&
         caps?.read_v2 &&
-        (ext === 'pdf' || (['hwpx', 'hwp', 'xlsx'].includes(ext) && caps.formats[ext])) && (
+        (ext === 'pdf' || (['hwpx', 'hwp', 'xlsx', 'docx'].includes(ext) && caps.formats[ext])) && (
           <BindForConversion cid={target} artifact={artifact} />
         )}
       {open && (

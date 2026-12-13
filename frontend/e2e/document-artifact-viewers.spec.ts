@@ -772,9 +772,24 @@ test.describe('Document artifact viewers', () => {
     await waitForRunStatus(api, setup.conversationId, run, 'completed')
     const review = page.getByRole('button', { name: '변환 검토' })
     await expect(review).toBeVisible({ timeout: 25000 })
-    await review.click()
+    const [previewResponse] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/proposals/') && r.url().endsWith('/preview')),
+      review.click(),
+    ])
+    if (expected.endsWith('.hwpx')) {
+      expect(previewResponse.headers()['content-type']).toBe('application/x-hwpx')
+    }
     const dialog = page.getByRole('dialog').last()
-    await expect(dialog.getByText(expected, { exact: false })).toBeVisible()
+    await expect(
+      dialog.getByText(expected, { exact: /\.(docx|hwpx?)$/i.test(expected) }),
+    ).toBeVisible()
+    if (/\.hwpx?$/i.test(expected)) {
+      const preview = dialog.getByRole('img', { name: expected })
+      await expect(preview).toBeVisible()
+      await expect
+        .poll(() => preview.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+        .toBeGreaterThan(0)
+    }
     const [confirmed] = await Promise.all([
       page.waitForResponse((r) => r.url().endsWith('/commit') && r.request().method() === 'POST'),
       dialog.getByRole('button', { name: '변환본 만들기' }).click(),
@@ -878,6 +893,20 @@ test.describe('Document artifact viewers', () => {
       await open.click()
       await expect(modal.locator('input[value="' + after + '"]')).toBeVisible()
       await modal.getByRole('button', { name: '취소', exact: true }).click()
+      if (document.kind === 'docx' && test.info().config.metadata.requireEngines) {
+        await expect(panel.getByRole('button', { name: '변환 · HWPX' })).toBeVisible()
+        const report = await convertWorkingFile(
+          page,
+          name,
+          2,
+          'E2E_WORKING_REPORT 수정한 보고서를 한글 파일로 바꿔 주세요.',
+          data.title + '.hwpx',
+        )
+        const zip = await JSZip.loadAsync(report)
+        const body = await requiredPart(zip, 'Contents/section0.xml').async('string')
+        expect(body).toContain('서울 130건')
+        expect(body).not.toContain('서울 120건')
+      }
       if (document.kind === 'xlsx' && test.info().config.metadata.requireEngines) {
         const csv = await convertWorkingFile(
           page,

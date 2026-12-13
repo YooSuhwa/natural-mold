@@ -37,15 +37,28 @@ async function loadRhwp() {
 }
 
 export function HwpPreview({ artifact }: ArtifactPreviewProps) {
-  const t = useTranslations('chat.rightRail.artifacts.documentPreview')
   const binary = useArtifactArrayBuffer(artifact)
+  return <HangulPages artifact={artifact} title={artifact.display_name} binary={binary} />
+}
+
+export function HangulPages({
+  artifact,
+  title,
+  binary,
+}: {
+  artifact?: ArtifactPreviewProps['artifact']
+  title: string
+  binary: { data?: ArrayBuffer; isLoading?: boolean; error?: unknown }
+}) {
+  const t = useTranslations('chat.rightRail.artifacts.documentPreview')
   const [pageIndex, setPageIndex] = useState(0)
   const [pageCount, setPageCount] = useState(0)
   const [pageUrl, setPageUrl] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!binary.data) return
+    const bytes = binary.data
+    if (!bytes) return
     let cancelled = false
     let objectUrl: string | null = null
     let documentInstance: InstanceType<RhwpModule['HwpDocument']> | null = null
@@ -55,7 +68,7 @@ export function HwpPreview({ artifact }: ArtifactPreviewProps) {
         setRenderError(null)
         const rhwp = await loadRhwp()
         if (cancelled) return
-        documentInstance = new rhwp.HwpDocument(new Uint8Array(binary.data))
+        documentInstance = new rhwp.HwpDocument(new Uint8Array(bytes))
         documentInstance.setDpi(96)
         const total = Math.max(1, documentInstance.pageCount())
         const safePageIndex = Math.min(pageIndex, total - 1)
@@ -84,7 +97,7 @@ export function HwpPreview({ artifact }: ArtifactPreviewProps) {
   return (
     <DocumentPreviewShell
       artifact={artifact}
-      title={artifact.display_name}
+      title={title}
       isLoading={binary.isLoading}
       error={error}
       toolbar={
@@ -117,7 +130,7 @@ export function HwpPreview({ artifact }: ArtifactPreviewProps) {
         {pageUrl ? (
           <img
             src={pageUrl}
-            alt={artifact.display_name}
+            alt={title}
             className="mx-auto h-auto w-full max-w-none border border-border bg-paper"
           />
         ) : (

@@ -2,6 +2,20 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { HwpDocument, initSync } from './rhwp/rhwp.js'
 initSync({ module: readFileSync(new URL('./rhwp/rhwp_bg.wasm', import.meta.url)) })
 
+function checkPrintArea(svg) {
+  let count = 0
+  for (const [tag] of svg.matchAll(/<image\b[^>]*>/g)) {
+    const [x,y,w,h] = ['x','y','width','height'].map(key =>
+      Number(tag.match(new RegExp(' ' + key + '="([0-9.]+)"'))?.[1]))
+    if (!(x >= 8504/75 && y >= (5668+4252)/75 && w > 0 && h > 0 &&
+          x+w <= (59528-8504)/75 && y+h <= (84186-4252-4252)/75)) {
+      throw Error('Image outside print area')
+    }
+    count++
+  }
+  return count
+}
+
 function inspect(path, exportHwp=false) {
   const doc = new HwpDocument(readFileSync(path))
   try {
@@ -13,7 +27,7 @@ function inspect(path, exportHwp=false) {
       const svg=doc.renderPageSvg(i)
       if (!svg.includes('<svg')) throw Error('empty page')
       const text=JSON.parse(doc.getPageTextLayout(i)).runs.map(r=>r.text).join('').replace(/\s/g,'')
-      content.push({text,images:svg.match(/<image\b/g)?.length??0})
+      content.push({text,images:existsSync('input.html') ? checkPrintArea(svg) : svg.match(/<image\b/g)?.length??0})
     }
     if (exportHwp) writeFileSync('result.hwp',doc.exportHwp())
     return content
@@ -29,5 +43,9 @@ if (reverse || existsSync('input.hwp')) {
   const after=inspect(reverse?'result.hwp':'result.hwpx')
   if(!before.some(p=>p.text)||JSON.stringify(before)!==JSON.stringify(after)) throw Error('conversion changed content')
 } else {
-  inspect('result.hwpx')
+  const pages = inspect('result.hwpx')
+  if (existsSync('input.html')) {
+    const expected = readFileSync('input.html','utf8').match(/<img /g)?.length ?? 0
+    if (pages.reduce((total,p)=>total+p.images,0) !== expected) throw Error('Lost image')
+  }
 }
