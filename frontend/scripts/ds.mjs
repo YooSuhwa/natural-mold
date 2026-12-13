@@ -11,7 +11,8 @@ const read = (file) => readFileSync(root + file, 'utf8')
 const registry = (name) => JSON.parse(read('frontend/scripts/design/' + name + '.json'))
 const components = registry('components'),
   templates = registry('templates')
-const examples = read('frontend/scripts/design/examples.tsx')
+const examplesPath = 'frontend/scripts/design/examples.tsx'
+const examples = ts.createSourceFile(examplesPath, read(examplesPath), ts.ScriptTarget.Latest, true)
 const tokens = Object.entries(JSON.parse(read('packages/design-tokens/tokens.yaml'))).flatMap(
   ([scope, values]) => Object.entries(values).map(([name, value]) => ({ name, scope, value })),
 )
@@ -41,9 +42,16 @@ function lookup({ name, module, ...notes }) {
 }
 function template(t) {
   assert(existsSync(root + t.example), t.example)
-  const sample = examples.split('// ' + t.id + '\n')[1]?.split('\n// ')[0]
-  assert(sample?.includes('export function '), t.id)
-  return [...Object.values(t), 'frontend/scripts/design/examples.tsx', sample].join('\n')
+  const name = t.id[0].toUpperCase() + t.id.slice(1) + 'Example'
+  const matches = examples.statements.filter(
+    (node) =>
+      ts.isFunctionDeclaration(node) &&
+      node.name?.text === name &&
+      node.body &&
+      node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword),
+  )
+  assert.equal(matches.length, 1, name)
+  return [...Object.values(t), examplesPath, matches[0].getText(examples), ''].join('\n')
 }
 const match = (row, key) => key && JSON.stringify(row).toLowerCase().includes(key.toLowerCase())
 function show(lines) {

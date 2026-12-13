@@ -564,7 +564,6 @@
 
   .auth-login-renderer-frame {
     color-scheme: inherit;
-    /* The Studio camera leaves extra space on the left for the waving hand. */
     transform: translateX(-2.5%);
     position: absolute;
     inset: 0;
@@ -903,7 +902,6 @@
 }
 
 @layer utilities {
-  /* Reflow the same cells so sorting, selection and actions survive resizing. */
   @container (width < 56rem) {
     table[data-compact-rows] {
       display: block;

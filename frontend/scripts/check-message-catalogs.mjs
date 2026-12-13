@@ -39,7 +39,6 @@ function compatible(left,right){
   for(const [name,type] of left){
     const other=right.get(name)
     if(type===other)continue
-    // A bare number in Korean can correspond to a plural in English.
     if([type,other].sort().join(',')===[TYPE.argument,TYPE.number].sort().join(','))continue
     return false
   }

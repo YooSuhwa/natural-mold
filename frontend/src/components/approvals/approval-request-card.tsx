@@ -193,7 +193,6 @@ function RequestFields({
   }
   const built = build()
   const single = !!onlyAction && !room
-  // Require a final review for masked or unidentifiable targets, even for one action.
   const direct =
     single &&
     request.kind === 'tool' &&

@@ -1,4 +1,3 @@
-// This function runs directly in Chromium. Do not capture Node-side values.
 export function inspectDesign(root: HTMLElement | SVGElement) {
   const targetSize = matchMedia('(pointer: coarse)').matches ? 44 : 24
   const fonts = new Set<number>()
@@ -16,7 +15,6 @@ export function inspectDesign(root: HTMLElement | SVGElement) {
     )
       continue
     const style = getComputedStyle(node)
-    // Base UI mirrors a visible control in a clipped native input for form submission.
     if (node.matches('input[aria-hidden="true"][tabindex="-1"]') && style.clipPath === 'inset(50%)')
       continue
     const rect = node.getBoundingClientRect()
@@ -49,8 +47,6 @@ export function inspectDesign(root: HTMLElement | SVGElement) {
           (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim(),
         )
       if (inlineLink) continue
-      // A scrolled-out control behind the fixed header cannot collide with it.
-      // Keep checking its intrinsic size and horizontal clipping, even off screen.
       const { left, right, top, bottom } = rect
       const visible = { left, right, top, bottom }
       let scroll: Element | null = null
@@ -76,14 +72,11 @@ export function inspectDesign(root: HTMLElement | SVGElement) {
       if (!node.matches(':disabled,[aria-disabled=true]') && style.pointerEvents !== 'none') {
         for (const prior of targets) {
           if (prior.node.contains(node)) continue
-          // Inside one scrolling panel a collision remains when scrolled into view.
-          // Across panels only the parts visible through both clips can overlap.
           const samePanel = scroll === prior.scroll
           const a = samePanel ? rect : visible
           const b = samePanel ? prior.rect : prior.visible
           const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left)
           const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
-          // Adjacent controls may share the one-pixel stroke at their boundary.
           if (overlapX > 1 && overlapY > 1)
             failures.add(
               'overlapping targets ' +

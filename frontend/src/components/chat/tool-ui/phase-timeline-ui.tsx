@@ -114,7 +114,6 @@ export function BuilderTimeline({
   )
 }
 
-// The timeline stays registered so restored tool calls never fall back to raw arguments.
 export function PhaseTimelineToolUI(
   _props: ToolCallMessagePartProps<{ todos?: unknown }, unknown>,
 ) {

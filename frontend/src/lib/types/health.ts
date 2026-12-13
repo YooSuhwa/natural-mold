@@ -14,7 +14,6 @@ export interface HealthCheckEntry {
   name?: string | null
 }
 
-// A target can exist before its first check. History entries always have a timestamp.
 export type HealthSummaryEntry = Omit<HealthCheckEntry, 'id' | 'status' | 'checked_at'> & {
   status: HealthStatus | null
   checked_at: string | null

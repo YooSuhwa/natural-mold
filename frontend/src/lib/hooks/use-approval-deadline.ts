@@ -9,8 +9,6 @@ interface DeadlineOptions {
   active?: boolean
 }
 
-// The server owns expiration. A missing optional time has no timer and a
-// required but unverified deadline (null) cannot authorize a response.
 export function parseDeadline(value: string | null | undefined) {
   if (
     !value ||

@@ -122,7 +122,6 @@ test.describe('Skill state filters', () => {
     await expect(page.getByRole('button', { name: '공개됨 3개' })).toBeVisible()
     await expect(page.getByRole('button', { name: '로컬/초안 1개' })).toBeVisible()
 
-    // Populated tables expose selection and sorting targets that are absent from the empty state.
     const viewport = page.viewportSize()
     const table = page.locator('table[data-compact-rows]')
     const selectAll = table.getByRole('checkbox').first()

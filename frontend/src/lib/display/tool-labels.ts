@@ -2,8 +2,6 @@ import { redactSensitiveText } from '@/lib/chat/sensitive-display'
 
 type Catalog = (key: string) => string
 
-// Only these fields may be previewed for a personal request.
-// Project requests use a separate allowlist and never display arguments.
 const fields = {
   send_to_conversation: [],
   gmail_send: ['to', 'subject'],
@@ -40,7 +38,6 @@ function actionKey(name?: string): Action | 'unknown' {
   return name && Object.hasOwn(fields, name) ? (name as Action) : 'unknown'
 }
 
-// Keep administrator-defined names distinct when changing permissions.
 export function permissionToolName(name: string, t: Catalog): string {
   return actionKey(name) === 'unknown' ? name : describeTool(name, t).display_name
 }

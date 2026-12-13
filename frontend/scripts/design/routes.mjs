@@ -14,8 +14,6 @@ function pagePaths(files, separator) {
   return pages
 }
 
-// On the first introduction of the registry, only routes already present at
-// the comparison revision may be grandfathered in. From then on it can shrink.
 export function existingAtBase(root, base) {
   assert.match(base, /^[0-9a-f]{40}$/)
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })

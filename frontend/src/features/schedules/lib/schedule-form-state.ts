@@ -40,7 +40,6 @@ const offsetSuffix = /(?:Z|[+-]\d\d:?\d\d)$/i
 
 export function scheduleInstant(value: string, timeZone: string) {
   if (offsetSuffix.test(value)) return new Date(value)
-  // The scheduler interprets a legacy one-time value in the trigger's own zone.
   const local = value.replace(' ', 'T')
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(local)) return new Date(NaN)
   try {
@@ -53,7 +52,6 @@ export function scheduleInstant(value: string, timeZone: string) {
   }
 }
 
-// The API serializes the separate database end_at in UTC without an offset.
 export function scheduleEndLocal(value: string | null | undefined, timeZone: string) {
   return value ? toDateTimeLocal(offsetSuffix.test(value) ? value : value + 'Z', timeZone) : ''
 }

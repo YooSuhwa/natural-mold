@@ -3,7 +3,6 @@ import { parseDeadline } from './hooks/use-approval-deadline'
 type Notice = 'arrival' | 'minute' | 'urgent' | 'elapsed'
 type RequestClock = { id: string; expires_at: string }
 
-// Only keep IDs and the last threshold reached for this organization and session.
 export function approvalNotices(seen: Map<string, number>, list: RequestClock[], now: number) {
   const notices = new Set<Notice>()
   for (const request of list) {
@@ -20,7 +19,6 @@ export function approvalNotices(seen: Map<string, number>, list: RequestClock[],
   return [...notices]
 }
 
-// No request data crosses tabs. Every receiver checks its own server session.
 const name = 'moldy:approvals-changed'
 export function notifyApprovals(reason: 'arrival' | 'decision') {
   if (typeof window === 'undefined') return

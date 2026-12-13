@@ -9,8 +9,6 @@ interface Question {
   confirmLabel: string
 }
 
-// Keep the decision at the call site. A second request must never replace the
-// pending target, and leaving its scope cancels the outstanding promise.
 export function useConfirmDialog(scope?: string | null) {
   const t = useTranslations('common')
   const [question, setQuestion] = useState<Question | null>(null)

@@ -7,7 +7,6 @@ import type { ApprovalView, InboxDecision } from '@/lib/types/approval'
 import { useDecideApproval } from './use-approvals'
 import { useApprovalDeadline, parseDeadline } from './use-approval-deadline'
 
-// Mount per request version. Only the server can settle or expire a request.
 export function useRequestDecision(request: ApprovalView, checkingAccess = false) {
   const client = useQueryClient()
   const decision = useDecideApproval()
@@ -48,7 +47,6 @@ export function useRequestDecision(request: ApprovalView, checkingAccess = false
           setAccepted(true)
           options.onSuccess?.()
         },
-        // useDecideApproval waits for a server refetch before allowing another attempt.
         onError: (error) => {
           sent.current = false
           const choice = decisions.length === 1 ? decisions[0] : undefined

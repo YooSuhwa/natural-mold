@@ -42,8 +42,6 @@ export function SkillsPageClient() {
   const { view, update, input, setInput, setComposing, remember, reset } = useSkillListState()
   const { kind: activeTab, state: stateFilter } = view
   const normalizedSearch = view.search.trim().toLowerCase()
-  // Both lists are unpaginated. Server q matches names only, so apply the same
-  // full-text predicate to counts and rows within the user's visible set.
   const { data: skills, isLoading, isError, error, refetch, isFetching } = useSkills()
   const [publishSkill, setPublishSkill] = useState<Skill | null>(null)
 

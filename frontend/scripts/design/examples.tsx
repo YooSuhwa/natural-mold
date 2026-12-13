@@ -1,6 +1,5 @@
 'use client'
 
-// Layout examples. Provide localized labels and authorized actions from the caller.
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -34,7 +33,6 @@ function Body({ content }: { content: Content }) {
   return <EmptyState kind={content.state} {...content.copy} />
 }
 
-// list
 export function ListExample(p: {
   title: string
   create?: ReactNode
@@ -72,7 +70,6 @@ export function ListExample(p: {
   )
 }
 
-// settings
 export function SettingsExample(p: {
   title: string
   section: string
@@ -133,7 +130,6 @@ export function SettingsExample(p: {
   )
 }
 
-// editor
 export function EditorExample(p: {
   title: string
   save: ReactNode
@@ -152,7 +148,6 @@ export function EditorExample(p: {
   )
 }
 
-// chat
 export function ChatExample(p: {
   title: string
   progress: string
@@ -173,7 +168,6 @@ export function ChatExample(p: {
   )
 }
 
-// wizard
 export function WizardExample(p: {
   title: string
   stepLabel: string
@@ -190,7 +184,6 @@ export function WizardExample(p: {
   )
 }
 
-// state
 export function StateExample(p: { title: string; content: Content }) {
   return (
     <PageShell title={p.title}>

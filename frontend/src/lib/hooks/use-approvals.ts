@@ -81,7 +81,6 @@ export function useDecideApproval() {
   return useMutation({
     mutationFn: async ({ id, decisions }: { id: string; decisions: InboxDecision[] }) => {
       const result = await approvalsApi.decide(id, decisions)
-      // Match approvals.service._status_for, including partially rejected batches.
       const expected = decisions.every((d) => d.type === 'reject')
         ? 'rejected'
         : decisions.some((d) => d.type === 'edit')

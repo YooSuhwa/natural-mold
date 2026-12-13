@@ -339,8 +339,6 @@ export class MoldyAgUiAgent extends HttpAgent {
               : message.content
                   .flatMap((part) => (part.type === 'text' ? [part.text] : []))
                   .join('\n')
-          // Keep the normalized command in this session only. An uncertain POST
-          // must reuse its run id and attachment references, never the new draft.
           let busy = false
           session.options.onSendFailure({
             id: command.runId,

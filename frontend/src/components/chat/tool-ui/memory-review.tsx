@@ -102,8 +102,6 @@ export function VerifiedMemoryChange({
   )
 }
 
-// Tool output is deliberately redacted. Resolve only journal pointers bound
-// to this message, this run and this public call, through the owning user API.
 export function MemoryReview({ toolCallId, running }: { toolCallId: string; running: boolean }) {
   const t = useTranslations('chat.memory')
   const { user, readOnlyConversation } = useAssistantThreadDynamicContext()

@@ -1,4 +1,3 @@
-// Match the bundled copy, never translate text a publisher or administrator edited.
 const systemSkills: Record<string, { name: string; description: string }> = {
   'docx-document': {
     name: 'DOCX Document',

@@ -21,7 +21,6 @@ table[data-compact-rows] [data-slot='checkbox']::after {
     min-block-size: 2.75rem;
   }
 }
-/* Scope new defaults to migrated surfaces, including their portals. */
 [data-moldy-pilot] {
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
@@ -116,7 +115,6 @@ table[data-compact-rows] [data-slot='checkbox']::after {
 [data-moldy-pilot='skills'] table {
   table-layout: auto;
 }
-/* Keep a compact mark inside the full keyboard and touch target. */
 [data-moldy-pilot='skills'] table [data-slot='checkbox'] {
   border: none;
   background: transparent;

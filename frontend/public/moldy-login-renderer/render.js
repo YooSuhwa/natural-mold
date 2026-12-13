@@ -22,8 +22,6 @@
     if (model.onDemandUntil < performance.now() + ms) model.requestLoginFrames(ms)
   }
 
-  // Keep the palms on the card edge as the shoulders move. Release each
-  // contact independently as the corresponding arm rises to wave or jump.
   function restPalm(hand, sign, raised) {
     hand[0] = sign * 0.68
     hand[1] = -0.46
@@ -35,7 +33,6 @@
     clearTimeout(restTimer)
     if (finished || document.hidden || model.eyesCovered) return
     if (model.visible && performance.now() >= model.onDemandUntil) {
-      // Sample the model's breathing at low frequency between interactions.
       if (model.nextBlink < 0.1) model.nextBlink = 0
       drawFor(model.nextBlink === 0 || model.blinkAt ? 380 : 30)
     }

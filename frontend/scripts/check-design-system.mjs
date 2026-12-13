@@ -119,7 +119,6 @@ const ZERO_TOLERANCE_RULES = [
   },
 ]
 
-// The migration inventory has a common review date. New exceptions require their own record.
 const legacyReview = {
   owner: 'Frontend design system maintainers',
   expires: '2027-03-31',

@@ -240,8 +240,6 @@ export function useAgUiHitlActions({
       if (!slot || readyBatchKey === null) return undefined
       if (slot.expiresAt !== undefined || slot.reason !== 'moldy.tool_approval')
         return slot.expiresAt
-      // Middleware may wrap a question without creating an approval request.
-      // A mixed batch still requires its server deadline.
       const payload = byId.get(id)
       const questionsOnly = payload?.action_requests.every((action, i) => {
         const review = payload.review_configs[i]

@@ -223,7 +223,6 @@ for (const file of files) {
     })
   }
 
-  // Direct children only. The browser check also covers composed, conditional headers.
   if (
     /<(?:PageShell|ResourcePage)\b[^<>]*>\s*<(?:h1\b|PageHeader\b(?![^<>]*\bheading=["']h2["']))/.test(
       text,

@@ -6,7 +6,6 @@ export type DesignRoute = {
   prepare?: (page: Page) => Promise<string>
 }
 
-// The tested destination must be a concrete URL for the registered page.
 export function designUrl(pattern: string, url: string) {
   const base = 'http://localhost'
   const target = new URL(url, base)
@@ -28,7 +27,6 @@ export function designUrl(pattern: string, url: string) {
   return url
 }
 
-// Keep setup local to the test. Dynamic routes must return a real seeded URL.
 export const designRoutes: readonly DesignRoute[] = [
   { route: '/skills', ready: '[data-empty-kind="first-use"], table tbody tr' },
   { route: '/approvals', ready: '[role="tabpanel"] > :is(p, ul)' },

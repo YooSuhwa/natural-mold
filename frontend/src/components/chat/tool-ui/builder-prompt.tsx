@@ -1,7 +1,6 @@
 import buildStyle from '@/components/chat/builder.module.css'
 import { useTranslations } from 'next-intl'
 
-// Keep the stored prompt and the parser's section names intact.
 const headings = new Set([
   'Role',
   'Language Rule',

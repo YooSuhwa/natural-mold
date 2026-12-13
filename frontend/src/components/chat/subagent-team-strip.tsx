@@ -83,8 +83,6 @@ export function SubagentTeamStrip({
 
   const names = conversationId ? subagentNames[conversationId] : undefined
   const labels = childTaskLabels(tasks, names)
-  // A persisted task supersedes its live projection. A call id alone
-  // cannot identify an AG-UI child across separate turns.
   const taskIds = new Set(tasks.map((task) => task.id))
   const legacyCalls = new Set(tasks.map((task) => task.tool_call_id))
   const transient = allowLegacy
