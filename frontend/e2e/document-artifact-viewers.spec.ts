@@ -770,6 +770,11 @@ test.describe('Document artifact viewers', () => {
             : ['서울 120건', '서울 130건']
       await open.click()
       await modal.locator('input[value="' + before + '"]').fill(after)
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 850 })
+        await expect(modal.locator('input[value="' + after + '"]')).toBeVisible()
+        expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      }
       await modal.getByRole('button', { name: '변경 검토' }).click()
       await expect(modal.getByText(after, { exact: true })).toBeVisible({ timeout: 30000 })
       await modal.getByRole('button', { name: '저장 확정' }).click()

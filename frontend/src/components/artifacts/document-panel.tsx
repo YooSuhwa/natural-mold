@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { ConvertDocument } from './convert-document'
-import { FieldEditor } from './field-editor'
+import { FieldEditor, FieldEditorHost } from './field-editor'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { useWorkingDocument } from '@/lib/hooks/use-working-document'
@@ -30,7 +30,7 @@ export function DocumentEditorHost({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<OpenDocument | null>(null)
   return (
     <EditorContext.Provider value={setCurrent}>
-      {children}
+      <FieldEditorHost>{children}</FieldEditorHost>
       <ActiveEditor current={current} setCurrent={setCurrent} />
     </EditorContext.Provider>
   )

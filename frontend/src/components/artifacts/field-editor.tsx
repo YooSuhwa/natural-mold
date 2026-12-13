@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
@@ -37,25 +37,26 @@ type Props = {
   onSaved?: (id: string, version: string, number: number) => void
 }
 
+type Active = Pick<Props, 'target' | 'onSaved'> & { draft: Draft; title: string }
+const FieldsContext = createContext<((next: Active) => void) | null>(null)
+
+export function FieldEditorHost({ children }: { children: ReactNode }) {
+  const [current, setCurrent] = useState<Active | null>(null)
+  return (
+    <FieldsContext.Provider value={setCurrent}>
+      {children}
+      {current && <FieldsDialog {...current} reset={() => setCurrent(null)} />}
+    </FieldsContext.Provider>
+  )
+}
+
 export function FieldEditor({ artifact, target, upload, onSaved }: Props) {
   const t = useTranslations('chat.documentRevision')
   const flags = editorFor(useDocumentCapabilities(true).data, artifact.extension ?? '')
   const cache = useQueryClient()
   const copyKey = useRef<string | null>(null)
-  const key = useRef<string | null>(null)
-  const [draft, setDraft] = useState<Draft | null>(null)
-  const [changes, setChanges] = useState<Record<number, string>>({})
-  const [review, setReview] = useState<RevisionProposal | null>(null)
-  const [discard, setDiscard] = useState(false)
-  const edited =
-    draft?.fields.filter((f) => f.index in changes && f.value !== changes[f.index]) ?? []
-  function reset() {
-    setReview(null)
-    setDraft(null)
-    setChanges({})
-    setDiscard(false)
-    key.current = null
-  }
+  const host = useContext(FieldsContext)
+  const [local, setLocal] = useState<Active | null>(null)
   async function open() {
     let selected = artifact
     const signal = new AbortController().signal
@@ -80,12 +81,50 @@ export function FieldEditor({ artifact, target, upload, onSaved }: Props) {
     )
     if (result.sha256 !== selected.sha256 || result.version_id !== selected.version_id)
       throw Error('Version mismatch')
-    setDraft({ ...result, id: selected.id })
+    return { ...result, id: selected.id }
   }
+  const action = useMutation({ mutationFn: open })
+  if (
+    !flags?.operations.includes('field_edit') ||
+    artifact.size_bytes > flags.max_bytes ||
+    (!upload && artifact.conversation_id !== target)
+  )
+    return null
+  const error =
+    action.error instanceof ApiError && action.error.message === 'PDF_NO_TEXT'
+      ? t('pdfNoText')
+      : t('openFailed')
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={action.isPending}
+        onClick={() =>
+          action.mutate(undefined, {
+            onSuccess: (draft) =>
+              (host ?? setLocal)({ draft, target, onSaved, title: artifact.display_name }),
+          })
+        }
+      >
+        {upload ? t('editCopy') : t('editFields')}
+      </Button>
+      {action.isError && <p role="alert">{error}</p>}
+      {local && <FieldsDialog {...local} reset={() => setLocal(null)} />}
+    </>
+  )
+}
+
+function FieldsDialog({ draft, target, onSaved, title, reset }: Active & { reset: () => void }) {
+  const t = useTranslations('chat.documentRevision')
+  const cache = useQueryClient()
+  const key = useRef<string | null>(null)
+  const [changes, setChanges] = useState<Record<number, string>>({})
+  const [review, setReview] = useState<RevisionProposal | null>(null)
+  const [discard, setDiscard] = useState(false)
+  const edited = draft.fields.filter((f) => f.index in changes && f.value !== changes[f.index])
   const action = useMutation({
-    mutationFn: async (op: 'open' | 'review' | 'commit' | 'cancel') => {
-      if (op === 'open') return open()
-      if (!draft) return
+    mutationFn: async (op: 'review' | 'commit' | 'cancel') => {
       if (op === 'review') {
         key.current ??= crypto.randomUUID()
         const row = await apiFetch<RevisionProposal>(`/api/artifacts/${draft.id}/field-proposals`, {
@@ -128,114 +167,94 @@ export function FieldEditor({ artifact, target, upload, onSaved }: Props) {
     else if (discard) setDiscard(false)
     else reset()
   }
-  if (
-    !flags?.operations.includes('field_edit') ||
-    artifact.size_bytes > flags.max_bytes ||
-    (!upload && artifact.conversation_id !== target)
-  )
-    return null
   const error =
-    action.error instanceof ApiError && action.error.message === 'PDF_NO_TEXT'
-      ? t('pdfNoText')
-      : action.error instanceof ApiError && action.error.status === 409
-        ? t('conflict')
-        : draft
-          ? t('saveFailed')
-          : t('openFailed')
+    action.error instanceof ApiError && action.error.status === 409
+      ? t('conflict')
+      : t('saveFailed')
   return (
-    <>
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => action.mutate('open')}>
-        {upload ? t('editCopy') : t('editFields')}
-      </Button>
-      {!draft && action.isError && <p role="alert">{error}</p>}
-      {draft && (
-        <DialogShell
-          open
-          onOpenChange={(value) => {
-            if (!value) close()
-          }}
-          size="lg"
-        >
-          <DialogShell.Header
-            title={artifact.display_name}
-            description={discard ? t('dirty') : review ? t('review') : t('fieldHelp')}
-          />
-          <DialogShell.Body className="space-y-3">
-            {!discard &&
-              (review ? edited : draft.fields).map((f) => (
-                <label key={f.index} className="grid gap-1 text-sm">
-                  <span className="text-muted-foreground">
-                    {f.kind === 'pdf'
-                      ? t('pageLine', { page: f.page, content: f.value })
-                      : f.kind === 'number'
-                        ? t('numericAddress', { sheet: f.sheet, address: f.address })
-                        : f.kind === 'word'
-                          ? t('wordAddress', { run: f.run })
-                          : f.kind === 'slide'
-                            ? t('slideAddress', { slide: f.slide, run: f.run })
-                            : f.kind === 'cell'
-                              ? t('cellAddress', { table: f.table, row: f.row, column: f.column })
-                              : null}
-                  </span>
-                  {f.kind === 'pdf' ? (
-                    review ? (
-                      <strong>{t('highlight')}</strong>
-                    ) : (
-                      <input
-                        aria-label={t('pageLine', { page: f.page, content: f.value })}
-                        type="checkbox"
-                        disabled={busy}
-                        checked={changes[f.index] === 'highlight'}
-                        onChange={(e) => {
-                          key.current = null
-                          setChanges({
-                            ...changes,
-                            [f.index]: e.target.checked ? 'highlight' : f.value,
-                          })
-                        }}
-                      />
-                    )
-                  ) : review ? (
-                    <span className="break-words">
-                      <del>{f.value || t('emptyCell')}</del> →{' '}
-                      <strong>{changes[f.index] || t('emptyCell')}</strong>
-                    </span>
-                  ) : (
-                    <Input
-                      disabled={busy}
-                      maxLength={
-                        f.kind === 'cell' ? 45 : f.kind === 'slide' ? f.value.length : 1000
-                      }
-                      value={changes[f.index] ?? f.value}
-                      onChange={(e) => {
-                        key.current = null
-                        setChanges({ ...changes, [f.index]: e.target.value })
-                      }}
-                    />
-                  )}
-                </label>
-              ))}
-            {action.isError && <p role="alert">{error}</p>}
-          </DialogShell.Body>
-          <DialogShell.Footer>
-            <Button variant="outline" disabled={busy} onClick={close}>
-              {discard ? t('keepEditing') : t('cancel')}
-            </Button>
-            {discard ? (
-              <Button variant="destructive" onClick={reset}>
-                {t('discard')}
-              </Button>
-            ) : (
-              <Button
-                disabled={busy || !edited.length || edited.length > 20}
-                onClick={() => action.mutate(review ? 'commit' : 'review')}
-              >
-                {review ? t('confirm') : t('review')}
-              </Button>
-            )}
-          </DialogShell.Footer>
-        </DialogShell>
-      )}
-    </>
+    <DialogShell
+      open
+      onOpenChange={(value) => {
+        if (!value) close()
+      }}
+      size="lg"
+    >
+      <DialogShell.Header
+        title={title}
+        description={discard ? t('dirty') : review ? t('review') : t('fieldHelp')}
+      />
+      <DialogShell.Body className="space-y-3">
+        {!discard &&
+          (review ? edited : draft.fields).map((f) => (
+            <label key={f.index} className="grid gap-1 text-sm">
+              <span className="text-muted-foreground">
+                {f.kind === 'pdf'
+                  ? t('pageLine', { page: f.page, content: f.value })
+                  : f.kind === 'number'
+                    ? t('numericAddress', { sheet: f.sheet, address: f.address })
+                    : f.kind === 'word'
+                      ? t('wordAddress', { run: f.run })
+                      : f.kind === 'slide'
+                        ? t('slideAddress', { slide: f.slide, run: f.run })
+                        : f.kind === 'cell'
+                          ? t('cellAddress', { table: f.table, row: f.row, column: f.column })
+                          : null}
+              </span>
+              {f.kind === 'pdf' ? (
+                review ? (
+                  <strong>{t('highlight')}</strong>
+                ) : (
+                  <input
+                    aria-label={t('pageLine', { page: f.page, content: f.value })}
+                    type="checkbox"
+                    disabled={busy}
+                    checked={changes[f.index] === 'highlight'}
+                    onChange={(e) => {
+                      key.current = null
+                      setChanges({
+                        ...changes,
+                        [f.index]: e.target.checked ? 'highlight' : f.value,
+                      })
+                    }}
+                  />
+                )
+              ) : review ? (
+                <span className="break-words">
+                  <del>{f.value || t('emptyCell')}</del> →{' '}
+                  <strong>{changes[f.index] || t('emptyCell')}</strong>
+                </span>
+              ) : (
+                <Input
+                  disabled={busy}
+                  maxLength={f.kind === 'cell' ? 45 : f.kind === 'slide' ? f.value.length : 1000}
+                  value={changes[f.index] ?? f.value}
+                  onChange={(e) => {
+                    key.current = null
+                    setChanges({ ...changes, [f.index]: e.target.value })
+                  }}
+                />
+              )}
+            </label>
+          ))}
+        {action.isError && <p role="alert">{error}</p>}
+      </DialogShell.Body>
+      <DialogShell.Footer>
+        <Button variant="outline" disabled={busy} onClick={close}>
+          {discard ? t('keepEditing') : t('cancel')}
+        </Button>
+        {discard ? (
+          <Button variant="destructive" onClick={reset}>
+            {t('discard')}
+          </Button>
+        ) : (
+          <Button
+            disabled={busy || !edited.length || edited.length > 20}
+            onClick={() => action.mutate(review ? 'commit' : 'review')}
+          >
+            {review ? t('confirm') : t('review')}
+          </Button>
+        )}
+      </DialogShell.Footer>
+    </DialogShell>
   )
 }
