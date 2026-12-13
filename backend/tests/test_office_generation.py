@@ -151,8 +151,25 @@ async def test_real_structured_edit(client, request_body, monkeypatch, spec, ori
     assert proposed.status_code == 202, proposed.text
     row = proposed.json()
     confirmation = {k: row[k] for k in ("base_version_id", "request_id", "digest")}
-    commit = await client.post(url + f"/proposals/{row['proposal_id']}/commit", json=confirmation)
+    endpoint = url + f"/proposals/{row['proposal_id']}/commit"
+    alternate = os.getenv("TEST_PREVIOUS_OFFICE_IMAGE")
+    if alternate and alternate != settings.document_engine_image:
+        original_bytes = (await client.get(url + "/download")).content
+        with monkeypatch.context() as switched:
+            switched.setattr(settings, "document_engine_image", alternate)
+            conflict = await client.post(endpoint, json=confirmation)
+            assert conflict.status_code == 409 and "ENGINE_CHANGED" in conflict.text
+            assert (await client.get(url + "/download")).content == original_bytes
+            replay = await client.post(PATH, json={**request_body, "document": spec})
+            assert replay.status_code == 200 and replay.json() == result
+    commit = await client.post(endpoint, json=confirmation)
     assert commit.status_code == 201, commit.text
+    assert commit.json()["version_number"] == 2
+    if alternate and alternate != settings.document_engine_image:
+        with monkeypatch.context() as switched:
+            switched.setattr(settings, "document_engine_image", alternate)
+            retry = await client.post(endpoint, json=confirmation)
+            assert retry.status_code == 200 and retry.json() == commit.json()
     fresh = await client.get(
         url + "/edit-fields", params={"version_id": commit.json()["version_id"]}
     )

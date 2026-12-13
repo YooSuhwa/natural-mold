@@ -26,8 +26,8 @@ def check_web():
     return {"text": pin, "rhwp": RHWP, "protocol": 1}
 
 
-def qualify(office, hangul):
-    if not all(re.fullmatch("sha256:[a-f0-9]{64}", v) for v in (office, hangul)):
+def qualify(office, hangul, previous_office):
+    if not all(re.fullmatch("sha256:[a-f0-9]{64}", v) for v in (office, hangul, previous_office)):
         raise SystemExit("Local immutable image IDs required")
     env = dict(
         os.environ,
@@ -35,6 +35,7 @@ def qualify(office, hangul):
         PYTHON_DOTENV_DISABLED="1",
         TEST_DOCUMENT_ENGINE_IMAGE=office,
         TEST_HANGUL_IMAGE=hangul,
+        TEST_PREVIOUS_OFFICE_IMAGE=previous_office,
     )
     subprocess.run(
         [
@@ -90,7 +91,8 @@ def main():
             "hangul": os.environ["DOCUMENT_HANGUL_IMAGE"],
             "web": web,
         }
-    qualify(candidate["office"], candidate["hangul"])
+    previous_office = json.loads(old)["office"] if old else candidate["office"]
+    qualify(candidate["office"], candidate["hangul"], previous_office)
     if check_web() != web:
         raise SystemExit("Web package changed during validation")
     payload = (json.dumps(candidate, indent=2, sort_keys=True) + "\n").encode()
