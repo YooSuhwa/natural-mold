@@ -40,7 +40,7 @@ test('recovers a lost manual creation response and sends the first Assistant tur
 
   await page.goto('/agents/new/manual')
   await page.getByPlaceholder('에이전트 이름').fill(agentName)
-  const tab = page.getByRole('tabpanel', { name: '말로 고치기' })
+  const tab = page.getByRole('tabpanel', { name: '대화로 수정하기' })
   await tab.locator('textarea[data-moldy-composer-input="true"]').fill(text)
   await tab.getByRole('button', { name: '전송' }).click()
   await expect(page.getByRole('button', { name: '다시 시도', exact: true })).toBeVisible()

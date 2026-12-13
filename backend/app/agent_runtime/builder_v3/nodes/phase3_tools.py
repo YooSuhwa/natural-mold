@@ -103,9 +103,7 @@ async def phase3_approval(state: BuilderState) -> dict:
         tool_name=ToolNames.RECOMMENDATION_APPROVAL,
         phase_id=3,
         next_phase=4,
-        completion_message=(
-            "[Phase 3 완료] 도구 추천 승인됨. 이제 Phase 4: 미들웨어 추천을 시작하겠습니다."
-        ),
+        completion_message="[Phase 3 완료] 도구 추천 승인됨. 이제 실행 보조 기능을 추천할게요.",
         revision_default="다른 도구를 추천해주세요",
         clear_field="tools",
     )

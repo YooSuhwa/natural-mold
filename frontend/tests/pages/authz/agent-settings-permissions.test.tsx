@@ -98,7 +98,7 @@ function renderAs(data: unknown, error: unknown = null) {
 
 function expectEditor({ share, deploy }: { share: boolean; deploy: boolean }) {
   expect(screen.getByRole('button', { name: '저장' })).toBeInTheDocument()
-  expect(screen.getByRole('tab', { name: /말로 고치기/ })).toBeInTheDocument()
+  expect(screen.getByRole('tab', { name: /대화로 수정하기/ })).toBeInTheDocument()
   expect(screen.getByTestId('agent-settings-form')).not.toBeDisabled()
   expect(screen.getByDisplayValue('Test Agent')).not.toHaveAttribute('readonly')
   expect(!!screen.queryByRole('button', { name: '에이전트 공유' })).toBe(share)
@@ -137,7 +137,7 @@ describe('agent settings per permission level (plan 13.9)', () => {
     expect(screen.queryByRole('button', { name: '저장' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('에이전트 더 보기')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '에이전트 공유' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('tab', { name: /말로 고치기/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /대화로 수정하기/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: /API/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: /테스트/ })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /시작 질문/ })).toHaveAttribute('aria-selected', 'true')

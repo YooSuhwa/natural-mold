@@ -69,7 +69,7 @@ for (const failures of [1, 3]) {
     const review = page.locator('[data-variant]').filter({ hasText: '· 검토 필요' })
     await expect(review.getByText('도구 추천', { exact: true })).toBeVisible()
     await page.reload()
-    for (const title of ['도구 추천', '실행 규칙 추천', '시스템 프롬프트']) {
+    for (const title of ['도구 추천', '실행 보조 기능 추천', '시스템 프롬프트']) {
       await expect(review.getByText(title, { exact: true })).toBeVisible()
       const [resume] = await Promise.all([
         page.waitForResponse(

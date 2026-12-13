@@ -1771,7 +1771,7 @@
     "noSearchResults": "No search results.",
     "empty": {
       "title": "Create your first agent",
-      "description": "Choose how you want to start from the cards above."
+      "description": "Start a chat, set up an agent manually, or choose a template."
     },
     "usageSummary": {
       "title": "Usage this month",
@@ -2033,7 +2033,7 @@
       "back": "Back",
       "moreActions": "More agent actions",
       "tabHelp": {
-        "fix": "Describe the changes you want and review the result.",
+        "fix": "Type the changes you want in the chat and review the result.",
         "test": "Try a conversation to see how the agent responds.",
         "opener": "These questions help people start a conversation.",
         "schedule": "Choose when and how the agent runs automatically.",
@@ -2055,7 +2055,7 @@
         "assistant": "AI Assistant",
         "form": "Form",
         "visual": "Visual",
-        "fix": "Edit with AI",
+        "fix": "Edit by chat",
         "test": "Test",
         "opener": "Conversation starters",
         "schedule": "Schedules",
@@ -2243,8 +2243,9 @@
       "noSkills": "No skills registered. Add one from {link}.",
       "skillsLink": "Skill Management",
       "middlewares": "Middleware",
-      "noMiddlewares": "No execution rules are available.",
-      "middlewaresLoading": "Loading execution rules…",
+      "middlewaresHelp": "Add features that work while the agent runs, such as conversation summaries, privacy protection, or tool retries.",
+      "noMiddlewares": "No middleware is available.",
+      "middlewaresLoading": "Loading middleware…",
       "trigger": {
         "title": "Trigger",
         "active": "Active",
@@ -2361,7 +2362,7 @@
         "subagents": "Sub-agents",
         "toolbox": "Toolbox",
         "skills": "Skills",
-        "middlewares": "Middlewares",
+        "middlewares": "Middleware",
         "schedule": "Schedule"
       },
       "editDialog": {
@@ -2421,10 +2422,10 @@
       },
       "addMiddlewaresDialog": {
         "title": "Add middleware",
-        "description": "Choose middleware for this agent.",
-        "searchPlaceholder": "Search execution rules",
+        "description": "Choose features to use while the agent runs, such as conversation summaries and tool retries.",
+        "searchPlaceholder": "Search middleware",
         "noResults": "No Results",
-        "selectedEmpty": "No execution rules selected.",
+        "selectedEmpty": "No middleware selected.",
         "current": "Current ({count})",
         "available": "Available",
         "empty": "No items yet.",
@@ -2442,7 +2443,7 @@
         "missing": "It is not in the middleware list, so its saved setting is not used when the agent runs. Remove it.",
         "missingShort": "Not in list",
         "loadFailed": "Could not load the middleware list.",
-        "selectToPreview": "Select an execution rule to preview it.",
+        "selectToPreview": "Select middleware to preview it.",
         "configSchema": "Config Schema",
         "providerOnly": "{provider} only",
         "add": "Add",
@@ -2547,7 +2548,7 @@
       "emptyState": "What would you like to change?",
       "fixHeroTitle": "Edit {agentName}",
       "fixHeroTitleNew": "Edit new agent",
-      "fixHeroSubtitle": "Describe what you'd like to change.",
+      "fixHeroSubtitle": "Pick an example to fill in the chat box.",
       "inputPlaceholder": "Describe what you want to change",
       "send": "Send",
       "toast": {
@@ -3702,7 +3703,7 @@
       "approveAndContinue": "Approve And Continue",
       "draftModel": "Model",
       "defaultModel": "Default model at creation",
-      "draftAvailability": "If the selected model is unavailable, a different model may be used. Unavailable rules are left out.",
+      "draftAvailability": "If the selected model is unavailable, a different model may be used. Unavailable middleware is left out.",
       "emptyPrompt": "No instructions",
       "finalHint": "Choose Approve and create to create this agent, or Request revision to make changes.",
       "draftTools": "{count} draft tools",

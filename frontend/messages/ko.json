@@ -1771,7 +1771,7 @@
     "noSearchResults": "검색 결과가 없습니다.",
     "empty": {
       "title": "첫 에이전트를 만들어보세요",
-      "description": "위 카드에서 원하는 방식을 선택하세요."
+      "description": "대화로 만들기, 직접 만들기, 템플릿으로 만들기 중 하나를 선택해 주세요."
     },
     "usageSummary": {
       "title": "이번 달 사용량",
@@ -1933,7 +1933,7 @@
         "description": "최적 도구 선정"
       },
       "phase4": {
-        "label": "실행 규칙 추천",
+        "label": "실행 보조 기능 추천",
         "description": "안정성 계층 구성"
       },
       "phase5": {
@@ -1966,7 +1966,7 @@
       "intentUseCases": "사용 사례",
       "intentCapabilities": "필수 기능",
       "toolRecommendation": "추천 도구",
-      "middlewareRecommendation": "추천 실행 규칙",
+      "middlewareRecommendation": "추천 실행 보조 기능",
       "toolReason": "선정 이유",
       "configComplete": "에이전트 구성 완료",
       "draftName": "이름",
@@ -1975,7 +1975,7 @@
       "draftModel": "모델",
       "draftTaskType": "핵심 작업",
       "includedTools": "포함된 도구 ({count}개)",
-      "includedMiddlewares": "포함된 실행 규칙 ({count}개)",
+      "includedMiddlewares": "포함된 실행 보조 기능 ({count}개)",
       "viewSystemPrompt": "시스템 프롬프트 보기",
       "createAgent": "에이전트 생성",
       "error": {
@@ -1991,7 +1991,7 @@
     },
     "conversational": {
       "welcomeTitle": "자연어로 에이전트 만들기",
-      "welcomeDescription": "만들고 싶은 에이전트를 자연어로 설명해주세요. 8단계로 함께 만들어나갑니다 — 의도 분석, 도구 추천, 실행 규칙, 시스템 프롬프트, 이미지 생성을 한 번에.",
+      "welcomeDescription": "만들고 싶은 에이전트를 자연어로 설명해주세요. 8단계로 함께 만들어나갑니다 — 의도 분석, 도구 추천, 실행 보조 기능, 시스템 프롬프트, 이미지 생성을 한 번에.",
       "example": "예: \"인터넷 검색하는 에이전트를 만들어줘\", \"매일 아침 9시 주식 시세 알려주는 에이전트 만들어줘\"",
       "back": "뒤로 가기",
       "sessionLabel": "세션 #{id}",
@@ -2033,7 +2033,7 @@
       "back": "돌아가기",
       "moreActions": "에이전트 더 보기",
       "tabHelp": {
-        "fix": "바꾸고 싶은 내용을 말하고 수정 결과를 확인하세요.",
+        "fix": "바꾸고 싶은 내용을 채팅창에 입력하고 수정 결과를 확인해 주세요.",
         "test": "직접 대화해 에이전트가 어떻게 답하는지 확인하세요.",
         "opener": "대화를 시작할 때 선택할 수 있는 예시 질문이에요.",
         "schedule": "에이전트가 자동으로 실행될 시간이나 조건을 정해요.",
@@ -2055,7 +2055,7 @@
         "assistant": "AI Assistant",
         "form": "폼",
         "visual": "비주얼",
-        "fix": "말로 고치기",
+        "fix": "대화로 수정하기",
         "test": "테스트",
         "opener": "시작 질문",
         "schedule": "예약 실행",
@@ -2205,11 +2205,11 @@
       "modelConfig": "모델 설정",
       "modelDialogTitle": "모델 설정",
       "addTool": "도구",
-      "addMiddleware": "실행 규칙",
+      "addMiddleware": "실행 보조 기능",
       "toolsEmpty": "연결된 도구 없음",
-      "middlewaresEmpty": "연결된 실행 규칙 없음",
+      "middlewaresEmpty": "연결된 실행 보조 기능 없음",
       "addToolDialogTitle": "도구 추가",
-      "addMiddlewareDialogTitle": "실행 규칙 추가",
+      "addMiddlewareDialogTitle": "실행 보조 기능 추가",
       "selectedCount": "{count}개 선택됨",
       "openerTitle": "시작 질문",
       "openerDescription": "사용자가 대화를 시작할 수 있는 예시 질문을 설정하세요",
@@ -2242,9 +2242,10 @@
       "skills": "연결된 스킬",
       "noSkills": "등록된 스킬이 없습니다. {link}에서 추가해주세요.",
       "skillsLink": "스킬 관리",
-      "middlewares": "실행 규칙",
-      "noMiddlewares": "사용 가능한 실행 규칙이 없습니다.",
-      "middlewaresLoading": "실행 규칙 목록을 불러오는 중...",
+      "middlewares": "실행 보조 기능",
+      "middlewaresHelp": "대화 자동 요약, 개인정보 보호, 도구 재시도 등 에이전트가 작업할 때 쓸 기능을 추가해요.",
+      "noMiddlewares": "사용할 수 있는 실행 보조 기능이 없어요.",
+      "middlewaresLoading": "실행 보조 기능 목록을 불러오는 중...",
       "trigger": {
         "title": "자동 실행 (트리거)",
         "active": "활성",
@@ -2361,7 +2362,7 @@
         "subagents": "Sub-agents",
         "toolbox": "Toolbox",
         "skills": "Skills",
-        "middlewares": "Middlewares",
+        "middlewares": "실행 보조 기능",
         "schedule": "Schedule"
       },
       "editDialog": {
@@ -2394,8 +2395,8 @@
       },
       "middlewares": {
         "add": "추가",
-        "empty": "연결된 실행 규칙 없음",
-        "remove": "실행 규칙 제거"
+        "empty": "연결된 실행 보조 기능 없음",
+        "remove": "실행 보조 기능 제거"
       },
       "addToolsDialog": {
         "title": "워크스페이스 도구 추가",
@@ -2420,17 +2421,17 @@
         "addCount": "추가 ({count})"
       },
       "addMiddlewaresDialog": {
-        "title": "실행 규칙 추가",
-        "description": "에이전트에 적용할 실행 규칙을 선택하세요.",
-        "searchPlaceholder": "실행 규칙 검색...",
+        "title": "실행 보조 기능 추가",
+        "description": "에이전트가 작업할 때 사용할 기능을 선택해 주세요. 대화 자동 요약이나 도구 재시도 등을 추가할 수 있어요.",
+        "searchPlaceholder": "실행 보조 기능 검색...",
         "noResults": "검색 결과 없음",
-        "selectedEmpty": "선택된 실행 규칙이 없습니다.",
+        "selectedEmpty": "선택한 실행 보조 기능이 없어요.",
         "current": "현재 선택 ({count})",
         "available": "추가 가능",
-        "empty": "표시할 실행 규칙이 없습니다.",
+        "empty": "표시할 실행 보조 기능이 없어요.",
         "remove": "제거",
         "removeNamed": "{name} 제거",
-        "superseded": "가드레일로 대체됐습니다. 가드레일이 같은 값을 검사하면 이 실행 규칙은 실행되지 않습니다.",
+        "superseded": "가드레일이 같은 값을 검사하면 이 보조 기능은 작동하지 않아요.",
         "disabled": "더 이상 실행되지 않습니다. 제거해 주세요.",
         "disabledReason": {
           "host_execution": "서버에서 명령을 실행하는 기능이라 막았습니다. 제거해 주세요.",
@@ -2439,10 +2440,10 @@
           "test_only": "테스트용 기능이라 실행되지 않습니다. 제거해 주세요."
         },
         "disabledShort": "실행 안 됨",
-        "missing": "실행 규칙 목록에 없는 항목이라 저장된 설정이 에이전트 실행에 쓰이지 않습니다. 제거해 주세요.",
+        "missing": "실행 보조 기능 목록에 없는 항목이라 저장한 설정을 적용할 수 없어요. 제거해 주세요.",
         "missingShort": "목록에 없음",
-        "loadFailed": "실행 규칙 목록을 불러오지 못했습니다.",
-        "selectToPreview": "미리보기할 실행 규칙을 선택하세요",
+        "loadFailed": "실행 보조 기능 목록을 불러오지 못했어요.",
+        "selectToPreview": "미리 볼 실행 보조 기능을 선택해 주세요.",
         "configSchema": "설정 스키마",
         "providerOnly": "{provider} 전용",
         "add": "추가",
@@ -2525,7 +2526,7 @@
     },
     "fix": {
       "triggerButton": "AI로 수정하기",
-      "title": "말로 고치기",
+      "title": "대화로 수정하기",
       "description": "대화로 \"{agentName}\" 에이전트를 수정합니다. 프롬프트, 도구, 모델을 자유롭게 변경해보세요.",
       "emptyState": "어떻게 수정할까요?",
       "badge": {
@@ -2547,7 +2548,7 @@
       "emptyState": "어떻게 수정할까요?",
       "fixHeroTitle": "{agentName} 수정",
       "fixHeroTitleNew": "새 에이전트 수정",
-      "fixHeroSubtitle": "자연어로 에이전트를 수정하세요",
+      "fixHeroSubtitle": "예시를 누르면 채팅창에 입력돼요.",
       "inputPlaceholder": "수정 요청을 입력하세요...",
       "send": "전송",
       "toast": {
@@ -3682,7 +3683,7 @@
         "ErrorHandling": "오류 처리",
         "Constraints": "제약 조건",
         "OutofScope": "범위 밖의 요청",
-        "Middleware": "실행 규칙"
+        "Middleware": "실행 보조 기능"
       },
       "placeholder": "수정 의견을 입력하세요...",
       "shortPlaceholder": "수정 의견을 입력하세요",
@@ -3702,11 +3703,11 @@
       "approveAndContinue": "승인하고 진행",
       "draftModel": "모델",
       "defaultModel": "만들 때 설정된 기본 모델",
-      "draftAvailability": "선택한 모델을 쓸 수 없으면 다른 모델로 만들 수 있어요. 사용할 수 없는 실행 규칙은 제외돼요.",
+      "draftAvailability": "선택한 모델을 쓸 수 없으면 다른 모델로 만들 수 있어요. 사용할 수 없는 실행 보조 기능은 제외돼요.",
       "emptyPrompt": "지시 사항 없음",
       "finalHint": "이대로 만들려면 ‘최종 승인’을, 바꾸려면 ‘수정 요청’을 선택해 주세요.",
       "draftTools": "도구 ({count})",
-      "draftMiddlewares": "실행 규칙 ({count})",
+      "draftMiddlewares": "실행 보조 기능 ({count})",
       "draftPreviewTitle": "에이전트 설정 미리보기",
       "finalConfirmTitle": "최종 확인",
       "finalApproveLabel": "최종 승인",
@@ -3750,7 +3751,7 @@
         "1": "프로젝트 초기화",
         "2": "사용자 의도 분석",
         "3": "도구 추천",
-        "4": "실행 규칙 추천",
+        "4": "실행 보조 기능 추천",
         "5": "시스템 프롬프트 작성",
         "6": "에이전트 이미지 생성",
         "7": "에이전트 설정 저장",
@@ -3774,7 +3775,7 @@
       "requestRevision": "수정 요청",
       "writeFeedback": "수정 의견 작성",
       "closeFeedback": "의견 닫기",
-      "middlewareTitle": "실행 규칙 추천",
+      "middlewareTitle": "실행 보조 기능 추천",
       "toolTitle": "도구 추천",
       "empty": "추천된 항목이 없습니다."
     },
@@ -4826,7 +4827,7 @@
       }
     },
     "title": "시스템 자격증명",
-    "description": "말로 고치기, 에이전트 빌더, 이미지 생성에 쓰는 운영자 관리 키입니다. 사용자용 선택 목록에는 표시되지 않습니다.",
+    "description": "대화로 수정하기, 에이전트 빌더, 이미지 생성에 쓰는 운영자 관리 키입니다. 사용자용 선택 목록에는 표시되지 않습니다.",
     "add": "시스템 자격증명 추가",
     "loading": "불러오는 중…",
     "confirmDelete": "시스템 자격증명 \"{name}\"을 삭제할까요?",
@@ -4834,11 +4835,11 @@
     "deleteNamed": "{name} 삭제",
     "operatorOnly": {
       "title": "운영자 전용",
-      "description": "이 자격증명 사용 비용은 운영자 계정으로 비용이 청구됩니다. 사용자 에이전트 설정, 모델 상태 확인, MCP 마법사에는 노출되지 않습니다. 말로 고치기와 에이전트 빌더를 실행하려면 여기에 최소 하나의 LLM 자격증명을 등록하세요."
+      "description": "이 자격증명 사용 비용은 운영자 계정으로 비용이 청구됩니다. 사용자 에이전트 설정, 모델 상태 확인, MCP 마법사에는 노출되지 않습니다. 대화로 수정하기와 에이전트 빌더를 실행하려면 여기에 최소 하나의 LLM 자격증명을 등록하세요."
     },
     "empty": {
       "title": "아직 시스템 자격증명이 없어요",
-      "description": "말로 고치기와 에이전트 빌더를 사용하려면 LLM용 시스템 자격증명을 추가하세요."
+      "description": "대화로 수정하기와 에이전트 빌더를 사용하려면 LLM용 시스템 자격증명을 추가하세요."
     },
     "toast": {
       "deleted": "시스템 자격증명을 삭제했습니다.",
@@ -8569,7 +8570,7 @@
         "mcp_server": "MCP 서버",
         "skill": "스킬",
         "sub_agent": "하위 에이전트",
-        "middleware": "실행 규칙"
+        "middleware": "실행 보조 기능"
       },
       "counted": "{kind} {count}개",
       "result": {
@@ -8580,8 +8581,8 @@
         "no_permission": "권한이 없어 이번 실행에서 제외돼요",
         "no_permission_required": "권한이 없어 실행할 수 없어요",
         "unavailable": "관리자 점검을 기다리고 있어요",
-        "middleware_fails": "이 실행 규칙 설정으로는 실행되지 않아요. 에이전트 설정을 바꿔야 해요",
-        "middleware_skipped": "이 실행 규칙은 실행할 때 빠져요",
+        "middleware_fails": "이 보조 기능 설정으로는 실행할 수 없어요. 에이전트 설정을 바꿔야 해요",
+        "middleware_skipped": "이 보조 기능은 실행할 때 빠져요",
         "mcp_tool_missing": "서버가 더 이상 제공하지 않는 도구예요: {tools}. MCP 서버 화면에서 도구를 새로고침하거나 에이전트에서 빼야 해요"
       },
       "chip": {

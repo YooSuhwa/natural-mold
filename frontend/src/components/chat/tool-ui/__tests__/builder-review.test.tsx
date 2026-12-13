@@ -26,7 +26,7 @@ it('reflects the new draft after revision and preserves historical headings in t
   expect(screen.getByText('Test Model')).toBeVisible()
   expect(screen.getByText('review')).toBeVisible()
   expect(document.body).toHaveTextContent('도구 (0)')
-  expect(document.body).toHaveTextContent('사용할 수 없는 실행 규칙은 제외돼요')
+  expect(document.body).toHaveTextContent('사용할 수 없는 실행 보조 기능은 제외돼요')
   expect(document.body).toHaveTextContent('역할 회의록 작성')
   expect(draft.system_prompt).toContain('## Role')
   view.rerender(

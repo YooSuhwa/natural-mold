@@ -274,13 +274,13 @@ test.describe('Independent assistant side chat', () => {
       response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/settings`),
     )
     await page.goto(`/agents/${fixture.agentId}/settings`)
-    await page.getByRole('tab', { name: '말로 고치기' }).click()
+    await page.getByRole('tab', { name: '대화로 수정하기' }).click()
     const binding = await bindingPromise
     expect(binding.status()).toBe(200)
     const { conversation_id: id } = z
       .object({ conversation_id: z.string().uuid() })
       .parse(await binding.json())
-    const settings = page.getByRole('tabpanel', { name: '말로 고치기' })
+    const settings = page.getByRole('tabpanel', { name: '대화로 수정하기' })
     const send = async (text: string) => {
       await settings
         .locator('textarea[data-moldy-composer-input="true"]')
@@ -304,7 +304,7 @@ test.describe('Independent assistant side chat', () => {
 
     await send('This rejected prompt must never be applied.')
     await page.reload()
-    await page.getByRole('tab', { name: '말로 고치기' }).click()
+    await page.getByRole('tab', { name: '대화로 수정하기' }).click()
     await settings.getByRole('button', { name: '거절', exact: true }).click()
     const rejected = await decision(
       settings.getByRole('button', { name: '거절 확인', exact: true }),

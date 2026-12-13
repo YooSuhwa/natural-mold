@@ -436,7 +436,7 @@ test.describe('Smoke Test - Dialogs', () => {
     await page.goto(`/agents/${agentId}/settings`)
     await page.waitForLoadState('domcontentloaded')
 
-    await expect(page.getByRole('tab', { name: '말로 고치기' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: '대화로 수정하기' })).toBeVisible()
     await expect(page.getByRole('heading', { name: '일정 관리 도우미 수정' })).toBeVisible()
     await expect(page.getByText('자연어로 에이전트를 수정하세요')).toBeVisible()
 

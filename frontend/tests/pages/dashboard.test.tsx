@@ -85,6 +85,9 @@ describe('DashboardPage', () => {
     mockUseAgentSummaries.mockReturnValue({ data: [], isLoading: false })
     render(<DashboardPage />)
     expect(screen.getByText('첫 에이전트를 만들어보세요')).toBeInTheDocument()
+    expect(
+      screen.getByText('대화로 만들기, 직접 만들기, 템플릿으로 만들기 중 하나를 선택해 주세요.'),
+    ).toBeVisible()
   })
 
   it('shows quick action cards linking to creation pages', () => {

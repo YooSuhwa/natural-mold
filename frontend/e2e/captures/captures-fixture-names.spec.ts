@@ -49,7 +49,7 @@ test('captures the account, company, team and saved agent in the selected langua
   await expect(organization.getByText(names.company, { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: names.user })).toBeVisible()
   const assistant = page.getByRole('tabpanel', {
-    name: locale === 'en' ? 'Edit with AI' : messages.agent.settings.tabs.fix,
+    name: locale === 'en' ? 'Edit by chat' : messages.agent.settings.tabs.fix,
   })
   const assistantHeading =
     locale === 'en'

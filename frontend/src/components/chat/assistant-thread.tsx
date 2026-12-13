@@ -269,7 +269,7 @@ export function AssistantThread({
             </AuiIf>
             <div
               className={cn(
-                'mx-auto w-full px-4 py-4',
+                'mx-auto w-full px-4 py-4 empty:py-0',
                 isBuilder ? 'max-w-4xl space-y-6' : 'max-w-3xl space-y-4',
               )}
             >
@@ -336,9 +336,11 @@ export function AssistantThread({
               </ThreadPrimitive.Messages>
               {!isRoom && <CanceledRunSummary />}
             </div>
-            <ThreadPrimitive.ViewportFooter className="pointer-events-none sticky bottom-0 z-10 flex justify-center pb-2">
-              <ScrollToBottomButton isAtBottom={isViewportAtBottom} />
-            </ThreadPrimitive.ViewportFooter>
+            <AuiIf condition={(state) => !state.thread.isEmpty || !!loadOlderHistory}>
+              <ThreadPrimitive.ViewportFooter className="pointer-events-none sticky bottom-0 z-10 flex justify-center pb-2">
+                <ScrollToBottomButton isAtBottom={isViewportAtBottom} />
+              </ThreadPrimitive.ViewportFooter>
+            </AuiIf>
           </ThreadPrimitive.Viewport>
           {dataUI?.map((DataComponent, index) => (
             <DataComponent key={`data-${index}`} />
