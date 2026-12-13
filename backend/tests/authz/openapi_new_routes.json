@@ -77720,6 +77720,16 @@
           "minItems": 1,
           "title": "Paragraphs",
           "type": "array"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WordTable"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -77727,6 +77737,44 @@
         "paragraphs"
       ],
       "title": "Word",
+      "type": "object"
+    },
+    "WordTable": {
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "items": {
+            "maxLength": 120,
+            "pattern": "^[^\\x00-\\x1f|\\[\\]<>*_~`\\\\]*$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Headers",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "maxLength": 120,
+              "pattern": "^[^\\x00-\\x1f|\\[\\]<>*_~`\\\\]*$",
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxItems": 49,
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "headers",
+        "rows"
+      ],
+      "title": "WordTable",
       "type": "object"
     },
     "WorkerOut": {

@@ -28,7 +28,7 @@ export ARTIFACT_REVISIONS=true DOCUMENT_EDITOR_ENABLED=true
 
 개발용 호스트에서만 로컬 Docker CLI와 고정 이미지 ID를 허용합니다. 서버 컨테이너에 Docker 소켓을 연결하지 마세요. 운영 설정은 이 경로를 차단합니다. 네트워크와 마운트 없는 비특권 컨테이너가 표준 입력 한 건을 처리하고 종료합니다. 요청 승인과 결과 등록은 API에서 수행합니다. 실행 중 취소한 컨테이너와 임시 파일은 제거합니다.
 
-`POST /api/documents/generate-office`에 개인 대화의 `target_conversation_id`, 재전송에 사용할 `request_id`와 제목, 문서 사양을 보냅니다. 사양은 `backend/tests/test_office_generation.py`의 세 예시를 참고합니다. Word는 일반 문단, 발표 자료는 장별 제목과 짧은 문장, Excel은 단일 시트의 문자열·정수·빈 칸·명시적 곱셈 및 SUM만 허용합니다. Excel의 선택적 막대 차트는 아래 절차로 검증합니다. 그림을 새로 만드는 기능은 제공하지 않습니다. 원본과 차트 캐시가 다르거나 검사할 수 없는 수식이 있으면 게시를 중단합니다. 앱과 디스플레이가 필요한 PDF·PNG 출력은 기본 이미지에서 사용할 수 없습니다. 배포 시 샌드박스를 해제하지 않습니다.
+`POST /api/documents/generate-office`에 개인 대화의 `target_conversation_id`, 재전송에 사용할 `request_id`와 제목, 문서 사양을 보냅니다. 사양은 `backend/tests/test_office_generation.py`의 예시를 참고합니다. Word는 일반 문단과 선택 사항인 표 한 개, 발표 자료는 장별 제목과 짧은 문장, Excel은 단일 시트의 문자열·정수·빈 칸·명시적 곱셈 및 SUM만 허용합니다. Word 표는 열 1~6개, 머리글 외에 1~49행까지 지원합니다. 셀은 최대 120자의 문자열로 보내고 빈칸은 빈 문자열로 둡니다. 생성 후 모든 셀의 위치와 값을 대조합니다. Excel의 선택적 막대 차트는 아래 절차로 검증합니다. 그림을 새로 만드는 기능은 제공하지 않습니다. 원본과 차트 캐시가 다르거나 검사할 수 없는 수식이 있으면 게시를 중단합니다. 앱과 디스플레이가 필요한 PDF·PNG 출력은 기본 이미지에서 사용할 수 없습니다. 배포 시 샌드박스를 해제하지 않습니다.
 
 ## 한글 양식
 

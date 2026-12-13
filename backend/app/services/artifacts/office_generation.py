@@ -19,9 +19,34 @@ from app.services.document_jobs import DOCUMENT_MIMES, document_mime
 Text = Annotated[str, Field(min_length=1, max_length=500, pattern=r"^[^\x00-\x1f]+$")]
 
 
+WordCell = Annotated[str, Field(max_length=120, pattern=r"^[^\x00-\x1f|\[\]<>*_~`\\]*$")]
+
+
+class WordTable(EditorInput):
+    headers: list[WordCell] = Field(min_length=1, max_length=6)
+    rows: list[Annotated[list[WordCell], Field(min_length=1, max_length=6)]] = Field(
+        min_length=1, max_length=49
+    )
+
+    @model_validator(mode="after")
+    def rectangular(self):
+        if (
+            not all(self.headers)
+            or any(len(row) != len(self.headers) for row in self.rows)
+            or any(cell.strip() != cell for row in [self.headers, *self.rows] for cell in row)
+        ):
+            raise ValueError("Check column headings and cell boundaries")
+        return self
+
+    def markdown(self):
+        rows = [self.headers, ["---"] * len(self.headers), *self.rows]
+        return "\n".join("| " + " | ".join(row) + " |" for row in rows)
+
+
 class Word(EditorInput):
     kind: Literal["docx"]
     paragraphs: list[Text] = Field(min_length=1, max_length=100)
+    table: WordTable | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Slide(EditorInput):
@@ -129,7 +154,10 @@ def prepare(req: OfficeRequest) -> tuple[str, bytes]:
     if isinstance(doc, Word):
         if any(re.search(r"[\[\]<>*_~`\\]|^\s*(?:[#>+-]|\d+\.)", p) for p in doc.paragraphs):
             raise HTTPException(422, "UNSUPPORTED_MARKUP")
-        return "md", ("\n\n".join(["# " + req.title, *doc.paragraphs])).encode()
+        blocks = ["# " + req.title, *doc.paragraphs]
+        if doc.table:
+            blocks.append(doc.table.markdown())
+        return "md", "\n\n".join(blocks).encode()
     if isinstance(doc, Slides):
         spec = {"pages": [page(s) for s in doc.slides]}
     else:
@@ -148,7 +176,14 @@ def verify(req: OfficeRequest, data: bytes) -> None:
         return [t.text for t in ElementTree.fromstring(parts[path]).findall(".//{*}t") if t.text]
 
     if isinstance(doc, Word):
-        if texts("word/document.xml") != [req.title, *doc.paragraphs]:
+        root = ElementTree.fromstring(parts["word/document.xml"])
+        expected = [doc.table.headers, *doc.table.rows] if doc.table else []
+        office_checks.check_word_tables(root, [expected] if doc.table else [])
+        if texts("word/document.xml") != [
+            req.title,
+            *doc.paragraphs,
+            *(value for row in expected for value in row if value),
+        ]:
             raise ValueError("Word content mismatch")
     elif isinstance(doc, Slides):
         if len(ElementTree.fromstring(parts["ppt/presentation.xml"]).findall(".//{*}sldId")) != len(

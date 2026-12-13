@@ -7,7 +7,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.config import settings
-from app.services.artifacts import document_engine, office_checks
+from app.services.artifacts import document_engine, office_checks, office_generation
 from tests.artifact_test_helpers import seed_artifact_conversation
 
 PATH = "/api/documents/generate-office"
@@ -32,7 +32,31 @@ SPECS = [
             ["합계", {"formula": "SUM(B2:B4)"}, None, {"formula": "SUM(D2:D4)"}],
         ],
     },
+    {
+        "kind": "docx",
+        "paragraphs": ["신청 내역"],
+        "table": {
+            "headers": ["코드", "담당", "확인일"],
+            "rows": [["00123", "김하늘", ""], ["00124", "", "12월 21일"]],
+        },
+    },
 ]
+
+
+@pytest.mark.asyncio
+async def test_word_table_preserves_cells_and_legacy_request(request_body):
+    original = office_generation.OfficeRequest.model_validate(request_body)
+    assert original.document.model_dump() == SPECS[0]
+    data = {**request_body, "document": SPECS[3]}
+    request = office_generation.OfficeRequest.model_validate(data)
+    source, payload = office_generation.prepare(request)
+    assert source == "md"
+    assert "| 00123 | 김하늘 |  |" in payload.decode()
+    for row in [["하나"], ["1", "2", "3", "4"], ["1", "a|b", "3"], ["1", "[a](x)", "3"]]:
+        with pytest.raises(ValueError, match="table"):
+            office_generation.Word.model_validate(
+                {**SPECS[3], "table": {"headers": ["A", "B", "C"], "rows": [row]}}
+            )
 
 
 def book(chart="130", total="251", second="900"):
@@ -116,6 +140,16 @@ async def test_real_generation(client, request_body, monkeypatch, spec):
     repeat = await client.post(PATH, json=body)
     assert repeat.status_code == 200 and repeat.json() == result
     assert (await client.post(PATH, json={**body, "title": "다른 문서"})).status_code == 409
+    if spec.get("table"):
+        body["document"] = {
+            **spec,
+            "table": {
+                **spec["table"],
+                "rows": [["00123", "", "김하늘"], ["00124", "", "12월 21일"]],
+            },
+        }
+        with pytest.raises(ValueError, match="table"):
+            office_generation.verify(office_generation.OfficeRequest.model_validate(body), data)
     if spec["kind"] == "docx":
         with pytest.raises(HTTPException, match="DOCUMENT_RENDERER_UNAVAILABLE"):
             await document_engine.run("convert", "docx", "pdf", data)

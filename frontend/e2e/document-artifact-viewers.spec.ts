@@ -1389,7 +1389,20 @@ test.describe('Document artifact viewers', () => {
     if (config.requireEngines) {
       const office = 'application/vnd.openxmlformats-officedocument.'
       for (const [kind, mime, body] of [
-        ['docx', 'wordprocessingml.document', { paragraphs: ['봄 일정'] }],
+        [
+          'docx',
+          'wordprocessingml.document',
+          {
+            paragraphs: ['봄 일정'],
+            table: {
+              headers: ['코드', '담당', '확인일'],
+              rows: [
+                ['00123', '김하늘', ''],
+                ['00124', '', '12월 21일'],
+              ],
+            },
+          },
+        ],
         [
           'xlsx',
           'spreadsheetml.sheet',
@@ -1470,6 +1483,8 @@ test.describe('Document artifact viewers', () => {
       await expect(dialog.getByText(/\bv0\b|GenOffice|rhwp/i)).toHaveCount(0)
       if (kind === 'docx') {
         await expect(wordText(dialog, '봄 일정')).toBeVisible({ timeout: 20000 })
+        await expect(wordText(dialog, '00123')).toBeVisible()
+        await expect(wordText(dialog, '12월 21일')).toBeVisible()
         await page.setViewportSize({ width: 390, height: 850 })
         const actual = dialog.getByRole('button', { name: '원래 크기', exact: true })
         await actual.click()
