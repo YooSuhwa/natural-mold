@@ -4089,7 +4089,7 @@
     "activity": {
       "thinking": "생각을 정리하는 중",
       "planning": "계획을 세우는 중",
-      "tool": "{name} 실행 중",
+      "tool": "{name} 중",
       "subagent": "{name} 작업 중",
       "artifact": "파일을 준비하는 중",
       "memory": "기억을 업데이트하는 중",

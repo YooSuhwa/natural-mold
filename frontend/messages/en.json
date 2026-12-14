@@ -4089,7 +4089,7 @@
     "activity": {
       "thinking": "Thinking through it",
       "planning": "Planning",
-      "tool": "Running {name}",
+      "tool": "In progress · {name}",
       "subagent": "{name} is working",
       "artifact": "Preparing files",
       "memory": "Updating memory",

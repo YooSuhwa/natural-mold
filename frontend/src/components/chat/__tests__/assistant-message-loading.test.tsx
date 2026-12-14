@@ -166,6 +166,14 @@ describe('StreamingMessageLoadingIndicator', () => {
     expect(screen.getByTestId('witty-loading')).toBeInTheDocument()
   })
 
+  it.each([
+    ['execute_in_skill', '스킬 실행 중'],
+    ['custom_task', '도구 실행 중'],
+  ])('names a running action once for %s', (title, label) => {
+    render(<StreamingMessageLoadingIndicator activities={[activity({ title })]} />)
+    expect(screen.getByText('에이전트 · ' + label)).toBeInTheDocument()
+  })
+
   it('keeps non-text progress visible while assistant text is streaming', () => {
     mocks.state.message.parts = [{ type: 'text', text: 'Partial assistant response' }]
 
@@ -183,7 +191,7 @@ describe('StreamingMessageLoadingIndicator', () => {
     )
 
     expect(screen.getByTestId('run-activity-strip')).toBeInTheDocument()
-    expect(screen.getByText('에이전트 · 웹 검색 실행 중')).toBeInTheDocument()
+    expect(screen.getByText('에이전트 · 웹 검색 중')).toBeInTheDocument()
     expect(screen.queryByTestId('witty-loading')).not.toBeInTheDocument()
   })
 
