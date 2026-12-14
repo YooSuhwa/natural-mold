@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -97,6 +98,55 @@ it('uses the selected run and never falls through to current for a missing ID', 
   expect(drive([])).toContain('/runs/requested/state.env')
   expect(drive(['--run', 'explicit'])).toContain('/runs/explicit/state.env')
   expect(drive(['--run'])).toContain('Invalid run ID')
+  expect(drive(['--run', '--headed', 'other'])).toContain('Invalid run ID')
+  expect(drive(['--run=explicit'])).toContain('/runs/explicit/state.env')
+  expect(drive(['--run=explicit', '--run', 'other'])).toContain('Invalid run ID')
+  expect(drive(['--rum', 'explicit'])).toContain('usage:')
+  expect(drive(['explicit'])).toContain('usage:')
+})
+
+it.each([[''], ['partial', 'other']])(
+  'will not clean a run with ambiguous arguments %j',
+  (...args) => {
+    symlinkSync('runs/partial', path.join(root, '.verify-moldy/current'))
+    const result = spawnSync('bash', [path.join(scripts, 'down.sh'), ...args], {
+      env: { PATH: process.env.PATH },
+    })
+    expect(existsSync(path.join(run, 'CLEANED'))).toBe(false)
+    expect(result.status).toBe(2)
+  },
+)
+
+it('rejects a drive from a stale checkout before loading a journey', () => {
+  const git = spawnSync(
+    'git',
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'current',
+    ],
+    { cwd: root },
+  )
+  expect(git.status).toBe(0)
+  const origin = 'https://verify-0123456789abcdef01234567.moldy.localhost:34567'
+  writeFileSync(
+    path.join(run, 'state.env'),
+    `GIT_REV=stale\nWORK="${run}/.moldy-test-run.verify"\nAPP_URL=${origin}\nAPI_URL=${origin}\n`,
+    { flag: 'a' },
+  )
+  const result = spawnSync(
+    process.execPath,
+    [path.join(scripts, 'drive.mjs'), 'missing', '--run', 'partial'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH } },
+  )
+  expect(result.status).not.toBe(0)
+  expect(result.stderr).toContain('HEAD changed')
 })
 
 it('does not issue login requests during a health check', () => {

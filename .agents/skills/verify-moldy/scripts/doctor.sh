@@ -4,7 +4,7 @@
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-RUN_DIR="$(resolve_run_dir "${1:-}")" || exit 2
+RUN_DIR="$(resolve_run_dir "$@")" || exit 2
 load_state "$RUN_DIR" || exit 2
 
 fail=0

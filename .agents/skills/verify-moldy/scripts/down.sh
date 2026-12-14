@@ -4,7 +4,7 @@
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-RUN_DIR="$(resolve_run_dir "${1:-}")" || exit 2
+RUN_DIR="$(resolve_run_dir "$@")" || exit 2
 load_state "$RUN_DIR" || exit 2
 
 [[ -f "$RUN_DIR/CLEANED" ]] && exit 0
@@ -47,5 +47,5 @@ if [[ -n "${PG_DATA:-}" && -f "$PG_DATA/postmaster.pid" ]]; then
 fi
 rm -rf "$RUN_DIR/data" "$RUN_DIR/pg" "$RUN_DIR/.moldy-test-run.verify" || exit 1
 rm -f "$RUN_DIR/.pwfile" || exit 1
-date -u +%FT%TZ >"$RUN_DIR/CLEANED"
+date -u +%FT%TZ >"$RUN_DIR/CLEANED" || exit 1
 echo "cleaned run $RUN_ID; evidence kept at $RUN_DIR/evidence, logs at $RUN_DIR/logs"

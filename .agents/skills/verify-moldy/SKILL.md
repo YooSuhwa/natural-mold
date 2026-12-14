@@ -55,8 +55,10 @@ Startup automatically cleans up on failure. Check the logs before retrying.
 
 Ready = `up.sh` exits 0 after printing `healthy:` and `RUN_ID=...`. It takes 1–3 min
 (the first Next compile dominates). For doctor, drive and down, the explicit ID
-takes precedence over `VERIFY_RUN_ID`, then `.verify-moldy/current`. A missing or
-cleaned run never redirects to another run. Use explicit IDs for parallel work.
+takes precedence over `VERIFY_RUN_ID`, then `.verify-moldy/current`. Only an omitted
+ID uses these defaults. Empty, invalid or extra arguments fail before any action.
+`drive.mjs` accepts both `--run ID` and `--run=ID` and rejects a changed Git HEAD.
+A missing or cleaned run never redirects to another run. Use explicit IDs for parallel work.
 Run state (ports, process groups, start times, Postgres data dir, seed credentials)
 is in `runs/<RUN_ID>/state.env` (mode 600).
 

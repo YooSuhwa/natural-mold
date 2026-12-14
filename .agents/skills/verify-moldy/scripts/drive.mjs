@@ -19,7 +19,9 @@ const repo = execFileSync('git', ['-C', skillDir, 'rev-parse', '--show-toplevel'
 const require = createRequire(path.join(repo, 'frontend', 'package.json'))
 const { chromium, expect } = require('@playwright/test')
 
-const args = process.argv.slice(2)
+const args = process.argv.slice(2).flatMap((arg) =>
+  arg.startsWith('--run=') ? ['--run', arg.slice('--run='.length)] : [arg],
+)
 const flag = (name) => {
   const i = args.indexOf(name)
   if (i === -1) return undefined
@@ -28,11 +30,11 @@ const flag = (name) => {
   args.splice(i, 2)
   return value
 }
-const headed = args.includes('--headed') ? (args.splice(args.indexOf('--headed'), 1), true) : false
 const runId = flag('--run')
+const headed = args.includes('--headed') ? (args.splice(args.indexOf('--headed'), 1), true) : false
 if (runId && !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(runId)) throw new Error('Invalid run ID')
 const journeyArg = args[0]
-if (!journeyArg) {
+if (!journeyArg || journeyArg.startsWith('-') || args.length !== 1) {
   console.error('usage: drive.mjs <journey.mjs|name> [--run <run-id>] [--headed]')
   process.exit(64)
 }
@@ -40,11 +42,12 @@ if (!journeyArg) {
 const state = Object.fromEntries(
   execFileSync('bash', ['-ec', `
     source "$1"
-    dir="$(resolve_run_dir "$2")"
+    shift
+    dir="$(resolve_run_dir "$@")"
     set -a
     load_state "$dir"
     env -0
-  `, 'verify-moldy-state', path.join(skillDir, 'scripts/lib.sh'), runId ?? ''], {
+  `, 'verify-moldy-state', path.join(skillDir, 'scripts/lib.sh'), ...(runId ? [runId] : [])], {
     env: { PATH: process.env.PATH, VERIFY_RUN_ID: process.env.VERIFY_RUN_ID ?? '' },
   })
     .toString()
@@ -68,6 +71,10 @@ if (fs.existsSync(path.join(runDir, 'CLEANED'))) {
   process.exit(2)
 }
 
+const currentRev = execFileSync('git', ['-C', repo, 'rev-parse', '--short', 'HEAD']).toString().trim()
+if (state.GIT_REV !== currentRev) {
+  throw new Error('HEAD changed since launch. Stop this run and start a new one with up.sh.')
+}
 const locale = state.FIXTURE_LOCALE ?? 'ko'
 if (!['ko', 'en'].includes(locale)) throw new Error('Expected a ko or en verification run')
 const messages = JSON.parse(fs.readFileSync(path.join(repo, 'frontend', 'messages', `${locale}.json`), 'utf8'))

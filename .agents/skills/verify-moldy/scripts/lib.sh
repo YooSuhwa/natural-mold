@@ -7,8 +7,12 @@ VERIFY_ROOT="$VERIFY_REPO/.verify-moldy"
 
 # resolve_run_dir [run-id] -> prints the run directory (default: .verify-moldy/current)
 resolve_run_dir() {
-  local id="${1:-${VERIFY_RUN_ID:-}}"
-  if [[ -n "$id" ]]; then
+  local id="${1-${VERIFY_RUN_ID:-}}"
+  if (( $# > 1 )); then
+    echo "Expected at most one run ID" >&2
+    return 1
+  fi
+  if (( $# )) || [[ -n "$id" ]]; then
     validate_run_id "$id" || return 1
     echo "$VERIFY_ROOT/runs/$id"
   elif [[ -L "$VERIFY_ROOT/current" ]]; then
