@@ -525,6 +525,7 @@ async def test_range_link_reads_only_the_pinned_excerpt(client, db: AsyncSession
         "ref": ref,
         "partial": False,
         "selection": "L2–2",
+        "alias": "doc2",
         "page": None,
         "cited": True,
         "range_sha256": hashlib.sha256(b"RIGHT HERE").hexdigest(),
@@ -532,6 +533,7 @@ async def test_range_link_reads_only_the_pinned_excerpt(client, db: AsyncSession
     run.metadata_json = {"document_evidence": [item]}
     await db.flush()
     source = (await message_evidence(db, context, cid, rid))["items"][0]
+    assert source["marker"] == "[doc2:L2–2]"
     from app.services.chat.document_inputs import read_evidence_excerpt
 
     with pytest.raises(NotFoundError):
@@ -564,6 +566,8 @@ async def test_range_link_reads_only_the_pinned_excerpt(client, db: AsyncSession
     ] == "RIGHT HERE"
     await db.delete(rec)
     await db.flush()
+    gone = (await message_evidence(db, context, cid, rid))["items"][0]
+    assert "marker" not in gone and "url" not in gone and "label" not in gone
     with pytest.raises(NotFoundError):
         await message_evidence(db, context, cid, rid, uuid.UUID(source["citation_id"]))
 

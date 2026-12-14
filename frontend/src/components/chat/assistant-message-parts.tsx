@@ -1,5 +1,8 @@
 'use client'
 
+import { DocumentCitation, CitationMessage } from './context/document-citation'
+import { remarkDocumentCitations } from './context/remark-document-citations'
+import { EvidenceConversation } from './context/document-evidence'
 import { MemoryReview } from './tool-ui/memory-review'
 import { useTranslations } from 'next-intl'
 import { useContext, type ReactNode } from 'react'
@@ -25,14 +28,25 @@ import {
 } from '@/lib/chat/group-assistant-parts'
 
 const STREAMDOWN_PLUGINS = { math }
-const MARKDOWN_COMPONENTS_STREAMING = buildMarkdownComponents({ isStreaming: true })
-const MARKDOWN_COMPONENTS_FINAL = buildMarkdownComponents({ isStreaming: false })
+const ANSWER_PLUGINS = [...CHAT_STREAMING_REMARK_PLUGINS, remarkDocumentCitations]
+const MARKDOWN_COMPONENTS_STREAMING = {
+  ...buildMarkdownComponents({ isStreaming: true }),
+  sup: DocumentCitation,
+}
+const MARKDOWN_COMPONENTS_FINAL = {
+  ...buildMarkdownComponents({ isStreaming: false }),
+  sup: DocumentCitation,
+}
 
 function AssistantTextPart() {
   const isRunning = useAuiState(
     (s) => (s.message?.status as { type?: string } | undefined)?.type === 'running',
   )
   const agUi = useContext(AgUiChatActionContext)
+  const conversation = useContext(EvidenceConversation)
+  const citationMessage = useAuiState((s) =>
+    !s.message || isRunning ? undefined : agUi ? storedChatMessageId(s.message) : s.message.id,
+  )
   const hasSavedIdentity = useAuiState((s) =>
     Boolean(
       s.message &&
@@ -46,12 +60,14 @@ function AssistantTextPart() {
       data-chat-quote-text={!isRunning && (!agUi || hasSavedIdentity) ? true : undefined}
       data-chat-streaming={isRunning ? 'true' : undefined}
     >
-      <StreamdownTextPrimitive
-        plugins={STREAMDOWN_PLUGINS}
-        remarkPlugins={CHAT_STREAMING_REMARK_PLUGINS}
-        caret={isRunning ? 'block' : undefined}
-        components={components as never}
-      />
+      <CitationMessage value={citationMessage}>
+        <StreamdownTextPrimitive
+          plugins={STREAMDOWN_PLUGINS}
+          remarkPlugins={conversation ? ANSWER_PLUGINS : CHAT_STREAMING_REMARK_PLUGINS}
+          caret={isRunning ? 'block' : undefined}
+          components={components as never}
+        />
+      </CitationMessage>
     </div>
   )
 }

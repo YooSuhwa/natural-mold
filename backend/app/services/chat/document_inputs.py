@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.attachment_inputs import AttachmentFile, attachment_form, attachment_ref
+from app.agent_runtime.document_tools import citation
 from app.authz.artifact_scope import readable_artifact_predicate
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
@@ -216,6 +217,13 @@ async def retry_reference(
 async def resolve_documents(
     db: AsyncSession, context: OrgContext, refs: Collection[dict[str, str]]
 ) -> dict[str, AttachmentFile]:
+    resolved = await _resolve_versions(db, context, refs)
+    return {key: file for key, (file, _) in resolved.items()}
+
+
+async def _resolve_versions(
+    db: AsyncSession, context: OrgContext, refs: Collection[dict[str, str]]
+) -> dict[str, tuple[AttachmentFile, int | None]]:
     files = {}
     if not refs:
         return files
@@ -239,6 +247,7 @@ async def resolve_documents(
                 raise ResourceContextNotFoundError()
             path = upload_file_path(attachment.storage_path, attachment.tenant_id)
             mime = attachment.mime_type
+            number = None
         else:
             pair = (
                 await db.execute(
@@ -258,38 +267,45 @@ async def resolve_documents(
             if pair is None:
                 raise ResourceContextNotFoundError()
             artifact, version = pair
+            number = version.version_number
             path = await get_artifact_storage_backend().local_path(
                 object_key=version.object_key, tenant_id=artifact.tenant_id
             )
             mime = version.media_type(artifact)
         if mime != ref["mime_type"] or await _sha256_file(path) != ref.get("content_sha256"):
             raise ResourceContextNotFoundError()
-        files[ref["id"]] = AttachmentFile(
-            ref["id"], ref["filename"], mime, path, ref["content_sha256"]
-        )
+        file = AttachmentFile(ref["id"], ref["filename"], mime, path, ref["content_sha256"])
+        files[ref["id"]] = (file, number)
     return files
 
 
 async def _available(
     db: AsyncSession, context: OrgContext, run: ConversationRun, ref: dict
 ) -> bool:
+    available, _ = await _verify_source(db, context, run, ref)
+    return available
+
+
+async def _verify_source(
+    db: AsyncSession, context: OrgContext, run: ConversationRun, ref: dict
+) -> tuple[bool, int | None]:
     key = ref["id"]
     try:
         if ref.get("document_kind"):
-            await resolve_documents(db, context, [ref])
-        else:
-            from app.authz.attachment_scope import load_private_attachment
+            _, version = (await _resolve_versions(db, context, [ref]))[key]
+            return True, version
+        from app.authz.attachment_scope import load_private_attachment
 
-            row = await load_private_attachment(db, uuid.UUID(key), context)
-            if not row or row.conversation_id != run.conversation_id:
-                raise ResourceContextNotFoundError()
-            path = upload_file_path(row.storage_path, row.tenant_id)
-            expected = ref.get("content_sha256") or row.content_sha256
-            if not expected or await _sha256_file(path) != expected:
-                raise ResourceContextNotFoundError()
+        row = await load_private_attachment(db, uuid.UUID(key), context)
+        if not row or row.conversation_id != run.conversation_id:
+            raise ResourceContextNotFoundError()
+        path = upload_file_path(row.storage_path, row.tenant_id)
+        expected = ref.get("content_sha256") or row.content_sha256
+        if not expected or await _sha256_file(path) != expected:
+            raise ResourceContextNotFoundError()
     except (OSError, ValueError, ResourceContextNotFoundError):
-        return False
-    return True
+        return False, None
+    return True, None
 
 
 async def resume_documents_available(
@@ -442,9 +458,12 @@ async def evidence_for_run(
         if reason := item.get("omitted_reason"):
             items.append({"citation_id": citation_id, "omitted_reason": reason})
             continue
-        if (selection and not _excerpt_available(ref)) or not await _available(
-            db, context, run, ref
-        ):
+        available, number = (
+            (False, None)
+            if selection and not _excerpt_available(ref)
+            else await _verify_source(db, context, run, ref)
+        )
+        if not available:
             items.append({"citation_id": citation_id, "omitted_reason": "unavailable"})
             continue
         url = f"/api/uploads/{key}"
@@ -465,8 +484,17 @@ async def evidence_for_run(
                 "form": ref["form"],
                 "partial": item["partial"],
                 "cited": bool(item.get("cited")),
+                **({"version_number": number} if number is not None else {}),
                 **({"ocr": item["ocr"]} if item.get("ocr") else {}),
                 "url": url,
             }
         )
+        alias = item.get("alias")
+        if (
+            item.get("cited")
+            and not item["partial"]
+            and isinstance(alias, str)
+            and re.fullmatch(r"doc[1-9][0-9]{0,5}", alias)
+        ):
+            items[-1]["marker"] = citation(alias, item["page"], selection)
     return items

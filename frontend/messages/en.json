@@ -3115,6 +3115,8 @@
       "ocrPosition": "Line {row} · {y}% from top · {confidence}% confidence",
       "ocrCheck": "Check original",
       "missingPages": " Unread pages {pages}",
+      "documentNumber": "Document {number}",
+      "missingCitation": "The source for this citation is unavailable.",
       "answerSources": "Documents used in this answer",
       "loadingSources": "Loading sources…",
       "noSources": "No document sources recorded for this answer.",
