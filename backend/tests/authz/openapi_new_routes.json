@@ -3122,6 +3122,50 @@
         ]
       }
     },
+    "/api/agents/{agent_id}/tool-manifest-preview": {
+      "get": {
+        "description": "The tool information block a chat run the viewer starts now would attach (4-4):\nfor whoever may read the agent's settings, computed with their connections.",
+        "operationId": "get_tool_manifest_preview_api_agents__agent_id__tool_manifest_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolManifestPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tool Manifest Preview",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/agents/{agent_id}/triggers": {
       "get": {
         "operationId": "list_agent_triggers_api_agents__agent_id__triggers_get",
@@ -36582,6 +36626,11 @@
           ],
           "title": "Template Id"
         },
+        "tool_manifest_prompt_active": {
+          "default": false,
+          "title": "Tool Manifest Prompt Active",
+          "type": "boolean"
+        },
         "tools": {
           "items": {
             "$ref": "#/components/schemas/ToolBrief"
@@ -38586,6 +38635,11 @@
             }
           ],
           "title": "Template Id"
+        },
+        "tool_manifest_prompt_active": {
+          "default": false,
+          "title": "Tool Manifest Prompt Active",
+          "type": "boolean"
         },
         "tools": {
           "items": {
@@ -73904,6 +73958,20 @@
         "updated_at"
       ],
       "title": "ToolInstanceResponse",
+      "type": "object"
+    },
+    "ToolManifestPreview": {
+      "description": "``GET /api/agents/{id}/tool-manifest-preview`` (4-4): the block, ``\"\"`` for none.",
+      "properties": {
+        "prompt": {
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "title": "ToolManifestPreview",
       "type": "object"
     },
     "ToolMessage-Input": {

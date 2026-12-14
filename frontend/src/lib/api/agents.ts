@@ -1,5 +1,11 @@
 import { apiFetch } from './client'
-import type { Agent, AgentCreateRequest, AgentSummary, AgentUpdateRequest } from '@/lib/types'
+import type {
+  Agent,
+  AgentCreateRequest,
+  AgentSummary,
+  AgentUpdateRequest,
+  ToolManifestPreview,
+} from '@/lib/types'
 
 export const agentsApi = {
   list: () => apiFetch<Agent[]>('/api/agents'),
@@ -14,4 +20,6 @@ export const agentsApi = {
     apiFetch<Agent>(`/api/agents/${id}/favorite`, { method: 'PATCH' }),
   generateImage: (id: string) =>
     apiFetch<{ image_url: string }>(`/api/agents/${id}/image`, { method: 'POST' }),
+  toolManifestPreview: (id: string) =>
+    apiFetch<ToolManifestPreview>(`/api/agents/${id}/tool-manifest-preview`),
 }

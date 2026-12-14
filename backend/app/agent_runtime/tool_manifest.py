@@ -140,6 +140,55 @@ def build_tool_manifest_prompt(
     return "\n".join(block)
 
 
+def preview_tool_manifest(
+    tool_configs: Iterable[Mapping[str, Any]],
+    skipped: Iterable[Mapping[str, Any]],
+    *,
+    tool_risk: ToolRiskPolicy | None = None,
+    stored_policy: bool = False,
+) -> str:
+    """The block a root chat run with ``tool_configs`` and the left-out items ``skipped``
+    would build (the settings preview, 4-4), without reaching an MCP server or pinning
+    anything: its built-in and registry tools as the run creates them, its MCP tools and
+    the connection substitutes ``skipped`` offers under the names the run gives them
+    (``planned_mcp_tools``), without the tools a ``stored_policy`` run drops
+    (``STORED_RESERVED_TOOL_NAMES``), and a substitute whose name another of these tools,
+    the time helpers or ``ask_user`` (every chat run has them) has left out as the run
+    leaves it out."""
+    from app.agent_runtime.mcp_tool_loader import (
+        ConnectionSubstituteTool,
+        free_substitutes,
+        planned_mcp_tools,
+        substitute_configs,
+    )
+    from app.agent_runtime.prepared_run_tool_inputs import TEMPORAL_BUILTIN_KEYS
+    from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
+    from app.agent_runtime.runtime_preparation_support import append_builtin_tools_impl
+    from app.agent_runtime.tool_factory import create_builtin_tool, create_tool_for_runtime
+    from app.agent_runtime.tools.ask_user import ask_user
+
+    configs = [dict(config) for config in tool_configs]
+    tools: list[BaseTool] = []
+    mcp_configs: list[dict[str, Any]] = []
+    for config in configs:
+        if config.get("mcp_server_url"):
+            mcp_configs.append(config)
+        elif (tool := create_tool_for_runtime(config)) is not None:
+            tools.append(tool)
+    mcp_configs.extend(substitute_configs([dict(item) for item in skipped], company=tool_risk))
+    held: list[BaseTool] = []
+    for tool in planned_mcp_tools(mcp_configs):
+        (held if isinstance(tool, ConnectionSubstituteTool) else tools).append(tool)
+    append_builtin_tools_impl(
+        tools, keys=TEMPORAL_BUILTIN_KEYS, create_builtin_tool=create_builtin_tool
+    )
+    if stored_policy:
+        tools = [tool for tool in tools if tool.name not in STORED_RESERVED_TOOL_NAMES]
+    tools.append(ask_user)
+    tools.extend(free_substitutes(held, tools))
+    return build_tool_manifest_prompt(configs, tools, tool_risk=tool_risk)
+
+
 def stored_manifest(metadata: Mapping[str, Any] | None) -> str | None:
     """The block pinned in a run's ``metadata_json`` (``None``: the run has none)."""
     value = (metadata or {}).get(TOOL_MANIFEST_KEY)
@@ -259,6 +308,7 @@ __all__ = [
     "lease_tool_configs",
     "pinned_tool_manifest",
     "pins_new_manifest",
+    "preview_tool_manifest",
     "stored_manifest",
     "with_manifest",
 ]

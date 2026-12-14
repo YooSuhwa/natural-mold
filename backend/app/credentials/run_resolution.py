@@ -53,7 +53,7 @@ from app.credentials.oauth_refresh import (
 from app.credentials.run_subject import RunSubject
 from app.error_codes import mcp_server_not_found, tool_not_found
 from app.exceptions import AppError, ValidationError
-from app.mcp.auth import resolve_mcp_auth
+from app.mcp.auth import connection_headers, resolve_mcp_auth
 from app.mcp.client import build_headers
 from app.models.credential import Credential
 from app.models.mcp_server import McpServer
@@ -64,6 +64,7 @@ from app.models.tool import Tool
 logger = logging.getLogger(__name__)
 Resource = Tool | McpServer
 _UNREPAIRABLE_CODE = "MCP_CREDENTIAL_AUTH_NEEDED"
+_REFUSED_AS_STORED = "the last refresh was refused (preview, not refreshed)"
 _STRICT: ContextVar[frozenset[requirements.LeftOut] | None] = ContextVar(
     "connections_strict", default=None
 )
@@ -207,6 +208,12 @@ class McpResolution:
 
 
 class RunCredentialResolver:
+    """``preview`` (with ``read_only``, the tool information preview 4-4): an optional link
+    whose connection a run would find missing or unusable as stored is left out as the run
+    leaves it out, still without refreshing a token or failing for any connection. An MCP
+    server gets the headers a run sends (``connection_headers``) from the stored values: a
+    run groups tools into connections by them, so the preview names the tools as it does."""
+
     def __init__(
         self,
         db: AsyncSession | None,
@@ -214,11 +221,14 @@ class RunCredentialResolver:
         authz: AuthzService | None = None,
         *,
         decided: frozenset[str] = frozenset(),
+        preview: bool = False,
     ) -> None:
         self.db, self.subject = db, subject
         self.decided = decided
         self.authz = authz or runtime_authz()
         self.read_only = subject.read_only or db is None
+        self.preview = preview and self.read_only
+        self._checking = False
         self.missing: list[dict[str, str]] = []
         self.connection_missing: list[dict[str, Any]] = []
         self.skipped: list[dict[str, Any]] = []
@@ -232,7 +242,7 @@ class RunCredentialResolver:
         return (kind, resource_id) in self._skipped
 
     def _may_skip(self, required: bool, kind: str, resource_id: uuid.UUID) -> bool:
-        if required or self.read_only:
+        if required or (self.read_only and not self.preview):
             return False
         allowed = _STRICT.get()
         if allowed is None:
@@ -252,6 +262,7 @@ class RunCredentialResolver:
         """Run ``resolve`` for an optional link: a missing or broken connection leaves the
         link out (``None``) and records its requirement instead of failing the run."""
         missing, connection_missing = len(self.missing), len(self.connection_missing)
+        self._checking = self.preview
         try:
             result = await resolve()
         except AppError as error:
@@ -263,6 +274,8 @@ class RunCredentialResolver:
                 found = [self._unrepairable(kind, row)]
             self._skip(kind, row.id, found, tool_names)
             return None
+        finally:
+            self._checking = False
         if len(self.missing) == missing:
             return result
         entries = self.connection_missing[connection_missing:]
@@ -421,7 +434,7 @@ class RunCredentialResolver:
             ctx.tenant_id,
         ):
             raise subject_mismatch(reason="identity")
-        if credential.status not in USABLE_STATUSES and not self.read_only:
+        if credential.status not in USABLE_STATUSES and (not self.read_only or self._checking):
             raise subject_mismatch(
                 reason="shared_unusable",
                 connection=(
@@ -475,7 +488,7 @@ class RunCredentialResolver:
         credential = await self.db.scalar(query)
         if credential is None:
             return self._missing(kind, row, "missing")
-        if self.read_only:
+        if self.read_only and not self._checking:
             return credential
         problem = await self._unusable(credential, row)
         if problem is None:
@@ -616,6 +629,10 @@ class RunCredentialResolver:
         if credential is None:
             return None
         values = await self._open(credential)
+        if self._refused_as_stored(credential, values):
+            if is_company_credential(credential, self.subject.context.tenant_id):
+                raise self._auth_needed(tool, credential, _REFUSED_AS_STORED)
+            return self._missing("tool", tool, "unusable", credential)
         if (
             values is not None
             and self.db is not None
@@ -629,6 +646,17 @@ class RunCredentialResolver:
             if values is None:
                 return None
         return self._resolved(credential, tool, "tool", values)
+
+    def _refused_as_stored(self, credential: Credential, values: dict[str, Any] | None) -> bool:
+        """``preview``: an optional link's expired token whose last refresh the provider
+        refused (``auth_needed``). A run refreshes it again and is refused again, so the
+        preview leaves the link out as that run does, without asking the provider."""
+        return (
+            self._checking
+            and values is not None
+            and credential.status == "auth_needed"
+            and needs_refresh(credential, values)
+        )
 
     async def _refreshed(
         self,
@@ -703,7 +731,13 @@ class RunCredentialResolver:
             return McpResolution(None, None, static)
         if self.read_only or self.db is None:
             values = await self._open(credential)
-            headers = build_headers(static, values)
+            if self._refused_as_stored(credential, values):
+                raise self._auth_needed(server, credential, _REFUSED_AS_STORED)
+            headers = (
+                connection_headers(credential.definition_key, static, values)
+                if self.preview and values is not None
+                else build_headers(static, values)
+            )
         else:
             auth = await resolve_mcp_auth(
                 self.db,

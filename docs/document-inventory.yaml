@@ -42,6 +42,9 @@ documents:
   - path: backend/app/agent_runtime/builder/prompts/prompt_generator.md
     lifecycle: reference/spec
     status: reference
+  - path: backend/app/agent_runtime/builder/prompts/prompt_generator_procedures.md
+    lifecycle: reference/spec
+    status: reference
   - path: backend/app/agent_runtime/builder/prompts/tool_recommender.md
     lifecycle: reference/spec
     status: reference

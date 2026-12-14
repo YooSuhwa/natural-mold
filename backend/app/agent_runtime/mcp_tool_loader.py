@@ -523,6 +523,33 @@ def _disambiguate(collected: list[tuple[BaseTool, _Origin]]) -> list[BaseTool]:
     return [tool for tool, _ in collected]
 
 
+def planned_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
+    """The tools ``_build_mcp_tools`` gives ``mcp_configs`` under the same names, without
+    reaching a server (the settings preview of the tool information block, 4-4).
+
+    Each selected tool is the stand-in a run has when its server no longer lists it (its
+    ref and risk level), a blocked one the run's stub and a connection substitute itself;
+    ``_disambiguate`` renames them as it renames the run's tools. Only a tool its server's
+    live listing shows to the app alone, which a run hides, is not known here."""
+    substitutes = [config for config in mcp_configs if config.get(SUBSTITUTE_CONFIG)]
+    mcp_configs = [config for config in mcp_configs if not config.get(SUBSTITUTE_CONFIG)]
+    mcp_configs, blocked = split_blocked(mcp_configs)
+    plan = _plan_mcp_servers(mcp_configs)
+    collected: list[tuple[BaseTool, _Origin]] = [
+        (stub, _origin(blocked_config, _server_key(blocked_config)))
+        for blocked_config, stub in blocked
+    ]
+    for (key, tool_name), tool_config in plan.tool_configs.items():
+        collected.append(
+            (_create_mcp_missing_stub(tool_name, tool_config), _origin(tool_config, key))
+        )
+    collected.extend(
+        (ConnectionSubstituteTool.from_config(config), _origin(config, ""))
+        for config in substitutes
+    )
+    return _disambiguate(collected)
+
+
 async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
     """MCP 도구를 서버별로 불러와 감싼다 (app.mcp.sdk)."""
     assert_pre_marker("_build_mcp_tools")

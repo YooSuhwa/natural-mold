@@ -158,6 +158,7 @@ async def build_tools_config(
     authz: AuthzService | None = None,
     plan: RuntimeAccessPlan | None = None,
     skipped: list[dict[str, Any]] | None = None,
+    preview: bool = False,
 ) -> list[dict[str, Any]]:
     """Build the runtime tools_config list for an agent.
 
@@ -177,14 +178,16 @@ async def build_tools_config(
     tool off or blocks it (3-4, ``connection_requirements.SUBSTITUTE_KEY``). Only a chat
     run offers one: a person in the conversation answers its card, while an Agent API
     call, a channel, a schedule, a workflow step or a subagent has nobody to answer it,
-    so their notice stays as 1-1 made it.
+    so their notice stays as 1-1 made it. ``preview`` (with ``read_only``, the settings
+    preview of the tool information block, 4-4) leaves out and offers substitutes for the
+    optional links a run would leave out, still resolving read-only.
     """
 
     if plan is None:
         await require_runnable_agent(agent, context, identity, authz)
     subject = subject_for_agent(agent, context, identity, read_only=read_only)
     decided = plan.decided if plan is not None else frozenset()
-    resolver = RunCredentialResolver(db, subject, authz, decided=decided)
+    resolver = RunCredentialResolver(db, subject, authz, decided=decided, preview=preview)
     configs: list[dict[str, Any]] = []
     runtime_actor_user_id = (
         identity.caller_user_id or identity.agent_owner_user_id
@@ -268,7 +271,7 @@ async def build_tools_config(
             required=server_required[server.id],
             tool_names=links[str(server.id)],
         )
-        if resolution is None:
+        if resolution is None or (resolver.preview and _app_only(mcp_tool)):
             continue
         configs.append(
             {
@@ -303,7 +306,7 @@ async def build_tools_config(
         items = resolver.skipped
         if (
             db is not None
-            and not resolver.read_only
+            and (not resolver.read_only or resolver.preview)
             and requirements.runtime_enabled()
             and identity is not None
             and identity.source == AgentRunSource.CHAT
@@ -315,6 +318,13 @@ async def build_tools_config(
             items = _with_substitutes(items, usable, company, substitute_taken_names(configs))
         skipped.extend(items)
     return configs
+
+
+def _app_only(mcp_tool: Any) -> bool:
+    """An MCP Apps tool its reviewed metadata shows only to the app: a run hides it from the
+    model, so the settings preview (4-4) does not list it either."""
+    meta = normalize_tool_ui_meta(mcp_tool.metadata_json)
+    return meta is not None and not tool_allows_visibility(meta, "model")
 
 
 def _with_substitutes(

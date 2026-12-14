@@ -5,14 +5,16 @@ import { useAgentAccess } from '@/components/agent/agent-access-context'
 import type { AgentSettingsDraft } from '../_lib/agent-settings-draft'
 import type { AgentSettingsDraftActions } from '../_hooks/use-agent-settings-draft'
 import { FormMode } from './form-mode/form-mode'
+import type { ToolManifestSettings } from './form-mode/section-instructions'
 
 interface SettingsFormModeProps {
   agentId: string
   draft: AgentSettingsDraft
   actions: AgentSettingsDraftActions
+  toolManifest?: ToolManifestSettings
 }
 
-export function SettingsFormMode({ agentId, draft, actions }: SettingsFormModeProps) {
+export function SettingsFormMode({ agentId, draft, actions, toolManifest }: SettingsFormModeProps) {
   const { canEdit } = useAgentAccess()
   return (
     <fieldset
@@ -23,6 +25,7 @@ export function SettingsFormMode({ agentId, draft, actions }: SettingsFormModePr
       <FormMode
         systemPrompt={draft.systemPrompt}
         onSystemPromptChange={actions.setSystemPrompt}
+        toolManifest={toolManifest}
         selectedSubAgentIds={draft.selectedSubAgentIds}
         onToggleSubAgent={actions.toggleSubAgent}
         currentAgentId={agentId}

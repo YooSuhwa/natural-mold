@@ -66,10 +66,13 @@ async def prepare_authorized_runtime(
     root: bool = True,
     model_only: bool = False,
     parent_required: bool = True,
+    preview: bool = False,
 ) -> AuthorizedRuntime:
     """``identity`` ``None``: a fixed run as the agent owner (triggers). ``root=False``:
     a child whose link its parent's plan already decided (``parent_required``: that link's
-    ``required``)."""
+    ``required``). ``preview``: what the run would get, resolved read-only (the settings
+    preview of the tool information block, 4-4): no token is refreshed and no connection
+    fails it, and an optional link is left out as the run would leave it out."""
     plan = await plan_authorized_runtime(
         agent,
         context=context,
@@ -81,7 +84,13 @@ async def prepare_authorized_runtime(
     if model_only:
         return AuthorizedRuntime(path, plan, [], [])
     return await bind_authorized_runtime(
-        plan, path=path, db=db, identity=identity, conversation_id=conversation_id, authz=authz
+        plan,
+        path=path,
+        db=db,
+        identity=identity,
+        conversation_id=conversation_id,
+        authz=authz,
+        preview=preview,
     )
 
 
@@ -115,6 +124,7 @@ async def bind_authorized_runtime(
     identity: AgentRunIdentity | None,
     conversation_id: str | None = None,
     authz: AuthzService | None = None,
+    preview: bool = False,
 ) -> AuthorizedRuntime:
     """Resolve the allowed links' credentials (``RunCredentialResolver``) and skills."""
     from app.services import chat_service
@@ -129,6 +139,8 @@ async def bind_authorized_runtime(
         authz=authz,
         plan=plan,
         skipped=skipped,
+        read_only=preview,
+        preview=preview,
     )
     if skipped:
         plan = replace(plan, connection_skipped=tuple(skipped))

@@ -52,6 +52,16 @@ def _resolve_static_headers(
     return {str(k): str(v) for k, v in resolved.items() if v is not None}
 
 
+def connection_headers(
+    definition_key: str, static_headers: dict[str, Any] | None, credentials: dict[str, Any]
+) -> dict[str, str]:
+    """The headers a run's connection sends with ``credentials``: the server's
+    ``static_headers`` filled in from them, then the credential definition's own."""
+    headers = _resolve_static_headers(static_headers, credentials)
+    headers.update(_definition_headers(definition_key, credentials))
+    return headers
+
+
 async def resolve_mcp_auth(
     db: AsyncSession,
     *,
@@ -95,12 +105,12 @@ async def resolve_mcp_auth(
             status=resolved.status,
         )
 
-    headers = _resolve_static_headers(static_headers, data)
-    headers.update(_definition_headers(credential.definition_key, data))
+    headers = connection_headers(credential.definition_key, static_headers, data)
     return ResolvedMcpAuth(credentials=data, headers=headers)
 
 
 __all__ = [
     "ResolvedMcpAuth",
+    "connection_headers",
     "resolve_mcp_auth",
 ]
