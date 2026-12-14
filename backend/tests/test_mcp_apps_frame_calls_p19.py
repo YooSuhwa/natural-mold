@@ -8,6 +8,7 @@ from __future__ import annotations
 import time
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.company_catalog import CREDENTIAL_ORGS_KEY, with_designation
 from app.config import settings
 from app.credentials import tenant_encryption
+from app.credentials.registry import registry
 from app.models.credential import Credential
 from app.models.mcp_server import McpServer
 from app.models.organization import Tenant
@@ -163,6 +165,56 @@ async def test_an_open_frame_never_reaches_its_server_with_the_viewers_unusable_
     assert "subject_user_id" not in req
     for fake in reached.values():
         fake.assert_not_awaited()
+
+
+async def test_a_temporary_refresh_failure_answers_the_frame_with_the_temporary_requirement(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The viewer's own OAuth token is due and its provider answers 503: the frame's calls
+    ask for nothing to reconnect, the credential stays active and the server is not
+    reached; the restore, which never refreshes, still answers."""
+    _card(monkeypatch, True)
+    reached = _mcp(monkeypatch)
+
+    async def provider_down(credentials: dict[str, object]) -> dict[str, object]:
+        request = httpx.Request("POST", "https://issuer.example/token")
+        raise httpx.HTTPStatusError(
+            "503 from provider", request=request, response=httpx.Response(503, request=request)
+        )
+
+    monkeypatch.setattr(registry.require("mcp_oauth2"), "pre_authentication", provider_down)
+    seeded = await seed_mcp_app(db)
+    own = await _own_shared(db, seeded, "active", "mcp_oauth2")
+    await tenant_encryption.seal(
+        own,
+        {
+            "access_token": "own-shared-token",
+            "refresh_token": "own-refresh",
+            "expires_at": time.time() - 100,
+            "access_token_url": "https://issuer.example/token",
+            "client_id": "cid",
+            "authentication": "none",
+        },
+        db=db,
+    )
+    await db.commit()
+
+    responses = await _requests(db, seeded)
+    assert responses.pop("restore").status_code == 200
+    for response in responses.values():
+        assert response.status_code == 403
+        error = response.json()["error"]
+        assert error["code"] == "mcp_app_auth_unavailable"
+        [req] = error["details"]["connection"]["requirements"]
+        assert (req["reason"], req["connect"]["kind"], req["fixable_by"]) == (
+            "transient",
+            "none",
+            "me",
+        )
+    await db.refresh(own)
+    assert own.status == "active"
+    reached["read_mcp_resource_once"].assert_not_awaited()
+    reached["call_mcp_tool_once"].assert_not_awaited()
 
 
 @pytest.mark.parametrize("status", ["disabled", "expired"])
