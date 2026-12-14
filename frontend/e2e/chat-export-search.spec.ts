@@ -1,11 +1,6 @@
-import { readFile } from 'node:fs/promises'
 import { API_BASE, apiPostJson, expect, isRecord, test } from './fixtures'
-import {
-  expectPlainScriptedReply,
-  sendMessageForRun,
-  setupLangGraphV3Agent,
-  waitForRunStatus,
-} from './langgraph-v3-helpers'
+import { text as streamText } from 'node:stream/consumers'
+import { expectPlainScriptedReply, sendMessageForRun, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
 
 test.describe('Chat export + in-conversation search (G5/G6)', () => {
   test('export downloads a markdown file and search finds a match', async ({ page, request }) => {
@@ -48,8 +43,10 @@ test.describe('Chat export + in-conversation search (G5/G6)', () => {
     await page.getByRole('button', { name: 'Markdown (.md)' }).click()
     const download = await downloadPromise
     expect(download.suggestedFilename()).toMatch(/^conversation-.*\.md$/)
-    const markdown = await readFile(await download.path(), 'utf8')
+
+    const markdown = await streamText(await download.createReadStream())
     for (const prompt of prompts) expect(markdown).toContain(prompt)
+    expect(markdown.match(/E2E scripted document model is ready\./g)).toHaveLength(2)
 
     await page.locator('textarea[data-moldy-composer-input="true"]').last().click()
     await page.keyboard.press('ControlOrMeta+f')

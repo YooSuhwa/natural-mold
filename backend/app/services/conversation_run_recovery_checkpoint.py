@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from typing import Any
 
+from langchain_core.messages import ToolMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
@@ -29,6 +30,7 @@ from app.database import tenant_session
 from app.models.conversation_run import ConversationRun
 from app.schemas.conversation_graph_input import STEER_RECEIPTS_CHANNEL
 from app.services import thread_branch_service
+from app.services.conversation_recovery_children import verified_child_scopes
 from app.services.conversation_recovery_steers import recovery_steers
 from app.services.conversation_recovery_stream import load_recovery_stream_cursor
 from app.services.conversation_run_fence import current_run_fence, lock_run_fence
@@ -96,11 +98,16 @@ async def _recovery_head_and_cursor(
         steer_attachment_refs=steers.attachment_refs,
         resumable_steers=steers.resumable,
     )
-    for _, channel, value in saved.pending_writes or ():
+    pending_tasks: dict[str, str] = {}
+    for task_id, channel, value in saved.pending_writes or ():
         if channel == STEER_RECEIPTS_CHANNEL and value != ledger:
             raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed")
         if channel == "messages":
-            messages.extend(flatten_base_messages(value, source="recovery pending writes"))
+            pending = flatten_base_messages(value, source="recovery pending writes")
+            for message in pending:
+                if isinstance(message, ToolMessage):
+                    pending_tasks[message.tool_call_id] = task_id
+            messages.extend(pending)
     tools = turn_tools(
         messages,
         run.id,
@@ -111,6 +118,9 @@ async def _recovery_head_and_cursor(
     )
     if code := await blocking_receipt_code(db, run.id, completed_call_ids=committed.completed):
         raise RecoveryCheckpointBlocked(code)
+    children = await verified_child_scopes(
+        db, run, cfg, saver, messages[tools.original_anchor_index + 1 :], pending_tasks
+    )
     prefix: list[dict[str, Any]] = []
     try:
         cursor = await load_recovery_stream_cursor(
@@ -118,6 +128,7 @@ async def _recovery_head_and_cursor(
             conversation_id=run.conversation_id,
             run_id=run.id,
             steers=steers,
+            children=children,
             observe_prefix=prefix.extend if metrics is not None else None,
         )
     except RecoveryOutputStarted as error:
@@ -132,6 +143,7 @@ async def _recovery_head_and_cursor(
             messages=messages,
             events=prefix,
             turn_start_index=committed.original_anchor_index,
+            verified_children=frozenset(children),
         )
     return checkpoint_id, cursor
 

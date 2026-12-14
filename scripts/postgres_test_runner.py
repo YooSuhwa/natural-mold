@@ -156,7 +156,15 @@ def _run_scenario(
             migration_roundtrip = None
             try:
                 exit_code, output = run_test_child(env, kind)
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as timeout:
+                partial = "\n".join(
+                    part.decode(errors="replace") if isinstance(part, bytes) else part
+                    for part in (timeout.stdout, timeout.stderr)
+                    if part
+                )
+                outcome["child_failure_diagnostics"] = build_child_failure_diagnostics(
+                    partial.replace(password, "[redacted]")
+                )
                 try:
                     progress_receipt = load_progress_receipt(receipt, require_finished=False)
                     failure_reason = "child_timeout"
@@ -203,6 +211,8 @@ def _run_scenario(
             "child_failure": 23,
             "sigint": 130,
         }[kind]
+        if exit_code != expected:
+            outcome["child_failure_diagnostics"] = build_child_failure_diagnostics(output)
         task7_history_receipt = (
             _capture_task7_history_receipt(
                 run_root,
@@ -244,15 +254,6 @@ def _run_scenario(
         )
         if kind in {"shard-1", "shard-2", "shard-3", "shard-4"} and exit_code == 0:
             outcome["collection_sha256"] = (run_root / "collection.sha256").read_text().strip()
-        if exit_code != expected and kind in {
-            "agent-lifecycle",
-            "all",
-            "shard-1",
-            "shard-2",
-            "shard-3",
-            "shard-4",
-        }:
-            outcome["child_failure_diagnostics"] = build_child_failure_diagnostics(output)
         if kind == "agent-lifecycle":
             graph_receipt = run_root / "lifecycle-graph-receipt.json"
             if exit_code == expected and not graph_receipt.is_file():
@@ -294,6 +295,8 @@ def _run_scenario(
                 )
             )
         if not cleanup_receipt_succeeded(outcome):
+            if outcome.get("failure_reason"):
+                outcome["failure_before_cleanup"] = outcome["failure_reason"]
             outcome.update({"status": "failed", "failure_reason": "cleanup_failed"})
         elif deferred_signals:
             strongest = max(deferred_signals)

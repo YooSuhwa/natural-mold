@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_error_codes import ROOM_BUDGET_RUN_CODES, run_error_code
+from app.agent_runtime.runtime.prompts import recovery_prompt_time
 from app.authz.conversation_run_scope import (
     RunConversationTarget,
     RunExecutionTarget,
@@ -265,17 +266,18 @@ async def _recover(
             return False
         user = queue_current_user(owner)
         try:
-            cfg = await resolve_agent_context(
-                db,
-                row.conversation_id,
-                user,
-                context=context,
-                room_text_policy=(
-                    room_gate
-                    if room_gate is not None and room_gate.surface == "room_text"
-                    else None
-                ),
-            )
+            with recovery_prompt_time(run.started_at):
+                cfg = await resolve_agent_context(
+                    db,
+                    row.conversation_id,
+                    user,
+                    context=context,
+                    room_text_policy=(
+                        room_gate
+                        if room_gate is not None and room_gate.surface == "room_text"
+                        else None
+                    ),
+                )
         except RoomBudgetExceeded as error:
             await _stop(
                 db, run, run_error_code(error, "recovery_authority_revoked"), authorized=False

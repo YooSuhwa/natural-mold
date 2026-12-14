@@ -177,3 +177,13 @@ async def test_pending_legacy_tool_task_cannot_resume_on_a_text_turn() -> None:
     with pytest.raises(GateRejected) as rejected:
         await saver.aget_tuple(exact)
     assert rejected.value.reason == GateReason.UNSUPPORTED_FIELD
+
+
+async def test_sensitive_model_message_id_blocks_pending_write_even_in_redact_mode() -> None:
+    saver, store, config = protected()
+    stored = await saver.aput(config, empty_checkpoint(), {}, {})
+    message = AIMessage(content="safe", id="lc_run--deadcafe-abcd-7bad-8fac-a01012345678-0")
+    with pytest.raises(GateRejected) as rejected:
+        await saver.aput_writes(stored, [("messages", [message])], str(uuid4()))
+    assert rejected.value.reason is GateReason.POLICY_BLOCKED
+    assert not store.writes

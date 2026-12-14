@@ -149,6 +149,7 @@ uv run alembic upgrade head
 
 ## 6. 관련 문서
 
+- [모델 사용량 정산 복구](spend-recovery.md) — 미정산 기록 보관, 장애 확인, 키 교체와 롤백 순서
 - [조직·권한 운영 가이드](org-authz-operations.md) — legacy → shadow → 유형별 enforce → RLS 전환,
   새 설정, 마이그레이션 되돌리기, OpenFGA·회사 데이터 운영, 모니터링
 - `docs/exec-plans/active/org-authz-plan.html` 15.1·15.2.1 — Compose 구성과 전송 구간 보호 기준

@@ -49,6 +49,8 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_conversation_gate_version_lock.py",
     "tests/authz/test_ag_ui_journal_integration.py",
     "tests/authz/test_ag_ui_read_access_integration.py",
+    "tests/integration/test_ag_ui_read_disconnect.py",
+    "tests/integration/test_conversation_read_audit.py",
     "tests/test_ag_ui_read_consumed_legacy.py",
     "tests/test_ag_ui_read_pending_native_legacy.py",
     "tests/test_ag_ui_snapshot_approval_decisions_http.py",
@@ -125,34 +127,62 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_approval_recording_order.py",
     "tests/integration/test_prepared_recall_rls_postgres.py",
     "tests/integration/test_independent_notification_files.py",
+    "tests/integration/test_rls_lab_template.py",
+    "tests/integration/test_spend_delivery.py",
 )
 COMPANY_ADMINISTRATION_LEGACY_NODES: Final[tuple[str, ...]] = (
-    "tests/authz/test_org_catalog_invitation_integration.py"
-    "::test_live_catalog_scope_and_serialized_invitation_retries",
-    "tests/integration/test_agent_lifecycle_run_ownership.py"
-    "::test_native_owner_rows_projection_and_foreign_ack_barrier",
-    "tests/integration/test_agent_lifecycle_chat_races.py"
-    "::test_native_archive_first_config_first_and_recovery_zero_launch",
-    "tests/integration/test_agent_lifecycle_chat_races.py"
-    "::test_native_launch_first_owner_cancels_and_acknowledges",
-    "tests/integration/test_agent_lifecycle_chat_races.py"
-    "::test_native_revoked_inactive_recovery_preserves_history_without_payload_hydration",
-    "tests/integration/test_agent_lifecycle_api_races.py"
-    "::test_native_api_archive_after_config_before_wait_invoke",
-    "tests/integration/test_agent_lifecycle_api_races.py"
-    "::test_native_api_launch_first_archive_cancels_actual_stream_owner",
-    "tests/integration/test_agent_lifecycle_api_races.py"
-    "::test_native_api_surfaces_keep_snapshot_after_envelope_detach",
-    "tests/integration/test_agent_lifecycle_trigger_races.py"
-    "::test_native_scheduled_and_forced_runs_share_durable_ownership",
-    "tests/integration/test_agent_lifecycle_trigger_races.py"
-    "::test_native_archive_first_and_config_first_never_invoke",
-    "tests/integration/test_agent_lifecycle_trigger_races.py"
-    "::test_native_launch_first_cancels_local_owner_and_preserves_remote_owner",
-    "tests/integration/test_conversation_queue_concurrency.py"
-    "::test_stop_and_claim_share_conversation_first_lock_order",
-    "tests/integration/test_conversation_queue_concurrency.py"
-    "::test_concurrent_stop_steer_and_claim_do_not_deadlock_or_overlap",
+    (
+        "tests/authz/test_org_catalog_invitation_integration.py"
+        "::test_live_catalog_scope_and_serialized_invitation_retries"
+    ),
+    (
+        "tests/integration/test_agent_lifecycle_run_ownership.py"
+        "::test_native_owner_rows_projection_and_foreign_ack_barrier"
+    ),
+    (
+        "tests/integration/test_agent_lifecycle_chat_races.py"
+        "::test_native_archive_first_config_first_and_recovery_zero_launch"
+    ),
+    (
+        "tests/integration/test_agent_lifecycle_chat_races.py"
+        "::test_native_launch_first_owner_cancels_and_acknowledges"
+    ),
+    (
+        "tests/integration/test_agent_lifecycle_chat_races.py"
+        "::test_native_revoked_inactive_recovery_preserves_history_without_payload_hydration"
+    ),
+    (
+        "tests/integration/test_agent_lifecycle_api_races.py"
+        "::test_native_api_archive_after_config_before_wait_invoke"
+    ),
+    (
+        "tests/integration/test_agent_lifecycle_api_races.py"
+        "::test_native_api_launch_first_archive_cancels_actual_stream_owner"
+    ),
+    (
+        "tests/integration/test_agent_lifecycle_api_races.py"
+        "::test_native_api_surfaces_keep_snapshot_after_envelope_detach"
+    ),
+    (
+        "tests/integration/test_agent_lifecycle_trigger_races.py"
+        "::test_native_scheduled_and_forced_runs_share_durable_ownership"
+    ),
+    (
+        "tests/integration/test_agent_lifecycle_trigger_races.py"
+        "::test_native_archive_first_and_config_first_never_invoke"
+    ),
+    (
+        "tests/integration/test_agent_lifecycle_trigger_races.py"
+        "::test_native_launch_first_cancels_local_owner_and_preserves_remote_owner"
+    ),
+    (
+        "tests/integration/test_conversation_queue_concurrency.py"
+        "::test_stop_and_claim_share_conversation_first_lock_order"
+    ),
+    (
+        "tests/integration/test_conversation_queue_concurrency.py"
+        "::test_concurrent_stop_steer_and_claim_do_not_deadlock_or_overlap"
+    ),
 )
 COMPANY_ADMINISTRATION_TARGETS: Final[tuple[str, ...]] = (
     COMPANY_ADMINISTRATION_MODULES + COMPANY_ADMINISTRATION_LEGACY_NODES

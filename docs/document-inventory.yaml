@@ -635,6 +635,9 @@ documents:
   - path: docs/references/index.md
     lifecycle: canonical-current
     status: current
+  - path: docs/spend-recovery.md
+    lifecycle: canonical-current
+    status: current
   - path: docs/superpowers/plans/2026-05-31-deep-research-tavily.md
     lifecycle: active-plan
     status: active

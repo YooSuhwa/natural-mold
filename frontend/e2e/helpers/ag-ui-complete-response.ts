@@ -12,6 +12,7 @@ interface CommandObservation {
   readonly document: string
   physicalReceipt?: string
   completedPhysical?: string
+  detachedPhysical?: string
   failedPhysical?: string
   stalePhysical?: string
   cancelledTerminal?: boolean
@@ -194,6 +195,7 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
     if (
       ![
         'invalid',
+        'detached',
         'eof',
         'cancelled-terminal',
         'cancelled-eof',
@@ -207,7 +209,18 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       return
     const item = commands.get(commandKey(signal.threadId, signal.runId, signal.attach === true))
     if (!item) return
-    if (signal.kind === 'failed-eof') {
+    if (item.detachedPhysical) {
+      item.invalid = true
+    } else if (signal.kind === 'detached') {
+      if (
+        item.request.method() !== 'POST' ||
+        item.completedPhysical ||
+        item.failedPhysical ||
+        item.cancelledTerminal
+      )
+        item.invalid = true
+      else item.detachedPhysical = signal.physicalRunId
+    } else if (signal.kind === 'failed-eof') {
       if (
         item.completedPhysical ||
         item.stalePhysical ||
@@ -259,6 +272,37 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
   page.on('response', onResponse)
   return {
     hasCompleted: (request: Request) => !disposed && completed.has(request),
+    confirmRestoredRun(request: Request, snapshot: unknown) {
+      const item = byRequest.get(request)
+      if (
+        disposed ||
+        !item ||
+        item.invalid ||
+        item.document !== activeDocument ||
+        item.stop ||
+        item.failedPhysical ||
+        item.cancelledTerminal ||
+        request.method() !== 'POST' ||
+        request.failure()?.errorText !== 'net::ERR_ABORTED' ||
+        !item.physicalReceipt ||
+        item.detachedPhysical !== item.physicalReceipt ||
+        !snapshot ||
+        typeof snapshot !== 'object' ||
+        !('threadId' in snapshot && snapshot.threadId === item.threadId) ||
+        !('runId' in snapshot && snapshot.runId === item.runId) ||
+        !('runStatus' in snapshot && snapshot.runStatus === 'completed') ||
+        !('activeRunId' in snapshot && snapshot.activeRunId === null) ||
+        !(
+          'selectedPhysicalRunId' in snapshot &&
+          snapshot.selectedPhysicalRunId === item.physicalReceipt
+        ) ||
+        !(
+          'latestPhysicalRunId' in snapshot && snapshot.latestPhysicalRunId === item.physicalReceipt
+        )
+      )
+        return false
+      return true
+    },
     confirmFailedStream(threadId: string, runId: string, physicalRunId: string) {
       const items = [false, true].map((attach) => commands.get(commandKey(threadId, runId, attach)))
       const failed = items.filter(

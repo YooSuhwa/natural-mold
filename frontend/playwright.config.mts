@@ -23,6 +23,7 @@ import {
 } from './scripts/e2e-lane-contract.mjs'
 import {
   INDEPENDENT_JOB_SPEC,
+  attachmentSearchEnvironment,
   independentJobBackendEnvironment,
 } from './scripts/e2e-lane-runtime.mjs'
 
@@ -33,7 +34,6 @@ if (configuredE2eLane && e2eLane !== 'scripted' && e2eLane !== 'live') {
   throw new Error('E2E_LANE must be scripted or live.')
 }
 const e2eProject = resolveConfiguredE2EProject(e2eLane, process.env, process.argv.slice(2))
-const independentJobEnv = independentJobBackendEnvironment(e2eProject, process.argv.slice(2))
 const office = process.env.E2E_DOCUMENT_ENGINE_IMAGE
 const hangul = process.env.E2E_DOCUMENT_HANGUL_IMAGE
 const requireEngines = Boolean(office || hangul)
@@ -54,6 +54,9 @@ const documentEditorEnv = e2eLane === 'scripted' && e2eProject === 'scripted-ful
   ? { ARTIFACT_REVISIONS: 'true', DOCUMENT_EDITOR_ENABLED: 'true',
     ...(office && hangul ? { ...(printImage ? { DOCUMENT_PRINT_IMAGE: printImage } : {}), DOCUMENT_ENGINE_IMAGE: office, DOCUMENT_HANGUL_IMAGE: hangul, DOCUMENT_WORD_IMPORT_ENABLED: 'true', DOCUMENT_SHEET_CHARTS_ENABLED: String(sheetCharts), DOCUMENT_SLIDE_CHARTS_ENABLED: String(slides), DOCUMENT_HANGUL_IMPORT_ENABLED: String(hangulImport), DOCUMENT_HANGUL_PDF_ENABLED: String(hangulPdf), DOCUMENT_READ_V2:'true', DOCUMENT_PARSE_FORMATS: 'pptx,docx,xlsx,hwp,hwpx' } : {}) }
   : undefined
+const args = process.argv.slice(2)
+const independentJobEnv = independentJobBackendEnvironment(e2eProject, args)
+const backendEnv = { ...independentJobEnv, ...attachmentSearchEnvironment(e2eProject, args), ...documentEditorEnv }
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
 Object.assign(process.env, workerEnvironment)
@@ -130,8 +133,8 @@ const runtimeWebServers = [
           ) + (protectedHttps ? ' --no-access-log' : ''),
           cwd: backendSourceRoot,
           env: e2eLane === 'scripted' && e2eProject === 'scripted-full'
-            ? { ...independentJobEnv, ...documentEditorEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
-            : independentJobEnv,
+            ? { ...backendEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
+            : backendEnv,
           port: backendPort,
           reuseExistingServer: false,
           timeout: webServerTimeout,
@@ -139,7 +142,7 @@ const runtimeWebServers = [
         ...[false, true].map((runWorker) => ({
           command: buildJobWorkerCommand(e2eLane, runWorker),
           cwd: backendSourceRoot,
-          env: { ...independentJobEnv, ...documentEditorEnv },
+          env: backendEnv,
           wait: { stderr: JOB_WORKER_READY },
           timeout: webServerTimeout,
         })),

@@ -65,10 +65,9 @@ def test_cleanup_reports_only_the_remaining_portless_listener(
     ports = dict(
         zip(("frontend", "backend", "proxy"), portless_ports(resources.run_id), strict=True)
     )
-    monkeypatch.setattr(cleanup_module, "cleanup_container", lambda _: True)
+    monkeypatch.setattr(cleanup_module, "remove_owned_container", lambda *_: (True, True))
     monkeypatch.setattr(cleanup_module, "verify_container_absence", lambda _: (True, True, True))
     monkeypatch.setattr(cleanup_module, "cleanup_run_root", lambda *_: True)
-    monkeypatch.setattr(cleanup_module, "docker_ids", set)
     monkeypatch.setattr(
         cleanup_module, "run_command", lambda *a, **kw: subprocess.CompletedProcess([], 0, "")
     )

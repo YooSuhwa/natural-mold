@@ -19,6 +19,7 @@ from app.agent_runtime.protocol_events import stored_protocol_event
 from app.conversation_gate import publication
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
+from app.exceptions import ConflictError
 from app.models.conversation_run import ConversationRun
 from app.models.message_event import MessageEvent
 from app.models.organization import Tenant
@@ -403,7 +404,14 @@ async def test_strict_replay_scopes_text_and_usage_to_each_authorized_child() ->
     add((), "lifecycle", {"event": "completed"})
     assert target.run is not None
     target.run.status = "completed"
-    last = await _fold(projection, target, *rows[split:])
+    target.run.completed_at = datetime.now(UTC)
+    with pytest.raises(ConflictError):
+        await _fold(CommittedProjection(target, ()), target, *rows)
+    page = JournalPage(
+        "generation", tuple(rows[split:]), False, False, "streaming", rows[-1].ordinal
+    )
+    outcomes = CurrentReadInterrupts(child_terminal_statuses={first: "completed", second: "failed"})
+    last = await projection.fold(target, page, outcomes)
     frames = [frame.event for frame in first_batch.frames + last.frames]
     body = orjson.dumps(frames)
     for value in ("sensitive-", "example.org", "unreviewed-child", "Unbound", public_names[hidden]):

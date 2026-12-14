@@ -117,15 +117,31 @@ test.describe('Chat run lifecycle API contract', () => {
       const spinnerA = page.locator(`[data-moldy-run-spinner="${conversationA}"]`)
       await expect(spinnerA).toBeVisible({ timeout: 10_000 })
 
-      await page.goto(`/agents/${agentId}/conversations/${conversationB}`)
-      await expect(page).toHaveURL(new RegExp(`/conversations/${conversationB}$`))
+      const selectSession = async (conversationId: string) => {
+        const href = `/agents/${agentId}/conversations/${conversationId}`
+        const [history] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname ===
+                `/api/conversations/${conversationId}/ag-ui/history-page` &&
+              response.request().method() === 'GET',
+          ),
+          page.goto(href),
+        ])
+        expect(history.ok()).toBe(true)
+        expect(await history.json()).toMatchObject({ history: { threadId: conversationId } })
+        await expect(page).toHaveURL(new RegExp(`/conversations/${conversationId}$`))
+        await expect(page.locator('main textarea[data-moldy-composer-input="true"]')).toBeVisible()
+      }
+      await selectSession(conversationB)
       await expect(spinnerA).toBeVisible({ timeout: 10_000 })
 
-      await page.goto(`/agents/${agentId}/conversations/${conversationA}`)
+      await selectSession(conversationA)
       await expect(page.getByText(/E2E slow stream completed/)).toBeVisible({
         timeout: 30_000,
       })
       await expect(spinnerA).toBeHidden({ timeout: 10_000 })
+      await waitForRunStatus(request, conversationA, runId, 'completed')
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])

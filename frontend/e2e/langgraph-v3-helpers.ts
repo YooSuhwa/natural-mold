@@ -228,6 +228,7 @@ export async function expectPlainScriptedReply(
     runId,
     'E2E scripted document model is ready.',
   )
+  await expect(reply.locator('[data-chat-streaming="true"]')).toHaveCount(0)
   await expect(reply.getByTestId('run-summary')).toHaveCount(0)
 }
 

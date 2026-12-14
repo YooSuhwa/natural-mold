@@ -37,6 +37,7 @@ test.describe('Marketplace', () => {
     try {
       await page.reload()
       await page.getByRole('tab', { name: '설치됨', exact: true }).click()
+      await expect(card.getByText('프레젠테이션 만들기', { exact: true })).toBeVisible()
       await expect(card.getByRole('link', { name: '열기', exact: true })).toHaveAttribute(
         'href',
         `/skills/${installation.installed_skill_id}/source`,

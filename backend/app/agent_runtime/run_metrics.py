@@ -30,6 +30,7 @@ tail; ``activity_truncated`` tells persistence/UI that older activity was remove
 from __future__ import annotations
 
 import time
+import uuid
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from typing import Any
@@ -48,6 +49,7 @@ from app.agent_runtime.protocol_usage_normalization import (
     usage_candidate_from_mapping,
     usage_mapping,
 )
+from app.hooks.base import ModelCharge
 
 __all__ = [
     "MessageIdentity",
@@ -110,6 +112,8 @@ class RunMetricsAccumulator:
         self._usage_by_message: dict[MessageIdentity, UsageCandidate] = {}
         self._pending_model_messages: set[MessageIdentity] = set()
         self._protected = False
+        self._charges: dict[uuid.UUID, ModelCharge] = {}
+        self._receipts: dict[uuid.UUID, UsageCandidate] = {}
         self._activities = RunActivityAccumulator(
             complete_event_capture=complete_event_capture, activity_limit=activity_limit
         )
@@ -122,6 +126,12 @@ class RunMetricsAccumulator:
         """Install the pre-turn baseline from the validated recovery checkpoint."""
         self._baseline_message_identities.update(message_ids)
         self.baseline_completed_tool_call_source_identities = frozenset(completed_tools)
+
+    def is_baseline_message(self, namespace: tuple[str, ...], message_id: object) -> bool:
+        return (
+            isinstance(message_id, str)
+            and (namespace, message_id) in self._baseline_message_identities
+        )
 
     def protect_producer_metrics(self) -> None:
         """Persist only bounded measurements and omit unchecked activity identifiers."""
@@ -152,6 +162,16 @@ class RunMetricsAccumulator:
         if self._terminal_snapshot is not None:
             return
         self._finish_model_generation(invocation_id, self._monotonic())
+
+    def mark_usage_incomplete(self) -> None:
+        if self._terminal_snapshot is None:
+            self._complete_event_capture = False
+
+    def record_charge(self, charge: ModelCharge, usage: UsageCandidate | None = None) -> None:
+        if self._terminal_snapshot is None:
+            self._charges.setdefault(charge.event_id, charge)
+            if usage is not None:
+                self._receipts.setdefault(charge.event_id, usage)
 
     def record_private_model_usage(self, invocation_id: str, usage: Mapping[str, Any]) -> None:
         if self._terminal_snapshot is None:
@@ -194,6 +214,7 @@ class RunMetricsAccumulator:
             )
         return RunMetricsSnapshot(
             terminal_state=self._terminal_state,
+            model_charges=tuple(self._charges.values()),
             elapsed_ms=elapsed_ms,
             ttft_ms=ttft_ms,
             generation_ms=generation_ms,
@@ -220,11 +241,7 @@ class RunMetricsAccumulator:
         for message in protocol_message_mappings(event, bounded_usage=self._protected):
             message_id = text_value(message.get("id") or message.get("assistant_msg_id"))
             usage = usage_mapping(message)
-            possible_identity = (namespace, message_id) if message_id is not None else None
-            if (
-                possible_identity is not None
-                and possible_identity in self._baseline_message_identities
-            ):
+            if self.is_baseline_message(namespace, message_id):
                 continue
             if (
                 self._first_token_at is None
@@ -271,6 +288,8 @@ class RunMetricsAccumulator:
 
     def _token_totals(self) -> tuple[TokenTotals, bool]:
         usage = tuple(self._usage_by_message.values())
+        if not usage or (self._complete_event_capture and len(self._receipts) > len(usage)):
+            usage = tuple(self._receipts.values())
         within_capacity = True
         if self._protected:
             accepted: list[UsageCandidate] = []
@@ -300,7 +319,10 @@ class RunMetricsAccumulator:
     def _usage_complete(self) -> bool:
         if not self._complete_event_capture or self._pending_model_messages:
             return False
-        return bool(self._usage_by_message) or not self._has_model_generation_interval
+        return (
+            bool(self._usage_by_message or self._receipts)
+            or not self._has_model_generation_interval
+        )
 
     def _timing(
         self,

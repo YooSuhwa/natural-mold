@@ -23,7 +23,9 @@ class _SecretCleanupFailure(BaseException):
     """Adversarial teardown interruption carrying content that must not escape."""
 
 
-@pytest.mark.parametrize("failure", ["container", "verify", "label", "root", "docker", "process"])
+@pytest.mark.parametrize(
+    "failure", ["before", "container", "after", "verify", "label", "root", "process"]
+)
 def test_cleanup_continues_after_each_destructive_step_raises(
     failure: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -38,7 +40,7 @@ def test_cleanup_continues_after_each_destructive_step_raises(
     monkeypatch.setattr(
         postgres_runner_cleanup,
         "cleanup_container",
-        lambda _owner: result("container", True),
+        lambda _owner, **_kwargs: result("container", True),
     )
     monkeypatch.setattr(
         postgres_runner_cleanup,
@@ -55,8 +57,9 @@ def test_cleanup_continues_after_each_destructive_step_raises(
         "cleanup_run_root",
         lambda _path, _device, _inode: result("root", True),
     )
+    snapshots = iter(("before", "after"))
     monkeypatch.setattr(
-        postgres_runner_cleanup, "docker_ids", lambda: result("docker", {"foreign"})
+        postgres_runner_cleanup, "docker_ids", lambda: result(next(snapshots), {"foreign"})
     )
     monkeypatch.setattr(
         postgres_runner_cleanup, "process_groups_stopped", lambda: result("process", True)
@@ -75,7 +78,7 @@ def test_cleanup_continues_after_each_destructive_step_raises(
 
     receipt = cleanup_scenario_resources(context)
 
-    assert calls == ["container", "verify", "label", "root", "docker", "process"]
+    assert calls == ["before", "container", "after", "verify", "label", "root", "process"]
     assert cleanup_receipt_succeeded(receipt) is False
     assert "credential-canary" not in json.dumps(receipt)
 
@@ -135,3 +138,60 @@ def test_never_remove_a_peer_even_if_its_name_matches(
 
     monkeypatch.setattr(runtime, "run_command", inspect)
     assert not runtime.cleanup_container(owner)
+
+
+@pytest.mark.parametrize("lost_during_cleanup", [None, "steady", "newcomer"])
+def test_preservation_covers_every_foreign_container_at_teardown(
+    monkeypatch: pytest.MonkeyPatch, lost_during_cleanup: str | None
+) -> None:
+    active = {"steady", "newcomer", "ours"}
+
+    def remove(owner: OwnedContainer, **_kwargs: object) -> bool:
+        assert owner.container_id == "ours"
+        active.remove("ours")
+        if lost_during_cleanup:
+            active.remove(lost_during_cleanup)
+        return True
+
+    monkeypatch.setattr(postgres_runner_cleanup, "docker_ids", active.copy)
+    monkeypatch.setattr(postgres_runner_cleanup, "cleanup_container", remove)
+    monkeypatch.setattr(
+        postgres_runner_cleanup, "verify_container_absence", lambda _owner: (True, True, True)
+    )
+    monkeypatch.setattr(
+        postgres_runner_cleanup,
+        "run_command",
+        lambda argv, **_kwargs: subprocess.CompletedProcess(argv, 0, "", ""),
+    )
+    monkeypatch.setattr(postgres_runner_cleanup, "process_groups_stopped", lambda: True)
+    context = CleanupContext(
+        owner=OwnedContainer("owner", "run", "container", container_id="ours"),
+        owner_token="owner",
+        run_root=None,
+        root_device=None,
+        root_inode=None,
+        before_ids={"steady", "finished"},
+    )
+    receipt = cleanup_scenario_resources(context)
+    assert cleanup_receipt_succeeded(receipt) is (lost_during_cleanup is None)
+    assert receipt["foreign_containers_preserved"] is (lost_during_cleanup is None)
+    assert receipt["foreign_containers_departed_before_cleanup"] == 1
+    assert receipt["foreign_containers_at_cleanup"] == 2
+
+
+@pytest.mark.parametrize("known_id", [True, False])
+def test_never_remove_preexisting_id_even_if_resolved_by_name(
+    monkeypatch: pytest.MonkeyPatch, known_id: bool
+) -> None:
+    commands: list[list[str]] = []
+
+    def command(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "protected", "")
+
+    monkeypatch.setattr(runtime, "run_command", command)
+    monkeypatch.setattr(runtime, "inspect_identity", lambda identifier: (identifier, "owner"))
+    owner = OwnedContainer("owner", "run", "container", "protected" if known_id else None)
+    assert not runtime.cleanup_container(owner, protected_ids={"protected"})
+    assert owner.container_id == "protected"
+    assert all(argv[:2] == ["docker", "inspect"] for argv in commands)

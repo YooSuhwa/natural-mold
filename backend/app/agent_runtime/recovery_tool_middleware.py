@@ -46,7 +46,12 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
     messages = request.state.get("messages", ()) if isinstance(request.state, Mapping) else ()
     issuer = next((m.id for m in reversed(messages) if isinstance(m, AIMessage)), None)
     tool_key = ref_of(request.tool).key if request.tool is not None else None
+    from app.agent_runtime.delegated_child_control import active_child
+
+    child = active_child()
     identity = [str(fence.run_id), issuer, tool_key, name, call.get("args")]
+    if child:
+        identity.extend((str(child.child_id), call_id))
     try:
         digest = recovery_digest(fence.tenant.tenant_id, "tool-arguments", identity)
     except (TypeError, ValueError) as exc:
@@ -56,6 +61,7 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
         name,
         digest,
         isinstance(request.tool, RecoverySafeReadTool),
+        child_id=child.child_id if child else None,
     )
 
 
@@ -102,6 +108,7 @@ class RecoveryToolMiddleware(AgentMiddleware):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
     ) -> ToolMessage | Command:
         fence = _require_fence()
+        from app.agent_runtime.delegated_child_control import active_child
         from app.agent_runtime.room_peer_tool import RoomPeerTool
         from app.conversation_gate.room_peer_fields import ROOM_PEER_TOOL
 
@@ -109,6 +116,19 @@ class RecoveryToolMiddleware(AgentMiddleware):
             type(request.tool) is RoomPeerTool
             and request.tool_call.get("name") == ROOM_PEER_TOOL
             and request.tool.matches(None, None)
+        ):
+            await _require_owner(fence)
+            return await handler(request)
+        child = active_child()
+        if (
+            child
+            and child.lifecycle.recovery_pin
+            and child.run_id == fence.run_id
+            and request.tool_call.get("name") == "task"
+            and request.tool_call.get("id") == child.tool_call_id
+            and request.runtime is not None
+            and (request.runtime.config.get("configurable") or {}).get("checkpoint_ns")
+            == child.namespace
         ):
             await _require_owner(fence)
             return await handler(request)

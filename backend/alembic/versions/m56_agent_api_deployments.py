@@ -79,9 +79,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["api_key_id"], ["agent_api_keys.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["deployment_id"], ["agent_deployments.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint(
-            "api_key_id", "deployment_id", name="uq_agent_api_key_deployment"
-        ),
+        sa.UniqueConstraint("api_key_id", "deployment_id", name="uq_agent_api_key_deployment"),
     )
     op.create_index(
         "ix_agent_api_key_deployments_deployment_id",

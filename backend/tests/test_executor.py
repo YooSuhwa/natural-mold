@@ -22,6 +22,7 @@ from app.agent_runtime.runtime_policy import (
     ResolvedRuntimePolicy,
     resolve_runtime_policy,
 )
+from app.agent_runtime.spend_callback import SpendCallback
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.marketplace.skill_runtime import SkillToolContext
 from app.tools.risk import default_deepagents_interrupt_policy
@@ -1404,7 +1405,9 @@ async def test_execute_stream_attaches_langfuse_trace_context(monkeypatch):
         pass
 
     assert captured_config["configurable"]["thread_id"] == "conv-123"
-    assert captured_config["callbacks"] == ["langfuse-callback"]
+    langfuse, spend = captured_config["callbacks"]
+    assert langfuse == "langfuse-callback"
+    assert isinstance(spend, SpendCallback)
     assert captured_config["metadata"]["moldy_run_id"] == "run-123"
     assert captured_config["tags"] == ["moldy", "source:chat"]
     assert langfuse_sink[0].trace_id == "lf-trace-run-123"
@@ -2068,7 +2071,9 @@ async def test_execute_agent_invoke_attaches_langfuse_trace_context(monkeypatch)
 
     assert output == "trigger output"
     assert fake_agent.config is not None
-    assert fake_agent.config["callbacks"] == ["langfuse-callback"]
+    langfuse, spend = fake_agent.config["callbacks"]
+    assert langfuse == "langfuse-callback"
+    assert isinstance(spend, SpendCallback)
     assert fake_agent.config["metadata"]["moldy_run_id"] == "trigger-run-1"
 
 

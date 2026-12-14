@@ -30,7 +30,8 @@ from app.models.conversation import (
     ROOM_SOURCE,
     Conversation,
 )
-from app.models.organization import Organization
+from app.models.organization import Organization, Tenant
+from app.models.user import User
 
 
 async def readable_conversation(
@@ -222,14 +223,18 @@ async def lock_private_conversation(
         row = held_conversation(db, conversation_id, context=context)
     else:
         if for_audit:
-            await db.execute(
-                select(Organization.id)
-                .where(
+            for parent in (
+                select(Tenant.id).where(Tenant.id == context.tenant_id),
+                select(Organization.id).where(
                     Organization.id == context.org_id, Organization.tenant_id == context.tenant_id
+                ),
+                select(User.id).where(User.id == context.user_id),
+            ):
+                await db.execute(
+                    parent.with_for_update(read=True, key_share=True).execution_options(
+                        autoflush=False
+                    )
                 )
-                .with_for_update(read=True, key_share=True)
-                .execution_options(autoflush=False)
-            )
         await _require_current_actor(db, context)
         row = await db.scalar(
             select(Conversation)

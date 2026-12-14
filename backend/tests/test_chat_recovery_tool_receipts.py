@@ -3,6 +3,7 @@
 from collections.abc import Awaitable, Callable
 from typing import Any
 from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 import pytest
 from langchain.tools import ToolRuntime
@@ -453,3 +454,23 @@ async def test_external_confirmation_write_failure_stops_execution(
     assert blocked.value.code == "recovery_effect_unconfirmed"
     assert deliveries == [CALL_ID]
     confirm.assert_awaited_once()
+
+
+async def test_siblings_with_identical_provider_ids_keep_independent_receipts(
+    claim: Takeover, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.agent_runtime import delegated_child_control
+
+    await claim(1)
+    children = [Mock(child_id=uuid4()) for _ in range(2)]
+    middleware = RecoveryToolMiddleware()
+    req = request(builtin("current_datetime"))
+    handler = AsyncMock(side_effect=[answer(req, "first"), answer(req, "second")])
+    for generation in (1, 2):
+        if generation == 2:
+            await claim(2)
+        for child, expected in zip(children, ("first", "second"), strict=True):
+            monkeypatch.setattr(delegated_child_control, "active_child", Mock(return_value=child))
+            result = await middleware.awrap_tool_call(req, handler)
+            assert isinstance(result, ToolMessage) and result.content == expected
+    assert handler.await_count == 2

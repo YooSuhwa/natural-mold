@@ -17,10 +17,12 @@ from uuid import UUID, uuid4
 import pytest
 import sqlalchemy as sa
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy.engine import URL, Engine, make_url
 
 from alembic import command
 from app.config import settings
+from tests.authz.head_template_database import PRE_RLS, create_pre_rls_database
 
 BACKEND = Path(__file__).resolve().parents[2]
 
@@ -59,8 +61,15 @@ def _seed_companies(admin: Engine, *tenants: UUID) -> None:
             )
 
 
+def _includes_prefix(config: Config, revision: str) -> bool:
+    if revision == "head":
+        return True
+    script = ScriptDirectory.from_config(config)
+    return any(step.revision == PRE_RLS for step in script.iterate_revisions(revision, "base"))
+
+
 @contextmanager
-def rls_lab(*, revision: str = "head") -> Iterator[RlsLab]:
+def rls_lab(*, revision: str = "head", from_base: bool = False) -> Iterator[RlsLab]:
     source = make_url(os.environ["INTEGRATION_DATABASE_URL"])
     database = "moldy_pg_lane_i06_" + uuid4().hex
     role, password = "moldy_i06_app_" + uuid4().hex[:12], uuid4().hex
@@ -70,15 +79,22 @@ def rls_lab(*, revision: str = "head") -> Iterator[RlsLab]:
     admin = sa.create_engine(target)
     created = False
     try:
-        with root.connect() as connection:
-            connection.execute(sa.text(f'CREATE DATABASE "{database}"'))
-            created = True
-            connection.execute(
-                sa.text(f"CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}' NOBYPASSRLS")
-            )
         config = Config(str(BACKEND / "alembic.ini"))
         config.set_main_option("script_location", str(BACKEND / "alembic"))
         config.attributes["database_url"] = async_url(target)
+        if not from_base and _includes_prefix(config, revision):
+            config.attributes["database_url"] = target.set(
+                drivername="postgresql+psycopg"
+            ).render_as_string(hide_password=False)
+            create_pre_rls_database(root, source, database)
+        else:
+            with root.connect() as connection:
+                connection.execute(sa.text(f'CREATE DATABASE "{database}"'))
+        created = True
+        with root.connect() as connection:
+            connection.execute(
+                sa.text(f"CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}' NOBYPASSRLS")
+            )
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(settings, "db_rls_enabled", True)
             patch.setattr(settings, "database_url", async_url(app_url))

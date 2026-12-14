@@ -74,8 +74,7 @@ def test_scan_payload_flags_pass_segment_env_key() -> None:
     findings = scan_payload(payload)
 
     assert any(
-        finding.path == "$.env_vars.DATABASE_PASS" and finding.kind == "key"
-        for finding in findings
+        finding.path == "$.env_vars.DATABASE_PASS" and finding.kind == "key" for finding in findings
     )
 
 
@@ -86,9 +85,7 @@ def test_scan_payload_flags_url_userinfo_credentials() -> None:
 
     findings = scan_payload(payload)
 
-    assert any(
-        finding.path == "$.url" and finding.kind == "content" for finding in findings
-    )
+    assert any(finding.path == "$.url" and finding.kind == "content" for finding in findings)
 
 
 def test_scan_payload_flags_url_userinfo_with_empty_user() -> None:
@@ -98,9 +95,7 @@ def test_scan_payload_flags_url_userinfo_with_empty_user() -> None:
 
     findings = scan_payload(payload)
 
-    assert any(
-        finding.path == "$.url" and finding.kind == "content" for finding in findings
-    )
+    assert any(finding.path == "$.url" and finding.kind == "content" for finding in findings)
 
 
 def test_scan_payload_flags_auth_headers_with_literal_values() -> None:

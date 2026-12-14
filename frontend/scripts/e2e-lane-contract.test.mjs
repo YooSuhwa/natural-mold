@@ -45,6 +45,7 @@ import {
 } from './e2e-lane-contract.mjs'
 import {
   INDEPENDENT_JOB_SPEC,
+  attachmentSearchEnvironment,
   independentJobBackendEnvironment,
 } from './e2e-lane-runtime.mjs'
 import {
@@ -101,6 +102,17 @@ describe('E2E lane contract', () => {
       const files = JSON.parse(list.stdout).suites.map((suite) => path.basename(suite.file))
       expect(files.sort()).toEqual([approval, shared])
   }, 25_000)
+
+  it('enables pinned file search in the full suite and its explicit selections only', () => {
+    const spec = 'e2e/chat-attachments-display.spec.ts'
+    const other = 'e2e/auth.spec.ts'
+    for (const args of [[], [spec], [other, spec]]) {
+      expect(attachmentSearchEnvironment('scripted-full', args)).toEqual({ DOCUMENT_READ_V2: 'true' })
+    }
+    expect(attachmentSearchEnvironment('scripted-full', [other])).toBeUndefined()
+    expect(attachmentSearchEnvironment('scripted-smoke', [])).toBeUndefined()
+    expect(attachmentSearchEnvironment('live-manual', [])).toBeUndefined()
+  })
 
   it('grants loopback to the independent model fixture only in its dedicated scripted selection', () => {
     const spec = INDEPENDENT_JOB_SPEC

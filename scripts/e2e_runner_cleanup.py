@@ -10,12 +10,10 @@ from pathlib import Path
 
 from e2e_runner_contract import Lane, Project, lane_ports, portless_ports
 from e2e_runner_process import ports_have_no_listener
-from e2e_runner_runtime import REPO_ROOT, E2eResources
+from e2e_runner_runtime import REPO_ROOT, E2eResources, remove_owned_container
 from postgres_runner_runtime import (
     OWNER_LABEL,
-    cleanup_container,
     cleanup_run_root,
-    docker_ids,
     run_command,
     verify_container_absence,
 )
@@ -79,10 +77,9 @@ def _copy_receipt_file(source_fd: int, destination_fd: int, name: str) -> None:
 def cleanup_resources(
     resources: E2eResources, process_stopped: bool, lane: Lane
 ) -> dict[str, bool | None]:
-    try:
-        container_removed = cleanup_container(resources.owner)
-    except BaseException:  # noqa: BLE001 - teardown must continue after interruption
-        container_removed = False
+    container_removed, foreign_preserved = remove_owned_container(
+        resources.owner, resources.before_containers
+    )
     try:
         identity_absent, label_absent, port_absent = verify_container_absence(resources.owner)
     except BaseException:  # noqa: BLE001 - teardown must continue after interruption
@@ -109,11 +106,6 @@ def cleanup_resources(
         )
     except BaseException:  # noqa: BLE001 - teardown must continue after interruption
         run_root_removed = False
-    try:
-        current = docker_ids()
-        foreign_preserved: bool | None = resources.before_containers.issubset(current)
-    except BaseException:  # noqa: BLE001 - teardown must return conservative facts
-        foreign_preserved = None
     ports = portless_ports(resources.run_id) if resources.portless else lane_ports(lane)
     removed = _wait_for_ports_removed(ports)
     frontend, backend, *proxies = ports

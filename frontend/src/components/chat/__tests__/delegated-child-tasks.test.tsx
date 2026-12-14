@@ -490,6 +490,19 @@ describe('managed child task controls', () => {
     expect(panel.getByRole('button', { name: /stop task/i })).toBeEnabled()
   })
 
+  it('keeps a stopped task closed when a slower detail response still says running', async () => {
+    const task = { ...reviewer, role: 'agent_5bf48e39', brief: 'Review findings' }
+    serveTasks([{ ...task, status: 'cancelled' }])
+    api.getChildTask.mockResolvedValue(task)
+    renderTasks(task.id)
+
+    const panel = within(await screen.findByRole('region', { name: 'Review findings' }))
+    expect(panel.getByRole('status')).toHaveTextContent('Stopped')
+    expect(panel.queryByRole('button', { name: /stop task/i })).not.toBeInTheDocument()
+    expect(panel.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(panel.getAllByText('Review findings')).toHaveLength(1)
+  })
+
   it('keeps an approval-waiting child available after a read-only wait and stops only that child', async () => {
     const user = userEvent.setup()
     const approval = { ...reviewer, status: 'awaiting_approval' }

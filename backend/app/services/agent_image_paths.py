@@ -35,11 +35,7 @@ def _configured_dir(value: str) -> Path:
 
 def _data_root_candidates() -> list[Path]:
     raw = Path(settings.data_root)
-    candidates = (
-        [raw]
-        if raw.is_absolute()
-        else [(_backend_root() / raw).resolve(), raw.resolve()]
-    )
+    candidates = [raw] if raw.is_absolute() else [(_backend_root() / raw).resolve(), raw.resolve()]
     return _dedupe(candidates)
 
 

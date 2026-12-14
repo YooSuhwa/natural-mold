@@ -23,7 +23,8 @@ from app.authz.org_context import OrgContext
 from app.error_codes import resume_not_found
 from app.exceptions import ConflictError
 from app.models.conversation import Conversation
-from app.models.conversation_run import ConversationRun
+from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun
+from app.services.ag_ui_child_terminal_statuses import live_child_snapshot_statuses
 from app.services.ag_ui_journal import JournalPage, read_journal_page
 from app.services.ag_ui_read_cursor import CursorScope
 from app.services.ag_ui_read_pending import CurrentReadInterrupts, current_read_interrupts
@@ -199,7 +200,10 @@ async def replay_snapshot_run(
             return SnapshotRunReplay.from_target(target)
         pending = (
             await current_read_interrupts(db, conversation, context, current)
-            if last and not page.has_more and current.run and current.run.status == "interrupted"
+            if last
+            and not page.has_more
+            and current.run
+            and current.run.status in RUN_TERMINAL_STATUSES
             else CurrentReadInterrupts()
         )
         try:
@@ -223,4 +227,15 @@ async def replay_snapshot_run(
     result.todos_by_owner = fold.todos_by_owner()
     result.complete = True
     owners.bind(result, str(conversation.id), projection.child_task_handles)
+    if current.run and result.child_namespaces:
+        live = await live_child_snapshot_statuses(
+            db, conversation, context, current.run, current.visibility
+        )
+        if live:
+            children = {row["subagentRunId"]: row for row in result.subagents}
+            for ns, public_child in result.child_namespaces.items():
+                child = children[public_child]
+                task_id = child.get("childTaskId")
+                if isinstance(task_id, str) and (status := live.get((ns, task_id))):
+                    child["status"] = status
     return result

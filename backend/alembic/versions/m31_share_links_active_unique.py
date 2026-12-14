@@ -37,6 +37,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "uq_share_links_active_per_conversation", table_name="share_links"
-    )
+    op.drop_index("uq_share_links_active_per_conversation", table_name="share_links")

@@ -39,6 +39,19 @@ describe('UsagePage', () => {
     mockHistory.mockReturnValue({ data: undefined, isPending: false })
   })
 
+  it.each([7, 30, 90])('requests exactly %i inclusive UTC days', async (days) => {
+    render(<UsagePage />)
+    if (days !== 30) {
+      await userEvent.click(screen.getByTestId('range-preset-select'))
+      await userEvent.click(await screen.findByRole('option', { name: `최근 ${days}일` }))
+    }
+    const request = mockHistory.mock.lastCall?.[0]
+    expect(request).toBeDefined()
+    const { from, to } = request
+    expect(to).toBe(new Date().toISOString().slice(0, 10))
+    expect((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1).toBe(days)
+  })
+
   it('renders page header', () => {
     render(<UsagePage />)
     expect(screen.getByText('사용량')).toBeInTheDocument()

@@ -7,6 +7,7 @@ reads only the owner's agent memory; an approval resume keeps its chain's origin
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 
 import pytest
 from httpx import AsyncClient
@@ -376,6 +377,8 @@ async def test_api_and_trigger_configs_carry_their_path() -> None:
             id=uuid.uuid4(),
             provider="openai",
             model_name="gpt-4o",
+            cost_per_input_token=Decimal("0.000002"),
+            cost_per_output_token=Decimal("0.000008"),
             base_url=None,
             context_window=None,
         ),
@@ -401,7 +404,9 @@ async def test_api_and_trigger_configs_carry_their_path() -> None:
         access_plan=None,
         approval_policy="blocked",
     )
-    assert build_trigger_agent_config(source).run_path == "trigger"  # type: ignore[arg-type]
+    config = build_trigger_agent_config(source)  # type: ignore[arg-type]
+    assert config.run_path == "trigger"
+    assert config.stream_token_rates == (0.000002, 0.000008)
 
 
 @pytest.mark.parametrize("mode", ["wait", "stream"])

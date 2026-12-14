@@ -44,17 +44,11 @@ const PRESET_DAYS: Record<Exclude<RangePreset, 'custom'>, number> = {
   '90d': 90,
 }
 
-function isoDaysAgo(days: number): string {
-  const d = new Date()
-  d.setUTCHours(0, 0, 0, 0)
-  d.setUTCDate(d.getUTCDate() - days)
-  return d.toISOString().slice(0, 10)
-}
-
-function isoToday(): string {
-  const d = new Date()
-  d.setUTCHours(0, 0, 0, 0)
-  return d.toISOString().slice(0, 10)
+function recentUtcDays(days: number) {
+  const date = new Date()
+  const to = date.toISOString().slice(0, 10)
+  date.setUTCDate(date.getUTCDate() - days + 1)
+  return { from: date.toISOString().slice(0, 10), to }
 }
 
 function buildCsv(entries: UsageDailyEntry[]): string {
@@ -98,8 +92,8 @@ export default function UsagePage() {
   const t = useTranslations('usage')
 
   const [preset, setPreset] = useState<RangePreset>('30d')
-  const [customFrom, setCustomFrom] = useState<string>(isoDaysAgo(30))
-  const [customTo, setCustomTo] = useState<string>(isoToday())
+  const [customFrom, setCustomFrom] = useState(() => recentUtcDays(PRESET_DAYS['30d']).from)
+  const [customTo, setCustomTo] = useState(() => recentUtcDays(PRESET_DAYS['30d']).to)
   const [targetKind, setTargetKind] = useState<UsageTargetKind>('user')
   const [groupBy, setGroupBy] = useState<UsageGroupBy>('date')
   const [metric, setMetric] = useState<UsageMetric>('cost')
@@ -108,10 +102,7 @@ export default function UsagePage() {
     if (preset === 'custom') {
       return { from: customFrom, to: customTo }
     }
-    return {
-      from: isoDaysAgo(PRESET_DAYS[preset]),
-      to: isoToday(),
-    }
+    return recentUtcDays(PRESET_DAYS[preset])
   }, [preset, customFrom, customTo])
 
   const budget = useMyUsageBudget()

@@ -1,13 +1,8 @@
 import { userMessageBubble } from './message-bubble'
 import { test, expect, API_BASE, apiDeleteOk, apiGetJson, failWithBody, isRecord } from './fixtures'
 import type { APIRequestContext, Page } from '@playwright/test'
-import {
-  expectPlainScriptedReply,
-  sendMessage,
-  setupLangGraphV3Agent,
-  waitForRunStatus,
-} from './langgraph-v3-helpers'
-import { waitForAgUiStart } from './helpers/ag-ui-run-receipt'
+import { expectPlainScriptedReply, sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import { readAgUiRunInput, waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 
 interface ConversationRow {
   readonly id: string
@@ -723,7 +718,6 @@ async function expectBranchPickerVisibleWhileRunning(
 test.describe('LangGraph v3 draft conversation lifecycle', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
-
   test('bootstraps a hidden SDK draft thread and deletes it when abandoned', async ({
     page,
     request,
@@ -928,6 +922,9 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       expect(promotedConversationId).not.toBe('new')
       expect(promotedConversationId).not.toBe(setup.conversationId)
       await expectConversationDetailStatus(request, promotedConversationId, 200)
+      await expect(page.getByText(FIRST_TURN_RESPONSE_TEXT).last()).toBeVisible({
+        timeout: 30_000,
+      })
       expect(accepted.conversationId).toBe(promotedConversationId)
       await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
       await expectPlainScriptedReply(page, request, promotedConversationId, accepted.runId)
@@ -954,56 +951,77 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
     }
   })
 
-  test('opens a fresh draft after a promoted draft route', async ({ page, request, errors }) => {
-    const setup = await setupLangGraphV3Agent(request)
+  for (const { title, immediate } of [
+    { title: 'opens a fresh draft after a promoted draft route', immediate: false },
+    { title: 'opens a fresh draft as soon as the first reply appears and restores the original', immediate: true },
+  ]) {
+    test(title, async ({ page, request, errors }) => {
+      const setup = await setupLangGraphV3Agent(request)
 
-    try {
-      await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
-      await page.getByRole('button', { name: '새 채팅', exact: true }).first().click()
-      await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/new`, {
-        timeout: 10_000,
-      })
-      await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible({ timeout: 20_000 })
+      try {
+        await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
+        await page.getByRole('button', { name: '새 채팅', exact: true }).first().click()
+        await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/new`, {
+          timeout: 10_000,
+        })
+        await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible({ timeout: 20_000 })
 
-      const prompt = `안녕? E2E_REOPEN_DRAFT_${Date.now()}`
-      const accepted = await waitForAgUiStart(page, () => sendMessage(page, prompt))
-      await expect(page).toHaveURL(
-        new RegExp(`/agents/${setup.parentAgentId}/conversations/(?!new$)[^/]+$`),
-        { timeout: 5_000 },
-      )
-      const promotedConversationId = new URL(page.url()).pathname.split('/').at(-1) ?? ''
-      expect(accepted.conversationId).toBe(promotedConversationId)
-      await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
-      await expectPlainScriptedReply(page, request, promotedConversationId, accepted.runId)
-      await errors.expectCompletedStream(accepted.request)
+        const prompt = `안녕? E2E_REOPEN_DRAFT_${Date.now()}`
+        const accepted = await waitForAgUiStart(page, () => sendMessage(page, prompt))
+        await expect(page).toHaveURL(
+          new RegExp(`/agents/${setup.parentAgentId}/conversations/(?!new$)[^/]+$`),
+          { timeout: 5_000 },
+        )
+        const promotedConversationId = new URL(page.url()).pathname.split('/').at(-1) ?? ''
+        expect(accepted.conversationId).toBe(promotedConversationId)
+        if (immediate) {
+          await expect(page.getByText(FIRST_TURN_RESPONSE_TEXT).last()).toBeVisible({
+            timeout: 30_000,
+          })
+        } else {
+          await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
+          await expectPlainScriptedReply(page, request, promotedConversationId, accepted.runId)
+          await errors.expectCompletedStream(accepted.request)
+          await waitRunIdle(request, promotedConversationId)
+          await waitForNoVisibleStopButton(page)
+        }
 
-      await page.getByRole('button', { name: '새 채팅', exact: true }).first().click()
-      await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/new`, {
-        timeout: 10_000,
-      })
-      await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible({ timeout: 20_000 })
-      await expect(
-        page.locator('[data-moldy-message-role="user"]').filter({ hasText: prompt }),
-      ).toHaveCount(0)
+        await page.getByRole('button', { name: '새 채팅', exact: true }).first().click()
+        await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/new`, {
+          timeout: 10_000,
+        })
+        await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible({ timeout: 20_000 })
+        await expect(
+          page.locator('[data-moldy-message-role="user"]').filter({ hasText: prompt }),
+        ).toHaveCount(0)
 
-      const draftRow = page.locator(
-        `[data-chat-session-href="/agents/${setup.parentAgentId}/conversations/new"]`,
-      )
-      await expect(draftRow).toBeVisible({ timeout: 10_000 })
-      await expect(draftRow).toHaveClass(/bg-primary/)
-      const promotedRow = page.locator(
-        `[data-chat-session-href="/agents/${setup.parentAgentId}/conversations/${promotedConversationId}"]`,
-      )
-      await expect(promotedRow).toBeVisible({ timeout: 10_000 })
-      await expect(promotedRow).not.toHaveClass(/bg-primary/)
+        const draftRow = page.locator(
+          `[data-chat-session-href="/agents/${setup.parentAgentId}/conversations/new"]`,
+        )
+        await expect(draftRow).toBeVisible({ timeout: 10_000 })
+        await expect(draftRow).toHaveClass(/bg-primary/)
+        const promotedRow = page.locator(
+          `[data-chat-session-href="/agents/${setup.parentAgentId}/conversations/${promotedConversationId}"]`,
+        )
+        await expect(promotedRow).toBeVisible({ timeout: 10_000 })
+        await expect(promotedRow).not.toHaveClass(/bg-primary/)
 
-      expect(errors.console).toEqual([])
-      expect(errors.network).toEqual([])
-    } finally {
-      await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
-      await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)
-    }
-  })
+        if (immediate) {
+          await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
+          await promotedRow.getByRole('link').click()
+          await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/${promotedConversationId}`)
+          await expect(userMessageBubble(page, prompt)).toBeVisible()
+          await expectPlainScriptedReply(page, request, promotedConversationId, accepted.runId)
+          await waitForNoVisibleStopButton(page)
+        }
+        expect(errors.console).toEqual([])
+        expect(errors.network).toEqual([])
+      } finally {
+        await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
+        await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)
+      }
+    })
+  }
 
   test('promotes the draft navigator row as soon as the first response starts streaming', async ({
     page,
@@ -1020,7 +1038,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       })
 
       const prompt = `E2E_VISUAL_SLOW_STREAM E2E_DRAFT_NAV_${Date.now()}`
-      await sendMessage(page, prompt)
+      const accepted = await waitForAgUiStart(page, () => sendMessage(page, prompt))
       await expect(page.getByText(/E2E visual stream fixture is still running/).last()).toBeVisible(
         {
           timeout: 10_000,
@@ -1044,6 +1062,43 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(promotedRow).toBeVisible({ timeout: 5_000 })
       await expect(promotedRow).toHaveClass(/bg-primary/)
 
+      expect(accepted.conversationId).toBe(promotedConversationId)
+      const [detached] = await Promise.all([
+        page.waitForEvent(
+          'requestfailed',
+          (req) => readAgUiRunInput(req, accepted.conversationId) !== null,
+        ),
+        page.getByRole('button', { name: '새 채팅', exact: true }).first().click(),
+      ])
+      expect(detached).toBe(accepted.request)
+      expect(detached.failure()?.errorText).toBe('net::ERR_ABORTED')
+      await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/new`)
+      await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible()
+      await expect(promotedRow).not.toHaveClass(/bg-primary/)
+      await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
+      await waitRunIdle(request, promotedConversationId)
+      const saved = await apiGetJson(
+        request,
+        `${API_BASE}/api/conversations/${promotedConversationId}/ag-ui/snapshot`,
+      )
+      expect(saved).toMatchObject({
+        threadId: promotedConversationId,
+        selectedPhysicalRunId: accepted.runId,
+        runStatus: 'completed',
+      })
+      expect(JSON.stringify(saved)).toContain('visual stream fixture complete.')
+      const link = promotedRow.getByRole('link')
+      const href = `/agents/${setup.parentAgentId}/conversations/${promotedConversationId}`
+      await expect(link).toHaveAttribute('href', href)
+      await link.click()
+      await expect(page).toHaveURL(new URL(href, page.url()).href)
+      await expect(promotedRow).toHaveClass(/bg-primary/)
+      await expect(userMessageBubble(page, prompt)).toBeVisible()
+      await expect(page.getByText(/visual stream fixture complete\./).last()).toBeVisible()
+      await waitForNoVisibleStopButton(page)
+      expect(errors.hasCompletedStream(detached)).toBe(false)
+      expect(errors.network).toEqual(['api_request_abort'])
+      expect(errors.confirmRestoredRun(detached, saved)).toBe(true)
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {
@@ -1101,23 +1156,25 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       const firstPrompt = `안녕? E2E_USER_TEXT_FIRST_${unique}`
       const secondPrompt = `반가워 E2E_VISUAL_SLOW_STREAM E2E_USER_TEXT_SECOND_${unique}`
 
-      const first = await waitForAgUiStart(
-        page,
-        () => sendMessage(page, firstPrompt),
-        setup.conversationId,
-      )
+      const submit = async (text: string) => {
+        const [command] = await Promise.all([
+          page.waitForRequest((entry) => {
+            const input = readAgUiRunInput(entry, setup.conversationId)
+            return input?.messages.at(-1)?.content === text
+          }),
+          sendMessage(page, text),
+        ])
+        return command
+      }
+      const first = await submit(firstPrompt)
       await expect(page.getByText(FIRST_TURN_RESPONSE_TEXT).last()).toBeVisible({
         timeout: 30_000,
       })
       await waitRunIdle(request, setup.conversationId)
       await waitForNoVisibleStopButton(page)
-      await errors.expectCompletedStream(first.request)
 
-      const second = await waitForAgUiStart(
-        page,
-        () => sendMessage(page, secondPrompt),
-        setup.conversationId,
-      )
+      await expect.poll(() => errors.hasCompletedStream(first)).toBe(true)
+      const second = await submit(secondPrompt)
       const userMessages = page.locator('[data-moldy-message-role="user"]')
       await expect(userMessages.filter({ hasText: firstPrompt })).toHaveCount(1, {
         timeout: 10_000,
@@ -1135,13 +1192,16 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(wittyLoading.last()).toBeVisible({ timeout: 10_000 })
       await expectNoUserTextFlicker(page)
       await waitRunIdle(request, setup.conversationId)
+      await waitForNoVisibleStopButton(page)
+      await expect(page.getByText(/visual stream fixture complete\./).last()).toBeVisible()
       await expect(wittyLoading).toHaveCount(0, { timeout: 10_000 })
-      await errors.expectCompletedStream(second.request)
       await expect(userMessages.filter({ hasText: firstPrompt })).toHaveCount(1)
       await expect(userMessages.filter({ hasText: secondPrompt })).toHaveCount(1)
 
-      await expect.poll(() => errors.network).toEqual([])
+      await expect.poll(() => errors.hasCompletedStream(second)).toBe(true)
+      await expect.poll(() => errors.pendingReadRecoveries()).toBe(0)
       expect(errors.console).toEqual([])
+      expect(errors.network).toEqual([])
     } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)

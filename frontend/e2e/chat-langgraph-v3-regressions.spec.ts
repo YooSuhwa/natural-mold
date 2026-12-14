@@ -8,7 +8,6 @@ import {
   apiJson,
   apiPostJson,
   expect,
-  failWithBody,
   isRecord,
   loginApi,
   test,
@@ -17,7 +16,6 @@ import {
 import {
   FINAL_TEXT,
   approveExecuteInSkill,
-  expectFinalTextVisible,
   expectPlainScriptedReply,
   records,
   sendMessage,
@@ -83,16 +81,6 @@ async function createConversation(
   )
   if (!isRecord(conversation)) throw new Error('conversation create did not return an object')
   return stringField(conversation, 'id', 'conversation')
-}
-
-async function apiPostOk(
-  request: APIRequestContext,
-  url: string,
-  csrfHeaders: CsrfHeaders,
-  data?: Record<string, unknown>,
-): Promise<void> {
-  const response = await request.post(url, { headers: csrfHeaders, data })
-  if (!response.ok()) await failWithBody(`POST ${url}`, response)
 }
 
 async function waitRunIdle(request: APIRequestContext, conversationId: string): Promise<void> {
@@ -286,10 +274,22 @@ test.describe('LangGraph v3 regression coverage', () => {
       })
       await expect(page.locator('body')).not.toContainText(SECRET_TOOL_ARG_VALUE)
 
+      const continuation = page.waitForResponse((response) =>
+        Boolean(readAgUiRunInput(response.request(), setup.conversationId)?.resume?.length),
+      )
       await approveExecuteInSkill(page)
+      const resumedRunId = await acceptedPhysicalRun(request, await continuation)
+      await waitForRunStatus(request, setup.conversationId, resumedRunId, 'completed')
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
-      await expectFinalTextVisible(page)
+      await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
+      await expectPersistedRunSummary(page, resumedRunId)
       await waitRunIdle(request, setup.conversationId)
+
+      await page.reload()
+      await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
+      await expectPersistedRunSummary(page, resumedRunId)
+      await expect(page.getByText(/승인이 필요합니다|Approval Required/)).toHaveCount(0)
+      await expect(page.locator('body')).not.toContainText(SECRET_TOOL_ARG_VALUE)
 
       const traces = await apiGetJson(
         request,
@@ -328,6 +328,7 @@ test.describe('LangGraph v3 regression coverage', () => {
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
+      await page.close()
     } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)
@@ -385,8 +386,8 @@ test.describe('LangGraph v3 regression coverage', () => {
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
-    } finally {
       await page.close()
+    } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)
     }
@@ -421,26 +422,34 @@ test.describe('LangGraph v3 regression coverage', () => {
       await waitForRunStatus(request, conversationId, regeneratedRunId, 'completed')
       const regenerated = await waitForAssistantBranch(request, conversationId, 1)
       await expectPlainScriptedReply(page, request, conversationId, regeneratedRunId)
-      await expect(page.getByText('2/2', { exact: true })).toBeVisible()
 
       const previousCheckpointId = regenerated.siblingCheckpointIds[0]
       if (!previousCheckpointId) throw new Error('previous branch checkpoint id was missing')
-      await apiPostOk(
-        request,
-        `${API_BASE}/api/conversations/${conversationId}/messages/switch-branch`,
-        setup.csrfHeaders,
-        { checkpoint_id: previousCheckpointId },
-      )
+      const reply = page.locator('[data-moldy-message-role="assistant"]').last()
+      await expect(reply.getByText('2/2', { exact: true })).toBeVisible()
+      const [switched] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            new URL(response.url()).pathname ===
+              `/api/conversations/${conversationId}/messages/switch-branch`,
+        ),
+        reply.getByRole('button', { name: '이전 분기', exact: true }).click(),
+      ])
+      expect(switched.ok()).toBe(true)
+      expect(switched.request().postDataJSON()).toEqual({ checkpoint_id: previousCheckpointId })
       await waitForAssistantBranch(request, conversationId, 0)
+      await expectPlainScriptedReply(page, request, conversationId, firstRunId)
 
       await page.reload()
       await expect(page.getByText('1/2').first()).toBeVisible({ timeout: 30_000 })
       await expectPlainScriptedReply(page, request, conversationId, firstRunId)
+      await expect(page.getByText('E2E scripted document model is ready.').first()).toBeVisible()
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
-    } finally {
       await page.close()
+    } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.agentId}`, setup.csrfHeaders)
     }
   })

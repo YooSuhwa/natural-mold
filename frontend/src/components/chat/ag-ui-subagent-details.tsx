@@ -24,6 +24,15 @@ export function isAgUiSubagentSnapshot(
   )
 }
 
+export function childDisplayStatus(child: SubagentDiscoverySnapshot) {
+  if (isAgUiSubagentSnapshot(child)) {
+    return child.outcome === 'interrupted' ? 'awaiting_approval' : child.outcome
+  }
+  if (child.status === 'complete') return 'completed'
+  if (child.status === 'error') return 'failed'
+  return 'running'
+}
+
 export function AgUiSubagentDetails({ child }: { readonly child: AgUiSubagentSnapshot }) {
   const t = useTranslations('chat.toolUi.subAgent')
   const cards = useMemo(

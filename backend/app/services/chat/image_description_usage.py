@@ -19,6 +19,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.image_description_charge import ImageDescriptionCharge
 from app.models.model import Model
 from app.models.token_usage import TokenUsage
+from app.services.spend_events import link_usage
 from app.services.spend_flush import write_daily_spend
 from app.services.spend_writer import SpendEntry
 from app.tenancy.attribution import run_usage_columns
@@ -122,6 +123,7 @@ async def settle_image_description_usage(
         db,
         [
             SpendEntry(
+                event_id=charge.id,
                 date=datetime.now(UTC).date(),
                 user_id=context.user_id,
                 tenant_id=context.tenant_id,
@@ -134,5 +136,6 @@ async def settle_image_description_usage(
             )
         ],
     )
+    await link_usage(db, context.tenant_id, [charge.id], charge.id)
     await db.commit()
     return True

@@ -14,6 +14,7 @@ type Signal = {
     | 'closed'
     | 'eof'
     | 'invalid'
+    | 'detached'
     | 'cancelled-terminal'
     | 'cancelled-eof'
     | 'stale-eof'
@@ -157,6 +158,32 @@ async function setup() {
 }
 
 describe('AG-UI native EOF evidence for an individual Playwright request', () => {
+  it('requires a matching committed run after detachment and keeps it distinct from EOF', async () => {
+    const h = await setup()
+    const posted = h.openCommand()
+    const snapshot = {
+      threadId: identity.threadId,
+      runId: identity.runId,
+      selectedPhysicalRunId: identity.physicalRunId,
+      latestPhysicalRunId: identity.physicalRunId,
+      activeRunId: null,
+      runStatus: 'completed',
+    }
+    const failure = vi.fn().mockReturnValue({ errorText: 'net::ERR_ABORTED' })
+    Object.assign(posted, { failure })
+    expect(h.confirmRestoredRun(posted, snapshot)).toBe(false)
+    h.signal({ kind: 'detached', ...identity })
+    for (const key of Object.keys(snapshot))
+      expect(h.confirmRestoredRun(posted, { ...snapshot, [key]: 'different' })).toBe(false)
+    failure.mockReturnValueOnce({ errorText: 'net::ERR_FAILED' })
+    expect(h.confirmRestoredRun(posted, snapshot)).toBe(false)
+    expect(h.confirmRestoredRun(posted, snapshot)).toBe(true)
+    expect(h.hasCompleted(posted)).toBe(false)
+    h.signal({ kind: 'eof', ...identity })
+    expect(h.confirmRestoredRun(posted, snapshot)).toBe(false)
+    expect(h.hasCompleted(posted)).toBe(false)
+  })
+
   it('keeps an expected model failure separate from success and from its reattachment', async () => {
     const h = await setup()
     const { threadId, runId, physicalRunId } = identity

@@ -7,7 +7,7 @@ from uuid import UUID, uuid5
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
-from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from langgraph.config import get_config
 from langgraph.constants import CONFIG_KEY_CHECKPOINTER
 
@@ -65,18 +65,10 @@ async def saved_child_step(
     saved = await saver.aget_tuple({"configurable": {**expected, "checkpoint_ns": checkpoint_ns}})
     if saved is None:
         return None
-    stored = saved.config.get("configurable", {})
-    checkpoint_id = stored.get("checkpoint_id")
-    if (
-        not isinstance(checkpoint_id, str)
-        or not checkpoint_id
-        or checkpoint_id != saved.checkpoint["id"]
-        or stored.get("thread_id") != str(conversation_id)
-        or stored.get("checkpoint_ns") != checkpoint_ns
-        or saved.metadata.get(CHECKPOINT_TENANT_KEY) != expected[CHECKPOINT_TENANT_KEY]
-        or saved.metadata.get("moldy_run_id") != expected["moldy_run_id"]
-        or saved.metadata.get("lc_subagent_tool_call_id") != tool_call_id
-    ):
+    checkpoint_id = checked_child_id(
+        saved, conversation_id, run_id, context.tenant_id, checkpoint_ns, tool_call_id
+    )
+    if not checkpoint_id:
         return None
 
     marker = saved.checkpoint["channel_values"].get(CHILD_RECEIPTS_CHANNEL)
@@ -104,3 +96,29 @@ async def saved_child_step(
             if str(key) in seen_by_model and msg.content == messages_by_id[key]:
                 confirmed.add(key)
     return checkpoint_id, confirmed
+
+
+def checked_child_id(
+    saved: CheckpointTuple,
+    conversation_id: UUID,
+    run_id: UUID,
+    tenant_id: UUID,
+    checkpoint_ns: str,
+    tool_call_id: str,
+) -> str | None:
+    """Validate the same child identity for instruction delivery and worker takeover."""
+    stored = saved.config.get("configurable", {})
+    checkpoint_id = stored.get("checkpoint_id")
+    if (
+        not isinstance(checkpoint_id, str)
+        or not checkpoint_id
+        or checkpoint_id != saved.checkpoint["id"]
+        or stored.get("thread_id") != str(conversation_id)
+        or stored.get("checkpoint_ns") != checkpoint_ns
+        or saved.metadata.get(CHECKPOINT_TENANT_KEY) != str(tenant_id)
+        or saved.metadata.get("moldy_run_id") != str(run_id)
+        or saved.metadata.get("lc_subagent_tool_call_id") != tool_call_id
+    ):
+        return None
+
+    return checkpoint_id

@@ -31,6 +31,7 @@ SESSION_BINDERS = frozenset({"platform_scope", "bind_platform"})
 PLATFORM = frozenset({"platform_session", "platform_sessions"}) | SESSION_BINDERS
 
 PLATFORM_REASONS: dict[str, str] = {
+    "spend.pending_tenants": "Discover company IDs only; settle each in its tenant session.",
     "seed.startup": "8.9 start-up data: platform data only at boot",
     "auth.account_mail_delivery": "Dispatch encrypted pre-account mail with platform scope.",
     "auth.email_signup": "Bind the email challenge and account registration in one transaction.",

@@ -216,7 +216,7 @@ def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(
     monkeypatch.setattr(
         postgres_test_runner, "mapped_port", lambda _id: signal.raise_signal(signal.SIGINT)
     )
-    monkeypatch.setattr(postgres_runner_cleanup, "cleanup_container", lambda _owner: True)
+    monkeypatch.setattr(postgres_runner_cleanup, "cleanup_container", lambda _owner, **_kw: True)
     monkeypatch.setattr(
         postgres_runner_cleanup, "verify_container_absence", lambda _owner: (True, True, True)
     )
@@ -315,7 +315,7 @@ def test_second_signal_during_cleanup_is_deferred_until_all_cleanup_finishes(mon
             return subprocess.CompletedProcess(argv, 1, "", "")
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    def signal_while_cleaning(_owner: OwnedContainer) -> bool:
+    def signal_while_cleaning(_owner: OwnedContainer, **_kwargs: object) -> bool:
         cleanup_steps.append("container")
         signal.raise_signal(signal.SIGTERM)
         return True
