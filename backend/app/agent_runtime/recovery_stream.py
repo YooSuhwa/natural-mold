@@ -7,7 +7,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import orjson
@@ -17,6 +17,9 @@ from app.agent_runtime.chat_steer_model_delivery import steer_message_id
 from app.agent_runtime.model_input_receipt import text_digest
 from app.chat_recovery.steer_delivery import verified_attachment_kwargs
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER, validated_steer_metadata
+
+if TYPE_CHECKING:
+    from app.chat_recovery.child_results import ChildReturn
 
 
 class RecoveryOutputStarted(ValueError):
@@ -32,12 +35,16 @@ _TOOL_BLOCKS = frozenset({"tool_call_chunk", "tool_call"})
 _TOOL_PHASES = {"tool-started": "start", "tool-finished": "finish"}
 
 
-def tool_event_key(event: Mapping[str, Any]) -> tuple[str, str] | None:
+def tool_event_key(
+    event: Mapping[str, Any], *, include_errors: bool = False
+) -> tuple[str, str] | None:
     data = event.get("data")
     if event.get("method") != "tools" or not isinstance(data, Mapping):
         return None
     name = data.get("event")
     phase = _TOOL_PHASES.get(name) if isinstance(name, str) else None
+    if include_errors and name == "tool-error":
+        phase = "finish"
     call_id = data.get("tool_call_id")
     return (phase, call_id) if phase and isinstance(call_id, str) and call_id else None
 
@@ -224,6 +231,35 @@ def _verified_steer_message(
     return message_id
 
 
+def _child_start(event: Mapping[str, Any]) -> tuple[str, str] | None:
+    data = event.get("data")
+    if (
+        event.get("method") != "lifecycle"
+        or event.get("namespace")
+        or not isinstance(data, Mapping)
+        or data.get("event") != "started"
+    ):
+        return None
+    path, cause = data.get("namespace"), data.get("cause")
+    if (
+        isinstance(path, list)
+        and len(path) == 1
+        and isinstance(path[0], str)
+        and isinstance(cause, Mapping)
+        and cause.get("type") == "toolCall"
+        and isinstance(cause.get("tool_call_id"), str)
+    ):
+        return path[0], cause["tool_call_id"]
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class ChildScope:
+    call_id: str
+    status: str
+    restored: ChildReturn | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class RecoveryStreamCursor:
     run_id: str
@@ -239,6 +275,15 @@ class RecoveryStreamCursor:
     published_steer_messages: Mapping[str, str] = field(default_factory=dict)
     steer_attachment_refs: Mapping[str, str] = field(default_factory=dict)
     resumable_steers: frozenset[str] = frozenset()
+
+    child_starts: frozenset[tuple[str, str]] = frozenset()
+    child_tool_phases: frozenset[tuple[tuple[str, ...], str, str]] = frozenset()
+
+    child_returns: Mapping[str, ChildReturn] = field(default_factory=dict, repr=False)
+
+    def already_started_child(self, event: Mapping[str, Any]) -> bool:
+        key = _child_start(event)
+        return key is not None and key in self.child_starts
 
     def already_published_steer_message(self, event: Mapping[str, Any]) -> bool:
         data = event.get("data")
@@ -271,6 +316,7 @@ class RecoveryStreamCursor:
         events: Iterable[Mapping[str, Any]],
         *,
         verified_steer_events: frozenset[str] = frozenset(),
+        children: Mapping[str, ChildScope] | None = None,
         claimed_steers: Mapping[str, str] | None = None,
         steer_attachment_refs: Mapping[str, str] | None = None,
         resumable_steers: frozenset[str] = frozenset(),
@@ -278,6 +324,13 @@ class RecoveryStreamCursor:
         seq = -1
         seen: set[str] = set()
         phases: set[tuple[str, str]] = set()
+        stopped = {
+            child.call_id
+            for child in (children or {}).values()
+            if child.status in {"failed", "cancelled"}
+        }
+        starts: set[tuple[str, str]] = set()
+        child_phases: set[tuple[tuple[str, ...], str, str]] = set()
         calls: set[str] = set()
         values = None
         usage: set[UsageKey] = set()
@@ -303,7 +356,47 @@ class RecoveryStreamCursor:
                 or not isinstance(cursor, str)
                 or not cursor
                 or cursor in seen
-                or event.get("recovery_output_started") is True
+            ):
+                raise RecoveryOutputStarted("Invalid chat stream identity")
+            seen.add(cursor)
+            seq = event_seq
+            namespace = event.get("namespace")
+            if namespace:
+                if not (
+                    isinstance(namespace, list)
+                    and len(namespace) == 1
+                    and isinstance(namespace[0], str)
+                ):
+                    raise RecoveryOutputStarted("Unknown child graph")
+                child = (children or {}).get(namespace[0])
+                if not child or (
+                    child.status == "running"
+                    and recovery_output_started({**event, "namespace": []})
+                ):
+                    raise RecoveryOutputStarted("Unconfirmed child output")
+                if key := tool_event_key(event):
+                    child_phases.add((tuple(namespace), *key))
+                continue
+            data = event.get("data")
+            if (
+                stopped
+                and event.get("method") == "tools"
+                and isinstance(data, Mapping)
+                and data.get("event") == "tool-error"
+                and isinstance(data.get("tool_call_id"), str)
+                and data["tool_call_id"] in stopped
+                and event.get("recovery_output_started") is not True
+            ):
+                phases.add(("finish", data["tool_call_id"]))
+                calls.add(data["tool_call_id"])
+                continue
+            if children and (start := _child_start(event)):
+                scope = children.get(start[0])
+                if not scope or start[1] != scope.call_id:
+                    raise RecoveryOutputStarted("Mismatched child lifecycle")
+                starts.add(start)
+            if (
+                event.get("recovery_output_started") is True
                 or (
                     steer_id is None
                     and recovery_output_started(event, verified_steer_events=verified_steer_events)
@@ -313,8 +406,6 @@ class RecoveryStreamCursor:
                 raise RecoveryOutputStarted("Unusable chat stream prefix")
             if steer_id is not None:
                 published_messages[steer_id] = expected[steer_id]
-            seen.add(cursor)
-            seq = event_seq
             committed_ids = event.get("recovery_tool_call_ids", [])
             if not isinstance(committed_ids, list) or not all(
                 isinstance(i, str) and i for i in committed_ids
@@ -343,6 +434,13 @@ class RecoveryStreamCursor:
             published_messages,
             dict(steer_attachment_refs or {}),
             resumable_steers,
+            frozenset(starts),
+            frozenset(child_phases),
+            {
+                ns: child.restored
+                for ns, child in (children or {}).items()
+                if child.restored is not None
+            },
         )
 
 

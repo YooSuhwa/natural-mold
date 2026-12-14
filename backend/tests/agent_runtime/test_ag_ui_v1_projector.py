@@ -552,3 +552,109 @@ def test_root_interrupt_keeps_sibling_outcomes_separate(proof: str) -> None:
     [interrupt] = frames[-1]["outcome"]["interrupts"]
     assert interrupt["id"] == "confirm-alpha"
     assert interrupt["subagentRunId"] == stream.owner_for(a)
+
+
+@pytest.mark.parametrize("size", [3, 6])
+@pytest.mark.parametrize("parent", ["completed", "canceled", "failed"])
+def test_managed_parallel_outcomes_survive_parent_and_replayed_lifecycle(
+    size: int, parent: str
+) -> None:
+    scopes = {(f"tools:{i}",): f"call-{i}" for i in range(size)}
+    policy = ChildVisibility(
+        False,
+        frozenset(scopes.values()),
+        frozenset(scopes),
+        frozenset((call, ns, f"task-{call}") for ns, call in scopes.items()),
+    )
+    stream = AgUiV1Projector(
+        thread_id=THREAD,
+        run_id="public",
+        source_run_id=PHYSICAL,
+        child_visibility=policy,
+        defer_terminal=True,
+    )
+    output = stream.project(
+        event(
+            "messages",
+            {
+                "type": "ai",
+                "id": "issuer",
+                "tool_calls": [
+                    {"id": call, "name": "task", "args": {"subagent_type": "writer"}}
+                    for call in scopes.values()
+                ],
+            },
+        )
+    )
+    statuses = dict(zip(scopes, ["failed", "cancelled", "completed"] * (size // 3), strict=True))
+    for ns, call in scopes.items():
+        for state in ("started", "started", "completed", "completed"):
+            output.extend(
+                stream.project(
+                    event(
+                        "lifecycle",
+                        {
+                            "event": state,
+                            "namespace": list(ns),
+                            "cause": {"type": "toolCall", "tool_call_id": call},
+                        },
+                    )
+                )
+            )
+    output.extend(stream.finish(parent, child_terminal_statuses=statuses))
+    terminal = [f for f in wire(output) if f["type"] in ("SUBAGENT_FINISHED", "SUBAGENT_ERROR")]
+    assert len(terminal) == size
+    assert {
+        f["subagentRunId"]: (
+            "completed"
+            if f["type"] == "SUBAGENT_FINISHED"
+            else "cancelled"
+            if f.get("code") == "CANCELLED"
+            else "failed"
+        )
+        for f in terminal
+    } == {stream.owner_for(ns): state for ns, state in statuses.items()}
+
+
+@pytest.mark.parametrize("early", [False, True])
+def test_failed_return_before_or_after_discovery_survives_parent_success(early: bool) -> None:
+    stream = projector(policy=ChildVisibility(True, frozenset(), frozenset()))
+    stream.project(
+        event(
+            "messages",
+            {
+                "type": "ai",
+                "id": "issuer",
+                "tool_calls": [{"id": "call", "name": "task", "args": {"subagent_type": "writer"}}],
+            },
+        )
+    )
+    start = event(
+        "lifecycle",
+        {
+            "event": "started",
+            "namespace": list(CHILD),
+            "cause": {"type": "toolCall", "tool_call_id": "call"},
+        },
+    )
+    failure = event(
+        "tools",
+        {
+            "event": "tool-finished",
+            "status": "error",
+            "name": "task",
+            "tool_call_id": "call",
+            "content": "failure",
+        },
+    )
+    for item in [failure, start] if early else [start, failure]:
+        stream.project(item)
+    frames = wire(stream.finish("completed"))
+    assert [f["type"] for f in frames if f["type"].startswith("SUBAGENT_")] == ["SUBAGENT_ERROR"]
+
+
+def test_parent_success_does_not_fabricate_an_unobserved_child_result() -> None:
+    stream = projector()
+    stream.project(event("lifecycle", {"event": "started", "namespace": list(CHILD)}))
+    with pytest.raises(ProjectionChildStateUnknown):
+        stream.finish("completed")

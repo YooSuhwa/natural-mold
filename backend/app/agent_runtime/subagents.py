@@ -133,6 +133,7 @@ async def build_subagents_config(
         allowed = {link.sub_agent_id for link in plan.sub_agent_links}
         links = [link for link in links if link.sub_agent_id in allowed]
     tracked_conversation = None
+    enabled = False
     if (
         links
         and parent_cfg.run_path == "chat"
@@ -144,7 +145,7 @@ async def build_subagents_config(
 
         conversation_id = parse_uuid(parent_cfg.thread_id)
         if conversation_id and (
-            await child_instructions_allowed(db, parent_cfg.org_context)
+            (enabled := await child_instructions_allowed(db, parent_cfg.org_context))
             or await has_open_child_tasks(
                 db, context=parent_cfg.org_context, conversation_id=conversation_id
             )
@@ -252,12 +253,14 @@ async def build_subagents_config(
             spec["middleware"] = components.middleware
         if tracked_conversation is not None:
             from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
+            from app.chat_recovery.identity import child_runtime_pin
 
             lifecycle = ChildTaskLifecycle(
                 context=parent_cfg.org_context,
                 conversation_id=tracked_conversation,
                 child_agent_id=child.id,
                 role=child_identity.runtime_name,
+                recovery_pin=child_runtime_pin(child_cfg, spec) if enabled else None,
             )
             spec["middleware"] = [lifecycle.middleware(), *spec.get("middleware", [])]
         if components.skills_sources is not None:

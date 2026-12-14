@@ -143,6 +143,15 @@ class AgUiV1Projector:
         *,
         statuses: Mapping[Namespace, str] | None = None,
     ) -> list[BaseEvent]:
+        if (
+            namespace
+            and status != "interrupted"
+            and self._defer_terminal
+            and self._children.managed(namespace)
+        ):
+            # A graph can finish before the dispatch commits (or loses a cancellation race).
+            # Keep the journal prefix stable until the physical run outcome is available.
+            return []
         return self._children.end(
             namespace,
             status,
@@ -419,14 +428,12 @@ class AgUiV1Projector:
                 if item.subagent_run_id in self._slot_scopes
             }
             unopened.update(awaiting)
-        statuses = None
-        if status == "interrupted":
-            scopes = (set(self._children.active) | unopened) - self._children.finished
-            statuses = self._children.interrupt_statuses(
-                scopes, awaiting, child_terminal_statuses or {}
-            )
-            if not isinstance(terminal, RunErrorEvent) and statuses.keys() != scopes:
-                raise ProjectionChildStateUnknown("The child outcome is missing from this run.")
+        scopes = (set(self._children.active) | unopened) - self._children.finished
+        statuses = self._children.terminal_statuses(
+            scopes, awaiting, child_terminal_statuses or {}, status
+        )
+        if not isinstance(terminal, RunErrorEvent) and statuses.keys() != scopes:
+            raise ProjectionChildStateUnknown("The child outcome is missing from this run.")
         frames = self.start()
         for ns in sorted(unopened, key=lambda scope: (len(scope), scope)):
             frames.extend(self._open_child(ns, {}))

@@ -86,8 +86,10 @@ class RunActivityAccumulator:
         if data.get("event") != "tool-started":
             return
         call_id = text_value(data.get("tool_call_id"))
-        name = text_value(data.get("name"))
+        name = text_value(data.get("name") or data.get("tool_name"))
         if call_id is None:
+            if name == "task":
+                self._mark_unknown(namespace, subagent=True)
             self._mark_unknown(namespace, subagent=False)
             return
         identity = (namespace, call_id)
@@ -116,29 +118,40 @@ class RunActivityAccumulator:
         if not isinstance(event["data"], Mapping):
             return
         data = event["data"]
-        if event["method"] == "lifecycle" and not any(
-            key in data
-            for key in (
-                "trigger_call_id",
-                "tool_call_id",
-                "id",
-                "name",
-                "agent_name",
-                "graph_name",
-                "path",
-                "cause",
-            )
-        ):
-            return
+        cause = data.get("cause")
         call_id = text_value(
-            data.get("trigger_call_id") or data.get("tool_call_id") or data.get("id")
+            cause.get("tool_call_id")
+            if isinstance(cause, Mapping) and cause.get("type") == "toolCall"
+            else data.get("tool_call_id")
         )
-        if call_id is None:
-            self._mark_unknown(namespace, subagent=True)
+        path = data.get("namespace") or data.get("path")
+        if namespace and isinstance(path, (tuple, list)) and tuple(path) == namespace:
+            # Child-scoped echoes are already covered by the parent dispatch.
             return
+        trigger = text_value(data.get("trigger_call_id"))
+        if event["method"] == "lifecycle":
+            # A native root-stream event carries the full path to the invoked graph.
+            # Its trigger is a graph task ID, never an additional tool issuance.
+            if (
+                trigger
+                and isinstance(path, (tuple, list))
+                and path
+                and path[-1] == f"tools:{trigger}"
+                and all(isinstance(part, str) for part in path)
+            ):
+                namespace = tuple(path[:-1])
+            if call_id is None:
+                if isinstance(cause, Mapping) and cause.get("type") == "toolCall":
+                    self._mark_unknown(namespace, subagent=True)
+                return
+        else:
+            call_id = call_id or trigger
+            if call_id is None:
+                self._mark_unknown(namespace, subagent=True)
+                return
         self._record_subagent_call(
             (namespace, call_id),
-            text_value(data.get("name")),
+            text_value(data.get("name") or data.get("graph_name")),
             elapsed_ms,
         )
 

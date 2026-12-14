@@ -56,8 +56,10 @@ describe('RunSummaryPanel', () => {
 
     expect(screen.getByText('메인 도구').nextElementSibling).toHaveTextContent('2')
     expect(screen.getByText('하위 도구').nextElementSibling).toHaveTextContent('3')
-    expect(screen.getByText('직접 연결한 하위 에이전트').nextElementSibling).toHaveTextContent('1')
-    expect(screen.getByText('다음 단계 하위 에이전트').nextElementSibling).toHaveTextContent('2')
+    expect(screen.getByText('직접 위임한 호출').nextElementSibling).toHaveTextContent('1')
+    expect(screen.getByText('하위 에이전트의 재위임 호출').nextElementSibling).toHaveTextContent(
+      '2',
+    )
 
     const rows = screen.getAllByRole('listitem')
     expect(rows).toHaveLength(2)

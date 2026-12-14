@@ -367,3 +367,97 @@ async def test_approval_resume_cannot_add_child_control_to_untracked_run(
         await db.commit()
         page = await api.list_child_tasks(db, children.conversation_id, children.context)
         assert all(item.run_id not in {untracked_id, resumed_id} for item in page.items)
+
+
+async def test_child_authorization_and_owned_event_insert_lock_conversation_first(
+    children: Children, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.chat_recovery.fence import RunOwnershipLost, claim_run_owner, run_fence_scope
+    from app.models.conversation import Conversation
+    from app.services import conversation_stream_service
+    from app.services.conversation_stream_persistence import build_persist_callback
+
+    async with children.sessions() as holder, children.sessions() as writer:
+        parent = await holder.get(ConversationRun, children.run_id, with_for_update=True)
+        assert parent is not None
+        old = claim_run_owner(parent, "old")
+        await holder.commit()
+        # The authorization transaction has the conversation and needs the run next.
+        await holder.get(Conversation, children.conversation_id, with_for_update=True)
+        pid = await writer.scalar(text("select pg_backend_pid()"))
+        assert pid
+        monkeypatch.setattr(conversation_stream_service, "async_session", lambda: writer)
+        persist = build_persist_callback(
+            children.conversation_id, str(children.run_id), tenant=children.context
+        )
+        with run_fence_scope(old):
+            pending = asyncio.ensure_future(persist([{"id": "first"}]))
+            try:
+                await _wait_for_database_lock(holder, pid)
+                # A writer that took the run first would deadlock here.
+                await holder.refresh(parent, with_for_update={"nowait": True})
+            finally:
+                await holder.rollback()
+                await pending
+        await holder.refresh(parent, with_for_update=True)
+        assert parent.last_event_id == "first"
+        current = claim_run_owner(parent, "new")
+        await holder.commit()
+        args = {"context": children.context, "child_id": children.first, "run_id": children.run_id}
+        with run_fence_scope(current):
+            await runtime.set_child_task_status(
+                holder, **args, status="completed", result="verified"
+            )
+            await holder.commit()
+        with run_fence_scope(old), pytest.raises(RunOwnershipLost):
+            await runtime.set_child_task_status(holder, **args, status="failed", result="late")
+        await holder.rollback()
+        with run_fence_scope(old), pytest.raises(RunOwnershipLost):
+            await persist([{"id": "late"}])
+        await holder.refresh(parent)
+        assert parent.last_event_id == "first"
+        page = await api.list_child_tasks(holder, children.conversation_id, children.context)
+        assert next(task for task in page.items if task.id == children.first).status == "completed"
+
+
+async def test_terminal_event_and_child_panel_lock_conversation_first(
+    children: Children, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.agent_runtime.run_metrics import RunMetricsAccumulator
+    from app.chat_recovery.fence import claim_run_owner, run_fence_scope
+    from app.models.conversation import Conversation
+    from app.services import conversation_run_transitions as transitions
+
+    async with children.sessions() as holder, children.sessions() as writer:
+        parent = await holder.get(ConversationRun, children.run_id, with_for_update=True)
+        assert parent is not None
+        owner = claim_run_owner(parent, "worker")
+        await holder.commit()
+        await holder.get(Conversation, children.conversation_id, with_for_update=True)
+        pid = await writer.scalar(text("select pg_backend_pid()"))
+        assert pid
+        monkeypatch.setattr(transitions, "_tenant_session", lambda scope: writer)
+        with run_fence_scope(owner):
+            pending = asyncio.create_task(
+                transitions._transition(
+                    children.run_id,
+                    "completed",
+                    tenant=children.context,
+                    model_name="test",
+                    run_metrics=RunMetricsAccumulator(started_at=None),
+                    terminal_event_for_status=lambda status: {
+                        "id": "end",
+                        "event": "message_end",
+                        "data": {"status": status},
+                    },
+                )
+            )
+            try:
+                await _wait_for_database_lock(holder, pid)
+                await holder.refresh(parent, with_for_update={"nowait": True})
+            finally:
+                await holder.rollback()
+                _, status = await pending
+        assert status == "completed"
+        await holder.refresh(parent)
+        assert parent.last_event_id == "end"
