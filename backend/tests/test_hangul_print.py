@@ -38,3 +38,29 @@ def test_search_layer_requires_visible_text_and_matching_source(monkeypatch, tmp
     )
     with pytest.raises(ValueError, match="External picture"):
         hangul_pdf.make_pdf()
+
+
+def test_report_headings_and_text_use_pinned_sans_faces(monkeypatch, tmp_path):
+    directory = Path(__file__).resolve().parents[2] / "scripts/document-engines/hangul"
+    monkeypatch.syspath_prepend(str(directory))
+    worker = import_module("hangul_pdf")
+    monkeypatch.chdir(tmp_path)
+    font = worker.TTFont("test", str(Path(reportlab.__file__).parent / "fonts/Vera.ttf"))
+    Path("0.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450">'
+        '<text x="15" y="31" font-family="Pretendard,serif" font-weight="bold">Study</text></svg>'
+    )
+    Path("0.json").write_text(json.dumps({"runs": [{"text": "Study"}]}))
+
+    def inspect_fonts(**options):
+        assert 'font-family="NanumGothic"' in options["svg_string"]
+        assert 'font-weight="bold"' in options["svg_string"]
+        assert options["skip_system_fonts"]
+        assert {"NanumGothic.ttf", "NanumGothicBold.ttf"} <= {
+            Path(filename).name for filename in options["font_files"]
+        }
+        raise RuntimeError("inspected")
+
+    monkeypatch.setattr(worker.resvg_py, "svg_to_bytes", inspect_fonts)
+    with pytest.raises(RuntimeError, match="inspected"):
+        worker.render(0, font, [])

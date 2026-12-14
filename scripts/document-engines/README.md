@@ -193,7 +193,7 @@ GenOffice의 원본 검사를 통과한 단순 문단, 단순 표(표마다 최�
 
 ### 한글 문서를 검색 가능한 PDF로 저장하기
 
-한글 이미지 빌드에 curl, ar, xz가 필요합니다. 오프라인에서는 `NANUM_DEB`에 Debian의 `fonts-nanum_20200506-1_all.deb` 경로를 지정합니다. 빌드에서 SHA-256을 확인하고 나눔명조와 저작권 고지를 함께 설치합니다.
+한글 이미지 빌드에 curl, ar, xz가 필요합니다. 오프라인에서는 `NANUM_DEB`에 Debian의 `fonts-nanum_20200506-1_all.deb` 경로를 지정합니다. 빌드에서 SHA-256을 확인하고 나눔명조, 나눔고딕 보통·굵게, 저작권 고지를 함께 설치합니다. 스튜디오 보고서의 Pretendard는 격리된 PDF 출력 환경에서 나눔고딕으로 대체합니다.
 
 ```sh
 python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-hangul-pdf

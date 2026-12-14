@@ -123,6 +123,7 @@ def render(index, font, pictures):
     if not (100 <= width <= 1800 and 100 <= height <= 1800):
         raise ValueError("Unsupported paper")
     visible = []
+    fonts = [FONT]
     for node in root.iter():
         kind = etree.QName(node).localname
         if kind not in ALLOWED:
@@ -149,7 +150,13 @@ def render(index, font, pictures):
                 raise ValueError("Unsupported marker")
             visible.append("·")
         if kind == "text":
-            node.set("font-family", font.face.familyName.decode("utf8"))
+            primary = node.get("font-family", "").split(",")[0].strip(" '\"").casefold()
+            if primary in {"pretendard", "pretendard variable", "nanumgothic", "나눔고딕"}:
+                node.set("font-family", "NanumGothic")
+                if len(fonts) == 1:
+                    fonts.extend([FONT.with_name("NanumGothic.ttf"), FONT.with_name("NanumGothicBold.ttf")])
+            else:
+                node.set("font-family", font.face.familyName.decode("utf8"))
             visible.append(node.text or "")
         if kind == "image":
             x, y, w, h = (float(node.attrib[k]) for k in ("x", "y", "width", "height"))
@@ -165,7 +172,7 @@ def render(index, font, pictures):
         raise ValueError("Unsupported glyph or layout")
     png = resvg_py.svg_to_bytes(
         svg_string=etree.tostring(root, encoding="unicode"),
-        font_files=[str(FONT)],
+        font_files=[str(face) for face in fonts],
         font_family=font.face.familyName.decode("utf8"),
         skip_system_fonts=True,
         zoom=1.5,
