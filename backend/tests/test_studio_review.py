@@ -182,11 +182,10 @@ async def test_conflicting_edits_after_retry_defer_only_later_calls_even_on_resu
 
     model = SimpleNamespace(system_message=None, override=lambda **kw: kw)
     result = await respond(model, repeated)
+    assert [c["id"] for c in result.result[0].tool_calls] == ["0", "1"]
     for index in (2, 0, 1, 2):
         layer = SavedDocumentMiddleware([SimpleNamespace(name="read_studio_reference")])
-        req: Any = SimpleNamespace(
-            tool_call=msg.tool_calls[index], state={"messages": result.result}
-        )
+        req: Any = SimpleNamespace(tool_call=msg.tool_calls[index], state={"messages": [msg]})
         reply = await layer.awrap_tool_call(req, dispatch)
         if index == 2:
             assert isinstance(reply, ToolMessage) and isinstance(reply.content, str)
@@ -235,10 +234,11 @@ async def test_mixed_approved_draft_edits_only_continue_after_prior_success(fail
 
     model = SimpleNamespace(system_message=None, override=lambda **kw: kw)
     result = await respond(model, repeated)
+    assert [c["id"] for c in result.result[0].tool_calls] == ["0", "2"]
     layer = SavedDocumentMiddleware([SimpleNamespace(name="read_studio_reference")])
 
     async def run(call):
-        req: Any = SimpleNamespace(tool_call=call, state={"messages": result.result})
+        req: Any = SimpleNamespace(tool_call=call, state={"messages": [msg]})
         return await layer.awrap_tool_call(req, dispatch)
 
     replies = await asyncio.gather(*(run(c) for c in msg.tool_calls))
@@ -248,3 +248,49 @@ async def test_mixed_approved_draft_edits_only_continue_after_prior_success(fail
         assert isinstance(replies[1], ToolMessage) and replies[1].status == "error"
     else:
         assert log.index("start1") > log.index("end0")
+
+
+@pytest.mark.asyncio
+async def test_repeated_draft_edits_reach_sdk_once_per_path():
+    from typing import Any
+
+    from deepagents.middleware.filesystem import _parallel_file_mutation_error
+    from langchain.agents.middleware.types import ModelResponse
+    from langchain_core.messages import ToolMessage
+
+    from app.agent_runtime.saved_documents import SavedDocumentMiddleware
+
+    path = f"/conversations/{uuid4()}/.moldy-work/"
+    calls = [
+        {"name": "edit_file", "id": str(i), "args": {"file_path": path + name}}
+        for i, name in enumerate(("ppt_build.py", "ppt_build.py", "ppt_s02.py"))
+    ]
+    msg = AIMessage(
+        content="",
+        tool_calls=calls,
+        additional_kwargs={"tool_calls": [{"id": c["id"]} for c in calls]},
+    )
+
+    async def repeated(request):
+        return ModelResponse(result=[msg])
+
+    model: Any = SimpleNamespace(system_message=None, override=lambda **kw: kw)
+    tools = [SimpleNamespace(name="read_studio_reference")]
+    result = await SavedDocumentMiddleware(tools).awrap_model_call(model, repeated)
+    saved = result.result[0]
+    assert isinstance(saved, AIMessage)
+    for call in saved.tool_calls:
+        req: Any = SimpleNamespace(tool_call=call, state={"messages": [saved]})
+        assert _parallel_file_mutation_error(req) is None
+    assert [c["id"] for c in saved.tool_calls] == ["0", "2"]
+    assert [c["id"] for c in saved.additional_kwargs["tool_calls"]] == ["0", "2"]
+    assert len(msg.tool_calls) == 3
+
+    async def edit(request):
+        return ToolMessage(
+            content="Successfully replaced 1 instance(s)", tool_call_id=request.tool_call["id"]
+        )
+
+    req = SimpleNamespace(tool_call=saved.tool_calls[0], state={"messages": [saved]})
+    response = await SavedDocumentMiddleware(tools).awrap_tool_call(req, edit)
+    assert isinstance(response, ToolMessage) and "다시 요청" in str(response.content)

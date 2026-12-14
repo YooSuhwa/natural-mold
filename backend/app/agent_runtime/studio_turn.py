@@ -50,6 +50,31 @@ def predecessors(message: AIMessage) -> dict[str, str]:
     return {} if reads.intersection(paths) else previous
 
 
+def defer_edits(message: AIMessage, prior: dict[str, str]) -> AIMessage:
+    """Deep Agents checks the entire model turn for duplicates before writing."""
+    kept = [c for c in message.tool_calls if c["id"] not in prior]
+    extras = dict(message.additional_kwargs)
+    extras["moldy_deferred_edits"] = [c["id"] for c in kept if c["id"] in prior.values()]
+    if isinstance(extras.get("tool_calls"), list):
+        extras["tool_calls"] = [
+            c for c in extras["tool_calls"] if not isinstance(c, dict) or c.get("id") not in prior
+        ]
+    content = message.content
+    if isinstance(content, list):
+        content = [
+            block
+            for block in content
+            if not (
+                isinstance(block, dict)
+                and block.get("type") in {"tool_use", "tool_call", "function_call"}
+                and (block.get("call_id") or block.get("id")) in prior
+            )
+        ]
+    return message.model_copy(
+        update={"tool_calls": kept, "additional_kwargs": extras, "content": content}
+    )
+
+
 class DraftOrder:
     def __init__(self):
         self.results: dict[tuple[str, str], asyncio.Future[bool]] = {}
@@ -60,6 +85,18 @@ class DraftOrder:
         identifier = request.tool_call.get("id")
         if issuer is None or not identifier:
             return await handler(request)
+        deferred = issuer.additional_kwargs.get("moldy_deferred_edits")
+        if isinstance(deferred, list) and identifier in deferred:
+            reply = await handler(request)
+            if isinstance(reply, ToolMessage) and isinstance(reply.content, str):
+                return reply.model_copy(
+                    update={
+                        "content": reply.content + "\n같은 파일의 후속 변경은 실행하지 않았습니다. "
+                        "현재 내용을 확인한 뒤 남은 수정을 한 번에 하나씩 다시 요청하세요."
+                    }
+                )
+            return reply
+
         prior = predecessors(issuer)
         if identifier not in prior and identifier not in prior.values():
             return await handler(request)
@@ -108,7 +145,8 @@ async def respond(request, handler):
         if not problem:
             return result
         if attempt:
-            if predecessors(messages[0]):
+            if prior_edits := predecessors(messages[0]):
+                result.result = [defer_edits(messages[0], prior_edits)]
                 return result
             raise ValueError(
                 "초안 작성 요청을 복구하지 못해 저장하지 않았습니다. 마지막 저장본은 유지됩니다."
