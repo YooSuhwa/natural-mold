@@ -190,28 +190,29 @@ async def _fetch_scrape_response(client: httpx.AsyncClient, url: str) -> tuple[s
     raise BlockedUrlError(f"too many redirects (>{_SCRAPE_MAX_REDIRECTS})")
 
 
+async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        return "Error: beautifulsoup4 패키지가 설치되지 않았습니다."
+
+    try:
+        _final_url, body, encoding = await _fetch_scrape_response(client, url)
+    except BlockedUrlError as exc:
+        logger.warning("web_scraper blocked URL %r: %s", url, exc)
+        return f"Error: 허용되지 않는 주소입니다 — {exc}"
+    except httpx.HTTPError as exc:
+        return f"Error: 페이지를 가져올 수 없습니다 — {exc}"
+
+    soup = BeautifulSoup(body.decode(encoding, errors="replace"), "html.parser")
+    for tag in soup(["script", "style", "nav", "footer", "header"]):
+        tag.decompose()
+    return soup.get_text(separator="\n", strip=True)
+
+
 def _build_web_scraper_tool() -> BaseTool:
     async def scrape_url(url: str) -> str:
-        """웹 페이지의 텍스트 내용을 가져옵니다."""
-
-        try:
-            from bs4 import BeautifulSoup
-        except ImportError:
-            return "Error: beautifulsoup4 패키지가 설치되지 않았습니다."
-
-        try:
-            client = get_tool_http_client()
-            _final_url, body, encoding = await _fetch_scrape_response(client, url)
-        except BlockedUrlError as exc:
-            logger.warning("web_scraper blocked URL %r: %s", url, exc)
-            return f"Error: 허용되지 않는 주소입니다 — {exc}"
-        except httpx.HTTPError as exc:
-            return f"Error: 페이지를 가져올 수 없습니다 — {exc}"
-
-        soup = BeautifulSoup(body.decode(encoding, errors="replace"), "html.parser")
-        for tag in soup(["script", "style", "nav", "footer", "header"]):
-            tag.decompose()
-        return soup.get_text(separator="\n", strip=True)
+        return await scrape_web_page(get_tool_http_client(), url)
 
     return StructuredTool.from_function(
         coroutine=scrape_url,

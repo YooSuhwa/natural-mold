@@ -151,3 +151,24 @@ async def test_scraper_keeps_evidence_beyond_4000_characters(
 
     result = await _run_scraper(monkeypatch, handler, f"http://{PUBLIC_IP}/report")
     assert result == f"{body.strip()}\n{evidence}"
+
+
+async def test_catalog_scraper_uses_the_same_guard_and_body_as_chat() -> None:
+    from app.tools.definitions import web_scraper
+    from app.tools.domain import ToolRunContext
+    from app.tools.registry import registry
+
+    assert registry.require("builtin:web_scraper") is web_scraper
+    assert web_scraper.runner
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(200, text="<main>" + "빛" * 4500 + "끝</main>")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        ctx = ToolRunContext({"url": "http://127.0.0.1/"}, None, client)
+        assert (await web_scraper.runner(ctx)).startswith("Error:")
+        ctx.parameters["url"] = f"https://{PUBLIC_IP}/sky"
+        assert await web_scraper.runner(ctx) == "빛" * 4500 + "끝"
+        assert calls == [ctx.parameters["url"]]
