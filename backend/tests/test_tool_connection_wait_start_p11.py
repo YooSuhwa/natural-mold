@@ -24,7 +24,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import scheduler_tool_connection_waits as job
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.credentials import connection_requirements as requirements
 from app.credentials import run_resolution
@@ -45,6 +44,7 @@ from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
+from tests.login_fixture import fixture_access
 from tests.test_ag_ui_command_http import _remote_predecessor
 from tests.test_ag_ui_fork_checkpoints import conversation_graph
 from tests.test_tool_connection_wait_check_p9 import _bind, _credential, _reload, _tool
@@ -131,7 +131,7 @@ async def _post(
     accept: str = "text/event-stream",
 ) -> Response:
     headers = {"Accept": accept, **(WAITS if waits else {})}
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     return await client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs", json=body, headers=headers
     )
@@ -312,7 +312,7 @@ async def test_a_send_that_asks_for_the_wait_in_its_address_waits_as_with_the_he
     the send, from the composer or the queue, waits and gets the same answer."""
     conversation_id = await seed_conversation_with_agent()
     await _tool(db, conversation_id)
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
 
     response = await client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs?connectionWait=1",

@@ -22,7 +22,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import scheduler_tool_connection_waits as job
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.conversation_runs.commands import COMMAND_SOURCES
 from app.conversation_runs.sources import CONVERSATION_MESSAGE, SUBAGENT_RESULT
@@ -53,6 +52,7 @@ from app.services.conversation_run_queue_launch import _fail_claimed_input
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
+from tests.login_fixture import fixture_access
 from tests.test_connection_card_queue_p4 import (  # noqa: F401
     _launch_by_worker,
     _queued_chat,
@@ -610,7 +610,7 @@ async def test_an_owner_repair_failure_tells_the_owner_after_the_wait_is_saved(
 
 
 async def _press_retry(client: AsyncClient, conversation_id: UUID, input_id: UUID) -> Any:
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     return await client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs",
         json={
@@ -689,7 +689,7 @@ async def _gate_sent_and_failed(
     conversation_id = await seed_conversation_with_agent()
     tool = await _required_tool(db, conversation_id)
     await _connect(db, tool)
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     sent = await client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs",
         json={

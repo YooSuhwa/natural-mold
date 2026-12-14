@@ -38,7 +38,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import scheduler_tool_connection_waits as job
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.config import settings
 from app.credentials import connection_requirements as requirements
@@ -76,6 +75,7 @@ from tests.integration.test_conversation_queue_concurrency import (
     _postgres_session_factory,
     _seed_conversation,
 )
+from tests.login_fixture import fixture_access, fixture_csrf
 
 pytestmark = pytest.mark.integration
 
@@ -253,13 +253,15 @@ class _Lane:
                 yield db
 
         app.dependency_overrides[get_db] = isolated_db
-        csrf = create_csrf_token(self.user_id)
+        csrf = fixture_csrf(self.user_id)
         async with AsyncClient(
             transport=ASGITransport(app=app),
             base_url="http://test",
             headers={"X-CSRF-Token": csrf},
             cookies={
-                settings.cookie_name_access: create_access_token(self.user_id),
+                settings.cookie_name_access: await fixture_access(
+                    self.user_id, sessions=self.sessions
+                ),
                 settings.cookie_name_csrf: csrf,
                 ACTIVE_ORG_COOKIE: str(TEST_ORG_ID),
             },

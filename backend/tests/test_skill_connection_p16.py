@@ -44,7 +44,6 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import scheduler_tool_connection_waits as job
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.credentials import connection_requirements as requirements
 from app.error_codes import marketplace_credential_required
@@ -71,6 +70,7 @@ from app.services import tool_connection_wait_worker as worker
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
+from tests.login_fixture import fixture_access
 from tests.test_connection_card_queue_p4 import (  # noqa: F401
     _launch_by_worker,
     _snapshot,
@@ -404,7 +404,7 @@ def _subagent_needing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, skill: Sk
 
 
 async def _send(client: AsyncClient, conversation_id: uuid.UUID, *, waits: bool) -> Any:
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     return await client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs",
         json={
