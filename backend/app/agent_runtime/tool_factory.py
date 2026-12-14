@@ -211,10 +211,7 @@ def _build_web_scraper_tool() -> BaseTool:
         soup = BeautifulSoup(body.decode(encoding, errors="replace"), "html.parser")
         for tag in soup(["script", "style", "nav", "footer", "header"]):
             tag.decompose()
-        text = soup.get_text(separator="\n", strip=True)
-        if len(text) > 4000:
-            text = text[:4000] + "\n...(truncated)"
-        return text
+        return soup.get_text(separator="\n", strip=True)
 
     return StructuredTool.from_function(
         coroutine=scrape_url,

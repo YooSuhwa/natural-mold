@@ -135,3 +135,19 @@ async def test_scraper_caps_body_size(monkeypatch: pytest.MonkeyPatch) -> None:
     result = await _run_scraper(monkeypatch, handler, f"http://{PUBLIC_IP}/big")
     assert not result.startswith("Error:")
     assert len(result) < 200
+
+
+async def test_scraper_keeps_evidence_beyond_4000_characters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = "본문 " * 4_000
+    evidence = "최종 통계 241건"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            text=f"<main><p>{body}</p><p>{evidence}</p></main><footer>제외</footer>",
+        )
+
+    result = await _run_scraper(monkeypatch, handler, f"http://{PUBLIC_IP}/report")
+    assert result == f"{body.strip()}\n{evidence}"
