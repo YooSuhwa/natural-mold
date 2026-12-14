@@ -261,6 +261,26 @@ python3 scripts/document-engines/review.py "$CANDIDATES"
 
 실행 전후에 같은 후보, 브라우저 패키지, 읽기 코드와 세 이미지가 확인되고 실제 앱 시나리오와 자원 정리가 모두 통과하면 `reviews/<후보 SHA-256>/<실행별 ID>.json`이 생깁니다. 이전 검수 자료는 덮어쓰지 않습니다. 파일에는 후보 명세, PDF.js 버전과 모듈·정적 자산·의존성 잠금 파일의 해시, 증거 묶음의 SHA-256, 실행 기록 위치와 8개 형식별 검사 목록이 들어 있습니다. `pending`은 담당자가 검수하기 전 상태입니다. 이 기록만으로 사내 배포나 운영 승인이 처리되지는 않습니다.
 
+### 레지스트리에서 내려받은 후보 파일 대조
+
+배포 대상 호스트에서 원래 검수한 후보와 내려받은 묶음이 같은지 확인합니다. 기준 파일은 검수 시 보관한 `candidate.json`을 사용합니다. 내려받은 파일로 기준을 교체하면 변경을 감지할 수 없습니다.
+
+- 웹 묶음은 루트에 `candidate.json`과 후보의 `moldy-document-<build>.tgz` 파일만 담은 비압축 tar입니다. 파일명을 바꾸거나 중복된 항목이 있으면 검사가 실패합니다.
+- 각 엔진은 원래 OCI 인덱스 또는 매니페스트의 다이제스트를 유지해야 합니다. 로컬 시험에서 일반 Docker tar를 다시 올리자 Office 이미지의 인덱스가 사라져 식별자가 바뀌었습니다. 한 플랫폼만 추출하거나 이미지를 재포장한 경우 배포를 중단하고 원본 인덱스와 하위 객체가 모두 전송됐는지 확인합니다.
+- 아래 명령은 인덱스 또는 매니페스트의 SHA-256을 이미지 ID로 기록한 후보에 사용합니다. Docker가 설정 파일의 해시를 ID로 반환하는 환경에서는 이 검사를 통과한 것으로 간주할 수 없습니다. 네 개 참조는 검수 대상 저장소의 `저장소/이름@sha256:…` 형식으로 준비합니다.
+
+```bash
+set -eu
+TRANSFER="$(mktemp -d)"
+crane pull --format=oci "$OFFICE_REF" "$TRANSFER/office"
+crane pull --format=oci "$HANGUL_REF" "$TRANSFER/hangul"
+crane pull --format=oci "$PRINT_REF" "$TRANSFER/print"
+crane export "$WEB_REF" "$TRANSFER/web.tar"
+backend/.venv/bin/python scripts/document-engines/check_transfer.py "$CANDIDATES/candidate.json" "$TRANSFER"
+```
+
+출력기 없는 후보는 `PRINT_REF`를 사용하는 줄을 생략합니다. 도구는 각 엔진에서 참조하는 인덱스, 매니페스트, 설정, 레이어의 크기와 해시를 확인하고 웹 tar를 풀지 않고 검사합니다. 한 항목이라도 다르면 종료 코드가 0이 아닙니다. 확인한 디렉터리를 다른 작업과 공유하지 않습니다. 이 명령은 이미지를 설치하거나 승인하지 않습니다. 설치한 뒤 위의 후보 검사와 실제 앱 검수를 다시 실행합니다.
+
 ### 담당자가 검수한 결과 보관
 
 담당자가 승인 또는 반려한 기록을 받은 뒤 해당 실행의 JSON에 연결합니다. 원본 기록은 권한을 관리하는 사내 검수 시스템에 둡니다. 이 도구는 검수자 신원이나 서명을 인증하지 않으며, 보관한 값으로 배포를 허용하지 않습니다.
