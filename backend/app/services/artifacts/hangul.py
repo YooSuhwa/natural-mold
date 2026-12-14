@@ -64,6 +64,10 @@ def section(data: bytes) -> tuple[Element, dict[str, bytes]]:
         raise ValueError("Invalid HWPX") from exc
 
 
+def plain_text(node: Element) -> bool:
+    return all(c.tag.endswith(("}nbSpace", "}fwSpace")) for c in node)
+
+
 def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
     root, parts = section(data)
     locations = hangul_tables.locations(root, pages) if pages else {}
@@ -78,12 +82,11 @@ def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
         position = {}
         if table in locations:
             position["page"] = locations[table]
-            label = ""
             row = tbl.find("{*}tr")
-            if row is not None:
-                label = " · ".join(content(t) for t in row.findall(".//{*}t")[:3])
+            headings = row.findall(".//{*}t")[:3] if row is not None else []
             option = hangul_tables.alignment(tbl, lookup)
-            if option:
+            if option and all(plain_text(t) for t in headings):
+                label = " · ".join(content(t) for t in headings)
                 alignments.append(
                     {
                         "kind": "alignment",
@@ -97,11 +100,7 @@ def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
         for tc in tbl.findall(".//{*}tc"):
             addr = tc.find("{*}cellAddr")
             slots = tc.findall(".//{*}t")
-            if (
-                addr is not None
-                and len(slots) == 1
-                and all(c.tag.endswith(("}nbSpace", "}fwSpace")) for c in slots[0])
-            ):
+            if addr is not None and len(slots) == 1 and plain_text(slots[0]):
                 row = int(addr.attrib["rowAddr"]) + 1
                 column = int(addr.attrib["colAddr"]) + 1
                 items.append(

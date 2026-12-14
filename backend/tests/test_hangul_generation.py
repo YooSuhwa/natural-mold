@@ -109,3 +109,30 @@ async def test_unsupported_image_does_not_process_fields(monkeypatch):
     monkeypatch.setattr(settings, "document_hangul_image", "sha256:" + "b" * 64)
     monkeypatch.setattr(settings, "app_env", "production")
     assert not document_engine.enabled("hwpx")
+
+
+def test_rich_header_keeps_other_cells_addressable(monkeypatch):
+    from defusedxml import ElementTree
+
+    root = ElementTree.fromstring("""
+    <section xmlns="urn:test"><p><tbl rowCnt="2" colCnt="1">
+      <tr><tc><cellAddr rowAddr="0" colAddr="0"/>
+        <p><run><t>공개<lineBreak/>기준<tab/>안내</t></run></p></tc></tr>
+      <tr><tc><cellAddr rowAddr="1" colAddr="0"/>
+        <p><run><t>구술자 확인</t></run></p></tc></tr>
+    </tbl></p></section>""")
+    monkeypatch.setattr(hangul, "section", lambda _: (root, {}))
+    fields = hangul.fields(b"", [{"paragraph": 0, "rows": 2, "columns": 1, "page": 3}])
+    assert fields == [
+        {
+            "kind": "cell",
+            "table": 1,
+            "index": 1,
+            "row": 2,
+            "column": 1,
+            "page": 3,
+            "value": "구술자 확인",
+        }
+    ]
+    with pytest.raises(ValueError, match="Incomplete table"):
+        hangul.require_plain_grid(b"", 1, fields)
