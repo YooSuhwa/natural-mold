@@ -70,9 +70,7 @@ def include_centered_style(raw, section, parser):
         raise ValueError("Invalid paragraph styles")
     plan = section.findall(".//{*}tbl")[1]
     ids = {
-        p.attrib["paraPrIDRef"]
-        for row in plan.findall("{*}tr")[1:]
-        for p in row.findall(".//{*}p")
+        p.attrib["paraPrIDRef"] for row in plan.findall("{*}tr")[1:] for p in row.findall(".//{*}p")
     }
     for ref in sorted(ids):
         centered = copy.deepcopy(styles[ref])
@@ -191,7 +189,7 @@ def main():
                 if not photo.startswith(b"\xff\xd8") or len(photo) > 2 * 1024**2:
                     raise ValueError("Invalid photograph")
                 Path("photo.jpg").write_bytes(photo)
-            Path("input.json").write_text(json.dumps(spec,ensure_ascii=False))
+            Path("input.json").write_text(json.dumps(spec, ensure_ascii=False))
             call(sys.executable, STUDIO / "build.py", "input.json", "result.hwpx")
             if studio:
                 reserve_picture_lines(studio=True)

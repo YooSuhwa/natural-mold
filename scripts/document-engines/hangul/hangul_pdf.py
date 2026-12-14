@@ -46,8 +46,8 @@ def check_chart(root):
 
     count = len(rects) // 3
     data = root.find(".//{*}tbl").findall("{*}tr")[1 : count + 1]
-    labels = [value(r) for r in rects[2 * count:]]
-    series = [value(r) for r in rects[count:2 * count]]
+    labels = [value(r) for r in rects[2 * count :]]
+    series = [value(r) for r in rects[count : 2 * count]]
     if (
         [value(r[0]) for r in data] != labels
         or [value(r[1]) for r in data] != series
@@ -154,7 +154,9 @@ def render(index, font, pictures):
             if primary in {"pretendard", "pretendard variable", "nanumgothic", "나눔고딕"}:
                 node.set("font-family", "NanumGothic")
                 if len(fonts) == 1:
-                    fonts.extend([FONT.with_name("NanumGothic.ttf"), FONT.with_name("NanumGothicBold.ttf")])
+                    fonts.extend(
+                        [FONT.with_name("NanumGothic.ttf"), FONT.with_name("NanumGothicBold.ttf")]
+                    )
             else:
                 node.set("font-family", font.face.familyName.decode("utf8"))
             visible.append(node.text or "")
