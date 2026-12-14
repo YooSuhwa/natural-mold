@@ -6,8 +6,6 @@ function overlaps(a,b){
          Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>Math.min(4,b.h*.45)
 }
 
-// rhwp can position two paragraphs in a cell on the same baseline.
-// Compare the first glyph runs, not adjacent style runs of one paragraph.
 function hasOverprintedParagraphs(runs) {
   const starts = new Map()
   for (const r of runs) {
@@ -44,8 +42,6 @@ try {
     const bottom=Math.max(0,...blocks.map(r=>r.y+r.h))
     if(blocks.some(r=>r.x < -1 || r.y < -1 || r.x+r.w>width+2 || r.y+r.h>height+2))
       issues.add('page_overflow')
-    // The rendered body can stop above the physical page edge. Only use a
-    // single unambiguous clip. Several sections may have different margins.
     const clips = [...svg.matchAll(/<clipPath id="body-clip-\d+"><rect x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)"/g)]
     if (clips.length === 1) {
       const limit = Number(clips[0][1]) + Number(clips[0][2])
