@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element */
+import styles from './document-preview.module.css'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState, useLayoutEffect, useRef } from 'react'
 import { usePreviewPage } from '@/lib/hooks/use-preview-page'
@@ -135,7 +136,7 @@ export function HangulPages({
     >
       <div
         ref={viewport}
-        className="relative max-h-[var(--document-height)] overflow-y-auto overscroll-contain bg-background px-3"
+        className={`${styles.viewport} relative overflow-y-auto overscroll-contain bg-background px-3`}
         onScroll={(event) => {
           const view = event.currentTarget
           const pages = view.children
@@ -160,7 +161,7 @@ export function HangulPages({
             <div
               key={i}
               data-hangul-page={i + 1}
-              className="mb-3 aspect-[210/297] w-full border border-border bg-paper shadow-sm"
+              className={`${styles.page} mb-3 w-full border border-border bg-paper`}
             >
               {Math.abs(i - pageIndex) <= 1 && (
                 <img

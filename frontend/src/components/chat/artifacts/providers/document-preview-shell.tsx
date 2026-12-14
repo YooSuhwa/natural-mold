@@ -6,7 +6,8 @@ import {
   ZoomOutIcon,
 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import styles from './document-preview.module.css'
 import { Button } from '@/components/ui/button'
 import { resolveImageUrl } from '@/lib/utils'
 import type { ArtifactSummary } from '@/lib/types'
@@ -115,8 +116,8 @@ function DocumentBody({
       <div className="overflow-auto">
         <div
           data-slot="document-body"
-          style={{ '--document-height': 6800 / zoom + 'dvh' } as CSSProperties}
-          className={`mx-auto ${zoomClasses[zoom]}`}
+          data-zoom={zoom}
+          className={`${styles.body} mx-auto ${zoomClasses[zoom]}`}
         >
           {children}
         </div>

@@ -1,0 +1,23 @@
+.body {
+  --page-zoom: 1;
+}
+
+.body[data-zoom='75'] {
+  --page-zoom: 0.75;
+}
+
+.body[data-zoom='125'] {
+  --page-zoom: 1.25;
+}
+
+.body[data-zoom='150'] {
+  --page-zoom: 1.5;
+}
+
+.viewport {
+  max-height: calc(68dvh / var(--page-zoom));
+}
+
+.page {
+  aspect-ratio: 210 / 297;
+}
