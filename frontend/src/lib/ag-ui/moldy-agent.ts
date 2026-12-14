@@ -3,6 +3,7 @@ import {
   HttpAgent,
   runHttpRequest,
   transformHttpEventStream,
+  type AgentStateMutation,
   type AgentSubscriber,
 } from '@ag-ui/client'
 import type { BaseEvent, RunAgentInput } from '@ag-ui/core'
@@ -23,6 +24,7 @@ import {
   announceConnectionRequired,
   connectionCommandOf,
   connectionRequiredQueueError,
+  isConnectionRequiredFailure,
   type ConnectionCommand,
 } from '@/lib/chat/connection-required-signal'
 import { announceConnectionWait, parseConnectionWaitStart } from '@/lib/chat/connection-wait'
@@ -644,6 +646,24 @@ export class MoldyAgUiAgent extends HttpAgent {
     } finally {
       this.finishReader()
     }
+  }
+
+  protected override onError(input: RunAgentInput, error: Error, subscribers: AgentSubscriber[]) {
+    if (!(error instanceof Error) || !isConnectionRequiredFailure(error))
+      return super.onError(input, error, subscribers)
+    let held = false
+    const hold: AgentSubscriber = {
+      onRunFailed: () => {
+        held = true
+        return { stopPropagation: true } as AgentStateMutation
+      },
+    }
+    return super.onError(input, error, [...subscribers, hold]).pipe(
+      map((mutation) => {
+        if (held) throw error
+        return mutation
+      }),
+    )
   }
 
   private async submitQueueCommand(
