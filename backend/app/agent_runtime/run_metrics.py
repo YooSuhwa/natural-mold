@@ -113,6 +113,7 @@ class RunMetricsAccumulator:
         self._pending_model_messages: set[MessageIdentity] = set()
         self._protected = False
         self._charges: dict[uuid.UUID, ModelCharge] = {}
+        self._receipts: dict[uuid.UUID, UsageCandidate] = {}
         self._activities = RunActivityAccumulator(
             complete_event_capture=complete_event_capture, activity_limit=activity_limit
         )
@@ -156,9 +157,15 @@ class RunMetricsAccumulator:
             return
         self._finish_model_generation(invocation_id, self._monotonic())
 
-    def record_charge(self, charge: ModelCharge) -> None:
+    def mark_usage_incomplete(self) -> None:
+        if self._terminal_snapshot is None:
+            self._complete_event_capture = False
+
+    def record_charge(self, charge: ModelCharge, usage: UsageCandidate | None = None) -> None:
         if self._terminal_snapshot is None:
             self._charges.setdefault(charge.event_id, charge)
+            if usage is not None:
+                self._receipts.setdefault(charge.event_id, usage)
 
     def record_private_model_usage(self, invocation_id: str, usage: Mapping[str, Any]) -> None:
         if self._terminal_snapshot is None:
@@ -278,7 +285,12 @@ class RunMetricsAccumulator:
         return round((now - self._started_at) * 1000, 1)
 
     def _token_totals(self) -> tuple[TokenTotals, bool]:
+        # A callback-only receipt has no message to match. Choose a single
+        # source for the whole run. After recovery the new worker's callbacks
+        # alone cannot supersede the stream restored from the checkpoint.
         usage = tuple(self._usage_by_message.values())
+        if not usage or (self._complete_event_capture and len(self._receipts) > len(usage)):
+            usage = tuple(self._receipts.values())
         within_capacity = True
         if self._protected:
             accepted: list[UsageCandidate] = []
@@ -308,7 +320,10 @@ class RunMetricsAccumulator:
     def _usage_complete(self) -> bool:
         if not self._complete_event_capture or self._pending_model_messages:
             return False
-        return bool(self._usage_by_message) or not self._has_model_generation_interval
+        return (
+            bool(self._usage_by_message or self._receipts)
+            or not self._has_model_generation_interval
+        )
 
     def _timing(
         self,

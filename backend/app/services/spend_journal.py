@@ -59,8 +59,18 @@ class Ticket:
         self.path.unlink(missing_ok=True)
 
 
+def _sync_directory(root: Path) -> None:
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _directory(root: Path) -> None:
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not root.exists():
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _sync_directory(root.parent.resolve())
     info = root.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise PermissionError("spend journal must be a private, owned directory")
@@ -75,14 +85,18 @@ def save(root: Path, entry: SpendEntry) -> Ticket:
         fcntl.flock(fd, fcntl.LOCK_EX)
         handle.write(data)
         handle.flush()
-        os.fsync(fd)
-        path = Path(name).with_suffix(".spend")
-        Path(name).replace(path)
-        directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        # A complete, locked .writing file can still be authenticated and
+        # replayed. A failed sync/rename must not discard the last readable copy.
+        path = Path(name)
         try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+            os.fsync(fd)
+            path = path.replace(path.with_suffix(".spend"))
+        except OSError as exc:
+            logger.error("spend journal publish pending error=%s", type(exc).__name__)
+        try:
+            _sync_directory(root)
+        except OSError as exc:
+            logger.error("spend journal sync pending error=%s", type(exc).__name__)
         return Ticket(path, handle)
     except BaseException:
         handle.close()

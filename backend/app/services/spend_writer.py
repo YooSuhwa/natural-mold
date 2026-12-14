@@ -90,28 +90,36 @@ class DailySpendUpdateQueue:
         self._batch_size = batch_size
         self._max_queue_size = max_queue_size
         self.journal_dir: Path | None = None
+        self.replica_dir: Path | None = None
         self._queue: asyncio.Queue[SpendEntry] | None = None
         self._task: asyncio.Task[None] | None = None
         self._session_factory: Callable[[], AsyncSession] | None = None
 
-    async def retain(self, entry: SpendEntry, owner: ExitStack) -> spend_journal.Ticket | None:
-        """Keep the measurement locked until its owning transaction has finished."""
-        if self.journal_dir is None:
-            return None
+    def _stores(self) -> tuple[Path, ...]:
+        return tuple(dict.fromkeys(p for p in (self.journal_dir, self.replica_dir) if p))
+
+    async def retain(self, entry: SpendEntry, owner: ExitStack) -> list[spend_journal.Ticket]:
+        """Both copies stay locked until the owner exits, including on partial failure."""
         collector = _terminal_spend.get()
         if collector is not None:
             if entry.tenant_id != collector[0]:
                 raise ValueError("spend outside the terminal owner's company")
             owner = collector[2]
-        try:
-            ticket = await asyncio.to_thread(spend_journal.save, self.journal_dir, entry)
-        except Exception as exc:
-            logger.error(
-                "spend journal unavailable event_id=%s error=%s", entry.event_id, type(exc).__name__
-            )
-            return None
-        owner.callback(ticket.file.close)
-        return ticket
+        tickets = []
+        for root in self._stores():
+            try:
+                ticket = await asyncio.to_thread(spend_journal.save, root, entry)
+            except Exception as exc:
+                logger.error(
+                    "spend journal unavailable event_id=%s store=%s error=%s",
+                    entry.event_id,
+                    "primary" if root == self.journal_dir else "replica",
+                    type(exc).__name__,
+                )
+                continue
+            owner.callback(ticket.file.close)
+            tickets.append(ticket)
+        return tickets
 
     async def add(self, entry: SpendEntry) -> None:
         """Acknowledge only after durable storage or transfer to the terminal owner."""
@@ -124,10 +132,14 @@ class DailySpendUpdateQueue:
             return
 
         with ExitStack() as owner:
-            ticket = await self.retain(entry, owner)
+            tickets = await self.retain(entry, owner)
             await self._stage(entry)
-            if ticket is not None:
-                ticket.acknowledge()
+            for ticket in tickets:
+                try:
+                    ticket.acknowledge()
+                except OSError as exc:
+                    # Database custody is established. A later replay can remove the copy.
+                    logger.warning("spend journal cleanup pending error=%s", type(exc).__name__)
         try:
             self._ensure_queue().put_nowait(entry)
         except asyncio.QueueFull:
@@ -147,9 +159,9 @@ class DailySpendUpdateQueue:
 
     async def recover(self) -> None:
         """One bounded pass per company, including after an unclean process exit."""
-        if self.journal_dir is not None:
+        for root in self._stores():
             try:
-                await spend_journal.replay(self.journal_dir, self._stage, self._batch_size)
+                await spend_journal.replay(root, self._stage, self._batch_size)
             except Exception as exc:
                 logger.error("spend journal scan failed error=%s", type(exc).__name__)
         for tenant in await pending_tenants(self._session_factory):
@@ -176,8 +188,17 @@ class DailySpendUpdateQueue:
 
         if self._task is not None and not self._task.done():
             return
-        if self is spend_queue and self.journal_dir is None:
-            self.journal_dir = Path(settings.data_root) / ".spend-journal"
+        if self is spend_queue:
+            self.journal_dir = self.journal_dir or Path(settings.data_root) / ".spend-journal"
+            if settings.spend_journal_replica_dir:
+                self.replica_dir = Path(settings.spend_journal_replica_dir)
+            elif settings.app_env == "production":
+                logger.warning("spend journal has no independent replica configured")
+        if self.journal_dir is not None and self.replica_dir is not None:
+            primary = self.journal_dir.resolve()
+            replica = self.replica_dir.resolve()
+            if primary.is_relative_to(replica) or replica.is_relative_to(primary):
+                raise ValueError("spend journals require separate directories")
         self._ensure_queue()
         self._task = asyncio.create_task(self._loop(), name="spend_writer_loop")
         logger.info(

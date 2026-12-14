@@ -382,7 +382,7 @@ async def test_worker_dies_inside_first_tool(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def _interrupt_before_commit(
-    root: Path, entry: SpendEntry, mode: str, ready: Any, release: Any
+    root: Path, entry: SpendEntry, mode: str, ready: Any, release: Any, mirror: Path | None
 ) -> None:
     from app.agent_runtime.runtime_config import PreparedRunBinding
     from app.agent_runtime.runtime_hydration_guard import post_marker_execution
@@ -398,6 +398,7 @@ def _interrupt_before_commit(
     async def run() -> None:
         q = DailySpendUpdateQueue()
         q.journal_dir = root
+        q.replica_dir = mirror
         if mode == "collector":
             with spend_writer.collect_run_spend(entry.tenant_id, []):
                 await q.add(entry)
@@ -462,8 +463,9 @@ def _interrupt_before_commit(
 
 
 @pytest.mark.parametrize("mode", ["disconnected", "collector", "prepared"])
+@pytest.mark.parametrize("replica_only", [False, True])
 async def test_loss_before_first_postgres_write(
-    mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    mode: str, replica_only: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with rls_lab() as lab:
         monkeypatch.setattr(settings, "db_rls_enabled", True)
@@ -476,11 +478,14 @@ async def test_loss_before_first_postgres_write(
                 await db.commit()
             ctx = multiprocessing.get_context("spawn")
             ready, release = ctx.Event(), ctx.Event()
+            primary = tmp_path / "primary"
+            replica = tmp_path / "replica" if replica_only else None
             proc = ctx.Process(
-                target=_interrupt_before_commit, args=(tmp_path, entry, mode, ready, release)
+                target=_interrupt_before_commit,
+                args=(primary, entry, mode, ready, release, replica),
             )
             q = DailySpendUpdateQueue()
-            q.journal_dir = tmp_path
+            q.journal_dir = replica or primary
             q._session_factory = sessions
             proc.start()
             try:
@@ -492,6 +497,10 @@ async def test_loss_before_first_postgres_write(
                 release.set()
                 await asyncio.to_thread(proc.join, 45)
                 assert proc.exitcode == 32
+                if replica_only:
+                    # A replacement host cannot see the producer's disk or its files.
+                    primary.rename(tmp_path / "lost")
+                    assert replica and list(replica.glob("charge-*.spend"))
             finally:
                 release.set()
                 if proc.is_alive():
