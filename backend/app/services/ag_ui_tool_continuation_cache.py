@@ -18,6 +18,7 @@ from app.models.message_event import MessageEvent, MessageEventChunk
 
 @dataclass(slots=True)
 class ContinuationCache:
+    non_delegating: set[tuple[UUID, UUID, str]] = field(default_factory=set)
     entries: dict[UUID, tuple[tuple[object, ...], tuple[ToolContinuation, ...]]] = field(
         default_factory=dict
     )
