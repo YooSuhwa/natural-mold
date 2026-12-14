@@ -299,11 +299,13 @@ async def resolve_credential_bindings(
     skill: Skill,
     context: OrgContext,
     agent_skill_config: dict[str, Any] | None = None,
+    reraise: tuple[type[BaseException], ...] = (),
 ) -> tuple[dict[str, ResolvedCredentialEntry], list[str]]:
     """Slice E §8.2 — resolve each ``credential_requirements`` entry into
     a decrypted, env-mapped projection.
 
-    Returns ``(resolved_by_key, missing_required_keys)``.
+    Returns ``(resolved_by_key, missing_required_keys)``. A value that fails to open
+    counts as missing, unless its error is one of ``reraise``.
 
     Override priority (Spec §8.4):
 
@@ -336,7 +338,7 @@ async def resolve_credential_bindings(
         context=context,
         agent_skill_config=agent_skill_config,
     )
-    return await open_skill_credentials(candidates)
+    return await open_skill_credentials(candidates, reraise=reraise)
 
 
 async def skill_credential_candidates(
@@ -387,8 +389,11 @@ async def skill_credential_candidates(
 
 async def open_skill_credentials(
     candidates: Sequence[tuple[CredentialRequirement, Credential | None]],
+    *,
+    reraise: tuple[type[BaseException], ...] = (),
 ) -> tuple[dict[str, ResolvedCredentialEntry], list[str]]:
-    """Open the selected values during hydration and report unsatisfied requirements."""
+    """Open the selected values during hydration and report unsatisfied requirements
+    (an error in ``reraise`` is raised instead)."""
     resolved: dict[str, ResolvedCredentialEntry] = {}
     missing: list[str] = []
     for req, credential in candidates:
@@ -398,6 +403,8 @@ async def open_skill_credentials(
             continue
         try:
             decrypted = await open_values(credential, "install")
+        except reraise:
+            raise
         except Exception:
             if req.required:
                 missing.append(req.key)

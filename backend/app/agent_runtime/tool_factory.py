@@ -643,6 +643,16 @@ class RegistryTool(StructuredTool):
             )
 
 
+def registry_tool_name(tool_config: dict[str, Any], definition: ToolDefinition) -> str:
+    """The run-time name of a registry tool: its own name, else the definition's display
+    name, made provider safe, falling back to the definition key when neither keeps a
+    usable character (an all-Korean name)."""
+    return _safe_tool_name(
+        tool_config.get("name") or definition.display_name,
+        fallback=str(tool_config.get("definition_key") or ""),
+    )
+
+
 def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
     """Translate a chat_service ``tools_config`` entry into a LangChain tool.
 
@@ -762,10 +772,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
             )
         return output
 
-    safe_name = _safe_tool_name(
-        tool_config.get("name") or definition.display_name,
-        fallback=definition_key,
-    )
+    safe_name = registry_tool_name(tool_config, definition)
     description = (
         tool_config.get("description")
         or definition.description
@@ -790,4 +797,5 @@ __all__ = [
     "create_builtin_tool",
     "create_tool_for_runtime",
     "get_tool_http_client",
+    "registry_tool_name",
 ]

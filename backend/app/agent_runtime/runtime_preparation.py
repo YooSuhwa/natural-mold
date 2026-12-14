@@ -15,6 +15,11 @@ from typing import Any
 from langchain_core.tools import BaseTool
 from sqlalchemy import select
 
+from app.agent_runtime.mcp_tool_loader import (
+    ConnectionSubstituteTool,
+    free_substitutes,
+    substitute_configs,
+)
 from app.agent_runtime.memory_paths import memory_access
 from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
 from app.agent_runtime.runtime import memory_context
@@ -171,7 +176,22 @@ async def prepare_runtime_components_impl(
             if cfg.goal_followup:
                 goal_read_tools.append(tool)
 
-    langchain_tools.extend(await bindings.build_mcp_tools(mcp_configs))
+    mode = (
+        "refuse" if not include_agent_memory_file else ("raise" if is_trigger_mode else "interrupt")
+    )
+    installed: bool | None = None
+    substitutes = (
+        substitute_configs(cfg.connection_skipped, company=cfg.tool_risk)
+        if mode == "interrupt"
+        else []
+    )
+    if substitutes:
+        installed = await pinned_guard(cfg, langchain_tools, mode=mode, run_id=run_id)
+        if installed:
+            mcp_configs.extend(substitutes)
+    held: list[BaseTool] = []
+    for tool in await bindings.build_mcp_tools(mcp_configs):
+        (held if isinstance(tool, ConnectionSubstituteTool) else langchain_tools).append(tool)
     before_builtin_helpers = len(langchain_tools)
     bindings.append_temporal_tools(langchain_tools)
     bindings.append_e2e_scripted_search_tool(langchain_tools)
@@ -461,6 +481,7 @@ async def prepare_runtime_components_impl(
 
             if peer := RoomPeerTool.for_config(cfg):
                 langchain_tools.append(peer)
+    langchain_tools.extend(free_substitutes(held, langchain_tools))
 
     interrupt_on = bindings.build_interrupt_on_policy(
         cfg.middleware_configs,
@@ -474,10 +495,8 @@ async def prepare_runtime_components_impl(
         interrupt_on = stored_interrupt_policy(interrupt_on, cfg.middleware_configs)
     mark_timing("skills_filesystem_ms")
 
-    mode = (
-        "refuse" if not include_agent_memory_file else ("raise" if is_trigger_mode else "interrupt")
-    )
-    installed = await pinned_guard(cfg, langchain_tools, mode=mode, run_id=run_id)
+    if installed is None:
+        installed = await pinned_guard(cfg, langchain_tools, mode=mode, run_id=run_id)
     middleware = with_connection_guard(
         middleware, cfg, langchain_tools, mode=mode, installed=installed
     )

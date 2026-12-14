@@ -310,7 +310,15 @@ async def resolve_runtime_credentials(
     Raises ``marketplace_credential_required`` when a required ``user``
     binding is missing for any attached skill (Spec §8.3 — fail-fast at
     agent build before any LLM token is spent). Skips when ``cfg.user_id``
-    is empty (DB-free unit tests, trigger mode).
+    is empty (DB-free unit tests, trigger mode). With the runtime connection flags
+    the error carries one ``missing`` requirement per skill (``resource.type`` skill,
+    ``connect.kind`` api_key; 3-6) outside rooms, so the failed start shows the key card
+    and can wait for the binding. A send that collects what it waits for (2-2; it builds
+    its subagents before it is accepted) adds them to its requirements instead and leaves
+    those skills without keys: the send then waits, so nothing runs with them. Database
+    trouble while a skill's keys are read is ``CREDENTIAL_TEMPORARILY_UNAVAILABLE`` (503)
+    with a ``transient`` requirement there, as for an MCP server (1-3), not a missing key:
+    nothing waits for it.
     """
 
     from dataclasses import replace
@@ -319,7 +327,11 @@ async def resolve_runtime_credentials(
         RoomSkillConnection,
         resolve_room_skill_credentials,
     )
+    from app.credentials import connection_requirements as requirements
+    from app.credentials.run_resolution import collect_waitable
+    from app.database_errors import CONNECTION_ERRORS
     from app.error_codes import marketplace_credential_required, skill_not_found
+    from app.exceptions import AppError
     from app.marketplace.credential_requirements import resolve_credential_bindings
     from app.models.skill import Skill as _Skill
 
@@ -349,6 +361,7 @@ async def resolve_runtime_credentials(
     }
 
     aggregated_missing: list[str] = []
+    needed: list[dict[str, Any]] = []
     for slug, descriptor in ctx.descriptors.items():
         raw = raw_by_slug.get(slug) or {}
         try:
@@ -369,14 +382,46 @@ async def resolve_runtime_credentials(
             agent_config_override = (
                 raw.get("config") if isinstance(raw.get("config"), dict) else None
             )
-            resolved, missing = await resolve_credential_bindings(
-                db,
-                skill=skill,
-                context=replace(cfg.org_context, user_id=user_uuid),
-                agent_skill_config=agent_config_override,
-            )
+            try:
+                resolved, missing = await resolve_credential_bindings(
+                    db,
+                    skill=skill,
+                    context=replace(cfg.org_context, user_id=user_uuid),
+                    agent_skill_config=agent_config_override,
+                    reraise=CONNECTION_ERRORS if requirements.runtime_enabled() else (),
+                )
+            except CONNECTION_ERRORS as lost:
+                if not requirements.runtime_enabled():
+                    raise
+                name = str(getattr(descriptor, "name", "") or slug)
+                unavailable = AppError(
+                    "CREDENTIAL_TEMPORARILY_UNAVAILABLE", f"{name}에 잠시 연결할 수 없어요.", 503
+                )
+                transient = requirements.requirement(
+                    reason="transient",
+                    resource_type="skill",
+                    resource_id=skill_uuid,
+                    resource_name=name,
+                    subject_user_id=user_uuid,
+                    requester_user_id=cfg.org_context.user_id,
+                    connect_kind="none",
+                    phase="launch",
+                )
+                raise requirements.attach(unavailable, [transient]) from lost
         if missing:
             aggregated_missing.extend(f"{slug}/{k}" for k in missing)
+            needed.append(
+                requirements.requirement(
+                    reason="missing",
+                    resource_type="skill",
+                    resource_id=skill_uuid,
+                    resource_name=str(getattr(descriptor, "name", "") or slug),
+                    subject_user_id=user_uuid,
+                    requester_user_id=cfg.org_context.user_id,
+                    connect_kind="api_key",
+                    phase="launch",
+                )
+            )
             continue
 
         descriptor.credential_bindings = {
@@ -390,9 +435,14 @@ async def resolve_runtime_credentials(
         }
 
     if aggregated_missing:
-        raise marketplace_credential_required(
+        error = marketplace_credential_required(
             "missing required credential bindings: " + ", ".join(aggregated_missing)
         )
+        if not room and requirements.runtime_enabled():
+            requirements.attach(error, needed)
+            if collect_waitable(needed):
+                return
+        raise error
 
     if room:
         cfg.room_skill_connections = tuple(pins)

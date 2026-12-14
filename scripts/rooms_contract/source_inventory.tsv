@@ -1312,6 +1312,7 @@ jobs/service.py	owned_job	ref.type in CHAT_JOBS	capable-worker
 jobs/worker.py	Worker._run.watch_deadline	claim.type in CHAT_JOBS	capable-worker
 marketplace/skill_runtime.py	build_skill_runtime_context	cfg.room_execution is not None	credential
 marketplace/skill_runtime.py	resolve_runtime_credentials	cfg.room_execution is not None	credential
+marketplace/skill_runtime.py	resolve_runtime_credentials	not room and requirements.runtime_enabled()	credential
 marketplace/skill_runtime.py	resolve_runtime_credentials	room	credential
 marketplace/skill_runtime.py	resolve_runtime_credentials	room	credential
 marketplace/skill_runtime.py	resolve_runtime_credentials	room	credential
@@ -1513,6 +1514,7 @@ services/chat/document_inputs.py	resolve_documents	Conversation.source == 'ui'	p
 services/chat/image_description_provider.py	_credential_subject	not run or run.run_source != 'CHAT' or run.credential_subject_user_id is None	attachment-model
 services/chat/image_description_read_policy.py	resolve_image_description_read_policy	ConversationRun.run_source == 'CHAT'	attachment-model
 services/chat/messages.py	list_messages_from_checkpointer	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
+services/chat/runtime_context.py	build_tools_config	db is not None and (not resolver.read_only) and requirements.runtime_enabled() and (identity is not None) and (identity.source == AgentRunSource.CHAT) and any((requirements.substitutable(item) for item in items))	origin
 services/chat/secrets.py	collect_conversation_secret_values	source=AgentRunSource.CHAT	credential
 services/chat/transcript.py	read_transcript	conv.source in DEDICATED_CHAT_SOURCES	private-read
 services/chat/transcript.py	read_transcript	conv.source in PRIVATE_CHAT_SOURCES	private-read

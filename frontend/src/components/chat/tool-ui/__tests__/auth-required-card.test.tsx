@@ -317,6 +317,64 @@ describe('AuthRequiredCard decisions (1-A10b)', () => {
     expect(bindings.bind).toHaveBeenCalledWith('mcp_server', 'srv-slack', 'c-9')
   })
 
+  it('checks an optional item the model called before it continues (3-4, 1-6)', async () => {
+    credentials.list.mockResolvedValue([
+      {
+        id: 'c-9',
+        name: '내 Wiki',
+        definition_key: 'http_bearer',
+        status: 'active',
+        is_system: false,
+      },
+    ])
+    const wiki = wireRequirement(
+      { phase: 'in_run', required: false },
+      { kind: 'binding', definition_key: 'http_bearer' },
+      { id: 'srv-wiki', name: 'Wiki' },
+    )
+    readiness.get.mockResolvedValue({
+      overall: 'needs_connection',
+      items: [
+        {
+          kind: 'mcp_server',
+          id: 'srv-wiki',
+          name: 'Wiki',
+          required: false,
+          result: 'connect_by_me',
+        },
+      ],
+    })
+    const { registerDecision } = renderWith(cardArgs([item(wiki)]))
+    expect(
+      screen.getByRole('heading', { name: 'Wiki 계정을 연결하면 더 정확하게 답할 수 있어요' }),
+    ).toBeVisible()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Wiki 연결하기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '내 Wiki 연결' }))
+    expect(
+      await screen.findByText('아직 연결되지 않았어요. 연결 설정을 저장했는지 확인해 주세요.'),
+    ).toBeInTheDocument()
+    expect(bindings.bind).toHaveBeenCalledWith('mcp_server', 'srv-wiki', 'c-9')
+
+    await userEvent.click(screen.getByRole('button', { name: '다시 확인' }))
+    expect(
+      await screen.findByText('아직 연결되지 않았어요. 연결 설정을 저장했는지 확인해 주세요.'),
+    ).toBeInTheDocument()
+    expect(registerDecision).not.toHaveBeenCalled()
+
+    readiness.get.mockResolvedValue(ready('srv-wiki'))
+    await userEvent.click(screen.getByRole('button', { name: '다시 확인' }))
+    await waitFor(() =>
+      expect(registerDecision).toHaveBeenCalledWith(
+        0,
+        { type: 'respond', message: 'retry', attempt: 1 },
+        '다시 확인',
+        'int-1',
+      ),
+    )
+    expect(registerDecision).toHaveBeenCalledTimes(1)
+  })
+
   it('retries only after every item of the viewer with an id is connected (decision 4)', async () => {
     const popup = {
       location: { href: 'about:blank' },

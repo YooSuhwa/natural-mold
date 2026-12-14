@@ -253,6 +253,54 @@ async def auth_error_result(
     return content, {ARTIFACT_KEY: payload}
 
 
+_SUBSTITUTE_REASONS = {"missing": "auth_needed", "expired": "expired"}
+
+
+def substitute_result(requirement: dict[str, Any], tool_name: str) -> tuple[str, dict[str, Any]]:
+    """The auth error result of a connection substitute's call (3-4): the ``mcp_auth_error``
+    artifact asks for the left-out server's requirement (its reason and connect kind, as an
+    optional item), the call never reached a server and nothing is written."""
+
+    resource = requirement.get("resource") or {}
+    connect = requirement.get("connect") or {}
+    reason = str(requirement.get("reason") or "missing")
+    item: dict[str, Any] = {
+        "resource_type": resource.get("type") or "mcp_server",
+        "resource_id": resource.get("id"),
+        "resource_name": resource.get("name") or "",
+        "tool_names": [tool_name],
+        "credential_id": connect.get("credential_id"),
+        "definition_key": connect.get("definition_key"),
+        "fixable_by": "me" if requirement.get("fixable_by") == "me" else "owner",
+        "connect": {"kind": connect.get("kind")},
+        "reason": reason,
+        "required": False,
+    }
+    if reason == "scope_upgrade" and connect.get("scope"):
+        item["connect"]["scope"] = connect["scope"]
+    interrupt = {
+        "type": "auth_required",
+        "reason": _SUBSTITUTE_REASONS.get(reason, reason),
+        "items": [item],
+        "allowed_decisions": ["respond"],
+    }
+    payload: dict[str, Any] = {
+        "kind": "insufficient_scope" if reason == "scope_upgrade" else "auth_required",
+        "status_code": None,
+        "reason": interrupt["reason"],
+        "server_id": resource.get("id"),
+        "credential_id": connect.get("credential_id"),
+        "step_up_exhausted": False,
+        "call_unsent": True,
+        "interrupt": interrupt,
+    }
+    content = (
+        f"[MCP Auth Error] {tool_name}: auth_required: the connection this tool needs is not "
+        "set up for this run"
+    )
+    return content, {ARTIFACT_KEY: payload}
+
+
 async def mark_credential_auth_needed(context: McpAuthContext) -> None:
     """``active`` → ``auth_needed`` on the run's credential (own session; best effort),
     left as it is when it changed after ``credential_read_at`` (a write moves
@@ -300,4 +348,5 @@ __all__ = [
     "mcp_auth_fields",
     "budget_scope",
     "step_up_budget",
+    "substitute_result",
 ]

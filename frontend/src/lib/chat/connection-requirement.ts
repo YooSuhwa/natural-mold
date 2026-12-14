@@ -159,6 +159,7 @@ export type ConnectionSurface = 'start' | 'failed' | 'inrun' | 'skipped' | 'noCo
 
 export type ConnectionReasonCopyKey =
   | 'missing'
+  | 'missingKey'
   | 'expired'
   | 'expiredKey'
   | 'scopeUpgrade'
@@ -171,6 +172,7 @@ export type ConnectionReasonCopyKey =
 export type ConnectionBodyKey =
   | ConnectionReasonCopyKey
   | 'noContinue'
+  | 'noContinueKey'
   | 'noContinueOwner'
   | 'noContinueTransient'
 
@@ -188,7 +190,7 @@ export function connectionReasonCopyKey(
   }
   switch (reason) {
     case 'missing':
-      return 'missing'
+      return req.resource.type === 'skill' && connect.kind === 'api_key' ? 'missingKey' : 'missing'
     case 'expired':
       return connect.kind === 'api_key' ? 'expiredKey' : 'expired'
     case 'scope_upgrade':
@@ -208,7 +210,7 @@ export function connectionBodyKey(
   if (surface === 'noContinue') {
     if (req.reason === 'owner_repair') return 'noContinueOwner'
     if (req.reason === 'transient') return 'noContinueTransient'
-    return 'noContinue'
+    return connectionReasonCopyKey(req, surface) === 'missingKey' ? 'noContinueKey' : 'noContinue'
   }
   return connectionReasonCopyKey(req, surface)
 }
@@ -248,6 +250,16 @@ export function bindingTargetOf(req: ConnectionRequirement): BindableConnectionT
   }
 }
 
+export type SkillConnectionTarget = {
+  readonly skillId: string
+  readonly skillName: string
+}
+
+export function skillTargetOf(req: ConnectionRequirement): SkillConnectionTarget | null {
+  const { type, id, name } = req.resource
+  return type === 'skill' && id ? { skillId: id, skillName: name } : null
+}
+
 export function connectionPrimaryAction(req: ConnectionRequirement): ConnectionPrimaryAction {
   const { kind, credential_id } = req.connect
   if (req.fixable_by === 'owner' && kind !== 'none') return 'recheck'
@@ -261,7 +273,7 @@ export function connectionPrimaryAction(req: ConnectionRequirement): ConnectionP
     case 'binding':
       return bindingTargetOf(req) ? 'binding' : 'recheck'
     case 'api_key':
-      return bindingTargetOf(req) ? 'apiKey' : 'recheck'
+      return bindingTargetOf(req) || skillTargetOf(req) ? 'apiKey' : 'recheck'
     case 'notify_owner':
       return 'recheck'
     case 'none':
@@ -275,7 +287,10 @@ export type ConnectionCheckFailedStatus =
   | 'checkFailedOwner'
 
 export function checkFailedStatus(req: ConnectionRequirement): ConnectionCheckFailedStatus | null {
-  if (!req.required) return null
+  return req.required ? failedStatusOf(req) : null
+}
+
+function failedStatusOf(req: ConnectionRequirement): ConnectionCheckFailedStatus | null {
   const action = connectionPrimaryAction(req)
   if (action === 'oauth' || action === 'oauthReconnect' || action === 'oauthScope') {
     return 'checkFailedOauth'
@@ -307,9 +322,12 @@ export function connectionItemState(
   readiness: AgentReadiness | null | undefined,
   options: { readonly surface: ConnectionSurface; readonly completed?: boolean },
 ): ConnectionItemState {
-  if (!req.required || req.reason === 'transient') return 'ignored'
+  if (req.reason === 'transient') return 'ignored'
+  if (!req.required && options.surface !== 'inrun') return 'ignored'
   if (!req.resource.id) return options.surface === 'inrun' ? 'ignored' : 'unverifiable'
-  if (req.reason === 'scope_upgrade') return options.completed ? 'ready' : 'unverifiable'
+  if (req.reason === 'scope_upgrade' || req.resource.type === 'skill') {
+    return options.completed ? 'ready' : 'unverifiable'
+  }
   if (!readiness) return 'unverifiable'
   const sameKind = readiness.items.filter((item) => item.kind === req.resource.type)
   const own = sameKind.find((item) => item.id === req.resource.id)
@@ -353,6 +371,7 @@ export function connectionReadinessVerdict(
 
 function blocksRerun(req: ConnectionRequirement, read: ConnectionReadinessRead): boolean {
   if (req.reason === 'scope_upgrade') return true
+  if (req.resource.type === 'skill') return false
   return !!req.resource.id && read !== 'none'
 }
 
@@ -360,24 +379,24 @@ export function connectionRecheckOutcome(
   verdict: ConnectionReadinessVerdict,
   canRerun: boolean,
 ): 'rerun' | ConnectionCheckFailedStatus | 'checkUnavailable' | null {
-  if (verdict.pending.length > 0) return checkFailedStatus(verdict.pending[0])
+  if (verdict.pending.length > 0) return failedStatusOf(verdict.pending[0])
   const blocking = verdict.unverifiable.filter((req) => blocksRerun(req, verdict.read))
   if (blocking.length === 0) {
     if (canRerun) return 'rerun'
     const [first] = verdict.unverifiable
-    return first ? checkFailedStatus(first) : null
+    return first ? failedStatusOf(first) : null
   }
   if (verdict.read === 'failed' && blocking.some((req) => req.reason !== 'scope_upgrade')) {
     return 'checkUnavailable'
   }
-  return checkFailedStatus(blocking[0])
+  return failedStatusOf(blocking[0])
 }
 
 export function connectionCompletionStatus(
   req: ConnectionRequirement,
   verdict: ConnectionReadinessVerdict,
 ): ConnectionCheckFailedStatus | 'checkUnavailable' | null {
-  if (verdict.pending.includes(req)) return checkFailedStatus(req)
+  if (verdict.pending.includes(req)) return failedStatusOf(req)
   if (
     verdict.read === 'failed' &&
     verdict.unverifiable.includes(req) &&

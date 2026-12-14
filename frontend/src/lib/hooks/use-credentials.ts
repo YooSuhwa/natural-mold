@@ -24,11 +24,12 @@ export function useCredentialType(key: string | null | undefined) {
   })
 }
 
-export function useCredentials() {
+export function useCredentials(enabled = true) {
   return useQuery({
     queryKey: credentialQueryKeys.all,
     queryFn: credentialsApi.list,
     staleTime: 30_000,
+    enabled,
   })
 }
 

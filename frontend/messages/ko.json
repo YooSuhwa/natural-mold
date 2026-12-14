@@ -3321,6 +3321,10 @@
         "title": "{name} 연결이 필요해요",
         "body": "요청을 처리하려면 {name} 계정을 연결해 주세요. 연결을 마치면 이어서 진행할게요."
       },
+      "missingKey": {
+        "title": "{name} 키를 등록해 주세요",
+        "body": "요청을 처리하려면 {name}에 쓸 키를 등록해 주세요. 등록을 마치면 이어서 진행할게요."
+      },
       "expired": {
         "title": "{name}에 다시 연결해 주세요",
         "body": "계정 연결이 만료됐어요. 다시 연결하면 이어서 진행할게요."
@@ -3352,6 +3356,9 @@
       "noContinue": {
         "body": "{name} 계정을 연결한 뒤 다시 요청해 주세요."
       },
+      "noContinueKey": {
+        "body": "{name}에 쓸 키를 등록한 뒤 다시 요청해 주세요."
+      },
       "noContinueOwner": {
         "body": "소유자가 계정을 고친 뒤에 한 번 더 요청해 주세요."
       },
@@ -3380,6 +3387,11 @@
         "title": "연결이 필요한 도구가 {count}개 있어요"
       },
       "apiKeyWarning": "키는 채팅에 붙여 넣지 마세요.",
+      "skillKey": {
+        "title": "{name} 키 등록",
+        "body": "이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 마친 뒤 창을 닫으면 이어서 진행할게요.",
+        "bodyNoContinue": "이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 마친 뒤 다시 요청해 주세요."
+      },
       "sentText": "보낸 글",
       "action": {
         "oauth": "{name} 연결하기",
@@ -5955,6 +5967,8 @@
       "credentialBindingsTitle": "자격증명 연결",
       "credentialBindingsDescription": "이 스킬이 실행될 때 사용할 자격증명을 선택하세요. 변경사항은 다음 실행부터 적용됩니다.",
       "credentialPlaceholder": "자격증명 선택",
+      "createCredential": "새로 등록",
+      "createCredentialFor": "{name} 새로 등록",
       "requiredCredential": "필수",
       "optionalCredential": "선택",
       "missingRequiredCredentials": "필수 자격증명 {count}개 미연결",

@@ -993,7 +993,7 @@ async def test_transient_trouble_outside_the_tool_check_counts_toward_check_unav
     async def lost(*_: object, **__: object) -> list[str]:
         raise OperationalError("select", {}, ConnectionError("server closed the connection"))
 
-    monkeypatch.setattr(credential_requirements, "missing_required_keys", lost)
+    monkeypatch.setattr(credential_requirements, "list_bindings", lost)
     await _tick()
     once = await _reload(db, wait)
     assert (once.status, once.transient_streak, once.lease_token) == ("verifying", 1, None)

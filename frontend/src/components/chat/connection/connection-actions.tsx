@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Loader2Icon } from 'lucide-react'
 
 import { CredentialBindingDialog } from '@/components/readiness/credential-binding-dialog'
+import { DialogShell } from '@/components/shared/dialog-shell'
+import { SkillCredentialBindingsPanel } from '@/components/skill/skill-credential-bindings-panel'
 import { watchWindowClosed } from '@/lib/browser/window-open'
 import {
   bindingTargetOf,
@@ -13,17 +15,20 @@ import {
   connectionRecheckOutcome,
   connectionRequirementKey,
   hasApiKeyItem,
+  skillTargetOf,
   skippedItemKind,
   sortConnectionRequirements,
   type ConnectionPrimaryAction,
   type ConnectionRequirement,
   type ConnectionSurface,
+  type SkillConnectionTarget,
 } from '@/lib/chat/connection-requirement'
 import {
   openOAuthPopup,
   useOAuthAuthorize,
   useOAuthCompletion,
 } from '@/lib/hooks/use-oauth-completion'
+import { useSkillRunKeysCheck } from '@/lib/hooks/use-skill-credential-bindings'
 import { cn } from '@/lib/utils'
 
 import { useConnectionCopy, type ConnectionStatus } from './use-connection-copy'
@@ -164,6 +169,24 @@ export function ConnectionActions({
     const action = actions[index]
     if (!CONNECT_ACTIONS.has(action)) return null
     const label = copy.primary(action, req.resource.name)
+    const skill = action === 'apiKey' ? skillTargetOf(req) : null
+    if (skill) {
+      return (
+        <SkillKeyDialogButton
+          label={label}
+          disabled={disabled}
+          emphasized={emphasized}
+          canContinue={live}
+          continues={continues}
+          target={skill}
+          onAttempt={() => setAttempted(true)}
+          onStatus={(next) => {
+            if (live()) setLocalStatus(next)
+          }}
+          onCompleted={() => complete(index)}
+        />
+      )
+    }
     if (action === 'binding' || action === 'apiKey') {
       const target = bindingTargetOf(req)
       if (!target) return null
@@ -512,6 +535,142 @@ function ConnectionDialogButton({
           }}
           onConnected={onCompleted}
         />
+      ) : null}
+    </>
+  )
+}
+
+function anySaved(saves: readonly Promise<boolean>[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    let left = saves.length
+    for (const save of saves) {
+      void save.then((saved) => {
+        left -= 1
+        if (saved || left === 0) resolve(saved)
+      })
+    }
+  })
+}
+
+function SkillKeyDialogButton({
+  label,
+  disabled,
+  emphasized,
+  canContinue,
+  continues,
+  target,
+  onAttempt,
+  onStatus,
+  onCompleted,
+}: {
+  readonly label: string
+  readonly disabled: boolean
+  readonly emphasized: boolean
+  readonly canContinue: () => boolean
+  readonly continues: boolean
+  readonly target: SkillConnectionTarget
+  readonly onAttempt: () => void
+  readonly onStatus: (status: ConnectionStatus) => void
+  readonly onCompleted: () => void
+}) {
+  const copy = useConnectionCopy()
+  const keysBound = useSkillRunKeysCheck(target.skillId)
+  const [open, setOpen] = useState(false)
+  const shown = useRef(false)
+  const decisions = useRef(0)
+  const deciding = useRef(false)
+  const running = useRef(0)
+  const completed = useRef(false)
+  const saves = useRef<Promise<boolean>[]>([])
+
+  function openDialog() {
+    if (!canContinue()) return
+    onAttempt()
+    decisions.current += 1
+    completed.current = false
+    shown.current = true
+    setOpen(true)
+    onStatus('dialogOpen')
+  }
+
+  function close() {
+    shown.current = false
+    setOpen(false)
+    void decide()
+  }
+
+  function reported(saved: Promise<boolean>) {
+    saves.current.push(saved)
+    running.current += 1
+    void saved.then(() => {
+      running.current -= 1
+      if (!shown.current && deciding.current) void decide()
+    })
+    if (!shown.current) void decide()
+  }
+
+  async function decide() {
+    if (completed.current || !canContinue()) return
+    const decision = ++decisions.current
+    const current = () => !shown.current && decision === decisions.current && canContinue()
+    if (!saves.current.length) {
+      onStatus('dialogClosed')
+      return
+    }
+    deciding.current = true
+    onStatus('checking')
+    const saved = await anySaved(saves.current)
+    if (!current()) return
+    if (!saved) {
+      deciding.current = false
+      onStatus('dialogClosed')
+      return
+    }
+    const bound = await keysBound()
+    if (!current() || (bound !== true && running.current > 0)) return
+    deciding.current = false
+    if (bound === false) onStatus('checkFailedSetup')
+    else if (bound === null && continues) onStatus('checkUnavailable')
+    else {
+      completed.current = true
+      onCompleted()
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={openDialog}
+        className={cn(buttonBase, emphasized ? primaryButton : secondaryButton)}
+      >
+        {label}
+      </button>
+      {open ? (
+        <DialogShell
+          open
+          onOpenChange={(next) => {
+            if (!next) close()
+          }}
+          size="lg"
+          height="compact"
+        >
+          <DialogShell.Header
+            title={copy.skillKeyDialogTitle(target.skillName)}
+            description={copy.skillKeyDialogBody(continues)}
+          />
+          <DialogShell.Body>
+            <SkillCredentialBindingsPanel
+              skillId={target.skillId}
+              allowCreate
+              createNotice={copy.apiKeyWarning()}
+              usableOnly
+              onBindingSave={reported}
+            />
+            <p className="text-xs text-muted-foreground break-keep">{copy.apiKeyWarning()}</p>
+          </DialogShell.Body>
+        </DialogShell>
       ) : null}
     </>
   )

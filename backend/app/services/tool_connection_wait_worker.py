@@ -59,7 +59,7 @@ from app.conversation_gate.decisions import GateRejected
 from app.credentials import connection_requirements as requirements
 from app.credentials.oauth_refresh import company_keys_after_transaction
 from app.database import SessionTenant, async_session, tenant_session
-from app.database_errors import CONNECTION_ERRORS, connection_lost
+from app.database_errors import CONNECTION_ERRORS, connection_lost, connection_out_of_step
 from app.error_codes import agent_not_found
 from app.exceptions import AppError
 from app.guardrails.pinning import queue_admission_policy
@@ -299,7 +299,8 @@ class _Links:
     plan: RuntimeAccessPlan
     required: dict[ResourceKey, tuple[Any, list[str]]]
     """Required tools and MCP servers now: the row and its tool names."""
-    skills: frozenset[ResourceKey]
+    skills: dict[ResourceKey, dict[str, Any] | None]
+    """Linked skills now: the link's own settings, which the run reads the keys with."""
 
 
 async def _agent_links(
@@ -337,7 +338,10 @@ async def _agent_links(
     for key, (server, names, required) in servers.items():
         if required:
             found[key] = (server, names)
-    skills = frozenset(("skill", str(link.skill_id)) for link in plan.skill_links)
+    skills = {
+        ("skill", str(link.skill_id)): link.config if isinstance(link.config, dict) else None
+        for link in plan.skill_links
+    }
     return _Links(plan, found, skills)
 
 
@@ -419,7 +423,13 @@ async def current_requirements(
     for links, item, key, row, names in checks:
         probe = item or {"resource": {"type": key[0], "id": key[1]}}
         checked = await requirements.inspect_requirement(
-            db, links.plan.subject, probe, decided=links.plan.decided, row=row, tool_names=names
+            db,
+            links.plan.subject,
+            probe,
+            decided=links.plan.decided,
+            row=row,
+            tool_names=names,
+            skill_config=links.skills.get(key),
         )
         if checked.verdict == "resolved":
             continue
@@ -590,9 +600,14 @@ def _status(error: BaseException) -> int | None:
 
 
 def _retryable(error: BaseException) -> bool:
-    """A usage limit, a retryable 503 (authorization unavailable included), or a lost
-    database connection: the same command can succeed later."""
-    if isinstance(error, (AuthzUnavailable, OperationalError)) or connection_lost(error):
+    """A usage limit, a retryable 503 (authorization unavailable included), or a database
+    connection that was lost or is out of step: the same command can succeed later, and an
+    admission that committed released the wait, so a retry submits nothing twice."""
+    if (
+        isinstance(error, (AuthzUnavailable, OperationalError))
+        or connection_lost(error)
+        or connection_out_of_step(error)
+    ):
         return True
     status = _status(error)
     if status == 429:

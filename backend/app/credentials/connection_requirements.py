@@ -271,7 +271,11 @@ def from_subject_mismatch(
     )
 
 
-_GUARD_REASONS: dict[str, Reason] = {"expired": "expired", "scope_upgrade": "scope_upgrade"}
+_GUARD_REASONS: dict[str, Reason] = {
+    "missing": "missing",
+    "expired": "expired",
+    "scope_upgrade": "scope_upgrade",
+}
 
 
 def from_guard_item(
@@ -302,6 +306,7 @@ def from_guard_item(
         requester_user_id=requester_user_id,
         connect_kind=kind,
         phase="in_run",
+        required=item.get("required") is not False,
         tool_names=[str(name) for name in item.get("tool_names") or ()],
         credential_id=credential_id,
         definition_key=item.get("definition_key"),
@@ -317,6 +322,7 @@ def to_public(
 
     out = copy.deepcopy(dict(req))
     out.pop(LEFT_OUT_BY_KEY, None)
+    out.pop(SUBSTITUTE_KEY, None)
     if _SUBJECT_KEY not in out:
         return out
     subject = out.pop(_SUBJECT_KEY, None)
@@ -456,13 +462,118 @@ def connection_error(error: BaseException | None) -> AppError | None:
 
 
 def record_skipped(run: Any, items: Sequence[Mapping[str, Any]]) -> None:
-    """Keep a run's skipped optional tools in ``metadata_json["connection_skipped"]``."""
+    """Keep a run's skipped optional tools in ``metadata_json["connection_skipped"]``.
+
+    A substitute offer is kept without its approved definitions: the run's notice and a
+    later naming only need the names and the definition's fingerprint."""
 
     if not items:
         return
     metadata = dict(run.metadata_json or {})
-    metadata[SKIPPED_KEY] = merged(metadata.get(SKIPPED_KEY), items)
+    metadata[SKIPPED_KEY] = merged(metadata.get(SKIPPED_KEY), [_stored(item) for item in items])
     run.metadata_json = metadata
+
+
+SUBSTITUTE_KEY = "connection_substitute"
+"""Internal key of a left-out MCP server's item (3-4): ``{"mcp_server_name": ...,
+"tools": [{"mcp_tool_id", "mcp_tool_name", "mcp_reviewed_fingerprint",
+"mcp_approved_definition", "mcp_risk_level"}]}``, the inputs that give a connection
+substitute the name and input schema the tool has when connected (the run's names:
+``mcp_tool_loader``) and the risk level the company's tool policy judges it by. Only tools
+with an approved input schema are offered; ``to_public`` removes the key and a stored item
+keeps neither the definitions nor the levels. An offer whose server a subagent left out too
+also has ``"subagent_left_out": true`` (``merged_children``)."""
+
+_SUBAGENT_LEFT_OUT = "subagent_left_out"
+
+SUBSTITUTE_REASONS: frozenset[Reason] = frozenset({"missing", "expired", "scope_upgrade"})
+"""The reasons a substitute's call turns into a card the runner answers (3-4)."""
+
+
+def substitutable(item: Mapping[str, Any]) -> bool:
+    """A left-out MCP server whose connection the requester fixes from the in-run card."""
+    resource = item.get("resource")
+    connect = item.get("connect")
+    return (
+        isinstance(resource, Mapping)
+        and resource.get("type") == "mcp_server"
+        and bool(resource.get("id"))
+        and item.get("reason") in SUBSTITUTE_REASONS
+        and item.get("fixable_by") == "me"
+        and isinstance(connect, Mapping)
+        and connect.get("kind") in ("oauth", "binding", "api_key")
+    )
+
+
+def offer_substitutes(
+    item: Mapping[str, Any], server_name: str, tools: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """``item`` with its substitute offer (unchanged when it has no offerable tool)."""
+    out = dict(item)
+    if tools and substitutable(item):
+        out[SUBSTITUTE_KEY] = {"mcp_server_name": server_name, "tools": [dict(t) for t in tools]}
+    return out
+
+
+def substitute_tools(item: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The tools ``item`` offers a substitute for (none for an item stored without the
+    offer, or one whose reason no longer allows it)."""
+    offer = item.get(SUBSTITUTE_KEY)
+    tools = offer.get("tools") if isinstance(offer, Mapping) else None
+    if not isinstance(tools, list) or not substitutable(item):
+        return []
+    return [dict(tool) for tool in tools if isinstance(tool, Mapping) and tool.get("mcp_tool_name")]
+
+
+def substituted(item: Mapping[str, Any]) -> bool:
+    """Every tool ``item`` left out got a substitute, so the notice leaves it out (3-4).
+    Never for a server a subagent left out too: the subagent answered without it."""
+    offer = item.get(SUBSTITUTE_KEY)
+    if isinstance(offer, Mapping) and offer.get(_SUBAGENT_LEFT_OUT) is True:
+        return False
+    names = {str(tool["mcp_tool_name"]) for tool in substitute_tools(item)}
+    left_out = [str(name) for name in item.get("tool_names") or ()]
+    return bool(names) and bool(left_out) and set(left_out) <= names
+
+
+def without_substitute(items: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """``items`` without their substitute offers (a subagent's items: its graph refuses)."""
+    return [{k: v for k, v in item.items() if k != SUBSTITUTE_KEY} for item in items]
+
+
+def merged_children(
+    own: Iterable[Mapping[str, Any]], children: Iterable[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """A run's left-out ``own`` items plus its subagent's ``children`` (``merged``), which
+    offer no substitute (the subagent's graph refuses). An own item a child also left out
+    keeps its offer, since the run's own graph still has those substitutes, but stays in
+    the notice (``substituted``)."""
+    existing = list(own)
+    offers = {
+        key: item[SUBSTITUTE_KEY]
+        for item in existing
+        if SUBSTITUTE_KEY in item and (key := left_out_key(item)) is not None
+    }
+    added = without_substitute(children)
+    shared = {key for item in added if (key := left_out_key(item)) in offers}
+    out = merged(existing, added)
+    for item in out:
+        key = left_out_key(item)
+        if key in shared:
+            item[SUBSTITUTE_KEY] = {**offers[key], _SUBAGENT_LEFT_OUT: True}
+    return out
+
+
+def _stored(item: Mapping[str, Any]) -> dict[str, Any]:
+    offer = item.get(SUBSTITUTE_KEY)
+    if not isinstance(offer, Mapping):
+        return dict(item)
+    tools = [
+        {k: v for k, v in tool.items() if k not in ("mcp_approved_definition", "mcp_risk_level")}
+        for tool in offer.get("tools") or ()
+        if isinstance(tool, Mapping)
+    ]
+    return {**item, SUBSTITUTE_KEY: {**offer, "tools": tools}}
 
 
 CheckResult = Literal["resolved", "unresolved", "transient"]
@@ -494,9 +605,19 @@ async def _resource(db: AsyncSession, kind: str, resource_id: uuid.UUID) -> Tool
     return await db.get(Tool, resource_id, populate_existing=True)
 
 
-async def _skill_resolved(db: AsyncSession, subject: RunSubject, skill_id: uuid.UUID) -> bool:
-    """Every required user credential of the skill has a binding of the run account."""
-    from app.marketplace.credential_requirements import missing_required_keys
+async def _skill_resolved(
+    db: AsyncSession,
+    subject: RunSubject,
+    skill_id: uuid.UUID,
+    config: dict[str, Any] | None,
+) -> bool:
+    """Every required user credential of the skill resolves the way the run's graph
+    preparation resolves it (``resolve_runtime_credentials``): an env key of the run
+    account, the agent link's own binding (``config``) first, an active credential of the
+    key's definition whose values open. Database or network trouble while opening them
+    is raised, so the check tries again (2-5)."""
+    from app.database_errors import CONNECTION_ERRORS
+    from app.marketplace.credential_requirements import resolve_credential_bindings
     from app.models.skill import Skill
 
     skill = await db.get(Skill, skill_id)
@@ -504,10 +625,13 @@ async def _skill_resolved(db: AsyncSession, subject: RunSubject, skill_id: uuid.
         return True
     context = replace(subject.context, user_id=subject.account_user_id)
     try:
-        return not await missing_required_keys(db, skill=skill, context=context)
+        _, missing = await resolve_credential_bindings(
+            db, skill=skill, context=context, agent_skill_config=config, reraise=CONNECTION_ERRORS
+        )
     except AppError as error:
         logger.info("skill connection check refused skill_id=%s: %s", skill_id, error.code)
         return False
+    return not missing
 
 
 async def inspect_requirement(
@@ -518,6 +642,7 @@ async def inspect_requirement(
     decided: frozenset[str] = frozenset(),
     row: Tool | McpServer | None = None,
     tool_names: Sequence[str] = (),
+    skill_config: dict[str, Any] | None = None,
 ) -> Checked:
     """Check one requirement the way a run start resolves it (2-5).
 
@@ -525,8 +650,9 @@ async def inspect_requirement(
     succeeds (its result committed in its own session, 1-3) and provider or network
     trouble is ``transient``. The bound credential must also be ``active`` (``auth_needed``
     is not resolved), a ``scope_upgrade`` needs the stored scope to cover the requested
-    one, and a skill needs its credential bindings. ``row`` is the resource when the
-    caller already loaded it.
+    one, and a skill needs its credential bindings as the run resolves them, with the
+    agent link's own settings (``skill_config``). ``row`` is the resource when the caller
+    already loaded it.
     """
     from app.authz.client import AuthzUnavailable
     from app.credentials.run_resolution import RunCredentialResolver
@@ -543,7 +669,7 @@ async def inspect_requirement(
         return Checked("unresolved")
     if kind == "skill":
         try:
-            resolved = await _skill_resolved(db, subject, resource_id)
+            resolved = await _skill_resolved(db, subject, resource_id, skill_config)
         except (AuthzUnavailable, *CONNECTION_ERRORS) as error:
             logger.warning(
                 "skill connection check unavailable skill_id=%s: %s",
@@ -653,6 +779,8 @@ __all__ = [
     "Checked",
     "LEFT_OUT_BY_KEY",
     "SKIPPED_KEY",
+    "SUBSTITUTE_KEY",
+    "SUBSTITUTE_REASONS",
     "LeftOut",
     "VERSION",
     "attach",
@@ -668,6 +796,8 @@ __all__ = [
     "is_published",
     "kind_for_definition",
     "merged",
+    "merged_children",
+    "offer_substitutes",
     "publish",
     "record_skipped",
     "left_out_key",
@@ -675,8 +805,12 @@ __all__ = [
     "resources_of",
     "requirement",
     "requirements_of",
+    "substitutable",
+    "substitute_tools",
+    "substituted",
     "to_public",
     "WAITABLE",
     "wait_enabled",
     "waitable",
+    "without_substitute",
 ]

@@ -43,6 +43,8 @@ export function useConnectionCopy() {
         switch (key) {
           case 'missing':
             return t('missing.title', { name })
+          case 'missingKey':
+            return t('missingKey.title', { name })
           case 'expired':
             return t('expired.title', { name })
           case 'expiredKey':
@@ -65,6 +67,8 @@ export function useConnectionCopy() {
         switch (key) {
           case 'missing':
             return t('missing.body', { name })
+          case 'missingKey':
+            return t('missingKey.body', { name })
           case 'expired':
             return t('expired.body')
           case 'expiredKey':
@@ -83,6 +87,8 @@ export function useConnectionCopy() {
             return t('optional.body')
           case 'noContinue':
             return t('noContinue.body', { name })
+          case 'noContinueKey':
+            return t('noContinueKey.body', { name })
           case 'noContinueOwner':
             return t('noContinueOwner.body')
           case 'noContinueTransient':
@@ -102,6 +108,9 @@ export function useConnectionCopy() {
       skippedConnectedTitle: (name: string) => t('status.skippedConnected.title', { name }),
       skippedConnectedBody: () => t('status.skippedConnected.body'),
       apiKeyWarning: () => t('apiKeyWarning'),
+      skillKeyDialogTitle: (name: string) => t('skillKey.title', { name }),
+      skillKeyDialogBody: (continues: boolean) =>
+        continues ? t('skillKey.body') : t('skillKey.bodyNoContinue'),
       sentText: () => t('sentText'),
       copyText: () => t('action.copyText'),
       primary(action: ConnectionPrimaryAction, name: string): string {

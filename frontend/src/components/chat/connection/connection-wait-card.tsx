@@ -42,6 +42,11 @@ export function useConnectionWaitPolling(
   }, [active, store, waitId])
 }
 
+function stillWaiting(store: ConnectionWaitStore, waitId: string): boolean {
+  const latest = store.getSnapshot().find((tracked) => tracked.waitId === waitId)
+  return latest !== undefined && isActiveConnectionWait(latest)
+}
+
 function waitStatus(wait: TrackedConnectionWait): ConnectionStatus | null {
   if (wait.alreadyContinuing) return 'alreadyContinuing'
   return connectionWaitStatus(wait)
@@ -120,6 +125,7 @@ export function ConnectionWaitCard({
       surface={surface}
       agentId={agentId}
       disabled={!active}
+      canContinue={() => stillWaiting(store, wait.waitId)}
       initialStatus={statusEvent.status}
       statusEvent={statusEvent}
       onCheck={check}

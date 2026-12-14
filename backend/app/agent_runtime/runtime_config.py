@@ -159,12 +159,14 @@ class AgentConfig:
 
     def add_connection_skipped(self, items: Sequence[Mapping[str, Any]]) -> None:
         """Count a subagent's left-out links as this run's too (one entry per resource),
-        so the answer's notice lists them."""
+        so the answer's notice lists them. They offer no substitute here: the subagent's
+        own graph refuses, and this run does not have their tools. A link this run left
+        out too keeps this run's own offer."""
         if not items or self.access_plan is None:
             return
-        from app.credentials.connection_requirements import merged
+        from app.credentials.connection_requirements import merged_children
 
-        combined = merged(list(self.access_plan.connection_skipped), items)
+        combined = merged_children(self.access_plan.connection_skipped, items)
         self.access_plan = replace(self.access_plan, connection_skipped=tuple(combined))
 
     @property

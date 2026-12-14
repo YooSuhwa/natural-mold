@@ -19,6 +19,7 @@ from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.agent_runtime.message_utils import parse_msg_id
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_events import ProtocolInterrupt
+from app.agent_runtime.runtime.connection_guard import GUARD_PIN_KEY
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.conversation_gate.snapshot import protect_snapshot
@@ -143,12 +144,23 @@ def _message_link(
 
 
 def _skipped_by_run(runs: Mapping[UUID, ConversationRun]) -> dict[str, list[Any]]:
-    return {
-        str(run.id): items
-        for run in runs.values()
-        if isinstance(items := (run.metadata_json or {}).get(requirements.SKIPPED_KEY), list)
-        and items
-    }
+    """Each run's skipped items for its notice, less those whose tools all had a connection
+    substitute (3-4): a run whose guard was pinned in interrupt mode registered them."""
+    out: dict[str, list[Any]] = {}
+    for run in runs.values():
+        metadata = run.metadata_json or {}
+        items = metadata.get(requirements.SKIPPED_KEY)
+        if not isinstance(items, list):
+            continue
+        if metadata.get(GUARD_PIN_KEY) is True:
+            items = [
+                item
+                for item in items
+                if not (isinstance(item, Mapping) and requirements.substituted(item))
+            ]
+        if items:
+            out[str(run.id)] = items
+    return out
 
 
 def _public(items: object, context: OrgContext, *, can_view_config: bool) -> list[dict[str, Any]]:

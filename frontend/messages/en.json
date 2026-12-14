@@ -3321,6 +3321,10 @@
         "title": "Connect {name} to continue",
         "body": "To handle this request, connect your {name} account. We’ll continue as soon as it’s connected."
       },
+      "missingKey": {
+        "title": "Register a key for {name}",
+        "body": "To handle this request, register the key {name} needs. We’ll continue once it’s registered."
+      },
       "expired": {
         "title": "Reconnect to {name}",
         "body": "Your account connection has expired. Reconnect, and we’ll continue."
@@ -3352,6 +3356,9 @@
       "noContinue": {
         "body": "Connect your {name} account, then send your request again."
       },
+      "noContinueKey": {
+        "body": "Register the key {name} needs, then send your request again."
+      },
       "noContinueOwner": {
         "body": "Once the owner fixes the account, send your request again."
       },
@@ -3380,6 +3387,11 @@
         "title": "{count, plural, one {# tool needs a connection} other {# tools need a connection}}"
       },
       "apiKeyWarning": "Don’t paste keys into the chat.",
+      "skillKey": {
+        "title": "Register a key for {name}",
+        "body": "Choose a key for this skill or register a new one. Close this window when you’re done, and we’ll continue.",
+        "bodyNoContinue": "Choose a key for this skill or register a new one, then send your request again."
+      },
       "sentText": "Your message",
       "action": {
         "oauth": "Connect {name}",
@@ -5955,6 +5967,8 @@
       "credentialBindingsTitle": "Credential bindings",
       "credentialBindingsDescription": "Choose the credential this skill should use when it runs. Changes apply from the next run.",
       "credentialPlaceholder": "Select a credential",
+      "createCredential": "Register new",
+      "createCredentialFor": "Register new {name}",
       "requiredCredential": "Required",
       "optionalCredential": "Optional",
       "missingRequiredCredentials": "{count} required credentials missing",

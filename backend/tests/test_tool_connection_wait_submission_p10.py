@@ -12,6 +12,7 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+import asyncpg
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select, update
@@ -347,9 +348,19 @@ def _connection(status: int, *reasons: str, tool: Tool) -> AppError:
         lambda tool: GateRejected(GateReason.DETECTOR_UNAVAILABLE),
         lambda tool: denials.authz_unavailable(),
         lambda tool: OperationalError("SELECT 1", {}, Exception("server closed")),
+        lambda tool: asyncpg.InternalClientError(
+            "cannot switch to state 12; another operation (2) is in progress"
+        ),
         lambda tool: _connection(503, "transient", tool=tool),
     ],
-    ids=["usage-limit-429", "retryable-503", "authz-unavailable", "db-operational", "transient"],
+    ids=[
+        "usage-limit-429",
+        "retryable-503",
+        "authz-unavailable",
+        "db-operational",
+        "db-out-of-step",
+        "transient",
+    ],
 )
 async def test_a_retryable_failure_submits_again_sixty_seconds_later(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, make: Any

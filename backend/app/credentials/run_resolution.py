@@ -107,6 +107,23 @@ def connections_collected(collected: list[dict[str, Any]] | None) -> Iterator[No
         _COLLECTED.reset(token)
 
 
+def collect_waitable(found: Sequence[Mapping[str, Any]]) -> bool:
+    """In collect mode, add ``found`` to the start's requirements when the start can wait
+    for all of them (``True``), so the caller leaves those resources out instead of failing
+    the start. Outside collect mode, or for a requirement it cannot wait for, nothing is
+    added (``False``)."""
+    collected = _COLLECTED.get()
+    if collected is None or not requirements.waitable(found):
+        return False
+    seen = {_collected_key(item) for item in collected}
+    for req in found:
+        item = dict(req)
+        if _collected_key(item) not in seen:
+            seen.add(_collected_key(item))
+            collected.append(item)
+    return True
+
+
 @contextmanager
 def credentials_as_stored() -> Iterator[None]:
     """Inside the block a tool's expired OAuth token is used as stored, not refreshed
@@ -785,6 +802,7 @@ def _collected_key(item: Mapping[str, Any]) -> tuple[object, object, object]:
 __all__ = [
     "McpResolution",
     "RunCredentialResolver",
+    "collect_waitable",
     "connections_collected",
     "connections_strict",
     "credentials_as_stored",

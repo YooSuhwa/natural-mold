@@ -20,6 +20,7 @@ import {
   parseConnectionRequirementList,
   hasApiKeyItem,
   refusalStatusOf,
+  skillTargetOf,
   skippedItemKind,
   sortConnectionRequirements,
 } from '../connection-requirement'
@@ -363,6 +364,21 @@ describe('readiness verdict (decision 3)', () => {
     expect(connectionReadinessVerdict(items, readiness(), { surface: 'start' }).ready).toBe(true)
   })
 
+  it('waits for an optional item on the in-run card, whose tool call asked for it (3-4, 1-6)', () => {
+    const optional = req({ phase: 'in_run', required: false })
+    const missing = readiness(notConnected('srv-1'))
+    expect(connectionItemState(optional, missing, { surface: 'start' })).toBe('ignored')
+    expect(connectionItemState(optional, missing, { surface: 'inrun' })).toBe('pending')
+    expect(connectionItemState(optional, readiness(ready('srv-1')), { surface: 'inrun' })).toBe(
+      'ready',
+    )
+    const verdict = connectionReadinessVerdict([optional], missing, { surface: 'inrun' })
+    expect(verdict.ready).toBe(false)
+    expect(connectionRecheckOutcome(verdict, true)).toBe('checkFailedSetup')
+    expect(connectionCompletionStatus(optional, verdict)).toBe('checkFailedSetup')
+    expect(checkFailedStatus(optional)).toBeNull()
+  })
+
   it('says how readiness was read', () => {
     expect(connectionReadinessVerdict([req()], readiness(), { surface: 'start' }).read).toBe('ok')
     expect(connectionReadinessVerdict([req()], null, { surface: 'start' }).read).toBe('none')
@@ -467,3 +483,64 @@ describe('connectionDefinitionKey (in-run binding items)', () => {
 })
 
 type ConnectionRequirementList = Parameters<typeof connectionReadinessVerdict>[0]
+
+describe('skill key requirements (3-6)', () => {
+  const skill = req(
+    { phase: 'launch', tool_names: [] },
+    { kind: 'api_key', definition_key: null },
+    { type: 'skill', id: 'skill-1', name: 'CRM 보고서' },
+  )
+  const skillReady = readiness({
+    kind: 'skill',
+    id: 'skill-1',
+    name: 'CRM 보고서',
+    required: true,
+    result: 'ready',
+  })
+
+  it('parses and opens the skill key panel with the missing key copy', () => {
+    expect(skill.resource).toEqual({ type: 'skill', id: 'skill-1', name: 'CRM 보고서' })
+    expect(skillTargetOf(skill)).toEqual({ skillId: 'skill-1', skillName: 'CRM 보고서' })
+    expect(bindingTargetOf(skill)).toBeNull()
+    expect(connectionPrimaryAction(skill)).toBe('apiKey')
+    expect(hasApiKeyItem([skill])).toBe(true)
+    expect(connectionReasonCopyKey(skill)).toBe('missingKey')
+    expect(connectionReasonCopyKey(req({ reason: 'missing' }, { kind: 'binding' }))).toBe('missing')
+    expect(connectionReasonCopyKey(req({}, { kind: 'api_key' }, { type: 'tool' }))).toBe('missing')
+    expect(checkFailedStatus(skill)).toBe('checkFailedSetup')
+  })
+
+  it('asks for the key, not an account, where the request is not continued', () => {
+    expect(connectionBodyKey(skill, 'noContinue')).toBe('noContinueKey')
+    expect(connectionBodyKey(skill, 'failed')).toBe('missingKey')
+    expect(connectionBodyKey(req({}, { kind: 'api_key' }, { type: 'tool' }), 'noContinue')).toBe(
+      'noContinue',
+    )
+  })
+
+  it('has no skill target without an id, so the card falls back to a recheck', () => {
+    const hidden = req({}, { kind: 'api_key' }, { type: 'skill', id: null, name: 'CRM 보고서' })
+    expect(skillTargetOf(hidden)).toBeNull()
+    expect(connectionPrimaryAction(hidden)).toBe('recheck')
+  })
+
+  it('is never ready from readiness alone, which does not check skill keys', () => {
+    expect(connectionItemState(skill, skillReady, { surface: 'failed' })).toBe('unverifiable')
+    expect(connectionItemState(skill, skillReady, { surface: 'failed', completed: true })).toBe(
+      'ready',
+    )
+    expect(
+      connectionReadinessVerdict([skill], skillReady, {
+        surface: 'failed',
+        completed: new Set([0]),
+      }).ready,
+    ).toBe(true)
+  })
+
+  it('lets a recheck rerun the request, where the server checks the key', () => {
+    const verdict = connectionReadinessVerdict([skill], skillReady, { surface: 'failed' })
+    expect(verdict.ready).toBe(false)
+    expect(connectionRecheckOutcome(verdict, true)).toBe('rerun')
+    expect(connectionRecheckOutcome(verdict, false)).toBe('checkFailedSetup')
+  })
+})
