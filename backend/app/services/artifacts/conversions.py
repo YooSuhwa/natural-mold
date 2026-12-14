@@ -23,7 +23,7 @@ from app.config import settings
 from app.error_codes import file_not_found
 from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
 from app.models.document_editing import DocumentConversionCancellation, DocumentCopyRequest
-from app.schemas.document_editing import Sha256
+from app.schemas.document_editing import MAX_EDIT_BYTES, Sha256
 from app.services.artifacts import (
     csv_sheet,
     document_engine,
@@ -308,7 +308,7 @@ async def build_with_deadline(
 
                 return await printed_documents.export(ext, data, resources)
             if target == "pdf" and ext in ("hwpx", "hwp"):
-                if len(data) > 4 * 1024**2:
+                if len(data) > (MAX_EDIT_BYTES if ext == "hwpx" else 4 * 1024**2):
                     raise HTTPException(413, "DOCUMENT_TOO_LARGE")
                 source = await build("hwp", data, {}) if ext == "hwp" else data
                 try:

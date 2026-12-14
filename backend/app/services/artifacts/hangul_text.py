@@ -77,3 +77,35 @@ def report_fields(root: Element, geometry: list[dict], start: int) -> list[dict]
                 }
             )
     return result
+
+
+def caption_fields(root: Element, geometry: list[dict], start: int) -> list[dict]:
+    nodes = root.findall("{*}p")
+    result = []
+    for label in geometry[0].get("captions", []):
+        index = label["paragraph"]
+        value = label["text"]
+        if not 0 <= index < len(nodes) or not 1 <= label["page"] <= 50:
+            continue
+        p = nodes[index]
+        t = p.find("{*}run/{*}t")
+        if t is None or len(p) != 1 or len(p[0]) != 1 or len(value) > 120:
+            continue
+        if (
+            not value.startswith("<표 ")
+            or not all(c.tag.endswith(("}nbSpace", "}fwSpace")) for c in t)
+            or content(t) != value
+        ):
+            continue
+        result.append(
+            {
+                "kind": "paragraph",
+                "index": start + len(result),
+                "paragraph": index,
+                "page": label["page"],
+                "role": "caption",
+                "value": value,
+                "limit": len(value),
+            }
+        )
+    return result

@@ -36,6 +36,8 @@ function inspect(path, exportHwp=false) {
     const tables = []
     const paragraphs = new Map()
     const report = existsSync('check-report')
+    const edits = existsSync('report-edits.json') ? JSON.parse(readFileSync('report-edits.json', 'utf8')) : []
+    const captions = edits.length > 0 && edits.every(e => e.role === 'caption')
     for (let i = 0; i < pages; i++) {
       const svg=doc.renderPageSvg(i)
       if (!svg.includes('<svg')) throw Error('empty page')
@@ -43,10 +45,10 @@ function inspect(path, exportHwp=false) {
       const text=runs.map(r=>r.text).join('').replace(/\s/g,'')
       const images = existsSync('input.html') ? checkPrintArea(svg, runs) : imageEvidence(svg)
       if (report || process.argv[2] === 'tables') {
-        if (pages === 3) {
+        if (pages === 3 || captions || process.argv[2] === 'tables') {
           for (const run of runs) {
-            if (run.secIdx !== 0 || !Number.isInteger(run.paraIdx) || run.paraIdx < 0 ||
-                run.paraIdx > 128 || !run.text) continue
+            if (run.cellIdx != null || run.secIdx !== 0 || !Number.isInteger(run.paraIdx) || run.paraIdx < 0 ||
+                run.paraIdx > 2048 || !run.text) continue
             const key = run.paraIdx
             const value = paragraphs.get(key) ?? { paragraph: key, page: i + 1, text: '' }
             if (value.page !== i + 1 || value.text.length + run.text.length > 256 ||
@@ -76,15 +78,20 @@ function inspect(path, exportHwp=false) {
     const brief = pages === 10 && tables.some(t => t.page === 3 && t.columns === 6) &&
       tables.some(t => t.page === 9 && t.columns === 3) &&
       content.every((p,i) => p.text.startsWith(String(i+1).padStart(2,'0')+'/'))
-    if (report && !isReport && !brief) throw Error('Unexpected page layout')
+    if (report && !captions && !isReport && !brief) throw Error('Unexpected page layout')
     if (report && existsSync('report-edits.json')) {
-      for (const { paragraph, page, after } of JSON.parse(readFileSync('report-edits.json', 'utf8'))) {
+      for (const { paragraph, page, after } of edits) {
         const actual = paragraphs.get(paragraph)
         if (actual?.page !== page || actual.text !== after) throw Error('Paragraph not on requested page')
       }
     }
     if (process.argv[2] === 'tables') {
       if (isReport) tables[0].paragraphs = [...paragraphs.values()].filter(item => item.page)
+      else if (tables.length) {
+        const labels = [...paragraphs.values()].filter(item =>
+          item.page && /^<표 [0-9]+> /.test(item.text) && item.text.length <= 120)
+        if (labels.length && labels.length <= 100) tables[0].captions = labels
+      }
       writeFileSync('tables.json', JSON.stringify(tables))
     }
     if (exportHwp) writeFileSync('result.hwp',doc.exportHwp())

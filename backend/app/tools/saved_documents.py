@@ -35,7 +35,13 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
                 return await chat_revisions.inspect(
                     db, ctx, cid, run, format, filename, page, metadata_only
                 )
-        except (AppError, HTTPException, ValueError, KeyError):
+        except HTTPException as exc:
+            if exc.detail == "DOCUMENT_TOO_LARGE":
+                return "편집 용량 한도를 초과했습니다. 위치를 추측해 수정하지 마세요."
+            if exc.detail == "UNSUPPORTED_DOCUMENT":
+                return "문서 구조나 항목 수 때문에 편집할 수 없습니다. 수정을 중단하세요."
+            return "파일명과 버전을 확인하세요. 새 파일을 만들지 마세요."
+        except (AppError, ValueError, KeyError):
             return "파일명과 버전을 확인하세요. 새 파일을 만들지 마세요."
 
     @tool

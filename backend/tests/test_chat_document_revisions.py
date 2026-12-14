@@ -185,3 +185,44 @@ async def test_pdf_uses_pinned_chat_version_and_rechecks_run_before_publishing(m
     with pytest.raises(ValueError, match="inactive"):
         await chat.export_pdf(*args, version)
     assert len(requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_illustrated_report_can_be_inspected_before_requested_page_is_selected(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+
+    from app.schemas.document_editing import MAX_EDIT_BYTES
+    from app.services.artifacts import structured_edits as edits
+
+    monkeypatch.setattr(edits.document_engine, "enabled", lambda kind: True)
+    monkeypatch.setattr(edits.document_engine, "image", lambda kind: "image")
+    report = SimpleNamespace(extension="hwpx", size_bytes=5365079)
+    assert edits.engine(report) == "image"
+    fields = [{"kind": "cell", "index": i} for i in range(627)]
+    monkeypatch.setattr(edits, "get_fields", AsyncMock(return_value=fields))
+    assert await edits.read(report, b"sample") == fields
+    fields.extend([{}] * 2000)
+    with pytest.raises(HTTPException, match="UNSUPPORTED_DOCUMENT"):
+        await edits.read(report, b"sample")
+    report.size_bytes = MAX_EDIT_BYTES + 1
+    with pytest.raises(HTTPException, match="DOCUMENT_TOO_LARGE"):
+        edits.engine(report)
+
+
+def test_caption_requires_rendered_text_match_in_single_run():
+    from defusedxml import ElementTree
+
+    from app.services.artifacts.hangul_text import caption_fields
+
+    root = ElementTree.fromstring(
+        '<s><p><run><t>&lt;표 2&gt; 인원<hp:nbSpace xmlns:hp="urn:h"/>많은 순</t></run></p></s>'
+    )
+    label = {"paragraph": 0, "page": 3, "text": "<표 2> 인원 많은 순"}
+    geometry = [{"captions": [label]}]
+    [target] = caption_fields(root, geometry, 627)
+    assert (target["index"], target["page"], target["value"]) == (627, 3, label["text"])
+    label["text"] = "<표 2> 인원 적은 순"
+    assert caption_fields(root, geometry, 627) == []

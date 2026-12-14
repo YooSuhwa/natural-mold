@@ -14,7 +14,7 @@ from sqlalchemy.orm import undefer
 
 from app.authz.org_context import OrgContext
 from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
-from app.schemas.document_editing import EditorInput, Sha256
+from app.schemas.document_editing import MAX_EDIT_BYTES, EditorInput, Sha256
 from app.services.artifacts import (
     document_engine,
     document_order,
@@ -49,11 +49,15 @@ class Request(EditorInput):
         return self
 
 
+def edit_limit(ext: str | None) -> int:
+    return MAX_EDIT_BYTES if ext in {"hwpx", "pptx", "docx", "xlsx"} else 4 * 1024**2
+
+
 def engine(artifact: ConversationArtifact) -> str:
     ext = artifact.extension or ""
     if ext not in {"hwpx", "docx", "pptx", "xlsx", "pdf"} or not document_engine.enabled(ext):
         raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
-    if artifact.size_bytes > 4 * 1024**2:
+    if artifact.size_bytes > edit_limit(ext):
         raise HTTPException(413, "DOCUMENT_TOO_LARGE")
     return document_engine.image(ext)
 
@@ -74,7 +78,8 @@ async def get_fields(data: bytes, ext: str) -> list[dict]:
 async def read(artifact: ConversationArtifact, data: bytes) -> list[dict]:
     try:
         fields = await get_fields(data, artifact.extension or "")
-        if len(fields) > 500 or not fields:
+        limit = 2000 if artifact.extension == "hwpx" else 500
+        if len(fields) > limit or not fields:
             raise ValueError("Unsupported targets")
         return fields
     except (ValueError, IndexError, KeyError) as exc:
@@ -147,6 +152,8 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
                 change.update(kind="alignment", table=field["table"])
             elif field["kind"] == "paragraph":
                 change.update(kind="paragraph", paragraph=field["paragraph"], page=field["page"])
+                if field.get("role") == "caption":
+                    change.update(role="caption")
         changes = await asyncio.to_thread(hangul.with_styles, data, changes)
         after = await document_engine.run("edit", "hwpx", "hwpx", data, changes=changes)
         await asyncio.to_thread(hangul.check_edit, data, after, changes)
@@ -213,7 +220,7 @@ async def stage(
                 if isinstance(body, document_order.Request)
                 else await apply(item, before, body)
             )
-    if not result or len(result) > 4 * 1024**2:
+    if not result or len(result) > edit_limit(item.extension):
         raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED")
     row = ArtifactProposal(
         artifact_id=artifact_id,

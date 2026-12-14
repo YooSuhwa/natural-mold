@@ -524,7 +524,7 @@ async def test_hangul_pdf_requires_qualified_worker(monkeypatch):
         assert "pdf" in conversions.targets(ext)
     assert "pdf" not in conversions.targets("docx")
     with pytest.raises(HTTPException, match="DOCUMENT_TOO_LARGE"):
-        await conversions.build_with_deadline("hwpx", bytes(4 * 1024**2 + 1), {}, "pdf")
+        await conversions.build_with_deadline("hwpx", bytes(20 * 1024**2 + 1), {}, "pdf")
 
 
 @pytest.mark.asyncio

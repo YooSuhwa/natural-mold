@@ -140,6 +140,6 @@ def test_binary_binding_requires_chat_reader(monkeypatch, ext):
             check_binding(item)
         monkeypatch.setattr(settings, "document_parse_formats", ext)
     check_binding(item)
-    item.size_bytes = 4 * 1024**2 + 1
+    item.size_bytes = (4 if ext in ("pdf", "hwp") else 20) * 1024**2 + 1
     with pytest.raises(HTTPException, match="DOCUMENT_TOO_LARGE"):
         check_binding(item)

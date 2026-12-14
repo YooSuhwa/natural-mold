@@ -25,11 +25,39 @@ def normalized(text):
     return "".join(text.split())
 
 
+def check_inline_bars(rects):
+    scales = {}
+    for rect in rects:
+        row = next(rect.iterancestors("{*}tr"), None)
+        pos = rect.find("{*}pos")
+        if row is None:
+            if rect.find("{*}drawText") is None or pos is None or pos.get("vertRelTo") != "PAPER":
+                raise ValueError("Unsupported rectangle")
+            continue
+        if pos is None or pos.get("treatAsChar") != "1" or len(row.findall(".//{*}rect")) != 1:
+            raise ValueError("Unsupported bar")
+        labels = row.findall(".//{*}t")
+        value = normalized(labels[-1].text or "") if labels else ""
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?%?", value):
+            raise ValueError("Missing bar value")
+        number = float(value.rstrip("%"))
+        width = int(rect.find("{*}curSz").get("width"))
+        if not math.isfinite(number) or number <= 0 or width <= 0:
+            raise ValueError("Invalid bar")
+        key = (row.getparent(), value.endswith("%"))
+        scales.setdefault(key, []).append((width, number))
+    for bars in scales.values():
+        width, number = max(bars)
+        if any(abs(w - width * n / number) > 1.1 for w, n in bars):
+            raise ValueError("Bar size mismatch")
+
+
 def check_chart(root):
     groups = root.findall(".//{*}container")
     rects = root.findall(".//{*}rect")
     lines = root.findall(".//{*}line")
-    if not (groups or rects or lines):
+    if not groups and not lines:
+        check_inline_bars(rects)
         return
     if (
         len(groups) != 1
@@ -79,7 +107,6 @@ def compare_source(pages, pictures):
         if any(
             root.find(".//{*}" + tag) is not None
             for tag in (
-                "header",
                 "footer",
                 "equation",
                 "shape",
@@ -98,11 +125,26 @@ def compare_source(pages, pictures):
         ):
             raise ValueError("Unsupported object")
         check_chart(root)
+        headers = root.findall(".//{*}header")
+        if headers:
+            if len(headers) != 1 or headers[0].get("applyPageType") != "BOTH":
+                raise ValueError("Unsupported header")
+            header = headers[0]
+            title = normalized("".join("".join(t.itertext()) for t in header.findall(".//{*}t")))
+            if not title or len(pages) < 2 or not all(p.startswith(title) for p in pages[1:]):
+                raise ValueError("Missing repeated header")
+            header.getparent().remove(header)
+            pages = [pages[0], *(p[len(title):] for p in pages[1:])]
+        for table in root.findall(".//{*}tbl"):
+            caption = table.find("{*}caption")
+            if caption is not None:
+                table.append(caption)
         source = normalized(
             "".join("".join(str(part) for part in t.itertext()) for t in root.findall(".//{*}t"))
         )
         if root.find(".//{*}pageNum") is not None:
-            pages = [page.removesuffix(f"-{i}-") for i, page in enumerate(pages, 1)]
+            start = 1 if pages[0].endswith("-1-") else 0
+            pages = [page.removesuffix(f"-{i}-") for i, page in enumerate(pages, start)]
         if not source or "".join(pages) != source:
             raise ValueError("Lost text")
         blobs = [
@@ -114,7 +156,7 @@ def compare_source(pages, pictures):
             raise ValueError("Lost image")
 
 
-def render(index, font, pictures):
+def render(index, font, pictures, fallback=None):
     root = etree.fromstring(
         Path(f"{index}.svg").read_bytes(),
         etree.XMLParser(resolve_entities=False, no_network=True),
@@ -124,6 +166,8 @@ def render(index, font, pictures):
         raise ValueError("Unsupported paper")
     visible = []
     fonts = [FONT]
+    if fallback is not None:
+        fonts.append(FONT.with_name("DejaVuSans.ttf"))
     for node in root.iter():
         kind = etree.QName(node).localname
         if kind not in ALLOWED:
@@ -139,6 +183,15 @@ def render(index, font, pictures):
                     if picture.width * picture.height > 12_000_000:
                         raise ValueError("Oversize image")
                     picture.load()
+            elif kind == "text" and key == "transform":
+                match = re.fullmatch(
+                    r"translate\(([0-9.]+),([0-9.]+)\) scale\(([0-9.]+),1\)", value
+                )
+                if not match:
+                    raise ValueError("Unsupported text transform")
+                left, top, ratio = map(float, match.groups())
+                if not (0 <= left < width and 0 <= top < height and 0.75 <= ratio <= 1.25):
+                    raise ValueError("Unsupported text scale")
             elif (
                 key.endswith("href")
                 or key in ("style", "opacity", "display", "visibility", "transform")
@@ -153,7 +206,7 @@ def render(index, font, pictures):
             primary = node.get("font-family", "").split(",")[0].strip(" '\"").casefold()
             if primary in {"pretendard", "pretendard variable", "nanumgothic", "나눔고딕"}:
                 node.set("font-family", "NanumGothic")
-                if len(fonts) == 1:
+                if FONT.with_name("NanumGothic.ttf") not in fonts:
                     fonts.extend(
                         [FONT.with_name("NanumGothic.ttf"), FONT.with_name("NanumGothicBold.ttf")]
                     )
@@ -169,7 +222,7 @@ def render(index, font, pictures):
     if (
         not expected
         or expected != normalized("".join(visible))
-        or any(not font.face.charToGlyph.get(ord(ch)) for ch in expected)
+        or any(not (font.face.charToGlyph.get(ord(ch)) or (fallback and fallback.face.charToGlyph.get(ord(ch)))) for ch in expected)
     ):
         raise ValueError("Unsupported glyph or layout")
     png = resvg_py.svg_to_bytes(
@@ -190,12 +243,17 @@ def render(index, font, pictures):
 def make_pdf():
     font = TTFont("Nanum", str(FONT))
     pdfmetrics.registerFont(font)
+    fallback = None
+    symbols = FONT.with_name("DejaVuSans.ttf")
+    if symbols.is_file():
+        fallback = TTFont("Symbols", str(symbols))
+        pdfmetrics.registerFont(fallback)
     out = io.BytesIO()
     canvas = Canvas(out, invariant=1)
     texts = []
     pictures = []
     for index in range(len(list(Path.cwd().glob("*.svg")))):
-        width, height, runs, expected = render(index, font, pictures)
+        width, height, runs, expected = render(index, font, pictures, fallback)
         texts.append(expected)
         picture = ImageReader(f"{index}.png")
         w_pt, h_pt = (v / 2 for v in picture.getSize())
@@ -217,8 +275,13 @@ def make_pdf():
             ):
                 raise ValueError("Text outside page")
             layer = canvas.beginText(x * 0.75, h_pt - (y + h * 0.85) * 0.75)
-            layer.setFont("Nanum", size * 0.75)
-            scale = w * 100 / pdfmetrics.stringWidth(value, "Nanum", size)
+            face = "Nanum"
+            if any(not font.face.charToGlyph.get(ord(ch)) for ch in value.strip()):
+                if fallback is None or not all(fallback.face.charToGlyph.get(ord(ch)) for ch in value.strip()):
+                    raise ValueError("Unsupported mixed text")
+                face = "Symbols"
+            layer.setFont(face, size * 0.75)
+            scale = w * 100 / pdfmetrics.stringWidth(value, face, size)
             if not math.isfinite(scale) or not 35 <= scale <= 250:
                 raise ValueError("Unexpected text metrics")
             layer.setHorizScale(scale)

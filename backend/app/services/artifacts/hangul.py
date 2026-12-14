@@ -116,11 +116,14 @@ def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
                 )
             index += 1
     controls = [{**field, "index": index + i} for i, field in enumerate(alignments)]
+    captions = hangul_text.caption_fields(root, pages, index + len(controls)) if pages else []
     prose = (
         hangul_text.report_fields(root, pages, index + len(controls))
         if pages and locations == {1: 2, 2: 3}
         else []
     )
+    if not prose:
+        prose = captions
     return controls + prose + items
 
 

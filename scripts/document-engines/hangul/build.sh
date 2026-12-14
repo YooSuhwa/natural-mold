@@ -23,6 +23,15 @@ if [[ -z "${NANUM_DEB:-}" ]]; then
 fi
 [[ "$(shasum -a 256 < "$fonts" | cut -d' ' -f1)" == 5e86c346e6485b694e1f0ebd27132892fcf014d1b975de4fd21d1654ddf37043 ]]
 mkdir "$stage/fonts"
+symbols="${DEJAVU_DEB:-$stage/symbols.deb}"
+if [[ -z "${DEJAVU_DEB:-}" ]]; then
+    curl -fsSL --max-time 90 https://deb.debian.org/debian/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb -o "$symbols"
+fi
+[[ "$(shasum -a 256 < "$symbols" | cut -d' ' -f1)" == 86635b3d25b3655fc11cb3ecc3af59f0bf19643b02b94f2de48bd10253cdba12 ]]
+ar -p "$symbols" data.tar.xz | tar -xJf - -C "$stage" \
+    ./usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ./usr/share/doc/fonts-dejavu-core/copyright
+cp "$stage/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" "$stage/fonts/"
+cp "$stage/usr/share/doc/fonts-dejavu-core/copyright" "$stage/fonts/dejavu-copyright"
 nanum=./usr/share/fonts/truetype/nanum
 ar -p "$fonts" data.tar.xz | tar -xJf - -C "$stage" \
     "$nanum/NanumMyeongjo.ttf" "$nanum/NanumGothic.ttf" "$nanum/NanumGothicBold.ttf" \

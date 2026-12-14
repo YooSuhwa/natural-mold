@@ -9,6 +9,7 @@ from zipfile import BadZipFile
 from defusedxml import ElementTree
 from fastapi import HTTPException
 
+from app.schemas.document_editing import MAX_EDIT_BYTES
 from app.services.artifacts import (
     document_engine,
     office_checks,
@@ -111,7 +112,7 @@ def compare(ext: str, expected: list[PageContent], pages: list[dict]):
 
 
 async def export(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
-    if len(data) > 4 * 1024**2:
+    if len(data) > (MAX_EDIT_BYTES if ext in {"xlsx", "pptx", "docx"} else 4 * 1024**2):
         raise HTTPException(413, "DOCUMENT_TOO_LARGE")
     source = "md" if ext == "markdown" else ext
     pins = {key: document_engine.image(key) for key in ("print", "pdf")}
