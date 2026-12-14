@@ -92,6 +92,7 @@ async def test_partial_or_parallel_draft_never_executes_unchecked():
 
 def test_only_fill_missing_supported_formula_results():
     from io import BytesIO
+    from typing import Any, cast
 
     from xlsxwriter import Workbook
 
@@ -108,7 +109,7 @@ def test_only_fill_missing_supported_formula_results():
         ("C2", "=A2*B2"),
         ("C3", "=SUM(C1:C2)"),
     ]:
-        sheet.write_formula(address, expr, None, "")
+        sheet.write_formula(address, expr, None, cast(Any, ""))
     book.close()
     data, stats = authored.inspect(out.getvalue(), "xlsx")
     assert stats["uncached"] == 0

@@ -19,7 +19,7 @@ def populate(data: bytes, parts: dict[str, bytes]) -> bytes:
     budget = 100000
     try:
         for cell in root.iterfind(".//{*}c"):
-            addr = cell.attrib["r"]
+            addr = str(cell.attrib["r"])
             if len(known) >= 10000 or addr in known:
                 return data
             if cell.get("t", "n") != "n":
