@@ -359,6 +359,7 @@ export class MoldyAgUiAgent extends HttpAgent {
         command.runId === this.webCommandId &&
         !signal.aborted &&
         (credential || disconnected) &&
+        !(connection && isConnectionRequiredFailure(error)) &&
         session.options.onSendFailure
       ) {
         const message = command.messages[0]

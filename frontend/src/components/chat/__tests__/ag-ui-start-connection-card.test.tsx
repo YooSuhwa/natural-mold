@@ -160,6 +160,39 @@ afterEach(() => {
   csrfStore.clear()
 })
 
+it('shows only the start card for a temporary connection problem and sends again once on retry (1-A5)', async () => {
+  installChatApi({ textOnly: true })
+  const transientItem = wireRequirement({ reason: 'transient' }, { kind: 'none' })
+  const api = serve([
+    () =>
+      Response.json(
+        {
+          error: {
+            code: 'CREDENTIAL_TEMPORARILY_UNAVAILABLE',
+            message: 'Confluence에 잠시 연결할 수 없어요.',
+            details: { connection: { requirements: [transientItem] } },
+          },
+        },
+        { status: 503 },
+      ),
+  ])
+  const user = userEvent.setup()
+  openChat()
+  const composer = await screen.findByRole('textbox')
+  await waitFor(() => expect(composer).toBeEnabled())
+  await user.type(composer, question + '{Enter}')
+
+  const shown = await card('Confluence에 잠시 연결할 수 없어요')
+  expect(composer).toHaveValue(question)
+  expect(screen.queryByRole('region', { name: '전송하지 못한 메시지' })).not.toBeInTheDocument()
+  expect(screen.queryByText('이 메시지 다시 보내기')).not.toBeInTheDocument()
+
+  await user.click(within(shown).getByRole('button', { name: '다시 시도' }))
+  expect(await screen.findByText(answer)).toBeVisible()
+  expect(api.posts.map(sentText)).toEqual([question, question])
+  expect(screen.queryByRole('region', { name: '전송하지 못한 메시지' })).not.toBeInTheDocument()
+})
+
 it('keeps the question in the composer and sends it again once, only after the connection is confirmed (1-A2, 1-A3)', async () => {
   installChatApi({ textOnly: true })
   const api = serve([() => refusal([oauthItem])])
