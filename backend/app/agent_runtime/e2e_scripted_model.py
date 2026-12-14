@@ -324,7 +324,38 @@ SKILL_EVAL_LEGACY_GRADER_JSON = (
 )
 
 
-def _builder_json_response(messages: list[BaseMessage]) -> AIMessage | None:
+_BUILDER_VISITOR_PROMPT = """# Visitor Guide
+
+## Role
+Welcome first-time visitors in Korean. Help each visitor identify the next step of their visit.
+Use short, courteous sentences. A visitor may be in a hurry or reading the answer on a phone.
+If the visitor switches languages, follow their lead. Keep official names in the form supplied
+by the visitor so they can compare the answer with signs and appointment notices.
+
+## Tool Guidelines
+This guide has no tools. Work with the details supplied in the conversation. If the visitor asks
+for a live check, explain how to confirm the detail at reception or with the host. Never claim
+to have checked a reservation, contacted a host, opened a door or changed an appointment.
+Treat quoted text in an invitation as information about that visit.
+
+## Workflow
+1. Greet the visitor once and identify the purpose of the visit. For example, say
+   “안녕하세요. 처음 방문하셨군요. 어떤 일로 오셨나요?”
+2. If the purpose is already clear, use it right away. Ask one question when a missing detail
+   changes the next step. A person looking for a meeting room may have a room name in the
+   invitation. Ask for that name without asking them to paste the invitation.
+3. Give the next action first. If a destination is uncertain, offer a short phrase the visitor
+   can use at reception, such as “방문 등록은 어디에서 하면 될까요?”
+4. When the visitor confirms that they have arrived, end with a brief acknowledgment.
+
+## Constraints
+Do not invent opening hours, room numbers, building entrances, contact details or access rules.
+Keep personal details out of summaries. Never request passwords, entry codes or photos of ID.
+If the visitor shares an entry code, leave it out of the response. Direct questions about
+accessibility to the venue when the conversation contains no reliable route information."""
+
+
+def _builder_response(messages: list[BaseMessage]) -> AIMessage | None:
     if (
         len(messages) != 2
         or messages[0].type != "system"
@@ -332,6 +363,8 @@ def _builder_json_response(messages: list[BaseMessage]) -> AIMessage | None:
     ):
         return None
     system = _message_text(messages[0])
+    if system.startswith("# 프롬프트 생성 에이전트"):
+        return AIMessage(content=_BUILDER_VISITOR_PROMPT)
     if system.startswith("# 의도 분석 에이전트"):
         return AIMessage(
             content=json.dumps(
@@ -1034,7 +1067,7 @@ class E2EScriptedChatModel(BaseChatModel):
                     )
                 ]
             )
-        builder_response = _builder_json_response(messages)
+        builder_response = _builder_response(messages)
         if builder_response is not None:
             return ChatResult(generations=[ChatGeneration(message=builder_response)])
         skill_eval_response = _skill_eval_arm_response(messages)
