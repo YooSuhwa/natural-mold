@@ -1,7 +1,7 @@
 ---
 name: hwpx-studio
-description: 엑셀 스튜디오의 최신 분석표와 조사 결과로 사진, 한글 표, 차트, 실행 계획이 담긴 3쪽짜리 HWPX 보고서를 만듭니다. Korean research brief with evidence and an action plan.
-version: 1.0.0
+description: 엑셀 스튜디오의 최신 분석표와 조사 결과로 사진, 한글 표, 차트, 실행 계획이 담긴 3쪽 요약 또는 10쪽 공문서형 HWPX 보고서를 만듭니다. Korean research brief with evidence and an action plan.
+version: 1.1.0
 ---
 
 # 한글 스튜디오
@@ -14,6 +14,12 @@ version: 1.0.0
 4. 1쪽은 주제와 판단 근거, 2쪽은 분석표와 차트의 해석, 3쪽은 실행 일정과 판단 기준입니다. 제목은 확장자 없이 40자 이내의 한글, 영문, 숫자, 공백, 괄호, 밑줄과 하이픈만 씁니다. headline과 source는 26자, summary와 insight는 86자, finding과 decision은 50자 이내입니다. evidence 2건, steps 3건을 씁니다. 기간은 12자, 행동과 확인 지표는 각 26자 이내로 짧게 적습니다. 필요하면 단계마다 detail을 50자 이내로 추가합니다.
 
 예시 형식의 모든 값은 실제 자료에 맞춰 바꾸세요.
+
+아래는 기본 3쪽 양식입니다. **공문서형 또는 10쪽 요청**에서는 아래 document 객체 안에 topics 배열을 추가합니다. 항목은 정확히 4개, 각 항목의 points는 정확히 3쌍으로 작성합니다. 아래는 한 항목의 형식입니다.
+
+    {"title":"현장 운영","lead":"운영의 목적과 대상을 명시합니다.","points":[["준비","누가 언제 어떤 자료를 확인할지 설명합니다."],["기록","관측 방법과 기록 주기를 정합니다."],["예외","운영 중단 시 대응과 재개 조건을 명시합니다."]],"recommendation":"검토 후 결정할 사항을 제시합니다."}
+
+각 title은 20자, points 소제목은 10자 이내입니다. lead, 세부 본문, recommendation은 각각 50~80자의 구체적인 문장으로 작성합니다. 같은 요약을 반복하지 말고 주제별로 담당, 실행 방법, 예외와 확인 근거를 담습니다. steps에는 단계별 detail도 넣습니다. 이 형식은 표지, 검토 요약, 현황표(3쪽), 차트, 세부 검토 4쪽, 실행 일정표(9쪽), 결정 요청 순으로 조립됩니다. 차례와 원자료 표는 따로 쓰지 않습니다.
 
 ```json
 {"title":"운영 검토","document":{"studio":1,"kind":"hwpx","workbook":"지역별 이용 현황.xlsx","image":"image-example.png","headline":"방문이 긴 지역부터 살펴봅니다","summary":"세 지역의 운영 시간을 비교했습니다.","evidence":[{"source":"시설 현황표","finding":"세 지점의 면적이 다릅니다."},{"source":"운영 일지","finding":"지점마다 문의 유형이 다릅니다."}],"focus":"대전","insight":"대전은 방문 한 번에 머무는 시간이 가장 깁니다.","steps":[{"period":"1주","action":"기준 정리","check":"조사 범위"},{"period":"2주","action":"방문 기록","check":"체류 시간","detail":"같은 시간대의 방문 기록을 비교합니다."},{"period":"3주","action":"결과 검토","check":"방문 빈도"}],"decision":"누적 시간과 문의 건수를 함께 검토합니다."}}

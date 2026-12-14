@@ -256,3 +256,42 @@ async def test_print_keeps_both_photos_and_native_chart(monkeypatch, dataset, dr
     raw = deck.render("세 지점 이야기", outline, draft, dataset, images)
     pdf = await printed_documents.export("pptx", raw, {})
     assert pdf.startswith(b"%PDF-")
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_HANGUL_IMAGE"), reason="Needs Hangul worker")
+async def test_policy_brief_sort_only_page_three_then_reuse_page_nine(dataset, draft, monkeypatch):
+    from app.services.artifacts import document_order
+    from app.services.document_studio.models import Topic
+
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(settings, "artifact_revisions", True)
+    item = ConversationArtifact(extension="hwpx")
+    topic = Topic(
+        title="관람 운영",
+        lead="해설 시간을 확인합니다.",
+        points=(
+            ("준비", "동선을 확인합니다."),
+            ("기록", "인원을 기록합니다."),
+            ("결과", "재방문을 집계합니다."),
+        ),
+        recommendation="예외 기록을 확인합니다.",
+    )
+    draft.topics = (topic, topic, topic, topic)
+    source = await report.build("운영 계획", draft, dataset, photo())
+    order = document_order.Sort(page=3, table=2, column="방문(회)", order="ascending")
+    result = await structured_edits.apply_order(item, source, order)
+    before, after = [hangul.section(file)[0].findall(".//{*}tbl") for file in (source, result)]
+    assert all(
+        tostring(x) == tostring(y)
+        for i, (x, y) in enumerate(zip(before, after, strict=True))
+        if i != 1
+    )
+    assert [r[0] for r in report.table_rows(after[1])] == ["지역", "부산", "대전", "서울", "합계"]
+    targets = await hangul.targets(result)
+    field = next(
+        f for f in targets if f.get("page") == 9 and f.get("row") == 3 and f["column"] == 3
+    )
+    changed = await structured_edits.apply(item, result, edit(field, "회수율"))
+    assert report.read(changed, dataset, draft.workbook).steps[1].check == "회수율"

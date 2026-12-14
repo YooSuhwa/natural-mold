@@ -94,6 +94,8 @@ def reserve_picture_lines(studio=False):
         parser = etree.XMLParser(resolve_entities=False, no_network=True)
         root = etree.fromstring(src.read(section), parser=parser)
         if studio:
+            for caption in root.findall(".//{*}polygon/{*}drawText/{*}subList"):
+                caption.set("vertAlign", "TOP")
             bars = required_child(root, ".//{*}container").findall("{*}rect")
             if not bars or len(bars) % 3:
                 raise ValueError("Invalid chart geometry")

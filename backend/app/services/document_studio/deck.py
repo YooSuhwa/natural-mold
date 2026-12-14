@@ -28,16 +28,32 @@ def first_measure(text: str) -> str | None:
     return max(matches, key=len, default=None)
 
 
+def rings(page: Page, x: float, y: float, size: float, ink: str, base: str, count: int):
+    for i in range(count):
+        offset = i * size / (count * 2.5)
+        d = size - 2 * offset
+        page.box(x + offset, y + offset, d, d, ink, True)
+        page.box(x + offset + 1, y + offset + 1, d - 2, d - 2, base, True)
+
+
 def cover(page: Page, doc: Deck, report: Report, sheet: Analysis, image: bytes | None):
+    page.box(0, 0, 480, 540, "032D34")
+    rings(page, 241, 18, 218, "10505A", "032D34", 8)
+    page.box(316, 93, 68, 68, t.ORANGE, True)
+    page.box(0, 118, 480, 253, "032D34")
+    for i, color in enumerate(("09505A", "08716F", "0B9181", "45B6A4", "BDFADE")):
+        page.box(44, 397 + i * 7, 392 - i * 42, 3, color)
     page.box(44, 42, 23, 5, t.ORANGE)
     page.label(81, 31, 351, 25, sheet.period, 11, t.MINT, True)
     page.paragraph(
-        44, 124, 397, 169, doc.titles[0], 38, t.PAPER, strong=True, spacing=1.25, limit=3
+        44, 139, 397, 155, doc.titles[0], 54, t.PAPER, strong=True, spacing=1.25, limit=3
     )
-    page.paragraph(45, 307, 384, 90, report.headline, 17, t.MINT, limit=3)
+    page.paragraph(45, 301, 384, 87, report.headline, 17, t.MINT, limit=3)
     page.label(44, 462, 372, 31, report.focus + "    /    실행 제안", 13, t.PAPER, True)
     if image:
         page.photo(image, 481.2, 0, 478.8, 540)
+        page.box(476, 0, 6, 540, t.ORANGE)
+        page.box(476, 0, 6, 271, t.MINT)
     else:
         page.box(480, 0, 480, 540, t.TEAL)
         page.box(568, 118, 300, 300, t.ORANGE, True)
@@ -51,13 +67,16 @@ def research(page: Page, doc: Deck, report: Report):
         "근거 자료",
         "자료    " + "     /     ".join(e.source for e in report.evidence),
     )
-    page.box(480, 150, 1, 177, "C4D8D2")
+    page.box(28, 125, 432, 224, "D5F3E9")
+    page.box(492, 125, 440, 224, "FFE7CF")
+    for x, color in [(430, t.TEAL), (897, "DD6014")]:
+        page.box(x, 140, 14, 14, color, True)
     for i, e in enumerate(report.evidence):
         x = 44 + i * 464
-        page.label(x, 138, 407, 24, e.source, 13, t.TEAL, True)
+        page.label(x, 138, 372, 24, e.source, 13, t.TEAL, True)
         number = first_measure(e.finding)
         if number:
-            page.label(x, 169, 407, 81, number, 52, t.DEEP if not i else t.TEAL, True)
+            page.label(x, 169, 407, 81, number, 59, t.DEEP if not i else "B8440B", True)
         page.paragraph(
             x,
             260 if number else 181,
@@ -78,7 +97,9 @@ def activity(page: Page, doc: Deck, report: Report, sheet: Analysis):
     page.heading(doc.titles[2], "운영 지표", sheet.note)
     page.label(44, 125, 550, 30, sheet.headers[1] + "   /   " + sheet.period, 14, t.TEAL, True)
     amount = next(row[1] for row in sheet.rows if row[0] == report.focus)
-    page.box(628, 133, 288, 312, t.DEEP)
+    page.box(628, 133, 288, 312, "032D34")
+    page.box(628, 133, 288, 6, t.ORANGE)
+    rings(page, 786, 313, 114, "186469", "032D34", 6)
     page.label(652, 159, 240, 28, sheet.headers[1] + " 합계", 14, t.MINT, True)
     page.label(650, 190, 244, 68, f"{sheet.sums()[0]:,}", 42, t.PAPER, True)
     page.box(652, 280, 240, 1, "507975")
@@ -90,16 +111,23 @@ def activity(page: Page, doc: Deck, report: Report, sheet: Analysis):
 def comparison(page: Page, doc: Deck, report: Report, sheet: Analysis):
     page.heading(doc.titles[3], "항목별 비교", sheet.note)
     native.data_table(page, sheet, report.focus)
-    page.paragraph(44, 420, 866, 50, report.insight, 14, t.TEAL, strong=True, limit=2)
+    page.box(44, 412, 872, 58, t.DEEP)
+    page.box(44, 412, 7, 58, t.ORANGE)
+    page.paragraph(62, 420, 836, 50, report.insight, 14, t.PAPER, strong=True, limit=2)
 
 
 def timeline(page: Page, doc: Deck, report: Report):
     page.heading(doc.titles[4], "실행 일정", "기준 문서    " + doc.report)
+    for i in range(3):
+        x = 34 + i * 294
+        page.box(x, 126, 282, 333, ("0A5055", "086563", "087B71")[i])
+        page.box(x, 126, 282, 5, t.ORANGE if i == 2 else t.MINT)
+        rings(page, x + 217, 138, 42, "74CBB8", ("0A5055", "086563", "087B71")[i], 3)
     page.box(56, 188, 840, 1.2, "75AAA3")
     for i, step in enumerate(report.steps):
         x = 48 + i * 294
         emph = i == 2
-        page.label(x, 136, 268, 34, step.period, 17, t.ORANGE if emph else t.MINT, True)
+        page.label(x, 136, 192, 34, step.period, 17, t.ORANGE if emph else t.MINT, True)
         page.box(x + 2, 182, 13, 13, t.ORANGE if emph else t.MINT, True)
         page.paragraph(
             x, 217, 262, 71, step.action, 21, t.PAPER, strong=True, spacing=1.32, limit=2
@@ -116,10 +144,14 @@ def conclusion(page: Page, doc: Deck, report: Report, sheet: Analysis, image: by
         page.box(0, 0, 479, 540, t.DEEP)
         page.label(36, 185, 407, 86, report.focus, 52, t.PAPER, True, PP_ALIGN.CENTER)
         page.label(35, 295, 409, 34, sheet.period, 14, t.MINT, True, PP_ALIGN.CENTER)
+    page.box(479, 0, 481, 540, "FBEDCE")
+    rings(page, 801, 13, 140, "F9BB74", "FBEDCE", 6)
+    page.box(849, 61, 44, 44, t.ORANGE, True)
+    page.box(479, 0, 7, 540, t.ORANGE)
     page.box(522, 43, 19, 4, t.ORANGE)
     page.label(555, 31, 356, 27, "결정할 사항     /     06", 12, t.TEAL, True)
     page.paragraph(
-        520, 128, 402, 129, doc.titles[5], 31, t.DEEP, strong=True, spacing=1.28, limit=3
+        520, 128, 402, 129, doc.titles[5], 40, t.DEEP, strong=True, spacing=1.28, limit=3
     )
     page.paragraph(522, 273, 387, 141, report.decision, 17, t.INK, limit=4)
     page.box(522, 451, 394, 0.75, "BBD5CD")

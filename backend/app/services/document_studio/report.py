@@ -1,4 +1,4 @@
-"""Build a structured three-page brief using the pinned hwpx-studio renderer."""
+"""Build a structured short or full brief using the pinned hwpx-studio renderer."""
 
 import asyncio
 import base64
@@ -7,6 +7,7 @@ import json
 from xml.etree.ElementTree import Element
 
 from app.services.artifacts import document_engine, document_properties, hangul, hangul_text
+from app.services.document_studio import policy
 from app.services.document_studio import theme as t
 from app.services.document_studio.models import Analysis, Report, Step
 
@@ -127,7 +128,7 @@ def blocks(title: str, report: Report, sheet: Analysis) -> dict:
                 "tint": "#" + t.LIGHT,
             },
         },
-        "blocks": content,
+        "blocks": policy.compose(title, report, sheet, content) if report.topics else content,
     }
 
 
@@ -143,9 +144,31 @@ def read(data: bytes, sheet: Analysis, workbook: str) -> Report:
     root, parts = hangul.section(data)
     if root.find(".//{*}tbl//{*}tbl") is not None:
         raise ValueError("Unexpected nested table")
-    cover, analysis, plan = ([value for _, value in lines] for lines in hangul_text.pages(root))
+    pages = [[value for _, value in lines] for lines in hangul_text.pages(root)]
+    proof = [name for name in parts if name.startswith("BinData/")]
+    if len(pages) == 10:
+        tables = [table_rows(table) for table in root.findall(".//{*}tbl")]
+        report = policy.decode(pages, tables, workbook, bool(proof))
+        spec = blocks(pages[0][1], report, sheet)
+        policy.verify(spec["blocks"], pages, tables)
+    else:
+        report = _short(root, pages, sheet, workbook, proof)
+    (bars,) = root.findall(".//{*}container")
+    chart = [text_of(b) for b in bars.findall("{*}rect") if b.find(".//{*}t") is not None]
+    if chart != [f"{row[1]:,}" for row in sheet.rows] + [row[0] for row in sheet.rows]:
+        raise ValueError("Stale report chart")
+    if len(root.findall(".//{*}pic")) != len(proof) or len(proof) > 1:
+        raise ValueError("Report photo mismatch")
+    return report
+
+
+def _short(
+    root: Element, pages: list[list[str]], sheet: Analysis, workbook: str, proof: list[str]
+) -> Report:
+    cover, analysis, plan = pages
     overview, calendar = root.findall(".//{*}tbl")
-    if table_rows(overview) != [list(sheet.headers), *format_grid(sheet)]:
+    rows = table_rows(overview)
+    if rows[0] != list(sheet.headers) or sorted(rows[1:]) != sorted(format_grid(sheet)):
         raise ValueError("한글 보고서와 엑셀의 데이터가 다릅니다. 보고서를 먼저 갱신해 주세요.")
     labels, *actions = table_rows(calendar)
     if labels != ["기간", "실행 항목", "확인할 지표"] or len(actions) != 3 or plan[-1] != workbook:
@@ -156,7 +179,6 @@ def read(data: bytes, sheet: Analysis, workbook: str) -> Report:
         if not sep or number not in {"01", "02", "03"}:
             raise ValueError("Unexpected plan detail")
         steps[int(number) - 1].detail = detail
-    proof = [name for name in parts if name.startswith("BinData/")]
     report = Report.model_validate(
         {
             "kind": "hwpx",
@@ -176,12 +198,6 @@ def read(data: bytes, sheet: Analysis, workbook: str) -> Report:
     lines = [b[1] for b in spec["blocks"] if isinstance(b, list) and b[0] in ("para", "line")]
     if cover + analysis + plan != lines:
         raise ValueError("Report content changed")
-    (bars,) = root.findall(".//{*}container")
-    chart = [text_of(b) for b in bars.findall("{*}rect") if b.find(".//{*}t") is not None]
-    if chart != [f"{row[1]:,}" for row in sheet.rows] + [row[0] for row in sheet.rows]:
-        raise ValueError("Stale report chart")
-    if len(root.findall(".//{*}pic")) != len(proof) or len(proof) > 1:
-        raise ValueError("Report photo mismatch")
     return report
 
 
@@ -189,7 +205,11 @@ def check(data: bytes, title: str, report: Report, sheet: Analysis, photo_hash: 
     actual = read(data, sheet, report.workbook)
     root, parts = hangul.section(data)
     if (
-        text_of(root.findall("{*}p")[1]) != "01    /    " + title
+        (
+            hangul_text.pages(root)[0][1][1] != title
+            if report.topics
+            else text_of(root.findall("{*}p")[1]) != "01    /    " + title
+        )
         or actual.model_copy(update={"image": report.image}) != report
         or bool(actual.image) != bool(report.image)
         or [hashlib.sha256(b).hexdigest() for k, b in parts.items() if k.startswith("BinData/")]

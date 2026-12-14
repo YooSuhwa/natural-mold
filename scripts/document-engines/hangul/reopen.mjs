@@ -73,7 +73,10 @@ function inspect(path, exportHwp=false) {
     }
     const isReport = pages === 3 && tables.length === 2 && tables[0].page === 2 &&
       tables[1].page === 3 && content.every((p,i) => p.text.startsWith('0' + (i+1) + '/'))
-    if (report && !isReport) throw Error('Unexpected page layout')
+    const brief = pages === 10 && tables.some(t => t.page === 3 && t.columns === 6) &&
+      tables.some(t => t.page === 9 && t.columns === 3) &&
+      content.every((p,i) => p.text.startsWith(String(i+1).padStart(2,'0')+'/'))
+    if (report && !isReport && !brief) throw Error('Unexpected page layout')
     if (report && existsSync('report-edits.json')) {
       for (const { paragraph, page, after } of JSON.parse(readFileSync('report-edits.json', 'utf8'))) {
         const actual = paragraphs.get(paragraph)

@@ -81,7 +81,15 @@ class Source(EditorInput):
     image: ImageName | None = None
 
 
+class Topic(EditorInput):
+    title: Heading
+    lead: Sentence
+    points: tuple[tuple[Label, Sentence], tuple[Label, Sentence], tuple[Label, Sentence]]
+    recommendation: Sentence
+
+
 class Report(Source):
+    topics: tuple[Topic, Topic, Topic, Topic] | None = None
     studio: Literal[1]
     kind: Literal["hwpx"]
     headline: Heading
