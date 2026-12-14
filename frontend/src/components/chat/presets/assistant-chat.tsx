@@ -75,7 +75,6 @@ function BoundAssistant(props: AssistantChatOptions & { readonly binding: Assist
       composer.focus({ preventScroll: true })
       if (document.activeElement === composer) stop()
     }
-    // History may render a frame before the runtime enables the composer.
     const observer = new MutationObserver(focusWhenReady)
     const frame = requestAnimationFrame(() => {
       observer.observe(root, { childList: true, subtree: true, attributeFilter: ['disabled'] })

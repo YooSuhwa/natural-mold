@@ -1,7 +1,3 @@
-// Feature: hitl-approval (features/hitl-approval.md), reject path.
-// Precondition (API): install the seeded docx-document skill and attach it to a
-// scripted-model agent. User path: request a document and approval, see the approval card,
-// 거부 -> 거부 확인, see 거부됨; the tool never ran (no artifact in the conversation).
 export default async function ({ page, api, step, expect, scriptedModelId, messages, example }) {
   const items = await api.get('/api/marketplace/items?resource_type=skill&source_kind=system_seed&limit=200')
   const docx = items.find((i) => i.slug === 'docx-document')
@@ -32,7 +28,6 @@ export default async function ({ page, api, step, expect, scriptedModelId, messa
   await expect(page.getByText(messages.chat.approval.resumeFailed)).toHaveCount(0)
   await step('rejected')
 
-  // Run must settle (idle) before the artifact list is meaningful.
   await expect
     .poll(async () => (await api.get(`/api/conversations/${conversation.id}/runs/active`))?.status ?? 'idle', { timeout: 30_000 })
     .toBe('idle')
@@ -40,8 +35,6 @@ export default async function ({ page, api, step, expect, scriptedModelId, messa
   const names = artifacts.map((a) => a.display_name)
   expect(names).toEqual([])
 
-  // Sidebar must stop flagging the conversation as "action required" once the
-  // resumed run settles, without a reload (server list drops resumed parents).
   const attention = page.locator(`[data-moldy-run-attention="${conversation.id}"]`)
   const settleStart = Date.now()
   await expect(attention).toHaveCount(0, { timeout: 15_000 })

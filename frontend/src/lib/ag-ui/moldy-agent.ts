@@ -409,7 +409,6 @@ export class MoldyAgUiAgent extends HttpAgent {
         if (error instanceof TypeError) reader.signal.throwIfAborted()
         throw error
       }),
-      // The SDK turns a transport abort before EOF into its own RUN_ERROR.
       filter(
         (event) =>
           !(

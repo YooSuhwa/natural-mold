@@ -1,6 +1,3 @@
-// Feature: auth-login (features/auth-login.md)
-// Logged-out browser: wrong password stays on /login with an inline error; the seeded
-// user's real credentials land on the dashboard; /api/auth/me then returns that user.
 export const options = { loggedOut: true }
 
 export default async function ({ page, state, step, expect, context, locale, messages, example }) {

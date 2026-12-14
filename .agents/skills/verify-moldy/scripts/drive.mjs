@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-// Run one journey against a verify-moldy run and capture evidence.
-//   node drive.mjs <journey.mjs | journey-name> [--run <run-id>] [--headed]
-// A journey is an ES module: `export default async function (ctx) {...}` and an
-// optional `export const options = { loggedOut: true }`.
-// ctx = { page, context, api, state, step, expect, scriptedModelId, appUrl, apiUrl }
-//   step(name)      -> screenshot + ARIA snapshot + log line, numbered in order
-//   api.get/post/patch/delete(path, data?) -> JSON (CSRF header added for mutations)
-// Evidence: .verify-moldy/runs/<id>/evidence/<journey>-<time>/ (result.json, NN-*.png,
-// NN-*.aria.yml, steps.jsonl, console.jsonl, trace.zip). Exit 0 only on pass.
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -107,7 +98,6 @@ const context = await browser.newContext({
 })
 await context.addCookies([{ name: 'moldy_locale', value: locale, url: state.APP_URL }])
 await context.tracing.start({ screenshots: true, snapshots: true })
-// Same dismissals the E2E suite uses so onboarding/welcome overlays do not cover the app.
 await context.addInitScript(() => {
   window.sessionStorage.setItem('moldy.onboarding_dismissed', '1')
   window.sessionStorage.setItem('moldy.super_user_welcomed', '1')

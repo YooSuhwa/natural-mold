@@ -1140,7 +1140,6 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(userMessages.filter({ hasText: firstPrompt })).toHaveCount(1)
       await expect(userMessages.filter({ hasText: secondPrompt })).toHaveCount(1)
 
-      // At stream completion the conversation queries can still be replacing canceled reads.
       await expect.poll(() => errors.network).toEqual([])
       expect(errors.console).toEqual([])
     } finally {

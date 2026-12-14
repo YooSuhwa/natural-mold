@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Stop this run's process groups and Postgres cluster, keeping logs and evidence.
-# Usage: down.sh [run-id]   (default: .verify-moldy/current). Idempotent.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

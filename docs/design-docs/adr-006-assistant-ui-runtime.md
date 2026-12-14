@@ -150,6 +150,8 @@ NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 E2E_TEST_HELPERS_ENABLED=true RATE_LIMIT_E
 
 ## 입력 중 포커스나 입력 방식이 바뀔 때
 
+모바일에서 전역 Assistant를 열면 대화 복원이 끝나도 입력란이 잠시 비활성화될 수 있다. 입력이 가능해졌을 때 한 번만 포커스를 옮긴다. 그전에 사용자가 키보드나 포인터로 대화 상자를 조작하면 사용자가 선택한 위치를 유지한다. [포커스 회귀 테스트](../../frontend/src/components/chat/__tests__/assistant-chat-focus.test.tsx)
+
 좁은 화면에서 보조 대화를 닫고 본문으로 포커스를 옮겨도 미전송 텍스트와 선택한 참조는 보조 대화에 남긴다. 반응형 레이아웃이 작성기를 새로 마운트해도 같은 초안을 이어 쓸 수 있다. 한글 등 IME 조합 중 받아쓰기가 도착하면 조합 앞뒤의 텍스트가 그대로일 때만 합친다. 이미 다른 편집이 있었으면 입력란에 보이는 값을 유지한다. [보조 대화의 초안 보존](../../frontend/src/components/chat/side-chat/use-side-chat-draft.ts) · [조합 입력과 받아쓰기](../../frontend/src/components/chat/ime-safe-composer-input.tsx)
 
 ## 위임한 하위 작업을 다시 열 때

@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# Shared helpers for verify-moldy scripts. Source, do not execute.
-
 VERIFY_SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 VERIFY_REPO="$(git -C "$VERIFY_SKILL_DIR" rev-parse --show-toplevel)"
 VERIFY_ROOT="$VERIFY_REPO/.verify-moldy"
 
-# resolve_run_dir [run-id] -> prints the run directory (default: .verify-moldy/current)
 resolve_run_dir() {
   local id="${1-${VERIFY_RUN_ID:-}}"
   if (( $# > 1 )); then
@@ -23,14 +20,12 @@ resolve_run_dir() {
   fi
 }
 
-# load_state <run-dir> -> sources state.env into the current shell
 load_state() {
   local state="$1/state.env"
   if [[ ! -f "$state" || -L "$state" || -L "$1" || "${1%/*}" != "$VERIFY_ROOT/runs" ]]; then
     echo "verify-moldy: missing $state" >&2
     return 1
   fi
-  # Partial launches may not have recorded any process yet.
   unset RUN_ID RUN_DIR WORK PG_BIN PG_DATA PG_PORT
   unset PROXY_PGID FRONTEND_PGID RUN_WORKER_PGID WORKER_PGID BACKEND_PGID
   unset PROXY_STARTED FRONTEND_STARTED RUN_WORKER_STARTED WORKER_STARTED BACKEND_STARTED
@@ -41,7 +36,6 @@ load_state() {
   [[ -z "${PG_DATA:-}" || "$PG_DATA" == "$1/pg" ]] || return 1
 }
 
-# state_set <run-dir> KEY VALUE -> appends/overrides a key in state.env
 state_set() {
   local state="$1/state.env"
   printf '%s=%q\n' "$2" "$3" >>"$state"
@@ -51,7 +45,6 @@ validate_run_id() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || { echo "Invalid run ID" >&2; return 1; }
 }
 
-# wait_until <timeout-seconds> <description> <command...>
 wait_until() {
   local timeout="$1" what="$2"
   shift 2

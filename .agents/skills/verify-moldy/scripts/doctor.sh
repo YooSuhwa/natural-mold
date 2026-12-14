@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Read-only health check: is this verify run worth driving?
-# Usage: doctor.sh [run-id]   (default: .verify-moldy/current). Exit 0 = healthy.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -19,7 +17,6 @@ check() {
   fi
 }
 port_owned_by_group() {
-  # the listener on $1 must belong to process group $2 (a run we started)
   local pid
   for pid in $(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null); do
     [[ "$(ps -o pgid= -p "$pid" | tr -d ' ')" == "$2" ]] && return 0

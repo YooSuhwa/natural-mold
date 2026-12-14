@@ -307,7 +307,6 @@ test.describe('Auto-compaction marker', () => {
       const marker = page
         .locator(`[data-moldy-message-id=${JSON.stringify(messageId)}]`)
         .getByTestId('compaction-summary')
-      // The visible chat marks the completed reply as read independently of the disclosure.
       await expect
         .poll(
           async () => {

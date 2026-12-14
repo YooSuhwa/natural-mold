@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 
 import pytest
 
@@ -55,7 +56,9 @@ def _resources(run_root: Path) -> E2eResources:
 
 @pytest.mark.parametrize("remaining", ["frontend", "backend", "proxy"])
 def test_cleanup_reports_only_the_remaining_portless_listener(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remaining: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    remaining: Literal["frontend", "backend", "proxy"],
 ) -> None:
     resources = _resources(tmp_path)
     resources.portless = True

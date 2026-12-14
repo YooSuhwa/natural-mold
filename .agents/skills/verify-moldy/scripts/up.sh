@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Launch a throwaway Moldy stack (Postgres cluster + backend + frontend dev server)
-# on free ports with its own DB, data dir, Next build dir and seeded super user.
-# Usage: up.sh            -> prints RUN_ID and URLs, links .verify-moldy/current
 set -Eeuo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -73,8 +70,6 @@ state_set "$RUN_DIR" USER_NAME "$USER_NAME"
 state_set "$RUN_DIR" FIXTURE_LOCALE "$FIXTURE_LOCALE"
 state_set "$RUN_DIR" GIT_REV "$(git -C "$VERIFY_REPO" rev-parse --short HEAD)"
 
-# 1) Postgres: private cluster in the run dir, loopback TCP only (no unix socket),
-#    password auth. Postgres and Chromium need a host that allows their OS facilities.
 echo "[1/4] postgres cluster $PG_DATA :$PG_PORT"
 PWFILE="$RUN_DIR/.pwfile"
 printf '%s\n' "$PG_PASSWORD" >"$PWFILE"
@@ -92,8 +87,6 @@ unset PGPASSWORD
 DB_ASYNC="postgresql+asyncpg://moldy:$PG_PASSWORD@127.0.0.1:$PG_PORT/moldy"
 DB_SYNC="postgresql://moldy:$PG_PASSWORD@127.0.0.1:$PG_PORT/moldy"
 
-# Backend env: no backend/.env (MOLDY_DISABLE_ENV_FILE) so no real keys leak in;
-# keyless scripted model + seeded super user; fresh crypto keys per run.
 BACKEND_ENV=(
   env -i
   "PATH=$PATH" "HOME=$HOME" "TMPDIR=${TMPDIR:-/tmp}" "LANG=${LANG:-en_US.UTF-8}"
@@ -111,7 +104,6 @@ BACKEND_ENV=(
   "MOLDY_TEST_RUN_ROOT=$WORK" "PYTHONPATH=$VERIFY_REPO/backend"
 )
 
-# 2) Migrations against the throwaway DB only
 echo "[2/4] alembic upgrade head"
 (cd "$VERIFY_REPO/backend" && "${BACKEND_ENV[@]}" ./.venv/bin/alembic upgrade head) \
   >"$RUN_DIR/logs/migrate.log" 2>&1

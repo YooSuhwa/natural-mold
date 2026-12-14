@@ -222,7 +222,6 @@ async def lock_private_conversation(
         row = held_conversation(db, conversation_id, context=context)
     else:
         if for_audit:
-            # Take the audit FK's key-share lock before Conversation, in archive order.
             await db.execute(
                 select(Organization.id)
                 .where(

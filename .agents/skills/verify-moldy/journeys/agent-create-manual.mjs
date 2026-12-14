@@ -1,6 +1,3 @@
-// Feature: agent-create (features/agent-create.md)
-// User path: /agents/new -> "직접 만들기" -> fill name -> 저장 -> lands on settings;
-// API and the reloaded settings page both show the saved agent.
 export default async function ({ page, api, step, expect, locale, messages, example }) {
   const name = example.agent
 
