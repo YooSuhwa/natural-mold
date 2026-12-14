@@ -594,3 +594,49 @@ async def test_stop_new_binary_reads_but_resume_accepted_ones(
     assert (await resolver.reauthorize(old)).resources[0].document
     fresh = await resolver.resolve(req)
     assert not fresh.resources[0].document and not fresh.resources[0].content_available
+
+
+async def test_resumed_job_shows_its_verified_document_without_granting_retry(
+    db: AsyncSession, tmp_path: Path
+) -> None:
+    from app.models.conversation_run import ConversationRun
+    from app.services.documents import run_documents
+    from tests.integration._seed import seed_conversation_with_agent
+    from tests.test_attachment_inputs import _seed_run
+
+    cid = await seed_conversation_with_agent()
+    rid = await _seed_run(cid, supports_vision=False)
+    context = unit_context(TEST_USER_ID)
+    rec = await seed_context_attachment(db, cid, tmp_path)
+    key = str(rec.id)
+    run = await db.get(ConversationRun, rid)
+    assert run
+    path = Path(rec.storage_path)
+    ref = {
+        "id": key,
+        "filename": rec.filename,
+        "form": "document",
+        "mime_type": rec.mime_type,
+        "content_sha256": hashlib.sha256(await asyncio.to_thread(path.read_bytes)).hexdigest(),
+        "source_id": key,
+        "source_conversation": str(cid),
+        "document_kind": "file",
+    }
+    job = {"status": "ready", "ref_key": key, "retryable": False}
+    run.metadata_json = {"document_evidence": [{"ref": ref}], "document_jobs": {key: job}}
+    await db.flush()
+    status = (await run_documents(db, context, cid, rid))["items"][0]
+    assert status == {**job, "filename": rec.filename}
+    hidden = {"status": "unavailable", "retryable": False}
+    for evidence in [
+        [],
+        [{"ref": ref, "omitted_reason": "budget"}],
+        [{"ref": {**ref, "id": str(uuid.uuid4())}}],
+    ]:
+        run.metadata_json = {"document_jobs": {key: job}, "document_evidence": evidence}
+        await db.flush()
+        assert (await run_documents(db, context, cid, rid))["items"] == [hidden]
+    run.metadata_json = {"document_evidence": [{"ref": ref}], "document_jobs": {key: job}}
+    await db.flush()
+    await asyncio.to_thread(path.write_bytes, b"changed")
+    assert (await run_documents(db, context, cid, rid))["items"] == [hidden]

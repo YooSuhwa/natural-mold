@@ -122,7 +122,7 @@ async def run_documents(
     )
     if not run:
         raise file_not_found()
-    from app.services.chat.document_inputs import retry_reference
+    from app.services.chat.document_inputs import delivered_document_name, retry_reference
     from app.services.chat_resource_context_sources import is_textual_mime
     from app.services.document_jobs import enabled_formats
     from app.storage.document_formats import DOCUMENT_MIMES
@@ -147,6 +147,17 @@ async def run_documents(
     for key, job in (run.metadata_json or {}).get("document_jobs", {}).items():
         ref = await retry_reference(db, context, run, key)
         if not ref:
+            if key not in types and job.get("status") in {
+                "ready",
+                "partial",
+                "ocr_ready",
+                "ocr_partial",
+            }:
+                name = await delivered_document_name(db, context, run, key)
+                if name:
+                    saved = {k: v for k, v in job.items() if k in fields}
+                    items.append({**saved, "filename": name, "retryable": False})
+                    continue
             items.append({"status": "unavailable", "retryable": False})
             continue
         item = {k: v for k, v in job.items() if k in fields}

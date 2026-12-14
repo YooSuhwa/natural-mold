@@ -46,6 +46,19 @@ __all__ = [
 ]
 
 
+def _output_signatures(root: Path) -> dict[str, tuple[int, int, int]]:
+    snapshot = {}
+    for entry in root.iterdir():
+        try:
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            info = entry.stat()
+        except FileNotFoundError:
+            continue
+        snapshot[entry.name] = info.st_ino, info.st_size, info.st_mtime_ns
+    return snapshot
+
+
 async def _run_on_host(
     args: list[str], *, cwd: Path, env: dict[str, str], timeout_seconds: float
 ) -> SkillRunResult:
@@ -300,6 +313,11 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
 
         if output_dir is not None:
             await asyncio.to_thread(output_dir.mkdir, parents=True, exist_ok=True)
+        prior_outputs = (
+            await asyncio.to_thread(_output_signatures, output_dir)
+            if output_dir and descriptor.slug == "image-generation"
+            else None
+        )
         if sandboxed:
             try:
                 run = await _run_sandboxed(
@@ -351,6 +369,15 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
 
         def _collect_outputs() -> list[str]:
             if output_dir is not None and output_dir.exists():
+                if prior_outputs is not None:
+                    if run.returncode:
+                        return []
+                    return [
+                        name
+                        for name, signature in _output_signatures(output_dir).items()
+                        if prior_outputs.get(name) != signature
+                        and Path(name).suffix.lower() in {".png", ".jpeg", ".jpg", ".webp", ".gif"}
+                    ]
                 return [f.name for f in output_dir.iterdir() if f.is_file()]
             return []
 

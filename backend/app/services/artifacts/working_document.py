@@ -191,10 +191,14 @@ async def freeze(
     if ref.version_id != await effective_version(db, row, artifact):
         raise HTTPException(409, "WORKING_DOCUMENT_CHANGED")
     version = await proposals.version(db, artifact, ref.version_id)
-    hint = f"Working document v{version.version_number}."
+    hint = (
+        f"Working document v{version.version_number}. "
+        "Use this saved version over prior messages, temporary drafts and older tool output. "
+        "Use the totals in the document when available."
+    )
     line = (version.metadata_json or {}).get("changed_from_line")
     if isinstance(line, int):
-        hint += f" Saved changes begin on line {line}. Use this version over prior messages."
+        hint += f" Saved changes begin on line {line}."
     if row.target_id and row.selection_start is not None and row.selection_end is not None:
         data = await read_base(db, artifact, version.id, version.sha256)
         start = data[: row.selection_start].count(b"\n") + 1

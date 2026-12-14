@@ -166,6 +166,28 @@ def _document_source(run: ConversationRun, item: dict) -> dict:
     }
 
 
+async def delivered_document_name(
+    db: AsyncSession, context: OrgContext, run: ConversationRun, key: str
+) -> str | None:
+    """An approval continuation may record evidence without a new attachment manifest."""
+    for entry in (run.metadata_json or {}).get("document_evidence", []):
+        ref = entry.get("ref") or {}
+        if (
+            entry.get("omitted_reason")
+            or ref.get("id") != key
+            or not ref.get("content_sha256")
+            or not ref.get("filename")
+            or not ref.get("mime_type")
+        ):
+            continue
+        try:
+            files = await resolve_documents(db, context, [_document_source(run, ref)])
+        except (OSError, ValueError, ResourceContextNotFoundError):
+            return None
+        return files[key].filename
+    return None
+
+
 async def retry_reference(
     db: AsyncSession, context: OrgContext, run: ConversationRun, key: str
 ) -> dict | None:
