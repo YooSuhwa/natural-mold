@@ -146,7 +146,7 @@ def render(index, font, pictures):
             ):
                 raise ValueError("Unsupported SVG attribute")
         if kind == "circle":
-            if not 0 < float(node.get("r")) <= 3:
+            if not 0 < float(node.get("r", "0")) <= 3:
                 raise ValueError("Unsupported marker")
             visible.append("·")
         if kind == "text":

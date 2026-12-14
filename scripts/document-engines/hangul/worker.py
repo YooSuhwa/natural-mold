@@ -62,9 +62,16 @@ def edit(changes):
             dst.writestr(entry, body)
 
 
+def required_child(parent, path: str):
+    node = parent.find(path)
+    if node is None:
+        raise ValueError("Missing report element")
+    return node
+
+
 def include_centered_style(raw, section, parser):
     header = etree.fromstring(raw, parser=parser)
-    properties = header.find(".//{*}paraProperties")
+    properties = required_child(header, ".//{*}paraProperties")
     styles = {p.attrib["id"]: p for p in properties.findall("{*}paraPr")}
     if set(styles) != {str(i) for i in range(len(properties))}:
         raise ValueError("Invalid paragraph styles")
@@ -75,7 +82,7 @@ def include_centered_style(raw, section, parser):
     for ref in sorted(ids):
         centered = copy.deepcopy(styles[ref])
         centered.set("id", str(len(properties)))
-        centered.find("{*}align").set("horizontal", "CENTER")
+        required_child(centered, "{*}align").set("horizontal", "CENTER")
         properties.append(centered)
     properties.set("itemCnt", str(len(properties)))
     return etree.tostring(header, encoding="UTF-8", xml_declaration=True)
@@ -87,19 +94,21 @@ def reserve_picture_lines(studio=False):
         parser = etree.XMLParser(resolve_entities=False, no_network=True)
         root = etree.fromstring(src.read(section), parser=parser)
         if studio:
-            bars = root.find(".//{*}container").findall("{*}rect")
+            bars = required_child(root, ".//{*}container").findall("{*}rect")
+            if not bars or len(bars) % 3:
+                raise ValueError("Invalid chart geometry")
             count = len(bars) // 3
             for i, box in enumerate(bars[count:]):
-                box.find(".//{*}subList").set("vertAlign", "TOP")
+                required_child(box, ".//{*}subList").set("vertAlign", "TOP")
                 for name in ("orgSz", "curSz"):
-                    box.find("{*}" + name).set("height", "1950")
+                    required_child(box, "{*}" + name).set("height", "1950")
                 for name in ("pt2", "pt3"):
-                    box.find("{*}" + name).set("y", "1950")
+                    required_child(box, "{*}" + name).set("y", "1950")
                 if i < count:
-                    offset = box.find("{*}offset")
-                    y = str(max(0, int(offset.get("y")) - 640))
+                    offset = required_child(box, "{*}offset")
+                    y = str(max(0, int(offset.get("y", "")) - 640))
                     offset.set("y", y)
-                    box.find("{*}renderingInfo/{*}transMatrix").set("e6", y)
+                    required_child(box, "{*}renderingInfo/{*}transMatrix").set("e6", y)
         if not studio and root.find(".//{*}pic") is None:
             return
         for paragraph in root.findall("{*}p"):
