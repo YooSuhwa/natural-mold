@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -34,7 +34,10 @@ from langgraph.types import Command
 
 from app.agent_runtime import mcp_auth_context, mcp_cache
 from app.agent_runtime import runtime_component_builder as builder
+from app.agent_runtime.ag_ui_v1 import AgUiV1Projector
+from app.agent_runtime.ag_ui_v1_calls import PUBLIC_TOOL_FAILURE
 from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
+from app.agent_runtime.langgraph_streaming import stream_agent_response_langgraph
 from app.agent_runtime.mcp_tool_loader import (
     ConnectionSubstituteTool,
     _build_mcp_tools,
@@ -42,6 +45,7 @@ from app.agent_runtime.mcp_tool_loader import (
     _qualified_name,
     substitute_configs,
 )
+from app.agent_runtime.protocol_events import StoredProtocolEvent
 from app.agent_runtime.runtime.connection_guard import GUARD_PIN_KEY, ConnectionGuardMiddleware
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
 from app.agent_runtime.tool_factory import create_builtin_tool, create_tool_for_runtime
@@ -268,6 +272,51 @@ async def test_a_call_to_a_left_out_tool_asks_for_its_connection_and_skip_contin
     assert answered.artifact["connection_guard"] == {"code": "skipped"}
     assert done["messages"][-1].content == "Without the wiki: here is what I know."
     assert "__interrupt__" not in done
+
+
+async def test_the_chat_shows_a_left_out_tools_call_as_failed_like_the_auth_stub(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """3-4 models the substitute on the auth stub, whose call fails. The client gets the
+    call as a failed one (the public failure text, ``isError``), not as a success that
+    carries the internal auth text; the model and the guard still get the auth result."""
+    conversation_id, agent_id, fence = await _running_run()
+    cfg = _cfg(conversation_id, agent_id, [_left_out()])
+    model = _model(AIMessage(content="", tool_calls=[CALL]), AIMessage(content="done"))
+    components = await _prepare(monkeypatch, cfg, fence, model)
+    graph = builder.build_agent(
+        model,
+        components.tools,
+        components.system_prompt,
+        middleware=components.middleware,
+        interrupt_on=components.interrupt_on,
+        checkpointer=MemorySaver(),
+    )
+    run_id, thread_id = str(fence.run_id), str(uuid.uuid4())
+    config = {"configurable": {"thread_id": thread_id, "moldy_run_id": run_id}}
+    sink: list[dict[str, Any]] = []
+
+    async for _ in stream_agent_response_langgraph(
+        graph, {"messages": [HumanMessage("find q3")]}, config, trace_sink=sink, run_id=run_id
+    ):
+        pass
+
+    projector = AgUiV1Projector(
+        thread_id=thread_id, run_id="public-1", source_run_id=run_id, defer_terminal=True
+    )
+    frames = [*projector.start()]
+    for event in sink:
+        frames.extend(projector.project(cast(StoredProtocolEvent, event)))
+    dumped = [frame.model_dump(by_alias=True, mode="json", exclude_none=True) for frame in frames]
+    [result] = [frame for frame in dumped if frame["type"] == "TOOL_CALL_RESULT"]
+    assert result["content"] == PUBLIC_TOOL_FAILURE
+    assert result["metadata"] == {"moldy": {"isError": True}}
+    state = await graph.aget_state(config)
+    [answered] = [m for m in state.values["messages"] if isinstance(m, ToolMessage)]
+    assert answered.status == "error"
+    assert str(answered.content).startswith("[MCP Auth Error] search_pages: auth_required")
+    [pending] = state.interrupts
+    assert pending.value["type"] == "auth_required"
 
 
 @pytest.mark.parametrize(

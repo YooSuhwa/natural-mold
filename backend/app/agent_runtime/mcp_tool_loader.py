@@ -196,13 +196,18 @@ SUBSTITUTE_CONFIG = "mcp_connection_substitute"
 requirement (internal form) the substitute's call asks for (3-4)."""
 
 
+class _CallNotSent(Exception):
+    """A connection substitute's call failing, as the auth stub's call does (3-4)."""
+
+
 class ConnectionSubstituteTool(BaseTool):
     """An approved MCP tool of a server the run left out for its connection (3-4).
 
     Same name and input schema as the tool has when connected; a call reaches no server and
     answers the auth error result of the server's requirement, which the connection guard
-    turns into the in-run card. No risk level or ref: nothing is sent, so the call asks for
-    no approval before the card (the connected tool's own call does)."""
+    turns into the in-run card. Like the auth stub's, the call fails, so the chat shows a
+    failed call rather than the result text. No risk level or ref: nothing is sent, so the
+    call asks for no approval before the card (the connected tool's own call does)."""
 
     _requirement: dict[str, Any] = PrivateAttr(default_factory=dict)
 
@@ -225,10 +230,13 @@ class ConnectionSubstituteTool(BaseTool):
         return substitute_result(self._requirement, self.name)[0]
 
     async def _arun(self, *args: Any, **kwargs: Any) -> str:
-        return substitute_result(self._requirement, self.name)[0]
+        raise _CallNotSent
 
     async def ainvoke(self, input: Any, config: RunnableConfig | None = None, **kwargs: Any) -> Any:
-        content, artifact = substitute_result(self._requirement, self.name)
+        try:
+            return await super().ainvoke(input, config=config, **kwargs)
+        except _CallNotSent:
+            content, artifact = substitute_result(self._requirement, self.name)
         call_id = input.get("id") if isinstance(input, dict) else None
         if not isinstance(call_id, str):
             return content
