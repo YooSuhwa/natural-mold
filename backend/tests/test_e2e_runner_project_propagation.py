@@ -13,14 +13,16 @@ import e2e_test_runner as runner
 from e2e_runner_contract import Lane, Project
 from e2e_runner_runtime import ProvisioningError
 
+from tests.test_e2e_runner_lifecycle import isolate_runner_ports
+
 
 def test_scripted_capture_project_reaches_resource_provisioning(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Given a capture project, when the runner starts, then provisioning receives it."""
     observed: list[tuple[Lane, Project]] = []
     monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
-    monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
+    isolate_runner_ports(monkeypatch, tmp_path)
 
     def observe_project(lane: Lane, project: Project) -> None:
         observed.append((lane, project))

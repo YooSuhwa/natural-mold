@@ -116,7 +116,7 @@ def test_runner_holds_port_claim_from_preflight_through_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _install_common_fakes(monkeypatch, tmp_path)
-    monkeypatch.setattr(process, "LOCK_ROOT", tmp_path)
+    assert tmp_path == process.LOCK_ROOT
     ports = (3100, 8101)
     seen: list[str] = []
 
@@ -239,7 +239,6 @@ def test_late_foreign_listener_prevents_server_start_and_retains_reason(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _install_common_fakes(monkeypatch, tmp_path)
-    monkeypatch.setattr(process, "LOCK_ROOT", tmp_path)
     launched: list[str] = []
 
     def preflight(_ports: tuple[int, ...]) -> None:
@@ -314,7 +313,6 @@ def test_late_proxy_collision_stops_launch_and_still_removes_browser(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _install_common_fakes(monkeypatch, tmp_path)
-    monkeypatch.setattr(process, "LOCK_ROOT", tmp_path)
     monkeypatch.setenv("E2E_PROTECTED_HTTPS", "1")
     monkeypatch.setattr(runner, "build_lane_environment", lambda *_a: {"E2E_PROTECTED_HTTPS": "1"})
     monkeypatch.setattr(runner, "start_browser", lambda *_a: {})
