@@ -27,16 +27,6 @@ interface Props {
   payload: ArtifactsPayload
 }
 
-function groupByRun(items: ArtifactSummary[]): Array<{ runId: string; items: ArtifactSummary[] }> {
-  const groups = new Map<string, ArtifactSummary[]>()
-  for (const item of items) {
-    const group = groups.get(item.run_id) ?? []
-    group.push(item)
-    groups.set(item.run_id, group)
-  }
-  return Array.from(groups, ([runId, group]) => ({ runId, items: group }))
-}
-
 function GeneratedFileRow({
   artifact,
   active,
@@ -72,8 +62,8 @@ function GeneratedFileRow({
               {tFiles('generatedBadge')}
             </Badge>
             <span className="truncate">
-              {t(`kinds.${artifact.artifact_kind}`)} ·{' '}
-              {artifact.extension?.toUpperCase() ?? formatDisplayBytes(artifact.size_bytes)}
+              {artifact.extension?.toUpperCase() || t(`kinds.${artifact.artifact_kind}`)}
+              {artifact.version_number ? ` · v${artifact.version_number}` : ''}
             </span>
           </span>
         </span>
@@ -161,7 +151,6 @@ export function ArtifactPanelContent({ payload }: Props) {
     [filesQuery.data],
   )
   const selected = useRailArtifact(payload)
-  const groups = useMemo(() => groupByRun(items), [items])
   const view = payload.view ?? (payload.selectedArtifactId ? 'preview' : 'list')
 
   const handleSelect = (artifact: ArtifactSummary) => {
@@ -203,12 +192,9 @@ export function ArtifactPanelContent({ payload }: Props) {
     return (
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold text-foreground">{t('listTitle')}</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {t('listDescription', { count: totalCount })}
-            </p>
-          </div>
+          <h3 className="min-w-0 text-sm font-semibold text-foreground">
+            {t('listDescription', { count: totalCount })}
+          </h3>
           {items.length > 0 && (
             <Button
               type="button"
@@ -228,23 +214,14 @@ export function ArtifactPanelContent({ payload }: Props) {
             <h4 className="text-xs font-semibold text-muted-foreground">
               {tFiles('generatedSection')}
             </h4>
-            <div className="space-y-3">
-              {groups.map((group) => (
-                <section key={group.runId} className="space-y-2">
-                  <div className="text-xs font-medium text-muted-foreground">
-                    {t('runLabel', { run: group.runId.slice(0, 8) })}
-                  </div>
-                  <div className="space-y-1">
-                    {group.items.map((artifact) => (
-                      <GeneratedFileRow
-                        key={artifact.id}
-                        artifact={artifact}
-                        active={selected?.id === artifact.id}
-                        onSelect={handleSelect}
-                      />
-                    ))}
-                  </div>
-                </section>
+            <div className="space-y-2">
+              {items.map((artifact) => (
+                <GeneratedFileRow
+                  key={artifact.id}
+                  artifact={artifact}
+                  active={selected?.id === artifact.id}
+                  onSelect={handleSelect}
+                />
               ))}
             </div>
           </section>

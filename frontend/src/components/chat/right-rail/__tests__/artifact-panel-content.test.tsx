@@ -152,7 +152,8 @@ describe('ArtifactPanelContent', () => {
   it('shows only the session file list in list mode', () => {
     renderPanel('list')
 
-    expect(screen.getByText('파일')).toBeInTheDocument()
+    expect(screen.getByText('이 대화의 파일 2개')).toBeInTheDocument()
+    expect(screen.queryByText(/^실행 run-/)).toBeNull()
     expect(screen.getByRole('button', { name: /report\.md/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /example\.py/ })).toBeInTheDocument()
     expect(screen.queryByTestId('artifact-preview')).not.toBeInTheDocument()
@@ -231,6 +232,27 @@ describe('ArtifactPanelContent', () => {
     })
   })
 
+  it('identifies generated revisions without repeating the PDF format', () => {
+    const store = createStore()
+    const report = artifact({
+      id: 'pdf',
+      display_name: 'final.pdf',
+      extension: 'pdf',
+      artifact_kind: 'pdf',
+      version_number: 3,
+    })
+    store.set(chatArtifactsAtom, {
+      'conversation-1': { items: [report], selectedArtifactId: report.id },
+    })
+    render(
+      <Provider store={store}>
+        <ArtifactPanelContent payload={{ conversationId: 'conversation-1', view: 'list' }} />
+      </Provider>,
+    )
+    expect(screen.getByText('PDF · v3')).toBeInTheDocument()
+    expect(screen.queryByText(/PDF · PDF/)).toBeNull()
+  })
+
   it('renders generated items with the 생성 badge', () => {
     renderPanel('list')
 
@@ -245,6 +267,8 @@ describe('ArtifactPanelContent', () => {
 
     expect(screen.getByText('내가 보낸 파일')).toBeInTheDocument()
     expect(screen.getByText('첨부')).toBeInTheDocument()
+    expect(screen.getByText('이 대화의 파일 3개')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '생성 파일 모두 받기' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sent\.png/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /제거|삭제|편집|수정|저장/ })).toBeNull()
     const download = screen.getByRole('button', { name: '다운로드' })

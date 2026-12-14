@@ -108,6 +108,7 @@ export function AssistantArtifactCards() {
       {artifacts.map((artifact) => {
         const isImage = artifact.artifact_kind === 'image'
         const extension = artifact.extension?.toUpperCase()
+        const kind = tArtifacts(`kinds.${artifact.artifact_kind}`)
         return (
           <button
             key={artifact.id}
@@ -124,8 +125,8 @@ export function AssistantArtifactCards() {
                 {artifact.display_name}
               </span>
               <span className="block truncate text-xs text-muted-foreground">
-                {tArtifacts(`kinds.${artifact.artifact_kind}`)}
-                {extension ? ` · ${extension}` : ''}
+                {kind}
+                {extension && extension !== kind.toUpperCase() ? ` · ${extension}` : ''}
               </span>
             </span>
           </button>
