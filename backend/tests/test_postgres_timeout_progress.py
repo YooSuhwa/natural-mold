@@ -129,3 +129,34 @@ def test_normal_child_rejects_untrusted_resource_keys_and_values(
     assert outcome["cleanup_run_root_removed"] is True
     assert "secret-resource-key" not in json.dumps(outcome, sort_keys=True)
     assert "must-not-survive" not in json.dumps(outcome, sort_keys=True)
+
+
+def test_company_timeout_preserves_partial_trace_without_raw_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, "unused")
+
+    def timeout_child(environment: dict[str, str], _kind: str) -> tuple[int, str]:
+        Path(environment["MOLDY_PG_TEST_RECEIPT"]).write_text(
+            json.dumps(_test_receipt(state="running")), encoding="utf-8"
+        )
+        raise subprocess.TimeoutExpired(
+            ["pytest"],
+            1200,
+            output=b"tests/test_pg.py:13: in test_call\nprivate-canary",
+            stderr=b"app/query.py:22: TimeoutError: sensitive-detail\xff",
+        )
+
+    monkeypatch.setattr(postgres_test_runner, "run_test_child", timeout_child)
+    outcome = postgres_test_runner._run_scenario(
+        "company-administration", process_id=999999, process_identity="d" * 64
+    )
+    assert outcome["failure_reason"] == "child_timeout"
+    diagnostics = outcome["child_failure_diagnostics"]
+    assert isinstance(diagnostics, dict)
+    assert diagnostics["records"] == [
+        "tests/test_pg.py:13:in test_call",
+        "app/query.py:22:TimeoutError",
+    ]
+    assert "private-canary" not in json.dumps(outcome)
+    assert "sensitive-detail" not in json.dumps(outcome)

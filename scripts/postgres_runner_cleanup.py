@@ -27,12 +27,23 @@ class CleanupContext:
     before_ids: set[str] | None
 
 
+def _inventory() -> set[str] | None:
+    try:
+        return docker_ids()
+    except BaseException:  # noqa: BLE001 - still attempt owned cleanup, fail the receipt
+        return None
+
+
 def cleanup_scenario_resources(context: CleanupContext) -> dict[str, object]:
     """Attempt every cleanup step and return conservative observations."""
+    # Other lanes can start and finish during pytest. Bracket the only Docker
+    # removal, including containers that joined after our initial inventory.
+    at_cleanup = _inventory()
     try:
-        container_removed = cleanup_container(context.owner)
+        container_removed = cleanup_container(context.owner, protected_ids=context.before_ids)
     except BaseException:  # noqa: BLE001 - teardown must continue after any interruption
         container_removed = False
+    after_removal = _inventory()
     try:
         identity_absent, label_absent, port_absent = verify_container_absence(context.owner)
     except BaseException:  # noqa: BLE001 - teardown must continue after any interruption
@@ -68,25 +79,27 @@ def cleanup_scenario_resources(context: CleanupContext) -> dict[str, object]:
         except BaseException:  # noqa: BLE001 - teardown must continue after any interruption
             root_removed = False
     try:
-        current_ids: set[str] | None = docker_ids()
-    except BaseException:  # noqa: BLE001 - teardown must continue after any interruption
-        current_ids = None
-    try:
         groups_stopped = process_groups_stopped()
     except BaseException:  # noqa: BLE001 - teardown must complete with a false receipt
         groups_stopped = False
-    before_observed = context.before_ids is not None
-    foreign_preserved = (
-        context.before_ids.issubset(current_ids)
-        if context.before_ids is not None and current_ids is not None
-        else None
-    )
+    departed = foreign_count = foreign_preserved = None
+    if context.before_ids is not None and at_cleanup is not None:
+        departed = len(context.before_ids - at_cleanup)
+        foreign = at_cleanup.copy()
+        owned_id = context.owner.container_id
+        if container_removed and owned_id is not None and owned_id not in context.before_ids:
+            foreign.discard(owned_id)
+        foreign_count = len(foreign)
+        if after_removal is not None:
+            foreign_preserved = foreign.issubset(after_removal)
     return {
         "cleanup_container_removed": container_removed and identity_absent,
         "owned_label_absent": label_absent,
         "port_mapping_removed": port_absent,
         "process_group_stopped": groups_stopped,
         "cleanup_run_root_removed": root_removed,
-        "foreign_containers_observed": before_observed,
+        "foreign_containers_observed": context.before_ids is not None,
+        "foreign_containers_departed_before_cleanup": departed,
+        "foreign_containers_at_cleanup": foreign_count,
         "foreign_containers_preserved": foreign_preserved,
     }
