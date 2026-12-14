@@ -3031,6 +3031,7 @@
       "stopFailed": "Could not confirm cancellation. Try again.",
       "converting": "Converting and checking the document…",
       "converted": "Saved a new document. The original stays unchanged.",
+      "conversionUnavailable": "The conversion service is unavailable. Try again in a moment.",
       "convertFailed": "Could not verify the result. Check the source file and its images.",
       "createCopy": "Create converted copy",
       "closeConversion": "Close",

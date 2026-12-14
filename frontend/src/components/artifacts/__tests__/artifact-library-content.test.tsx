@@ -365,3 +365,25 @@ it('connects the displayed version only on request and shows which version chat 
     expected_generation: 4,
   })
 })
+
+it('offers a retry when conversion is interrupted without blaming the file', async () => {
+  server.use(
+    http.get('*/api/documents/capabilities', () =>
+      HttpResponse.json({ conversions: { pptx: ['pdf'] }, formats: {}, read_v2: false }),
+    ),
+    http.post('*/api/documents/convert', () =>
+      HttpResponse.json(
+        { error: { code: 'HTTP_503', message: 'DOCUMENT_ENGINE_INTERRUPTED' } },
+        { status: 503 },
+      ),
+    ),
+  )
+  const source = artifact({ display_name: 'proposal.pptx', extension: 'pptx' })
+  render(<ConvertDocument artifact={source} target={source.conversation_id} />)
+  await userEvent.click(await screen.findByRole('button', { name: '변환 · PDF' }))
+  await userEvent.click(await screen.findByRole('button', { name: '변환본 만들기' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '변환 서비스에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
+  )
+  expect(screen.getByRole('button', { name: '변환본 만들기' })).toBeEnabled()
+})

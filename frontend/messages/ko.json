@@ -3031,6 +3031,7 @@
       "stopFailed": "중단 여부를 확인하지 못했어요. 다시 시도해 주세요.",
       "converting": "파일을 변환하고 내용을 확인하고 있어요.",
       "converted": "변환본을 새 파일로 저장했어요. 원본은 그대로 남아 있어요.",
+      "conversionUnavailable": "변환 서비스에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.",
       "convertFailed": "변환 결과를 확인하지 못했어요. 원본 파일과 포함된 그림을 확인해 주세요.",
       "createCopy": "변환본 만들기",
       "closeConversion": "닫기",

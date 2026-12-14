@@ -38,6 +38,15 @@ function ConnectDocument({ cid, artifact }: { cid: string; artifact: ArtifactSum
     </>
   )
 }
+function conversionError(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 409) return 'conflict'
+    if (error.status === 503 || error.status === 504) return 'conversionUnavailable'
+    if (error.message === 'PDF_INCOMPLETE_TEXT') return 'incompleteText'
+  }
+  return 'convertFailed'
+}
+
 export function ConvertDocument({
   artifact,
   upload,
@@ -111,14 +120,7 @@ export function ConvertDocument({
             )}
             {cancel.isError && <p role="alert">{t('stopFailed')}</p>}
             {convert.isError && !cancel.isPending && (
-              <p role="alert">
-                {convert.error instanceof ApiError && convert.error.status === 409
-                  ? t('conflict')
-                  : convert.error instanceof ApiError &&
-                      convert.error.message === 'PDF_INCOMPLETE_TEXT'
-                    ? t('incompleteText')
-                    : t('convertFailed')}
-              </p>
+              <p role="alert">{t(conversionError(convert.error))}</p>
             )}
           </DialogShell.Body>
           <DialogShell.Footer>
