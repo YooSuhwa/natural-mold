@@ -5,7 +5,7 @@
 Living record of Playwright E2E coverage across Moldy's feature surface.
 Update this whenever you add/change a spec or ship a user-facing feature.
 
-The scripted `ag-ui-history-pagination.spec.ts` opens 11-, 50- and 100-turn private conversations, loads earlier pages, searches the full conversation and sends another turn from the bottom. The Rooms browser scenarios cover independent room and thread read positions, restoration and membership changes. [Rooms acceptance plan](exec-plans/active/projects-rooms.md)
+The scripted `ag-ui-history-pagination.spec.ts` opens 11-, 50- and 100-turn private conversations, verifies page cursors and restores earlier turns even when the window regains focus during loading, searches the full conversation and sends another turn from the bottom. The Rooms browser scenarios cover independent room and thread read positions, restoration and membership changes. [Rooms acceptance plan](exec-plans/active/projects-rooms.md)
 
 
 > Goal: every feature that *can* be tested end-to-end has a real E2E test.
@@ -169,7 +169,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
 | Approval inbox | `/approvals` | pending approvals | `design-baseline` | ✅ live inbox and two pending requests in both languages and themes |
 | Workflow rejection, cancellation and webhook | workflow runs | workflows, approvals | `workflow-inquiry`, `workflow-starts` | ✅ confirms rejection, checks audit records and uses the public webhook through Portless |
 | Agent creation pages | `/agents/new{,/manual,/template,/conversational}` | `agents`, `builder` | `smoke` | 🟦 |
-| Conversational builder (real flow) | `/agents/new/conversational` | `builder` | `builder`, `builder-ag-ui` | ✅ verifies completed approval streams and recovery from failed status lookups |
+| Conversational builder (real flow) | `/agents/new/conversational` | `builder` | `builder`, `builder-ag-ui` | ✅ verifies each approval stream through final approval and recovery from failed status lookups |
 | Agent settings — system prompt edit | `/agents/[id]/settings` | `agents` | `agent-settings` | ✅ |
 | Manual creation — runtime policy | `/agents/new/manual` | `agents` | `agent-settings` | ✅ checks the selection before and after visiting the visual panel and the saved policy |
 | Attach sub-agent | `/agents/[id]/settings` | `agent_subagents` | `agent-settings` | ✅ |
@@ -183,7 +183,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
 | Draft conversation | `/conversations/new` | `conversations` | `draft-conversation-langgraph-v3` | ✅ checks the saved reply before navigating back or opening a fresh draft |
 | Markdown export and search | chat | `conversation_messages` | `chat-export-search` | ✅ checks both downloaded prompts and the exact match count |
 | Archived chat history | chat | `conversation_messages` | `chat-compaction` | ✅ waits for the reply to be marked read, then checks read-only history before and after reload and a follow-up |
-| Assistant focus | agent settings | private Assistant conversation | `assistant-side-chat` | ✅ restores focus to the trigger on desktop and mobile and checks the mobile composer on open |
+| Assistant focus | agent settings | private Assistant conversation | `assistant-side-chat` | ✅ uses separate agents for each case, waits for the recovered reply to finish and checks the mobile composer and focus return on both layouts |
 | Rich chat reply | chat | `conversation_messages` | `chat-transcript-stability` | ✅ checks prompt continuity, formatted content and a decoded image before and after reload |
 | Token usage hover | chat | `conversation_messages` | `chat-token-usage`, `chat-langgraph-v3` | ✅/🟨 |
 | Document artifacts | chat | `artifacts` | `document-artifact-viewers` | ✅ |

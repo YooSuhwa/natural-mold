@@ -10,7 +10,7 @@ import {
   expect,
   isRecord,
   loginApi,
-  test,
+  test as base,
   type CsrfHeaders,
 } from './fixtures'
 import { isSeededScriptedModel } from './helpers/scripted-model'
@@ -56,21 +56,19 @@ async function createSideChatFixture(request: APIRequestContext): Promise<SideCh
   }
 }
 
-test.describe('Independent assistant side chat', () => {
-  let fixture: SideChatFixture
-
-  test.beforeAll(async ({ request }) => {
-    fixture = await createSideChatFixture(request)
-  })
-
-  test.afterAll(async ({ request }) => {
-    if (fixture?.agentId) {
-      const csrfHeaders = await loginApi(request)
-      await apiDeleteOk(request, `${API_BASE}/api/agents/${fixture.agentId}`, csrfHeaders)
+const test = base.extend<{ fixture: SideChatFixture }>({
+  fixture: async ({ request }, provide) => {
+    const fixture = await createSideChatFixture(request)
+    try {
+      await provide(fixture)
+    } finally {
+      await apiDeleteOk(request, `${API_BASE}/api/agents/${fixture.agentId}`, fixture.csrfHeaders)
     }
-  })
+  },
+})
 
-  test('keeps the Assistant draft when Enter is pressed during a run', async ({ page }) => {
+test.describe('Independent assistant side chat', () => {
+  test('keeps the Assistant draft when Enter is pressed during a run', async ({ page, fixture }) => {
     await page.goto(`/agents/${fixture.agentId}/settings`)
     await page.getByRole('button', { name: 'AI Assistant' }).click()
     const panel = page.getByTestId('assistant-side-chat')
@@ -104,6 +102,7 @@ test.describe('Independent assistant side chat', () => {
     page,
     request,
     errors,
+    fixture,
   }, testInfo) => {
     const canceledHistoryReads: string[] = []
     let closedPanel = false
@@ -184,6 +183,8 @@ test.describe('Independent assistant side chat', () => {
 
   test('recovers the side composer after a failed request without touching the main transcript', async ({
     page,
+    request,
+    fixture,
   }) => {
     let sideRequests = 0
     let failSideRequests = true
@@ -225,14 +226,20 @@ test.describe('Independent assistant side chat', () => {
     )
     await recoveredComposer.fill('side recovery request')
     await expect(recoveredSideChat.getByRole('button', { name: '전송' })).toBeEnabled()
-    await recoveredSideChat.getByRole('button', { name: '전송' }).click()
+    const [recovered] = await Promise.all([
+      page.waitForResponse((response) => !!readAgUiRunInput(response.request(), assistantId)),
+      recoveredSideChat.getByRole('button', { name: '전송' }).click(),
+    ])
+    expect(recovered.status()).toBe(200)
+    const runId = await acceptedPhysicalRun(request, recovered)
+    await waitForRunStatus(request, assistantId, runId, 'completed')
 
     await expect.poll(() => sideRequests).toBeGreaterThan(failedRequestCount)
     await expect(recoveredSideChat.getByText('side recovery request')).toBeVisible()
     await expect(main.getByText('side recovery request')).toHaveCount(0)
   })
 
-  test('uses the mobile dialog focus cycle', async ({ page, errors }, testInfo) => {
+  test('uses the mobile dialog focus cycle', async ({ page, errors, fixture }, testInfo) => {
     await page.goto(`/agents/${fixture.agentId}/settings`)
     const desktopTrigger = page.getByRole('button', { name: 'AI Assistant' })
     const restored = new Set<string>()
@@ -285,6 +292,7 @@ test.describe('Independent assistant side chat', () => {
   test('restores settings approval, rejects stale decisions, and commits one edit', async ({
     page,
     request,
+    fixture,
   }) => {
     test.setTimeout(75_000)
     const agentRoute = `${API_BASE}/api/agents/${fixture.agentId}`
@@ -333,9 +341,8 @@ test.describe('Independent assistant side chat', () => {
       settings.getByRole('button', { name: '거절 확인', exact: true }),
     )
     expect(await savedPrompt()).toBe(original)
-    const csrf = await loginApi(request)
     const stale = await request.post(`${API_BASE}/api/conversations/${id}/ag-ui/runs`, {
-      headers: csrf,
+      headers: fixture.csrfHeaders,
       data: { ...rejected, runId: randomUUID() },
     })
     expect(stale.status()).toBe(409)
