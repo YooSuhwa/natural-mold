@@ -20,8 +20,11 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
         page: int | None = None,
         metadata_only: bool = False,
     ) -> str:
-        """Before editing an existing Excel, HWPX, PowerPoint or Word file in this chat,
-        get its current version and exact editable fields. For '이 문서', use the open file's
+        """Before editing an existing Excel, HWPX, PowerPoint or Word file in this chat, get
+        its current version and exact editable fields.
+        Excel read_only.labels and read_only.calculated contain context and checked results.
+        Never edit them. Re-inspect the latest version after saving to verify totals.
+        For '이 문서', use the open file's
         format. For '만들어 준 엑셀' use xlsx. Omit filename if unique. For a slide or
         Korean report use its 1-based page. Do not use a workspace file or generate a copy.
         For PDF export set metadata_only=true to check the version and PDF support.

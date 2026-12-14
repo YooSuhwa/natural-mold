@@ -257,3 +257,22 @@ def checked_sheet_edit(a: dict, b: dict, changes: list[dict], after: bytes) -> b
         after = out.getvalue()
     office_checks.check_office(after, "xlsx")
     return after
+
+
+def sheet_context(data: bytes) -> dict:
+    """Labels and checked formula results never participate in edit indexing."""
+    from app.services.document_studio import workbook
+
+    parts = office_checks.check_office(data, "xlsx")
+    if workbook.is_dashboard(parts):
+        return {}
+    name, values, formulas = office_checks.sheet_values(parts)
+    return {
+        "sheet": name,
+        "labels": {
+            k: v[:160]
+            for k, v in values.items()
+            if v and k not in formulas and not INTEGER.fullmatch(v)
+        },
+        "calculated": {k: {"formula": f, "value": values[k]} for k, f in formulas.items()},
+    }

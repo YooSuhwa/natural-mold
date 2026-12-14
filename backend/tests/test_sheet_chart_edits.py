@@ -142,3 +142,15 @@ def test_repair_only_stale_ratio_cache_after_numeric_cell_edit():
     assert cells["G6"] == "0.9"
     with pytest.raises(ValueError, match="Stale formula"):
         office_fields.verify_sheet(source, workbook(108, "0.8", ""), change)
+
+
+def test_read_only_sheet_context_includes_labels_and_verified_caches_without_edit_indexes():
+    data = package()
+    context = office_fields.sheet_context(data)
+    assert context["labels"]["A2"] == "서울"
+    assert context["calculated"]["D5"] == {"formula": "SUM(D2:D4)", "value": "241000"}
+    assert all(
+        f["address"] not in context["calculated"] for f in office_fields.fields(data, "xlsx")
+    )
+    with pytest.raises(ValueError, match="Stale formula"):
+        office_fields.sheet_context(package(total=10))

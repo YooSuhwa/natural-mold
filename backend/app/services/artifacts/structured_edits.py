@@ -82,12 +82,20 @@ async def read(artifact: ConversationArtifact, data: bytes) -> list[dict]:
 
 
 async def targets(
-    db: AsyncSession, context: OrgContext, artifact_id: uuid.UUID, version_id: uuid.UUID
+    db: AsyncSession,
+    context: OrgContext,
+    artifact_id: uuid.UUID,
+    version_id: uuid.UUID,
+    *,
+    include_sheet_context: bool = False,
 ) -> dict:
     item = await proposals.source(db, context, artifact_id)
     engine(item)
     base = await file_proposals.read_base(db, item, version_id, item.sha256)
-    return {"version_id": version_id, "sha256": item.sha256, "fields": await read(item, base)}
+    result = {"version_id": version_id, "sha256": item.sha256, "fields": await read(item, base)}
+    if include_sheet_context and item.extension == "xlsx":
+        result["read_only"] = await asyncio.to_thread(office_fields.sheet_context, base)
+    return result
 
 
 async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> bytes:

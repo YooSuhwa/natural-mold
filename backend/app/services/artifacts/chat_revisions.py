@@ -114,7 +114,9 @@ async def inspect(
             },
             ensure_ascii=False,
         )
-    result = await structured_edits.targets(db, ctx, item.id, item.current_version_id)
+    result = await structured_edits.targets(
+        db, ctx, item.id, item.current_version_id, include_sheet_context=fmt == "xlsx"
+    )
     base = await proposals.version(db, item, item.current_version_id)
     fields = [
         f
@@ -130,7 +132,13 @@ async def inspect(
         "version": base.version_number,
         "fields": fields,
     }
+    if result.get("read_only"):
+        data["read_only"] = result["read_only"]
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    if len(text) > 24000 and "read_only" in data:
+        data.pop("read_only")
+        data["read_only_omitted"] = True
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     if len(text) > 24000:
         return json.dumps(
             {
