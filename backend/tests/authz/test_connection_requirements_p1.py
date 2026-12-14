@@ -188,7 +188,9 @@ async def test_a_refused_mcp_refresh_hides_the_provider_text(
 ) -> None:
     agent = await shared_agent(db)
     server = await per_user_server(db, agent)
-    await bind(db, CALLER, "mcp_server", server.id, await secret(db, CALLER, "tok"))
+    server.credential_definition_key = "mcp_oauth2"
+    oauth = await secret(db, CALLER, "tok", definition_key="mcp_oauth2")
+    await bind(db, CALLER, "mcp_server", server.id, oauth)
     raw = "invalid_grant: refresh token revoked at provider"
 
     async def refused(*_: object, **__: object) -> ResolvedMcpAuth:

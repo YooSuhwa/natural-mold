@@ -488,3 +488,88 @@ async def test_the_oauth_callback_asks_for_a_check_after_its_commit(
     assert response.status_code == 200
     asked = await _reload(db, mine)
     assert (asked.status, asked.check_seq) == ("verifying", 1)
+
+
+@pytest.mark.parametrize(
+    ("definition_key", "values", "connect_kind"),
+    [
+        ("http_bearer", {"token": "refused"}, "api_key"),
+        ("mcp_secret", {"secret": "refused"}, "api_key"),
+    ],
+)
+async def test_a_refused_mcp_key_stays_a_key_card_after_the_check(
+    client: AsyncClient,
+    db: AsyncSession,
+    definition_key: str,
+    values: dict[str, Any],
+    connect_kind: str,
+) -> None:
+    """2-5, the card table (expiredKey): a bound MCP key the provider refused (``auth_needed``)
+    is still unresolved at the check, and the requirement the check keeps tells the card to
+    register the key again, not to sign in."""
+    conversation_id = await seed_conversation_with_agent()
+    conversation = await db.get_one(Conversation, conversation_id)
+    server = McpServer(
+        user_id=TEST_USER_ID,
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+        name="search",
+        transport="streamable_http",
+        url="https://mcp.example.test",
+        credential_mode="per_user",
+        credential_definition_key=definition_key,
+    )
+    db.add(server)
+    await db.flush()
+    mcp_tool = McpTool(server_id=server.id, name="search-tool", input_schema={})
+    db.add(mcp_tool)
+    credential = Credential(
+        user_id=TEST_USER_ID,
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+        scope="personal",
+        definition_key=definition_key,
+        name="Search key",
+        data_encrypted="x",
+        key_id="k1",
+        status="auth_needed",
+    )
+    db.add(credential)
+    await db.flush()
+    await tenant_encryption.seal(credential, values, db=db)
+    db.add(
+        ResourceCredentialBinding(
+            org_id=TEST_ORG_ID,
+            tenant_id=TEST_TENANT_ID,
+            user_id=TEST_USER_ID,
+            resource_type="mcp_server",
+            resource_id=server.id,
+            credential_id=credential.id,
+        )
+    )
+    db.add(AgentMcpToolLink(agent_id=conversation.agent_id, mcp_tool_id=mcp_tool.id, required=True))
+    await db.commit()
+    refused = requirements.requirement(
+        reason="expired",
+        resource_type="mcp_server",
+        resource_id=server.id,
+        resource_name=server.name,
+        subject_user_id=TEST_USER_ID,
+        requester_user_id=TEST_USER_ID,
+        connect_kind="api_key",
+        tool_names=["search-tool"],
+        credential_id=credential.id,
+        definition_key=definition_key,
+    )
+    wait = await _wait(db, conversation_id, [refused], status="verifying")
+
+    await job.check_due_tool_connection_waits()
+
+    checked = await _reload(db, wait)
+    assert (checked.status, checked.last_outcome) == ("waiting", "unresolved")
+    (item,) = checked.requirements
+    assert (item["reason"], item["connect"]["kind"]) == ("expired", connect_kind)
+    body = (
+        await client.get(f"/api/conversations/{conversation_id}/tool-connection-waits/{wait.id}")
+    ).json()
+    assert [entry["connect"]["kind"] for entry in body["requirements"]] == [connect_kind]

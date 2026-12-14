@@ -219,8 +219,10 @@ def from_mcp_auth(
     phase: Phase = "admission",
     resource_type: str = "mcp_server",
 ) -> dict[str, Any] | None:
-    """A failed MCP token refresh (``resource_type="tool"``: a built-in tool's, 3-5). A
-    company credential (no owner) is not a requirement."""
+    """A failed MCP token refresh or a bound credential that is not ``active``
+    (``resource_type="tool"``: a built-in tool's, 3-5): signing in again for an OAuth
+    definition, registering the key again for a key (``kind_for_definition``). A company
+    credential (no owner) is not a requirement."""
 
     if credential_user_id is None and not transient:
         return None
@@ -231,7 +233,7 @@ def from_mcp_auth(
         resource_name=server_name,
         subject_user_id=credential_user_id,
         requester_user_id=requester_user_id,
-        connect_kind="none" if transient else "oauth",
+        connect_kind="none" if transient else kind_for_definition(definition_key),
         phase=phase,
         required=required,
         tool_names=tool_names,
