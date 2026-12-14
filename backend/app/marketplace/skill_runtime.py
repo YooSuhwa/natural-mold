@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from app.agent_runtime.runtime_config import _DATA_DIR
+from app.marketplace.document_skills import DOCUMENT_STUDIOS
 from app.storage.paths import run_data_path_or_none
 
 logger = logging.getLogger(__name__)
@@ -296,19 +297,18 @@ def build_skill_runtime_context(
 
     from functools import partial
 
-    from app.services.document_studio import SKILLS
-
     publisher = None
     script = None
     studio_publishers = {}
-    if SKILLS.keys() & descriptors.keys():
+    studios = DOCUMENT_STUDIOS.keys() & descriptors.keys()
+    if studios:
         from app.services import verified_skill
         from app.services.document_studio import publish
 
         cid = _uuid_or_none(cfg.thread_id)
         actor = _uuid_or_none(cfg.credential_subject_user_id or cfg.user_id)
         if cid and actor == cfg.org_context.user_id and cfg.room_execution is None:
-            for slug in SKILLS.keys() & descriptors.keys():
+            for slug in studios:
                 if publish.enabled(slug):
                     studio_publishers[slug] = partial(publish.publish, cfg.org_context, cid, slug)
                     script = verified_skill.SCRIPT

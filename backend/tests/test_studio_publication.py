@@ -233,3 +233,36 @@ async def test_only_enabled_studios_are_seeded_and_reuse_the_pinned_reader(
         assert (
             resolve_data_path(ver.storage_path) / "scripts/prepare.py"
         ).read_bytes() == SCRIPT.read_bytes()
+
+
+@pytest.mark.parametrize("scope", ["private", "room", "different_actor"])
+def test_studio_publishers_belong_only_to_private_chat_initiator(enabled, scope):
+    from unittest.mock import Mock
+
+    from app.authz.room_execution_context import RoomExecutionContext
+    from app.marketplace.skill_runtime import build_skill_runtime_context
+    from tests.test_runtime_isolation import (
+        _make_cfg,
+        _seed_skill_on_disk,
+        _skill_descriptor_dict,
+    )
+
+    cfg = _make_cfg(
+        thread_id=str(uuid.uuid4()),
+        user_id=str(TEST_USER_ID),
+        skills=[
+            _skill_descriptor_dict(uuid.uuid4(), slug, _seed_skill_on_disk(enabled, slug=slug))
+            for slug in SKILLS
+        ],
+    )
+    if scope == "room":
+        cfg.org_context = Mock(
+            spec=RoomExecutionContext, user_id=TEST_USER_ID, tenant_id=cfg.org_context.tenant_id
+        )
+        assert cfg.room_execution is not None
+    elif scope == "different_actor":
+        cfg.credential_subject_user_id = str(uuid.uuid4())
+    ctx = build_skill_runtime_context(cfg, data_dir=enabled)
+    assert set(ctx.descriptors) == SKILLS.keys()
+    assert set(ctx.studio_publishers) == (set(SKILLS) if scope == "private" else set())
+    assert ctx.requires_sandbox is (scope == "room")

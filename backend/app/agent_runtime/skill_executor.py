@@ -30,6 +30,7 @@ from app.agent_runtime.skill_executor_audit import (
 )
 from app.agent_runtime.skill_sandbox import SkillRunResult, SkillSandboxError
 from app.config import settings
+from app.marketplace.document_skills import DOCUMENT_STUDIOS
 from app.marketplace.skill_runtime import (
     ResolvedCredential,
     SkillRuntimeDescriptor,
@@ -286,9 +287,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             timeout_seconds=timeout_seconds,
         )
 
-        from app.services.document_studio import SKILLS
-
-        studio = descriptor.slug in SKILLS
+        studio = descriptor.slug in DOCUMENT_STUDIOS
         verified = studio or descriptor.slug == "verified-document"
         publisher = ctx.studio_publishers.get(descriptor.slug) if studio else ctx.document_publisher
         if verified and (

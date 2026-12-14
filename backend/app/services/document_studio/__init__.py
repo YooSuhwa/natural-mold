@@ -1,7 +1,5 @@
 """Private-chat workbooks, Hangul research reports and presentation briefs."""
 
-SKILLS = {
-    "xlsx-studio": "xlsx",
-    "hwpx-studio": "hwpx",
-    "pptx-studio": "pptx",
-}
+from app.marketplace.document_skills import DOCUMENT_STUDIOS as SKILLS
+
+__all__ = ["SKILLS"]
