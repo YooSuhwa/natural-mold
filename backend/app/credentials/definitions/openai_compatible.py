@@ -16,9 +16,7 @@ definition = CredentialDefinition(
     key="openai_compatible",
     display_name="OpenAI Compatible Endpoint",
     icon_id="plug",
-    documentation_url=(
-        "https://platform.openai.com/docs/api-reference/models/list"
-    ),
+    documentation_url=("https://platform.openai.com/docs/api-reference/models/list"),
     category="llm",
     properties=[
         FieldDef(
@@ -28,8 +26,7 @@ definition = CredentialDefinition(
             required=True,
             placeholder="https://your-host/v1",
             description=(
-                "Full URL up to and including the API version segment "
-                "(e.g. https://your-host/v1)."
+                "Full URL up to and including the API version segment (e.g. https://your-host/v1)."
             ),
         ),
         FieldDef(
@@ -39,9 +36,16 @@ definition = CredentialDefinition(
             required=False,
             type_options={"password": True},
             description=(
-                "Bearer token for the endpoint. Leave blank for unauthenticated "
-                "deployments."
+                "Bearer token for the endpoint. Leave blank for unauthenticated deployments."
             ),
+        ),
+        FieldDef(
+            name="image_model",
+            display_name="이미지 생성 모델 (선택)",
+            kind=FieldKind.STRING,
+            required=False,
+            placeholder="gpt-image-2",
+            description="비워 두면 기본 이미지 모델을 사용합니다.",
         ),
     ],
     authenticate=GenericAuth(

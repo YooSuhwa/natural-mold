@@ -32,12 +32,13 @@ IMAGE_SKILL_REQUIREMENTS: list[dict[str, Any]] = [
         "required": True,
         "label": "Image generation endpoint",
         "description": "OpenAI-compatible image generation endpoint.",
-        "fields": ["base_url", "api_key"],
+        "fields": ["base_url", "api_key", "image_model"],
         "injection": "env",
         "scope": "user",
         "env_map": {
             "base_url": "IMAGE_API_BASE_URL",
             "api_key": "IMAGE_API_KEY",
+            "image_model": "IMAGE_MODEL",
         },
     }
 ]
@@ -351,14 +352,14 @@ async def _seed_image_generation_skill(
     version = MarketplaceVersion(
         id=version_id,
         item_id=item.id,
-        version_label="0.1.0",
+        version_label="0.2.0",
         version_number=version_number,
         resource_type="skill",
         payload_kind="skill_package",
         payload={
             "kind": "package",
             "name": "image-generation",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "model": "auto",
             "model_defaults": {
                 "openai_compatible": "gpt-image-2",
@@ -371,7 +372,7 @@ async def _seed_image_generation_skill(
         size_bytes=total_bytes,
         credential_requirements=IMAGE_SKILL_REQUIREMENTS,
         execution_profile=IMAGE_SKILL_EXECUTION_PROFILE,
-        release_notes="Initial built-in image generation skill.",
+        release_notes="Use the image model selected for the bound endpoint when available.",
         source_path="image-generation",
         created_by=None,
     )

@@ -42,6 +42,10 @@ async def test_seed_default_image_skill_creates_system_marketplace_item(
     version = await db.get(MarketplaceVersion, item.latest_version_id)
     assert version is not None
     assert version.payload["name"] == "image-generation"
+    from app.credentials.definitions.openai_compatible import definition
+
+    field = next(item for item in definition.properties if item.name == "image_model")
+    assert not field.required
     assert version.payload["model"] == "auto"
     assert version.payload["model_defaults"] == {
         "openai_compatible": "gpt-image-2",
@@ -58,12 +62,13 @@ async def test_seed_default_image_skill_creates_system_marketplace_item(
             "required": True,
             "label": "Image generation endpoint",
             "description": "OpenAI-compatible image generation endpoint.",
-            "fields": ["base_url", "api_key"],
+            "fields": ["base_url", "api_key", "image_model"],
             "injection": "env",
             "scope": "user",
             "env_map": {
                 "base_url": "IMAGE_API_BASE_URL",
                 "api_key": "IMAGE_API_KEY",
+                "image_model": "IMAGE_MODEL",
             },
         }
     ]

@@ -1,7 +1,7 @@
 ---
 name: image-generation
 description: Use when the user asks to create, generate, draw, render, or make an image, illustration, thumbnail, logo, icon, scene, product mockup, or visual concept from text.
-version: 0.1.0
+version: 0.2.0
 ---
 
 # Image Generation
@@ -26,7 +26,7 @@ python scripts/generate_image.py --prompt "IMAGE_PROMPT" --aspect-ratio "1:1" --
 
 Use `--aspect-ratio` with one of `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `4:1`, `1:4`.
 Use `--image-size` with one of `512`, `1K`, `2K`, `4K`.
-Do not pass `--model` unless the user explicitly asks for a model. The script picks the default model from the bound OpenAI-compatible endpoint:
+Do not pass `--model` unless the user explicitly asks for a model. By default the script uses the image model configured on the bound endpoint. Never request, read or print any credential values. If no model was configured, the fallback depends on the endpoint.
 - OpenRouter (`openrouter.ai`): `openai/gpt-5.4-image-2` via `/chat/completions` with `modalities`.
 - Other OpenAI-compatible endpoints: `gpt-image-2` via `/images/generations`.
 
