@@ -8,7 +8,7 @@ from langchain.agents.middleware import AgentMiddleware
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.studio_turn import DraftOrder, respond
 from app.config import settings
-from app.tools.saved_documents import reference_tools, revision_tools
+from app.tools.saved_documents import draft_context, reference_tools, revision_tools
 
 
 class SavedDocumentMiddleware(AgentMiddleware):
@@ -28,9 +28,7 @@ class SavedDocumentMiddleware(AgentMiddleware):
             "compose_studio_draft",
             "execute_in_skill",
         }:
-            from app.services.document_studio.chat_draft import chat
-
-            with chat(self.thread_id, request.state.get("messages", ())):
+            with draft_context(self.thread_id, request.state.get("messages", ())):
                 return await handler(request)
         if request.tool_call.get("name") == "edit_file" and any(
             t.name == "read_studio_reference" for t in self.tools

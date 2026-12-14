@@ -94,6 +94,12 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
     return [inspect_saved_document, revise_saved_document, export_saved_pdf]
 
 
+def draft_context(thread_id: str, messages):
+    from app.services.document_studio.chat_draft import chat
+
+    return chat(thread_id, messages)
+
+
 def reference_tools(skills: list[dict] | None):
     if not document_engine.enabled("studio"):
         return []

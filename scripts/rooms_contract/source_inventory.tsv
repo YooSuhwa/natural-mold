@@ -1390,6 +1390,13 @@ services/ag_ui_historical_child_visibility.py	historical_child_visibility	len(su
 services/ag_ui_history_input_ids.py	_verified_inputs	Conversation.source.in_(('ui', 'draft'))	private-only
 services/ag_ui_history_input_ids.py	_verified_inputs	queued.source == 'chat'	private-only
 services/ag_ui_history_input_ids.py	_verified_inputs	run.source == 'chat'	private-only
+services/ag_ui_history_pages.py	HistoryWindow.select	any((r.id not in runs.branch_verified or r.run_source != 'CHAT' or (r.is_active and r.id != candidates[-1].id) for r in candidates))	private-read
+services/ag_ui_history_pages.py	HistoryWindow.select	i and pos > last and (pos > 0) and (candidates[pos].source != 'resume') and (candidates[pos - 1].status == 'completed') and (msg['role'] == 'user') and (msg.get('name') not in (STEER_AUTHOR, INBOX_STEER_AUTHOR)) and (entries[i - 1][1]['role'] == 'assistant') and (not entries[i - 1][1].get('toolCalls')) and entries[i - 1][1]['id'] and (len(msg['id']) <= 512)	private-read
+services/ag_ui_history_pages.py	HistoryWindow.select	not any((r.source == 'resume' for r in candidates))	private-read
+services/ag_ui_history_pages.py	HistoryWindow.select	r.id not in runs.branch_verified or r.run_source != 'CHAT' or (r.is_active and r.id != candidates[-1].id)	private-read
+services/ag_ui_history_pages.py	HistoryWindow.select	r.source == 'resume'	private-read
+services/ag_ui_history_pages.py	HistoryWindow.select	run.source == 'resume'	private-read
+services/ag_ui_history_pages.py	HistoryWindow.select	run.source not in ('start', 'chat') or run.parent_run_id is not None	private-read
 services/ag_ui_pending_checkpoint.py	_run_lineage	row.source != 'resume'	private-read
 services/ag_ui_pending_checkpoint.py	_run_lineage	seed.c.source == 'resume'	private-read
 services/ag_ui_pending_checkpoint.py	read_pending_checkpoint	agent_id is None or (run_source != 'resume' and predecessor is not None)	private-read
@@ -1414,6 +1421,7 @@ services/ag_ui_retry.py	_eligible_retry_input	ConversationRunInput.source == 'ch
 services/ag_ui_retry.py	_eligible_retry_input	status != 'failed' or active or source != 'chat' or (attribution not in (None, 'CHAT')) or (error in _REVIEW_REQUIRED) or partial or (await blocking_receipt_code(db, run_id) == 'recovery_effect_unconfirmed')	private-write
 services/ag_ui_retry.py	load_retry_start	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
 services/ag_ui_retry.py	load_retry_start	conversation.source == WORKFLOW_EDIT_SOURCE	private-write
+services/ag_ui_snapshot.py	load_ag_ui_snapshot	window is not None and include_display and (not requested) and (not public_run_id) and (after_checkpoint is None) and (conversation.source == 'ui') and (history.source == 'checkpoint') and (not history.has_branches) and history.checkpoint_id and (policy is None or policy.mode == 'off')	private-read
 services/ag_ui_snapshot.py	load_ag_ui_snapshot	after_checkpoint is not None and (target is None or target.run is None or target.run.status != 'completed' or target.run.is_active or (target.run.source not in ('start', 'chat')) or (target.run.run_source != 'CHAT') or (target.run.parent_run_id is not None) or target.artifacts or target.widget_bindings or (conversation.source != 'ui') or (conversation.agent_lifecycle_state == 'purged'))	private-read
 services/ag_ui_snapshot.py	load_ag_ui_snapshot	run.source != 'resume'	private-read
 services/ag_ui_snapshot_approval_decisions.py	match_approval_decisions	continuation is None or continuation.source != 'resume' or continuation.parent_run_id != item.parent_run_id or (item.parent_run_id not in runs)	private-read
@@ -1442,6 +1450,7 @@ services/ag_ui_start.py	accept_start	conversation.source == INDEPENDENT_JOB_SOUR
 services/ag_ui_start.py	accept_start	conversation.source == WORKFLOW_EDIT_SOURCE and parsed.operation == 'send'	private-write
 services/ag_ui_start.py	accept_start	conversation.source in DEDICATED_CHAT_SOURCES and (parsed.operation not in {'send', 'retry'} or parsed.attachment_ids or 'resource_context' in parsed.input_payload or (parsed.strategy == 'interrupt'))	private-write
 services/ag_ui_start_effects.py	apply_start_effects	conversation.source == 'draft'	private-write
+services/ag_ui_tool_continuations.py	_predecessors	prefixes and parent.source == 'resume'	private-read
 services/ag_ui_tool_continuations.py	_predecessors	current.source == 'resume' and current.parent_run_id and current.interrupt_id	private-read
 services/ag_ui_tool_continuations.py	read_tool_continuations	run.source != 'resume' or run.parent_run_id is None	private-read
 services/ag_ui_web_gate.py	prepare_web_intake	conversation.source not in ('ui', 'draft') or run_input.resume or operation not in ('send', 'retry')	web
