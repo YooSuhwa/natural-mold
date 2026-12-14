@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
+import { usePreviewPage } from '@/lib/hooks/use-preview-page'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
 import { DocumentPreviewShell, PageButtons } from './document-preview-shell'
 import { useArtifactArrayBuffer } from './use-artifact-binary'
@@ -49,7 +50,7 @@ export function HangulPages({
   binary: { data?: ArrayBuffer; isLoading?: boolean; error?: unknown }
 }) {
   const t = useTranslations('chat.rightRail.artifacts.documentPreview')
-  const [pageIndex, setPageIndex] = useState(0)
+  const [pageIndex, setPageIndex] = usePreviewPage()
   const [pageCount, setPageCount] = useState(0)
   const [pageUrl, setPageUrl] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
@@ -88,7 +89,7 @@ export function HangulPages({
       cancelled = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [binary.data, pageIndex])
+  }, [binary.data, pageIndex, setPageIndex])
 
   const error = binary.error instanceof Error ? binary.error.message : renderError
 
@@ -102,7 +103,7 @@ export function HangulPages({
         <PageButtons pageIndex={pageIndex} pageCount={pageCount || 1} setPageIndex={setPageIndex} />
       }
     >
-      <div className="max-h-[620px] overflow-auto bg-background p-3">
+      <div className="bg-background p-3">
         {pageUrl ? (
           <img
             src={pageUrl}

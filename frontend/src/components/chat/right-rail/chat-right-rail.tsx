@@ -19,6 +19,8 @@ import {
   CopyIcon,
   DownloadIcon,
   EyeIcon,
+  Maximize2Icon,
+  Minimize2Icon,
   MoreHorizontalIcon,
   RefreshCcwIcon,
   StarIcon,
@@ -101,8 +103,13 @@ export function ChatRightRail({ className, conversationId }: Props) {
     (splitParentWidth === null || splitParentWidth >= RIGHT_RAIL_WIDTH_MIN_PX + CHAT_MIN_WIDTH_PX)
   const maxWidth = clampRightRailWidth(RIGHT_RAIL_WIDTH_MAX_PX, splitParentWidth ?? undefined)
   const stableWidth = clampRightRailWidth(storedWidth, splitParentWidth ?? undefined)
+  const wide = state.mode === 'artifacts' && state.artifacts.wide && state.artifacts.view !== 'list'
   const effectiveWidth =
-    isOpen && isInlineRailAvailable ? Math.min(previewWidth ?? stableWidth, maxWidth) : 0
+    !isOpen || !isInlineRailAvailable
+      ? 0
+      : wide && splitParentWidth
+        ? Math.min(1280, splitParentWidth - CHAT_MIN_WIDTH_PX)
+        : Math.min(previewWidth ?? stableWidth, maxWidth)
   const isCollapsePreview = previewWidth !== null && previewWidth < RIGHT_RAIL_COLLAPSE_THRESHOLD_PX
   const overlay = state.mode === 'artifacts' && isOpen && !isInlineRailAvailable
   const rightRailStyle = useMemo<CSSProperties & { '--chat-right-rail-width': string }>(
@@ -176,7 +183,7 @@ export function ChatRightRail({ className, conversationId }: Props) {
         style={rightRailStyle}
         aria-hidden={!overlay && (!isOpen || !isInlineRailAvailable)}
       >
-        {isOpen && isInlineRailAvailable ? (
+        {isOpen && isInlineRailAvailable && !wide ? (
           <HorizontalResizeHandle
             ariaLabel={t('resizePanel')}
             className="absolute inset-y-0 left-0 z-20 hidden xl:flex"
@@ -472,6 +479,22 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
           onClick={handleRefresh}
         >
           <RefreshCcwIcon className="size-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="hidden xl:inline-flex"
+          aria-label={tArtifacts(payload.wide ? 'restoreWidth' : 'widePreview')}
+          title={tArtifacts(payload.wide ? 'restoreWidth' : 'widePreview')}
+          onClick={() =>
+            setRightRail({ mode: 'artifacts', artifacts: { ...payload, wide: !payload.wide } })
+          }
+        >
+          {payload.wide ? (
+            <Minimize2Icon className="size-4" />
+          ) : (
+            <Maximize2Icon className="size-4" />
+          )}
         </Button>
         <Button
           variant="ghost"

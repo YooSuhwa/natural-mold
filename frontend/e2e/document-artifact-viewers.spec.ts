@@ -856,8 +856,7 @@ test.describe('Document artifact viewers', () => {
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
     await expect(composer).toBeVisible({ timeout: UI_TIMEOUT_MS })
     await expect(composer).toBeEnabled({ timeout: UI_TIMEOUT_MS })
-    if (!name.endsWith('.md'))
-      await panel.getByRole('button', { name: '채팅에서 변환 요청하기' }).click()
+    if (!name.endsWith('.md')) await panel.getByRole('button', { name: '이 문서로 대화' }).click()
     const source = page.getByText('작업 문서 · ' + name + ' v' + version)
     await expect(source).toBeVisible()
     const run = await waitForAcceptedRunStart(page, setup.conversationId, () =>
@@ -2272,7 +2271,7 @@ test.describe('Document artifact viewers', () => {
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
     await expect(composer).toBeVisible({ timeout: UI_TIMEOUT_MS })
     await expect(composer).toBeEnabled({ timeout: UI_TIMEOUT_MS })
-    await panel.getByRole('button', { name: '채팅에서 변환 요청하기' }).click()
+    await panel.getByRole('button', { name: '이 문서로 대화' }).click()
     await expect(page.getByText('작업 문서 · quarterly-review.pdf v2')).toBeVisible()
     await waitForAcceptedRunStart(page, setup.conversationId, () =>
       sendMessage(page, 'E2E_WORKING_PDF 작업 중인 PDF를 Markdown으로 변환해 주세요.'),

@@ -20,6 +20,8 @@ const fields = {
   spreadsheet: [],
   presentation: [],
   patentDocument: [],
+  hangulReport: [],
+  documentPhoto: [],
   naver_search_blog: ['query'],
   naver_search_news: ['query'],
   naver_search_image: ['query'],
@@ -68,8 +70,14 @@ export function displayAction(
       case 'markdown-document':
       case 'docx-document':
         return describeTool('document', t)
+      case 'hwpx-studio':
+        return describeTool('hangulReport', t)
+      case 'image-generation':
+        return describeTool('documentPhoto', t)
+      case 'xlsx-studio':
       case 'xlsx-spreadsheet':
         return describeTool('spreadsheet', t)
+      case 'pptx-studio':
       case 'pptx-presentation':
         return describeTool('presentation', t)
       case 'patent-hwpx-generator':

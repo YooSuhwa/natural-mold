@@ -14,6 +14,7 @@ import {
   type OpenDocument,
 } from '@/lib/hooks/use-document-editor'
 import type { ArtifactSummary } from '@/lib/types'
+import { PreviewPageScope } from '@/lib/hooks/use-preview-page'
 
 type Props = {
   artifact: ArtifactSummary
@@ -65,7 +66,7 @@ export function DocumentPanel(props: Props) {
   const { target, artifact } = props
   if (!target) return props.children
   return (
-    <>
+    <PreviewPageScope key={JSON.stringify([target, artifact.id, !!props.upload])}>
       <ConvertDocument
         key={[target, artifact.id, artifact.version_id].join('/')}
         artifact={artifact}
@@ -73,7 +74,7 @@ export function DocumentPanel(props: Props) {
         upload={props.upload}
       />
       <EditPanel {...props} />
-    </>
+    </PreviewPageScope>
   )
 }
 

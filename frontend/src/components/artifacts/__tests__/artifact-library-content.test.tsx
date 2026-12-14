@@ -314,3 +314,54 @@ it('reopens the conversion receipt version even if the result already has a newe
     '/api/artifacts/copy/content?version_id=created',
   )
 })
+
+it('connects the displayed version only on request and shows which version chat follows', async () => {
+  const current = artifact({
+    display_name: '현황.xlsx',
+    extension: 'xlsx',
+    version_id: 'rev3',
+    version_number: 3,
+  })
+  const linked = {
+    generation: 5,
+    document: {
+      id: current.id,
+      name: current.display_name,
+      version_id: current.version_id,
+      version_number: 3,
+      policy: 'follow',
+      current: true,
+      edit_target_id: null,
+      proposal: null,
+    },
+  }
+  let requested: unknown
+  const url = '*/api/conversations/conversation-1/working-document'
+  server.use(
+    http.get('*/api/documents/capabilities', () =>
+      HttpResponse.json({
+        conversions: { xlsx: ['pdf'] },
+        formats: { xlsx: 'application/xlsx' },
+        read_v2: true,
+        editor_protocol: 1,
+        revisions: true,
+      }),
+    ),
+    http.get(url, () => HttpResponse.json(requested ? linked : { generation: 4, document: null })),
+    http.put(url, async ({ request }) => {
+      requested = await request.json()
+      return HttpResponse.json(linked)
+    }),
+  )
+  render(<ConvertDocument artifact={current} target={current.conversation_id} />)
+  const connect = await screen.findByRole('button', { name: '이 문서로 대화' })
+  expect(requested).toBeUndefined()
+  await userEvent.click(connect)
+  expect(await screen.findByRole('button', { name: '대화에 연결됨 · v3' })).toBeDisabled()
+  expect(requested).toEqual({
+    artifact_id: current.id,
+    pinned_version_id: 'rev3',
+    policy: 'follow',
+    expected_generation: 4,
+  })
+})

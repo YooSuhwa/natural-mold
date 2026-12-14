@@ -16,7 +16,7 @@ import {
 import { conversationKeys } from '@/lib/hooks/use-conversations'
 import type { ArtifactSummary } from '@/lib/types'
 
-type Field = {
+export type Field = {
   index: number
   value: string
 } & (
@@ -29,9 +29,17 @@ type Field = {
       thumbnail: string
     }
   | { kind: 'pdf'; page: number }
-  | { kind: 'cell'; table: number; row: number; column: number }
-  | { kind: 'word' | 'slide'; run: number; slide: number }
-  | { kind: 'number'; sheet: string; address: string }
+  | { kind: 'cell'; page?: number; table: number; row: number; column: number }
+  | { kind: 'word' | 'slide'; run: number; slide: number; role?: 'title' }
+  | { kind: 'number'; sheet: string; address: string; label?: string }
+  | { kind: 'total'; sheet: string }
+  | {
+      kind: 'alignment'
+      table: number
+      page: number
+      label: string
+      options: ('LEFT' | 'RIGHT' | 'CENTER')[]
+    }
 )
 type Draft = { id: string; version_id: string; sha256: string; fields: Field[] }
 export type Props = {

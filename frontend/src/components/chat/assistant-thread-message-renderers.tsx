@@ -197,6 +197,9 @@ function AssistantMessage() {
     (s) => s.message?.metadata?.custom?.gateNotice as ConversationGateNotice | undefined,
   )
   const hasMessageContent = useAuiState((s) => Boolean(s.message?.content.length))
+  const hasAnswer = useAuiState((s) =>
+    s.message?.content.some((part) => part.type === 'text' && part.text.trim().length > 0),
+  )
   const liveSteerIds = useContext(AgUiSteerMessageContext)
   const steer = useAuiState((s) => isSteerBubble(s.message, liveSteerIds))
   const position = useAuiState((s) =>
@@ -267,7 +270,9 @@ function AssistantMessage() {
           <>
             <AssistantMessageParts />
             <AssistantArtifactCards />
-            {!readOnlyConversation && storedId && <MessageEvidence messageId={storedId} />}
+            {!readOnlyConversation && hasAnswer && storedId && (
+              <MessageEvidence messageId={storedId} />
+            )}
             <AssistantCompactionMarker />
             {position !== 'earlier' && <MessageRunSummary showTokenUsage={position === 'final'} />}
           </>

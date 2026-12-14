@@ -201,6 +201,39 @@ describe('ChatRightRail', () => {
     expect(detail.mock.calls.every(([id]) => id === 'conversation-1')).toBe(true)
   })
 
+  it('widens a preview without covering the chat or changing its saved panel width', () => {
+    const store = createStore()
+    store.set(chatRightRailWidthAtom, 450)
+    store.set(chatArtifactsAtom, {
+      'conversation-1': {
+        items: [artifact({ id: 'report', display_name: 'report.xlsx', extension: 'xlsx' })],
+        selectedArtifactId: 'report',
+      },
+    })
+    store.set(chatRightRailAtom, {
+      mode: 'artifacts',
+      artifacts: {
+        conversationId: 'conversation-1',
+        selectedArtifactId: 'report',
+        view: 'preview',
+      },
+    })
+    const { container } = render(
+      <Provider store={store}>
+        <div data-testid="rail-split-parent">
+          <ChatRightRail conversationId="conversation-1" />
+        </div>
+      </Provider>,
+    )
+    const aside = container.querySelector('aside')
+    fireEvent.click(screen.getByRole('button', { name: '문서 넓게 보기' }))
+    expect(aside).toHaveStyle({ '--chat-right-rail-width': '846px' })
+    expect(store.get(chatRightRailWidthAtom)).toBe(450)
+    expect(screen.queryByRole('separator')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '이전 너비로 돌아가기' }))
+    expect(aside).toHaveStyle({ '--chat-right-rail-width': '450px' })
+  })
+
   it('uses the selected file name as the artifact preview title', () => {
     const store = createStore()
     store.set(chatArtifactsAtom, {

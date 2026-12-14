@@ -66,11 +66,14 @@ export function shouldFileToolDefaultExpand({
   label,
   status,
   hasPreview,
+  filePath,
 }: {
   label: string
   status: PillStatus
   hasPreview: boolean
+  filePath?: string
 }): boolean {
+  if (filePath?.split('/').includes('.moldy-work')) return status === 'error' && hasPreview
   if (label === 'Read') return status === 'error' && hasPreview
   return status !== 'loading' && hasPreview
 }
@@ -213,6 +216,7 @@ function FileToolPill({
         label,
         status,
         hasPreview: Boolean(children),
+        filePath,
       })}
     >
       {children}

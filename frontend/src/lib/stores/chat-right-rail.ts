@@ -39,6 +39,7 @@ export interface ArtifactsPayload {
   selectedArtifactId?: string | null
   view?: 'list' | 'preview'
   previewMode?: 'preview' | 'code'
+  wide?: boolean
 }
 
 export type RightRailState =

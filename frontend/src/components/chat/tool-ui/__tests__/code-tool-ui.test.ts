@@ -15,15 +15,15 @@ vi.mock('next-intl', () => ({
 }))
 
 type EditToolRenderer = (props: {
-    readonly args: {
-      readonly file_path?: string
-      readonly path?: string
-      readonly old_string?: string
-      readonly new_string?: string
-    }
-    readonly result: unknown
-    readonly status: { readonly type: string }
-  }) => ReactNode
+  readonly args: {
+    readonly file_path?: string
+    readonly path?: string
+    readonly old_string?: string
+    readonly new_string?: string
+  }
+  readonly result: unknown
+  readonly status: { readonly type: string }
+}) => ReactNode
 
 const renderEditTool = EditFileToolUI as unknown as EditToolRenderer
 
@@ -105,4 +105,16 @@ describe('code tool UI expansion policy', () => {
     expect(isWriteFileUnavailable('Error: read_file is not a valid tool')).toBe(false)
     expect(isWriteFileUnavailable('wrote /conversations/thread/report.md')).toBe(false)
   })
+})
+
+it('keeps working drafts closed while ordinary files and failures stay reviewable', () => {
+  const args = {
+    label: 'Write',
+    filePath: '/conversations/123/.moldy-work/analysis.json',
+    status: 'success' as const,
+    hasPreview: true,
+  }
+  expect(shouldFileToolDefaultExpand(args)).toBe(false)
+  expect(shouldFileToolDefaultExpand({ ...args, status: 'error' })).toBe(true)
+  expect(shouldFileToolDefaultExpand({ ...args, filePath: '/report.json' })).toBe(true)
 })

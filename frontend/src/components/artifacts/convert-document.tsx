@@ -13,20 +13,26 @@ import { DialogShell } from '@/components/shared/dialog-shell'
 import { ArtifactPreview } from '@/components/chat/artifacts/artifact-preview'
 import type { ArtifactSummary } from '@/lib/types'
 
-function BindForConversion({ cid, artifact }: { cid: string; artifact: ArtifactSummary }) {
+function ConnectDocument({ cid, artifact }: { cid: string; artifact: ArtifactSummary }) {
   const t = useTranslations('chat.documentRevision')
-  const { loaded, action } = useWorkingDocument(cid)
+  const { loaded, action, doc } = useWorkingDocument(cid)
   if (!loaded || !artifact.version_id) return null
   const version = artifact.version_id
+  const connected =
+    doc?.id === artifact.id &&
+    doc.version_id === version &&
+    doc.current &&
+    doc.policy === 'follow' &&
+    !doc.edit_target_id
   return (
     <>
       <Button
         size="sm"
         variant="outline"
-        disabled={action.isPending}
+        disabled={action.isPending || connected}
         onClick={() => action.mutate({ id: artifact.id, version_id: version })}
       >
-        {t('useForConversion')}
+        {connected ? t('connectedVersion', { number: doc.version_number }) : t('useInChat')}
       </Button>
       {action.isError && <span role="alert">{t('conflict')}</span>}
     </>
@@ -74,7 +80,7 @@ export function ConvertDocument({
         caps?.read_v2 &&
         (ext === 'pdf' ||
           (['hwpx', 'hwp', 'xlsx', 'docx', 'pptx'].includes(ext) && caps.formats[ext])) && (
-          <BindForConversion cid={target} artifact={artifact} />
+          <ConnectDocument cid={target} artifact={artifact} />
         )}
       {open && (
         <DialogShell

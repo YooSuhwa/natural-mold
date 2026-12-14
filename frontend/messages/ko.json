@@ -3038,10 +3038,28 @@
       "downloadConversion": "변환본 다운로드",
       "openConversion": "변환본 열기",
       "openConversionSource": "변환 전 문서 열기",
-      "useForConversion": "채팅에서 변환 요청하기",
+      "useInChat": "이 문서로 대화",
+      "connectedVersion": "대화에 연결됨 · v{number}",
       "reviewConversion": "변환 검토",
       "editFields": "항목 편집",
       "fieldHelp": "수정할 항목을 최대 20개까지 바꾼 뒤 변경 내용을 검토해 주세요.",
+      "findField": "위치, 항목 또는 내용 검색",
+      "noMatchingFields": "일치하는 항목이 없습니다. 다른 검색어를 입력해 주세요.",
+      "fieldCount": "전체 {total}개 중 {shown}개",
+      "pageTable": "{page}쪽 · 표 {table}",
+      "pageCell": "{page}쪽 · 표 {table} · {row}행 {column}열",
+      "changeAlignment": "{location} · 본문 정렬",
+      "slideHeading": "슬라이드 {slide} · 제목",
+      "totalRow": "{sheet} · 합계 행",
+      "justifyLeft": "왼쪽",
+      "justifyRight": "오른쪽",
+      "justifyCenter": "가운데",
+      "showTotal": "표시",
+      "hideTotal": "숨김",
+      "moreThanLimit": "한 번에 20개까지 수정할 수 있습니다.",
+      "invalidCellValue": "이 항목에는 0부터 999999까지 정수를 입력해 주세요.",
+      "fieldTextLimit": "이 항목은 {count}자까지 저장할 수 있어요. 문구를 줄여 주세요.",
+      "reviewCount": "{count}개 변경",
       "cellAddress": "표 {table} · {row}행 {column}열",
       "emptyCell": "빈 칸",
       "editSource": "원문 편집",
@@ -3994,6 +4012,8 @@
         "copied": "복사됨",
         "openMenu": "파일 메뉴 열기",
         "refreshPreview": "미리보기 새로고침",
+        "widePreview": "문서 넓게 보기",
+        "restoreWidth": "이전 너비로 돌아가기",
         "sourceUnavailable": "이 파일은 코드 보기로 열 수 없습니다.",
         "imagePreview": "이미지 미리보기",
         "pdfPreviewTitle": "{name} PDF 미리보기",
@@ -4533,6 +4553,14 @@
         "presentation": {
           "name": "발표 자료 만들기",
           "description": "요청한 내용을 발표용 슬라이드로 만들어요."
+        },
+        "hangulReport": {
+          "name": "한글 보고서 만들기",
+          "description": "조사 자료와 최신 분석표로 한글 보고서를 만들어요."
+        },
+        "documentPhoto": {
+          "name": "이미지 만들기",
+          "description": "연결한 이미지 모델에 요청한 장면을 전달해요."
         },
         "patentDocument": {
           "name": "특허 문서 만들기",

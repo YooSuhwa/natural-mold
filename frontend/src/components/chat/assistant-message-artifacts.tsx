@@ -6,7 +6,10 @@ import { useTranslations } from 'next-intl'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { CompactionSummary } from '@/components/chat/compaction-summary'
 import { useChatConversationId } from '@/components/chat/conversation-context'
-import { selectMessageArtifactsFromMessage } from '@/components/chat/message-artifact-metadata'
+import {
+  lastLinkedFiles,
+  selectMessageArtifactsFromMessage,
+} from '@/components/chat/message-artifact-metadata'
 import { useRecordArtifactOpened } from '@/lib/hooks/use-artifact-library'
 import { selectChatArtifactAtom } from '@/lib/stores/chat-artifacts'
 import {
@@ -17,13 +20,21 @@ import {
 import { sourceMessageIdFromThreadMessageId } from '@/lib/chat/langgraph-runtime/message-list'
 import type { ArtifactSummary } from '@/lib/types'
 import { isRecord } from '@/lib/chat/langgraph-runtime/usage-normalization'
-import { useAgUiMessageActivity } from '@/lib/ag-ui/activity-context'
-import { mergeActivityFiles } from '@/lib/ag-ui/activity-projection'
+import { useAgUiMessageActivity, useMoldyAgUiActivities } from '@/lib/ag-ui/activity-context'
+import { mergeActivityFiles, messageActivityPresentation } from '@/lib/ag-ui/activity-projection'
 
 function useMessageArtifacts(): readonly ArtifactSummary[] {
   const activity = useAgUiMessageActivity()
+  const scope = useMoldyAgUiActivities()
   const saved = useAuiState((s) => selectMessageArtifactsFromMessage(s.message))
-  return mergeActivityFiles(saved, activity?.fileEvents)
+  const files = mergeActivityFiles(saved, activity?.fileEvents)
+  const messages = useAuiState((s) => (files.length ? s.thread.messages : null))
+  const index = useAuiState((s) => s.message.index)
+  if (!messages) return files
+  return lastLinkedFiles(files, messages, index, (message) => {
+    const later = scope && messageActivityPresentation(scope.index, message, scope.conversationId)
+    return mergeActivityFiles(selectMessageArtifactsFromMessage(message), later?.fileEvents)
+  })
 }
 
 export function AssistantCompactionMarker() {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { startSlideViewer } from '@/lib/api/slide-preview'
+import { usePreviewPage } from './use-preview-page'
 
 const isolated = process.env.NEXT_PUBLIC_MOLDY_SLIDES === 'true'
 type Viewer = import('pptxviewjs').PPTXViewer | ReturnType<typeof startSlideViewer>
@@ -8,7 +9,8 @@ export function usePptxViewer(bytes: ArrayBuffer | undefined) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const frameRef = useRef<HTMLIFrameElement | null>(null)
   const viewerRef = useRef<Viewer | null>(null)
-  const [slideIndex, setSlideIndex] = useState(0)
+  const [slideIndex, setSlideIndex] = usePreviewPage()
+  const [openingSlide] = useState(slideIndex)
   const [slideCount, setSlideCount] = useState(0)
   const [renderError, setRenderError] = useState<string | null>(null)
   const [isRendering, setIsRendering] = useState(false)
@@ -26,8 +28,11 @@ export function usePptxViewer(bytes: ArrayBuffer | undefined) {
           viewer = startSlideViewer(frameRef.current, bytes, canvasRef.current)
           const total = await viewer.load()
           if (cancelled) return
+          const index = Math.min(openingSlide, total - 1)
+          if (index > 0) await viewer.goToSlide(index)
+          if (cancelled) return
           viewerRef.current = viewer
-          setSlideIndex(0)
+          setSlideIndex(index)
           setSlideCount(total)
           return
         }
@@ -47,8 +52,9 @@ export function usePptxViewer(bytes: ArrayBuffer | undefined) {
         viewerRef.current = viewer
         const total = Math.max(1, viewer.getSlideCount())
         setSlideCount(total)
-        setSlideIndex(0)
-        await viewer.renderSlide(0, canvasRef.current)
+        const index = Math.min(openingSlide, total - 1)
+        setSlideIndex(index)
+        await viewer.renderSlide(index, canvasRef.current)
       } catch (error) {
         if (!cancelled) setRenderError(error instanceof Error ? error.message : String(error))
       } finally {
@@ -60,7 +66,7 @@ export function usePptxViewer(bytes: ArrayBuffer | undefined) {
       viewer?.destroy()
       if (viewerRef.current === viewer) viewerRef.current = null
     }
-  }, [bytes])
+  }, [bytes, openingSlide, setSlideIndex])
 
   async function goToSlide(nextIndex: number) {
     if (!canvasRef.current || !viewerRef.current) return

@@ -3038,10 +3038,28 @@
       "downloadConversion": "Download converted file",
       "openConversion": "Open converted file",
       "openConversionSource": "Open original file",
-      "useForConversion": "Use for conversion in chat",
+      "useInChat": "Use in chat",
+      "connectedVersion": "Connected to chat · v{number}",
       "reviewConversion": "Review conversion",
       "editFields": "Edit fields",
       "fieldHelp": "Edit up to 20 fields and review your changes.",
+      "findField": "Find a position, field or value",
+      "noMatchingFields": "No matching fields. Try another search.",
+      "fieldCount": "Showing {shown} of {total}",
+      "pageTable": "Page {page} · table {table}",
+      "pageCell": "Page {page} · table {table} · row {row}, column {column}",
+      "changeAlignment": "{location} · body alignment",
+      "slideHeading": "Slide {slide} · title",
+      "totalRow": "{sheet} · total row",
+      "justifyLeft": "Left",
+      "justifyRight": "Right",
+      "justifyCenter": "Center",
+      "showTotal": "Show",
+      "hideTotal": "Hide",
+      "moreThanLimit": "You can change up to 20 fields at a time.",
+      "invalidCellValue": "Enter a whole number between 0 and 999999.",
+      "fieldTextLimit": "Shorten the text to {count} characters or fewer to save this field.",
+      "reviewCount": "{count} changed",
       "cellAddress": "Table {table} · row {row}, column {column}",
       "emptyCell": "Empty",
       "editSource": "Edit source",
@@ -3994,6 +4012,8 @@
         "copied": "Copied",
         "openMenu": "Open file menu",
         "refreshPreview": "Refresh preview",
+        "widePreview": "Widen document preview",
+        "restoreWidth": "Restore previous width",
         "sourceUnavailable": "This file cannot be opened in code view.",
         "imagePreview": "Image preview",
         "pdfPreviewTitle": "{name} PDF preview",
@@ -4533,6 +4553,14 @@
         "presentation": {
           "name": "Create a presentation",
           "description": "Create slides from the requested content."
+        },
+        "hangulReport": {
+          "name": "Create a Hangul report",
+          "description": "Use the research and the latest workbook to create a Hangul report."
+        },
+        "documentPhoto": {
+          "name": "Generate an image",
+          "description": "Send the requested scene to the connected image model."
         },
         "patentDocument": {
           "name": "Create a patent document",
