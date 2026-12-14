@@ -110,8 +110,15 @@ def test_saved_documents_are_private_and_writes_always_require_approval(monkeypa
     monkeypatch.setattr(chat.settings, "document_editor_enabled", True)
     run = str(uuid4())
     layers, rules = chat.tools_for(cfg, run, False, None)
-    assert {t.name for t in layers[0].tools} == {"inspect_saved_document", "revise_saved_document"}
-    assert rules == {"revise_saved_document": {"allowed_decisions": ["approve", "reject"]}}
+    assert {t.name for t in layers[0].tools} == {
+        "inspect_saved_document",
+        "revise_saved_document",
+        "export_saved_pdf",
+    }
+    assert rules == {
+        name: {"allowed_decisions": ["approve", "reject"]}
+        for name in ("revise_saved_document", "export_saved_pdf")
+    }
     assert not chat.enabled_for(cfg, run, True)
     assert not chat.enabled_for(cfg, None, False)
     for attr, disallowed in (
@@ -131,3 +138,50 @@ def test_saved_documents_are_private_and_writes_always_require_approval(monkeypa
         setattr(cfg, attr, disallowed)
         assert not chat.enabled_for(cfg, run, False)
         setattr(cfg, attr, old)
+
+
+@pytest.mark.asyncio
+async def test_pdf_uses_pinned_chat_version_and_rechecks_run_before_publishing(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+
+    from app.services.artifacts import chat_revisions as chat
+
+    db, ctx, cid, run = MagicMock(), MagicMock(), uuid4(), uuid4()
+    version, aid = uuid4(), uuid4()
+    item = SimpleNamespace(id=aid, display_name="운행.hwpx", current_version_id=version)
+    monkeypatch.setattr(chat, "active", AsyncMock(return_value=[]))
+    monkeypatch.setattr(chat, "find_one", AsyncMock(return_value=item))
+    monkeypatch.setattr(
+        chat.proposals, "version", AsyncMock(return_value=SimpleNamespace(sha256="a" * 64))
+    )
+    monkeypatch.setattr(chat.conversions, "targets", lambda ext: ["pdf"])
+    requests = []
+
+    async def convert(db, ctx, body, *, verify_run):
+        await verify_run()
+        requests.append(body)
+
+    monkeypatch.setattr(chat.conversions, "convert", convert)
+    args = db, ctx, cid, run, item.display_name
+    with pytest.raises(ValueError, match="version changed"):
+        await chat.export_pdf(*args, uuid4())
+    assert not requests
+    for _ in range(2):
+        assert await chat.export_pdf(*args, version) == "운행.pdf"
+    body, replay = requests
+    assert body == replay
+    assert body.target_conversation_id == cid
+    assert body.source_id == aid and body.source_version_id == version
+    assert body.source_sha256 == "a" * 64 and body.target_format == "pdf"
+
+    async def canceled(*args, lock=False):
+        if lock:
+            raise ValueError("inactive")
+        return []
+
+    monkeypatch.setattr(chat, "active", canceled)
+    with pytest.raises(ValueError, match="inactive"):
+        await chat.export_pdf(*args, version)
+    assert len(requests) == 2

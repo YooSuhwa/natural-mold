@@ -7,6 +7,7 @@ import io
 import json
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Literal
 
@@ -346,7 +347,13 @@ async def cancel(
     return True
 
 
-async def convert(db: AsyncSession, context: OrgContext, body: Conversion):
+async def convert(
+    db: AsyncSession,
+    context: OrgContext,
+    body: Conversion,
+    *,
+    verify_run: Callable[[], Awaitable[None]] | None = None,
+):
     target = body.target_format
     metadata = {
         "source_kind": body.source,
@@ -400,6 +407,8 @@ async def convert(db: AsyncSession, context: OrgContext, body: Conversion):
     metadata["engine"] = engine_id(ext, target)
 
     async def check():
+        if verify_run:
+            await verify_run()
         await ensure_active()
         if await load(True) != (original, ext, data, resources) or metadata["engine"] != engine_id(
             ext, target

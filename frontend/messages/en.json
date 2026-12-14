@@ -4584,6 +4584,10 @@
           "name": "Inspect document",
           "description": "Check the saved version and editable fields in this conversation."
         },
+        "export_saved_pdf": {
+          "name": "Export as PDF",
+          "description": "Approval saves a separate PDF. Line breaks and pagination may change."
+        },
         "revise_saved_document": {
           "name": "Revise document",
           "description": "Approval saves a new version and keeps the previous one."

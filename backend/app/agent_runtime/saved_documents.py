@@ -46,4 +46,8 @@ def tools_for(cfg: AgentConfig, run_id: str | None, trigger: bool, policy: Any):
         return [], policy
     tools.extend(reference_tools(getattr(cfg, "agent_skills", None)))
     layer = SavedDocumentMiddleware(tools)
-    return [layer], True if policy is True else {**(policy or {}), EDIT: RULE}
+    return [layer], True if policy is True else {
+        **(policy or {}),
+        EDIT: RULE,
+        "export_saved_pdf": RULE,
+    }

@@ -16,7 +16,7 @@ from app.authz.private_actor import require_private_actor
 from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
 from app.models.conversation_run import ConversationRun
 from app.schemas.document_editing import EditorInput
-from app.services.artifacts import document_order, proposals, structured_edits
+from app.services.artifacts import conversions, document_order, proposals, structured_edits
 
 Format = Literal["xlsx", "hwpx", "pptx", "docx"]
 
@@ -97,11 +97,23 @@ async def inspect(
     fmt: Format,
     name: str,
     page: int | None,
+    metadata_only: bool = False,
 ):
     refs = await active(db, ctx, cid, run)
     item = await find_one(db, ctx, cid, refs, fmt, name)
     if not item.current_version_id:
         raise ValueError
+    if metadata_only:
+        base = await proposals.version(db, item, item.current_version_id)
+        return json.dumps(
+            {
+                "filename": item.display_name,
+                "version_id": str(base.id),
+                "version": base.version_number,
+                "pdf": "pdf" in conversions.targets(fmt),
+            },
+            ensure_ascii=False,
+        )
     result = await structured_edits.targets(db, ctx, item.id, item.current_version_id)
     base = await proposals.version(db, item, item.current_version_id)
     fields = [
@@ -176,3 +188,37 @@ async def revise(db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, run: uuid.UU
         ),
     )
     return result
+
+
+async def export_pdf(
+    db: AsyncSession,
+    ctx: OrgContext,
+    cid: uuid.UUID,
+    run: uuid.UUID,
+    filename: str,
+    version: uuid.UUID,
+) -> str:
+    refs = await active(db, ctx, cid, run)
+    fmt = filename.rsplit(".", 1)[-1].lower()
+    if fmt not in ("xlsx", "hwpx", "pptx", "docx") or "pdf" not in conversions.targets(fmt):
+        raise ValueError
+    item = await find_one(db, ctx, cid, refs, fmt, filename)
+    if item.current_version_id != version or item.display_name != filename:
+        raise ValueError("Document or version changed")
+    base = await proposals.version(db, item, version)
+    body = conversions.Conversion(
+        target_conversation_id=cid,
+        request_id=uuid.uuid5(run, f"pdf:{version}"),
+        source="artifact",
+        source_id=item.id,
+        source_version_id=version,
+        source_sha256=base.sha256,
+        target_format="pdf",
+        accept_layout_changes=True,
+    )
+
+    async def recheck():
+        await active(db, ctx, cid, run, lock=True)
+
+    await conversions.convert(db, ctx, body, verify_run=recheck)
+    return conversions.result_name(filename, "pdf")

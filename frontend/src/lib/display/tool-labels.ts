@@ -18,6 +18,7 @@ const fields = {
   web_search: ['query'],
   read_studio_reference: ['path'],
   inspect_saved_document: ['filename'],
+  export_saved_pdf: ['filename'],
   revise_saved_document: ['filename'],
   execute_in_skill: [],
   test_skill_draft: [],
