@@ -1,5 +1,10 @@
 import type { Response } from '@playwright/test'
 
+const chromiumConflicts = new Set([
+  'Failed to load resource: the server responded with a status of 409 (Conflict)',
+  'Failed to load resource: the server responded with a status of 409 ()',
+])
+
 interface Conflict {
   url: string
   thread: string
@@ -12,6 +17,19 @@ export function observeHistoryRecovery(apiBase: string) {
   const origin = new URL(apiBase).origin
   return {
     conflicts,
+    unexpectedConsoleErrors(consoleErrors: readonly { text: string; url: string }[]) {
+      const recovered = conflicts
+        .filter((item) => item.requiresSnapshot && item.restored)
+        .map((item) => item.url)
+      return consoleErrors
+        .filter(({ text, url }) => {
+          const index = recovered.indexOf(url)
+          if (index < 0 || !chromiumConflicts.has(text)) return true
+          recovered.splice(index, 1)
+          return false
+        })
+        .map((item) => item.text)
+    },
     observe(response: Response) {
       const url = new URL(response.url())
       const match =

@@ -102,7 +102,7 @@ export async function waitForAgUiStart(
   page: Page,
   action: () => Promise<void>,
   conversationId?: string,
-): Promise<{ conversationId: string; runId: string }> {
+): Promise<{ conversationId: string; runId: string; request: Request }> {
   const [response] = await Promise.all([
     page.waitForResponse(
       (response) => {
@@ -125,5 +125,6 @@ export async function waitForAgUiStart(
   return {
     conversationId: input.threadId,
     runId: await acceptedPhysicalRun(page.request, response),
+    request: response.request(),
   }
 }

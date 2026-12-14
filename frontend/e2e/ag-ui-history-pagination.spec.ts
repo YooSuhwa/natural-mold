@@ -10,6 +10,10 @@ import { sendMessageForRun, waitForRunStatus } from './langgraph-v3-helpers'
 test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
 const expectsPagination = true
+const cursorPage = z.object({
+  before: z.string().min(1).nullable(),
+  olderCursor: z.string().min(1).nullable(),
+})
 const fixtureTurns = [11, 50, 100]
 const id = z.object({ id: z.string().uuid() })
 const prompt = (index: number) => `History pagination fixture turn ${index}`
@@ -63,6 +67,7 @@ test('opens short and long histories and restores every message across history p
       for (let attempt = 0; attempt < 3; attempt++) {
         const page = await context.newPage()
         try {
+          await page.bringToFront()
           const users = page.locator('[data-moldy-message-role="user"]')
           const assistants = page.locator('[data-moldy-message-role="assistant"]')
           const entry = page.waitForResponse(
@@ -76,8 +81,10 @@ test('opens short and long histories and restores every message across history p
               waitUntil: 'commit',
             }),
           ])
-          const initialPage = (await initial.json()) as { olderCursor?: string }
-          if (expectsPagination) expect(initialPage.olderCursor).toEqual(expect.any(String))
+          const initialPage = cursorPage.parse(await initial.json())
+          expect(initialPage.before).toBeNull()
+          let cursor = initialPage.olderCursor
+          expect(cursor).toEqual(expect.any(String))
           await expect(users.last()).toContainText(prompt(index))
           await expect(assistants.last()).toBeVisible()
           samples.push(Math.round(performance.now() - started))
@@ -86,7 +93,16 @@ test('opens short and long histories and restores every message across history p
           const older = page.getByTestId('chat-load-older-messages')
           if (expectsPagination && attempt === 2) {
             for (let count = 10; count < index; count += 10) {
-              await page.bringToFront()
+              if (index === 50 && count === 10) {
+                await page.route(
+                  (url) => url.pathname === entryPath && url.searchParams.has('before'),
+                  async (route) => {
+                    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+                    await route.continue()
+                  },
+                  { times: 1 },
+                )
+              }
               await expect(
                 older,
                 `before loading history from ${count}/${index} turns`,
@@ -94,11 +110,16 @@ test('opens short and long histories and restores every message across history p
               const [olderResponse] = await Promise.all([
                 page.waitForResponse((response) => {
                   const url = new URL(response.url())
-                  return url.pathname === entryPath && url.searchParams.has('before')
+                  return url.pathname === entryPath && url.searchParams.get('before') === cursor
                 }),
                 older.click({ timeout: 10_000 }),
               ])
               expect(olderResponse.ok()).toBeTruthy()
+              const previous = cursorPage.parse(await olderResponse.json())
+              expect(previous.before).toBe(cursor)
+              cursor = previous.olderCursor
+              if (count + 10 < index) expect(cursor).toEqual(expect.any(String))
+              else expect(cursor).toBeNull()
               await expect(users).toHaveCount(Math.min(count + 10, index))
               await expect(assistants).toHaveCount(Math.min(count + 10, index))
             }

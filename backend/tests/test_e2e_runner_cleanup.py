@@ -7,14 +7,17 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Literal
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
+import e2e_runner_cleanup as cleanup_module
 import e2e_runner_export as export_module
 from e2e_runner_cleanup import publish_runner_receipts
-from e2e_runner_contract import Project, build_e2e_dsns
+from e2e_runner_contract import Project, build_e2e_dsns, portless_ports
 from e2e_runner_export import (
     EXPORT_FAILURE_CATEGORIES,
     EXPORT_FAILURE_PREFIX,
@@ -49,6 +52,34 @@ def _resources(run_root: Path) -> E2eResources:
         "fingerprint",
         True,
     )
+
+
+@pytest.mark.parametrize("remaining", ["frontend", "backend", "proxy"])
+def test_cleanup_reports_only_the_remaining_portless_listener(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    remaining: Literal["frontend", "backend", "proxy"],
+) -> None:
+    resources = _resources(tmp_path)
+    resources.portless = True
+    ports = dict(
+        zip(("frontend", "backend", "proxy"), portless_ports(resources.run_id), strict=True)
+    )
+    monkeypatch.setattr(cleanup_module, "cleanup_container", lambda _: True)
+    monkeypatch.setattr(cleanup_module, "verify_container_absence", lambda _: (True, True, True))
+    monkeypatch.setattr(cleanup_module, "cleanup_run_root", lambda *_: True)
+    monkeypatch.setattr(cleanup_module, "docker_ids", set)
+    monkeypatch.setattr(
+        cleanup_module, "run_command", lambda *a, **kw: subprocess.CompletedProcess([], 0, "")
+    )
+    monkeypatch.setattr(
+        cleanup_module, "ports_have_no_listener", lambda group: ports[remaining] not in group
+    )
+    clock = iter((0.0, 6.0))
+    monkeypatch.setattr(cleanup_module, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    receipt = cleanup_module.cleanup_resources(resources, True, "scripted")
+    for name in ports:
+        assert receipt[f"{name}_port_removed"] is (name != remaining)
 
 
 def test_export_file_accepts_safe_bounded_receipt() -> None:

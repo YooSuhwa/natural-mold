@@ -6,10 +6,12 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.authz.agent_delegations import link_grants, lock_delegations, sync_agent_delegations
+from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.agent_subagent import AgentSubAgentLink
+from app.models.audit_event import AuditEvent
 from app.models.authz import AuthzOutbox, ResourceGrant
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -18,6 +20,8 @@ from app.models.user import User
 from app.services import agent_service
 from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.agent_lifecycle_locks import acquire_agent_lifecycle_locks
+from app.services.chat.conversation_mutations import mark_conversation_read
+from app.services.conversation_audit_service import record_conversation_audit
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.integration.test_conversation_run_delete_races import (
     SeededGraph,
@@ -199,6 +203,49 @@ async def test_deleting_an_already_archived_agent_with_conversations_succeeds(
         assert conversation is not None
         assert conversation.queue_paused is True
         assert conversation.queue_paused_at is not None
+
+
+async def test_mark_read_can_commit_its_audit_while_archive_waits(
+    pg_factory: async_sessionmaker[AsyncSession], graph: SeededGraph
+) -> None:
+    context = unit_context(graph.user_id)
+    async with pg_factory() as read_db, pg_factory() as archive_db:
+        user = await read_db.get(User, graph.user_id)
+        agent = await archive_db.get(Agent, graph.agent_id)
+        assert user is not None and agent is not None
+        actor = CurrentUser(id=user.id, email=user.email, name=user.name)
+        archive_pid = await _backend_pid(archive_db)
+        row = await mark_conversation_read(read_db, graph.conversation_id, context)
+
+        async def archive() -> None:
+            await agent_service.delete_agent(archive_db, agent, context=context)
+            await archive_db.commit()
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(archive)
+            await _wait_for_lock(read_db, archive_pid)
+            await record_conversation_audit(
+                read_db,
+                user=actor,
+                request=None,
+                action="conversation.mark_read",
+                conversation_id=row.id,
+                agent_id=row.agent_id,
+            )
+            await read_db.commit()
+
+    async with pg_factory() as verify_db:
+        saved = await verify_db.get(Conversation, graph.conversation_id)
+        assert saved is not None and saved.last_read_at is not None
+        assert saved.agent_lifecycle_state == "archived"
+        audits = await verify_db.scalars(
+            select(AuditEvent).where(
+                AuditEvent.action == "conversation.mark_read",
+                AuditEvent.target_id == str(graph.conversation_id),
+            )
+        )
+        audit = audits.one()
+        assert audit.org_id == context.org_id and audit.actor_user_id == graph.user_id
 
 
 async def test_archive_that_revokes_a_subagent_delegation_does_not_deadlock_an_executor(

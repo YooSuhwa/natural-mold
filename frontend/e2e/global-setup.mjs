@@ -119,9 +119,14 @@ export default async function globalSetup() {
       throw authenticationSetupFailure('E2E authentication setup', response.status())
     }
 
-    if (process.env.E2E_PROTECTED_HTTPS === '1') {
-      const {cookies} = await api.storageState()
-      if (!cookies.some(cookie => cookie.name === 'moldy_at' && cookie.secure && cookie.httpOnly)) {
+    const portless = process.env.E2E_PORTLESS === '1'
+    if (portless && response.headers()['x-portless'] !== '1') {
+      throw new Error('Authentication did not go through Portless')
+    }
+    if (portless || process.env.E2E_PROTECTED_HTTPS === '1') {
+      const { cookies } = await api.storageState()
+      if (!cookies.some(cookie => cookie.name === 'moldy_at' && cookie.secure && cookie.httpOnly &&
+        (!portless || cookie.domain === new URL(apiBase).hostname))) {
         throw new Error('Missing Secure HttpOnly access cookie')
       }
     }

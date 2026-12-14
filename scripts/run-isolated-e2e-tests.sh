@@ -21,5 +21,13 @@ project="$3"
 manifest="$5"
 shift 5
 
+if [[ -z "${CI:-}" && -z "${E2E_PROTECTED_HTTPS:-}" ]]; then
+  export E2E_PORTLESS="${E2E_PORTLESS:-1}"
+fi
+case "${E2E_PORTLESS:-0}" in
+  0|1) ;;
+  *) echo "E2E_PORTLESS must be 0 or 1" >&2; exit 64 ;;
+esac
+
 exec "$repo_root/backend/.venv/bin/python" "$repo_root/scripts/e2e_test_runner.py" \
   "$lane" --project "$project" --manifest "$manifest" "$@"

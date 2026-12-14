@@ -200,7 +200,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       const { olderCursor, snapshot } = session.getSnapshot()
       if (!olderCursor || runtime.thread.getState().isRunning || agent.isRunning) return false
       try {
-        const repo = await session.refreshRepository({ olderCursor: all ? undefined : olderCursor })
+        const repo = await session.expandHistory(all ? undefined : olderCursor)
         if (runtime.thread.getState().isRunning || agent.isRunning) return false
         if (
           snapshot &&

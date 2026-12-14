@@ -54,13 +54,11 @@ test.describe('Tools catalog', () => {
 
     await page.goto('/tools')
 
-    await expect(page.getByText(/http request/i).first()).toBeVisible()
-    await page
-      .getByRole('button', { name: /http request/i })
-      .first()
-      .click()
+    const httpRequest = page.getByRole('button', { name: /HTTP 요청 보내기/ })
+    await expect(httpRequest).toBeVisible()
+    await httpRequest.click()
 
-    await expect(page.getByRole('heading', { name: '새 HTTP Request' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '새 HTTP 요청 보내기' })).toBeVisible()
     await page.getByLabel(/이름/).fill('Webhook')
     await page.getByRole('textbox', { name: 'URL *' }).fill('https://example.com/hook')
 

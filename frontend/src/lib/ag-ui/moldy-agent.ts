@@ -7,7 +7,7 @@ import {
 } from '@ag-ui/client'
 import type { BaseEvent, RunAgentInput } from '@ag-ui/core'
 import { TokenUsageSchema } from '@ag-ui/core/schemas'
-import { catchError, defer, EMPTY, map, switchMap } from 'rxjs'
+import { catchError, defer, EMPTY, filter, map, switchMap } from 'rxjs'
 import { z } from 'zod'
 import { apiFetchResponse } from '@/lib/api/client'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
@@ -409,6 +409,17 @@ export class MoldyAgUiAgent extends HttpAgent {
         if (error instanceof TypeError) reader.signal.throwIfAborted()
         throw error
       }),
+      filter(
+        (event) =>
+          !(
+            reader.terminal &&
+            event.type === 'RUN_ERROR' &&
+            'code' in event &&
+            event.code === 'abort' &&
+            event.rawEvent instanceof DOMException &&
+            event.rawEvent.name === 'AbortError'
+          ),
+      ),
       map((event) => {
         if (event.type === 'RUN_STARTED' || event.type === 'RUN_FINISHED') {
           if (

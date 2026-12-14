@@ -48,14 +48,13 @@ interface FileRow {
 test.describe('Chat attachments display', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
-  let csrf: Record<string, string>
   let agentId: string
   let conversationId: string
   let uploadId: string
   const imageName = `e2e-photo-${Date.now()}.png`
 
   test.beforeAll(async ({ request }) => {
-    csrf = await login(request)
+    const csrf = await login(request)
     const models = (await (await request.get(`${API}/api/models`)).json()) as {
       id: string
       provider: string
@@ -85,7 +84,11 @@ test.describe('Chat attachments display', () => {
   })
 
   test.afterAll(async ({ request }) => {
-    if (agentId) await request.delete(`${API}/api/agents/${agentId}`, { headers: csrf })
+    if (!agentId) return
+    const deleted = await request.delete(`${API}/api/agents/${agentId}`, {
+      headers: await csrfHeader(request),
+    })
+    expect(deleted.ok(), `agent cleanup ${deleted.status()}`).toBeTruthy()
   })
 
   test('sent image renders inline, survives reload, and is echoed via the read path', async ({
@@ -218,6 +221,9 @@ test.describe('Chat attachments display', () => {
   test('pinned attachment from a different conversation reaches the model', async ({ page }) => {
     const session = page.context().request
     const headers = await login(session)
+    const capabilities = await session.get(`${API}/api/documents/capabilities`)
+    expect(capabilities.ok()).toBeTruthy()
+    expect(await capabilities.json()).toMatchObject({ read_v2: true })
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
     const openChat = async (title: string) => {
       const created = await session.post(`${API}/api/agents/${agentId}/conversations`, {

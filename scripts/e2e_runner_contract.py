@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -74,9 +75,17 @@ PROTECTED_PORTS = (3154, 8154)
 PROTECTED_PROXY_PORT = 8443
 
 
-def lane_ports(lane: Lane) -> tuple[int, int]:
-    import os
+def use_portless() -> bool:
+    return os.environ.get("E2E_PORTLESS") == "1" and not os.environ.get("E2E_PROTECTED_HTTPS")
 
+
+def portless_ports(run_id: str) -> tuple[int, int, int]:
+    """Bind the three independently checkable listener ports to the random run ID."""
+    base = 18000 + int(run_id, 16) % 10000 * 3
+    return base, base + 1, base + 2
+
+
+def lane_ports(lane: Lane) -> tuple[int, int]:
     if lane == "scripted" and os.environ.get("E2E_PROTECTED_HTTPS") == "1":
         return PROTECTED_PORTS
     return LANE_PORTS[lane]

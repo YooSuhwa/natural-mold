@@ -1,7 +1,12 @@
 import { userMessageBubble } from './message-bubble'
 import { test, expect, API_BASE, apiDeleteOk, apiGetJson, failWithBody, isRecord } from './fixtures'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import {
+  expectPlainScriptedReply,
+  sendMessage,
+  setupLangGraphV3Agent,
+  waitForRunStatus,
+} from './langgraph-v3-helpers'
 import { waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 
 interface ConversationRow {
@@ -923,14 +928,10 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       expect(promotedConversationId).not.toBe('new')
       expect(promotedConversationId).not.toBe(setup.conversationId)
       await expectConversationDetailStatus(request, promotedConversationId, 200)
-      await expect(page.getByText(FIRST_TURN_RESPONSE_TEXT).last()).toBeVisible({
-        timeout: 30_000,
-      })
       expect(accepted.conversationId).toBe(promotedConversationId)
       await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
-      await expect(
-        page.locator(`[data-testid="run-summary"][data-run-id="${accepted.runId}"]`).first(),
-      ).toBeVisible()
+      await expectPlainScriptedReply(page, request, promotedConversationId, accepted.runId)
+      await errors.expectCompletedStream(accepted.request)
 
       await page.goBack()
       await expect(page).toHaveURL(
@@ -965,15 +966,16 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible({ timeout: 20_000 })
 
       const prompt = `안녕? E2E_REOPEN_DRAFT_${Date.now()}`
-      await sendMessage(page, prompt)
+      const accepted = await waitForAgUiStart(page, () => sendMessage(page, prompt))
       await expect(page).toHaveURL(
         new RegExp(`/agents/${setup.parentAgentId}/conversations/(?!new$)[^/]+$`),
         { timeout: 5_000 },
       )
       const promotedConversationId = new URL(page.url()).pathname.split('/').at(-1) ?? ''
-      await expect(page.getByText(FIRST_TURN_RESPONSE_TEXT).last()).toBeVisible({
-        timeout: 30_000,
-      })
+      expect(accepted.conversationId).toBe(promotedConversationId)
+      await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
+      await expectPlainScriptedReply(page, request, promotedConversationId, accepted.runId)
+      await errors.expectCompletedStream(accepted.request)
 
       await page.getByRole('button', { name: '새 채팅', exact: true }).first().click()
       await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/new`, {
@@ -1099,14 +1101,23 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       const firstPrompt = `안녕? E2E_USER_TEXT_FIRST_${unique}`
       const secondPrompt = `반가워 E2E_VISUAL_SLOW_STREAM E2E_USER_TEXT_SECOND_${unique}`
 
-      await sendMessage(page, firstPrompt)
+      const first = await waitForAgUiStart(
+        page,
+        () => sendMessage(page, firstPrompt),
+        setup.conversationId,
+      )
       await expect(page.getByText(FIRST_TURN_RESPONSE_TEXT).last()).toBeVisible({
         timeout: 30_000,
       })
       await waitRunIdle(request, setup.conversationId)
       await waitForNoVisibleStopButton(page)
+      await errors.expectCompletedStream(first.request)
 
-      await sendMessage(page, secondPrompt)
+      const second = await waitForAgUiStart(
+        page,
+        () => sendMessage(page, secondPrompt),
+        setup.conversationId,
+      )
       const userMessages = page.locator('[data-moldy-message-role="user"]')
       await expect(userMessages.filter({ hasText: firstPrompt })).toHaveCount(1, {
         timeout: 10_000,
@@ -1125,11 +1136,12 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expectNoUserTextFlicker(page)
       await waitRunIdle(request, setup.conversationId)
       await expect(wittyLoading).toHaveCount(0, { timeout: 10_000 })
+      await errors.expectCompletedStream(second.request)
       await expect(userMessages.filter({ hasText: firstPrompt })).toHaveCount(1)
       await expect(userMessages.filter({ hasText: secondPrompt })).toHaveCount(1)
 
+      await expect.poll(() => errors.network).toEqual([])
       expect(errors.console).toEqual([])
-      expect(errors.network).toEqual([])
     } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)

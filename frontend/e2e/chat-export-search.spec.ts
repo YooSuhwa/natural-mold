@@ -1,5 +1,11 @@
+import { readFile } from 'node:fs/promises'
 import { API_BASE, apiPostJson, expect, isRecord, test } from './fixtures'
-import { sendMessageForRun, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import {
+  expectPlainScriptedReply,
+  sendMessageForRun,
+  setupLangGraphV3Agent,
+  waitForRunStatus,
+} from './langgraph-v3-helpers'
 
 test.describe('Chat export + in-conversation search (G5/G6)', () => {
   test('export downloads a markdown file and search finds a match', async ({ page, request }) => {
@@ -26,12 +32,11 @@ test.describe('Chat export + in-conversation search (G5/G6)', () => {
       .last()
       .waitFor({ state: 'visible', timeout: 90_000 })
 
-    for (const text of ['E2E 회의 내용을 정리해줘', 'E2E 회의 안건도 알려줘']) {
+    const prompts = ['E2E 회의 내용을 정리해줘', 'E2E 회의 안건도 알려줘']
+    for (const text of prompts) {
       const runId = await sendMessageForRun(page, conversationId, text)
       await waitForRunStatus(request, conversationId, runId, 'completed')
-      await expect(
-        page.locator(`[data-testid="run-summary"][data-run-id="${runId}"]`).first(),
-      ).toBeVisible()
+      await expectPlainScriptedReply(page, request, conversationId, runId)
     }
 
     const row = page.locator(
@@ -43,12 +48,14 @@ test.describe('Chat export + in-conversation search (G5/G6)', () => {
     await page.getByRole('button', { name: 'Markdown (.md)' }).click()
     const download = await downloadPromise
     expect(download.suggestedFilename()).toMatch(/^conversation-.*\.md$/)
+    const markdown = await readFile(await download.path(), 'utf8')
+    for (const prompt of prompts) expect(markdown).toContain(prompt)
 
     await page.locator('textarea[data-moldy-composer-input="true"]').last().click()
     await page.keyboard.press('ControlOrMeta+f')
     const overlay = page.getByRole('search')
     await expect(overlay).toBeVisible({ timeout: 10_000 })
-    await overlay.getByRole('textbox').fill('E2E')
-    await expect(overlay.getByText(/^\d+\/[2-9]\d*$/)).toBeVisible({ timeout: 10_000 })
+    await overlay.getByRole('textbox').fill('회의')
+    await expect(overlay.getByText('1/2', { exact: true })).toBeVisible({ timeout: 10_000 })
   })
 })
