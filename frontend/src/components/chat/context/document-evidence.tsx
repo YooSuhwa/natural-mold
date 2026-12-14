@@ -22,8 +22,11 @@ export function EvidenceLinks({
   if (marker && !items?.length) return <span role="alert">{tDocuments('missingCitation')}</span>
   return (
     <>
+      {items?.some((item) => item.omitted_reason === 'budget') && (
+        <span className="mr-2">{tDocuments('budget')}</span>
+      )}
       {items?.map((source) =>
-        source.url ? (
+        source.omitted_reason === 'budget' ? null : source.url ? (
           <div key={source.citation_id}>
             <a
               className={

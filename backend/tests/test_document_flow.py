@@ -644,3 +644,44 @@ async def test_resumed_job_shows_its_verified_document_without_granting_retry(
     await db.flush()
     await asyncio.to_thread(path.write_bytes, b"changed")
     assert (await run_documents(db, context, cid, rid))["items"] == [hidden]
+
+
+@pytest.mark.asyncio
+async def test_history_budget_does_not_report_duplicate_artifacts_as_unavailable(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.models.conversation_run import ConversationRun
+    from app.services.chat import document_inputs
+    from app.services.documents import run_documents
+    from tests.integration._seed import seed_conversation_with_agent
+    from tests.test_attachment_inputs import _seed_run
+
+    cid = await seed_conversation_with_agent()
+    rid = await _seed_run(cid, supports_vision=False)
+    run = await db.get(ConversationRun, rid)
+    assert run
+    old, current, unrelated = [str(uuid.uuid4()) for _ in range(3)]
+    ref = {"document_kind": "artifact", "source_id": str(uuid.uuid4())}
+    run.metadata_json = {
+        "document_evidence": [
+            {"ref": {**ref, "id": old}, "omitted_reason": "budget"},
+            {"ref": {**ref, "id": current}},
+            {"ref": {**ref, "id": unrelated, "source_id": unrelated}, "omitted_reason": "budget"},
+        ],
+        "document_jobs": {key: {"status": "ready"} for key in (old, current, unrelated)},
+    }
+    await db.flush()
+    visible = True
+
+    async def verified_name(*args: object) -> str | None:
+        return "report.xlsx" if visible and args[-1] == current else None
+
+    monkeypatch.setattr(document_inputs, "delivered_document_name", verified_name)
+    hidden = {"status": "unavailable", "retryable": False}
+    ctx = unit_context(TEST_USER_ID)
+    assert (await run_documents(db, ctx, cid, rid))["items"] == [
+        {"filename": "report.xlsx", "status": "ready", "retryable": False},
+        hidden,
+    ]
+    visible = False
+    assert (await run_documents(db, ctx, cid, rid))["items"] == [hidden] * 3

@@ -55,6 +55,7 @@ export function useDocumentEvidence(
         unverified_citation?: boolean
         items: Array<{
           citation_id: string
+          omitted_reason?: string
           marker?: string
           version_number?: number
           ocr?: Array<{

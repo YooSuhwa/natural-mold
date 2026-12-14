@@ -3110,6 +3110,7 @@
       "error": "Unable to save. Check the current version and use text that occurs exactly once."
     },
     "documentJobs": {
+      "budget": "Some material was omitted due to length limits.",
       "ocrReview": "OCR locations and confidence",
       "ocrReviewHint": "Low-confidence lines and numbers are shown first. Positions refer to the analyzed image. Verify figures against the original.",
       "ocrFigure": "Figure {number}",

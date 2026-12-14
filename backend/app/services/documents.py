@@ -143,6 +143,18 @@ async def run_documents(
         "warnings",
         "retryable",
     }
+    historical = {}
+    omitted = {}
+    for entry in (run.metadata_json or {}).get("document_evidence") or []:
+        source = entry.get("ref") or {}
+        if source.get("document_kind") != "artifact" or not source.get("source_id"):
+            continue
+        if entry.get("omitted_reason") == "budget":
+            omitted[source.get("id")] = source["source_id"]
+        elif not entry.get("omitted_reason"):
+            historical[source.get("id")] = source["source_id"]
+    verified = set()
+    redundant = {}
     items = []
     for key, job in (run.metadata_json or {}).get("document_jobs", {}).items():
         ref = await retry_reference(db, context, run, key)
@@ -155,9 +167,13 @@ async def run_documents(
             }:
                 name = await delivered_document_name(db, context, run, key)
                 if name:
+                    if key in historical:
+                        verified.add(historical[key])
                     saved = {k: v for k, v in job.items() if k in fields}
                     items.append({**saved, "filename": name, "retryable": False})
                     continue
+                if key in omitted and job.get("status") == "ready":
+                    redundant[len(items)] = omitted[key]
             items.append({"status": "unavailable", "retryable": False})
             continue
         item = {k: v for k, v in job.items() if k in fields}
@@ -174,7 +190,7 @@ async def run_documents(
             if item["retryable"]:
                 item["retry_reference"] = ref
         items.append(item)
-    return {"items": items}
+    return {"items": [item for i, item in enumerate(items) if redundant.get(i) not in verified]}
 
 
 async def message_evidence(

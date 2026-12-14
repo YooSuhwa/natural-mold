@@ -6,6 +6,8 @@ vi.mock('@/lib/hooks/use-document-status', () => ({
   useDocumentEvidence: () => ({
     data: {
       items: [
+        { citation_id: 'old', omitted_reason: 'budget' },
+        { citation_id: 'older', omitted_reason: 'budget' },
         { citation_id: 'gone', omitted_reason: 'unavailable' },
         {
           citation_id: 'file',
@@ -38,6 +40,7 @@ it('shows OCR positions next to the authorized source and flags uncertain lines'
     height: '4%',
   })
   expect(screen.getAllByText('확인 필요')).toHaveLength(1)
+  expect(screen.getByText('분량 제한으로 일부 자료가 빠졌어요.')).toBeVisible()
   expect(screen.getByText('사용할 수 없는 자료')).toBeVisible()
   expect(screen.getAllByRole('link')).toHaveLength(1)
 })
