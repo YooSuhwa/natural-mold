@@ -30,6 +30,7 @@ from app.services.ag_ui_read_pending import CurrentReadInterrupts, current_read_
 from app.services.ag_ui_read_projection import CommittedProjection
 from app.services.ag_ui_read_target import ReadTarget, resolve_read_target, snapshot_required
 from app.services.ag_ui_snapshot_projection import AgUiRunSnapshot, Row
+from app.services.ag_ui_tool_continuation_cache import ContinuationCache
 
 
 @dataclass(slots=True)
@@ -146,9 +147,12 @@ async def replay_snapshot_run(
     secret_values: Collection[str],
     completed_root: ReadTarget | None = None,
     initial_page: JournalPage | None = None,
+    continuation_cache: ContinuationCache | None = None,
 ) -> SnapshotRunReplay:
     """Materialize a finite committed prefix for a single authorized physical/public pair."""
-    target = completed_root or await resolve_read_target(db, conversation, context, public_id)
+    target = completed_root or await resolve_read_target(
+        db, conversation, context, public_id, continuation_cache=continuation_cache
+    )
     if (
         target.run is None
         or target.run.id != run.id
@@ -183,7 +187,9 @@ async def replay_snapshot_run(
             and projection.source_ordinal == 0
             and not page.has_more
             and page.trace_status == "completed"
-            else await resolve_read_target(db, conversation, context, public_id)
+            else await resolve_read_target(
+                db, conversation, context, public_id, continuation_cache=continuation_cache
+            )
         )
         if current.scope != target.scope or current.visibility != target.visibility:
             raise snapshot_required()

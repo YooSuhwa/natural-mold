@@ -486,3 +486,44 @@ async def test_parallel_approval_group_requires_every_claim_to_match(
         assert parallel.status == "pending"
     await approved.db.commit()
     assert not await approved.read(checkpoint_id=approved.pin, cache=cache)
+
+
+async def test_snapshot_reuses_verified_approval_only_within_one_request(
+    approved: ApprovedTurn, raw_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.services import ag_ui_tool_continuations as continuations
+
+    issued = AsyncMock(wraps=continuations._issued)
+    monkeypatch.setattr(continuations, "_issued", issued)
+    run_id, thread_id = str(approved.child.id), str(approved.room.id)
+    approved.db.add(
+        MessageEvent(
+            conversation_id=approved.room.id,
+            assistant_msg_id=run_id,
+            status="completed",
+            events=[
+                stored_protocol_event(
+                    run_id=run_id,
+                    thread_id=thread_id,
+                    seq=1,
+                    method="messages",
+                    data=approved.result.model_dump(mode="json"),
+                ),
+                lifecycle_protocol_event(
+                    run_id=run_id, thread_id=thread_id, seq=2, event="completed"
+                ),
+            ],
+        )
+    )
+    await approved.db.commit()
+    raw_client.cookies.set(
+        settings.cookie_name_access, await fixture_access(approved.context.user_id)
+    )
+    raw_client.cookies.set(ACTIVE_ORG_COOKIE, str(approved.context.org_id))
+    for count in (1, 2):
+        snapshot = await raw_client.get(f"/api/conversations/{thread_id}/ag-ui/snapshot")
+        assert snapshot.status_code == 200, snapshot.text[:200]
+        assert any(item["role"] == "tool" for item in snapshot.json()["messages"])
+        assert issued.await_count == count

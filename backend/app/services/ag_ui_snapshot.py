@@ -55,6 +55,7 @@ from app.services.ag_ui_snapshot_messages import public_checkpoint_message, publ
 from app.services.ag_ui_snapshot_runs import SnapshotRuns, snapshot_runs
 from app.services.ag_ui_snapshot_targets import load_completed_root_targets
 from app.services.ag_ui_snapshot_widgets import restore_snapshot_widgets
+from app.services.ag_ui_tool_continuation_cache import ContinuationCache
 from app.services.chat.secrets import collect_conversation_secret_values
 from app.services.partial_model_output import (
     PARTIAL_OUTPUT_KEY,
@@ -274,8 +275,11 @@ async def load_ag_ui_snapshot(
     with db.no_autoflush:
         conversation = await require_private_conversation(db, conversation.id, context)
         policy = await conversation_output_policy(db, conversation, context)
+        continuations = ContinuationCache()
         target = (
-            await resolve_read_target(db, conversation, context, public_run_id)
+            await resolve_read_target(
+                db, conversation, context, public_run_id, continuation_cache=continuations
+            )
             if public_run_id
             else None
         )
@@ -394,6 +398,7 @@ async def load_ag_ui_snapshot(
                 secret_values=secrets,
                 completed_root=completed_roots.get(run.id),
                 initial_page=completed_pages.pop(run.id, None),
+                continuation_cache=continuations,
             )
             anchored = run.id in runs.branch_verified
             if not anchored and not assembly.has_root_match(
@@ -527,7 +532,7 @@ async def load_ag_ui_snapshot(
             widget_bindings: dict[UUID, frozenset[tuple[str, str]]] = {}
             for ident, recovered in evidence.items():
                 final_target = final_roots.get(ident) or await resolve_read_target(
-                    db, current, context, runs.public_ids[ident]
+                    db, current, context, runs.public_ids[ident], continuation_cache=continuations
                 )
                 final_run = final_target.run
                 if (
@@ -540,7 +545,9 @@ async def load_ag_ui_snapshot(
                 if final_target.widget_bindings:
                     widget_bindings[ident] = final_target.widget_bindings
             if queued and target and public_run_id:
-                latest_target = await resolve_read_target(db, current, context, public_run_id)
+                latest_target = await resolve_read_target(
+                    db, current, context, public_run_id, continuation_cache=continuations
+                )
                 if latest_target.run is not None or (
                     latest_target.input_status,
                     latest_target.revision,
