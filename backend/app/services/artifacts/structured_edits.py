@@ -110,6 +110,10 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
         if ext in {"docx", "pptx", "xlsx"}:
             edits = [{**indexed[c.index], **c.model_dump()} for c in body.changes]
             if ext == "xlsx":
+                if indexed.get(0, {}).get("kind") == "total":
+                    from app.services.document_studio import workbook
+
+                    return await asyncio.to_thread(workbook.edit, data, edits)
                 result = await document_engine.run("edit", ext, ext, data, changes=edits)
                 return await asyncio.to_thread(office_fields.verify_sheet, data, result, edits)
             result = await asyncio.to_thread(office_fields.replace_runs, data, ext, edits)

@@ -75,6 +75,11 @@ def prepare(
             n.get("hidden") in {"1", "true"} for n in sheet.iter()
         ):
             raise ValueError("Unsupported sheet layout")
+        from app.services.document_studio import workbook
+
+        if workbook.is_dashboard(parts):
+            text, chart = workbook.print_layout(parts)
+            return data, {}, [PageContent(text, 0, chart)]
         bars = print_charts.sheet(parts, cells)
         return data, {}, [PageContent("".join(cells.values()), 0, bars)]
     contents = []

@@ -44,6 +44,10 @@ def fields(data: bytes, ext: str) -> list[dict]:
         raise ValueError("Signed package")
     items = []
     if ext == "xlsx":
+        from app.services.document_studio import workbook
+
+        if workbook.is_dashboard(parts):
+            return workbook.fields(parts)
         name, values, formulas = office_checks.sheet_values(parts)
         for address, value in values.items():
             if (
