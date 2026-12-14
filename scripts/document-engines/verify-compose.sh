@@ -24,7 +24,9 @@ cleanup() {
   trap - EXIT
   if [[ $activated == 1 ]]; then
     stack down -v --timeout 15 || rc=1
-    for resource in container volume network; do
+    remaining=$(docker container ls -aq --filter "label=com.docker.compose.project=$VERIFY_NAME") || rc=1
+    [[ -z $remaining ]] || rc=1
+    for resource in volume network; do
       remaining=$(docker "$resource" ls -q --filter "label=com.docker.compose.project=$VERIFY_NAME") || rc=1
       [[ -z $remaining ]] || rc=1
     done
@@ -40,10 +42,11 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-git -C "$repo" archive HEAD | tar xf -
+git -C "$repo" archive HEAD | (umask 022; tar xf -)
 python3 scripts/document-engines/deploy.py install "$kit" --sha256 "$3"
 if [[ -d "$repo/backend/document-worker/ocr-models/ppocr" ]]; then
   cp -R "$repo/backend/document-worker/ocr-models/ppocr" backend/document-worker/ocr-models/
+  chmod -R a+rX backend/document-worker/ocr-models/ppocr
 fi
 read -r E2E_FRONTEND_PORT E2E_BACKEND_PORT < <(python3 - <<'PY'
 import socket
@@ -65,8 +68,8 @@ fi
 activated=1
 if [[ $VERIFY_PG == "$VERIFY_NAME:pg" ]]; then stack build postgres; fi
 stack build backend document-reader frontend
-stack up -d --no-build postgres init-secrets document-reader document-office document-hangul document-print
-stack run --rm --no-deps migrate
+stack up -d --no-build --wait --wait-timeout 150 postgres document-reader document-office document-hangul document-print
+stack run --rm migrate
 stack up -d --no-deps --no-build --wait --wait-timeout 180 backend worker run-worker frontend
 mkdir -p "$work/frontend/public"
 stack cp frontend:/app/frontend/public/document-engines "$work/frontend/public/"
