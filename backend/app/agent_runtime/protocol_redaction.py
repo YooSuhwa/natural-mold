@@ -64,7 +64,7 @@ _SAFE_METRIC_KEY_RE: Final = re.compile(
 )
 
 SENSITIVE_ASSIGNMENT_RE: Final = re.compile(
-    r"([A-Za-z0-9_-]{1,64}[\"']?\s*[:=]\s*[\"']?(?:Bearer\s+)?)([^\"',}\]\s]+)([\"']?)",
+    r"(?<![A-Za-z0-9_-])([A-Za-z0-9_-]++[\"']?\s*[:=]\s*[\"']?(?:Bearer\s+)?)([^\"',}\]\s]+)([\"']?)",
     re.IGNORECASE,
 )
 ASSIGNMENT_KEY_RE: Final = re.compile(r"([A-Za-z0-9_-]+)")
@@ -248,7 +248,7 @@ def _parse_json_container(data: str) -> Any | None:
 def _redact_assignment_match(match: re.Match[str]) -> str:
     prefix = match.group(1)
     key_match = ASSIGNMENT_KEY_RE.match(prefix)
-    if key_match and not _is_sensitive_protocol_key(key_match.group(1)):
+    if key_match and not _is_sensitive_protocol_key(key_match.group(1)[-64:]):
         return match.group(0)
     return f"{prefix}{REDACTED_SENSITIVE_FIELD}{match.group(3)}"
 
