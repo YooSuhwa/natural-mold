@@ -3047,6 +3047,13 @@
       "noMatchingFields": "일치하는 항목이 없습니다. 다른 검색어를 입력해 주세요.",
       "fieldCount": "전체 {total}개 중 {shown}개",
       "pageTable": "{page}쪽 · 표 {table}",
+      "reportText": {
+        "headline": "{page}쪽 · 표지 제목",
+        "summary": "{page}쪽 · 표지 요약",
+        "insight": "{page}쪽 · 분석 요약",
+        "decision": "{page}쪽 · 판단 기준"
+      },
+      "invalidReportText": "앞뒤 공백과 줄바꿈 없이 한 문단으로 입력해 주세요.",
       "pageCell": "{page}쪽 · 표 {table} · {row}행 {column}열",
       "changeAlignment": "{location} · 본문 정렬",
       "slideHeading": "슬라이드 {slide} · 제목",

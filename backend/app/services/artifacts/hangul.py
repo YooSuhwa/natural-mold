@@ -18,7 +18,9 @@ from app.services.artifacts import (
     document_output,
     document_properties,
     hangul_tables,
+    hangul_text,
 )
+from app.services.artifacts.hangul_text import content as content
 from app.services.document_jobs import DOCUMENT_MIMES, document_mime
 
 SECTION = "Contents/section0.xml"
@@ -60,15 +62,6 @@ def section(data: bytes) -> tuple[Element, dict[str, bytes]]:
         return ElementTree.fromstring(parts.pop(SECTION)), parts
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, RuntimeError, OSError) as exc:
         raise ValueError("Invalid HWPX") from exc
-
-
-def content(node: Element) -> str:
-    text = node.text or ""
-    for child in node:
-        if not child.tag.endswith(("}nbSpace", "}fwSpace")):
-            raise ValueError("Unsupported markup")
-        text += " " + (child.tail or "")
-    return text
 
 
 def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
@@ -123,7 +116,13 @@ def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
                     }
                 )
             index += 1
-    return [{**field, "index": index + i} for i, field in enumerate(alignments)] + items
+    controls = [{**field, "index": index + i} for i, field in enumerate(alignments)]
+    prose = (
+        hangul_text.report_fields(root, pages, index + len(controls))
+        if pages and locations == {1: 2, 2: 3}
+        else []
+    )
+    return controls + prose + items
 
 
 async def targets(data: bytes) -> list[dict]:
@@ -159,7 +158,11 @@ def check_edit(before: bytes, after: bytes, changes: list[dict]) -> None:
         if edit.get("kind") == "alignment":
             hangul_tables.patch(root, unchanged["Contents/header.xml"], edit)
             continue
-        text = cells[edit["index"]].findall(".//{*}t")
+        if edit.get("kind") == "paragraph":
+            paragraph = root.findall("{*}p")[edit["paragraph"]]
+            text = paragraph.findall("{*}run/{*}t")
+        else:
+            text = cells[edit["index"]].findall(".//{*}t")
         if len(text) != 1 or content(text[0]) != edit["before"]:
             raise ValueError("Cell changed")
         text[0][:] = []

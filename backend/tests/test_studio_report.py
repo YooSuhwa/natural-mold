@@ -4,6 +4,7 @@ from io import BytesIO
 from xml.etree.ElementTree import tostring
 
 import pytest
+from fastapi import HTTPException
 from PIL import Image
 
 from app.config import settings
@@ -110,6 +111,34 @@ async def test_roundtrip_page_scoped_edits_then_print(dataset, draft, monkeypatc
     actual = report.read(changed, dataset, draft.workbook)
     assert actual.steps[1].check == "방문자 조사"
     assert actual.steps[2].check == "재방문율"
+    prose = [f for f in updated if f["kind"] == "paragraph"]
+    assert [(f["role"], f["page"]) for f in prose] == [
+        ("headline", 1),
+        ("summary", 1),
+        ("insight", 2),
+        ("decision", 3),
+    ]
+    assert len({f["index"] for f in updated}) == len(updated)
+    assert prose[1]["value"] == draft.summary
+    assert all(f["kind"] != "paragraph" for f in hangul.fields(changed))
+    wording = "30일 모의 운영에서 한 사람이 평균 34분을 머물렀습니다."
+    revised = await structured_edits.apply(item, changed, edit(prose[1], wording))
+    assert report.read(revised, dataset, draft.workbook) == actual.model_copy(
+        update={"summary": wording}
+    )
+    revised_root, revised_parts = hangul.section(revised)
+    for previous, current in zip(
+        after.findall(".//{*}tbl"), revised_root.findall(".//{*}tbl"), strict=True
+    ):
+        assert tostring(previous) == tostring(current)
+    assert revised_parts == hangul.section(changed)[1]
+    for bad in (" ", "가" * 87):
+        with pytest.raises(HTTPException) as err:
+            await structured_edits.apply(item, changed, edit(prose[1], bad))
+        assert err.value.status_code == 422
+    with pytest.raises(HTTPException) as err:
+        await structured_edits.apply(item, revised, edit(prose[1], "변경"))
+    assert err.value.status_code == 409
     dataset.total = False
     with pytest.raises(ValueError, match="갱신"):
         report.read(changed, dataset, draft.workbook)

@@ -136,3 +136,35 @@ it.each([
     expect(screen.queryByRole('alert')).toBeNull()
   },
 )
+
+it('edits only the report paragraph named by its page and role and rejects invalid input', async () => {
+  const user = await open('hwpx', [
+    {
+      kind: 'paragraph',
+      index: 8,
+      page: 1,
+      role: 'summary',
+      value: '방문객이 많습니다.',
+      limit: 86,
+    },
+    {
+      kind: 'paragraph',
+      index: 9,
+      page: 2,
+      role: 'insight',
+      value: '방문객이 많습니다.',
+      limit: 86,
+    },
+  ])
+  const entry = screen.getByRole('textbox', { name: '1쪽 · 표지 요약' })
+  await user.clear(entry)
+  const review = screen.getByRole('button', { name: '변경 검토' })
+  expect(review).toBeDisabled()
+  await user.paste('가'.repeat(87))
+  expect(review).toBeDisabled()
+  expect(screen.getByRole('alert')).toHaveTextContent('86자')
+  await user.clear(entry)
+  await user.paste('하루 평균 44명이 방문했습니다.')
+  expect(review).toBeEnabled()
+  expect(screen.getByRole('textbox', { name: '2쪽 · 분석 요약' })).toHaveValue('방문객이 많습니다.')
+})

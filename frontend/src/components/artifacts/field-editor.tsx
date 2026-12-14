@@ -5,6 +5,7 @@ import Image from 'next/image'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { ApiError } from '@/lib/api/client'
 import {
@@ -74,6 +75,8 @@ function FieldsDialog({ draft, target, onSaved, title, reset }: Active & { reset
           width: f.width,
           height: f.height,
         })
+      case 'paragraph':
+        return t(`reportText.${f.role}`, { page: f.page })
       case 'pdf':
         return t('pageLine', { page: f.page, content: f.value })
       case 'total':
@@ -136,6 +139,12 @@ function FieldsDialog({ draft, target, onSaved, title, reset }: Active & { reset
     if (value === undefined || value === f.value) return
     if (f.kind === 'number' && f.label && !/^(0|[1-9][0-9]{0,5})$/.test(value))
       return t('invalidCellValue')
+    if (f.kind === 'paragraph') {
+      if (!value.trim() || value.trim() !== value || /[\r\n\t]/.test(value))
+        return t('invalidReportText')
+      if (Array.from(value).length > f.limit) return t('fieldTextLimit', { count: f.limit })
+      return
+    }
     const count = f.kind === 'cell' ? 45 : f.kind === 'slide' ? Array.from(f.value).length : 1000
     if (Array.from(value).length > count) return t('fieldTextLimit', { count })
   }
@@ -270,6 +279,14 @@ function FieldsDialog({ draft, target, onSaved, title, reset }: Active & { reset
                   <span className="break-words">
                     <del>{label(f, f.value)}</del> → <strong>{label(f, changes[f.index])}</strong>
                   </span>
+                ) : f.kind === 'paragraph' ? (
+                  <Textarea
+                    aria-label={address}
+                    value={changes[f.index] ?? f.value}
+                    aria-invalid={Boolean(warning)}
+                    disabled={busy}
+                    onChange={(e) => setValue(f.index, e.target.value)}
+                  />
                 ) : (
                   <Input
                     disabled={busy}

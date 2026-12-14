@@ -1,4 +1,4 @@
-"""Isolated HWPX builder, HWP importer and cell editor."""
+"""Isolated HWPX builder, HWP importer and targeted editor."""
 
 import base64
 import copy
@@ -23,6 +23,10 @@ def edit(changes):
         parser = etree.XMLParser(resolve_entities=False, no_network=True)
         xml = etree.fromstring(src.read("Contents/section0.xml"), parser=parser)
         cells = xml.findall(".//{*}tc")
+        prose = [change for change in changes if change.get("kind") == "paragraph"]
+        if prose:
+            Path("check-report").touch()
+            Path("report-edits.json").write_text(json.dumps(prose))
         for change in changes:
             if change.get("kind") == "alignment":
                 table = xml.findall(".//{*}tbl")[change["table"] - 1]
@@ -31,7 +35,13 @@ def edit(changes):
                         before = p.attrib["paraPrIDRef"]
                         p.set("paraPrIDRef", change["styles"][before])
                 continue
-            target = cells[change["index"]].findall(".//{*}t")
+            if change.get("kind") == "paragraph":
+                p = xml.findall("{*}p")[change["paragraph"]]
+                target = p.findall("{*}run/{*}t")
+                if len(p) != 1 or len(p[0]) != 1:
+                    raise ValueError("Unsupported paragraph")
+            else:
+                target = cells[change["index"]].findall(".//{*}t")
             if len(target) != 1:
                 raise ValueError("Incorrect target")
             before = target[0].text or ""

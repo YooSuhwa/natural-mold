@@ -28,6 +28,12 @@ export type Field = {
       height: number
       thumbnail: string
     }
+  | {
+      kind: 'paragraph'
+      page: number
+      role: 'headline' | 'summary' | 'insight' | 'decision'
+      limit: number
+    }
   | { kind: 'pdf'; page: number }
   | { kind: 'cell'; page?: number; table: number; row: number; column: number }
   | { kind: 'word' | 'slide'; run: number; slide: number; role?: 'title' }

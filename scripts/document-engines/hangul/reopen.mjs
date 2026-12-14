@@ -34,6 +34,7 @@ function inspect(path, exportHwp=false) {
     if (pages < 1 || pages > 50) throw Error('page limit')
     const content = []
     const tables = []
+    const paragraphs = new Map()
     const report = existsSync('check-report')
     for (let i = 0; i < pages; i++) {
       const svg=doc.renderPageSvg(i)
@@ -42,6 +43,21 @@ function inspect(path, exportHwp=false) {
       const text=runs.map(r=>r.text).join('').replace(/\s/g,'')
       const images = existsSync('input.html') ? checkPrintArea(svg, runs) : imageEvidence(svg)
       if (report || process.argv[2] === 'tables') {
+        if (pages === 3) {
+          for (const run of runs) {
+            if (run.secIdx !== 0 || !Number.isInteger(run.paraIdx) || run.paraIdx < 0 ||
+                run.paraIdx > 128 || !run.text) continue
+            const key = run.paraIdx
+            const value = paragraphs.get(key) ?? { paragraph: key, page: i + 1, text: '' }
+            if (value.page !== i + 1 || value.text.length + run.text.length > 256 ||
+                ![run.x, run.y, run.w, run.h].every(Number.isFinite) ||
+                run.x < 0 || run.x + run.w > 794 || run.y < 0 || run.y + run.h > 1123) {
+              value.page = 0
+            }
+            if (value.page) value.text += run.text.replace(/[\u00a0\u2007]/g, ' ')
+            paragraphs.set(key, value)
+          }
+        }
         for (const node of JSON.parse(doc.getPageControlLayout(i)).controls) {
           if (node.type === 'table' && node.secIdx === 0) {
             tables.push({ page: i + 1, paragraph: node.paraIdx, rows: node.rowCount, columns: node.colCount })
@@ -55,11 +71,19 @@ function inspect(path, exportHwp=false) {
       }
       content.push({text,images})
     }
-    if (report && (pages !== 3 || tables.length !== 2 || tables[0].page !== 2 ||
-        tables[1].page !== 3 || content.some((p,i) => !p.text.startsWith('0' + (i+1) + '/')))) {
-      throw Error('Unexpected page layout')
+    const isReport = pages === 3 && tables.length === 2 && tables[0].page === 2 &&
+      tables[1].page === 3 && content.every((p,i) => p.text.startsWith('0' + (i+1) + '/'))
+    if (report && !isReport) throw Error('Unexpected page layout')
+    if (report && existsSync('report-edits.json')) {
+      for (const { paragraph, page, after } of JSON.parse(readFileSync('report-edits.json', 'utf8'))) {
+        const actual = paragraphs.get(paragraph)
+        if (actual?.page !== page || actual.text !== after) throw Error('Paragraph not on requested page')
+      }
     }
-    if (process.argv[2] === 'tables') writeFileSync('tables.json', JSON.stringify(tables))
+    if (process.argv[2] === 'tables') {
+      if (isReport) tables[0].paragraphs = [...paragraphs.values()].filter(item => item.page)
+      writeFileSync('tables.json', JSON.stringify(tables))
+    }
     if (exportHwp) writeFileSync('result.hwp',doc.exportHwp())
     return content
   } finally {

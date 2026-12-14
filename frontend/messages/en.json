@@ -3047,6 +3047,13 @@
       "noMatchingFields": "No matching fields. Try another search.",
       "fieldCount": "Showing {shown} of {total}",
       "pageTable": "Page {page} · table {table}",
+      "reportText": {
+        "headline": "Page {page} · Cover title",
+        "summary": "Page {page} · Cover summary",
+        "insight": "Page {page} · Analysis summary",
+        "decision": "Page {page} · Decision criteria"
+      },
+      "invalidReportText": "Enter one paragraph without leading or trailing spaces or line breaks.",
       "pageCell": "Page {page} · table {table} · row {row}, column {column}",
       "changeAlignment": "{location} · body alignment",
       "slideHeading": "Slide {slide} · title",

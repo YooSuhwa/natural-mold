@@ -6,7 +6,7 @@ import hashlib
 import json
 from xml.etree.ElementTree import Element
 
-from app.services.artifacts import document_engine, document_properties, hangul
+from app.services.artifacts import document_engine, document_properties, hangul, hangul_text
 from app.services.document_studio import theme as t
 from app.services.document_studio.models import Analysis, Report, Step
 
@@ -143,16 +143,7 @@ def read(data: bytes, sheet: Analysis, workbook: str) -> Report:
     root, parts = hangul.section(data)
     if root.find(".//{*}tbl//{*}tbl") is not None:
         raise ValueError("Unexpected nested table")
-    pages: list[list[str]] = [[]]
-    for p in root.findall("{*}p"):
-        if p.get("pageBreak") == "1":
-            pages.append([])
-        if any(p.find(".//{*}" + kind) is not None for kind in ("tbl", "container", "pic")):
-            continue
-        text = text_of(p)
-        if text.strip():
-            pages[-1].append(text)
-    cover, analysis, plan = pages
+    cover, analysis, plan = ([value for _, value in lines] for lines in hangul_text.pages(root))
     overview, calendar = root.findall(".//{*}tbl")
     if table_rows(overview) != [list(sheet.headers), *format_grid(sheet)]:
         raise ValueError("한글 보고서와 엑셀의 데이터가 다릅니다. 보고서를 먼저 갱신해 주세요.")
