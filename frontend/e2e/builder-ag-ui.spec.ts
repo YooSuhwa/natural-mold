@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { installCompletedAgUiResponseObserver } from './helpers/ag-ui-complete-response'
 import { API_BASE, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
 
 const snapshot = z.object({
@@ -15,6 +16,10 @@ for (const failures of [1, 3]) {
   }) => {
     test.setTimeout(90_000)
     await loginApi(request)
+    // Check the terminal frame and EOF read by fetch. Chromium can discard
+    // the DevTools copy of an SSE response after the reader has consumed it.
+    const streams = await installCompletedAgUiResponseObserver(page, API_BASE)
+    page.once('close', () => streams.dispose())
     const prompt = 'Create a Korean assistant called Visitor Guide.'
     const started: string[] = []
     const resumed: string[] = []
@@ -77,10 +82,13 @@ for (const failures of [1, 3]) {
     expect(answered.headers()['content-type']).toContain('text/event-stream')
     const review = page.locator('[data-variant]').filter({ hasText: '· 검토 필요' })
     await review.getByText('도구 추천', { exact: true }).waitFor({ state: 'visible' })
+    await expect.poll(() => streams.hasCompleted(answered.request())).toBe(true)
     const firstReview = snapshot.parse(await apiGetJson(request, url))
     expect(firstReview.runStatus).toBe('interrupted')
     expect(firstReview.interrupts).toMatchObject([
-      { metadata: { moldy: { action_requests: [{ name: 'builder_review', args: { phase: 3 } }] } } },
+      {
+        metadata: { moldy: { action_requests: [{ name: 'builder_review', args: { phase: 3 } }] } },
+      },
     ])
     await page.reload()
     const phases = ['도구 추천', '실행 보조 기능 추천', '시스템 프롬프트']
@@ -104,6 +112,9 @@ for (const failures of [1, 3]) {
         ? review.getByText(nextTitle, { exact: true })
         : page.getByRole('button', { name: '최종 승인', exact: true })
       await nextReview.waitFor({ state: 'visible' })
+      await expect
+        .poll(() => streams.hasCompleted(resume.request()), { message: `${title} approval EOF` })
+        .toBe(true)
       const saved = snapshot.parse(await apiGetJson(request, url))
       expect(saved.runStatus).toBe('interrupted')
       expect(saved.interrupts).toHaveLength(1)
@@ -138,6 +149,7 @@ for (const failures of [1, 3]) {
     expect(finalResume.ok()).toBe(true)
     expect(finalResume.headers()['content-type']).toContain('text/event-stream')
     expect(await failedLookup.json()).toEqual({ detail: 'Temporary status lookup failure' })
+    await expect.poll(() => streams.hasCompleted(finalResume.request())).toBe(true)
     if (failures === 3) {
       const retry = page.getByRole('alert').getByRole('button', { name: '다시 시도', exact: true })
       await expect(retry).toBeVisible({ timeout: 15_000 })

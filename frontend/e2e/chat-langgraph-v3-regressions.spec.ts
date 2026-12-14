@@ -328,8 +328,8 @@ test.describe('LangGraph v3 regression coverage', () => {
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
-    } finally {
       await page.close()
+    } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)
     }
@@ -386,8 +386,8 @@ test.describe('LangGraph v3 regression coverage', () => {
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
-    } finally {
       await page.close()
+    } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)
     }
@@ -448,8 +448,8 @@ test.describe('LangGraph v3 regression coverage', () => {
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
-    } finally {
       await page.close()
+    } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.agentId}`, setup.csrfHeaders)
     }
   })

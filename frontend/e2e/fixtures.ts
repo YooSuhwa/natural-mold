@@ -53,6 +53,7 @@ type ErrorCollector = {
   network: NetworkFailureCode[]
   pendingReadRecoveries(): number
   hasCompletedStream(request: Request): boolean
+  confirmRestoredRun(request: Request, snapshot: unknown): boolean
   confirmFailedStream(threadId: string, runId: string, physicalRunId: string): boolean
   confirmStaleReattachment(threadId: string, runId: string, physicalRunId: string): boolean
 }
@@ -143,7 +144,7 @@ function isKnownBenignConsoleError(text: string): boolean {
   )
 }
 
-function isExpectedNonOkResponse(url: string, status: number): boolean {
+function isExpectedNonOkResponse(url: string): boolean {
   return url.includes('favicon')
 }
 
@@ -166,7 +167,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
     },
     { auto: true },
   ],
-  errors: async ({ page }, use, testInfo) => {
+  errors: async ({ page }, runTest, testInfo) => {
     const history = observeHistoryRecovery(API_BASE)
     const consoleErrors: { text: string; url: string }[] = []
     const successfulReads = new Map<string, number>()
@@ -176,6 +177,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
     const persistentNetworkCodes: NetworkFailureCode[] = []
     const deferredDocumentAborts: Array<DeferredDocumentAbort & { readonly url: string }> = []
     const completedResponses = await installCompletedAgUiResponseObserver(page, API_BASE)
+    const restoredRuns = new WeakSet<Request>()
     const acceptedAgUiRuns = new WeakMap<Request, { physical: boolean }>()
     const navigations = new WeakMap<Request, DocumentReplacement>()
     const errors: ErrorCollector = {
@@ -206,6 +208,17 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
             !candidate.completedInCurrentDocument(),
         ).length,
       hasCompletedStream: (request) => completedResponses.hasCompleted(request),
+      confirmRestoredRun(request, snapshot) {
+        const start = requestRoutes.get(request)
+        if (
+          start === undefined ||
+          routeVersion <= start ||
+          !completedResponses.confirmRestoredRun(request, snapshot)
+        )
+          return false
+        restoredRuns.add(request)
+        return true
+      },
       confirmFailedStream: (threadId, runId, physicalRunId) =>
         completedResponses.confirmFailedStream(threadId, runId, physicalRunId),
       confirmStaleReattachment: (threadId, runId, physicalRunId) =>
@@ -278,7 +291,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
           successfulReads.set(url, (successfulReads.get(url) ?? 0) + 1)
         if (history.observe(response)) return
       }
-      if (status >= 400 && !isExpectedNonOkResponse(url, status)) {
+      if (status >= 400 && !isExpectedNonOkResponse(url)) {
         recordNetworkFailure(
           persistentNetworkCodes,
           testInfo.annotations,
@@ -341,7 +354,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
               requestStartDocumentGeneration === documentCommits.generation
             ? () => {
                 if (requestStartDocumentGeneration === documentCommits.generation)
-                  delivered = completedResponses.hasCompleted(req)
+                  delivered = completedResponses.hasCompleted(req) || restoredRuns.has(req)
                 return delivered
               }
             : undefined
@@ -480,7 +493,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
       }
     })
 
-    await use(errors)
+    await runTest(errors)
 
     for (const conflict of history.conflicts) {
       if (conflict.requiresSnapshot && conflict.restored) continue

@@ -129,7 +129,14 @@ export function observeCompletedAgUiResponseReads(options: {
       pending = ''
       report('invalid', ids)
     }
-    signal.addEventListener('abort', invalidate, { once: true })
+    function aborted() {
+      if (invalid || eof) return
+      if (!started || completedKind || attach) return invalidate()
+      invalid = true
+      pending = ''
+      report('detached', ids)
+    }
+    signal.addEventListener('abort', aborted, { once: true })
 
     function frame(source: string) {
       const lines = source.split(/\r\n|\r|\n/)
@@ -212,7 +219,7 @@ export function observeCompletedAgUiResponseReads(options: {
         if (result.done && !invalid) {
           if (!started || !completedKind || pending !== '') return invalidate()
           eof = true
-          signal.removeEventListener('abort', invalidate)
+          signal.removeEventListener('abort', aborted)
           report(completedKind, ids)
         }
       } catch {

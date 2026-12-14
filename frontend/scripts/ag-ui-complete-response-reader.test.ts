@@ -237,6 +237,20 @@ describe('native application reads of AG-UI command responses', () => {
     expect(h.reportsOf('eof')).toEqual([])
   })
 
+  it('records detachment only for an open, validated command and never reports EOF', async () => {
+    const h = harness()
+    h.write(frame(start))
+    const reader = await h.reader()
+    expect((await reader.read()).done).toBe(false)
+    h.controller.abort()
+    h.source.close()
+    await reader.read()
+    expect(h.reportsOf('detached')).toEqual([
+      { kind: 'detached', document: expect.any(String), secret, threadId, runId, physicalRunId },
+    ])
+    expect(h.reportsOf('eof')).toEqual([])
+  })
+
   it.each(['request abort', 'reader cancel', 'read rejection', 'early release'])(
     'does not promote a terminal read followed by %s',
     async (scenario) => {
@@ -263,6 +277,7 @@ describe('native application reads of AG-UI command responses', () => {
       }
       expect(h.reportsOf('eof')).toEqual([])
       expect(h.reportsOf('cancelled-eof')).toEqual([])
+      expect(h.reportsOf('detached')).toEqual([])
     },
   )
 

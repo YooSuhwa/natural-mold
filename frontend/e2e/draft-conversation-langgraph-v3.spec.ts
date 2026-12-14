@@ -718,7 +718,6 @@ async function expectBranchPickerVisibleWhileRunning(
 test.describe('LangGraph v3 draft conversation lifecycle', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
-
   test('bootstraps a hidden SDK draft thread and deletes it when abandoned', async ({
     page,
     request,
@@ -963,7 +962,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible({ timeout: 20_000 })
 
       const prompt = `안녕? E2E_REOPEN_DRAFT_${Date.now()}`
-      await sendMessage(page, prompt)
+      const accepted = await waitForAgUiStart(page, () => sendMessage(page, prompt))
       await expect(page).toHaveURL(
         new RegExp(`/agents/${setup.parentAgentId}/conversations/(?!new$)[^/]+$`),
         { timeout: 5_000 },
@@ -973,8 +972,6 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
         timeout: 30_000,
       })
 
-      await waitRunIdle(request, promotedConversationId)
-      await waitForNoVisibleStopButton(page)
       await page.getByRole('button', { name: '새 채팅', exact: true }).first().click()
       await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/new`, {
         timeout: 10_000,
@@ -995,6 +992,8 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(promotedRow).toBeVisible({ timeout: 10_000 })
       await expect(promotedRow).not.toHaveClass(/bg-primary/)
 
+      expect(accepted.conversationId).toBe(promotedConversationId)
+      await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {
@@ -1018,7 +1017,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       })
 
       const prompt = `E2E_VISUAL_SLOW_STREAM E2E_DRAFT_NAV_${Date.now()}`
-      await sendMessage(page, prompt)
+      const accepted = await waitForAgUiStart(page, () => sendMessage(page, prompt))
       await expect(page.getByText(/E2E visual stream fixture is still running/).last()).toBeVisible(
         {
           timeout: 10_000,
@@ -1042,6 +1041,42 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(promotedRow).toBeVisible({ timeout: 5_000 })
       await expect(promotedRow).toHaveClass(/bg-primary/)
 
+      expect(accepted.conversationId).toBe(promotedConversationId)
+      const [detached] = await Promise.all([
+        page.waitForEvent(
+          'requestfailed',
+          (req) => readAgUiRunInput(req, accepted.conversationId) !== null,
+        ),
+        page.getByRole('button', { name: '새 채팅', exact: true }).first().click(),
+      ])
+      expect(detached.failure()?.errorText).toBe('net::ERR_ABORTED')
+      await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/new`)
+      await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible()
+      await expect(promotedRow).not.toHaveClass(/bg-primary/)
+      await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
+      await waitRunIdle(request, promotedConversationId)
+      const saved = await apiGetJson(
+        request,
+        `${API_BASE}/api/conversations/${promotedConversationId}/ag-ui/snapshot`,
+      )
+      expect(saved).toMatchObject({
+        threadId: promotedConversationId,
+        selectedPhysicalRunId: accepted.runId,
+        runStatus: 'completed',
+      })
+      expect(JSON.stringify(saved)).toContain('visual stream fixture complete.')
+      const link = promotedRow.getByRole('link')
+      const href = `/agents/${setup.parentAgentId}/conversations/${promotedConversationId}`
+      await expect(link).toHaveAttribute('href', href)
+      await link.click()
+      await expect(page).toHaveURL(new URL(href, page.url()).href)
+      await expect(promotedRow).toHaveClass(/bg-primary/)
+      await expect(userMessageBubble(page, prompt)).toBeVisible()
+      await expect(page.getByText(/visual stream fixture complete\./).last()).toBeVisible()
+      await waitForNoVisibleStopButton(page)
+      expect(errors.hasCompletedStream(detached)).toBe(false)
+      expect(errors.network).toEqual(['api_request_abort'])
+      expect(errors.confirmRestoredRun(detached, saved)).toBe(true)
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {
