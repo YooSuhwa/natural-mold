@@ -15,7 +15,14 @@ from sqlalchemy.orm import undefer
 from app.authz.org_context import OrgContext
 from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
 from app.schemas.document_editing import EditorInput, Sha256
-from app.services.artifacts import document_engine, file_proposals, hangul, office_fields, proposals
+from app.services.artifacts import (
+    document_engine,
+    document_order,
+    file_proposals,
+    hangul,
+    office_fields,
+    proposals,
+)
 
 
 class FieldEdit(EditorInput):
@@ -140,8 +147,32 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
     return after
 
 
+async def apply_order(
+    item: ConversationArtifact, before: bytes, order: document_order.Sort
+) -> bytes:
+    if item.extension != "hwpx":
+        raise HTTPException(422, "UNSUPPORTED_DOCUMENT")
+    try:
+        fields = await read(item, before)
+        hangul.require_plain_grid(before, order.table, fields)
+        changes = document_order.changes(fields, **order.model_dump())
+        if not changes:
+            raise HTTPException(409, "ALREADY_SORTED")
+        result = await document_engine.run("edit", "hwpx", "hwpx", before, changes=changes)
+        await asyncio.to_thread(hangul.check_edit, before, result, changes)
+        updated = await read(item, result)
+        if document_order.changes(updated, **order.model_dump()):
+            raise ValueError("Sort failed")
+        return result
+    except (KeyError, ValueError, IndexError) as exc:
+        raise HTTPException(422, "UNSUPPORTED_TABLE") from exc
+
+
 async def stage(
-    db: AsyncSession, context: OrgContext, artifact_id: uuid.UUID, body: Request
+    db: AsyncSession,
+    context: OrgContext,
+    artifact_id: uuid.UUID,
+    body: Request | document_order.Request,
 ) -> dict:
     fingerprint = hashlib.sha256(body.model_dump_json(exclude_none=True).encode()).hexdigest()
     item = await proposals.source(db, context, artifact_id)
@@ -169,7 +200,11 @@ async def stage(
             raise HTTPException(409, "TARGET_CHANGED")
         before = await file_proposals.read_base(db, item, body.base_version_id, body.base_sha256)
         if not lock:
-            result = await apply(item, before, body)
+            result = (
+                await apply_order(item, before, body.sort)
+                if isinstance(body, document_order.Request)
+                else await apply(item, before, body)
+            )
     if not result or len(result) > 4 * 1024**2:
         raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED")
     row = ArtifactProposal(
@@ -186,7 +221,11 @@ async def stage(
             "engine_build": build,
             "base_sha256": body.base_sha256,
             "source_version_id": str(body.base_version_id),
-            "indices": [c.index for c in body.changes],
+            **(
+                {"sort": body.sort.model_dump()}
+                if isinstance(body, document_order.Request)
+                else {"indices": [c.index for c in body.changes]}
+            ),
         },
         expires_at=proposals.now() + timedelta(hours=2),
     )

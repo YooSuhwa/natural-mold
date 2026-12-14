@@ -125,9 +125,33 @@ def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
     return controls + prose + items
 
 
+def require_plain_grid(data: bytes, number: int, fields: list[dict]) -> None:
+    root, _ = section(data)
+    tbl = root.findall(".//{*}tbl")[number - 1]
+    rows = int(tbl.attrib["rowCnt"])
+    columns = int(tbl.attrib["colCnt"])
+    cells = tbl.findall("{*}tr/{*}tc")
+    matched = [f for f in fields if f["kind"] == "cell" and f["table"] == number]
+    if rows * columns != len(cells) or len(matched) != len(cells):
+        raise ValueError("Incomplete table")
+    for i, c in enumerate(cells):
+        span = c.find("{*}cellSpan")
+        if (
+            span is None
+            or span.get("rowSpan") != "1"
+            or span.get("colSpan") != "1"
+            or (matched[i]["row"] - 1, matched[i]["column"] - 1) != divmod(i, columns)
+            or c.find(".//{*}pic") is not None
+            or c.find(".//{*}ctrl") is not None
+            or len(c.findall(".//{*}p")) != 1
+            or len(c.findall(".//{*}run")) != 1
+        ):
+            raise ValueError("Unsupported table cell")
+
+
 async def targets(data: bytes) -> list[dict]:
     basic = await asyncio.to_thread(fields, data)
-    if not any(f["table"] > 1 for f in basic):
+    if not basic:
         return basic
     try:
         geometry = await document_engine.run("fields", "hwpx", "hwpx", data)

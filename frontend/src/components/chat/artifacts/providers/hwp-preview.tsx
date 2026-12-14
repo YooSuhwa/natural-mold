@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import { useTranslations } from 'next-intl'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useLayoutEffect, useRef } from 'react'
 import { usePreviewPage } from '@/lib/hooks/use-preview-page'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
 import { DocumentPreviewShell, PageButtons } from './document-preview-shell'
@@ -52,47 +52,75 @@ export function HangulPages({
   const t = useTranslations('chat.rightRail.artifacts.documentPreview')
   const [pageIndex, setPageIndex] = usePreviewPage()
   const [pageCount, setPageCount] = useState(0)
-  const [pageUrl, setPageUrl] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
-
+  const instance = useRef<InstanceType<RhwpModule['HwpDocument']> | null>(null)
+  const viewport = useRef<HTMLDivElement>(null)
+  const [ready, setReady] = useState<ArrayBuffer | null>(null)
+  const [initialPage] = useState(pageIndex)
+  const first = useRef(true)
+  const scrollToPage = (index: number) => {
+    const view = viewport.current
+    const page = view?.children[index]
+    if (view && page)
+      view.scrollTop +=
+        ((page.getBoundingClientRect().top - view.getBoundingClientRect().top) * view.offsetWidth) /
+        (view.getBoundingClientRect().width || 1)
+    setPageIndex(index)
+  }
   useEffect(() => {
     const bytes = binary.data
     if (!bytes) return
     let cancelled = false
-    let objectUrl: string | null = null
-    let documentInstance: InstanceType<RhwpModule['HwpDocument']> | null = null
-
-    void (async () => {
-      try {
-        setRenderError(null)
-        const rhwp = await loadRhwp()
+    void loadRhwp()
+      .then((rhwp) => {
         if (cancelled) return
-        documentInstance = new rhwp.HwpDocument(new Uint8Array(bytes))
-        documentInstance.setDpi(96)
-        const total = Math.max(1, documentInstance.pageCount())
-        const safePageIndex = Math.min(pageIndex, total - 1)
-        const svg = documentInstance.renderPageSvg(safePageIndex)
-        objectUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
-        if (!cancelled) {
-          setPageCount(total)
-          setPageIndex(safePageIndex)
-          setPageUrl(objectUrl)
-        }
-      } catch (error) {
-        if (!cancelled) setRenderError(error instanceof Error ? error.message : String(error))
-      } finally {
-        documentInstance?.free()
-      }
-    })()
-
+        const doc = new rhwp.HwpDocument(new Uint8Array(bytes))
+        instance.current = doc
+        doc.setDpi(96)
+        const total = doc.pageCount()
+        if (total < 1 || total > 10000) throw new Error('Page count')
+        first.current = true
+        setPageCount(total)
+        setPageIndex(Math.min(initialPage, total - 1))
+        setRenderError(null)
+        setReady(bytes)
+      })
+      .catch((error) => {
+        if (!cancelled) setRenderError(String(error))
+      })
     return () => {
       cancelled = true
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      instance.current?.free()
+      instance.current = null
     }
-  }, [binary.data, pageIndex, setPageIndex])
+  }, [binary.data, initialPage, setPageIndex])
 
+  useLayoutEffect(() => {
+    const doc = instance.current
+    if (!doc || !ready || ready !== binary.data) return
+    const urls: Record<number, string> = {}
+    try {
+      for (let i = Math.max(0, pageIndex - 1); i < Math.min(pageCount, pageIndex + 2); i++) {
+        urls[i] = URL.createObjectURL(new Blob([doc.renderPageSvg(i)], { type: 'image/svg+xml' }))
+      }
+      for (const [index, url] of Object.entries(urls)) {
+        const img = viewport.current?.children[Number(index)]?.querySelector('img')
+        if (img) img.src = url
+      }
+      if (first.current) {
+        first.current = false
+        const view = viewport.current
+        const page = view?.children[pageIndex]
+        if (view && page) view.scrollTop = (page as HTMLElement).offsetTop
+      }
+    } catch (error) {
+      queueMicrotask(() => {
+        if (doc === instance.current) setRenderError(String(error))
+      })
+    }
+    return () => Object.values(urls).forEach((url) => URL.revokeObjectURL(url))
+  }, [binary.data, ready, pageIndex, pageCount])
   const error = binary.error instanceof Error ? binary.error.message : renderError
-
   return (
     <DocumentPreviewShell
       artifact={artifact}
@@ -101,17 +129,42 @@ export function HangulPages({
       error={error}
       toolbar={
         pageCount > 0 && (
-          <PageButtons pageIndex={pageIndex} pageCount={pageCount} setPageIndex={setPageIndex} />
+          <PageButtons pageIndex={pageIndex} pageCount={pageCount} setPageIndex={scrollToPage} />
         )
       }
     >
-      <div className="bg-background p-3">
-        {pageUrl ? (
-          <img
-            src={pageUrl}
-            alt={title}
-            className="mx-auto h-auto w-full max-w-none border border-border bg-paper"
-          />
+      <div
+        ref={viewport}
+        className="relative max-h-[68dvh] overflow-y-auto overscroll-contain bg-background px-3"
+        onScroll={(event) => {
+          const view = event.currentTarget
+          const middle = view.scrollTop + view.clientHeight / 2
+          const pages = view.children
+          let low = 0,
+            high = pages.length - 1
+          while (low < high) {
+            const mid = Math.ceil((low + high) / 2)
+            if ((pages[mid] as HTMLElement).offsetTop <= middle) low = mid
+            else high = mid - 1
+          }
+          if (view.clientHeight && pages.length) setPageIndex(low)
+        }}
+      >
+        {ready && ready === binary.data ? (
+          Array.from({ length: pageCount }, (_, i) => (
+            <div
+              key={i}
+              data-hangul-page={i + 1}
+              className="mb-3 aspect-[210/297] w-full border border-border bg-paper shadow-sm"
+            >
+              {Math.abs(i - pageIndex) <= 1 && (
+                <img
+                  alt={i === pageIndex ? title : t('page', { current: i + 1, total: pageCount })}
+                  className="size-full object-contain"
+                />
+              )}
+            </div>
+          ))
         ) : (
           <div className="px-4 py-8 text-center text-sm text-muted-foreground">{t('loading')}</div>
         )}

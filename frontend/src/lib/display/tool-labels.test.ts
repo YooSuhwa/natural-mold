@@ -49,3 +49,18 @@ it.each([
   expect(JSON.stringify(rows)).not.toContain('내부')
   expect(args.extra).toBe('내부')
 })
+
+it('shows the proposed sort or cell change without exposing internal handles', () => {
+  const translate = createTranslator({ locale: 'ko', messages: ko, namespace: 'tool.catalog' })
+  const show = (args: Record<string, unknown>) =>
+    publicArguments(
+      'revise_saved_document',
+      { filename: '조사.hwpx', version_id: 'private', ...args },
+      (key) => translate(key as Parameters<typeof translate>[0]),
+    ).map((row) => row.value)
+  expect(show({ sort: { page: 3, column: '인원', order: 'ascending' } })).toEqual([
+    '조사.hwpx',
+    '쪽 3 · 인원 · 오름차순',
+  ])
+  expect(show({ updates: [{ index: 5, before: '6', after: '9' }] })).toEqual(['조사.hwpx', '6 → 9'])
+})

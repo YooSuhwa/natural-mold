@@ -1,0 +1,178 @@
+"""Reopen a named artifact in the current private chat. Approval pins the exact version."""
+
+import json
+import uuid
+from typing import Literal
+
+from fastapi import HTTPException
+from pydantic import Field, model_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.artifact_scope import private_artifact_predicate
+from app.authz.conversation_run_scope import private_run_predicate
+from app.authz.org_context import OrgContext
+from app.authz.private_actor import require_private_actor
+from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
+from app.models.conversation_run import ConversationRun
+from app.schemas.document_editing import EditorInput
+from app.services.artifacts import document_order, proposals, structured_edits
+
+Format = Literal["xlsx", "hwpx", "pptx", "docx"]
+
+
+class Update(EditorInput):
+    index: int = Field(ge=0, lt=10000)
+    before: str = Field(max_length=1000)
+    after: str = Field(max_length=1000)
+
+
+class Revision(EditorInput):
+    filename: str = Field(min_length=1, max_length=255)
+    version_id: uuid.UUID
+    updates: list[Update] = Field(default_factory=list, max_length=20)
+    sort: document_order.Sort | None = None
+
+    @model_validator(mode="after")
+    def one_operation(self):
+        if bool(self.sort) == bool(self.updates):
+            raise ValueError("Use updates or sort")
+        return self
+
+
+async def active(db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, run: uuid.UUID, *, lock=False):
+    await require_private_actor(db, ctx)
+    await proposals.destination(db, ctx, cid, lock=lock)
+    stmt = select(ConversationRun).where(
+        ConversationRun.id == run,
+        ConversationRun.conversation_id == cid,
+        ConversationRun.status == "running",
+        ConversationRun.is_active.is_(True),
+        private_run_predicate(ctx),
+    )
+    row = await db.scalar(
+        stmt.with_for_update().execution_options(populate_existing=True) if lock else stmt
+    )
+    if (
+        not row
+        or row.user_id != ctx.user_id
+        or row.run_source != "CHAT"
+        or row.credential_subject_user_id not in (None, ctx.user_id)
+    ):
+        raise ValueError("Not the calling user's active chat")
+    return ((row.metadata_json or {}).get("attachment_inputs") or {}).get("items", [])
+
+
+async def find_one(
+    db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, refs: list, fmt: Format, name: str
+):
+    stmt = select(ConversationArtifact).where(
+        private_artifact_predicate(ctx),
+        ConversationArtifact.conversation_id == cid,
+        ConversationArtifact.extension == fmt,
+        ConversationArtifact.current_version_id.is_not(None),
+        ConversationArtifact.status == "ready",
+    )
+    if name:
+        stmt = stmt.where(ConversationArtifact.display_name == name)
+    candidates = (await db.scalars(stmt.limit(21))).all()
+    ids = {r.get("source_id"): r for r in refs if r.get("document_kind")}
+    explicit = [a for a in candidates if str(a.id) in ids]
+    if len(explicit) == 1:
+        candidates = explicit
+    if len(candidates) != 1:
+        raise ValueError("No unique document")
+    item = await proposals.source(db, ctx, candidates[0].id)
+    ref = ids.get(str(item.id))
+    if ref and (ref.get("id") != str(item.current_version_id) or ref.get("edit_target_id")):
+        raise ValueError("Selected version is not editable")
+    return item
+
+
+async def inspect(
+    db: AsyncSession,
+    ctx: OrgContext,
+    cid: uuid.UUID,
+    run: uuid.UUID,
+    fmt: Format,
+    name: str,
+    page: int | None,
+):
+    refs = await active(db, ctx, cid, run)
+    item = await find_one(db, ctx, cid, refs, fmt, name)
+    if not item.current_version_id:
+        raise ValueError
+    result = await structured_edits.targets(db, ctx, item.id, item.current_version_id)
+    base = await proposals.version(db, item, item.current_version_id)
+    fields = [
+        f
+        for f in result["fields"]
+        if f["kind"] not in ("alignment", "picture")
+        and (page is None or f.get("page", f.get("slide")) == page)
+    ]
+    if not fields:
+        return "이 쪽에는 안전하게 수정할 수 있는 항목이 없습니다."
+    data = {
+        "filename": item.display_name,
+        "version_id": str(base.id),
+        "version": base.version_number,
+        "fields": fields,
+    }
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    if len(text) > 24000:
+        return json.dumps(
+            {
+                **data,
+                "fields": [],
+                "pages": sorted({f.get("page") or f.get("slide") or 0 for f in fields}),
+                "next": "쪽을 하나 지정해 다시 조회하세요.",
+            },
+            ensure_ascii=False,
+        )
+    return text
+
+
+async def revise(db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, run: uuid.UUID, edit: Revision):
+    refs = await active(db, ctx, cid, run)
+    fmt = edit.filename.rsplit(".", 1)[-1].lower()
+    if fmt not in ("xlsx", "hwpx", "pptx", "docx"):
+        raise ValueError
+    item = await find_one(db, ctx, cid, refs, fmt, edit.filename)
+    request_id = uuid.uuid5(edit.version_id, edit.model_dump_json())
+    existing = await db.scalar(
+        select(ArtifactProposal).where(
+            ArtifactProposal.target_id == cid,
+            ArtifactProposal.request_id == request_id,
+            ArtifactProposal.artifact_id == item.id,
+        )
+    )
+    if existing and existing.result:
+        return existing.result
+    base = await proposals.version(db, item, edit.version_id)
+    if item.current_version_id != edit.version_id:
+        raise HTTPException(409, "VERSION_CONFLICT")
+    body: document_order.Request | structured_edits.Request
+    if edit.sort:
+        body = document_order.Request(
+            base_version_id=base.id, base_sha256=base.sha256, request_id=request_id, sort=edit.sort
+        )
+    else:
+        body = structured_edits.Request(
+            base_version_id=base.id,
+            base_sha256=base.sha256,
+            request_id=request_id,
+            changes=[structured_edits.FieldEdit(**c.model_dump()) for c in edit.updates],
+        )
+    aid = item.id
+    proposal = await structured_edits.stage(db, ctx, aid, body)
+    await active(db, ctx, cid, run, lock=True)
+    result, _ = await proposals.confirm(
+        db,
+        ctx,
+        aid,
+        proposal["proposal_id"],
+        proposals.Confirmation(
+            base_version_id=edit.version_id, request_id=request_id, digest=proposal["digest"]
+        ),
+    )
+    return result

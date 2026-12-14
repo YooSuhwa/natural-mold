@@ -66,16 +66,29 @@ function ActiveEditor({
 
 export function DocumentPanel(props: Props) {
   const { target, artifact } = props
+  const t = useTranslations('chat.documentRevision')
   if (!target) return props.children
   const documentKey = JSON.stringify([target, artifact.id, !!props.upload])
   return (
     <>
-      <ConvertDocument
-        key={[target, artifact.id, artifact.version_id].join('/')}
-        artifact={artifact}
-        target={target}
-        upload={props.upload}
-      />
+      <details className="group text-xs text-muted-foreground has-[>summary:only-child]:hidden">
+        <summary className="cursor-pointer py-1">{t('moreTools')}</summary>
+        <ConvertDocument
+          key={[target, artifact.id, artifact.version_id].join('/')}
+          artifact={artifact}
+          target={target}
+          upload={props.upload}
+        />
+        {['hwpx', 'docx', 'pptx', 'xlsx', 'pdf'].includes(
+          artifact.extension?.toLowerCase() ?? '',
+        ) && (
+          <FieldEditor
+            key={[artifact.id, artifact.version_id, target].join('/')}
+            {...props}
+            target={target}
+          />
+        )}
+      </details>
       <PreviewPageScope key={documentKey} documentKey={documentKey}>
         <EditPanel {...props} />
       </PreviewPageScope>
@@ -85,21 +98,6 @@ export function DocumentPanel(props: Props) {
 
 function EditPanel(props: Props) {
   const { artifact, target, children } = props
-  if (
-    target &&
-    ['hwpx', 'docx', 'pptx', 'xlsx', 'pdf'].includes(artifact.extension?.toLowerCase() ?? '')
-  ) {
-    return (
-      <>
-        <FieldEditor
-          key={[artifact.id, artifact.version_id, target].join('/')}
-          {...props}
-          target={target}
-        />
-        {children}
-      </>
-    )
-  }
   if (
     !target ||
     !artifact.extension ||

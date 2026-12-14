@@ -2,6 +2,7 @@
 
 import { DocumentRetryActions } from './context/document-retry'
 import { WorkingDocumentBar } from './context/working-document'
+import { useRailArtifact } from '@/lib/hooks/use-rail-artifact'
 import { useWorkingDocument } from '@/lib/hooks/use-working-document'
 import { DocumentEditor } from './context/document-editor'
 import { useCallback, useContext, useMemo, useRef, useState } from 'react'
@@ -117,11 +118,32 @@ export function ThreadComposer({
   const isRunning = useAuiState((state) => state.thread.isRunning)
   const sideChat = useSideChat()
   const working = useWorkingDocument(resourceConversationId ?? '', isRunning)
+  const rail = useAtomValue(chatRightRailAtom)
+  const preview =
+    rail.mode === 'artifacts' &&
+    rail.artifacts.conversationId === resourceConversationId &&
+    rail.artifacts.view === 'preview'
+      ? rail.artifacts
+      : undefined
+  const opened = useRailArtifact(preview)
+  const implicit =
+    working.loaded &&
+    opened?.version_id &&
+    opened.conversation_id === resourceConversationId &&
+    opened.id === preview?.selectedArtifactId &&
+    ['xlsx', 'docx', 'hwpx', 'pptx'].includes(opened.extension?.toLowerCase() ?? '')
+      ? {
+          kind: 'artifact' as const,
+          id: opened.id,
+          version_id: opened.version_id,
+          label: opened.display_name,
+        }
+      : undefined
   const hasAttachments = useAuiState((s) => !!s.composer.attachments?.length)
   const resourceContext = useResourceContextComposer(
     resourceContextResetKey,
     conversationId === sideChat?.sideId ? sideChat?.draft.current?.references : undefined,
-    hasAttachments ? undefined : working.reference,
+    hasAttachments ? undefined : (working.reference ?? implicit),
   )
   const queueController = useOptionalServerMessageQueueController()
   const agUi = useContext(AgUiChatActionContext)

@@ -3039,6 +3039,7 @@
       "downloadConversion": "변환본 다운로드",
       "openConversion": "변환본 열기",
       "openConversionSource": "변환 전 문서 열기",
+      "moreTools": "문서 도구",
       "useInChat": "이 문서로 대화",
       "connectedVersion": "대화에 연결됨 · v{number}",
       "reviewConversion": "변환 검토",
@@ -4570,6 +4571,14 @@
           "name": "발표 자료 만들기",
           "description": "요청한 내용을 발표용 슬라이드로 만들어요."
         },
+        "inspect_saved_document": {
+          "name": "문서 확인",
+          "description": "현재 대화의 저장본과 수정할 위치를 확인합니다."
+        },
+        "revise_saved_document": {
+          "name": "문서 수정",
+          "description": "승인하면 변경 내용을 새 버전으로 저장합니다. 이전 버전은 유지됩니다."
+        },
         "hangulReport": {
           "name": "한글 보고서 만들기",
           "description": "조사 자료와 최신 분석표로 한글 보고서를 만들어요."
@@ -4593,6 +4602,13 @@
         "end_time": "종료",
         "subject": "메일 제목",
         "query": "검색어",
+        "change": "변경",
+        "order": "정렬",
+        "page": "쪽",
+        "ascending": "오름차순",
+        "descending": "내림차순",
+        "totalOn": "합계 행 추가",
+        "totalOff": "합계 행 삭제",
         "file_path": "파일 이름",
         "to": "받는 사람",
         "method": "요청 방식"

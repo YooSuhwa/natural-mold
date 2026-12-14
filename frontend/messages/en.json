@@ -3039,6 +3039,7 @@
       "downloadConversion": "Download converted file",
       "openConversion": "Open converted file",
       "openConversionSource": "Open original file",
+      "moreTools": "Document tools",
       "useInChat": "Use in chat",
       "connectedVersion": "Connected to chat · v{number}",
       "reviewConversion": "Review conversion",
@@ -4570,6 +4571,14 @@
           "name": "Create a presentation",
           "description": "Create slides from the requested content."
         },
+        "inspect_saved_document": {
+          "name": "Inspect document",
+          "description": "Check the saved version and editable fields in this conversation."
+        },
+        "revise_saved_document": {
+          "name": "Revise document",
+          "description": "Approval saves a new version and keeps the previous one."
+        },
         "hangulReport": {
           "name": "Create a Hangul report",
           "description": "Use the research and the latest workbook to create a Hangul report."
@@ -4593,6 +4602,13 @@
         "end_time": "Ends",
         "subject": "Subject",
         "query": "Search terms",
+        "change": "Change",
+        "order": "Sort",
+        "page": "Page",
+        "ascending": "Ascending",
+        "descending": "Descending",
+        "totalOn": "Add totals row",
+        "totalOff": "Remove totals row",
         "file_path": "File name",
         "to": "Recipient",
         "method": "Method"

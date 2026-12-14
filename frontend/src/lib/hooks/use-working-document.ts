@@ -50,7 +50,10 @@ export function useWorkingDocument(cid: string, running = false) {
   useEffect(() => {
     const finished = !running && activeRun.current === cid
     activeRun.current = enabled && running ? cid : null
-    if (enabled && finished) void cache.invalidateQueries({ queryKey: workingKey(cid) })
+    if (enabled && finished) {
+      void cache.invalidateQueries({ queryKey: workingKey(cid) })
+      void cache.invalidateQueries({ queryKey: artifactKeys.conversation(cid) })
+    }
   }, [enabled, running, cid, cache])
   const data = enabled && !state.isError ? state.data : null
   const doc = data?.document

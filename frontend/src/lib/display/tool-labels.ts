@@ -15,6 +15,8 @@ const fields = {
   research_search: ['query'],
   tavily_search: ['query'],
   web_search: ['query'],
+  inspect_saved_document: ['filename'],
+  revise_saved_document: ['filename'],
   execute_in_skill: [],
   test_skill_draft: [],
   finalize_skill: [],
@@ -96,7 +98,7 @@ export function publicArguments(
 ) {
   const key = actionKey(name)
   if (!args || key === 'unknown') return []
-  return fields[key].flatMap((field) => {
+  const shown = fields[key].flatMap((field) => {
     const value = Object.hasOwn(args, field) ? args[field] : undefined
     if (typeof value !== 'string' || !value.trim()) return []
     const file = field === 'file_path' || field === 'path'
@@ -106,13 +108,41 @@ export function publicArguments(
     return [
       {
         field,
-        label: t(`fields.${file ? 'file_path' : field}`),
+        label: t(`fields.${file || field === 'filename' ? 'file_path' : field}`),
         value: text,
         editable:
           file || field === 'subject' || field === 'query' || field === 'title' || field === 'to',
       },
     ]
   })
+  if (key !== 'revise_saved_document') return shown
+  const changes = []
+  if (Array.isArray(args.updates)) {
+    for (const [i, entry] of args.updates.slice(0, 20).entries()) {
+      if (typeof entry?.before !== 'string' || typeof entry.after !== 'string') continue
+      const total =
+        entry.index === 0 &&
+        typeof args.filename === 'string' &&
+        args.filename.endsWith('.xlsx') &&
+        ['on', 'off'].includes(entry.after)
+      const value = total
+        ? t(entry.after === 'on' ? 'fields.totalOn' : 'fields.totalOff')
+        : redactSensitiveText(entry.before + ' → ' + entry.after)
+      changes.push({ field: 'update-' + i, label: t('fields.change'), value, editable: false })
+    }
+  }
+  const sort = args.sort as Record<string, unknown> | undefined
+  if (
+    sort &&
+    typeof sort.column === 'string' &&
+    typeof sort.page === 'number' &&
+    (sort.order === 'ascending' || sort.order === 'descending')
+  ) {
+    const page = t('fields.page') + ' ' + sort.page
+    const value = [page, redactSensitiveText(sort.column), t('fields.' + sort.order)].join(' · ')
+    changes.push({ field: 'order', label: t('fields.order'), value, editable: false })
+  }
+  return [...shown, ...changes]
 }
 
 export type ReviewField = ReturnType<typeof publicArguments>[number]

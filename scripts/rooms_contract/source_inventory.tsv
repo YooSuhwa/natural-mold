@@ -354,6 +354,7 @@ agent_runtime/runtime_preparation_support.py	BuildMemoryTools.__call__	run_path=
 agent_runtime/runtime_preparation_support.py	scoped_runtime_backend_impl	(room := cfg.room_execution) is not None	room-sandbox
 agent_runtime/runtime_preparation_support.py	scoped_runtime_backend_impl	room.run_id is None or run_id != str(room.run_id)	room-sandbox
 agent_runtime/runtime_subagent_normalization.py	_with_actor_summarization	isinstance(backend, ScopedOffloadBackend) and backend.archive_days is not None	switch
+agent_runtime/saved_documents.py	enabled_for	settings.artifact_revisions and settings.document_editor_enabled and run_id and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not trigger) and (cfg.room_execution is None) and (str(cfg.org_context.user_id) == (cfg.credential_subject_user_id or cfg.user_id)) and (cfg.runtime_policy.source != 'stored' or cfg.runtime_policy.effective.filesystem.mode == 'artifact_write')	private-only
 agent_runtime/skill_executor.py	_create_skill_execute_tool	output_dir = None if ctx.requires_sandbox else ctx.output_dir	switch
 agent_runtime/skill_executor.py	_create_skill_execute_tool.dispatch	ctx.requires_sandbox and (not sandboxed)	switch
 agent_runtime/skill_executor_audit.py	_write_credential_audits	execution_conversation_id=ctx.thread_id	room-audit-feed
@@ -1472,6 +1473,7 @@ services/agent_invocation_service.py	build_agent_config_for_conversation	source=
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	run_path=source	origin
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source == 'api' and agent.identity_mode != AGENT_IDENTITY_FIXED	origin
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source in ('trigger', 'workflow')	origin
+services/artifacts/chat_revisions.py	active	not row or row.user_id != ctx.user_id or row.run_source != 'CHAT' or (row.credential_subject_user_id not in (None, ctx.user_id))	private-only
 services/artifacts/library.py	list_conversation_artifacts	Conversation.source == 'ui'	private-only
 services/artifacts/proposals.py	destination	Conversation.source == 'ui'	private-only
 services/assistant_conversation.py	_create_conversation	source=ASSISTANT_EDIT_SOURCE	panel
