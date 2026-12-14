@@ -21,6 +21,8 @@ import type { ArtifactSummary, FileItem, MessageAttachmentBrief } from '@/lib/ty
 import { cn, resolveImageUrl } from '@/lib/utils'
 import { formatDisplayBytes } from '@/lib/utils/display-format'
 
+import { useRailArtifact } from './use-rail-artifact'
+
 interface Props {
   payload: ArtifactsPayload
 }
@@ -33,19 +35,6 @@ function groupByRun(items: ArtifactSummary[]): Array<{ runId: string; items: Art
     groups.set(item.run_id, group)
   }
   return Array.from(groups, ([runId, group]) => ({ runId, items: group }))
-}
-
-function selectedArtifactForPayload(
-  items: ArtifactSummary[],
-  payload: ArtifactsPayload,
-  storeSelectedArtifactId: string | null | undefined,
-): ArtifactSummary | null {
-  const selectedIds = [payload.selectedArtifactId, storeSelectedArtifactId]
-  for (const selectedId of selectedIds) {
-    const artifact = items.find((item) => item.id === selectedId)
-    if (artifact) return artifact
-  }
-  return items[0] ?? null
 }
 
 function GeneratedFileRow({
@@ -171,7 +160,7 @@ export function ArtifactPanelContent({ payload }: Props) {
     () => (filesQuery.data ?? []).filter((file) => file.source === 'attached'),
     [filesQuery.data],
   )
-  const selected = selectedArtifactForPayload(items, payload, state?.selectedArtifactId)
+  const selected = useRailArtifact(payload)
   const groups = useMemo(() => groupByRun(items), [items])
   const view = payload.view ?? (payload.selectedArtifactId ? 'preview' : 'list')
 
@@ -194,7 +183,10 @@ export function ArtifactPanelContent({ payload }: Props) {
     }
   }
 
-  if (isLoading && items.length === 0 && attachedFiles.length === 0) {
+  if (
+    (isLoading && items.length === 0 && attachedFiles.length === 0) ||
+    (view === 'preview' && !selected && items.length > 0)
+  ) {
     return <div className="text-sm text-muted-foreground">{t('loading')}</div>
   }
 

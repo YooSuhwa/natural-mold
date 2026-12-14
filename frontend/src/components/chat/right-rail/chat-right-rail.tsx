@@ -10,7 +10,7 @@ import {
   type CSSProperties,
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useAtom, useAtomValue, useSetAtom } from 'jotai'
+import { useAtom, useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
 import { toolResultTitle } from '@/lib/display/tool-labels'
 import {
@@ -40,7 +40,7 @@ import { artifactKeys } from '@/lib/api/artifacts'
 import { useDocumentCopy } from '@/lib/hooks/use-document-copy'
 import { useSetArtifactFavorite } from '@/lib/hooks/use-artifact-library'
 import { cn, resolveImageUrl } from '@/lib/utils'
-import { chatArtifactsAtom, type ChatArtifactsState } from '@/lib/stores/chat-artifacts'
+import { useRailArtifact } from './use-rail-artifact'
 import {
   chatRightRailAtom,
   chatRightRailWidthAtom,
@@ -246,9 +246,7 @@ interface RailFrameProps {
 function RailFrame({ state, className, onClose }: RailFrameProps) {
   const t = useTranslations('chat.rightRail')
   const catalog = useTranslations('tool.catalog')
-  const artifactsByConversation = useAtomValue(chatArtifactsAtom)
-  const selectedArtifact =
-    state.mode === 'artifacts' ? artifactForPayload(state.artifacts, artifactsByConversation) : null
+  const selectedArtifact = useRailArtifact(state.mode === 'artifacts' ? state.artifacts : undefined)
   const artifactView =
     state.mode === 'artifacts'
       ? (state.artifacts.view ?? (state.artifacts.selectedArtifactId ? 'preview' : 'list'))
@@ -317,20 +315,6 @@ function RailFrame({ state, className, onClose }: RailFrameProps) {
       </div>
     </div>
   )
-}
-
-function artifactForPayload(
-  payload: ArtifactsPayload,
-  artifactsByConversation: ChatArtifactsState,
-): ArtifactSummary | null {
-  const artifactState = artifactsByConversation[payload.conversationId]
-  const items = artifactState?.items ?? []
-  const selectedIds = [payload.selectedArtifactId, artifactState?.selectedArtifactId]
-  for (const selectedId of selectedIds) {
-    const artifact = items.find((item) => item.id === selectedId)
-    if (artifact) return artifact
-  }
-  return items[0] ?? null
 }
 
 function downloadArtifact(artifact: ArtifactSummary): void {

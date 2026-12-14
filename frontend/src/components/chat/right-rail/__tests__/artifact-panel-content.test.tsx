@@ -1,6 +1,9 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, waitFor } from '@testing-library/react'
+import { artifactKeys } from '@/lib/api/artifacts'
 import { Provider, createStore } from 'jotai'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, userEvent } from '../../../../../tests/test-utils'
+import { createTestQueryClient, render, screen, userEvent } from '../../../../../tests/test-utils'
 import { chatArtifactsAtom } from '@/lib/stores/chat-artifacts'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
 import type { ArtifactSummary, FileItem } from '@/lib/types'
@@ -162,6 +165,48 @@ describe('ArtifactPanelContent', () => {
     expect(screen.queryByText('파일 목록')).not.toBeInTheDocument()
     expect(screen.getByTestId('artifact-preview')).toHaveTextContent('preview:example.py')
     expect(screen.queryByRole('button', { name: /report\.md/ })).not.toBeInTheDocument()
+  })
+
+  it('does not open a different file while checking a saved version', async () => {
+    const store = createStore()
+    const other = artifact({ id: 'other', display_name: 'unrelated.pdf' })
+    const saved = artifact({ id: 'report', version_number: 2, version_id: 'v2' })
+    const conversationId = saved.conversation_id
+    store.set(chatArtifactsAtom, {
+      [conversationId]: { items: [other], selectedArtifactId: other.id },
+    })
+    const client = createTestQueryClient()
+    let resolve!: (rows: ArtifactSummary[]) => void
+    const pending = client.fetchQuery({
+      queryKey: artifactKeys.conversation(conversationId),
+      queryFn: () =>
+        new Promise<ArtifactSummary[]>((done) => {
+          resolve = done
+        }),
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <Provider store={store}>
+          <ArtifactPanelContent
+            payload={{ conversationId, selectedArtifactId: saved.id, view: 'preview' }}
+          />
+        </Provider>
+      </QueryClientProvider>,
+    )
+    expect(screen.queryByTestId('artifact-preview')).toBeNull()
+    await act(async () => {
+      resolve([saved, other])
+      await pending
+    })
+    expect(screen.queryByText(/unrelated.pdf/)).toBeNull()
+    act(() => {
+      store.set(chatArtifactsAtom, {
+        [conversationId]: { items: [saved, other], selectedArtifactId: other.id },
+      })
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('artifact-preview')).toHaveTextContent('report.md'),
+    )
   })
 
   it('falls back to the current store selection when payload points to a deleted artifact', () => {
