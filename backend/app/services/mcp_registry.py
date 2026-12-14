@@ -16,9 +16,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-_REGISTRY_PATH = (
-    Path(__file__).parent.parent / "data" / "mcp_server_registry.json"
-)
+_REGISTRY_PATH = Path(__file__).parent.parent / "data" / "mcp_server_registry.json"
 _cache: dict[str, dict[str, Any]] | None = None
 
 
@@ -30,9 +28,7 @@ def _load_registry() -> dict[str, dict[str, Any]]:
         with _REGISTRY_PATH.open() as f:
             data = json.load(f)
         if not isinstance(data, dict):
-            raise ValueError(
-                f"mcp_server_registry.json must be a JSON object, got {type(data)}"
-            )
+            raise ValueError(f"mcp_server_registry.json must be a JSON object, got {type(data)}")
         _cache = data
     return _cache
 

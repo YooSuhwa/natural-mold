@@ -36,7 +36,7 @@ def test_valid_portable_package_passes_all_targets() -> None:
             ),
             _file(
                 "agents/openai.yaml",
-                "interface:\n  default_prompt: \"$meeting-notes summarize this\"\n",
+                'interface:\n  default_prompt: "$meeting-notes summarize this"\n',
             ),
             _file("references/guide.md", "Guide\n"),
         ]
@@ -56,7 +56,7 @@ def test_moldy_only_frontmatter_is_compatibility_error() -> None:
             ),
             _file(
                 "agents/openai.yaml",
-                "interface:\n  default_prompt: \"$meeting-notes summarize this\"\n",
+                'interface:\n  default_prompt: "$meeting-notes summarize this"\n',
             ),
         ]
     )
@@ -76,7 +76,7 @@ def test_openai_default_prompt_should_reference_skill_name() -> None:
     result = check_portable_compatibility(
         [
             _file("SKILL.md", _skill_md()),
-            _file("agents/openai.yaml", "interface:\n  default_prompt: \"summarize this\"\n"),
+            _file("agents/openai.yaml", 'interface:\n  default_prompt: "summarize this"\n'),
         ]
     )
 
@@ -92,7 +92,7 @@ def test_absolute_local_paths_are_portability_warnings() -> None:
             ),
             _file(
                 "agents/openai.yaml",
-                "interface:\n  default_prompt: \"$meeting-notes summarize this\"\n",
+                'interface:\n  default_prompt: "$meeting-notes summarize this"\n',
             ),
         ]
     )
@@ -110,7 +110,7 @@ def test_changelog_inside_skill_md_is_warning() -> None:
             ),
             _file(
                 "agents/openai.yaml",
-                "interface:\n  default_prompt: \"$meeting-notes summarize this\"\n",
+                'interface:\n  default_prompt: "$meeting-notes summarize this"\n',
             ),
         ]
     )

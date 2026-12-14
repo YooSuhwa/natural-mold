@@ -43,9 +43,7 @@ def upgrade() -> None:
         sa.Column("rating", sa.String(length=8), nullable=False),
         sa.Column("comment", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(), nullable=False),
-        sa.UniqueConstraint(
-            "user_id", "message_id", name="uq_message_feedback_user_message"
-        ),
+        sa.UniqueConstraint("user_id", "message_id", name="uq_message_feedback_user_message"),
     )
     op.create_index(
         "ix_message_feedbacks_message_id",
