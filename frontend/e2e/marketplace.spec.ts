@@ -7,6 +7,7 @@ const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright
 const PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
 const ITEM_NAME = 'PPTX Presentation'
+const ITEM_LABEL = '프레젠테이션 만들기'
 
 async function login(request: APIRequestContext): Promise<Record<string, string>> {
   const res = await request.post(`${API}/api/auth/login`, {
@@ -24,7 +25,7 @@ test.describe('Marketplace', () => {
     const csrf = await login(request)
 
     await page.goto('/marketplace')
-    await expect(page.getByText(ITEM_NAME).first()).toBeVisible()
+    await expect(page.getByText(ITEM_LABEL, { exact: true }).first()).toBeVisible()
 
     const items = (await (await request.get(`${API}/api/marketplace/items`)).json()) as {
       id: string
@@ -45,6 +46,6 @@ test.describe('Marketplace', () => {
 
     await page.goto('/marketplace')
     await page.getByRole('tab', { name: '설치됨' }).click()
-    await expect(page.getByText(ITEM_NAME).first()).toBeVisible()
+    await expect(page.getByText(ITEM_LABEL, { exact: true }).first()).toBeVisible()
   })
 })

@@ -57,6 +57,7 @@ test.describe('Smoke Test - Static Pages', () => {
     await expect(page.getByRole('heading', { name: `${E2E_USER_NAME}님` })).toBeVisible()
     if (process.env.PW_SKIP_BACKEND !== '1') {
       const organization = page.getByTestId('organization-switcher-current')
+        .or(page.getByTestId('organization-switcher-trigger'))
       await expect(organization.getByText('제품기획팀', { exact: true })).toBeVisible()
       await expect(organization.getByText('몰디 컴퍼니', { exact: true })).toBeVisible()
     }

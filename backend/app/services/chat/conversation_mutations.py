@@ -3,11 +3,15 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import lock_private_conversation
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_proof import live_proof
 from app.models.conversation import Conversation
+from app.models.organization import Organization, Tenant
+from app.models.user import User
 from app.schemas.conversation_scope import (
     ConversationAutoTitle,
     ConversationBranchMutation,
@@ -29,6 +33,18 @@ async def update_conversation(db: AsyncSession, mutation: ConversationMutation) 
 async def mark_conversation_read(
     db: AsyncSession, conversation_id: UUID, context: OrgContext
 ) -> Conversation:
+    if live_proof(db) is None:
+        # The audit INSERT needs these FK locks. Take them in parent order before
+        # the conversation, just as a concurrent organization writer does.
+        with db.no_autoflush:
+            for parent in (
+                select(Tenant.id).where(Tenant.id == context.tenant_id),
+                select(Organization.id).where(
+                    Organization.id == context.org_id, Organization.tenant_id == context.tenant_id
+                ),
+                select(User.id).where(User.id == context.user_id),
+            ):
+                await db.scalar(parent.with_for_update(read=True, key_share=True))
     row = await lock_private_conversation(db, conversation_id, context)
     row.unread_count = 0
     row.last_read_at = datetime.now(UTC).replace(tzinfo=None)

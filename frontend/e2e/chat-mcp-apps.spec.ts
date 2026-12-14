@@ -295,9 +295,7 @@ test.describe('Chat MCP Apps', () => {
       expect(body.messages).toContainEqual(
         expect.objectContaining({ role: 'tool', toolCallId: publicToolCallId }),
       )
-      const genericTool = page
-        .getByRole('button')
-        .filter({ has: page.getByText('weather', { exact: true }) })
+      const genericTool = page.getByRole('button', { name: '도구 실행 완료', exact: true })
       await expect(genericTool).toBeVisible()
       await expect(app).toHaveCount(0)
       const denied = await request.get(`${API_BASE}${widgetPath}`, {

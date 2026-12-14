@@ -225,6 +225,10 @@ test.describe('workflow Q3 — customer inquiry reply draft', () => {
     await expect(statusChip(page, '승인 대기')).toBeVisible(SLOW)
     const approval = await pendingApproval(request, rejected)
     await page.getByRole('button', { name: '거절하고 종료' }).click()
+    const confirmation = page.getByRole('alertdialog', { name: '이 요청을 거절할까요?' })
+    await expect(confirmation).toBeVisible()
+    await expect(statusChip(page, '승인 대기')).toBeVisible()
+    await confirmation.getByRole('button', { name: '거절 확인', exact: true }).click()
     await expect(statusChip(page, '실패')).toBeVisible(SLOW)
     await expect(runStatus(page)).toContainText('담당자가 긴급 문의 처리를 거절했습니다')
     expect(await auditOf(request, 'approval.decided', approval.id)).toMatchObject({

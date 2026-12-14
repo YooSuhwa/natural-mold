@@ -324,6 +324,34 @@ SKILL_EVAL_LEGACY_GRADER_JSON = (
 )
 
 
+def _builder_json_response(messages: list[BaseMessage]) -> AIMessage | None:
+    if (
+        len(messages) != 2
+        or messages[0].type != "system"
+        or not isinstance(messages[1], HumanMessage)
+    ):
+        return None
+    system = _message_text(messages[0])
+    if system.startswith("# 의도 분석 에이전트"):
+        return AIMessage(
+            content=json.dumps(
+                {
+                    "agent_name": "Visitor Guide",
+                    "agent_name_ko": "방문객 안내원",
+                    "agent_description": "처음 방문하는 사람을 한국어로 안내합니다.",
+                    "primary_task_type": "방문객 안내",
+                    "use_cases": ["처음 방문한 사람에게 인사하기"],
+                },
+                ensure_ascii=False,
+            )
+        )
+    if system.startswith("당신은 AI 에이전트 네이밍 전문가입니다"):
+        return AIMessage(content='["방문객 안내원", "방문 안내 도우미", "방문객 길잡이"]')
+    if system.startswith(("# 도구·스킬 추천 에이전트", "# 미들웨어 추천 에이전트")):
+        return AIMessage(content="[]")
+    return None
+
+
 def _skill_eval_arm_response(messages: list[BaseMessage]) -> AIMessage | None:
     if not messages:
         return None
@@ -1006,6 +1034,9 @@ class E2EScriptedChatModel(BaseChatModel):
                     )
                 ]
             )
+        builder_response = _builder_json_response(messages)
+        if builder_response is not None:
+            return ChatResult(generations=[ChatGeneration(message=builder_response)])
         skill_eval_response = _skill_eval_arm_response(messages)
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])

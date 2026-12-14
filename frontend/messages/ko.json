@@ -4407,6 +4407,10 @@
           "name": "웹 검색",
           "description": "웹에서 관련 자료를 찾아요."
         },
+        "finalize_skill": {
+          "name": "스킬 저장",
+          "description": "초안을 저장해 스킬을 만들거나 기존 스킬을 업데이트해요."
+        },
         "execute_in_skill": {
           "name": "스킬 실행",
           "description": "스킬에서 요청한 작업을 실행해요."

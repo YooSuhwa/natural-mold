@@ -1,5 +1,5 @@
-import type { Locator, Page } from '@playwright/test'
-import { API_BASE, apiDeleteOk, expect, test } from './fixtures'
+import type { Locator, Page, Request } from '@playwright/test'
+import { API_BASE, apiDeleteOk, apiGetJson, expect, test } from './fixtures'
 import { setFailurePhase } from './helpers/failure-phase-diagnostic'
 import {
   sendMessage,
@@ -296,6 +296,13 @@ test.describe('Chat transcript stability QA bundle', () => {
         timeout: 30_000,
       })
 
+      const conversationPath = `/api/conversations/${firstRun.conversationId}`
+      const receipts: Request[] = []
+      page.on('request', (entry) => {
+        if (entry.method() === 'POST' && new URL(entry.url()).pathname === `${conversationPath}/read`) {
+          receipts.push(entry)
+        }
+      })
       const secondRunId = await sendMessageForRun(page, firstRun.conversationId, secondPrompt)
       await waitForRunStatus(request, firstRun.conversationId, secondRunId, 'completed')
       await expect(
@@ -319,6 +326,18 @@ test.describe('Chat transcript stability QA bundle', () => {
       await expectNoUserPromptDisappearance(page)
       await expectAskUserActivityNotDuplicated(page)
       await expect(page.getByText('ask_user 실행 중')).toHaveCount(0)
+
+      // The UI can acknowledge both completed replies with one request.
+      await expect.poll(() => apiGetJson(request, `${API_BASE}${conversationPath}`)).toMatchObject({
+        id: firstRun.conversationId,
+        unread_count: 0,
+      })
+      expect(receipts.length).toBeGreaterThan(0)
+      for (const receipt of receipts) {
+        const read = await receipt.response()
+        expect(read?.status()).toBe(200)
+        expect(await read?.json()).toMatchObject({ id: firstRun.conversationId, unread_count: 0 })
+      }
       const conversationUrl = page.url()
       await page.reload()
       await expect(page).toHaveURL(conversationUrl)
@@ -352,7 +371,17 @@ test.describe('Chat transcript stability QA bundle', () => {
       )
       await installUserPromptStabilityObserver(page, RICH_OUTPUT_PROMPT)
 
-      const runId = await sendMessageForRun(page, setup.conversationId, RICH_OUTPUT_PROMPT)
+      const conversationPath = `/api/conversations/${setup.conversationId}`
+      const [read, runId] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            new URL(response.url()).pathname === `${conversationPath}/read`,
+        ),
+        sendMessageForRun(page, setup.conversationId, RICH_OUTPUT_PROMPT),
+      ])
+      expect(read.status()).toBe(200)
+      expect(await read.json()).toMatchObject({ id: setup.conversationId, unread_count: 0 })
       await waitForRunStatus(request, setup.conversationId, runId, 'completed')
       await expect(
         page.locator('[data-moldy-message-role="user"]').filter({ hasText: RICH_OUTPUT_PROMPT }),
@@ -369,6 +398,10 @@ test.describe('Chat transcript stability QA bundle', () => {
         page.locator('[data-moldy-message-role="user"]').filter({ hasText: RICH_OUTPUT_PROMPT }),
       ).toBeVisible({ timeout: 30_000 })
       await expectRichOutputRendered(page)
+      expect(await apiGetJson(request, `${API_BASE}${conversationPath}`)).toMatchObject({
+        id: setup.conversationId,
+        unread_count: 0,
+      })
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])

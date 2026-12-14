@@ -192,7 +192,12 @@ function RegistrationFields({ request, checkingAccess }: RegistrationProps) {
               />
             )}
             {decide.canChoose('approve') && (
-              <Button size="sm" disabled={decide.isPending} onClick={() => submit('approve')}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={decide.isPending}
+                onClick={() => submit('approve')}
+              >
                 {t('decision.approve')}
               </Button>
             )}

@@ -55,16 +55,15 @@ function BoundAssistant(props: AssistantChatOptions & { readonly binding: Assist
   const qc = useQueryClient()
   const container = useRef<HTMLDivElement>(null)
   const isMobile = useIsMobile()
-  const restored = display !== undefined
   useEffect(() => {
-    if (!active || panel !== 'global' || !isMobile || !restored) return
+    if (!active || panel !== 'global' || !isMobile) return
     const frame = requestAnimationFrame(() => {
       container.current
         ?.querySelector<HTMLTextAreaElement>('textarea[data-moldy-composer-input="true"]')
         ?.focus()
     })
     return () => cancelAnimationFrame(frame)
-  }, [active, isMobile, panel, restored])
+  }, [active, isMobile, panel])
   const generation = currentOrgScope().generation
   const observedRevision = useRef<string | null>(null)
   const edit = display?.assistant_edit

@@ -51,6 +51,8 @@ type ErrorCollector = {
   console: string[]
   page: string[]
   network: NetworkFailureCode[]
+  pendingReadRecoveries(): number
+  hasCompletedStream(request: Request): boolean
   confirmFailedStream(threadId: string, runId: string, physicalRunId: string): boolean
   confirmStaleReattachment(threadId: string, runId: string, physicalRunId: string): boolean
 }
@@ -196,6 +198,14 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
           .map((item) => item.text)
       },
       page: [],
+      pendingReadRecoveries: () =>
+        deferredDocumentAborts.filter(
+          (candidate) =>
+            candidate.input.method === 'GET' &&
+            candidate.completedInCurrentDocument &&
+            !candidate.completedInCurrentDocument(),
+        ).length,
+      hasCompletedStream: (request) => completedResponses.hasCompleted(request),
       confirmFailedStream: (threadId, runId, physicalRunId) =>
         completedResponses.confirmFailedStream(threadId, runId, physicalRunId),
       confirmStaleReattachment: (threadId, runId, physicalRunId) =>

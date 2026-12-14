@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC as _FIXTURE_UTC
 from datetime import datetime as _fixture_datetime
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -14,6 +15,7 @@ from apscheduler.jobstores.memory import MemoryJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.dependencies import CurrentUser
 from app.models.agent import Agent
 from app.models.conversation import Conversation
@@ -361,6 +363,27 @@ async def test_stale_sweep_marks_prior_worker_runs_stale(
         assert run.is_active is False
     finally:
         reset_run_task_registry_for_tests()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("app_env", "scheduled"), [("dev", False), ("production", True)])
+async def test_scripted_catalog_refresh_isolation(
+    running_scheduler: AsyncIOScheduler,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    app_env: str,
+    scheduled: bool,
+) -> None:
+    monkeypatch.setattr(settings, "app_env", app_env)
+    monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
+    monkeypatch.setattr(
+        "app.services.model_catalog_updater.get_catalog_path", lambda: tmp_path / "catalog.json"
+    )
+
+    register_catalog_update_job()
+
+    for job_id in (CATALOG_UPDATE_JOB_ID, CATALOG_BOOTSTRAP_JOB_ID):
+        assert (running_scheduler.get_job(job_id) is not None) is scheduled
 
 
 @pytest.mark.anyio

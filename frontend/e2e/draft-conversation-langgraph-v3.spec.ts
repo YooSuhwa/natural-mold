@@ -1,8 +1,8 @@
 import { userMessageBubble } from './message-bubble'
 import { test, expect, API_BASE, apiDeleteOk, apiGetJson, failWithBody, isRecord } from './fixtures'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
-import { waitForAgUiStart } from './helpers/ag-ui-run-receipt'
+import { expectPlainReplyForRun, sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import { readAgUiRunInput, waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 
 interface ConversationRow {
   readonly id: string
@@ -928,9 +928,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       })
       expect(accepted.conversationId).toBe(promotedConversationId)
       await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
-      await expect(
-        page.locator(`[data-testid="run-summary"][data-run-id="${accepted.runId}"]`).first(),
-      ).toBeVisible()
+      await expectPlainReplyForRun(page, request, promotedConversationId, accepted.runId)
 
       await page.goBack()
       await expect(page).toHaveURL(
@@ -975,6 +973,8 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
         timeout: 30_000,
       })
 
+      await waitRunIdle(request, promotedConversationId)
+      await waitForNoVisibleStopButton(page)
       await page.getByRole('button', { name: '새 채팅', exact: true }).first().click()
       await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/new`, {
         timeout: 10_000,
@@ -1099,14 +1099,25 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       const firstPrompt = `안녕? E2E_USER_TEXT_FIRST_${unique}`
       const secondPrompt = `반가워 E2E_VISUAL_SLOW_STREAM E2E_USER_TEXT_SECOND_${unique}`
 
-      await sendMessage(page, firstPrompt)
+      const submit = async (text: string) => {
+        const [command] = await Promise.all([
+          page.waitForRequest((entry) => {
+            const input = readAgUiRunInput(entry, setup.conversationId)
+            return input?.messages.at(-1)?.content === text
+          }),
+          sendMessage(page, text),
+        ])
+        return command
+      }
+      const first = await submit(firstPrompt)
       await expect(page.getByText(FIRST_TURN_RESPONSE_TEXT).last()).toBeVisible({
         timeout: 30_000,
       })
       await waitRunIdle(request, setup.conversationId)
       await waitForNoVisibleStopButton(page)
 
-      await sendMessage(page, secondPrompt)
+      await expect.poll(() => errors.hasCompletedStream(first)).toBe(true)
+      const second = await submit(secondPrompt)
       const userMessages = page.locator('[data-moldy-message-role="user"]')
       await expect(userMessages.filter({ hasText: firstPrompt })).toHaveCount(1, {
         timeout: 10_000,
@@ -1124,10 +1135,14 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(wittyLoading.last()).toBeVisible({ timeout: 10_000 })
       await expectNoUserTextFlicker(page)
       await waitRunIdle(request, setup.conversationId)
+      await waitForNoVisibleStopButton(page)
+      await expect(page.getByText(/visual stream fixture complete\./).last()).toBeVisible()
       await expect(wittyLoading).toHaveCount(0, { timeout: 10_000 })
       await expect(userMessages.filter({ hasText: firstPrompt })).toHaveCount(1)
       await expect(userMessages.filter({ hasText: secondPrompt })).toHaveCount(1)
 
+      await expect.poll(() => errors.hasCompletedStream(second)).toBe(true)
+      await expect.poll(() => errors.pendingReadRecoveries()).toBe(0)
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {

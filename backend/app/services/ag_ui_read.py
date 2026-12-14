@@ -7,10 +7,13 @@ import hashlib
 import time
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any
 
+import anyio
 import orjson
+from anyio.lowlevel import checkpoint_if_cancelled
 from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +58,18 @@ class _Reader:
         self.trace_status: str | None = None
         self.start_position: CursorPosition | None = None
         self.branch_checkpoint: str | None = None
+
+    @asynccontextmanager
+    async def _read_session(self) -> AsyncIterator[AsyncSession]:
+        # An SSE disconnect cancels every await in the ASGI task, including
+        # asyncpg's rollback. Finish this short read before honoring cancellation.
+        await checkpoint_if_cancelled()
+        with anyio.CancelScope(shield=True):
+            async with tenant_session(
+                self.source.context, maker=conversation_stream_service.async_session
+            ) as db:
+                yield db
+        await checkpoint_if_cancelled()
 
     async def _can_continue(
         self, db: AsyncSession, conversation: Conversation, target: ReadTarget
@@ -148,9 +163,7 @@ class _Reader:
         if not protected_frame and time.monotonic() - self.checked_at < 1:
             return
         source = self.source
-        async with tenant_session(
-            source.context, maker=conversation_stream_service.async_session
-        ) as db:
+        async with self._read_session() as db:
             conversation = await require_read_conversation(
                 db,
                 request=source.request,
@@ -213,9 +226,7 @@ class _Reader:
 
     async def poll(self, *, after: str | None = None) -> FrameBatch:
         source = self.source
-        async with tenant_session(
-            source.context, maker=conversation_stream_service.async_session
-        ) as db:
+        async with self._read_session() as db:
             conversation = await require_read_conversation(
                 db,
                 request=source.request,
@@ -286,9 +297,7 @@ class _Reader:
         until = loop.time() + delay
         with wake.Waiter(target.run.conversation_id, target.run.id) as woken:
             while (remaining := until - loop.time()) > 0:
-                async with tenant_session(
-                    self.source.context, maker=conversation_stream_service.async_session
-                ) as db:
+                async with self._read_session() as db:
                     if await committed_run_changed(
                         db,
                         self.source.context,

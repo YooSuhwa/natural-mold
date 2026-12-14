@@ -135,7 +135,9 @@ async function enableHistoryArchive(
   const active = Array.isArray(orgs) && orgs.filter(isRecord).find((org) => org.is_active === true)
   if (!active) throw new Error('No active organization for compaction')
   const url = `${API_BASE}/api/orgs/${stringField(active, 'id', 'active organization')}/retention`
-  const current = await apiGetJson(request, url)
+  // Browser turns can outlast Uvicorn's idle window before the next API poll.
+  const headers = { Connection: 'close' }
+  const current = await apiJson(await request.get(url, { headers }), 'read archive period')
   if (
     !isRecord(current) ||
     typeof current.archive_days !== 'number' ||
@@ -145,7 +147,11 @@ async function enableHistoryArchive(
   }
   const write = async (view: Record<string, unknown>, days: number) => {
     const response = await request.put(url, {
-      headers: { ...csrf, 'If-Match': `"${stringField(view, 'updated_at', 'org retention')}"` },
+      headers: {
+        ...headers,
+        ...csrf,
+        'If-Match': `"${stringField(view, 'updated_at', 'org retention')}"`,
+      },
       data: {
         conversation_days: view.conversation_days,
         agent_trash_days: view.agent_trash_days,
@@ -197,7 +203,6 @@ async function expectStoredRunPolicy(
 
 test.describe('Auto-compaction marker', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-
 
   async function runStoredCompactionScenario(
     page: Page,
@@ -296,6 +301,15 @@ test.describe('Auto-compaction marker', () => {
 
       const marker = page.getByTestId('compaction-summary').last()
       await expect(marker.getByRole('button', { name: '요약 전 대화 보기' })).toBeVisible()
+      await expect
+        .poll(async () => {
+          const conversation = await apiGetJson(
+            request,
+            `${API_BASE}/api/conversations/${setup.conversationId}`,
+          )
+          return isRecord(conversation) ? conversation.unread_count : null
+        })
+        .toBe(0)
       const mutations: string[] = []
       const apiPrefix = `/api/conversations/${setup.conversationId}/`
       page.on('request', (entry) => {
