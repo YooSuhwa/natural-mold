@@ -12,6 +12,7 @@ for (const failures of [1, 3]) {
   test(`restores the builder and opens the saved agent after ${failures} failed status lookup(s)`, async ({
     page,
     request,
+    errors,
   }) => {
     test.setTimeout(90_000)
     await loginApi(request)
@@ -69,18 +70,21 @@ for (const failures of [1, 3]) {
     const review = page.locator('[data-variant]').filter({ hasText: '· 검토 필요' })
     await expect(review.getByText('도구 추천', { exact: true })).toBeVisible()
     await page.reload()
-    for (const title of ['도구 추천', '실행 보조 기능 추천', '시스템 프롬프트']) {
-      await expect(review.getByText(title, { exact: true })).toBeVisible()
+    const approve = async (name: string) => {
       const [resume] = await Promise.all([
         page.waitForResponse(
           (r) =>
             r.request().method() === 'POST' &&
             new URL(r.url()).pathname === `/api/conversations/${sessionId}/ag-ui/runs`,
         ),
-        page.getByRole('button', { name: '승인하고 진행', exact: true }).click(),
+        page.getByRole('button', { name, exact: true }).click(),
       ])
       expect(resume.ok()).toBe(true)
-      expect(await resume.finished()).toBeNull()
+      await errors.expectCompletedStream(resume.request())
+    }
+    for (const title of ['도구 추천', '실행 보조 기능 추천', '시스템 프롬프트']) {
+      await expect(review.getByText(title, { exact: true })).toBeVisible()
+      await approve('승인하고 진행')
     }
     let completedReads = 0
     await page.route(`**/api/builder/${sessionId}`, async (route) => {
@@ -93,7 +97,8 @@ for (const failures of [1, 3]) {
       }
       await route.fulfill({ response })
     })
-    await page.getByRole('button', { name: '최종 승인', exact: true }).click()
+    await approve('최종 승인')
+    await expect.poll(() => completedReads, { timeout: 15_000 }).toBeGreaterThanOrEqual(failures)
     if (failures === 3) {
       const retry = page.getByRole('alert').getByRole('button', { name: '다시 시도', exact: true })
       await expect(retry).toBeVisible({ timeout: 15_000 })

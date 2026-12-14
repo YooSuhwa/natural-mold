@@ -34,7 +34,8 @@ const nextConfig: NextConfig = {
   ...(isolatedFrontendRoot ? {} : { output: "standalone" }),
   transpilePackages: ['@moldy/room-client'],
   distDir: nextDistDir,
-  allowedDevOrigins: ['127.0.0.1'],
+  allowedDevOrigins: ['127.0.0.1', ...(isolatedFrontendRoot && process.env.E2E_BASE_URL
+    ? [new URL(process.env.E2E_BASE_URL).hostname] : [])],
   turbopack: {
     root: workspaceRoot,
   },

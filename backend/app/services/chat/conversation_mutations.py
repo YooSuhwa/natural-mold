@@ -16,7 +16,9 @@ from app.schemas.conversation_scope import (
 
 
 async def update_conversation(db: AsyncSession, mutation: ConversationMutation) -> Conversation:
-    row = await lock_private_conversation(db, mutation.conversation_id, mutation.context)
+    row = await lock_private_conversation(
+        db, mutation.conversation_id, mutation.context, for_audit=True
+    )
     if mutation.changes.title is not None:
         row.title = mutation.changes.title
     if mutation.changes.is_pinned is not None:
@@ -29,7 +31,7 @@ async def update_conversation(db: AsyncSession, mutation: ConversationMutation) 
 async def mark_conversation_read(
     db: AsyncSession, conversation_id: UUID, context: OrgContext
 ) -> Conversation:
-    row = await lock_private_conversation(db, conversation_id, context)
+    row = await lock_private_conversation(db, conversation_id, context, for_audit=True)
     row.unread_count = 0
     row.last_read_at = datetime.now(UTC).replace(tzinfo=None)
     await db.flush()

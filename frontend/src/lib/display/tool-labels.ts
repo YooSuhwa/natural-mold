@@ -16,6 +16,8 @@ const fields = {
   tavily_search: ['query'],
   web_search: ['query'],
   execute_in_skill: [],
+  test_skill_draft: [],
+  finalize_skill: [],
   document: [],
   spreadsheet: [],
   presentation: [],

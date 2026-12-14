@@ -156,6 +156,7 @@ export function createAgUiChatSession({
   let lastResetPolicy: string | undefined
   let locallyAcceptedId: string | null = null
   let readGeneration = 0
+  let expansion: Promise<boolean> | null = null
   let retryWait: AbortController | null = null
   let readAccess = new AbortController()
   const listeners = new Set<() => void>()
@@ -182,6 +183,7 @@ export function createAgUiChatSession({
 
   function invalidateHistoryRead() {
     readGeneration++
+    expansion = null
     retryWait?.abort()
     retryWait = null
   }
@@ -401,6 +403,18 @@ export function createAgUiChatSession({
       }
       throw error
     }
+  }
+
+  function expandHistory(olderCursor?: string) {
+    const loading = refreshRepository({ olderCursor })
+    const generation = readGeneration
+    function settled() {
+      if (generation !== readGeneration || disposed) return false
+      expansion = null
+      return true
+    }
+    expansion = loading.then(settled, settled)
+    return loading
   }
 
   const history: ThreadHistoryAdapter = {
@@ -737,6 +751,8 @@ export function createAgUiChatSession({
     onRunClaimed,
     onPublicEvent,
     refreshRepository,
+    expandHistory,
+    pendingExpansion: () => expansion,
     invalidateApproval,
     invalidateHistoryRead,
     cancelHistoryReads,

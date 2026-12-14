@@ -497,3 +497,47 @@ def test_provisioning_sigint_preserves_cleanup_and_interrupt_status(
     assert manifest["status"] == "interrupted"
     assert manifest["failure_reason"] == "signal"
     assert manifest["cleanup"] == cleanup
+
+
+def test_portless_run_keeps_selection_and_execution_on_private_https(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from e2e_runner_contract import portless_ports
+
+    _install_common_fakes(monkeypatch, tmp_path)
+    resources = _resources(tmp_path)
+    resources.run_id = "123456abcdef" * 2
+    monkeypatch.setattr(runner, "provision_resources", lambda *_: resources)
+    monkeypatch.setenv("E2E_PORTLESS", "1")
+    monkeypatch.setenv("E2E_BASE_URL", "https://moldy.localhost")
+    monkeypatch.setenv("NODE_EXTRA_CA_CERTS", "/outside")
+    web, api, port = portless_ports(resources.run_id)
+    origin = f"https://e2e-{resources.run_id}.moldy.localhost:{port}"
+    selections: list[bool] = []
+
+    def fake_process(
+        argv: list[str],
+        *,
+        cwd: Path,
+        env: dict[str, str],
+        stdout_path: Path,
+        stderr_path: Path,
+    ) -> ProcessResult:
+        assert cwd == tmp_path / "frontend"
+        assert env["E2E_BASE_URL"] == env["E2E_API_BASE_URL"] == origin
+        assert env["COOKIE_SECURE"] == "true"
+        assert env["NODE_EXTRA_CA_CERTS"] == str(tmp_path / "tls/ca.crt")
+        assert (tmp_path / "tls/server.crt").is_file()
+        assert env["E2E_FRONTEND_PORT"] == str(web)
+        assert env["E2E_BACKEND_PORT"] == str(api)
+        selections.append("--list" in argv)
+        _write_receipt(argv, stdout_path, stderr_path, tmp_path)
+        return ProcessResult(0, True)
+
+    monkeypatch.setattr(runner, "run_owned_process", fake_process)
+    manifest, exit_code = runner._run("scripted", "scripted-smoke", ())
+    assert exit_code == 0
+    assert selections == [True, False]
+    assert manifest["portless_port"] == port
+    assert manifest["frontend_port"] == web
+    assert manifest["backend_port"] == api

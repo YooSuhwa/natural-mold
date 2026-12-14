@@ -18,6 +18,7 @@ import {
   FINAL_TEXT,
   approveExecuteInSkill,
   expectFinalTextVisible,
+  expectPlainScriptedReply,
   records,
   sendMessage,
   sendMessageForRun,
@@ -410,16 +411,17 @@ test.describe('LangGraph v3 regression coverage', () => {
         'assistant',
         'E2E scripted document model is ready.',
       )
-      await expectPersistedRunSummary(page, firstRunId)
+      await expectPlainScriptedReply(page, request, conversationId, firstRunId)
       await page.reload()
-      await expectPersistedRunSummary(page, firstRunId)
+      await expectPlainScriptedReply(page, request, conversationId, firstRunId)
 
       const regeneratedRunId = await waitForAcceptedRunStart(page, conversationId, async () => {
         await page.getByRole('button', { name: '재생성' }).first().click()
       })
       await waitForRunStatus(request, conversationId, regeneratedRunId, 'completed')
       const regenerated = await waitForAssistantBranch(request, conversationId, 1)
-      await expectPersistedRunSummary(page, regeneratedRunId)
+      await expectPlainScriptedReply(page, request, conversationId, regeneratedRunId)
+      await expect(page.getByText('2/2', { exact: true })).toBeVisible()
 
       const previousCheckpointId = regenerated.siblingCheckpointIds[0]
       if (!previousCheckpointId) throw new Error('previous branch checkpoint id was missing')
@@ -433,7 +435,7 @@ test.describe('LangGraph v3 regression coverage', () => {
 
       await page.reload()
       await expect(page.getByText('1/2').first()).toBeVisible({ timeout: 30_000 })
-      await expect(page.getByText('E2E scripted document model is ready.').first()).toBeVisible()
+      await expectPlainScriptedReply(page, request, conversationId, firstRunId)
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])

@@ -713,6 +713,31 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     },
   )
 
+  it('reports a snapshot reset once when its SSE reader aborts before EOF', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let body!: ReadableStreamDefaultController<Uint8Array>
+    const source = new ReadableStream<Uint8Array>({
+      start(controller) {
+        body = controller
+        const reset = { type: 'RUN_ERROR', message: 'Refresh', code: 'AG_UI_SNAPSHOT_REQUIRED' }
+        controller.enqueue(new TextEncoder().encode(encodeFrames([begin(publicRunId), reset])))
+      },
+    })
+    intercept(() => new Response(source, { headers: stream([]).headers }))
+    const observed = vi.fn((event: { type: string }) => {
+      if (event.type === 'RUN_ERROR') body.error(new DOMException('detached', 'AbortError'))
+    })
+    const agent = new MoldyAgUiAgent({ conversationId: threadId, onPublicEvent: observed })
+    agent.messages = [message]
+    try {
+      await agent.runAgent({ runId: publicRunId })
+      expect(observed.mock.calls.map(([event]) => event.type)).toEqual(['RUN_STARTED', 'RUN_ERROR'])
+      expect(logged).not.toHaveBeenCalled()
+    } finally {
+      logged.mockRestore()
+    }
+  })
+
   it('declines a stale reconnect when the public selection changed', async () => {
     const calls = intercept(() => Response.json(snapshot(nextRunId)))
     const agent = agentWithMessage()

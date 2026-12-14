@@ -650,6 +650,7 @@ retention settings are listed in full in
   `cd backend && uv run python ../scripts/check-isolation-cleanup.py ../<file>.json`.
 - `tests/integration/` is excluded from the default pytest run; run it with
   `-m integration`.
+- Local E2E and [verify-moldy](.agents/skills/verify-moldy/SKILL.md) each start a private Portless HTTPS origin with run-scoped TLS. Use `E2E_PORTLESS=0` for fixed-port E2E.
 - E2E uses a scripted model by default, so no LLM key is needed. See the [E2E coverage guide](docs/e2e-coverage.md) for lane and account setup.
 - CI runs the backend, PostgreSQL, type-check, frontend, OpenFGA model and E2E
   smoke jobs in parallel; a full run takes about 20 minutes.

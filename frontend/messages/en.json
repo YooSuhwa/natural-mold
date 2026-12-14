@@ -4508,6 +4508,14 @@
           "name": "Web search",
           "description": "Find relevant web pages."
         },
+        "test_skill_draft": {
+          "name": "Test skill draft",
+          "description": "Run the draft in an isolated environment to check how it works."
+        },
+        "finalize_skill": {
+          "name": "Save skill",
+          "description": "Validate the draft, then save a new skill or update the existing one."
+        },
         "execute_in_skill": {
           "name": "Run a skill",
           "description": "Perform an operation in a skill."

@@ -177,7 +177,7 @@ def validate_payload(
     if final_variant:
         require(present_nested == nested_current_keys, "final_attempt_export")
         require(
-            set(payload) - {"unexpected_failure_count"} == FINAL_E2E_TOP_KEYS,
+            set(payload) - {"unexpected_failure_count", "portless_port"} == FINAL_E2E_TOP_KEYS,
             "final_receipt_schema",
         )
         require(set(export) == FINAL_E2E_EXPORT_KEYS, "final_export_schema")
@@ -245,7 +245,7 @@ def validate_payload(
         require(set(payload) == _PREEXECUTION_TOP_KEYS, "preexecution_schema")
     if selection_failure or execution_startup_failure:
         expected_keys = _PREEXECUTION_TOP_KEYS | present_top
-        require(set(payload) == expected_keys, "selection_failure_schema")
+        require(set(payload) - {"portless_port"} == expected_keys, "selection_failure_schema")
         files = export.get("files")
         if not isinstance(files, list):
             raise ManifestValidationError("selection_artifacts")
