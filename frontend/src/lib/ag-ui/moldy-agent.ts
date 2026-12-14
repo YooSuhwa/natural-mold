@@ -404,7 +404,21 @@ export class MoldyAgUiAgent extends HttpAgent {
   private decode(reader: Reader, response: () => Promise<Response>) {
     const conversationId = this.session.options.conversationId
     this.reader = reader
-    return transformHttpEventStream(runHttpRequest(response), this.debugLogger).pipe(
+    const transport = runHttpRequest(response).pipe(
+      catchError((error: unknown) => {
+        // The SDK turns a reader abort into RUN_ERROR. After a terminal frame
+        // the local abort only closes the body and must not end the run twice.
+        if (
+          reader.terminal &&
+          reader.signal.aborted &&
+          error instanceof DOMException &&
+          error.name === 'AbortError'
+        )
+          return EMPTY
+        throw error
+      }),
+    )
+    return transformHttpEventStream(transport, this.debugLogger).pipe(
       catchError((error: unknown) => {
         if (error instanceof TypeError) reader.signal.throwIfAborted()
         throw error
