@@ -203,7 +203,7 @@ def refresh_ratios(
     )
     updated = False
     for cell in root.iterfind(".//{*}c"):
-        address = cell.attrib["r"]
+        address = str(cell.attrib["r"])
         if address not in eligible or cell.findtext("{*}f") != eligible[address]:
             continue
         cached = cell.find("{*}v")
