@@ -130,10 +130,15 @@ def compare_source(pages, pictures):
             if len(headers) != 1 or headers[0].get("applyPageType") != "BOTH":
                 raise ValueError("Unsupported header")
             header = headers[0]
-            title = normalized("".join("".join(t.itertext()) for t in header.findall(".//{*}t")))
+            title = normalized(
+                "".join(str(part) for t in header.findall(".//{*}t") for part in t.itertext())
+            )
             if not title or len(pages) < 2 or not all(p.startswith(title) for p in pages[1:]):
                 raise ValueError("Missing repeated header")
-            header.getparent().remove(header)
+            parent = header.getparent()
+            if parent is None:
+                raise ValueError("Missing header parent")
+            parent.remove(header)
             pages = [pages[0], *(p[len(title):] for p in pages[1:])]
         for table in root.findall(".//{*}tbl"):
             caption = table.find("{*}caption")

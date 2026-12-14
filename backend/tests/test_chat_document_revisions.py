@@ -189,17 +189,17 @@ async def test_pdf_uses_pinned_chat_version_and_rechecks_run_before_publishing(m
 
 @pytest.mark.asyncio
 async def test_illustrated_report_can_be_inspected_before_requested_page_is_selected(monkeypatch):
-    from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
     from fastapi import HTTPException
 
+    from app.models.conversation_artifact import ConversationArtifact
     from app.schemas.document_editing import MAX_EDIT_BYTES
     from app.services.artifacts import structured_edits as edits
 
     monkeypatch.setattr(edits.document_engine, "enabled", lambda kind: True)
     monkeypatch.setattr(edits.document_engine, "image", lambda kind: "image")
-    report = SimpleNamespace(extension="hwpx", size_bytes=5365079)
+    report = ConversationArtifact(extension="hwpx", size_bytes=5365079)
     assert edits.engine(report) == "image"
     fields = [{"kind": "cell", "index": i} for i in range(627)]
     monkeypatch.setattr(edits, "get_fields", AsyncMock(return_value=fields))
