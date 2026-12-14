@@ -1,6 +1,7 @@
 from logging import getLogger
 
 from anyio import CancelScope, fail_after
+from anyio.lowlevel import checkpoint_if_cancelled
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import Headers
 from starlette.requests import Request
@@ -41,11 +42,13 @@ class StreamSessionMiddleware:
                 and message.get("body")
             ):
                 try:
-                    with fail_after(2):
+                    await checkpoint_if_cancelled()
+                    with fail_after(2, shield=True):
                         current_session = await stream_session_is_current(request, actor)
                 except (SQLAlchemyError, OSError) as error:
                     logger.warning("Stream session check unavailable: %s", type(error).__name__)
                     current_session = False
+                await checkpoint_if_cancelled()
                 if not current_session:
                     ended = True
                     await send({"type": "http.response.body", "body": b"", "more_body": False})

@@ -45,6 +45,7 @@ import {
 } from './e2e-lane-contract.mjs'
 import {
   INDEPENDENT_JOB_SPEC,
+  attachmentSearchEnvironment,
   independentJobBackendEnvironment,
 } from './e2e-lane-runtime.mjs'
 import {
@@ -56,6 +57,22 @@ import { collectJsonNodes, parseArguments, runIsolatedLane } from './run-e2e-lan
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 describe('E2E lane contract', () => {
+  it('enables attachment search in scripted-full without leaking it to smoke or live', () => {
+    const full = sanitizePlaywrightEnvironment('scripted', {}, 'scripted-full')
+    expect(full.DOCUMENT_READ_V2).toBe('true')
+    const inherited = { DOCUMENT_READ_V2: 'true', E2E_SELECTION_ONLY: '1' }
+    const smoke = sanitizePlaywrightEnvironment('scripted', inherited, 'scripted-smoke')
+    const live = sanitizePlaywrightEnvironment('live', inherited, 'live-manual')
+    expect(smoke.DOCUMENT_READ_V2).toBeUndefined()
+    expect(live.DOCUMENT_READ_V2).toBeUndefined()
+  })
+
+  it('permits only the standalone live list operation', () => {
+    expect(parseArguments('live', ['--list']).forwarded).toEqual(['--list'])
+    expect(() => parseArguments('live', ['--list', 'e2e/foo.spec.ts'])).toThrow()
+    expect(() => parseArguments('scripted', ['--list'])).toThrow()
+  })
+
   it('collects the AG-UI approval readiness and side chat cases', () => {
       const approval = 'ag-ui-approval-readiness.spec.ts'
       const shared = 'chat-side-chat.spec.ts'
@@ -85,6 +102,17 @@ describe('E2E lane contract', () => {
       const files = JSON.parse(list.stdout).suites.map((suite) => path.basename(suite.file))
       expect(files.sort()).toEqual([approval, shared])
   }, 25_000)
+
+  it('enables pinned file search in the full suite and its explicit selections only', () => {
+    const spec = 'e2e/chat-attachments-display.spec.ts'
+    const other = 'e2e/auth.spec.ts'
+    for (const args of [[], [spec], [other, spec]]) {
+      expect(attachmentSearchEnvironment('scripted-full', args)).toEqual({ DOCUMENT_READ_V2: 'true' })
+    }
+    expect(attachmentSearchEnvironment('scripted-full', [other])).toBeUndefined()
+    expect(attachmentSearchEnvironment('scripted-smoke', [])).toBeUndefined()
+    expect(attachmentSearchEnvironment('live-manual', [])).toBeUndefined()
+  })
 
   it('grants loopback to the independent model fixture only in its dedicated scripted selection', () => {
     const spec = INDEPENDENT_JOB_SPEC
@@ -180,7 +208,7 @@ describe('E2E lane contract', () => {
 
     expect(getPlaywrightWebServerTimeout()).toBe(180_000)
     expect(config).toContain('const webServerTimeout = getPlaywrightWebServerTimeout()')
-    expect(config.match(/timeout: webServerTimeout/g)).toHaveLength(3)
+    expect(config.match(/timeout: webServerTimeout/g)).toHaveLength(4)
   })
 
   it('validates CLI project selection only in the coordinator and trusts the worker project', () => {

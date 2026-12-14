@@ -17,7 +17,10 @@ from langchain_core.tools import tool
 from app.agent_runtime import temporal
 from app.agent_runtime.attachment_inputs import AttachmentInputs
 from app.agent_runtime.run_error_codes import run_error_code
-from app.agent_runtime.runtime.prompts import _system_prompt_with_temporal_context
+from app.agent_runtime.runtime.prompts import (
+    _system_prompt_with_temporal_context,
+    recovery_prompt_time,
+)
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.tool_factory import create_builtin_tool
 from app.authz.org_context import OrgContext
@@ -190,6 +193,8 @@ async def test_takeover_crossing_seoul_midnight_keeps_the_prompt_but_the_clock_t
     with run_fence_scope(fence):
         original = _system_prompt_with_temporal_context(cfg.system_prompt)
     wall = datetime(2026, 11, 27, 15, 3, tzinfo=UTC)
+    with recovery_prompt_time(start):
+        assert _system_prompt_with_temporal_context(cfg.system_prompt) == original
     with run_fence_scope(replace(fence, generation=2, worker_instance_id="worker-b")):
         assert _system_prompt_with_temporal_context(cfg.system_prompt) == original
         assert "현재: 2026-11-27 금요일 23시대" in original

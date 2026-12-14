@@ -187,11 +187,16 @@ export async function verifyAccountMail({
 
     onStage?.('reset_request')
     const resetPage = await recovery.newPage()
+    const waitForRecoveryForm = () =>
+      resetPage.waitForURL(`${baseURL}/forgot-password`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 15_000,
+      })
     await resetPage.goto(`${baseURL}/login`)
     if (checkLocalSignupInput) {
       await resetPage.locator('#login-email').fill(email)
       await resetPage.getByRole('link', { name: '비밀번호 찾기' }).click()
-      await expect(resetPage).toHaveURL(/\/forgot-password$/)
+      await waitForRecoveryForm()
       await expect(resetPage.getByLabel('가입한 이메일')).toHaveValue(email)
       await resetPage.reload()
       await expect(resetPage.getByLabel('가입한 이메일')).toHaveValue(email)
@@ -202,7 +207,7 @@ export async function verifyAccountMail({
     await resetPage.keyboard.type(email)
     await tabTo(resetPage, resetPage.getByRole('link', { name: '비밀번호 찾기' }))
     await resetPage.keyboard.press('Enter')
-    await expect(resetPage).toHaveURL(/\/forgot-password$/)
+    await waitForRecoveryForm()
     await expect(resetPage.getByRole('link', { name: '계정 복구 문의' })).toHaveAttribute(
       'href',
       'mailto:support@moldyai.com',

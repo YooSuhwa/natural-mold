@@ -8,14 +8,12 @@ import sys
 import time
 from pathlib import Path
 
-from e2e_runner_contract import Lane, Project, lane_ports
+from e2e_runner_contract import Lane, Project, lane_ports, portless_ports
 from e2e_runner_process import ports_have_no_listener
-from e2e_runner_runtime import REPO_ROOT, E2eResources
+from e2e_runner_runtime import REPO_ROOT, E2eResources, remove_owned_container
 from postgres_runner_runtime import (
     OWNER_LABEL,
-    cleanup_container,
     cleanup_run_root,
-    docker_ids,
     run_command,
     verify_container_absence,
 )
@@ -79,10 +77,9 @@ def _copy_receipt_file(source_fd: int, destination_fd: int, name: str) -> None:
 def cleanup_resources(
     resources: E2eResources, process_stopped: bool, lane: Lane
 ) -> dict[str, bool | None]:
-    try:
-        container_removed = cleanup_container(resources.owner)
-    except BaseException:  # noqa: BLE001 - teardown must continue after interruption
-        container_removed = False
+    container_removed, foreign_preserved = remove_owned_container(
+        resources.owner, resources.before_containers
+    )
     try:
         identity_absent, label_absent, port_absent = verify_container_absence(resources.owner)
     except BaseException:  # noqa: BLE001 - teardown must continue after interruption
@@ -109,34 +106,29 @@ def cleanup_resources(
         )
     except BaseException:  # noqa: BLE001 - teardown must continue after interruption
         run_root_removed = False
-    try:
-        current = docker_ids()
-        foreign_preserved: bool | None = resources.before_containers.issubset(current)
-    except BaseException:  # noqa: BLE001 - teardown must return conservative facts
-        foreign_preserved = None
-    ports = lane_ports(lane)
-    lane_ports_removed = _wait_for_ports_removed(ports)
+    ports = portless_ports(resources.run_id) if resources.portless else lane_ports(lane)
+    removed = _wait_for_ports_removed(ports)
+    frontend, backend, *proxies = ports
     return {
         "cleanup_container_removed": container_removed and identity_absent,
         "owned_label_absent": label_absent,
         "postgres_port_removed": port_absent,
         "owned_database_removed": container_removed and identity_absent,
-        "backend_port_removed": lane_ports_removed,
-        "frontend_port_removed": lane_ports_removed,
-        "proxy_port_removed": process_stopped,
+        "backend_port_removed": backend in removed,
+        "frontend_port_removed": frontend in removed,
+        "proxy_port_removed": process_stopped and all(port in removed for port in proxies),
         "process_group_stopped": process_stopped,
         "cleanup_run_root_removed": run_root_removed,
         "foreign_containers_preserved": foreign_preserved,
     }
 
 
-def _wait_for_ports_removed(ports: tuple[int, ...]) -> bool:
+def _wait_for_ports_removed(ports: tuple[int, ...]) -> set[int]:
     deadline = time.monotonic() + 5
     while True:
-        if ports_have_no_listener(ports):
-            return True
-        if time.monotonic() >= deadline:
-            return False
+        removed = {port for port in ports if ports_have_no_listener((port,))}
+        if len(removed) == len(ports) or time.monotonic() >= deadline:
+            return removed
         time.sleep(0.05)
 
 

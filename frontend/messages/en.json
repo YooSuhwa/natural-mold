@@ -4155,8 +4155,8 @@
       "subagentTotal": "Total sub-agents {count}",
       "rootTools": "Main tools",
       "descendantTools": "Descendant tools",
-      "rootSubagents": "Main sub-agents",
-      "descendantSubagents": "Descendant sub-agents",
+      "rootSubagents": "Direct delegations",
+      "descendantSubagents": "Nested delegations",
       "showDetails": "Show activity",
       "hideDetails": "Hide activity",
       "history": "Activity history",
@@ -4545,6 +4545,14 @@
         "web_search": {
           "name": "Web search",
           "description": "Find relevant web pages."
+        },
+        "test_skill_draft": {
+          "name": "Test skill draft",
+          "description": "Run the draft in an isolated environment to check how it works."
+        },
+        "finalize_skill": {
+          "name": "Save skill",
+          "description": "Validate the draft, then save a new skill or update the existing one."
         },
         "execute_in_skill": {
           "name": "Run a skill",

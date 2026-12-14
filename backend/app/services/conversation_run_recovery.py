@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_error_codes import ROOM_BUDGET_RUN_CODES, run_error_code
+from app.agent_runtime.runtime.prompts import recovery_prompt_time
 from app.authz.conversation_run_scope import (
     RunConversationTarget,
     RunExecutionTarget,
@@ -276,9 +277,12 @@ async def _recover(
         user = queue_current_user(owner)
         try:
             with (
-                credentials_refreshed_or_as_stored()
-                if recovery_digest_version(run) == 2 and not room
-                else credentials_as_stored()
+                (
+                    credentials_refreshed_or_as_stored()
+                    if recovery_digest_version(run) == 2 and not room
+                    else credentials_as_stored()
+                ),
+                recovery_prompt_time(run.started_at),
             ):
                 cfg = await resolve_agent_context(
                     db,

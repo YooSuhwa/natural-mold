@@ -33,7 +33,7 @@ from app.error_codes import conversation_not_found
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.observability.conversation_privacy import private_chat_diagnostics
-from app.services import conversation_run_service
+from app.services import conversation_run_service, trace_storage
 from app.services.conversation_run_fence import (
     RunFence,
     RunOwnershipLost,
@@ -131,6 +131,7 @@ async def _transition(
         if fence is not None:
             if run_id != fence.run_id:
                 raise RunOwnershipLost("Mismatched terminal run")
+            await trace_storage.lock_event_parent(session, fence.conversation_id)
             run = await lock_run_fence(session, fence, allow_canceling=True)
         else:
             run = await session.get(ConversationRun, run_id, with_for_update=True)

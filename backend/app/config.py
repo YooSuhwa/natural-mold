@@ -88,6 +88,7 @@ class Settings(AuthzSettings):
     mcp_health_check_interval_minutes: int = 5
 
     data_root: str = "./data"
+    spend_journal_replica_dir: str = ""
 
     skill_storage_dir: str = "./data/skills"
     skill_max_package_bytes: int = 52428800
@@ -307,6 +308,7 @@ class Settings(AuthzSettings):
 
 _LANE_PATH_DEFAULTS: Final[dict[str, str]] = {
     "data_root": "backend/data",
+    "spend_journal_replica_dir": "backend/spend-replica",
     "skill_storage_dir": "backend/data/skills",
     "k_skill_sync_dir": "backend/data/upstreams/k-skill",
     "k_skill_builtin_storage_dir": "backend/data/marketplace/k-skill",

@@ -228,8 +228,10 @@ async def test_text_gate_protects_root_chat_state_and_pending_writes_in_postgres
     )
     marker = "synthetic.graph.saver@example.invalid"
     (tmp_path / "AGENTS.md").write_text(f"Contact {marker} for review.")
+    answer_ids = ["checkpoint-answer-0", "checkpoint-answer-1"]
+    model = CharStreamModel(answers=[AIMessage(content=marker, id=key) for key in answer_ids])
     graph = build_agent(
-        CharStreamModel(answers=[AIMessage(content=marker)]),
+        model,
         [],
         "Answer plainly.",
         checkpointer=saver,
@@ -248,6 +250,8 @@ async def test_text_gate_protects_root_chat_state_and_pending_writes_in_postgres
     head = await pg_saver.aget_tuple({"configurable": {"thread_id": thread}})
     assert head is not None
     messages = await materialize_messages_at_checkpoint(pg_saver, thread, head.checkpoint["id"])
+    assert model.calls == 2
+    assert [m.id for m in messages[1::2]] == answer_ids
     assert [m.content for m in messages] == ["[이메일]"] * 4
     assert head.metadata.get("moldy_tenant_id") == str(tenant)
     assert head.metadata.get("moldy_run_id") == str(run)

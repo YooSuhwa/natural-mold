@@ -22,7 +22,7 @@ from app.agent_runtime.runtime_component_builder import (
     _MOLDY_ACTOR_ID_KEY,
     _prepare_runtime_components,
 )
-from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.runtime_config import AgentConfig, SpendModel
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.authz.agent_execution_scope import AgentExecutionTarget, require_executable_agent_tree
 from app.authz.runtime_access_planner import child_link_required
@@ -134,6 +134,7 @@ async def build_subagents_config(
         allowed = {link.sub_agent_id for link in plan.sub_agent_links}
         links = [link for link in links if link.sub_agent_id in allowed]
     tracked_conversation = None
+    enabled = False
     if (
         links
         and parent_cfg.run_path == "chat"
@@ -145,7 +146,7 @@ async def build_subagents_config(
 
         conversation_id = parse_uuid(parent_cfg.thread_id)
         if conversation_id and (
-            await child_instructions_allowed(db, parent_cfg.org_context)
+            (enabled := await child_instructions_allowed(db, parent_cfg.org_context))
             or await has_open_child_tasks(
                 db, context=parent_cfg.org_context, conversation_id=conversation_id
             )
@@ -186,6 +187,15 @@ async def build_subagents_config(
             parent_required=child_link_required(plan, link),
         )
         parent_cfg.add_connection_skipped(child_runtime.connection_skipped)
+        parent_cfg.child_spend_models[child_identity.runtime_name] = SpendModel(
+            child.model.id,
+            float(child.model.cost_per_input_token)
+            if child.model.cost_per_input_token is not None
+            else None,
+            float(child.model.cost_per_output_token)
+            if child.model.cost_per_output_token is not None
+            else None,
+        )
         child_cfg = AgentConfig(
             org_context=parent_cfg.org_context,
             provider=child.model.provider,
@@ -246,12 +256,14 @@ async def build_subagents_config(
             spec["middleware"] = components.middleware
         if tracked_conversation is not None:
             from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
+            from app.chat_recovery.identity import child_runtime_pin
 
             lifecycle = ChildTaskLifecycle(
                 context=parent_cfg.org_context,
                 conversation_id=tracked_conversation,
                 child_agent_id=child.id,
                 role=child_identity.runtime_name,
+                recovery_pin=child_runtime_pin(child_cfg, spec) if enabled else None,
             )
             spec["middleware"] = [lifecycle.middleware(), *spec.get("middleware", [])]
         if components.skills_sources is not None:

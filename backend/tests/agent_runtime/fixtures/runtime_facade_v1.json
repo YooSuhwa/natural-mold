@@ -607,6 +607,12 @@
           "name": "room_skill_connections"
         },
         {
+          "annotation": "dict[str, SpendModel]",
+          "default": "value:_HAS_DEFAULT_FACTORY_CLASS",
+          "kind": "keyword_only",
+          "name": "child_spend_models"
+        },
+        {
           "annotation": "str | None",
           "default": "none",
           "kind": "keyword_only",

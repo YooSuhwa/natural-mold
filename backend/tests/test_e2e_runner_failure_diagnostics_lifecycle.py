@@ -20,6 +20,8 @@ from e2e_runner_process import ProcessResult
 from e2e_runner_runtime import E2eResources
 from postgres_runner_runtime import OwnedContainer
 
+from tests.test_e2e_runner_lifecycle import isolate_runner_ports
+
 
 def _resources(tmp_path: Path) -> E2eResources:
     (tmp_path / "frontend/test-results/scripted-smoke").mkdir(parents=True)
@@ -95,7 +97,7 @@ def test_failed_playwright_outcome_reaches_export_finalizer(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
-    monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
+    isolate_runner_ports(monkeypatch, tmp_path)
     monkeypatch.setattr(
         runner,
         "provision_resources",
@@ -165,7 +167,7 @@ def test_source_rejection_fails_an_otherwise_successful_playwright_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
-    monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
+    isolate_runner_ports(monkeypatch, tmp_path)
     monkeypatch.setattr(
         runner,
         "provision_resources",

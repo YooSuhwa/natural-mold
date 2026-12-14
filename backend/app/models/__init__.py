@@ -138,6 +138,7 @@ from app.models.skill_evaluation import (
 from app.models.skill_feedback import SkillFeedback
 from app.models.skill_revision import SkillRevision
 from app.models.skill_usage_event import SkillUsageEvent
+from app.models.spend_event import SpendEvent
 from app.models.system_llm_setting import SystemLlmSetting
 from app.models.template import Template
 from app.models.tenant_export import TenantExport
@@ -221,6 +222,7 @@ __all__ = [
     "DailySpendAgent",
     "DailySpendModel",
     "DailySpendUser",
+    "SpendEvent",
     "GoalAttempt",
     "GoalTransitionIntent",
     "GuardrailEvent",

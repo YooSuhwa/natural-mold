@@ -30,6 +30,8 @@ from app.models.conversation import (
     ROOM_SOURCE,
     Conversation,
 )
+from app.models.organization import Organization, Tenant
+from app.models.user import User
 
 
 async def readable_conversation(
@@ -190,7 +192,7 @@ def require_conversation_agent_id(conversation: Conversation) -> UUID:
 
 
 async def lock_private_conversation(
-    db: AsyncSession, conversation_id: UUID, context: OrgContext
+    db: AsyncSession, conversation_id: UUID, context: OrgContext, *, for_audit: bool = False
 ) -> Conversation:
     proof = live_proof(db)
     if proof is not None:
@@ -220,6 +222,19 @@ async def lock_private_conversation(
         )
         row = held_conversation(db, conversation_id, context=context)
     else:
+        if for_audit:
+            for parent in (
+                select(Tenant.id).where(Tenant.id == context.tenant_id),
+                select(Organization.id).where(
+                    Organization.id == context.org_id, Organization.tenant_id == context.tenant_id
+                ),
+                select(User.id).where(User.id == context.user_id),
+            ):
+                await db.execute(
+                    parent.with_for_update(read=True, key_share=True).execution_options(
+                        autoflush=False
+                    )
+                )
         await _require_current_actor(db, context)
         row = await db.scalar(
             select(Conversation)

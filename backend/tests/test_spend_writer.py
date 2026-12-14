@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import date as date_type
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -122,13 +123,14 @@ async def test_skips_axis_when_target_id_missing(queue: DailySpendUpdateQueue) -
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_loop_flushes_after_interval(queue: DailySpendUpdateQueue) -> None:
     """Background drain task fires within ~flush_interval seconds."""
 
     user_id = uuid.uuid4()
     await queue.start()
     try:
-        queue.add(_entry(user_id))
+        await queue.add(_entry(user_id))
         for _ in range(15):
             async with TestSession() as db:
                 rows = (await db.execute(select(DailySpendUser))).scalars().all()
@@ -142,6 +144,7 @@ async def test_loop_flushes_after_interval(queue: DailySpendUpdateQueue) -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_stop_drains_remaining_entries(queue: DailySpendUpdateQueue) -> None:
     """``stop`` flushes whatever is buffered before cancelling the task."""
 
@@ -150,7 +153,7 @@ async def test_stop_drains_remaining_entries(queue: DailySpendUpdateQueue) -> No
     await queue.start()
     try:
         for _ in range(5):
-            queue.add(_entry(user_id, tokens_in=1, tokens_out=1, cost="0.0001"))
+            await queue.add(_entry(user_id, tokens_in=1, tokens_out=1, cost="0.0001"))
         await asyncio.sleep(0.05)
     finally:
         await queue.stop()
@@ -163,22 +166,23 @@ async def test_stop_drains_remaining_entries(queue: DailySpendUpdateQueue) -> No
 
 
 @pytest.mark.asyncio
-async def test_saturated_queue_warns_and_only_books_the_accepted_entry(
+async def test_saturated_queue_recovers_every_durable_entry(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     queue = DailySpendUpdateQueue(max_queue_size=1)
     queue._session_factory = TestSession
-    accepted, dropped = uuid.uuid4(), uuid.uuid4()
-    queue.add(_entry(accepted))
-    queue.add(_entry(dropped))
+    accepted, deferred = uuid.uuid4(), uuid.uuid4()
+    await queue.add(_entry(accepted))
+    await queue.add(_entry(deferred))
     await queue.stop()
     async with TestSession() as db:
-        assert list(await db.scalars(select(DailySpendUser.user_id))) == [accepted]
+        assert set(await db.scalars(select(DailySpendUser.user_id))) == {accepted, deferred}
     assert "spend queue is full" in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_failed_batch_rolls_back_all_axes_and_logs_loss(
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
+async def test_failed_batch_rolls_back_all_axes_and_recovers(
     queue: DailySpendUpdateQueue, caplog: pytest.LogCaptureFixture
 ) -> None:
     async with TestSession() as db:
@@ -191,7 +195,7 @@ async def test_failed_batch_rolls_back_all_axes_and_logs_loss(
         await db.commit()
     try:
         await queue.start()
-        queue.add(_entry(uuid.uuid4(), agent_id=uuid.uuid4()))
+        await queue.add(_entry(uuid.uuid4(), agent_id=uuid.uuid4()))
         await asyncio.wait_for(queue.stop(), 5)
         async with TestSession() as db:
             assert await db.scalar(select(DailySpendUser.id)) is None
@@ -201,15 +205,18 @@ async def test_failed_batch_rolls_back_all_axes_and_logs_loss(
         async with TestSession() as db:
             await db.execute(text("DROP TRIGGER fail_agent_charge"))
             await db.commit()
+    await queue.recover()
+    await queue.recover()
+    async with TestSession() as db:
+        assert await db.scalar(select(DailySpendUser.request_count)) == 1
+        assert await db.scalar(select(DailySpendAgent.request_count)) == 1
 
 
 @pytest.mark.asyncio
 async def test_distinct_dates_create_separate_rows(queue: DailySpendUpdateQueue) -> None:
     user_id = uuid.uuid4()
-    yesterday = date_type.today().replace(day=max(1, date_type.today().day - 1))
     today = date_type.today()
-    if yesterday == today:
-        return
+    yesterday = today - timedelta(days=1)
 
     await queue._flush_batch(
         [
@@ -254,7 +261,7 @@ async def test_stop_waits_for_an_in_flight_database_write(
 
     monkeypatch.setattr(queue, "_flush_batch", slow_flush)
     await queue.start()
-    queue.add(_entry(user_id))
+    await queue.add(_entry(user_id))
     await asyncio.wait_for(started.wait(), 5)
     stopping = asyncio.create_task(queue.stop())
     await asyncio.sleep(0)

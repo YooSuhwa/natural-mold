@@ -16,9 +16,7 @@ definition = CredentialDefinition(
     key="openai_compatible",
     display_name="OpenAI Compatible Endpoint",
     icon_id="plug",
-    documentation_url=(
-        "https://platform.openai.com/docs/api-reference/models/list"
-    ),
+    documentation_url=("https://platform.openai.com/docs/api-reference/models/list"),
     category="llm",
     properties=[
         FieldDef(
@@ -28,8 +26,7 @@ definition = CredentialDefinition(
             required=True,
             placeholder="https://your-host/v1",
             description=(
-                "Full URL up to and including the API version segment "
-                "(e.g. https://your-host/v1)."
+                "Full URL up to and including the API version segment (e.g. https://your-host/v1)."
             ),
         ),
         FieldDef(
@@ -39,8 +36,7 @@ definition = CredentialDefinition(
             required=False,
             type_options={"password": True},
             description=(
-                "Bearer token for the endpoint. Leave blank for unauthenticated "
-                "deployments."
+                "Bearer token for the endpoint. Leave blank for unauthenticated deployments."
             ),
         ),
     ],

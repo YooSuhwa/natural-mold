@@ -27,7 +27,5 @@ def test_branding_check_passes() -> None:
     )
 
     assert result.returncode == 0, (
-        "branding check failed.\n"
-        f"stdout:\n{result.stdout}\n"
-        f"stderr:\n{result.stderr}"
+        f"branding check failed.\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )

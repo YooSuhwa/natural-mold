@@ -10,7 +10,7 @@ import {
   expect,
   isRecord,
   loginApi,
-  test,
+  test as base,
   type CsrfHeaders,
 } from './fixtures'
 import { isSeededScriptedModel } from './helpers/scripted-model'
@@ -57,21 +57,19 @@ async function createSideChatFixture(request: APIRequestContext): Promise<SideCh
   }
 }
 
-test.describe('Independent assistant side chat', () => {
-  let fixture: SideChatFixture
-
-  test.beforeAll(async ({ request }) => {
-    fixture = await createSideChatFixture(request)
-  })
-
-  test.afterAll(async ({ request }) => {
-    if (fixture?.agentId) {
-      const csrfHeaders = await loginApi(request)
-      await apiDeleteOk(request, `${API_BASE}/api/agents/${fixture.agentId}`, csrfHeaders)
+const test = base.extend<{ fixture: SideChatFixture }>({
+  fixture: async ({ request }, provide) => {
+    const fixture = await createSideChatFixture(request)
+    try {
+      await provide(fixture)
+    } finally {
+      await apiDeleteOk(request, `${API_BASE}/api/agents/${fixture.agentId}`, fixture.csrfHeaders)
     }
-  })
+  },
+})
 
-  test('keeps the Assistant draft when Enter is pressed during a run', async ({ page }) => {
+test.describe('Independent assistant side chat', () => {
+  test('keeps the Assistant draft when Enter is pressed during a run', async ({ page, fixture }) => {
     await page.goto(`/agents/${fixture.agentId}/settings`)
     await page.getByRole('button', { name: 'AI Assistant' }).click()
     const panel = page.getByTestId('assistant-side-chat')
@@ -105,6 +103,7 @@ test.describe('Independent assistant side chat', () => {
     page,
     request,
     errors,
+    fixture,
   }, testInfo) => {
     const canceledHistoryReads: string[] = []
     let closedPanel = false
@@ -185,6 +184,8 @@ test.describe('Independent assistant side chat', () => {
 
   test('recovers the side composer after a failed request without touching the main transcript', async ({
     page,
+    request,
+    fixture,
   }) => {
     let sideRequests = 0
     let failSideRequests = true
@@ -226,26 +227,55 @@ test.describe('Independent assistant side chat', () => {
     )
     await recoveredComposer.fill('side recovery request')
     await expect(recoveredSideChat.getByRole('button', { name: '전송' })).toBeEnabled()
-    await recoveredSideChat.getByRole('button', { name: '전송' }).click()
+    const [recovered] = await Promise.all([
+      page.waitForResponse((response) => !!readAgUiRunInput(response.request(), assistantId)),
+      recoveredSideChat.getByRole('button', { name: '전송' }).click(),
+    ])
+    expect(recovered.status()).toBe(200)
+    const runId = await acceptedPhysicalRun(request, recovered)
+    await waitForRunStatus(request, assistantId, runId, 'completed')
 
     await expect.poll(() => sideRequests).toBeGreaterThan(failedRequestCount)
     await expect(recoveredSideChat.getByText('side recovery request')).toBeVisible()
     await expect(main.getByText('side recovery request')).toHaveCount(0)
   })
 
-  test('uses the mobile dialog focus cycle', async ({ page, errors }, testInfo) => {
+  test('uses the mobile dialog focus cycle', async ({ page, errors, fixture }, testInfo) => {
     await page.goto(`/agents/${fixture.agentId}/settings`)
     const desktopTrigger = page.getByRole('button', { name: 'AI Assistant' })
-    await desktopTrigger.click()
+    const restored = new Set<string>()
+    page.on('requestfinished', (request) => {
+      const path = new URL(request.url()).pathname
+      const match = /^\/api\/conversations\/([^/]+)\/ag-ui\/(?:snapshot|history-page)$/.exec(path)
+      if (match && request.method() === 'GET') restored.add(match[1])
+    })
+    const [binding] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/global`),
+      ),
+      desktopTrigger.click(),
+    ])
+    expect(binding.ok()).toBe(true)
+    const { conversation_id: sideId } = z
+      .object({ conversation_id: z.string().uuid() })
+      .parse(await binding.json())
     const desktopSideChat = page.getByTestId('assistant-side-chat')
     await expect(desktopSideChat).toBeVisible()
+    await expect.poll(() => restored.has(sideId)).toBe(true)
+    await expect(
+      desktopSideChat.locator('textarea[data-moldy-composer-input="true"]'),
+    ).toBeEnabled()
     await desktopSideChat.getByRole('button', { name: '닫기' }).click()
+    await expect(desktopSideChat).toBeHidden()
+    await expect(desktopTrigger).toBeFocused()
     await page.setViewportSize({ width: 390, height: 844 })
     const trigger = page.getByRole('button', { name: 'AI Assistant' })
 
+    restored.clear()
     await trigger.click()
     const dialog = page.getByRole('dialog', { name: 'AI Assistant' })
     const composer = dialog.locator('textarea[data-moldy-composer-input="true"]')
+    await expect.poll(() => restored.has(sideId)).toBe(true)
     await expect(composer).toBeFocused()
     await expect
       .poll(() => dialog.evaluate((element) => getComputedStyle(element).opacity))
@@ -257,12 +287,13 @@ test.describe('Independent assistant side chat', () => {
     await expect(trigger).toBeFocused()
     expect(errors.console).toEqual([])
     expect(errors.page).toEqual([])
-    expect(errors.network).toEqual(['api_request_abort'])
+    await expect.poll(() => errors.network).toEqual([])
   })
 
   test('restores settings approval, rejects stale decisions, and commits one edit', async ({
     page,
     request,
+    fixture,
   }) => {
     test.setTimeout(75_000)
     const agentRoute = `${API_BASE}/api/agents/${fixture.agentId}`
@@ -311,9 +342,8 @@ test.describe('Independent assistant side chat', () => {
       settings.getByRole('button', { name: '거절 확인', exact: true }),
     )
     expect(await savedPrompt()).toBe(original)
-    const csrf = await loginApi(request)
     const stale = await request.post(`${API_BASE}/api/conversations/${id}/ag-ui/runs`, {
-      headers: csrf,
+      headers: fixture.csrfHeaders,
       data: { ...rejected, runId: randomUUID() },
     })
     expect(stale.status()).toBe(409)

@@ -24,7 +24,7 @@ const SAFE_ENVIRONMENT_NAMES = Object.freeze(
 )
 
 const LAUNCHER_ENVIRONMENT_NAMES = Object.freeze(
-  'CI E2E_PROTECTED_HTTPS E2E_CAPTURE_TOUR E2E_CHAT_GOAL_NOTIFICATIONS E2E_EXPORT_SLUG E2E_FIXTURE_LOCALE E2E_ORG_AUTHZ E2E_RUN_MANIFEST E2E_SKILL_EVALUATION_ENABLED E2E_TEST_TIMEOUT_MS HOME LANG LC_ALL LOGNAME MOLDY_GATE_DOCKER MOLDY_GATE_DOCKER_IDENTITY PATH BUN_INSTALL TEMP TMP TMPDIR TZ USER XDG_RUNTIME_DIR'.split(
+  'CI E2E_PORTLESS E2E_PROTECTED_HTTPS E2E_CAPTURE_TOUR E2E_CHAT_GOAL_NOTIFICATIONS E2E_EXPORT_SLUG E2E_FIXTURE_LOCALE E2E_ORG_AUTHZ E2E_RUN_MANIFEST E2E_SKILL_EVALUATION_ENABLED E2E_TEST_TIMEOUT_MS HOME LANG LC_ALL LOGNAME MOLDY_GATE_DOCKER MOLDY_GATE_DOCKER_IDENTITY PATH BUN_INSTALL TEMP TMP TMPDIR TZ USER XDG_RUNTIME_DIR'.split(
     ' ',
   ),
 )
@@ -187,6 +187,17 @@ export function buildExactLiveTitleFilter(cases = LIVE_E2E_CASES) {
   return escapedTitles.length === 1 ? `${escapedTitles[0]}$` : `(?:${escapedTitles.join('|')})$`
 }
 
+export function attachmentSearchEnvironment(project, arguments_) {
+  const specs = arguments_.filter((argument) => argument.startsWith('e2e/'))
+  if (
+    project === 'scripted-full' &&
+    (specs.length === 0 || specs.includes('e2e/chat-attachments-display.spec.ts'))
+  ) {
+    return { DOCUMENT_READ_V2: 'true' }
+  }
+  return undefined
+}
+
 export const INDEPENDENT_JOB_SPEC = 'e2e/independent-chat-jobs.spec.ts'
 
 export function independentJobBackendEnvironment(project, arguments_) {
@@ -277,6 +288,18 @@ export function copySafeEnvironment(inheritedEnvironment, lane) {
     for (const key of protectedNames) {
       if (hasNonEmptyValue(inheritedEnvironment, key)) environment[key] = inheritedEnvironment[key]
     }
+  }
+  if (inheritedEnvironment.E2E_PORTLESS === '1' && !inheritedEnvironment.E2E_PROTECTED_HTTPS) {
+    const origin = environment.E2E_BASE_URL
+    const root = environment.MOLDY_TEST_RUN_ROOT
+    if (!root || !/^https:\/\/e2e-[a-f0-9]{24}\.moldy\.localhost:\d{5}$/.test(origin) ||
+        origin !== environment.E2E_API_BASE_URL ||
+        inheritedEnvironment.NODE_EXTRA_CA_CERTS !== path.join(root, 'tls/ca.crt')) {
+      throw new Error('Expected an isolated Portless origin and run-specific CA.')
+    }
+    environment.E2E_PORTLESS = '1'
+    environment.NODE_EXTRA_CA_CERTS = inheritedEnvironment.NODE_EXTRA_CA_CERTS
+    environment.COOKIE_SECURE = 'true'
   }
   return environment
 }

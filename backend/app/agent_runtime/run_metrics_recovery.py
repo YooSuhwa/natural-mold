@@ -23,6 +23,7 @@ def restore_recovery_metrics(
     messages: Sequence[BaseMessage],
     events: Sequence[dict[str, Any]],
     turn_start_index: int | None = None,
+    verified_children: frozenset[str] = frozenset(),
 ) -> None:
     """The checked anchor keeps supplemental instructions inside the original turn.
 
@@ -45,10 +46,22 @@ def restore_recovery_metrics(
     assistant_ids = {message.id for message in assistants if message.id}
     call_ids = {call.get("id") for message in assistants for call in message.tool_calls}
     for event in events:
-        if event.get("namespace") != []:
-            continue
         data = event.get("data")
         if not isinstance(data, Mapping):
+            continue
+        namespace = event.get("namespace")
+        if namespace != []:
+            if (
+                isinstance(namespace, list)
+                and len(namespace) == 1
+                and isinstance(namespace[0], str)
+                and namespace[0] in verified_children
+                and (
+                    event.get("method") == "tools"
+                    or (event.get("method") == "custom" and data.get("name") == "usage")
+                )
+            ):
+                metrics.observe(cast(StoredProtocolEvent, event))
             continue
         if event.get("method") == "tools" and data.get("tool_call_id") in call_ids:
             metrics.observe(cast(StoredProtocolEvent, event))

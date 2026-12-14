@@ -3,6 +3,24 @@ documents:
   - path: .agents/skills/delete-comment/SKILL.md
     lifecycle: canonical-current
     status: current
+  - path: .agents/skills/verify-moldy/SKILL.md
+    lifecycle: reference/spec
+    status: reference
+  - path: .agents/skills/verify-moldy/features/README.md
+    lifecycle: reference/spec
+    status: reference
+  - path: .agents/skills/verify-moldy/features/agent-create.md
+    lifecycle: reference/spec
+    status: reference
+  - path: .agents/skills/verify-moldy/features/auth-login.md
+    lifecycle: reference/spec
+    status: reference
+  - path: .agents/skills/verify-moldy/features/chat-send.md
+    lifecycle: reference/spec
+    status: reference
+  - path: .agents/skills/verify-moldy/features/hitl-approval.md
+    lifecycle: reference/spec
+    status: reference
   - path: .agents/skills/verify-trigger-admission/SKILL.md
     lifecycle: reference/spec
     status: reference
@@ -600,6 +618,9 @@ documents:
     status: reference
     index: references
   - path: docs/references/index.md
+    lifecycle: canonical-current
+    status: current
+  - path: docs/spend-recovery.md
     lifecycle: canonical-current
     status: current
   - path: docs/superpowers/plans/2026-05-31-deep-research-tavily.md

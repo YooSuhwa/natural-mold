@@ -2,16 +2,31 @@
 
 from __future__ import annotations
 
-from datetime import UTC
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import UTC, datetime
 
 from app.agent_runtime.temporal import build_temporal_context_prompt
+
+_assembly_time: ContextVar[datetime | None] = ContextVar("recovery_assembly_time", default=None)
+
+
+@contextmanager
+def recovery_prompt_time(started_at: datetime | None) -> Iterator[None]:
+    """Rebuild child prompts before the next worker owns the run, without granting a fence."""
+    token = _assembly_time.set(started_at)
+    try:
+        yield
+    finally:
+        _assembly_time.reset(token)
 
 
 def _system_prompt_with_temporal_context(system_prompt: str) -> str:
     from app.chat_recovery.fence import current_run_fence
 
     fence = current_run_fence()
-    reference = fence.started_at if fence else None
+    reference = fence.started_at if fence else _assembly_time.get()
     if reference is not None and reference.tzinfo is None:
         reference = reference.replace(tzinfo=UTC)
     block = build_temporal_context_prompt(now=reference).strip()

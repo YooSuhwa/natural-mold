@@ -55,16 +55,34 @@ function BoundAssistant(props: AssistantChatOptions & { readonly binding: Assist
   const qc = useQueryClient()
   const container = useRef<HTMLDivElement>(null)
   const isMobile = useIsMobile()
-  const restored = display !== undefined
   useEffect(() => {
-    if (!active || panel !== 'global' || !isMobile || !restored) return
+    if (!active || panel !== 'global' || !isMobile) return
+    const root = container.current
+    if (!root) return
+    const dialog = root.closest('[role="dialog"]') ?? root
+    function stop() {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      dialog.removeEventListener('pointerdown', stop)
+      dialog.removeEventListener('keydown', stop)
+    }
+    const focusWhenReady = () => {
+      const composer = root.querySelector<HTMLTextAreaElement>(
+        'textarea[data-moldy-composer-input="true"]:enabled',
+      )
+      if (!composer) return
+      composer.focus({ preventScroll: true })
+      if (document.activeElement === composer) stop()
+    }
+    const observer = new MutationObserver(focusWhenReady)
     const frame = requestAnimationFrame(() => {
-      container.current
-        ?.querySelector<HTMLTextAreaElement>('textarea[data-moldy-composer-input="true"]')
-        ?.focus()
+      observer.observe(root, { childList: true, subtree: true, attributeFilter: ['disabled'] })
+      focusWhenReady()
     })
-    return () => cancelAnimationFrame(frame)
-  }, [active, isMobile, panel, restored])
+    dialog.addEventListener('pointerdown', stop)
+    dialog.addEventListener('keydown', stop)
+    return stop
+  }, [active, isMobile, panel])
   const generation = currentOrgScope().generation
   const observedRevision = useRef<string | null>(null)
   const edit = display?.assistant_edit

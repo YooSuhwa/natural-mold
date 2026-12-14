@@ -1,101 +1,39 @@
-import { mkdir } from 'node:fs/promises'
-import path from 'node:path'
-
-import { test, expect } from './fixtures'
-
-const now = '2026-06-15T00:00:00.000Z'
-
-const packageSkill = {
-  id: 'skill-export',
-  name: 'Portable Export',
-  slug: 'portable-export',
-  description: '포터블 .skill 다운로드를 검증하는 패키지 스킬입니다.',
-  kind: 'package',
-  version: '1.0.0',
-  storage_path: null,
-  content_hash: 'hash-export',
-  size_bytes: 2048,
-  used_by_count: 0,
-  package_metadata: null,
-  current_revision_id: null,
-  credential_requirements: null,
-  execution_profile: null,
-  health: null,
-  latest_evaluation_summary: null,
-  last_modified_at: now,
-  created_at: now,
-  updated_at: now,
-  origin_summary: null,
-  publication_summary: null,
-  installation: null,
-}
+import { buffer } from 'node:stream/consumers'
+import JSZip from 'jszip'
+import { API_BASE, apiDeleteOk, expect, loginApi, test } from './fixtures'
+import { registerOrgMember } from './helpers/member-session'
+import { DOCX_SKILL_SLUG, installDocxSkill } from './langgraph-v3-helpers'
 
 test.describe('Skill package export', () => {
-  test('downloads the portable skill archive from the package detail footer', async ({ page }) => {
-    const exportCalls: string[] = []
-
-    await page.route('**/api/agents/summary', (route) => route.fulfill({ json: [] }))
-    await page.route('**/api/skills**', (route) => {
-      const url = new URL(route.request().url())
-      const method = route.request().method()
-      const pathName = url.pathname
-
-      if (method === 'GET' && pathName === '/api/skills') {
-        return route.fulfill({ json: [packageSkill] })
-      }
-      if (method === 'GET' && pathName === `/api/skills/${packageSkill.id}`) {
-        return route.fulfill({ json: packageSkill })
-      }
-      if (method === 'GET' && pathName === `/api/skills/${packageSkill.id}/files`) {
-        return route.fulfill({
-          json: [
-            { path: 'SKILL.md', is_dir: false, size: 128, modified_at: now },
-            { path: 'scripts/run.py', is_dir: false, size: 32, modified_at: now },
-          ],
-        })
-      }
-      if (method === 'GET' && pathName === `/api/skills/${packageSkill.id}/files/SKILL.md`) {
-        return route.fulfill({
-          contentType: 'text/markdown; charset=utf-8',
-          body:
-            '---\nname: portable-export\ndescription: Export package test.\n---\n\nUse when testing export.',
-        })
-      }
-      if (method === 'GET' && pathName === `/api/skills/${packageSkill.id}/export`) {
-        exportCalls.push(url.searchParams.get('include_evals') === 'true' ? 'with-evals' : 'default')
-        return route.fulfill({
-          contentType: 'application/zip',
-          headers: {
-            'Content-Disposition': 'attachment; filename="portable-export.skill"',
-          },
-          body: 'PK\u0003\u0004portable-export',
-        })
-      }
-
-      return route.fulfill({ status: 404, json: { detail: pathName } })
-    })
-
-    await page.goto(`/skills/${packageSkill.id}/settings`)
-    await expect(page.getByTestId('studio-context-bar')).toContainText('Portable Export')
-
-    const exportAction = page.getByRole('button', { name: '.skill 내보내기' })
-    await expect(exportAction).toHaveAttribute(
-      'href',
-      new RegExp(`/api/skills/${packageSkill.id}/export$`),
-    )
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      exportAction.click(),
-    ])
-
-    expect(download.suggestedFilename()).toBe('portable-export.skill')
-    expect(exportCalls).toEqual(['default'])
-
-    const captureDir = path.resolve(process.cwd(), '../output/e2e-captures/20260615-skill-export')
-    await mkdir(captureDir, { recursive: true })
-    await page.screenshot({
-      path: path.join(captureDir, 'package-export-footer.png'),
-      fullPage: false,
-    })
+  test('downloads the portable skill archive from the package detail footer', async ({
+    page,
+    request,
+  }, testInfo) => {
+    const member = await registerOrgMember(page, request, await loginApi(request))
+    const headers = { 'X-CSRF-Token': member.csrf_token }
+    const { installationId, skillId } = await installDocxSkill(page.request, headers)
+    try {
+      await page.goto(`/skills/${skillId}/settings`)
+      await expect(page.getByTestId('studio-context-bar')).toContainText(DOCX_SKILL_SLUG)
+      const exportAction = page.getByRole('button', { name: '.skill 내보내기' })
+      await expect(exportAction).toHaveAttribute(
+        'href',
+        `${API_BASE}/api/skills/${skillId}/export?cv=2`,
+      )
+      const [download] = await Promise.all([page.waitForEvent('download'), exportAction.click()])
+      expect(download.suggestedFilename()).toBe(`${DOCX_SKILL_SLUG}.skill`)
+      const zip = await JSZip.loadAsync(await buffer(await download.createReadStream()), { checkCRC32: true })
+      const source = await zip.file(`${DOCX_SKILL_SLUG}/SKILL.md`)?.async('string')
+      expect(source).toContain(`name: ${DOCX_SKILL_SLUG}`)
+      expect(zip.file(/\/scripts\/.+/).length).toBeGreaterThan(0)
+      expect(zip.file(/\/evals\//)).toHaveLength(0)
+      await page.screenshot({ path: testInfo.outputPath('package-export-footer.png') })
+    } finally {
+      await apiDeleteOk(
+        page.request,
+        `${API_BASE}/api/marketplace/installations/${installationId}?delete_resource=true`,
+        headers,
+      )
+    }
   })
 })

@@ -293,12 +293,25 @@ test.describe('Chat MCP Apps', () => {
         expect.objectContaining({ activityType: 'moldy.mcp_app' }),
       )
       expect(body.messages).toContainEqual(
-        expect.objectContaining({ role: 'tool', toolCallId: publicToolCallId }),
+        expect.objectContaining({ role: 'tool', toolCallId: publicToolCallId, content: '' }),
       )
-      const genericTool = page
-        .getByRole('button')
-        .filter({ has: page.getByText('weather', { exact: true }) })
+      expect(body.messages).toContainEqual(
+        expect.objectContaining({
+          role: 'assistant',
+          toolCalls: expect.arrayContaining([
+            expect.objectContaining({
+              id: publicToolCallId,
+              function: { name: 'weather', arguments: '{}' },
+            }),
+          ]),
+        }),
+      )
+      const assistant = page.locator('[data-moldy-message-role="assistant"]')
+      const genericTool = assistant.getByRole('button', { name: '도구 실행 완료', exact: true })
       await expect(genericTool).toBeVisible()
+      await genericTool.click()
+      await expect(assistant.getByRole('button', { name: '접기', expanded: true })).toBeVisible()
+      await expect(assistant).not.toContainText('Seoul')
       await expect(app).toHaveCount(0)
       const denied = await request.get(`${API_BASE}${widgetPath}`, {
         params: { binding_id: bindingId },

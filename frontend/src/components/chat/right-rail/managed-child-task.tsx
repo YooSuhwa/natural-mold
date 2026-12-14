@@ -67,16 +67,23 @@ function SelectedTaskDetail({
   readonly canSend: boolean
 }) {
   const t = useTranslations('chat.childTasks')
+  const fallback = useTranslations('chat.toolUi.subAgent')('fallbackName')
   const detail = useChildTask(conversationId, taskId)
   const names = useAtomValue(chatSubagentNamesAtom)[conversationId]
   if (detail.error) return <ReadFailure error={detail.error} retry={() => void detail.refetch()} />
   if (detail.isPending) return <p role="status">{t('loading')}</p>
-  const task = detail.data
+  const listed = loadedTasks.find((item) => item.id === taskId)
+  const task =
+    listed && detail.data && !isActiveChildTask(listed) && isActiveChildTask(detail.data)
+      ? listed
+      : detail.data
   if (!task) return <p role="status">{t('unavailable')}</p>
   const label =
-    childTaskLabels([...loadedTasks.filter((item) => item.id !== taskId), task], names).get(
-      taskId,
-    ) ?? task.role
+    childTaskLabels(
+      [...loadedTasks.filter((item) => item.id !== taskId), task],
+      names,
+      fallback,
+    ).get(taskId) ?? task.role
   return <TaskDetails conversationId={conversationId} task={task} label={label} canSend={canSend} />
 }
 
@@ -119,7 +126,7 @@ function TaskDetails({
         {t(`status.${task.status}`)} ·{' '}
         <time dateTime={task.created_at}>{formatDisplayDateTime(task.created_at, { locale })}</time>
       </p>
-      {task.brief && (
+      {task.brief && task.brief !== label && (
         <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
           {task.brief}
         </p>

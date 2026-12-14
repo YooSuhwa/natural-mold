@@ -53,6 +53,7 @@ DIRECT_TENANT: Final = frozenset(
         "daily_spend_agent",
         "daily_spend_model",
         "daily_spend_user",
+        "spend_events",
         "emergency_stops",
         "goal_sandboxes",
         "group_members",

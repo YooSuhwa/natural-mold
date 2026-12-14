@@ -81,9 +81,15 @@ def _manifest_section(manifest: dict[str, object], name: str) -> dict[str, objec
     return value
 
 
+def isolate_runner_ports(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Exercise real advisory locks without waiting on a live browser lane."""
+    monkeypatch.setattr("e2e_runner_process.LOCK_ROOT", tmp_path)
+    monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
+
+
 def _install_common_fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
-    monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
+    isolate_runner_ports(monkeypatch, tmp_path)
     monkeypatch.setattr(
         runner,
         "provision_resources",
@@ -321,7 +327,7 @@ def test_preexecution_incomplete_cleanup_remains_cleanup_failed(
 ) -> None:
     """Given a run-root cleanup failure, when pre-execution ends, then it cannot be diagnostic."""
     monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
-    monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
+    isolate_runner_ports(monkeypatch, tmp_path)
     cleanup: dict[str, bool | None] = {
         "cleanup_container_removed": True,
         "owned_label_absent": True,
@@ -360,7 +366,7 @@ def test_preexecution_provisioning_failure_preserves_foreign_container_proof(
 ) -> None:
     """Given a completed Docker snapshot, its preservation proof remains required and visible."""
     monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
-    monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
+    isolate_runner_ports(monkeypatch, tmp_path)
     cleanup: dict[str, bool | None] = {
         "cleanup_container_removed": True,
         "owned_label_absent": True,
@@ -462,9 +468,9 @@ def test_live_success_requires_allowed_chat_completion_receipt() -> None:
 
 
 def test_provisioning_sigint_preserves_cleanup_and_interrupt_status(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
+    isolate_runner_ports(monkeypatch, tmp_path)
     monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
     cleanup: dict[str, bool | None] = {
         "cleanup_container_removed": True,
@@ -497,3 +503,50 @@ def test_provisioning_sigint_preserves_cleanup_and_interrupt_status(
     assert manifest["status"] == "interrupted"
     assert manifest["failure_reason"] == "signal"
     assert manifest["cleanup"] == cleanup
+
+
+def test_portless_run_keeps_selection_and_execution_on_private_https(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from e2e_runner_contract import portless_ports
+
+    _install_common_fakes(monkeypatch, tmp_path)
+    resources = _resources(tmp_path)
+    resources.run_id = "123456abcdef" * 2
+    monkeypatch.setattr(runner, "provision_resources", lambda *_: resources)
+    monkeypatch.setenv("E2E_PORTLESS", "1")
+    monkeypatch.setenv("E2E_BASE_URL", "https://moldy.localhost")
+    monkeypatch.setenv("NODE_EXTRA_CA_CERTS", "/outside")
+    web, api, port = portless_ports(resources.run_id)
+    checked: list[tuple[int, ...]] = []
+    monkeypatch.setattr(runner, "assert_ports_available", checked.append)
+    origin = f"https://e2e-{resources.run_id}.moldy.localhost:{port}"
+    selections: list[bool] = []
+
+    def fake_process(
+        argv: list[str],
+        *,
+        cwd: Path,
+        env: dict[str, str],
+        stdout_path: Path,
+        stderr_path: Path,
+    ) -> ProcessResult:
+        assert cwd == tmp_path / "frontend"
+        assert env["E2E_BASE_URL"] == env["E2E_API_BASE_URL"] == origin
+        assert env["COOKIE_SECURE"] == "true"
+        assert env["NODE_EXTRA_CA_CERTS"] == str(tmp_path / "tls/ca.crt")
+        assert (tmp_path / "tls/server.crt").is_file()
+        assert env["E2E_FRONTEND_PORT"] == str(web)
+        assert env["E2E_BACKEND_PORT"] == str(api)
+        selections.append("--list" in argv)
+        _write_receipt(argv, stdout_path, stderr_path, tmp_path)
+        return ProcessResult(0, True)
+
+    monkeypatch.setattr(runner, "run_owned_process", fake_process)
+    manifest, exit_code = runner._run("scripted", "scripted-smoke", ())
+    assert exit_code == 0
+    assert selections == [True, False]
+    assert checked == [(web, api, port), (web, api, port)]
+    assert manifest["portless_port"] == port
+    assert manifest["frontend_port"] == web
+    assert manifest["backend_port"] == api

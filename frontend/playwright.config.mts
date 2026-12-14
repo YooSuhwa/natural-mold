@@ -1,5 +1,6 @@
 import { defineConfig } from '@playwright/test'
 import path from 'node:path'
+import { chromiumTrustArgs } from './scripts/portless-browser.mjs'
 
 import {
   assertIsolatedDatabaseEnvironment,
@@ -22,6 +23,7 @@ import {
 } from './scripts/e2e-lane-contract.mjs'
 import {
   INDEPENDENT_JOB_SPEC,
+  attachmentSearchEnvironment,
   independentJobBackendEnvironment,
 } from './scripts/e2e-lane-runtime.mjs'
 
@@ -32,7 +34,9 @@ if (configuredE2eLane && e2eLane !== 'scripted' && e2eLane !== 'live') {
   throw new Error('E2E_LANE must be scripted or live.')
 }
 const e2eProject = resolveConfiguredE2EProject(e2eLane, process.env, process.argv.slice(2))
-const independentJobEnv = independentJobBackendEnvironment(e2eProject, process.argv.slice(2))
+const args = process.argv.slice(2)
+const independentJobEnv = independentJobBackendEnvironment(e2eProject, args)
+const backendEnv = { ...independentJobEnv, ...attachmentSearchEnvironment(e2eProject, args) }
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
 Object.assign(process.env, workerEnvironment)
@@ -73,7 +77,8 @@ const protectedHttps = process.env.E2E_PROTECTED_HTTPS === '1'
 if (protectedHttps && (baseURL !== 'https://127.0.0.1:8443' || apiBaseURL !== baseURL || !process.env.E2E_BROWSER_WS || !process.env.NODE_EXTRA_CA_CERTS)) {
   throw new Error('Protected browser requires the isolated HTTPS runner')
 }
-const corsOrigins = protectedHttps ? baseURL : `http://localhost:${frontendPort},http://127.0.0.1:${frontendPort}`
+const portless = process.env.E2E_PORTLESS === '1'
+const corsOrigins = protectedHttps || portless ? baseURL : `http://localhost:${frontendPort},http://127.0.0.1:${frontendPort}`
 const testTimeout = Number(process.env.E2E_TEST_TIMEOUT_MS ?? '60000')
 
 if (!selectionOnly && !skipBackend) assertIsolatedDatabaseEnvironment(e2eLane, process.env)
@@ -88,6 +93,12 @@ if (
 }
 
 const runtimeWebServers = [
+  ...(portless ? [{
+    command: 'node "$MOLDY_BACKEND_SOURCE_ROOT/../scripts/portless-test.mjs"',
+    port: Number(new URL(baseURL).port),
+    reuseExistingServer: false,
+    timeout: webServerTimeout,
+  }] : []),
   ...(protectedHttps ? [{ command: 'node scripts/e2e-protected-proxy.mjs',port:8443,reuseExistingServer:false,timeout:webServerTimeout }] : []),
   ...(skipBackend
     ? []
@@ -101,8 +112,8 @@ const runtimeWebServers = [
           ) + (protectedHttps ? ' --no-access-log' : ''),
           cwd: backendSourceRoot,
           env: e2eLane === 'scripted' && e2eProject === 'scripted-full'
-            ? { ...independentJobEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
-            : independentJobEnv,
+            ? { ...backendEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
+            : backendEnv,
           port: backendPort,
           reuseExistingServer: false,
           timeout: webServerTimeout,
@@ -110,13 +121,13 @@ const runtimeWebServers = [
         ...[false, true].map((runWorker) => ({
           command: buildJobWorkerCommand(e2eLane, runWorker),
           cwd: backendSourceRoot,
-          env: independentJobEnv,
+          env: backendEnv,
           wait: { stderr: JOB_WORKER_READY },
           timeout: webServerTimeout,
         })),
       ]),
   {
-    command: buildFrontendWebServerCommand(apiBaseURL, frontendPort),
+    command: buildFrontendWebServerCommand(apiBaseURL, frontendPort) + (portless ? ' --hostname 127.0.0.1' : ''),
     port: frontendPort,
     reuseExistingServer: false,
     timeout: webServerTimeout,
@@ -214,6 +225,7 @@ export default defineConfig({
   ],
   use: {
     baseURL,
+    ...(portless ? { launchOptions: { args: chromiumTrustArgs(process.env.MOLDY_TEST_RUN_ROOT) } } : {}),
     ...(protectedHttps ? {connectOptions:{wsEndpoint:process.env.E2E_BROWSER_WS ?? '',exposeNetwork:'127.0.0.1'}} : {}),
     timezoneId: 'UTC',
     storageState: authStatePath,

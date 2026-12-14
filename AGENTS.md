@@ -12,3 +12,8 @@
 - 터미널의 `Moldy ready`에 표시된 주소를 사용한다. 브랜치 끝 이름이 겹치면 `PORTLESS_PREFIX=chat-review bun run dev`처럼 고유한 이름을 지정한다. 다른 워크트리의 주소를 `--force`로 인수하지 않는다. 다른 세션에서 상태 확인과 종료를 할 때는 접두사를 다시 지정할 필요가 없다.
 - 종료할 때는 같은 워크트리 루트에서 `bun run dev:stop`을 실행하거나 원래 터미널에서 Ctrl+C를 누른다. 다른 워크트리와 공용 Portless 프록시는 계속 실행된다.
 - Next.js 코드를 수정하기 전에는 `frontend/node_modules/next/dist/docs/`에서 설치된 버전의 해당 가이드를 읽는다.
+
+## 로컬 E2E와 브라우저 검증
+
+- [E2E 가이드](docs/e2e-coverage.md)의 격리 실행기와 [verify-moldy](.agents/skills/verify-moldy/SKILL.md)는 각자 전용 Portless HTTPS 주소를 만든다. 실행 중인 개발 서버 주소를 재사용하지 않는다.
+- 스킬은 `up.sh`가 출력한 실행 ID로 `doctor.sh`, `drive.mjs --run`, `down.sh`를 실행한다. 개발 서버와 공용 프록시는 그대로 둔다.

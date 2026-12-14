@@ -39,7 +39,7 @@ test.describe('Skills page', () => {
       return route.fulfill({ json: skills })
     })
     await page.route(/\/api\/skills\/skill-1$/, (route) => route.fulfill({ json: skills[0] }))
-    await page.route(/\/api\/skills\/skill-1\/content$/, (route) =>
+    await page.route(/\/api\/skills\/skill-1\/content\?cv=2$/, (route) =>
       route.fulfill({ json: { content } }),
     )
 
@@ -57,7 +57,7 @@ test.describe('Skills page', () => {
     await expect(page.getByText('스킬이 생성되었습니다')).toBeVisible()
     await expect(page).toHaveURL(/\/skills\/skill-1\/source$/)
     await expect(page.getByTestId('studio-context-bar')).toContainText('Greeting snippet')
-    await expect(page.locator('main textarea')).toHaveValue('# Hello\nThis is a snippet.')
+    await expect(page.getByRole('textbox', { name: '스킬 내용', exact: true })).toHaveValue('# Hello\nThis is a snippet.')
 
     await page.getByRole('tab', { name: '목록', exact: true }).click()
     await expect(page).toHaveURL(/\/skills$/)
@@ -116,7 +116,7 @@ test.describe('Skills page', () => {
       await page
         .getByRole('row')
         .filter({ hasText: name })
-        .getByRole('checkbox', { name: '행 선택' })
+        .getByRole('checkbox', { name: `${name} 선택`, exact: true })
         .check()
     }
     await expect(page).toHaveURL(/\/skills$/)

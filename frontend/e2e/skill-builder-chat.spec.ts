@@ -136,7 +136,11 @@ test.describe('skill builder chat', () => {
     await expect(rail.getByTestId('builder-status-rows')).toBeVisible({ timeout: 15_000 })
 
     await sendMessage('E2E_SKILL_BUILDER_TEST run=1')
-    await expect(page.getByText('승인이 필요합니다').last()).toBeVisible({ timeout: 45_000 })
+    await expect(
+      page
+        .getByRole('group', { name: '도구 사용 승인이 필요합니다', exact: true })
+        .getByText('스킬 초안 시험 실행', { exact: true }),
+    ).toBeVisible({ timeout: 45_000 })
     const consent = page.getByTestId('approval-session-consent').last()
     await expect(consent).toBeVisible()
     await consent.check()
@@ -152,7 +156,8 @@ test.describe('skill builder chat', () => {
     await expect(page.getByText('승인이 필요합니다')).toHaveCount(0)
 
     await sendMessage('E2E_SKILL_BUILDER_FINALIZE')
-    await expect(page.getByText('finalize_skill').last()).toBeVisible({ timeout: 45_000 })
+    const approval = page.getByRole('group', { name: '도구 사용 승인이 필요합니다', exact: true })
+    await expect(approval.getByText('스킬 저장', { exact: true })).toBeVisible({ timeout: 45_000 })
     await expect(page.getByTestId('approval-session-consent')).toHaveCount(0)
     await expect(page.getByText(/승인 대기 \d+건/)).toHaveCount(0)
     await approve()
@@ -241,7 +246,8 @@ test.describe('skill builder chat', () => {
     await composer.fill('E2E_SKILL_BUILDER_FINALIZE_CONFLICT')
     await composer.press('Enter')
     await expect(composer).toHaveValue('', { timeout: 10_000 })
-    await expect(page.getByText('finalize_skill').last()).toBeVisible({ timeout: 45_000 })
+    const approval = page.getByRole('group', { name: '도구 사용 승인이 필요합니다', exact: true })
+    await expect(approval.getByText('스킬 저장', { exact: true })).toBeVisible({ timeout: 45_000 })
     await page.getByTestId('approval-approve-button').last().click()
     await expect(page.getByText('원본 스킬이 세션 시작 후 변경되어').last()).toBeVisible({
       timeout: 60_000,

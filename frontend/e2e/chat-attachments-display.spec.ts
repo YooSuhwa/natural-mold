@@ -48,14 +48,13 @@ interface FileRow {
 test.describe('Chat attachments display', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
-  let csrf: Record<string, string>
   let agentId: string
   let conversationId: string
   let uploadId: string
   const imageName = `e2e-photo-${Date.now()}.png`
 
   test.beforeAll(async ({ request }) => {
-    csrf = await login(request)
+    const csrf = await login(request)
     const models = (await (await request.get(`${API}/api/models`)).json()) as {
       id: string
       provider: string
@@ -85,7 +84,11 @@ test.describe('Chat attachments display', () => {
   })
 
   test.afterAll(async ({ request }) => {
-    if (agentId) await request.delete(`${API}/api/agents/${agentId}`, { headers: csrf })
+    if (!agentId) return
+    const deleted = await request.delete(`${API}/api/agents/${agentId}`, {
+      headers: await csrfHeader(request),
+    })
+    expect(deleted.ok(), `agent cleanup ${deleted.status()}`).toBeTruthy()
   })
 
   test('sent image renders inline, survives reload, and is echoed via the read path', async ({
@@ -231,6 +234,9 @@ test.describe('Chat attachments display', () => {
       return chat.id
     }
 
+    const capabilities = await session.get(`${API}/api/documents/capabilities`)
+    expect(capabilities.ok()).toBe(true)
+    expect(await capabilities.json()).toMatchObject({ read_v2: true })
     const sourceId = await openChat('원본 자료')
     const title = `review${Date.now()}`
     const name = `${title}.txt`
@@ -258,7 +264,7 @@ test.describe('Chat attachments display', () => {
     expect(original[0].conversation_id).toBe(sourceId)
     await openChat('독립 검토')
     await composer.pressSequentially(`@${title}`)
-    await page.getByText(name, { exact: true }).first().click()
+    await page.getByRole('option', { name: new RegExp(title) }).click()
     await composer.pressSequentially('이 자료를 읽어 주세요.')
     await composer.press('Enter')
     await expect(reply).toContainText('Evidence item 7.', { timeout: 30000 })

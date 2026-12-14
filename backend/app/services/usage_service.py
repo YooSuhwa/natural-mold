@@ -6,8 +6,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.token_usage import TokenUsage
-from app.services.usage_caller_breakdown import own_usage_by_agent
+from app.services.usage_caller_breakdown import agent_calls, own_usage_by_agent
 
 
 async def get_agent_usage(
@@ -18,14 +17,13 @@ async def get_agent_usage(
     caller_user_id: uuid.UUID | None = None,
 ) -> dict:
     """``caller_user_id`` set: only that caller's usage (a runner's own, F-14)."""
+    calls = agent_calls(agent_id, caller_user_id).c
     query = select(
-        func.coalesce(func.sum(TokenUsage.prompt_tokens), 0).label("prompt_tokens"),
-        func.coalesce(func.sum(TokenUsage.completion_tokens), 0).label("completion_tokens"),
-        func.coalesce(func.sum(TokenUsage.total_tokens), 0).label("total_tokens"),
-        func.coalesce(func.sum(TokenUsage.estimated_cost), Decimal("0")).label("estimated_cost"),
-    ).where(TokenUsage.agent_id == agent_id)
-    if caller_user_id is not None:
-        query = query.where(TokenUsage.caller_user_id == caller_user_id)
+        func.coalesce(func.sum(calls.tokens_in), 0).label("prompt_tokens"),
+        func.coalesce(func.sum(calls.tokens_out), 0).label("completion_tokens"),
+        func.coalesce(func.sum(calls.tokens_in + calls.tokens_out), 0).label("total_tokens"),
+        func.coalesce(func.sum(calls.cost_usd), Decimal("0")).label("estimated_cost"),
+    )
 
     result = await db.execute(query)
     row = result.one()

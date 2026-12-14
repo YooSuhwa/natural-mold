@@ -1056,6 +1056,70 @@ describe('durable official chat history', () => {
     },
   )
 
+  it('defers focus revalidation until the requested history is imported', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    let reply: () => Response | Promise<Response> = () => Response.json(savedChat('initial'))
+    const calls = intercept(() => reply())
+    const view = mountChat()
+    const { session, runtime } = view.result.current
+    const head = () => runtime.thread.getState().messages.at(-1)?.id
+    await waitFor(() => expect(head()).toBe('initial'))
+    const initial = calls.length
+    let release!: (value: Response) => void
+    reply = () =>
+      new Promise<Response>((resolve) => {
+        release = resolve
+      })
+    const loading = session.expandHistory()
+    await waitFor(() => expect(release).toBeDefined())
+    reply = () => Response.json(savedChat('revalidated'))
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    const requestsBeforeRelease = calls.length
+    await act(async () => {
+      release(Response.json(savedChat('expanded')))
+      runtime.thread.import(await loading)
+      expect(head()).toBe('expanded')
+    })
+    expect(requestsBeforeRelease).toBe(initial + 1)
+    await waitFor(() => expect(head()).toBe('revalidated'))
+    expect(calls).toHaveLength(initial + 2)
+    view.unmount()
+  })
+
+  it('discards an expansion and its deferred focus read when the branch changes', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    let reply: () => Response | Promise<Response> = () => Response.json(savedChat('initial'))
+    const calls = intercept(() => reply())
+    const view = mountChat()
+    const { session, runtime } = view.result.current
+    const head = () => runtime.thread.getState().messages.at(-1)?.id
+    await waitFor(() => expect(head()).toBe('initial'))
+    const initial = calls.length
+    let release!: (value: Response) => void
+    reply = () =>
+      new Promise<Response>((resolve) => {
+        release = resolve
+      })
+    const loading = session.expandHistory()
+    await waitFor(() => expect(release).toBeDefined())
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    reply = () => Response.json(savedChat('selected'))
+    await act(async () => dispatchMoldyBranchSwitched({ conversationId, checkpointId: 'selected' }))
+    await waitFor(() => expect(head()).toBe('selected'))
+    await act(async () => {
+      release(Response.json(savedChat('stale')))
+      await expect(loading).rejects.toMatchObject({ name: 'AbortError' })
+    })
+    expect(head()).toBe('selected')
+    expect(calls).toHaveLength(initial + 2)
+    view.unmount()
+  })
+
   it('reads once more after server run changes during a pending snapshot', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     let respond: () => Response | Promise<Response> = () => Response.json(savedChat('initial'))

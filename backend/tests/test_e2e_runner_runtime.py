@@ -12,6 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import e2e_runner_runtime as runtime
+import postgres_runner_runtime as docker_runtime
 from e2e_cleanup_export_paths import read_regular
 from e2e_runner_runtime import ProvisioningError
 
@@ -141,3 +142,50 @@ def test_provisioning_error_preserves_only_allowlisted_failure_reasons(
 
     assert error.reason == expected_reason
     assert "password" not in str(error)
+
+
+@pytest.mark.parametrize(
+    ("name", "label", "preserved"),
+    [
+        *(
+            (f"moldy-{kind}-{'a' * 24}", "b" * 64, True)
+            for kind in ("e2e", "pg", "browser", "inbox")
+        ),
+        ("moldy-e2e-" + "a" * 24, "", False),
+        ("moldy-pg-" + "a" * 24, "invalid", False),
+        ("moldy-e2e-manual", "b" * 64, False),
+        ("persistent", "b" * 64, False),
+    ],
+)
+def test_partial_cleanup_when_another_container_exits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, label: str, preserved: bool
+) -> None:
+    stable, disappearing = "1" * 64, "2" * 64
+    snapshots = 0
+
+    def docker(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        nonlocal snapshots
+        if argv[1] == "run":
+            return subprocess.CompletedProcess(argv, 1, "", "")
+        if "--filter" in argv:
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        assert argv[1] == "ps"
+        snapshots += 1
+        output = stable + "\n"
+        if snapshots == 1:
+            output += disappearing + "\n"
+            if "--format" in argv:
+                assert runtime.OWNER_LABEL in argv[-1]
+                output = f'{stable}\tpermanent\t""\n{disappearing}\t{name}\t"{label}"\n'
+        return subprocess.CompletedProcess(argv, 0, output, "")
+
+    monkeypatch.setattr(runtime, "_prepare_run_root", lambda: (tmp_path, tmp_path.stat()))
+    monkeypatch.setattr(runtime, "use_portless", lambda: False)
+    monkeypatch.setattr(runtime, "run_command", docker)
+    monkeypatch.setattr(docker_runtime, "run_command", docker)
+    monkeypatch.setattr(runtime, "cleanup_container", lambda _owner, **_kwargs: True)
+    monkeypatch.setattr(runtime, "cleanup_run_root", lambda *_args: True)
+    with pytest.raises(ProvisioningError) as error:
+        runtime.provision_resources("scripted", "scripted-smoke")
+    assert snapshots == 3
+    assert error.value.cleanup["foreign_containers_preserved"] is preserved

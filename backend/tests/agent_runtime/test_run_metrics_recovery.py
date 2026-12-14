@@ -103,3 +103,24 @@ def test_recovery_without_measured_usage_preserves_unknowns() -> None:
     result = metrics.finalize("failed")
     assert result.prompt_tokens is result.completion_tokens is result.estimated_cost is None
     assert result.usage_complete is False
+
+
+def test_recovery_counts_same_tool_id_once_per_verified_child() -> None:
+    started = event(
+        "tools", {"event": "tool-started", "tool_call_id": "local", "name": "current_datetime"}
+    )
+    metrics = RunMetricsAccumulator(started_at=None, complete_event_capture=False)
+    restore_recovery_metrics(
+        metrics,
+        run_id="run",
+        thread_id="thread",
+        messages=[HumanMessage(content="request")],
+        events=[{**started, "namespace": [name]} for name in ("old", "a", "a", "b")],
+        verified_children=frozenset({"a", "b"}),
+    )
+    result = metrics.finalize("completed")
+    assert [item.namespace for item in result.activity if item.kind == "tool_call"] == [
+        ("a",),
+        ("b",),
+    ]
+    assert result.descendant_tool_calls is None

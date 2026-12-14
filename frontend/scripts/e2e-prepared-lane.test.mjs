@@ -12,9 +12,15 @@ import {
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { getE2ERunPaths, LIVE_E2E_SPECS } from './e2e-lane-contract.mjs'
+import {
+  buildLaneEnvironment,
+  getE2ERunPaths,
+  LIVE_E2E_SPECS,
+  sanitizePlaywrightEnvironment,
+} from './e2e-lane-contract.mjs'
+import { upstreamPort } from './e2e-proxy-handler.mjs'
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const RUNTIME_POLICY_CAPTURE_FILES = Object.freeze([
@@ -98,6 +104,79 @@ function preparedRoot() {
 }
 
 describe('prepared E2E lane boundary', () => {
+  it('routes only exact API namespaces to the backend', () => {
+    vi.stubEnv('E2E_FRONTEND_PORT', '34000')
+    vi.stubEnv('E2E_BACKEND_PORT', '34001')
+    try {
+      for (const prefix of ['/api', '/auth/callback', '/.well-known', '/v1', '/hooks']) {
+        expect(upstreamPort(prefix)).toBe(34001)
+        expect(upstreamPort(prefix + '?test=1')).toBe(34001)
+        expect(upstreamPort(prefix + '/child')).toBe(34001)
+        expect(upstreamPort(prefix + '-page')).toBe(34000)
+      }
+      expect(upstreamPort('/_next/webpack-hmr')).toBe(34000)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('keeps the live model egress proxy separate from the Portless app', () => {
+    const root = preparedRoot()
+    for (const name of ['auth', '.next', 'test-results']) {
+      mkdirSync(path.join(root, 'frontend', name, 'live-manual'))
+    }
+    const origin = 'https://e2e-0123456789abcdef01234567.moldy.localhost:33001'
+    const input = {
+      MOLDY_TEST_RUN_ROOT: root,
+      E2E_PORTLESS: '1',
+      E2E_BASE_URL: origin,
+      E2E_API_BASE_URL: origin,
+      E2E_LLM_BASE_URL: 'http://127.0.0.1:32011/v1',
+      E2E_LLM_MODEL: 'fixture',
+      E2E_LLM_API_KEY: 'fixture',
+      NODE_EXTRA_CA_CERTS: path.join(root, 'tls/ca.crt'),
+    }
+    try {
+      const env = sanitizePlaywrightEnvironment('live', input)
+      expect(env.E2E_BASE_URL).toBe(origin)
+      expect(env.E2E_LLM_BASE_URL).toBe(input.E2E_LLM_BASE_URL)
+      expect(() =>
+        sanitizePlaywrightEnvironment('live', { ...input, E2E_LLM_BASE_URL: origin }),
+      ).toThrow('local egress proxy')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps Portless trust inside the run and rejects a split origin', () => {
+    const root = preparedRoot()
+    const origin = 'https://e2e-0123456789abcdef01234567.moldy.localhost:33001'
+    const input = {
+      MOLDY_TEST_RUN_ROOT: root,
+      E2E_PORTLESS: '1',
+      E2E_BASE_URL: origin,
+      E2E_API_BASE_URL: origin,
+      NODE_EXTRA_CA_CERTS: path.join(root, 'tls/ca.crt'),
+      NODE_TLS_REJECT_UNAUTHORIZED: '0',
+      COOKIE_SECURE: 'false',
+    }
+    try {
+      const env = buildLaneEnvironment('scripted', input)
+      expect(env.COOKIE_SECURE).toBe('true')
+      expect(env.NODE_EXTRA_CA_CERTS).toBe(input.NODE_EXTRA_CA_CERTS)
+      expect(env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined()
+      for (const change of [
+        { E2E_API_BASE_URL: 'http://localhost:8101' },
+        { NODE_EXTRA_CA_CERTS: '/outside/ca.crt' },
+        { E2E_API_BASE_URL: 'https://example.com', E2E_BASE_URL: 'https://example.com' },
+      ]) {
+        expect(() => buildLaneEnvironment('scripted', { ...input, ...change })).toThrow('Portless')
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('writes the root visual matrix only to the canonical PNG capture source', () => {
     const source = readFileSync(
       path.join(frontendRoot, 'e2e/chat-langgraph-v3-visual-matrix.spec.ts'),

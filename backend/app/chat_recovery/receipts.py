@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any, Final, Literal
@@ -33,6 +34,13 @@ class ToolDispatch:
     tool_name: str
     arguments_sha256: str
     read_only: bool
+    child_id: UUID | None = None
+
+    @property
+    def storage_id(self) -> str:
+        if self.child_id is None:
+            return self.call_id
+        return f"child:{self.child_id}:{hashlib.sha256(self.call_id.encode()).hexdigest()}"
 
     @property
     def effect_kind(self) -> str:
@@ -47,7 +55,7 @@ async def reserve_dispatch(fence: RunFence, call: ToolDispatch) -> dict[str, Any
     """
     async with open_run_session(fence) as db:
         run = await lock_run_fence(db, fence)
-        receipt = await db.get(ConversationRunToolReceipt, (run.id, call.call_id))
+        receipt = await db.get(ConversationRunToolReceipt, (run.id, call.storage_id))
         if receipt is None:
             if fence.generation > 1 and not call.read_only:
                 raise ToolRecoveryBlocked("recovery_tool_not_allowed")
@@ -56,7 +64,7 @@ async def reserve_dispatch(fence: RunFence, call: ToolDispatch) -> dict[str, Any
                     tenant_id=run.tenant_id,
                     org_id=run.org_id,
                     run_id=run.id,
-                    tool_call_id=call.call_id,
+                    tool_call_id=call.storage_id,
                     tool_name=call.tool_name,
                     arguments_sha256=call.arguments_sha256,
                     effect_kind=call.effect_kind,
@@ -99,7 +107,7 @@ async def confirm_dispatch(
     received (``result``) for a later recovery generation of the run."""
     async with open_run_session(fence) as db:
         run = await lock_run_fence(db, fence)
-        receipt = await db.get(ConversationRunToolReceipt, (run.id, call.call_id))
+        receipt = await db.get(ConversationRunToolReceipt, (run.id, call.storage_id))
         if (
             receipt is None
             or receipt.owner_generation != fence.generation

@@ -133,7 +133,7 @@ async def revoke_share(
     _csrf: None = Depends(verify_csrf),
 ) -> None:
     """Revoke any active share link for the conversation. Idempotent."""
-    conv = await lock_private_conversation(db, conversation_id, context)
+    conv = await lock_private_conversation(db, conversation_id, context, for_audit=True)
     revoked_tokens = await share_service.revoke_share(db, conversation_id, context)
     await audit_service.record_self_event(
         db,

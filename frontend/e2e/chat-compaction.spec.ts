@@ -12,6 +12,7 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import {
+  expectSavedScriptedReply,
   sendMessage,
   sendMessageForRun,
   stringField,
@@ -135,7 +136,8 @@ async function enableHistoryArchive(
   const active = Array.isArray(orgs) && orgs.filter(isRecord).find((org) => org.is_active === true)
   if (!active) throw new Error('No active organization for compaction')
   const url = `${API_BASE}/api/orgs/${stringField(active, 'id', 'active organization')}/retention`
-  const current = await apiGetJson(request, url)
+  const headers = { Connection: 'close' }
+  const current = await apiJson(await request.get(url, { headers }), 'read archive period')
   if (
     !isRecord(current) ||
     typeof current.archive_days !== 'number' ||
@@ -145,7 +147,11 @@ async function enableHistoryArchive(
   }
   const write = async (view: Record<string, unknown>, days: number) => {
     const response = await request.put(url, {
-      headers: { ...csrf, 'If-Match': `"${stringField(view, 'updated_at', 'org retention')}"` },
+      headers: {
+        ...headers,
+        ...csrf,
+        'If-Match': `"${stringField(view, 'updated_at', 'org retention')}"`,
+      },
       data: {
         conversation_days: view.conversation_days,
         agent_trash_days: view.agent_trash_days,
@@ -197,7 +203,6 @@ async function expectStoredRunPolicy(
 
 test.describe('Auto-compaction marker', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-
 
   async function runStoredCompactionScenario(
     page: Page,
@@ -294,8 +299,30 @@ test.describe('Auto-compaction marker', () => {
       )
       await waitForRunStatus(request, setup.conversationId, runId, 'completed')
 
-      const marker = page.getByTestId('compaction-summary').last()
-      await expect(marker.getByRole('button', { name: '요약 전 대화 보기' })).toBeVisible()
+      const reply = await expectSavedScriptedReply(
+        page,
+        request,
+        setup.conversationId,
+        runId,
+        SCRIPTED_SLOW_REPLY,
+      )
+      const messageId = await reply.getAttribute('data-moldy-message-id')
+      if (!messageId) throw new Error('Compaction marker missing its message anchor')
+      const marker = page
+        .locator(`[data-moldy-message-id=${JSON.stringify(messageId)}]`)
+        .getByTestId('compaction-summary')
+      await expect
+        .poll(
+          async () => {
+            const detail = await apiGetJson(
+              request,
+              `${API_BASE}/api/conversations/${setup.conversationId}`,
+            )
+            return isRecord(detail) ? detail.unread_count : null
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(0)
       const mutations: string[] = []
       const apiPrefix = `/api/conversations/${setup.conversationId}/`
       page.on('request', (entry) => {
@@ -308,15 +335,21 @@ test.describe('Auto-compaction marker', () => {
           mutations.push(`${entry.method()} ${path}`)
         }
       })
-      const waitForEvidence = () =>
-        page.waitForResponse(
-          (res) =>
-            res.request().method() === 'GET' &&
-            new URL(res.url()).pathname.startsWith(`${apiPrefix}history-evidence/`),
-        )
-      const responsePromise = waitForEvidence()
-      await marker.getByRole('button', { name: '요약 전 대화 보기' }).click()
-      const response = await responsePromise
+      const openEvidence = async () => {
+        const button = marker.getByRole('button', { name: '요약 전 대화 보기' })
+        await expect(button).toBeVisible()
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (res) =>
+              res.request().method() === 'GET' &&
+              new URL(res.url()).pathname.startsWith(`${apiPrefix}history-evidence/`),
+            { timeout: 15_000 },
+          ),
+          button.click(),
+        ])
+        return response
+      }
+      const response = await openEvidence()
       expect(response.status()).toBe(200)
       expect(response.headers()['cache-control']).toContain('no-store')
       const evidence: unknown = await response.json()
@@ -342,33 +375,22 @@ test.describe('Auto-compaction marker', () => {
       expect(mutations).toEqual([])
 
       await page.reload()
-      const restored = page.getByTestId('compaction-summary').last()
-      const reloadResponse = waitForEvidence()
-      await restored.getByRole('button', { name: '요약 전 대화 보기' }).click()
-      expect(await (await reloadResponse).json()).toEqual(evidence)
-      await expect(restored.locator('dd').filter({ hasText: approvedText })).toBeVisible()
-      const ownerMessage = restored.locator('xpath=ancestor::*[@data-moldy-message-id][1]')
-      const messageId = await ownerMessage.getAttribute('data-moldy-message-id')
-      if (!messageId) throw new Error('Compaction marker missing its message anchor')
-      await restored.getByRole('button', { name: '접기' }).click()
+      expect(await (await openEvidence()).json()).toEqual(evidence)
+      await expect(marker.locator('dd').filter({ hasText: approvedText })).toBeVisible()
+      await marker.getByRole('button', { name: '접기' }).click()
       const followUpRunId = await sendMessageForRun(
         page,
         setup.conversationId,
         '짧은 후속 질문입니다.',
       )
       await waitForRunStatus(request, setup.conversationId, followUpRunId, 'completed')
-      const earlier = page
-        .locator(`[data-moldy-message-id=${JSON.stringify(messageId)}]`)
-        .getByTestId('compaction-summary')
-      const earlierResponse = waitForEvidence()
-      await earlier.getByRole('button', { name: '요약 전 대화 보기' }).click()
-      const earlierEvidence: unknown = await (await earlierResponse).json()
+      const earlierEvidence: unknown = await (await openEvidence()).json()
       if (!isRecord(earlierEvidence)) throw new Error('Missing earlier compaction evidence')
       expect(earlierEvidence.history_id).toBe(evidence.history_id)
       expect(earlierEvidence.checkpoint_id).toBe(evidence.checkpoint_id)
       expect(earlierEvidence.cutoff_index).toBe(evidence.cutoff_index)
       expect(earlierEvidence.content_sha256).toBe(evidence.content_sha256)
-      await expect(earlier.locator('dd').filter({ hasText: approvedText })).toBeVisible()
+      await expect(marker.locator('dd').filter({ hasText: approvedText })).toBeVisible()
     } finally {
       try {
         await restore?.()

@@ -113,6 +113,7 @@ async def stream_agent_response_langgraph(
     dedupe_tool_events = continuation is not None or current_run_fence() is not None
     durable_phases: set[tuple[tuple[str, ...], str, str]] = set()
     if continuation:
+        durable_phases.update(continuation.child_tool_phases)
         durable_phases.update(((), phase, call_id) for phase, call_id in continuation.tool_phases)
     replaying_values = continuation is not None
     compaction_namespace: tuple[str, ...] | None = None
@@ -140,6 +141,23 @@ async def stream_agent_response_langgraph(
         event: StoredProtocolEvent, *, finish: bool = False
     ) -> StoredProtocolEvent | None:
         nonlocal first_token_at, side_effect_seq
+        if (
+            event["method"] == "values"
+            and isinstance(data := event["data"], dict)
+            and isinstance(messages := data.get("messages"), list)
+        ):
+            current = current_turn_messages(messages)
+            if run_metrics is not None:
+                scope = tuple(event["namespace"])
+                current = [
+                    msg
+                    for msg in current
+                    if not isinstance(msg, dict)
+                    or not run_metrics.is_baseline_message(
+                        scope, msg.get("id") or msg.get("assistant_msg_id")
+                    )
+                ]
+            event = {**event, "data": {**data, "messages": current}}
         if first_token_at is None and event_has_model_content(
             event, bounded_usage=output_policy is not None
         ):
@@ -148,7 +166,7 @@ async def stream_agent_response_langgraph(
             event,
             next_seq=side_effect_seq,
             seen_keys=set() if finish else usage_keys(tuple(event["namespace"])),
-            usage_sink=usage_sink,
+            usage_sink=None if continuation and event["method"] == "values" else usage_sink,
             cost_per_input_token=cost_per_input_token,
             cost_per_output_token=cost_per_output_token,
             started_at=stream_started_at,
@@ -158,7 +176,7 @@ async def stream_agent_response_langgraph(
         return usage
 
     def tool_phase_already_sent(event: StoredProtocolEvent) -> bool:
-        key = tool_event_key(event)
+        key = tool_event_key(event, include_errors=True)
         if not dedupe_tool_events or key is None:
             return False
         phase = (tuple(event["namespace"]), *key)
@@ -249,7 +267,10 @@ async def stream_agent_response_langgraph(
 
             event = ingested.event
             method, data = event["method"], event["data"]
-            if continuation is not None and continuation.already_published_steer_message(event):
+            if continuation is not None and (
+                continuation.already_published_steer_message(event)
+                or continuation.already_started_child(event)
+            ):
                 continue
             if uses_steer_channel(event):
                 continue

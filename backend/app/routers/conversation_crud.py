@@ -451,7 +451,7 @@ async def delete_conversation(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
 ):
-    conv = await lock_private_conversation(db, conversation_id, context)
+    conv = await lock_private_conversation(db, conversation_id, context, for_audit=True)
     if only_if_draft and conv.source != "draft":
         return
     titles = VisibleTitles(await conversation_output_policy(db, conv, context))

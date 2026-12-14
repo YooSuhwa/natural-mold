@@ -7,14 +7,24 @@ import secrets
 import stat
 import sys
 import tempfile
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 import psycopg
 from e2e_cleanup_contract import provisioning_failure_reason
-from e2e_runner_contract import E2eDsns, Lane, Project, build_e2e_dsns, parse_e2e_dsns
+from e2e_runner_contract import (
+    E2eDsns,
+    Lane,
+    Project,
+    build_e2e_dsns,
+    parse_e2e_dsns,
+    portless_ports,
+    use_portless,
+)
 from e2e_runner_environment import build_lane_environment
+from e2e_runner_process import assert_ports_available
 from postgres_manifest_io import RunnerInterrupted
 from postgres_runner_runtime import (
     OWNER_LABEL,
@@ -24,6 +34,7 @@ from postgres_runner_runtime import (
     build_docker_run_argv,
     cleanup_container,
     cleanup_run_root,
+    docker_baseline_ids,
     docker_ids,
     inspect_identity,
     inspect_storage,
@@ -55,6 +66,7 @@ class E2eResources:
     schema_fingerprint: str
     second_upgrade_idempotent: bool
     postgres_password: str = ""
+    portless: bool = False
 
 
 class ProvisioningError(RuntimeError):
@@ -176,15 +188,47 @@ def _partial_cleanup(
     }
 
 
+def remove_owned_container(
+    owner: OwnedContainer, initial: set[str] | None
+) -> tuple[bool, bool | None]:
+    """Check every foreign container present at the time of this removal."""
+    if initial is None:
+        return owner.container_id is None, None
+    unresolved = owner.container_id is None
+    before: set[str] | None = None
+    after: set[str] | None = None
+    removed = False
+    with suppress(BaseException):
+        before = docker_ids()
+    with suppress(BaseException):
+        removed = cleanup_container(owner, protected_ids=initial)
+    with suppress(BaseException):
+        after = docker_ids()
+    if before is None or after is None:
+        return removed, False
+    if removed and owner.container_id is not None and owner.container_id not in initial:
+        before = before - {owner.container_id}
+    return removed, before.issubset(after) and (not unresolved or initial.issubset(after))
+
+
 def provision_resources(lane: Lane, project: Project) -> E2eResources:
     run_id = secrets.token_hex(12)
+    if use_portless():
+        for attempt in range(10):
+            try:
+                assert_ports_available(portless_ports(run_id), timeout_seconds=0)
+                break
+            except RuntimeError:
+                if attempt == 9:
+                    raise
+                run_id = secrets.token_hex(12)
     owner_token = secrets.token_hex(32)
     owner = OwnedContainer(owner_token, run_id, f"moldy-e2e-{run_id}")
     run_root, root_stat = _prepare_run_root()
     before: set[str] | None = None
     database_created = False
     try:
-        before = docker_ids()
+        before = docker_baseline_ids()
         password = secrets.token_urlsafe(24)
         created = run_command(
             build_docker_run_argv(owner), env=build_docker_env(password), timeout=60
@@ -227,20 +271,11 @@ def provision_resources(lane: Lane, project: Project) -> E2eResources:
             postgres_password=password,
         )
     except BaseException as error:
-        try:
-            container_removed = cleanup_container(owner)
-        except BaseException:  # noqa: BLE001 - partial cleanup must continue
-            container_removed = False
+        container_removed, foreign_preserved = remove_owned_container(owner, before)
         try:
             root_removed = cleanup_run_root(run_root, root_stat.st_dev, root_stat.st_ino)
         except BaseException:  # noqa: BLE001 - partial cleanup must return conservative facts
             root_removed = False
-        try:
-            foreign_preserved: bool | None = (
-                before.issubset(docker_ids()) if before is not None else None
-            )
-        except BaseException:  # noqa: BLE001 - an attempted Docker snapshot must fail closed
-            foreign_preserved = False if before is not None else None
         try:
             identity_absent, label_absent, port_absent = verify_container_absence(owner)
             label_query = run_command(

@@ -107,8 +107,11 @@ export function useDurableAgUiHistory({
       schedule()
     }
 
-    function refreshIfIdle() {
-      if (!read) requestFreshHistory()
+    async function refreshIfIdle() {
+      if (read) return
+      const expanding = session.pendingExpansion()
+      if (expanding && !(await expanding)) return
+      if (mounted && !agent.documentDetached && !read) requestFreshHistory()
     }
 
     async function importCurrentBranch(recheckAccess = false) {
@@ -324,7 +327,7 @@ export function useDurableAgUiHistory({
       if (!thread.getState().isLoading) requestFreshHistory()
     }
     function visible() {
-      if (document.visibilityState === 'visible') refreshIfIdle()
+      if (document.visibilityState === 'visible') void refreshIfIdle()
       else schedule()
     }
     function pageHidden() {
