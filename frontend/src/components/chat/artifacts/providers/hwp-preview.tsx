@@ -100,7 +100,9 @@ export function HangulPages({
       isLoading={binary.isLoading}
       error={error}
       toolbar={
-        <PageButtons pageIndex={pageIndex} pageCount={pageCount || 1} setPageIndex={setPageIndex} />
+        pageCount > 0 && (
+          <PageButtons pageIndex={pageIndex} pageCount={pageCount} setPageIndex={setPageIndex} />
+        )
       }
     >
       <div className="bg-background p-3">

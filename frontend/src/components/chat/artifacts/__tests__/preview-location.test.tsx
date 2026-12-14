@@ -1,11 +1,14 @@
 import { expect, it, vi } from 'vitest'
 import type { ArtifactSummary } from '@/lib/types'
-import { DocumentPanel } from '@/components/artifacts/document-panel'
+import { DocumentEditorHost, DocumentPanel } from '@/components/artifacts/document-panel'
 import { render, screen, userEvent, waitFor } from '../../../../../tests/test-utils'
 import { HangulPages } from '../providers/hwp-preview'
 
 vi.mock('@/components/artifacts/convert-document', () => ({ ConvertDocument: () => null }))
-vi.mock('@/components/artifacts/field-editor', () => ({ FieldEditor: () => null }))
+vi.mock('@/components/artifacts/field-editor', () => ({
+  FieldEditor: () => null,
+  FieldEditorHost: ({ children }: { children: import('react').ReactNode }) => children,
+}))
 vi.mock('@rhwp/core', () => ({
   default: async () => {},
   HwpDocument: class {
@@ -42,14 +45,16 @@ it('reopens the same page on save, clamps shorter versions and resets for a diff
       display_name: '자료.hwpx',
     } as ArtifactSummary
     return (
-      <DocumentPanel artifact={artifact} target="c">
-        <HangulPages
-          key={id + version_id}
-          title="자료"
-          artifact={artifact}
-          binary={{ data: new Uint8Array([length]).buffer, isLoading: false }}
-        />
-      </DocumentPanel>
+      <DocumentEditorHost>
+        <DocumentPanel key={version_id} artifact={artifact} target="c">
+          <HangulPages
+            key={id + version_id}
+            title="자료"
+            artifact={artifact}
+            binary={{ data: new Uint8Array([length]).buffer, isLoading: false }}
+          />
+        </DocumentPanel>
+      </DocumentEditorHost>
     )
   }
   try {
@@ -58,6 +63,11 @@ it('reopens the same page on save, clamps shorter versions and resets for a diff
     await user.click(screen.getByRole('button', { name: '다음 페이지' }))
     await user.click(screen.getByRole('button', { name: '다음 페이지' }))
     await screen.findByText('3 / 3')
+    rerender(
+      <DocumentEditorHost>
+        <span>불러오는 중</span>
+      </DocumentEditorHost>,
+    )
     rerender(view('a', 'v2', 3))
     await waitFor(() => expect(screen.getByText('3 / 3')).toBeVisible())
     rerender(view('a', 'v3', 2))

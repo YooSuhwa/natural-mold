@@ -28,29 +28,31 @@ export function PptxPreview({ artifact }: ArtifactPreviewProps) {
       isLoading={binary.isLoading}
       error={error}
       toolbar={
-        <>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => void goToSlide(slideIndex - 1)}
-            disabled={slideIndex <= 0 || isRendering}
-            aria-label={t('previousPage')}
-          >
-            <ChevronLeftIcon className="size-3.5" />
-          </Button>
-          <span className="min-w-16 text-center text-xs text-muted-foreground">
-            {t('page', { current: slideIndex + 1, total: slideCount || 1 })}
-          </span>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => void goToSlide(slideIndex + 1)}
-            disabled={slideIndex >= (slideCount || 1) - 1 || isRendering}
-            aria-label={t('nextPage')}
-          >
-            <ChevronRightIcon className="size-3.5" />
-          </Button>
-        </>
+        slideCount > 0 && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => void goToSlide(slideIndex - 1)}
+              disabled={slideIndex <= 0 || isRendering}
+              aria-label={t('previousPage')}
+            >
+              <ChevronLeftIcon className="size-3.5" />
+            </Button>
+            <span className="min-w-16 text-center text-xs text-muted-foreground">
+              {t('page', { current: slideIndex + 1, total: slideCount })}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => void goToSlide(slideIndex + 1)}
+              disabled={slideIndex >= slideCount - 1 || isRendering}
+              aria-label={t('nextPage')}
+            >
+              <ChevronRightIcon className="size-3.5" />
+            </Button>
+          </>
+        )
       }
     >
       <div className="bg-background p-3">

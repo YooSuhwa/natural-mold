@@ -14,7 +14,7 @@ import {
   type OpenDocument,
 } from '@/lib/hooks/use-document-editor'
 import type { ArtifactSummary } from '@/lib/types'
-import { PreviewPageScope } from '@/lib/hooks/use-preview-page'
+import { PreviewPageHost, PreviewPageScope } from '@/lib/hooks/use-preview-page'
 
 type Props = {
   artifact: ArtifactSummary
@@ -30,7 +30,9 @@ export function DocumentEditorHost({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<OpenDocument | null>(null)
   return (
     <EditorContext.Provider value={setCurrent}>
-      <FieldEditorHost>{children}</FieldEditorHost>
+      <PreviewPageHost>
+        <FieldEditorHost>{children}</FieldEditorHost>
+      </PreviewPageHost>
       <ActiveEditor current={current} setCurrent={setCurrent} />
     </EditorContext.Provider>
   )
@@ -65,8 +67,9 @@ function ActiveEditor({
 export function DocumentPanel(props: Props) {
   const { target, artifact } = props
   if (!target) return props.children
+  const documentKey = JSON.stringify([target, artifact.id, !!props.upload])
   return (
-    <PreviewPageScope key={JSON.stringify([target, artifact.id, !!props.upload])}>
+    <PreviewPageScope key={documentKey} documentKey={documentKey}>
       <ConvertDocument
         key={[target, artifact.id, artifact.version_id].join('/')}
         artifact={artifact}
