@@ -46,6 +46,15 @@ class ReadRequest:
     public_id: str
 
 
+async def _limit_disconnected_read(scope: anyio.CancelScope, deadline: asyncio.Timeout) -> None:
+    """Cancel a slow query once, leaving asyncpg free to invalidate the connection."""
+    try:
+        await anyio.sleep_forever()
+    finally:
+        if not scope.cancel_called:
+            deadline.reschedule(asyncio.get_running_loop().time() + 0.25)
+
+
 class _Reader:
     def __init__(self, source: ReadRequest) -> None:
         self.source = source
@@ -61,14 +70,29 @@ class _Reader:
 
     @asynccontextmanager
     async def _read_session(self) -> AsyncIterator[AsyncSession]:
-        # An SSE disconnect cancels every await in the ASGI task, including
-        # asyncpg's rollback. Finish this short read before honoring cancellation.
         await checkpoint_if_cancelled()
-        with anyio.CancelScope(shield=True):
-            async with tenant_session(
-                self.source.context, maker=conversation_stream_service.async_session
-            ) as db:
-                yield db
+        # Allow a quick query to finish on disconnect, but never wait for a
+        # blocked query indefinitely. Session close has its own rollback shield.
+        try:
+            async with anyio.create_task_group() as watcher:
+                with anyio.CancelScope(shield=True):
+                    async with (
+                        tenant_session(
+                            self.source.context, maker=conversation_stream_service.async_session
+                        ) as db,
+                        asyncio.timeout(None) as deadline,
+                    ):
+                        watcher.start_soon(_limit_disconnected_read, watcher.cancel_scope, deadline)
+                        try:
+                            yield db
+                        finally:
+                            watcher.cancel_scope.cancel()
+        except BaseExceptionGroup as group:
+            # Preserve the reader's HTTP and authorization error contracts.
+            if len(group.exceptions) == 1:
+                await checkpoint_if_cancelled()
+                raise group.exceptions[0] from None
+            raise
         await checkpoint_if_cancelled()
 
     async def _can_continue(

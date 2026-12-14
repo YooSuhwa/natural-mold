@@ -49,6 +49,8 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_conversation_gate_version_lock.py",
     "tests/authz/test_ag_ui_journal_integration.py",
     "tests/authz/test_ag_ui_read_access_integration.py",
+    "tests/integration/test_ag_ui_read_disconnect.py",
+    "tests/integration/test_conversation_read_audit.py",
     "tests/test_ag_ui_read_consumed_legacy.py",
     "tests/test_ag_ui_read_pending_native_legacy.py",
     "tests/test_ag_ui_snapshot_approval_decisions_http.py",

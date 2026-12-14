@@ -6,8 +6,9 @@ from uuid import uuid4
 import anyio
 import pytest
 from fastapi import Request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.pool import AsyncAdaptedQueuePool
 
 from app.database import ShieldedAsyncSession
 from app.services import ag_ui_read, conversation_stream_service
@@ -105,5 +106,70 @@ async def test_disconnect_during_session_check_does_not_send_or_discard_connecti
         assert sent == ["http.response.start"]
         async with sessions() as db:
             assert await db.scalar(select(func.pg_backend_pid())) == pid
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_disconnected_readers_do_not_keep_slow_queries_checked_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, engine = _postgres_session_factory()
+    sessions = async_sessionmaker(engine, class_=ShieldedAsyncSession, expire_on_commit=False)
+    monkeypatch.setattr(conversation_stream_service, "async_session", sessions)
+    ready = anyio.Event()
+    pids: set[int] = set()
+    completed: list[int] = []
+
+    async def wait_for_sleepers(expected: int) -> None:
+        async with sessions() as observer:
+            while True:
+                count = await observer.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity "
+                        "WHERE pid = ANY(:pids) AND wait_event = 'PgSleep'"
+                    ),
+                    {"pids": list(pids)},
+                )
+                await observer.rollback()
+                if count == expected:
+                    return
+                await anyio.sleep(0.01)
+
+    async def slow_read() -> None:
+        reader = ag_ui_read._Reader(
+            ag_ui_read.ReadRequest(Request({"type": "http"}), unit_context(uuid4()), uuid4(), "run")
+        )
+        async with reader._read_session() as db:
+            pid = await db.scalar(select(func.pg_backend_pid()))
+            assert pid is not None
+            pids.add(pid)
+            if len(pids) == 3:
+                ready.set()
+            await db.execute(select(func.pg_sleep(3)))
+            completed.append(pid)
+
+    try:
+        async with anyio.create_task_group() as readers:
+            for _ in range(3):
+                readers.start_soon(slow_read)
+            with anyio.fail_after(5):
+                await ready.wait()
+                await wait_for_sleepers(3)
+            started = anyio.current_time()
+            readers.cancel_scope.cancel()
+        with anyio.fail_after(1.5):
+            await wait_for_sleepers(0)
+        assert anyio.current_time() - started < 1.5
+        assert not completed
+        assert isinstance(engine.pool, AsyncAdaptedQueuePool)
+        assert engine.pool.checkedout() == 0
+        connected = ag_ui_read._Reader(
+            ag_ui_read.ReadRequest(Request({"type": "http"}), unit_context(uuid4()), uuid4(), "run")
+        )
+        async with connected._read_session() as db:
+            await db.execute(select(func.pg_sleep(0.4)))
+            assert await db.scalar(select(1)) == 1
     finally:
         await engine.dispose()
