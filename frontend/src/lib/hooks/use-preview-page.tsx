@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from 'react'
 
-// Keep only the page number across versions. A version still owns its bytes and renderer.
 const PageContext = createContext<[number, Dispatch<SetStateAction<number>>] | null>(null)
 
 type Bookmark = { documentKey: string; index: number }
@@ -18,7 +17,6 @@ const LastPage = createContext<[Bookmark | null, Dispatch<SetStateAction<Bookmar
   null,
 )
 
-// The preview can temporarily unmount while a saved artifact is being fetched.
 export function PreviewPageHost({ children }: { children: ReactNode }) {
   const last = useState<Bookmark | null>(null)
   return <LastPage.Provider value={last}>{children}</LastPage.Provider>

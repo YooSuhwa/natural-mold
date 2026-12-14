@@ -17,8 +17,6 @@ export function useRailArtifact(payload?: ArtifactsPayload) {
   if (id) {
     const selected = items.find((item) => item.id === id)
     if (selected) return selected
-    // A streamed row disappears during reauthorization. Don't open another file
-    // (or forget the current page) until the fresh list confirms its removal.
     const latest = client.getQueryState<ArtifactSummary[]>(queryKey)
     if (fetching || (latest?.status === 'success' && latest.data?.some((row) => row.id === id))) {
       return null

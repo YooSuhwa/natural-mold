@@ -308,7 +308,6 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             return "Error: 이 채팅에서는 검증 후 문서 만들기를 사용할 수 없습니다."
 
         if verified:
-            # write_file exposes a conversation URI. The pinned reader accepts a relative draft.
             args[3] = args[3].removeprefix(f"/conversations/{ctx.thread_id}/")
 
         if output_dir is not None:

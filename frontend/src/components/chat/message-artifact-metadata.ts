@@ -17,7 +17,6 @@ type ExternalMessageWithArtifacts = {
 
 const EMPTY_MESSAGE_ARTIFACTS: ArtifactSummary[] = []
 
-// A tool, its approval continuation and the final answer can all own the same file.
 export function lastLinkedFiles<T extends { readonly role: string }>(
   files: readonly ArtifactSummary[],
   thread: readonly T[],

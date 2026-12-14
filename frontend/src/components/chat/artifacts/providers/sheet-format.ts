@@ -16,8 +16,6 @@ function color(rgb?: string) {
     : undefined
 }
 
-// SheetJS exposes fills on cells. Font and alignment are keyed by style ID in the sheet XML.
-// Only correlate the default single-sheet part with its own cells, never external resources.
 function cellFonts(book: WorkBook & FileStyles) {
   const byAddress = new Map<string, number>()
   const bytes = book.files?.['xl/worksheets/sheet1.xml']?.content
@@ -45,7 +43,6 @@ export function sheetFormat(
   if (!ref || !rows.length) return []
   const range = utils.decode_range(ref)
   const cols = Math.max(...rows.map((r) => r.length))
-  // Omitted blank rows would shift coordinates. Prefer an unstyled grid over misplaced cells.
   if (range.e.r - range.s.r + 1 !== rows.length || cols > 50 || rows.length > 200) return []
   const styles = cellFonts(book)
   const grid: GridCell[][] = rows.map((_, r) =>

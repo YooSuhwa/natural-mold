@@ -83,8 +83,6 @@ async def _from_service(directory: str, target: str, pinned: str, payload: bytes
 
 
 async def _write_request(proc: asyncio.subprocess.Process, payload: bytes) -> None:
-    # A missing local image can close Docker's stdin before the first write.
-    # uvloop reports a closed transport as RuntimeError, not BrokenPipeError.
     if proc.returncode in DOCKER_START_FAILURES or not proc.stdin:
         raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
     try:
