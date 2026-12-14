@@ -357,7 +357,7 @@ async def _changed_since_start(
     after the change, so a repeat refusal records a wait with no such change."""
     started = run.started_at or run.created_at
     named = credential_ids(items)
-    whose = Credential.user_id == context.user_id
+    whose = private_scope_predicate(Credential, context)
     found = await db.scalar(
         select(Credential.id)
         .where(
