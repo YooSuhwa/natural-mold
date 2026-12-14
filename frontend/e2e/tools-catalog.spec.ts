@@ -33,6 +33,11 @@ test.describe('Tools catalog', () => {
     await page.route(/\/api\/tools(\?.*)?$/, (route) => {
       if (route.request().method() === 'POST') {
         const body = route.request().postDataJSON() as Record<string, unknown>
+        expect(body).toMatchObject({
+          definition_key: 'http_request',
+          name: 'Webhook',
+          parameters: { url: 'https://example.com/hook' },
+        })
         const created = {
           id: 'tool-1',
           user_id: 'user-1',

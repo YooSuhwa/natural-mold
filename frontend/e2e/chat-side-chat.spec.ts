@@ -54,7 +54,7 @@ test('quotes, comments, independent side run and return to main', async ({ page,
   try {
     await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
     await test.step('send initial message', () =>
-      sendMessage(page, '곁가지 대화를 살펴보겠습니다.'))
+      sendMessage(page, '사이드 채팅을 살펴보겠습니다.'))
     const main = page.locator(`[data-chat-selection-thread="${setup.conversationId}"]`)
     const answer = main
       .locator('[data-moldy-message-role="assistant"] [data-chat-quote-text]')
@@ -67,7 +67,9 @@ test('quotes, comments, independent side run and return to main', async ({ page,
       .getByTestId('chat-selection-actions')
       .getByRole('button', { name: '채팅에 추가', exact: true })
       .click()
-    const note = main.getByRole('button', { name: `주석 1 ${fixtureAnswer}`, exact: true })
+    const quoteButton = (number: number) =>
+      main.getByRole('button', { name: `주석 ${number} ${fixtureAnswer}`, exact: true })
+    const note = quoteButton(1)
     await expect(note).toBeVisible()
     await note.click()
     const comment = page.getByRole('textbox', { name: '내 댓글' })
@@ -85,15 +87,18 @@ test('quotes, comments, independent side run and return to main', async ({ page,
       .locator('[data-moldy-message-role="assistant"]')
       .last()
       .getAttribute('data-moldy-message-id')
-    const created = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' && response.url().endsWith('/side-chats'),
-    )
-    await page
+    const askSide = page
       .getByTestId('chat-selection-actions')
-      .getByRole('button', { name: '곁가지 대화에 질문하기' })
-      .click()
-    const createdResponse = await created
+      .getByRole('button', { name: '곁가지 대화에 질문하기', exact: true })
+    await expect(askSide).toBeVisible()
+    const [createdResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === `/api/conversations/${setup.conversationId}/side-chats`,
+      ),
+      askSide.click(),
+    ])
     expect(createdResponse.status()).toBe(201)
     const sideValue: unknown = await createdResponse.json()
     if (!isRecord(sideValue) || typeof sideValue.id !== 'string')
@@ -132,7 +137,7 @@ test('quotes, comments, independent side run and return to main', async ({ page,
     })
     await capture(page, '03-side-chat-desktop.png')
     await side.getByRole('button', { name: '채팅에 추가', exact: true }).click()
-    await expect(main.getByRole('button', { name: `주석 2 ${fixtureAnswer}`, exact: true })).toBeVisible()
+    await expect(quoteButton(2)).toBeVisible()
     await side.getByRole('button', { name: '곁가지 대화 닫기', exact: true }).click()
     await expect(side).toBeHidden()
     await page.getByRole('button', { name: '곁가지 대화', exact: true }).click()

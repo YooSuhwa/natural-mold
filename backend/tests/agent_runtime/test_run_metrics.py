@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from langchain_core.messages import AIMessage
 
 from app.agent_runtime.langgraph_protocol_adapter import adapt_v3_protocol_event
@@ -404,3 +405,102 @@ def test_keeps_historical_metrics_unknown_when_complete_event_capture_is_unavail
     assert snapshot.prompt_tokens is None
     assert snapshot.root_tool_calls is None
     assert snapshot.descendant_subagent_calls is None
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_parallel_discovery_and_nested_replays_count_only_dispatches(reverse: bool) -> None:
+    accumulator = RunMetricsAccumulator(started_at=0.0)
+    events = []
+    for i in range(6):
+        path = [f"tools:{i}", "task:writer"]
+        for parent, child, call in [
+            ([], path, f"root-{i}"),
+            (path, [*path, "tools:inner"], "same-nested-id"),
+        ]:
+            events.append(_tool_event(seq=len(events), call_id=call, name="task", namespace=parent))
+            for state in ("started", "completed"):
+                events.append(
+                    stored_protocol_event(
+                        run_id="run-1",
+                        thread_id="thread-1",
+                        seq=len(events),
+                        method="lifecycle",
+                        namespace=child,
+                        data={
+                            "event": state,
+                            "namespace": child,
+                            "id": f"graph-{i}",
+                            "cause": {"type": "toolCall", "tool_call_id": call},
+                        },
+                    )
+                )
+    for item in (events[::-1] if reverse else events) + events:
+        accumulator.observe(item)
+    result = accumulator.finalize("completed")
+    assert (result.root_subagent_calls, result.descendant_subagent_calls) == (6, 6)
+    assert len([a for a in result.activity if a.kind == "subagent_call"]) == 12
+
+
+def test_native_lifecycle_graph_id_is_not_a_second_dispatch() -> None:
+    accumulator = RunMetricsAccumulator(started_at=0.0)
+    started = stored_protocol_event(
+        run_id="run-1",
+        thread_id="thread-1",
+        seq=1,
+        method="lifecycle",
+        data={
+            "namespace": ["tools:graph-id"],
+            "event": "started",
+            "graph_name": "writer",
+            "trigger_call_id": "graph-id",
+            "cause": {"type": "toolCall", "tool_call_id": "btask0"},
+        },
+    )
+    accumulator.observe(started)
+    accumulator.observe(_tool_event(seq=2, call_id="btask0", name="task"))
+    accumulator.observe(started)
+    snapshot = accumulator.finalize("completed")
+    assert snapshot.root_subagent_calls == 1
+    assert [a.call_id for a in snapshot.activity if a.kind == "subagent_call"] == ["btask0"]
+
+
+def test_native_nested_lifecycle_uses_issuing_namespace_even_on_root_stream() -> None:
+    accumulator = RunMetricsAccumulator(started_at=0.0)
+    for parent in ("tools:left", "tools:right"):
+        event = stored_protocol_event(
+            run_id="run-1",
+            thread_id="thread-1",
+            seq=1,
+            method="lifecycle",
+            data={
+                "namespace": [parent, "tools:nested"],
+                "event": "started",
+                "trigger_call_id": "nested",
+                "cause": {"type": "toolCall", "tool_call_id": "reused"},
+            },
+        )
+        accumulator.observe(event)
+        accumulator.observe(_tool_event(seq=2, call_id="reused", name="task", namespace=[parent]))
+        accumulator.observe(event)
+    snapshot = accumulator.finalize("completed")
+    assert (snapshot.root_subagent_calls, snapshot.descendant_subagent_calls) == (0, 2)
+
+
+def test_native_discovery_without_issuance_does_not_guess_zero() -> None:
+    accumulator = RunMetricsAccumulator(started_at=0.0)
+    accumulator.observe(
+        stored_protocol_event(
+            run_id="run-1",
+            thread_id="thread-1",
+            seq=1,
+            method="lifecycle",
+            data={
+                "namespace": ["tools:missing"],
+                "event": "started",
+                "graph_name": "writer",
+                "trigger_call_id": "missing",
+                "cause": {"type": "toolCall"},
+            },
+        )
+    )
+    assert accumulator.finalize("completed").root_subagent_calls is None

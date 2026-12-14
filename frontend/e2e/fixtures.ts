@@ -52,6 +52,9 @@ type ErrorCollector = {
   console: string[]
   page: string[]
   network: NetworkFailureCode[]
+  pendingReadRecoveries(): number
+  hasCompletedStream(request: Request): boolean
+  confirmRestoredRun(request: Request, snapshot: unknown): boolean
   confirmFailedStream(threadId: string, runId: string, physicalRunId: string): boolean
   confirmStaleReattachment(threadId: string, runId: string, physicalRunId: string): boolean
 }
@@ -175,6 +178,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
     const persistentNetworkCodes: NetworkFailureCode[] = []
     const deferredDocumentAborts: Array<DeferredDocumentAbort & { readonly url: string }> = []
     const completedResponses = await installCompletedAgUiResponseObserver(page, API_BASE)
+    const restoredRuns = new WeakSet<Request>()
     const acceptedAgUiRuns = new WeakMap<Request, { physical: boolean }>()
     const navigations = new WeakMap<Request, DocumentReplacement>()
     const errors: ErrorCollector = {
@@ -190,6 +194,25 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         return history.unexpectedConsoleErrors(consoleErrors)
       },
       page: [],
+      pendingReadRecoveries: () =>
+        deferredDocumentAborts.filter(
+          (candidate) =>
+            candidate.input.method === 'GET' &&
+            candidate.completedInCurrentDocument &&
+            !candidate.completedInCurrentDocument(),
+        ).length,
+      hasCompletedStream: (request) => completedResponses.hasCompleted(request),
+      confirmRestoredRun(request, snapshot) {
+        const start = requestRoutes.get(request)
+        if (
+          start === undefined ||
+          routeVersion <= start ||
+          !completedResponses.confirmRestoredRun(request, snapshot)
+        )
+          return false
+        restoredRuns.add(request)
+        return true
+      },
       confirmFailedStream: (threadId, runId, physicalRunId) =>
         completedResponses.confirmFailedStream(threadId, runId, physicalRunId),
       confirmStaleReattachment: (threadId, runId, physicalRunId) =>
@@ -325,7 +348,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
               requestStartDocumentGeneration === documentCommits.generation
             ? () => {
                 if (requestStartDocumentGeneration === documentCommits.generation)
-                  delivered = completedResponses.hasCompleted(req)
+                  delivered = completedResponses.hasCompleted(req) || restoredRuns.has(req)
                 return delivered
               }
             : undefined

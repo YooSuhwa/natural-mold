@@ -29,7 +29,6 @@ beforeEach(() => {
   expect(git.status).toBe(0)
   scripts = path.join(root, relative)
   cpSync(path.join(frontend, '..', relative), scripts, { recursive: true })
-  symlinkSync(frontend, path.join(root, 'frontend'))
   run = path.join(root, '.verify-moldy/runs/partial')
   mkdirSync(run, { recursive: true })
   writeFileSync(path.join(run, 'state.env'), `RUN_ID=partial\nRUN_DIR="${run}"\n`)

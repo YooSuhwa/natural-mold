@@ -98,13 +98,13 @@ describe('SubagentTeamStrip', () => {
     expect(screen.getByText('doneMeta(1/1)')).toBeVisible()
     expect(document.querySelector('[data-moldy-team-chip="running"]')).toBeNull()
   })
-  it('모두 종료되면 done/total 메타를 보여준다', () => {
+  it('실패한 작업은 완료 수에서 제외한다', () => {
     snapshotsMock.current = [
       snapshot({ id: 'c1', status: 'complete' }),
       snapshot({ id: 'c2', status: 'error', error: 'boom' }),
     ]
     renderStrip()
-    expect(screen.getByText('doneMeta(2/2)')).toBeInTheDocument()
+    expect(screen.getByText('doneMeta(1/2)')).toBeInTheDocument()
   })
 
   it('표시명 맵이 있으면 runtime_name을 display_name으로 치환한다', () => {
@@ -169,4 +169,25 @@ describe('SubagentTeamStrip', () => {
     renderStrip()
     expect(screen.getAllByText('↳')).toHaveLength(1)
   })
+})
+
+it('distinguishes approval, cancellation and failure from completed siblings', () => {
+  snapshotsMock.current = []
+  const tasks = (['completed', 'cancelled', 'failed', 'awaiting_approval'] as const).map(
+    (status, index) => ({
+      id: String(index),
+      tool_call_id: String(index),
+      run_id: 'parent',
+      role: 'writer',
+      status,
+      checkpointed: true,
+      created_at: '',
+      updated_at: '',
+      result: null,
+      instructions: [],
+    }),
+  )
+  render(<SubagentTeamStrip tasks={tasks} />)
+  expect(screen.getByText('doneMeta(1/4)')).toBeVisible()
+  for (const task of tasks) expect(screen.getByText('status.' + task.status)).toBeVisible()
 })

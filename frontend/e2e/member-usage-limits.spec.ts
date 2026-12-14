@@ -504,3 +504,123 @@ test('조직을 전환하면 세 조회 축의 목록·차트·CSV가 함께 전
     await context.close()
   }
 })
+
+test('실제 모델 호출의 정산·잔액·세 조회 축·CSV와 다음 요청 거절이 일치한다', async ({
+  browser,
+  request,
+  baseURL,
+}, testInfo) => {
+  const admin = await loginApi(request)
+  const context = await browser.newContext({ baseURL, timezoneId: 'Asia/Seoul', locale: 'ko-KR' })
+  try {
+    const page = await context.newPage()
+    await dismissWelcomeDialogs(page)
+    const member = await registerOrgMember(page, request, admin)
+    const csrf = { 'X-CSRF-Token': member.csrf_token }
+    const org = memberships
+      .parse(await apiGetJson(request, API_BASE + '/api/me/organizations'))
+      .find((o) => o.is_active)
+    if (!org) throw new Error('Missing active test organization')
+    await apiPostJson(page.request, API_BASE + '/api/me/active-org', csrf, { org_id: org.id })
+    const model = resource.parse(
+      await apiPostJson(request, API_BASE + '/api/models', admin, {
+        provider: 'e2e_scripted',
+        model_name: 'priced-member-' + Date.now(),
+        display_name: '정산 확인',
+        context_window: 400000,
+        cost_per_input_token: 0.00001,
+        cost_per_output_token: 0.005,
+        supports_function_calling: true,
+        source: 'manual',
+        is_visible: true,
+      }),
+    )
+    const agent = resource.parse(
+      await apiPostJson(page.request, API_BASE + '/api/agents', csrf, {
+        name: '정산 확인',
+        system_prompt: '짧게 대답해 주세요.',
+        model_id: model.id,
+      }),
+    )
+    const chat = resource.parse(
+      await apiPostJson(
+        page.request,
+        API_BASE + '/api/agents/' + agent.id + '/conversations',
+        csrf,
+        { title: '정산' },
+      ),
+    )
+    const url =
+      API_BASE +
+      '/api/usage-limits?' +
+      new URLSearchParams({ scope: 'user', id: member.user.id, org_id: org.id })
+    const saved = await request.get(url)
+    const limit = await request.put(url, {
+      headers: { ...admin, 'If-Match': saved.headers().etag },
+      data: { weekly_spend_limit: '1', monthly_spend_limit: '5' },
+    })
+    expect(limit.status(), await limit.text()).toBe(200)
+    const path = '/agents/' + agent.id + '/conversations/' + chat.id
+    await page.goto(path)
+    const composer = page.locator('textarea[data-moldy-composer-input="true"]:visible')
+    await composer.fill('E2E_MEMBER_CONTEXT_USAGE')
+    await composer.press('Enter')
+    await expect(page.getByText('컨텍스트 사용량 확인을 마쳤습니다.').first()).toBeVisible()
+    const budget = z.object({
+      available_amount: z.coerce.number(),
+      is_blocked: z.boolean(),
+      month_totals: z.object({
+        request_count: z.number(),
+        total_tokens: z.number(),
+        cost_usd: z.coerce.number(),
+      }),
+    })
+    const read = async () =>
+      budget.parse(await apiGetJson(page.request, API_BASE + '/api/me/usage-limits'))
+    const expected = {
+      available_amount: 0,
+      is_blocked: true,
+      month_totals: { request_count: 1, total_tokens: 96008, cost_usd: 1 },
+    }
+    await expect.poll(read).toEqual(expected)
+    const expires = Date.now() + 10_000
+    await page.goto('/settings/usage')
+    for (const [axis, label] of [
+      ['user', '사용자'],
+      ['agent', '에이전트'],
+      ['model', '모델'],
+    ]) {
+      const query = new URLSearchParams({ target_kind: axis, group_by: 'date' })
+      expect(
+        await apiGetJson(page.request, API_BASE + '/api/me/usage/daily?' + query),
+      ).toMatchObject([
+        { total_cost_usd: 1, request_count: 1, total_tokens_in: 96000, total_tokens_out: 8 },
+      ])
+      await page
+        .getByTestId('target-kind-tabs')
+        .getByRole('tab', { name: label, exact: true })
+        .click()
+      await expect(page.getByTestId('spend-line-point').locator('title')).toContainText('$1.00')
+      const capture = page.waitForEvent('download')
+      await page.getByTestId('usage-csv-download').click()
+      const file = testInfo.outputPath('settled-' + axis + '.csv')
+      await (await capture).saveAs(file)
+      const rows = (await readFile(file, 'utf8')).trim().split('\n').slice(1)
+      expect(rows.map((row) => Number(row.split(',').at(-2)))).toEqual([1])
+    }
+    await page.goto(path)
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, expires - Date.now())))
+    await composer.fill('정산 후 추가 요청')
+    const rejected = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().includes(chat.id) && r.status() === 429,
+    )
+    await composer.press('Enter')
+    expect((await (await rejected).json()).error).toMatchObject({
+      code: 'quota_exceeded',
+      details: { scope: 'user', blocking_reasons: ['week'] },
+    })
+    expect(await read()).toEqual(expected)
+  } finally {
+    await context.close()
+  }
+})

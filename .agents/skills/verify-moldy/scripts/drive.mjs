@@ -7,9 +7,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { checkEvidence } from './evidence.mjs'
 
 const skillDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const repo = execFileSync('git', ['-C', skillDir, 'rev-parse', '--show-toplevel']).toString().trim()
-const require = createRequire(path.join(repo, 'frontend', 'package.json'))
-const { chromium, expect } = require('@playwright/test')
 
 const args = process.argv.slice(2).flatMap((arg) =>
   arg.startsWith('--run=') ? ['--run', arg.slice('--run='.length)] : [arg],
@@ -31,6 +28,7 @@ if (!journeyArg || journeyArg.startsWith('-') || args.length !== 1) {
   process.exit(64)
 }
 
+const repo = execFileSync('git', ['-C', skillDir, 'rev-parse', '--show-toplevel']).toString().trim()
 const state = Object.fromEntries(
   execFileSync('bash', ['-ec', `
     source "$1"
@@ -79,6 +77,9 @@ const journeyPath = fs.existsSync(journeyArg)
   : path.join(skillDir, 'journeys', `${journeyArg.replace(/\.mjs$/, '')}.mjs`)
 const journeyName = path.basename(journeyPath, '.mjs')
 const journey = await import(pathToFileURL(journeyPath).href)
+const require = createRequire(path.join(repo, 'frontend', 'package.json'))
+const { chromium, expect } = require('@playwright/test')
+
 const stamp = new Date().toISOString().replace(/[:.]/g, '-')
 const outDir = path.join(runDir, 'evidence', `${journeyName}-${stamp}`)
 fs.mkdirSync(outDir, { recursive: true })

@@ -55,9 +55,8 @@ function BoundAssistant(props: AssistantChatOptions & { readonly binding: Assist
   const qc = useQueryClient()
   const container = useRef<HTMLDivElement>(null)
   const isMobile = useIsMobile()
-  const restored = display !== undefined
   useEffect(() => {
-    if (!active || panel !== 'global' || !isMobile || !restored) return
+    if (!active || panel !== 'global' || !isMobile) return
     const root = container.current
     if (!root) return
     const dialog = root.closest('[role="dialog"]') ?? root
@@ -83,7 +82,7 @@ function BoundAssistant(props: AssistantChatOptions & { readonly binding: Assist
     dialog.addEventListener('pointerdown', stop)
     dialog.addEventListener('keydown', stop)
     return stop
-  }, [active, isMobile, panel, restored])
+  }, [active, isMobile, panel])
   const generation = currentOrgScope().generation
   const observedRevision = useRef<string | null>(null)
   const edit = display?.assistant_edit

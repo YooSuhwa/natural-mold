@@ -7,10 +7,13 @@ import hashlib
 import time
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any
 
+import anyio
 import orjson
+from anyio.lowlevel import checkpoint_if_cancelled
 from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +46,15 @@ class ReadRequest:
     public_id: str
 
 
+async def _limit_disconnected_read(scope: anyio.CancelScope, deadline: asyncio.Timeout) -> None:
+    """Cancel a slow query once, leaving asyncpg free to invalidate the connection."""
+    try:
+        await anyio.sleep_forever()
+    finally:
+        if not scope.cancel_called:
+            deadline.reschedule(asyncio.get_running_loop().time() + 0.25)
+
+
 class _Reader:
     def __init__(self, source: ReadRequest) -> None:
         self.source = source
@@ -55,6 +67,30 @@ class _Reader:
         self.trace_status: str | None = None
         self.start_position: CursorPosition | None = None
         self.branch_checkpoint: str | None = None
+
+    @asynccontextmanager
+    async def _read_session(self) -> AsyncIterator[AsyncSession]:
+        await checkpoint_if_cancelled()
+        try:
+            async with anyio.create_task_group() as watcher:
+                with anyio.CancelScope(shield=True):
+                    async with (
+                        tenant_session(
+                            self.source.context, maker=conversation_stream_service.async_session
+                        ) as db,
+                        asyncio.timeout(None) as deadline,
+                    ):
+                        watcher.start_soon(_limit_disconnected_read, watcher.cancel_scope, deadline)
+                        try:
+                            yield db
+                        finally:
+                            watcher.cancel_scope.cancel()
+        except BaseExceptionGroup as group:
+            if len(group.exceptions) == 1:
+                await checkpoint_if_cancelled()
+                raise group.exceptions[0] from None
+            raise
+        await checkpoint_if_cancelled()
 
     async def _can_continue(
         self, db: AsyncSession, conversation: Conversation, target: ReadTarget
@@ -148,9 +184,7 @@ class _Reader:
         if not protected_frame and time.monotonic() - self.checked_at < 1:
             return
         source = self.source
-        async with tenant_session(
-            source.context, maker=conversation_stream_service.async_session
-        ) as db:
+        async with self._read_session() as db:
             conversation = await require_read_conversation(
                 db,
                 request=source.request,
@@ -213,9 +247,7 @@ class _Reader:
 
     async def poll(self, *, after: str | None = None) -> FrameBatch:
         source = self.source
-        async with tenant_session(
-            source.context, maker=conversation_stream_service.async_session
-        ) as db:
+        async with self._read_session() as db:
             conversation = await require_read_conversation(
                 db,
                 request=source.request,
@@ -286,9 +318,7 @@ class _Reader:
         until = loop.time() + delay
         with wake.Waiter(target.run.conversation_id, target.run.id) as woken:
             while (remaining := until - loop.time()) > 0:
-                async with tenant_session(
-                    self.source.context, maker=conversation_stream_service.async_session
-                ) as db:
+                async with self._read_session() as db:
                     if await committed_run_changed(
                         db,
                         self.source.context,

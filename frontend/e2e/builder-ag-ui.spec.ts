@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { installCompletedAgUiResponseObserver } from './helpers/ag-ui-complete-response'
 import { API_BASE, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
 
 const snapshot = z.object({
@@ -12,10 +13,11 @@ for (const failures of [1, 3]) {
   test(`restores the builder and opens the saved agent after ${failures} failed status lookup(s)`, async ({
     page,
     request,
-    errors,
   }) => {
     test.setTimeout(90_000)
     await loginApi(request)
+    const streams = await installCompletedAgUiResponseObserver(page, API_BASE)
+    page.once('close', () => streams.dispose())
     const prompt = 'Create a Korean assistant called Visitor Guide.'
     const started: string[] = []
     const resumed: string[] = []
@@ -66,25 +68,56 @@ for (const failures of [1, 3]) {
     await options.getByRole('option', { name: '전문적으로' }).click()
     await page.getByRole('button', { name: '다음', exact: true }).click()
     await options.getByRole('option', { name: '자세한 설명' }).click()
-    await page.getByRole('button', { name: '완료', exact: true }).click()
+    const [answered] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === `/api/conversations/${sessionId}/ag-ui/runs`,
+      ),
+      page.getByRole('button', { name: '완료', exact: true }).click(),
+    ])
+    expect(answered.ok()).toBe(true)
+    expect(answered.headers()['content-type']).toContain('text/event-stream')
     const review = page.locator('[data-variant]').filter({ hasText: '· 검토 필요' })
-    await expect(review.getByText('도구 추천', { exact: true })).toBeVisible()
+    await review.getByText('도구 추천', { exact: true }).waitFor({ state: 'visible' })
+    await expect.poll(() => streams.hasCompleted(answered.request())).toBe(true)
+    const firstReview = snapshot.parse(await apiGetJson(request, url))
+    expect(firstReview.runStatus).toBe('interrupted')
+    expect(firstReview.interrupts).toMatchObject([
+      {
+        metadata: { moldy: { action_requests: [{ name: 'builder_review', args: { phase: 3 } }] } },
+      },
+    ])
     await page.reload()
-    const approve = async (name: string) => {
+    const phases = ['도구 추천', '실행 보조 기능 추천', '시스템 프롬프트']
+    for (const [index, title] of phases.entries()) {
+      await expect(review.getByText(title, { exact: true })).toBeVisible()
+      const current = snapshot.parse(await apiGetJson(request, url))
+      expect(current.runStatus).toBe('interrupted')
+      expect(current.interrupts).toHaveLength(1)
       const [resume] = await Promise.all([
         page.waitForResponse(
           (r) =>
             r.request().method() === 'POST' &&
             new URL(r.url()).pathname === `/api/conversations/${sessionId}/ag-ui/runs`,
         ),
-        page.getByRole('button', { name, exact: true }).click(),
+        page.getByRole('button', { name: '승인하고 진행', exact: true }).click(),
       ])
       expect(resume.ok()).toBe(true)
-      await errors.expectCompletedStream(resume.request())
-    }
-    for (const title of ['도구 추천', '실행 보조 기능 추천', '시스템 프롬프트']) {
-      await expect(review.getByText(title, { exact: true })).toBeVisible()
-      await approve('승인하고 진행')
+      expect(resume.headers()['content-type']).toContain('text/event-stream')
+      const nextTitle = phases[index + 1]
+      const nextReview = nextTitle
+        ? review.getByText(nextTitle, { exact: true })
+        : page.getByRole('button', { name: '최종 승인', exact: true })
+      await nextReview.waitFor({ state: 'visible' })
+      await expect
+        .poll(() => streams.hasCompleted(resume.request()), { message: `${title} approval EOF` })
+        .toBe(true)
+      const saved = snapshot.parse(await apiGetJson(request, url))
+      expect(saved.runStatus).toBe('interrupted')
+      expect(saved.interrupts).toHaveLength(1)
+      expect(saved.interrupts[0].id).not.toBe(current.interrupts[0].id)
+      expect(saved.interrupts[0].reason).toBe('moldy.tool_approval')
     }
     let completedReads = 0
     await page.route(`**/api/builder/${sessionId}`, async (route) => {
@@ -97,8 +130,24 @@ for (const failures of [1, 3]) {
       }
       await route.fulfill({ response })
     })
-    await approve('최종 승인')
-    await expect.poll(() => completedReads, { timeout: 15_000 }).toBeGreaterThanOrEqual(failures)
+    const [finalResume, failedLookup] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === `/api/conversations/${sessionId}/ag-ui/runs`,
+      ),
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'GET' &&
+          new URL(response.url()).pathname === `/api/builder/${sessionId}` &&
+          response.status() === 503,
+      ),
+      page.getByRole('button', { name: '최종 승인', exact: true }).click(),
+    ])
+    expect(finalResume.ok()).toBe(true)
+    expect(finalResume.headers()['content-type']).toContain('text/event-stream')
+    expect(await failedLookup.json()).toEqual({ detail: 'Temporary status lookup failure' })
+    await expect.poll(() => streams.hasCompleted(finalResume.request())).toBe(true)
     if (failures === 3) {
       const retry = page.getByRole('alert').getByRole('button', { name: '다시 시도', exact: true })
       await expect(retry).toBeVisible({ timeout: 15_000 })

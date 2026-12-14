@@ -23,6 +23,7 @@ import {
 } from './scripts/e2e-lane-contract.mjs'
 import {
   INDEPENDENT_JOB_SPEC,
+  attachmentSearchEnvironment,
   independentJobBackendEnvironment,
 } from './scripts/e2e-lane-runtime.mjs'
 
@@ -33,7 +34,9 @@ if (configuredE2eLane && e2eLane !== 'scripted' && e2eLane !== 'live') {
   throw new Error('E2E_LANE must be scripted or live.')
 }
 const e2eProject = resolveConfiguredE2EProject(e2eLane, process.env, process.argv.slice(2))
-const independentJobEnv = independentJobBackendEnvironment(e2eProject, process.argv.slice(2))
+const args = process.argv.slice(2)
+const independentJobEnv = independentJobBackendEnvironment(e2eProject, args)
+const backendEnv = { ...independentJobEnv, ...attachmentSearchEnvironment(e2eProject, args) }
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
 Object.assign(process.env, workerEnvironment)
@@ -109,8 +112,8 @@ const runtimeWebServers = [
           ) + (protectedHttps ? ' --no-access-log' : ''),
           cwd: backendSourceRoot,
           env: e2eLane === 'scripted' && e2eProject === 'scripted-full'
-            ? { ...independentJobEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
-            : independentJobEnv,
+            ? { ...backendEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
+            : backendEnv,
           port: backendPort,
           reuseExistingServer: false,
           timeout: webServerTimeout,
@@ -118,7 +121,7 @@ const runtimeWebServers = [
         ...[false, true].map((runWorker) => ({
           command: buildJobWorkerCommand(e2eLane, runWorker),
           cwd: backendSourceRoot,
-          env: independentJobEnv,
+          env: backendEnv,
           wait: { stderr: JOB_WORKER_READY },
           timeout: webServerTimeout,
         })),

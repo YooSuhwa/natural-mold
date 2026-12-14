@@ -46,7 +46,7 @@ class _Queue:
     def __init__(self) -> None:
         self.entries: list[SpendEntry] = []
 
-    def add(self, entry: SpendEntry) -> None:
+    async def add(self, entry: SpendEntry) -> None:
         self.entries.append(entry)
 
 

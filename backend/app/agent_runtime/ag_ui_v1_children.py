@@ -79,7 +79,7 @@ class PublicChildren:
         self.finished: set[Namespace] = set()
         self._task_handles: dict[str, str] = {}
         self._dispatch_children: dict[str, set[Namespace]] = {}
-        self._returned: dict[Namespace, str] = {}
+        self._returned: dict[str, str] = {}
         self._paused: set[Namespace] = set()
 
     @property
@@ -169,11 +169,7 @@ class PublicChildren:
         name = data.get("graph_name") or data.get("agent_name") or data.get("name")
         self.active[namespace] = owner
         if public_call:
-            scopes = self._dispatch_children.setdefault(public_call, set())
-            scopes.add(namespace)
-            if len(scopes) > 1:
-                for scope in scopes:
-                    self._returned.pop(scope, None)
+            self._dispatch_children.setdefault(public_call, set()).add(namespace)
         return [
             SubagentStartedEvent(
                 subagent_run_id=owner,
@@ -188,40 +184,46 @@ class PublicChildren:
         for frame in frames:
             if not isinstance(frame, ToolCallResultEvent):
                 continue
-            scopes = self._dispatch_children.get(frame.tool_call_id)
-            if not scopes or len(scopes) != 1:
-                continue
             metadata = (frame.metadata or {}).get("moldy")
             failed = isinstance(metadata, Mapping) and metadata.get("isError") is True
-            self._returned[next(iter(scopes))] = "failed" if failed else "completed"
+            self._returned[frame.tool_call_id] = "failed" if failed else "completed"
 
     def record_pause(self, namespace: Namespace) -> None:
         self._paused.add(namespace)
 
-    def interrupt_statuses(
+    def managed(self, namespace: Namespace) -> bool:
+        bindings = {
+            (call, task_id)
+            for call, scope, task_id in self.visibility.bindings
+            if scope == namespace and call in self.visibility.tool_call_ids
+        }
+        return len(bindings) == 1 and namespace in self.visibility.namespaces
+
+    def terminal_statuses(
         self,
         scopes: set[Namespace],
         awaiting: set[Namespace],
         managed: Mapping[Namespace, str],
+        parent_status: str,
     ) -> dict[Namespace, str]:
-        """Reconcile graph-wide interruption with the fate of each actual dispatch."""
+        """Reconcile parent termination with the fate of each actual dispatch."""
         resolved: dict[Namespace, str] = {}
+        returned = {
+            next(iter(children)): self._returned[call]
+            for call, children in self._dispatch_children.items()
+            if len(children) == 1 and call in self._returned
+        }
         for ns in scopes:
-            bindings = {
-                (call, task_id)
-                for call, scope, task_id in self.visibility.bindings
-                if scope == ns and call in self.visibility.tool_call_ids
-            }
-            durable = (
-                managed.get(ns) if len(bindings) == 1 and ns in self.visibility.namespaces else None
-            )
+            durable = managed.get(ns) if self.managed(ns) else None
             if durable not in ("completed", "failed", "cancelled", "canceled"):
                 durable = None
             if any(child[: len(ns)] == ns for child in awaiting):
                 resolved[ns] = "interrupted"
-            elif status := durable or self._returned.get(ns):
+            elif status := durable or returned.get(ns):
                 resolved[ns] = status
-            elif ns in self._paused:
+            elif parent_status in {"failed", "stale", "cancelled", "canceled"}:
+                resolved[ns] = parent_status
+            elif parent_status == "interrupted" and ns in self._paused:
                 resolved[ns] = "interrupted"
         return resolved
 

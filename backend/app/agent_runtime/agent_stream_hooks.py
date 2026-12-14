@@ -74,6 +74,7 @@ def _hook_result_from_usage(duration_ms: int, usage_sink: dict[str, Any]) -> Hoo
     cost = usage_sink.get("estimated_cost")
     return HookResult(
         duration_ms=duration_ms,
+        model_charges=tuple(usage_sink.get("_model_charges", {}).values()),
         tokens_in=int(prompt) if prompt is not None else None,
         tokens_out=int(completion) if completion is not None else None,
         cost_usd=float(cost) if cost is not None else None,

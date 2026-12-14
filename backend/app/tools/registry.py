@@ -18,9 +18,7 @@ class ToolRegistry:
         if existing is not None:
             if existing is definition:
                 return existing
-            raise ValueError(
-                f"tool definition '{definition.key}' already registered"
-            )
+            raise ValueError(f"tool definition '{definition.key}' already registered")
         self._items[definition.key] = definition
         return definition
 

@@ -56,7 +56,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "ix_message_attachments_message_id", table_name="message_attachments"
-    )
+    op.drop_index("ix_message_attachments_message_id", table_name="message_attachments")
     op.drop_table("message_attachments")

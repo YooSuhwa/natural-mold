@@ -183,9 +183,9 @@ def test_partial_cleanup_when_another_container_exits(
     monkeypatch.setattr(runtime, "use_portless", lambda: False)
     monkeypatch.setattr(runtime, "run_command", docker)
     monkeypatch.setattr(docker_runtime, "run_command", docker)
-    monkeypatch.setattr(runtime, "cleanup_container", lambda _owner: True)
+    monkeypatch.setattr(runtime, "cleanup_container", lambda _owner, **_kwargs: True)
     monkeypatch.setattr(runtime, "cleanup_run_root", lambda *_args: True)
     with pytest.raises(ProvisioningError) as error:
         runtime.provision_resources("scripted", "scripted-smoke")
-    assert snapshots == 2
+    assert snapshots == 3
     assert error.value.cleanup["foreign_containers_preserved"] is preserved

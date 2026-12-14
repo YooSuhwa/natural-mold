@@ -187,6 +187,17 @@ export function buildExactLiveTitleFilter(cases = LIVE_E2E_CASES) {
   return escapedTitles.length === 1 ? `${escapedTitles[0]}$` : `(?:${escapedTitles.join('|')})$`
 }
 
+export function attachmentSearchEnvironment(project, arguments_) {
+  const specs = arguments_.filter((argument) => argument.startsWith('e2e/'))
+  if (
+    project === 'scripted-full' &&
+    (specs.length === 0 || specs.includes('e2e/chat-attachments-display.spec.ts'))
+  ) {
+    return { DOCUMENT_READ_V2: 'true' }
+  }
+  return undefined
+}
+
 export const INDEPENDENT_JOB_SPEC = 'e2e/independent-chat-jobs.spec.ts'
 
 export function independentJobBackendEnvironment(project, arguments_) {

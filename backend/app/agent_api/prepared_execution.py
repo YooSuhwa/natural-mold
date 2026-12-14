@@ -38,8 +38,7 @@ Behaviour differences from the legacy API path:
 
 Gates before enabling the flag in production (accepted, documented):
 
-* usage/spend hooks are not run for prepared leases (I20 contract: outside the
-  I14 write capability, which exposes no usage writer yet);
+* spend is recorded after dispatch leaves the prepared lease (I20);
 * when the gateway can no longer lock the run (owner membership removed, org
   archived) the unmarked row stays ``queued`` exactly like the legacy claim
   failure; archive terminalization / the stale sweep must reclaim it.
@@ -269,13 +268,19 @@ async def execute_prepared_wait(request: ApiOwnedExecution, prepared: PreparedAp
 async def stream_prepared_run(
     request: ApiOwnedExecution, prepared: PreparedApiRun
 ) -> AsyncGenerator[str, None]:
-    async with _prepared_ownership(request, prepared):
+    from app.agent_runtime.prepared_run_accounting import prepared_spend
+
+    async with (
+        _prepared_ownership(request, prepared),
+        prepared_spend(prepared.cfg, prepared.handle.binding) as usage,
+    ):
         errors: list[StreamErrorRecord] = []
         saw_error_event = False
         stream = agent_stream_runner._run_prepared_agent_stream(  # noqa: SLF001
             prepared.cfg,
             prepared.handle,
             error_sink=errors,
+            usage_sink=usage,
             run_id=request.public_run_id,
             moldy_source="api",
         )

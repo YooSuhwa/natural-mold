@@ -142,4 +142,3 @@ def _configure_failed_lifecycle_scenario(
     )
     monkeypatch.setattr(postgres_test_runner, "run_test_child", failed_child)
     monkeypatch.setattr(postgres_test_runner, "cleanup_scenario_resources", remove_owned_root)
-    monkeypatch.setattr(postgres_test_runner, "cleanup_receipt_succeeded", lambda _outcome: True)

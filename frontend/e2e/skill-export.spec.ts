@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { buffer } from 'node:stream/consumers'
 import JSZip from 'jszip'
 import { API_BASE, apiDeleteOk, expect, loginApi, test } from './fixtures'
 import { registerOrgMember } from './helpers/member-session'
@@ -22,7 +22,7 @@ test.describe('Skill package export', () => {
       )
       const [download] = await Promise.all([page.waitForEvent('download'), exportAction.click()])
       expect(download.suggestedFilename()).toBe(`${DOCX_SKILL_SLUG}.skill`)
-      const zip = await JSZip.loadAsync(await readFile(await download.path()), { checkCRC32: true })
+      const zip = await JSZip.loadAsync(await buffer(await download.createReadStream()), { checkCRC32: true })
       const source = await zip.file(`${DOCX_SKILL_SLUG}/SKILL.md`)?.async('string')
       expect(source).toContain(`name: ${DOCX_SKILL_SLUG}`)
       expect(zip.file(/\/scripts\/.+/).length).toBeGreaterThan(0)

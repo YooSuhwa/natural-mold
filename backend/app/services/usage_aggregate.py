@@ -3,7 +3,7 @@
 The spend writer rolls every agent invocation into ``daily_spend_user``,
 ``daily_spend_agent``, ``daily_spend_model``. This service exposes the
 aggregated time-series rows the dashboard renders (agent/model axes come from the
-user's own ``token_usages``, F-14). The shape mirrors what
+user's settled calls and unlinked usage, F-14). The shape mirrors what
 the frontend expects: a flat list of dicts that the UI can pivot client-side
 into a chart or a table.
 """
@@ -132,7 +132,7 @@ async def get_daily_spend(
     """Return aggregated daily spend rows.
 
     ``user_id`` is always enforced: the ``user`` axis reads ``daily_spend_user``;
-    ``agent`` / ``model`` axes read the user's own billed ``token_usages`` rows
+    ``agent`` / ``model`` axes read the user's own calls and unlinked usage
     (``usage_caller_breakdown``, F-14), so every axis is *that user's* spend.
     """
 

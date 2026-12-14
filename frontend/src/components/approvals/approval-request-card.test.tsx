@@ -115,3 +115,22 @@ it('explains the personal news search only for the checked pending action', () =
   expect(screen.queryByText(/네이버/)).not.toBeInTheDocument()
   expect(document.body).not.toHaveTextContent('private search text')
 })
+
+it('keeps repeated approvals secondary and gives each destination a full touch target', () => {
+  render(
+    <>
+      <ApprovalRequestCard request={projected} />
+      <ApprovalRequestCard request={{ ...projected, id: 'another' }} />
+    </>,
+  )
+  const submissions = screen.getAllByRole('button', { name: '결정 보내기' })
+  expect(submissions).toHaveLength(2)
+  for (const button of submissions) expect(button).not.toHaveClass('bg-primary-strong')
+  const links = screen.getAllByRole('link')
+  expect(links).toHaveLength(2)
+  for (const link of links) {
+    expect(link).toHaveAccessibleName('룸에서 보기')
+    expect(link).toHaveAttribute('href', '/projects/room?assignment=assignment')
+    expect(link).toHaveClass('inline-flex', 'min-h-6', 'pointer-coarse:min-h-11')
+  }
+})

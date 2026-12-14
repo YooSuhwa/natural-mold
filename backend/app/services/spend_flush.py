@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import SessionTenant, async_session, tenant_session
+from app.services.spend_events import claim
 from app.services.spend_upsert import AXES, Bucket, BucketKey, upsert_axis
 
 if TYPE_CHECKING:
@@ -58,7 +59,7 @@ def bucket_entries(entries: Sequence[SpendEntry]) -> tuple[dict[BucketKey, Bucke
 
 async def write_daily_spend(db: AsyncSession, entries: Sequence[SpendEntry]) -> None:
     """Write a single company's aggregates inside the caller's transaction."""
-    buckets = bucket_entries(entries)
+    buckets = bucket_entries(await claim(db, entries))
     for (table_cls, target_col), axis_buckets in zip(AXES, buckets, strict=True):
         await upsert_axis(db, table_cls, target_col, axis_buckets)
 
@@ -87,7 +88,9 @@ async def flush_by_tenant(
         try:
             await flush_tenant(tenant_id, tenant_entries, session_factory)
         except Exception as exc:
-            logger.warning("spend flush failed tenant_id=%s", tenant_id, exc_info=True)
+            logger.warning(
+                "spend flush failed tenant_id=%s error=%s", tenant_id, type(exc).__name__
+            )
             failure = failure or exc
     if failure is not None:
         raise failure

@@ -469,6 +469,8 @@ async def update_model_catalog() -> dict[str, Any]:
 
 
 def register_catalog_update_job() -> None:
+    if settings.app_env == "dev" and settings.e2e_scripted_model_enabled:
+        return
     _register_cron_job(
         job_id=CATALOG_UPDATE_JOB_ID,
         cron_expr=settings.catalog_update_cron,

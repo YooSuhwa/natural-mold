@@ -19,13 +19,13 @@ _LOCATION: Final = re.compile(
 _EXCEPTION: Final = re.compile(
     r"^(?P<path>(?:tests|app|scripts)/[A-Za-z0-9_./-]+\.py):"
     r"(?P<line>[1-9][0-9]*): (?P<exception>[A-Za-z_][A-Za-z0-9_.]*"
-    r"(?:Error|Exception|Failed|Failure))(?:[: ].*)?$"
+    r"(?:Error|Exception|Failed|Failure|Rejected))(?:[: ].*)?$"
 )
 _FAILED: Final = re.compile(
     r"^FAILED (?P<path>(?:tests|app|scripts)/[A-Za-z0-9_./-]+\.py)::"
     r"(?P<test>[A-Za-z_][A-Za-z0-9_]*)(?:\[[^]]*\])?"
     r"(?: - (?P<exception>[A-Za-z_][A-Za-z0-9_.]*"
-    r"(?:Error|Exception|Failed|Failure))(?:[: ].*)?)?$"
+    r"(?:Error|Exception|Failed|Failure|Rejected))(?:[: ].*)?)?$"
 )
 _MISSING_COLUMN: Final = re.compile(
     r'\bcolumn "(?P<column>[a-z][a-z0-9_]{0,62})"'
@@ -44,7 +44,7 @@ _HEARTBEAT_RECORD: Final = re.compile(
 _NODE_ID: Final = re.compile(r"tests/[A-Za-z0-9_/]+\.py::[A-Za-z0-9_\[\]@.\-]+")
 _CI_LOCATION: Final = re.compile(
     r"(?:tests|app|scripts)/[A-Za-z0-9_./-]+\.py:[1-9][0-9]*"
-    r"(?::in [A-Za-z_][A-Za-z0-9_]*|:[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Failed|Failure))?"
+    r"(?::in [A-Za-z_][A-Za-z0-9_]*|:[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Failed|Failure|Rejected))?"
 )
 
 

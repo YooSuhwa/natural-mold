@@ -99,14 +99,10 @@ class CredentialAuth(httpx.Auth):
     requires_request_body = False
     requires_response_body = False
 
-    def __init__(
-        self, auth: GenericAuth, credentials: dict[str, Any]
-    ) -> None:
+    def __init__(self, auth: GenericAuth, credentials: dict[str, Any]) -> None:
         self._sections = resolve_deep(auth.properties or {}, credentials)
 
-    def auth_flow(
-        self, request: httpx.Request
-    ) -> Generator[httpx.Request, httpx.Response, None]:
+    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response, None]:
         headers = self._sections.get("headers")
         if isinstance(headers, dict):
             for key, value in headers.items():
@@ -122,9 +118,7 @@ class CredentialAuth(httpx.Auth):
         if isinstance(basic, dict):
             username = str(basic.get("username") or "")
             password = str(basic.get("password") or "")
-            request = next(
-                httpx.BasicAuth(username, password).auth_flow(request)
-            )
+            request = next(httpx.BasicAuth(username, password).auth_flow(request))
 
         yield request
 

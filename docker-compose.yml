@@ -355,10 +355,13 @@ services:
     build: *backend-build
     entrypoint: *backend-entrypoint
     command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker"]
-    environment: *backend-environment
+    environment:
+      <<: *backend-environment
+      SPEND_JOURNAL_REPLICA_DIR: /var/lib/moldy-spend/receipts
     env_file: *backend-env-file
     volumes:
       - backend_data:/app/data
+      - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
     depends_on:
       postgres:
@@ -376,6 +379,7 @@ services:
       - "${MOLDY_BACKEND_PORT:-8001}:8000"
     environment:
       <<: *run-environment
+      SPEND_JOURNAL_REPLICA_DIR: /var/lib/moldy-spend/receipts
       CHECKPOINTER_POOL_MIN_SIZE: ${CHECKPOINTER_POOL_MIN_SIZE:-4}
       CHECKPOINTER_POOL_MAX_SIZE: ${CHECKPOINTER_POOL_MAX_SIZE:-20}
       PROJECTS_ROOMS_OFFICE_ENABLED: ${PROJECTS_ROOMS_OFFICE_ENABLED:-false}
@@ -383,6 +387,7 @@ services:
     env_file: *backend-env-file
     volumes:
       - backend_data:/app/data
+      - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
     healthcheck:
       test:
@@ -410,7 +415,9 @@ services:
   run-worker:
     <<: *job-worker
     command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker", "--types", "conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run"]
-    environment: *run-environment
+    environment:
+      <<: *run-environment
+      SPEND_JOURNAL_REPLICA_DIR: /var/lib/moldy-spend/receipts
     depends_on: *run-dependencies
 
   frontend:
@@ -447,6 +454,7 @@ volumes:
   s3_data:
   postgres_data:
   backend_data:
+  spend_journal:
   openfga_data:
   moldy_runtime:
   opensandbox_data:
