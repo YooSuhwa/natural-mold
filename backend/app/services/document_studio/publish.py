@@ -67,8 +67,13 @@ async def publish(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, p
         try:
             draft = Draft.model_validate_json(payload)
         except ValidationError as exc:
-            paths = sorted({".".join(map(str, e["loc"])) for e in exc.errors()})
-            return "Error: 스킬의 입력 형식을 확인해 주세요. " + ", ".join(paths)[:180]
+            paths = set()
+            for error in exc.errors(include_input=False, include_url=False):
+                key = ".".join(map(str, error["loc"]))
+                if error["type"] == "string_too_long":
+                    key += f" ({(error.get('ctx') or {}).get('max_length')}자 이내)"
+                paths.add(key)
+            return "Error: 스킬의 입력 형식을 확인해 주세요. " + ", ".join(sorted(paths))[:180]
         kind = draft.document.kind
         if SKILLS[slug] != kind:
             return "Error: 파일 형식과 일치하는 스킬을 사용해 주세요."

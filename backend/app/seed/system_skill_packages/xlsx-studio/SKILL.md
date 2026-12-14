@@ -1,7 +1,7 @@
 ---
 name: xlsx-studio
 description: 엑셀 분석표, 비교 자료, 수식과 차트가 연결된 XLSX 대시보드를 만듭니다. Use for a new analysis workbook with a quantity, unit measure, product and two additional metrics.
-version: 1.0.0
+version: 1.1.1
 ---
 
 # 엑셀 스튜디오

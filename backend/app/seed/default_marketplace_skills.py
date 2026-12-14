@@ -277,7 +277,7 @@ async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceI
         "xlsx-studio": ("엑셀 스튜디오", "수식, 합계, 차트가 연결된 엑셀 분석표를 만듭니다."),
         "hwpx-studio": (
             "한글 스튜디오",
-            "조사 결과와 최신 분석표에 사진, 표, 차트를 더해 한글 보고서를 만듭니다.",
+            "조사와 분석표로 한글 요약 3쪽 또는 공문서형 검토안 10쪽을 만듭니다.",
         ),
         "pptx-studio": (
             "발표 스튜디오",
@@ -309,7 +309,7 @@ async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceI
                         "artifact_extensions": [ext],
                         "execution_profile": PYTHON_DOCUMENT_EXECUTION_PROFILE,
                         "release_notes": description,
-                        "version": "1.0.0",
+                        "version": "1.1.1",
                     },
                     storage_root=_system_storage_root(),
                 )

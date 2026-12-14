@@ -105,15 +105,23 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
   const steer = props.features?.steer ?? preset !== 'skillBuilder'
   const tBuilder = useTranslations('skill.builderChat')
   const firstRequest = resolveAutoFirstMessage(props.skillSession, failed ? undefined : envelope)
+  const successful = new Set<string>()
+  const visibleJobs = jobs.data?.items.filter((job) => {
+    if (job.status !== 'ready' || !job.filename || job.missing_pages?.length || job.retry_reference)
+      return true
+    if (successful.has(job.filename)) return false
+    successful.add(job.filename)
+    return true
+  })
   const composerHint = props.skillSession ? (
     <>
       <SkillBuilderAutoRequest key={conversationId} text={firstRequest} />
       <SkillBuilderTryHint />
     </>
-  ) : jobs.data?.items.length || evidence.data?.items.length ? (
+  ) : visibleJobs?.length || evidence.data?.items.length ? (
     <div role="status" className="text-xs text-muted-foreground">
       <EvidenceLinks evidence={evidence} />
-      {jobs.data?.items.map((job, index) => (
+      {visibleJobs?.map((job, index) => (
         <span className="mr-2" key={job.job_id ?? index}>
           {job.filename ? job.filename + ' · ' : null}
           {tDocuments(job.status)}

@@ -1,7 +1,7 @@
 ---
 name: pptx-studio
 description: 조사 결과, 엑셀 분석표와 한글 보고서로 편집 가능한 PPTX 발표 자료를 만듭니다. PowerPoint decision deck with native charts, an editable table, a three-step timeline and photography.
-version: 1.0.0
+version: 1.1.1
 ---
 
 # 발표 스튜디오

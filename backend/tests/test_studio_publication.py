@@ -226,7 +226,7 @@ async def test_only_enabled_studios_are_seeded_and_reuse_the_pinned_reader(
         ver = await db.get(MarketplaceVersion, id_)
         assert (
             ver
-            and ver.version_label == "1.0.0"
+            and ver.version_label == "1.1.1"
             and ver.payload["artifact_extensions"] == [SKILLS[slug]]
         )
         assert ver.credential_requirements == []
