@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { conditionalFill } from './sheet-rules'
 import { SaxesParser } from 'saxes'
 
 export type GridCell = {
@@ -11,6 +12,7 @@ export type GridCell = {
 type Position = { c: number; r: number }
 type Region = { s: Position; e: Position }
 type DisplayCell = {
+  v?: unknown
   f?: string
   t?: string
   s?: { patternType?: string; fgColor?: { rgb?: string } }
@@ -80,6 +82,17 @@ export function sheetFormat(
   const cols = Math.max(...rows.map((r) => r.length))
   if (range.e.r - range.s.r + 1 !== rows.length || cols > 50) return []
   const styles = cellFonts(book)
+  const pick =
+    book.SheetNames.length === 1
+      ? conditionalFill(
+          book.files?.['xl/styles.xml']?.content,
+          book.files?.['xl/worksheets/sheet1.xml']?.content,
+          (pos) => {
+            const cell = cellAt(pos).cell
+            return cell?.t === 'n' ? cell.v : undefined
+          },
+        )
+      : undefined
   const grid: GridCell[][] = rows.map((_, r) =>
     Array.from({ length: cols }, (_, c) => {
       const { address, cell } = cellAt({ r: r + range.s.r, c: c + range.s.c })
@@ -103,6 +116,11 @@ export function sheetFormat(
       if (fill && ink && ink.toLowerCase() !== fill.toLowerCase()) {
         style.backgroundColor = fill
         style.color = ink
+      }
+      const highlight = pick?.({ r: r + range.s.r, c: c + range.s.c })
+      if (highlight) {
+        style.backgroundColor = highlight
+        style.color = ink ?? 'CanvasText'
       }
       if (font?.bold) style.fontWeight = 700
       if (font?.sz && Number.isFinite(font.sz))

@@ -1,0 +1,139 @@
+import { SaxesParser } from 'saxes'
+type Pos = { r: number; c: number }
+type Rule = { start: Pos; end: Pos; anchor: Pos; priority: number; fill: string; tests: string[] }
+type Attrs = Record<string, string>
+
+function parse(
+  bytes: Uint8Array,
+  open: (key: string, attrs: Attrs) => void,
+  end?: (key: string, text: string) => void,
+) {
+  if (bytes.length > 2 * 1024 * 1024) throw Error()
+  const xml = new TextDecoder().decode(bytes)
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw Error()
+  const parser = new SaxesParser({ xmlns: true }),
+    path: string[] = []
+  let text = ''
+  parser.on('opentag', ({ local, uri, attributes }) => {
+    path.push(
+      [
+        'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
+        'http://purl.oclc.org/ooxml/spreadsheetml/main',
+      ].includes(uri)
+        ? local
+        : '?',
+    )
+    if (path.length > 64) throw Error()
+    text = ''
+    if (local === 'c' || local === 'row') return
+    open(
+      path.join('/'),
+      Object.fromEntries(Object.entries(attributes).map(([k, v]) => [k, v.value])),
+    )
+  })
+  parser.on('text', (chunk) => {
+    text += chunk
+  })
+  parser.on('closetag', () => {
+    if (end && path.at(-1) === 'formula') end(path.join('/'), text)
+    path.pop()
+  })
+  parser.write(xml).close()
+}
+function position(col: string, row: string) {
+  return { c: [...col].reduce((c, x) => c * 26 + x.charCodeAt(0) - 64, 0) - 1, r: Number(row) - 1 }
+}
+function point(s: string) {
+  const m = /^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(s)
+  if (!m) throw Error()
+  return position(m[1], m[2])
+}
+
+function rules(styles: Uint8Array, sheet: Uint8Array) {
+  const colors: string[] = [],
+    rules: Rule[] = []
+  const base = 'styleSheet/dxfs/dxf'
+  parse(styles, (path, attr) => {
+    if (path === base) colors.push('')
+    if (
+      (path === base + '/fill/patternFill/fgColor' ||
+        path === base + '/fill/patternFill/bgColor') &&
+      /^(?:FF|00)?[\da-f]{6}$/i.test(attr.rgb) &&
+      !colors.at(-1)
+    )
+      colors[colors.length - 1] = '#' + attr.rgb.slice(-6)
+  })
+  const group = 'worksheet/conditionalFormatting'
+  let refs: string[] = [],
+    attr: Attrs = {}
+  parse(
+    sheet,
+    (key, a) => {
+      if (key === group) refs = a.sqref.trim().split(/\s+/)
+      if (key === group + '/cfRule') attr = a
+    },
+    (key, text) => {
+      if (
+        key !== group + '/cfRule/formula' ||
+        attr.type !== 'expression' ||
+        !colors[Number(attr.dxfId)] ||
+        text.length > 160
+      )
+        return
+      const expr = text.toUpperCase().replace(/\s/g, '').replace(/^=/, '')
+      const tests = /^AND\(([^()]+)\)$/.exec(expr)?.[1].split(',') ?? [expr]
+      if (refs.length + rules.length > 128 || tests.length > 4) throw Error()
+      for (const ref of refs) {
+        const [a, b = a] = ref.split(':')
+        rules.push({
+          start: point(a),
+          end: point(b),
+          anchor: point(refs[0].split(':')[0]),
+          priority: Number(attr.priority),
+          fill: colors[Number(attr.dxfId)],
+          tests,
+        })
+      }
+    },
+  )
+  return rules.sort((a, b) => a.priority - b.priority)
+}
+function match(expr: string, at: Pos, base: Pos, read: (pos: Pos) => unknown) {
+  const m = /^(\$?)([A-Z]{1,3})(\$?)([1-9]\d{0,6})(>=|<=|<>|=|<|>)(-?\d+(?:\.\d+)?)(%?)$/.exec(expr)
+  if (!m) return false
+  const p = position(m[2], m[4])
+  if (!m[1]) p.c += at.c - base.c
+  if (!m[3]) p.r += at.r - base.r
+  if (p.c < 0 || p.c >= 16384 || p.r < 0 || p.r >= 1048576) return false
+  const x = read(p)
+  if (typeof x !== 'number' || !Number.isFinite(x)) return false
+  const y = Number(m[6]) / (m[7] ? 100 : 1)
+  return (
+    { '>=': x >= y, '<=': x <= y, '<>': x !== y, '=': x === y, '>': x > y, '<': x < y } as Record<
+      string,
+      boolean
+    >
+  )[m[5]]
+}
+
+export function conditionalFill(
+  styles: Uint8Array | undefined,
+  sheet: Uint8Array | undefined,
+  read: (p: Pos) => unknown,
+) {
+  if (!styles || !sheet) return
+  try {
+    const checks = rules(styles, sheet)
+    return (at: Pos) =>
+      checks.find(
+        ({ start, end, anchor, tests }) =>
+          at.c >= start.c &&
+          at.c <= end.c &&
+          at.r >= start.r &&
+          at.r <= end.r &&
+          tests.every((test) => match(test, at, anchor, read)),
+      )?.fill
+  } catch {
+    return
+  }
+}

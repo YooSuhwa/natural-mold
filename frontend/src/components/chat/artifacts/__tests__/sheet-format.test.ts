@@ -53,3 +53,34 @@ describe('OOXML worksheet formatting', () => {
     expect(style?.textAlign).toBeUndefined()
   })
 })
+
+it.each([
+  [0.7, '#CFC5FE'],
+  [0.849, '#CFC5FE'],
+  [0.85, '#DCFF52'],
+  [0.66, '#F0F5FF'],
+  [undefined, undefined],
+])('uses cached numeric values for relative conditional fills %s', (ratio, expected) => {
+  const file = (xml: string) => ({ content: new TextEncoder().encode(xml) })
+  const files = {
+    'xl/styles.xml': file(
+      `<styleSheet xmlns="${ns}"><dxfs>${['DCFF52', 'CFC5FE', 'F0F5FF'].map((rgb) => `<dxf><fill><patternFill patternType="solid"><fgColor rgb="FF${rgb}"/></patternFill></fill></dxf>`).join('')}</dxfs></styleSheet>`,
+    ),
+    'xl/worksheets/sheet1.xml': file(
+      `<worksheet xmlns="${ns}"><conditionalFormatting sqref="D6:D13 G6:G13">${['$G6&gt;=0.85', 'AND($G6&gt;=0.7,$G6&lt;0.85)', '$G6&lt;0.7'].map((test, i) => `<cfRule type="expression" dxfId="${i}" priority="${i + 1}"><formula>${test}</formula></cfRule>`).join('')}</conditionalFormatting></worksheet>`,
+    ),
+  }
+  const result = sheetFormat({ SheetNames: ['분석'], files }, [['', '', '', '']], {
+    range: { s: { r: 8, c: 3 }, e: { r: 8, c: 6 } },
+    cellAt: ({ r, c }) => ({
+      address: 'DEFG'[c - 3] + (r + 1),
+      cell: { v: c === 6 ? ratio : 96, t: 'n' },
+    }),
+  })
+  expect(result[0].map((c) => c.style?.backgroundColor)).toEqual([
+    expected,
+    undefined,
+    undefined,
+    expected,
+  ])
+})
