@@ -182,7 +182,9 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
 | Chat navigator + sort/view | sidebar | `conversations` | `chat-navigator`, `chat-navigator-live`, `smoke` | ✅ |
 | Draft conversation | `/conversations/new` | `conversations` | `draft-conversation-langgraph-v3` | ✅ checks the saved reply before navigating back or opening a fresh draft |
 | Markdown export and search | chat | `conversation_messages` | `chat-export-search` | ✅ checks both downloaded prompts and the exact match count |
-| Archived chat history | chat | `conversation_messages` | `chat-compaction` | ✅ reopens the same saved message’s history after reload and a follow-up |
+| Archived chat history | chat | `conversation_messages` | `chat-compaction` | ✅ waits for the reply to be marked read, then checks read-only history before and after reload and a follow-up |
+| Assistant focus | agent settings | private Assistant conversation | `assistant-side-chat` | ✅ restores focus to the trigger on desktop and mobile and checks the mobile composer on open |
+| Rich chat reply | chat | `conversation_messages` | `chat-transcript-stability` | ✅ checks prompt continuity, formatted content and a decoded image before and after reload |
 | Token usage hover | chat | `conversation_messages` | `chat-token-usage`, `chat-langgraph-v3` | ✅/🟨 |
 | Document artifacts | chat | `artifacts` | `document-artifact-viewers` | ✅ |
 | Branching (regenerate/edit) + feedback + multi-turn | chat | `conversation_branches`, `feedback` | `chat-interactions`, `chat-langgraph-v3-regressions` | ✅ checks the displayed reply's run ID after switching branches and reloading |

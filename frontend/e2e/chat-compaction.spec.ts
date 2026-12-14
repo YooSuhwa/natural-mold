@@ -307,6 +307,19 @@ test.describe('Auto-compaction marker', () => {
       const marker = page
         .locator(`[data-moldy-message-id=${JSON.stringify(messageId)}]`)
         .getByTestId('compaction-summary')
+      // The visible chat marks the completed reply as read independently of the disclosure.
+      await expect
+        .poll(
+          async () => {
+            const detail = await apiGetJson(
+              request,
+              `${API_BASE}/api/conversations/${setup.conversationId}`,
+            )
+            return isRecord(detail) ? detail.unread_count : null
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(0)
       const mutations: string[] = []
       const apiPrefix = `/api/conversations/${setup.conversationId}/`
       page.on('request', (entry) => {

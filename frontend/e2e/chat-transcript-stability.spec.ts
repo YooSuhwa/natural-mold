@@ -124,18 +124,18 @@ async function expectNoUserPromptDisappearance(page: Page): Promise<void> {
 }
 
 async function expectImageLoaded(image: Locator): Promise<void> {
-  await image.scrollIntoViewIfNeeded()
-  await expect(image).toBeVisible()
   await expect
     .poll(
       async () =>
         image.evaluate((element) => {
-          if (!(element instanceof HTMLImageElement)) return false
+          if (!(element instanceof HTMLImageElement) || !element.isConnected) return false
+          element.scrollIntoView({ block: 'nearest' })
           return element.complete && element.naturalWidth > 0 && element.naturalHeight > 0
         }),
       { timeout: 20_000, intervals: [100, 250, 500] },
     )
     .toBe(true)
+  await expect(image).toBeVisible()
 }
 
 async function expectRichOutputRendered(page: Page): Promise<void> {

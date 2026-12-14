@@ -235,16 +235,39 @@ test.describe('Independent assistant side chat', () => {
   test('uses the mobile dialog focus cycle', async ({ page, errors }, testInfo) => {
     await page.goto(`/agents/${fixture.agentId}/settings`)
     const desktopTrigger = page.getByRole('button', { name: 'AI Assistant' })
-    await desktopTrigger.click()
+    const restored = new Set<string>()
+    page.on('requestfinished', (request) => {
+      const path = new URL(request.url()).pathname
+      const match = /^\/api\/conversations\/([^/]+)\/ag-ui\/(?:snapshot|history-page)$/.exec(path)
+      if (match && request.method() === 'GET') restored.add(match[1])
+    })
+    const [binding] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/global`),
+      ),
+      desktopTrigger.click(),
+    ])
+    expect(binding.ok()).toBe(true)
+    const { conversation_id: sideId } = z
+      .object({ conversation_id: z.string().uuid() })
+      .parse(await binding.json())
     const desktopSideChat = page.getByTestId('assistant-side-chat')
     await expect(desktopSideChat).toBeVisible()
+    await expect.poll(() => restored.has(sideId)).toBe(true)
+    await expect(
+      desktopSideChat.locator('textarea[data-moldy-composer-input="true"]'),
+    ).toBeEnabled()
     await desktopSideChat.getByRole('button', { name: '닫기' }).click()
+    await expect(desktopSideChat).toBeHidden()
+    await expect(desktopTrigger).toBeFocused()
     await page.setViewportSize({ width: 390, height: 844 })
     const trigger = page.getByRole('button', { name: 'AI Assistant' })
 
+    restored.clear()
     await trigger.click()
     const dialog = page.getByRole('dialog', { name: 'AI Assistant' })
     const composer = dialog.locator('textarea[data-moldy-composer-input="true"]')
+    await expect.poll(() => restored.has(sideId)).toBe(true)
     await expect(composer).toBeFocused()
     await expect
       .poll(() => dialog.evaluate((element) => getComputedStyle(element).opacity))
@@ -256,7 +279,7 @@ test.describe('Independent assistant side chat', () => {
     await expect(trigger).toBeFocused()
     expect(errors.console).toEqual([])
     expect(errors.page).toEqual([])
-    expect(errors.network).toEqual(['api_request_abort'])
+    await expect.poll(() => errors.network).toEqual([])
   })
 
   test('restores settings approval, rejects stale decisions, and commits one edit', async ({
