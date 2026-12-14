@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { checkEvidence } from './evidence.mjs'
 
 const skillDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repo = execFileSync('git', ['-C', skillDir, 'rev-parse', '--show-toplevel']).toString().trim()
@@ -158,7 +159,7 @@ async function step(name, note = '') {
     caret: 'initial',
     style: 'nextjs-portal{display:none}',
   })
-  const aria = await page.locator('body').ariaSnapshot().catch((e) => `ariaSnapshot failed: ${e}`)
+  const aria = await page.locator('body').ariaSnapshot()
   fs.writeFileSync(path.join(outDir, `${base}.aria.yml`), aria)
   appendJsonl('steps.jsonl', { step: stepNo, name, note, url: page.url(), at: new Date().toISOString() })
   console.log(`  step ${stepNo}: ${name} ${note}`)
@@ -185,16 +186,26 @@ try {
   expect(cookies).toContainEqual(expect.objectContaining({
     name: 'moldy_at', secure: true, httpOnly: true, domain: new URL(state.APP_URL).hostname,
   }))
-  result.status = 'pass'
 } catch (error) {
   exitCode = 1
-  result.status = 'fail'
   result.error = String(error?.stack ?? error)
   await step('failure').catch(() => {})
 } finally {
+  try {
+    await context.tracing.stop({ path: path.join(outDir, 'trace.zip') })
+  } catch (error) {
+    result.error ??= String(error)
+    exitCode = 1
+  }
+  try {
+    await browser.close()
+    checkEvidence(outDir)
+  } catch (error) {
+    result.error ??= String(error)
+    exitCode = 1
+  }
+  result.status = exitCode ? 'fail' : 'pass'
   result.finishedAt = new Date().toISOString()
-  await context.tracing.stop({ path: path.join(outDir, 'trace.zip') }).catch(() => {})
-  await browser.close()
   fs.writeFileSync(path.join(outDir, 'result.json'), JSON.stringify(result, null, 2))
 }
 console.log(`${result.status.toUpperCase()}  evidence: ${outDir}`)

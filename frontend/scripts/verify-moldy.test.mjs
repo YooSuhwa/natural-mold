@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import { checkEvidence } from '../../.agents/skills/verify-moldy/scripts/evidence.mjs'
 
 const frontend = fileURLToPath(new URL('../', import.meta.url))
 const relative = '.agents/skills/verify-moldy/scripts'
@@ -35,6 +36,18 @@ beforeEach(() => {
 })
 
 afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+it('retains expected console output but rejects a missing trace, page exception or HTTP 5xx', () => {
+  const consolePath = path.join(run, 'console.jsonl')
+  writeFileSync(consolePath, JSON.stringify({ type: 'error', text: '401 ()' }))
+  expect(() => checkEvidence(run)).toThrow('missing trace.zip')
+  writeFileSync(path.join(run, 'trace.zip'), 'trace')
+  expect(() => checkEvidence(run)).not.toThrow()
+  writeFileSync(consolePath, JSON.stringify({ type: 'pageerror' }))
+  expect(() => checkEvidence(run)).toThrow('page exception')
+  writeFileSync(consolePath, JSON.stringify({ type: 'http5xx', status: 503 }))
+  expect(() => checkEvidence(run)).toThrow('HTTP 503')
+})
 
 function cleanup(extra, env = {}) {
   writeFileSync(path.join(run, 'state.env'), extra, { flag: 'a' })
