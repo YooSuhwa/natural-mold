@@ -139,7 +139,7 @@ def compare_source(pages, pictures):
             if parent is None:
                 raise ValueError("Missing header parent")
             parent.remove(header)
-            pages = [pages[0], *(p[len(title):] for p in pages[1:])]
+            pages = [pages[0], *(p[len(title) :] for p in pages[1:])]
         for table in root.findall(".//{*}tbl"):
             caption = table.find("{*}caption")
             if caption is not None:
@@ -227,7 +227,13 @@ def render(index, font, pictures, fallback=None):
     if (
         not expected
         or expected != normalized("".join(visible))
-        or any(not (font.face.charToGlyph.get(ord(ch)) or (fallback and fallback.face.charToGlyph.get(ord(ch)))) for ch in expected)
+        or any(
+            not (
+                font.face.charToGlyph.get(ord(ch))
+                or (fallback and fallback.face.charToGlyph.get(ord(ch)))
+            )
+            for ch in expected
+        )
     ):
         raise ValueError("Unsupported glyph or layout")
     png = resvg_py.svg_to_bytes(
@@ -282,7 +288,9 @@ def make_pdf():
             layer = canvas.beginText(x * 0.75, h_pt - (y + h * 0.85) * 0.75)
             face = "Nanum"
             if any(not font.face.charToGlyph.get(ord(ch)) for ch in value.strip()):
-                if fallback is None or not all(fallback.face.charToGlyph.get(ord(ch)) for ch in value.strip()):
+                if fallback is None or not all(
+                    fallback.face.charToGlyph.get(ord(ch)) for ch in value.strip()
+                ):
                     raise ValueError("Unsupported mixed text")
                 face = "Symbols"
             layer.setFont(face, size * 0.75)
