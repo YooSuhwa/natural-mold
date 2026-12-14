@@ -851,12 +851,23 @@ test.describe('Document artifact viewers', () => {
     version: number,
     request: string,
     expected: string,
+    connection: 'connect' | 'reuse' = 'connect',
   ) {
     const panel = artifactViewerPanel(page, name)
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
     await expect(composer).toBeVisible({ timeout: UI_TIMEOUT_MS })
     await expect(composer).toBeEnabled({ timeout: UI_TIMEOUT_MS })
-    if (!name.endsWith('.md')) await panel.getByRole('button', { name: '이 문서로 대화' }).click()
+    if (!name.endsWith('.md')) {
+      if (connection === 'connect') {
+        await panel.getByRole('button', { name: '이 문서로 대화', exact: true }).click()
+      }
+      const connected = panel.getByRole('button', {
+        name: '대화에 연결됨 · v' + version,
+        exact: true,
+      })
+      await expect(connected).toBeVisible()
+      await expect(connected).toBeDisabled()
+    }
     const source = page.getByText('작업 문서 · ' + name + ' v' + version)
     await expect(source).toBeVisible()
     const run = await waitForAcceptedRunStart(page, setup.conversationId, () =>
@@ -1655,6 +1666,7 @@ test.describe('Document artifact viewers', () => {
           2,
           'E2E_WORKING_PRINTFORM 수정한 한글 양식을 PDF로 변환해 주세요.',
           data.title + '.pdf',
+          'reuse',
         )
         expect(pdf.toString('ascii', 0, 5)).toBe('%PDF-')
       } else {
@@ -1667,6 +1679,7 @@ test.describe('Document artifact viewers', () => {
         2,
         'E2E_WORKING_HANGUL 수정한 양식을 HWP로 변환해 주세요.',
         legacy,
+        'reuse',
       )
       expect(hwp.subarray(0, 8).toString('hex')).toBe('d0cf11e0a1b11ae1')
       await panel.getByRole('button', { name: '패널 닫기' }).click()
@@ -1702,6 +1715,7 @@ test.describe('Document artifact viewers', () => {
         1,
         'E2E_WORKING_LEGACY 이 파일을 HWPX로 변환해 주세요.',
         name,
+        'reuse',
       )
       const zip = await JSZip.loadAsync(restored)
       const xml = await requiredPart(zip, 'Contents/section0.xml').async('string')
