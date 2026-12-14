@@ -87,6 +87,7 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "rxjs": "7.8.1",
+    "saxes": "6.0.0",
     "shadcn": "^4.24.1",
     "sharp": "^0.35.6",
     "smol-toml": "^1.7.1",

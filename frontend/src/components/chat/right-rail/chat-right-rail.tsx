@@ -40,7 +40,7 @@ import { artifactKeys } from '@/lib/api/artifacts'
 import { useDocumentCopy } from '@/lib/hooks/use-document-copy'
 import { useSetArtifactFavorite } from '@/lib/hooks/use-artifact-library'
 import { cn, resolveImageUrl } from '@/lib/utils'
-import { useRailArtifact } from './use-rail-artifact'
+import { useRailArtifact } from '@/lib/hooks/use-rail-artifact'
 import {
   chatRightRailAtom,
   chatRightRailWidthAtom,

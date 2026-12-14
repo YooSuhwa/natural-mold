@@ -1,8 +1,17 @@
 import type { CSSProperties } from 'react'
-import type { WorkBook, WorkSheet } from 'xlsx'
+import { SaxesParser } from 'saxes'
 
 export type GridCell = { colSpan?: number; rowSpan?: number; skip?: boolean; style?: CSSProperties }
+type Position = { c: number; r: number }
+type Region = { s: Position; e: Position }
+type DisplayCell = { t?: string; s?: { patternType?: string; fgColor?: { rgb?: string } } }
+type SheetData = {
+  range: Region
+  merges?: Region[]
+  cellAt: (position: Position) => { address: string; cell?: DisplayCell }
+}
 type FileStyles = {
+  SheetNames: string[]
   files?: Record<string, { content?: Uint8Array }>
   Styles?: {
     CellXf?: { fontId?: number; alignment?: { horizontal?: string } }[]
@@ -16,39 +25,54 @@ function color(rgb?: string) {
     : undefined
 }
 
-function cellFonts(book: WorkBook & FileStyles) {
+function cellFonts(book: FileStyles) {
   const byAddress = new Map<string, number>()
   const bytes = book.files?.['xl/worksheets/sheet1.xml']?.content
   if (book.SheetNames.length !== 1 || !bytes || bytes.length > 2 * 1024 * 1024 || !book.Styles)
     return byAddress
   const xml = new TextDecoder().decode(bytes)
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) return byAddress
-  const doc = new DOMParser().parseFromString(xml, 'application/xml')
-  for (const cell of doc.getElementsByTagNameNS('*', 'c')) {
-    if (byAddress.size >= 10000) break
-    const ref = cell.getAttribute('r')
-    const id = cell.getAttribute('s')
-    if (ref && id && /^[0-9]{1,5}$/.test(id)) byAddress.set(ref, Number(id))
+  const parser = new SaxesParser({ xmlns: true })
+  const path: string[] = []
+  parser.on('opentag', ({ local, uri, attributes }) => {
+    const sheetNamespace =
+      uri === 'http://schemas.openxmlformats.org/spreadsheetml/2006/main' ||
+      uri === 'http://purl.oclc.org/ooxml/spreadsheetml/main'
+    path.push(sheetNamespace ? local : '')
+    if (path.length > 64) throw new Error('Nested worksheet data')
+    if (
+      local !== 'c' ||
+      path.length !== 4 ||
+      path.join('/') !== 'worksheet/sheetData/row/c' ||
+      byAddress.size >= 10000
+    )
+      return
+    const ref = attributes.r?.value
+    const id = attributes.s?.value
+    if (ref && id && /^[A-Z]{1,3}[1-9][0-9]{0,6}$/.test(ref) && /^[0-9]{1,5}$/.test(id))
+      byAddress.set(ref, Number(id))
+  })
+  parser.on('closetag', () => path.pop())
+  try {
+    parser.write(xml).close()
+  } catch {
+    byAddress.clear()
   }
   return byAddress
 }
 
 export function sheetFormat(
-  book: WorkBook & FileStyles,
-  sheet: WorkSheet,
+  book: FileStyles,
   rows: string[][],
-  utils: typeof import('xlsx').utils,
+  { range, merges: merged = [], cellAt }: SheetData,
 ) {
-  const ref = sheet['!ref']
-  if (!ref || !rows.length) return []
-  const range = utils.decode_range(ref)
+  if (!rows.length || rows.length > 200) return []
   const cols = Math.max(...rows.map((r) => r.length))
-  if (range.e.r - range.s.r + 1 !== rows.length || cols > 50 || rows.length > 200) return []
+  if (range.e.r - range.s.r + 1 !== rows.length || cols > 50) return []
   const styles = cellFonts(book)
   const grid: GridCell[][] = rows.map((_, r) =>
     Array.from({ length: cols }, (_, c) => {
-      const address = utils.encode_cell({ r: r + range.s.r, c: c + range.s.c })
-      const cell = sheet[address]
+      const { address, cell } = cellAt({ r: r + range.s.r, c: c + range.s.c })
       if (!cell) return {}
       const index = styles.get(address)
       const xf = index === undefined ? undefined : book.Styles?.CellXf?.[index]
@@ -76,7 +100,6 @@ export function sheetFormat(
       return { style }
     }),
   )
-  const merged = sheet['!merges'] ?? []
   if (merged.length > rows.length * cols) return grid
   const taken = new Set<number>()
   for (const { s, e } of merged) {
@@ -84,7 +107,16 @@ export function sheetFormat(
       left = s.c - range.s.c,
       bottom = e.r - range.s.r,
       right = e.c - range.s.c
-    if (bottom < top || right < left) continue
+    const fits = bottom < rows.length && right < cols
+    if (
+      !fits ||
+      ![top, bottom, left, right].every(Number.isSafeInteger) ||
+      top < 0 ||
+      left < 0 ||
+      bottom < top ||
+      right < left
+    )
+      continue
     const inside: number[] = []
     let valid = true
     for (let r = top; r <= bottom && valid; r++)

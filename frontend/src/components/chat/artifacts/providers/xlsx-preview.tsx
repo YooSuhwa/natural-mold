@@ -87,7 +87,8 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
             (name: unknown) => typeof name === 'string' && /^xl\/charts\/[^/]+\.xml$/i.test(name),
           )
         const nextSheets = workbook.SheetNames.map((name) => {
-          const rawRows = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], {
+          const sheet = workbook.Sheets[name]
+          const rawRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
             header: 1,
             raw: false,
             blankrows: false,
@@ -98,7 +99,16 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
             name,
             hasChart,
             rows,
-            format: sheetFormat(workbook, workbook.Sheets[name], rows, XLSX.utils),
+            format: sheet['!ref']
+              ? sheetFormat(workbook, rows, {
+                  range: XLSX.utils.decode_range(sheet['!ref']),
+                  merges: sheet['!merges'],
+                  cellAt: (position) => {
+                    const address = XLSX.utils.encode_cell(position)
+                    return { address, cell: sheet[address] }
+                  },
+                })
+              : [],
             totalRows: rawRows.length,
             totalColumns,
             truncated: rawRows.length > MAX_ROWS || totalColumns > MAX_COLUMNS,

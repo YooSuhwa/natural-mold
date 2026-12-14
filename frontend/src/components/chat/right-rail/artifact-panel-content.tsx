@@ -21,7 +21,7 @@ import type { ArtifactSummary, FileItem, MessageAttachmentBrief } from '@/lib/ty
 import { cn, resolveImageUrl } from '@/lib/utils'
 import { formatDisplayBytes } from '@/lib/utils/display-format'
 
-import { useRailArtifact } from './use-rail-artifact'
+import { useRailArtifact } from '@/lib/hooks/use-rail-artifact'
 
 interface Props {
   payload: ArtifactsPayload
