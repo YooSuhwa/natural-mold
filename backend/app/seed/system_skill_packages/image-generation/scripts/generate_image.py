@@ -11,6 +11,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
@@ -98,6 +99,7 @@ class ImageAdapter:
         aspect_ratio: str | None,
         image_size: str | None,
         timeout: float,
+        references: tuple[Path, list[str]] | None = None,
     ) -> GeneratedImage:
         raise NotImplementedError
 
@@ -187,6 +189,7 @@ class OpenAICompatibleAdapter(ImageAdapter):
         aspect_ratio: str | None,
         image_size: str | None,
         timeout: float,
+        references: tuple[Path, list[str]] | None = None,
     ) -> GeneratedImage:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
@@ -194,7 +197,23 @@ class OpenAICompatibleAdapter(ImageAdapter):
 
         selected_model = self._model_for_request(model)
 
-        if self.provider_profile != "openrouter" and _uses_images_generations(selected_model):
+        if references:
+            if self.provider_profile == "openrouter" or not _uses_images_generations(
+                selected_model
+            ):
+                raise SkillError(
+                    "EDIT_UNSUPPORTED", "This model route does not support reference edits."
+                )
+            endpoint = "images/edits"
+            headers["Content-Type"], body = _multipart(
+                *references, model=selected_model, prompt=prompt,
+                size=_image_api_size(aspect_ratio, image_size) if aspect_ratio else "auto",
+            )
+            response = _post_json(
+                f"{self.base_url}/{endpoint}", headers=headers, payload=body,
+                timeout=timeout, max_attempts=1,
+            )
+        elif self.provider_profile != "openrouter" and _uses_images_generations(selected_model):
             response = self._generate_with_images_api(
                 headers=headers,
                 prompt=prompt,
@@ -353,15 +372,63 @@ def _parse_ratio(aspect_ratio: str | None) -> tuple[float, float] | None:
     return width, height
 
 
+def _multipart(
+    root: Path, names: list[str], *, model: str, prompt: str, size: str
+) -> tuple[str, bytes]:
+    boundary = "moldy-" + uuid.uuid4().hex
+    start = f"--{boundary}\r\nContent-Disposition: form-data; ".encode()
+    parts = []
+    for key, value in (("model", model), ("prompt", prompt), ("size", size)):
+        parts.extend([start, f'name="{key}"\r\n\r\n{value}\r\n'.encode()])
+    field = "image" if len(names) == 1 else "image[]"
+    remaining = 20 * 1024 * 1024
+    for index, name in enumerate(names):
+        path = root / name
+        try:
+            if not name or Path(name).name != name or name.startswith(".") or "\\" in name:
+                raise ValueError
+            if path.is_symlink() or not path.is_file():
+                raise ValueError
+            with path.open("rb") as source:
+                data = source.read(remaining + 1)
+            remaining -= len(data)
+            if remaining < 0:
+                raise ValueError
+            if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                ext, mime = "png", "image/png"
+            elif data.startswith(b"\xff\xd8\xff"):
+                ext, mime = "jpg", "image/jpeg"
+            elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+                ext, mime = "webp", "image/webp"
+            else:
+                raise ValueError
+            if _mime_type_from_format(path.suffix.lower().lstrip(".")) != mime:
+                raise ValueError
+        except (ValueError, OSError) as exc:
+            raise SkillError(
+                "INVALID_REFERENCE",
+                "Select PNG, JPEG or WebP files in the current chat, up to 20 MiB total.",
+            ) from exc
+        parts.extend([
+            start,
+            f'name="{field}"; filename="source-{index}.{ext}"\r\n'.encode(),
+            f"Content-Type: {mime}\r\n\r\n".encode(),
+            data,
+            b"\r\n",
+        ])
+    parts.append(f"--{boundary}--\r\n".encode())
+    return f"multipart/form-data; boundary={boundary}", b"".join(parts)
+
+
 def _post_json(
     url: str,
     *,
     headers: dict[str, str],
-    payload: dict[str, Any],
+    payload: dict[str, Any] | bytes,
     timeout: float,
     max_attempts: int = _DEFAULT_HTTP_MAX_ATTEMPTS,
 ) -> dict[str, Any]:
-    body = json.dumps(payload).encode("utf-8")
+    body = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
     attempts = max(1, int(max_attempts))
     deadline = time.monotonic() + timeout
 
@@ -602,12 +669,14 @@ def generate_image(
     image_size: str | None = None,
     model: str | None = None,
     provider: str = DEFAULT_PROVIDER,
+    references: list[str] | None = None,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     prompt = prompt.strip()
     if not prompt:
         raise SkillError("EMPTY_PROMPT", "Prompt is empty.")
-    prompt = prepare_prompt(prompt)
+    if not references:
+        prompt = prepare_prompt(prompt)
 
     adapter = _adapter_for(provider)
     image = adapter.generate(
@@ -616,12 +685,14 @@ def generate_image(
         aspect_ratio=aspect_ratio,
         image_size=image_size,
         timeout=timeout,
+        references=(Path(output_dir), references) if references else None,
     )
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     ext = _extension_for(image.mime_type, image.data)
-    output_path = out_dir / f"image-{int(time.time() * 1000)}.{ext}"
-    output_path.write_bytes(image.data)
+    output_path = out_dir / f"image-{time.time_ns()}.{ext}"
+    with output_path.open("xb") as stream:
+        stream.write(image.data)
 
     return {
         "success": True,
@@ -640,6 +711,7 @@ def _json_exit(code: str, message: str) -> NoReturn:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate an image.")
     parser.add_argument("--prompt", required=True)
+    parser.add_argument("--reference", action="append")
     parser.add_argument("--provider", default=DEFAULT_PROVIDER)
     parser.add_argument("--model", default=None)
     parser.add_argument("--aspect-ratio", default=None)
@@ -654,6 +726,7 @@ def main() -> None:
     try:
         result = generate_image(
             prompt=args.prompt,
+            references=args.reference,
             output_dir=output_dir,
             aspect_ratio=args.aspect_ratio,
             image_size=args.image_size,

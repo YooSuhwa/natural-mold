@@ -344,3 +344,51 @@ def test_travel_photos_and_diagrams_are_not_replaced_by_tourist_maps() -> None:
         "An illustrated travel itinerary timeline for the airport, no guide map.",
     ):
         assert module.prepare_prompt(prompt) == prompt
+
+
+def test_edit_sends_selected_file_and_preserves_original(tmp_path, monkeypatch):
+    module = _load_script_module()
+    monkeypatch.setenv("IMAGE_API_BASE_URL", "https://image.example/v1")
+    monkeypatch.setenv("IMAGE_MODEL", "gpt-image-2.6-sunburst")
+    raw = b"\x89PNG\r\n\x1a\n" + b"example original"
+    source = tmp_path / "표지.png"
+    source.write_bytes(raw)
+    calls = []
+
+    def send(url, **kwargs):
+        calls.append((url, kwargs))
+        return {"data": [{"b64_json": "aW1hZ2UtYnl0ZXM="}]}
+
+    monkeypatch.setattr(module, "_post_json", send)
+    result = module.generate_image(
+        prompt="구도를 유지하고 하늘만 바꿔 줘", output_dir=tmp_path, references=[source.name]
+    )
+    assert source.read_bytes() == raw
+    assert Path(result["output_path"]).read_bytes() == b"image-bytes"
+    url, request = calls[0]
+    assert url == "https://image.example/v1/images/edits"
+    assert request["max_attempts"] == 1
+    assert request["headers"]["Content-Type"].startswith("multipart/form-data; boundary=")
+    assert b"gpt-image-2.6-sunburst" in request["payload"]
+    assert raw in request["payload"]
+    assert b'name="image"' in request["payload"]
+
+
+def test_edit_never_falls_back_or_sends_unrelated_files(tmp_path, monkeypatch):
+    import pytest
+
+    module = _load_script_module()
+    monkeypatch.setenv("IMAGE_API_BASE_URL", "https://image.example/v1")
+    monkeypatch.setattr(module, "_post_json", lambda *a, **kw: pytest.fail("unexpected upload"))
+    root = tmp_path / "chat"
+    root.mkdir()
+    (tmp_path / "private.png").write_bytes(b"\x89PNG\r\n\x1a\nsecret")
+    (root / "link.png").symlink_to(tmp_path / "private.png")
+    (root / "bad.png").write_bytes(b"text")
+    for name in ["../private.png", "link.png", "no.png", "bad.png", str(tmp_path / "private.png")]:
+        with pytest.raises(module.SkillError):
+            module.generate_image(prompt="수정", output_dir=root, references=[name])
+    with pytest.raises(module.SkillError):
+        module.generate_image(
+            prompt="수정", output_dir=root, model="chat-only", references=["a.png"]
+        )

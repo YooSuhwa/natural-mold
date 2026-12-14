@@ -1,7 +1,7 @@
 ---
 name: image-generation
-description: Use when the user asks to create, generate, draw, render, or make an image, illustration, thumbnail, logo, icon, scene, product mockup, or visual concept from text.
-version: 0.2.1
+description: Use for imagegen requests to create, edit or make variations of an image, illustration, thumbnail, logo, icon, scene, product mockup, or visual concept from text.
+version: 0.3.0
 ---
 
 # Image Generation
@@ -32,6 +32,12 @@ Do not pass `--model` unless the user explicitly asks for a model. By default th
 
 For documents, identify the image placement and crop before describing the subject. Preserve the user's constraints on text, logos and negative space. Keep numerical labels, comparison charts and timelines editable in the document. Never draw figures or source citations into the photograph.
 
+## Reference edits and document illustrations
+
+For a new image, proceed directly. For edits and visual variants, describe the complete desired result, explicitly preserve what must stay unchanged, and pass the source with `--reference "filename.png"`. Repeat the flag for multiple references. Only use the exact names of PNG, JPEG or WebP files available in this conversation. Do not guess missing files, read other conversations, send URLs or paste image data into chat. Ask for the missing source if necessary. The bound image endpoint must support image edits. Never silently replace an edit with a text-only generation.
+
+For a report or presentation, plan a consistent palette, subject, framing and negative space across the cover and section illustrations. Use separate prompts for distinct scenes. Use an attached diagram-design skill for diagrams with exact labels and connectors. Pass the saved filenames to the document skill. Show every generated result, including variants.
+
 ## Result
 
 The script writes the generated image into `OUTPUTS_DIR` and prints JSON including `output_path`.
@@ -41,4 +47,4 @@ After execution, show the generated image with:
 ![image](/api/conversations/<thread_id>/files/<filename>)
 ```
 
-If generation fails, summarize the error and ask for a smaller or clearer prompt when helpful.
+Report a concise error without credentials. Do not retry unless the error explicitly indicates a transient failure. Refusals and policy errors are final. Mention image model settings only for configuration errors.

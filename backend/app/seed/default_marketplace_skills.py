@@ -358,7 +358,7 @@ async def _seed_image_generation_skill(
             is_listed=True,
             name="Image Generation",
             slug="image-generation",
-            description="Generate images through a user-provided OpenAI-compatible endpoint.",
+            description="연결한 모델로 이미지를 만들고 대화 속 이미지를 수정합니다.",
             visibility="system",
             status="published",
             moderation_status="approved",
@@ -372,7 +372,7 @@ async def _seed_image_generation_skill(
         await db.flush()
     else:
         item.name = "Image Generation"
-        item.description = "Generate images through a user-provided OpenAI-compatible endpoint."
+        item.description = "연결한 모델로 이미지를 만들고 대화 속 이미지를 수정합니다."
         item.is_listed = True
         item.source_kind = "system_seed"
         item.source_external_id = "image-generation"
@@ -403,14 +403,14 @@ async def _seed_image_generation_skill(
     version = MarketplaceVersion(
         id=version_id,
         item_id=item.id,
-        version_label="0.2.1",
+        version_label="0.3.0",
         version_number=version_number,
         resource_type="skill",
         payload_kind="skill_package",
         payload={
             "kind": "package",
             "name": "image-generation",
-            "version": "0.2.1",
+            "version": "0.3.0",
             "model": "auto",
             "model_defaults": {
                 "openai_compatible": "gpt-image-2",
@@ -423,7 +423,7 @@ async def _seed_image_generation_skill(
         size_bytes=total_bytes,
         credential_requirements=IMAGE_SKILL_REQUIREMENTS,
         execution_profile=IMAGE_SKILL_EXECUTION_PROFILE,
-        release_notes="Use the image model selected for the bound endpoint when available.",
+        release_notes="이미지 편집을 지원하는 모델로 대화 속 이미지를 수정합니다.",
         source_path="image-generation",
         created_by=None,
     )
