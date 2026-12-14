@@ -34,7 +34,7 @@ from postgres_runner_runtime import (
     alembic_state,
     build_docker_env,
     build_docker_run_argv,
-    docker_ids,
+    docker_baseline_ids,
     inspect_identity,
     inspect_storage,
     lane_env,
@@ -108,7 +108,7 @@ def _run_scenario(
                 "run_root_inode": root_stat.st_ino,
             }
         )
-        before = docker_ids()
+        before = docker_baseline_ids()
         password = secrets.token_urlsafe(24)
         docker_env = build_docker_env(password)
         created = run_command(

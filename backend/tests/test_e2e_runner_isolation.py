@@ -69,6 +69,7 @@ def test_removal_preserves_every_container_present_at_cleanup(
             return subprocess.CompletedProcess(argv, 0, "id", "")
         return subprocess.CompletedProcess(argv, 0, "", "")
 
+    monkeypatch.setattr(runtime, "docker_baseline_ids", inventory)
     monkeypatch.setattr(runtime, "docker_ids", inventory)
     monkeypatch.setattr(runtime, "cleanup_container", remove)
     for module in (runtime, cleanup):

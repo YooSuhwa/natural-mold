@@ -1,5 +1,6 @@
 import { defineConfig } from '@playwright/test'
 import path from 'node:path'
+import { chromiumTrustArgs } from './scripts/portless-browser.mjs'
 
 import {
   assertIsolatedDatabaseEnvironment,
@@ -76,7 +77,8 @@ const protectedHttps = process.env.E2E_PROTECTED_HTTPS === '1'
 if (protectedHttps && (baseURL !== 'https://127.0.0.1:8443' || apiBaseURL !== baseURL || !process.env.E2E_BROWSER_WS || !process.env.NODE_EXTRA_CA_CERTS)) {
   throw new Error('Protected browser requires the isolated HTTPS runner')
 }
-const corsOrigins = protectedHttps ? baseURL : `http://localhost:${frontendPort},http://127.0.0.1:${frontendPort}`
+const portless = process.env.E2E_PORTLESS === '1'
+const corsOrigins = protectedHttps || portless ? baseURL : `http://localhost:${frontendPort},http://127.0.0.1:${frontendPort}`
 const testTimeout = Number(process.env.E2E_TEST_TIMEOUT_MS ?? '60000')
 
 if (!selectionOnly && !skipBackend) assertIsolatedDatabaseEnvironment(e2eLane, process.env)
@@ -91,6 +93,12 @@ if (
 }
 
 const runtimeWebServers = [
+  ...(portless ? [{
+    command: 'node "$MOLDY_BACKEND_SOURCE_ROOT/../scripts/portless-test.mjs"',
+    port: Number(new URL(baseURL).port),
+    reuseExistingServer: false,
+    timeout: webServerTimeout,
+  }] : []),
   ...(protectedHttps ? [{ command: 'node scripts/e2e-protected-proxy.mjs',port:8443,reuseExistingServer:false,timeout:webServerTimeout }] : []),
   ...(skipBackend
     ? []
@@ -119,7 +127,7 @@ const runtimeWebServers = [
         })),
       ]),
   {
-    command: buildFrontendWebServerCommand(apiBaseURL, frontendPort),
+    command: buildFrontendWebServerCommand(apiBaseURL, frontendPort) + (portless ? ' --hostname 127.0.0.1' : ''),
     port: frontendPort,
     reuseExistingServer: false,
     timeout: webServerTimeout,
@@ -217,6 +225,7 @@ export default defineConfig({
   ],
   use: {
     baseURL,
+    ...(portless ? { launchOptions: { args: chromiumTrustArgs(process.env.MOLDY_TEST_RUN_ROOT) } } : {}),
     ...(protectedHttps ? {connectOptions:{wsEndpoint:process.env.E2E_BROWSER_WS ?? '',exposeNetwork:'127.0.0.1'}} : {}),
     timezoneId: 'UTC',
     storageState: authStatePath,

@@ -57,6 +57,22 @@ import { collectJsonNodes, parseArguments, runIsolatedLane } from './run-e2e-lan
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 describe('E2E lane contract', () => {
+  it('enables attachment search in scripted-full without leaking it to smoke or live', () => {
+    const full = sanitizePlaywrightEnvironment('scripted', {}, 'scripted-full')
+    expect(full.DOCUMENT_READ_V2).toBe('true')
+    const inherited = { DOCUMENT_READ_V2: 'true', E2E_SELECTION_ONLY: '1' }
+    const smoke = sanitizePlaywrightEnvironment('scripted', inherited, 'scripted-smoke')
+    const live = sanitizePlaywrightEnvironment('live', inherited, 'live-manual')
+    expect(smoke.DOCUMENT_READ_V2).toBeUndefined()
+    expect(live.DOCUMENT_READ_V2).toBeUndefined()
+  })
+
+  it('permits only the standalone live list operation', () => {
+    expect(parseArguments('live', ['--list']).forwarded).toEqual(['--list'])
+    expect(() => parseArguments('live', ['--list', 'e2e/foo.spec.ts'])).toThrow()
+    expect(() => parseArguments('scripted', ['--list'])).toThrow()
+  })
+
   it('collects the AG-UI approval readiness and side chat cases', () => {
       const approval = 'ag-ui-approval-readiness.spec.ts'
       const shared = 'chat-side-chat.spec.ts'
@@ -192,7 +208,7 @@ describe('E2E lane contract', () => {
 
     expect(getPlaywrightWebServerTimeout()).toBe(180_000)
     expect(config).toContain('const webServerTimeout = getPlaywrightWebServerTimeout()')
-    expect(config.match(/timeout: webServerTimeout/g)).toHaveLength(3)
+    expect(config.match(/timeout: webServerTimeout/g)).toHaveLength(4)
   })
 
   it('validates CLI project selection only in the coordinator and trusts the worker project', () => {

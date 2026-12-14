@@ -48,6 +48,7 @@ export async function dismissWelcomeDialogs(page: Page) {
 }
 
 type ErrorCollector = {
+  expectCompletedStream(request: Request): Promise<void>
   console: string[]
   page: string[]
   network: NetworkFailureCode[]
@@ -167,7 +168,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
     },
     { auto: true },
   ],
-  errors: async ({ page }, runTest, testInfo) => {
+  errors: async ({ page }, provide, testInfo) => {
     const history = observeHistoryRecovery(API_BASE)
     const consoleErrors: { text: string; url: string }[] = []
     const successfulReads = new Map<string, number>()
@@ -181,23 +182,16 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
     const acceptedAgUiRuns = new WeakMap<Request, { physical: boolean }>()
     const navigations = new WeakMap<Request, DocumentReplacement>()
     const errors: ErrorCollector = {
-      get console() {
-        const recovered = history.conflicts
-          .filter((item) => item.requiresSnapshot && item.restored)
-          .map((item) => item.url)
-        return consoleErrors
-          .filter(({ text, url }) => {
-            const index = recovered.indexOf(url)
-            if (
-              index < 0 ||
-              text !==
-                'Failed to load resource: the server responded with a status of 409 (Conflict)'
-            )
-              return true
-            recovered.splice(index, 1)
-            return false
+      async expectCompletedStream(request) {
+        await expect
+          .poll(() => completedResponses.hasCompleted(request), {
+            message: 'Expected a complete AG-UI stream for the accepted request',
+            timeout: 15_000,
           })
-          .map((item) => item.text)
+          .toBe(true)
+      },
+      get console() {
+        return history.unexpectedConsoleErrors(consoleErrors)
       },
       page: [],
       pendingReadRecoveries: () =>
@@ -493,7 +487,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
       }
     })
 
-    await runTest(errors)
+    await provide(errors)
 
     for (const conflict of history.conflicts) {
       if (conflict.requiresSnapshot && conflict.restored) continue

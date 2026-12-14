@@ -4407,9 +4407,13 @@
           "name": "웹 검색",
           "description": "웹에서 관련 자료를 찾아요."
         },
+        "test_skill_draft": {
+          "name": "스킬 초안 시험 실행",
+          "description": "격리된 환경에서 스킬 초안을 실행해 동작을 확인해요."
+        },
         "finalize_skill": {
           "name": "스킬 저장",
-          "description": "초안을 저장해 스킬을 만들거나 기존 스킬을 업데이트해요."
+          "description": "초안을 검토한 뒤 새 스킬로 저장하거나 기존 스킬에 변경 사항을 적용해요."
         },
         "execute_in_skill": {
           "name": "스킬 실행",

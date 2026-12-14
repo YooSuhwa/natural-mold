@@ -114,7 +114,7 @@ async function docxMarketplaceItem(request: APIRequestContext): Promise<Record<s
   return item
 }
 
-async function installDocxSkill(request: APIRequestContext, csrfHeaders: CsrfHeaders) {
+export async function installDocxSkill(request: APIRequestContext, csrfHeaders: CsrfHeaders) {
   const item = await docxMarketplaceItem(request)
   const installed = await apiPostJson(
     request,
@@ -215,6 +215,48 @@ export async function sendMessageForRun(
   return waitForAcceptedRunStart(page, conversationId, () => sendMessage(page, text))
 }
 
+export async function expectPlainScriptedReply(
+  page: Page,
+  request: APIRequestContext,
+  conversationId: string,
+  runId: string,
+): Promise<void> {
+  const reply = await expectSavedScriptedReply(
+    page,
+    request,
+    conversationId,
+    runId,
+    'E2E scripted document model is ready.',
+  )
+  await expect(reply.locator('[data-chat-streaming="true"]')).toHaveCount(0)
+  await expect(reply.getByTestId('run-summary')).toHaveCount(0)
+}
+
+export async function expectSavedScriptedReply(
+  page: Page,
+  request: APIRequestContext,
+  conversationId: string,
+  runId: string,
+  text: string,
+) {
+  const reply = page.locator('[data-moldy-message-role="assistant"]').last()
+  await expect(reply.getByText(text, { exact: true })).toBeVisible()
+  await expect
+    .poll(async () => {
+      const messageId = await reply.getAttribute('data-moldy-message-id')
+      if (!messageId) return null
+      const links = await apiGetJson(
+        request,
+        `${API_BASE}/api/conversations/${conversationId}/run-message-links?message_id=${encodeURIComponent(messageId)}`,
+      )
+      return records(links, 'Run message links')
+        .filter((link) => link.message_id === messageId)
+        .map((link) => link.run_id)
+    })
+    .toEqual([runId])
+  return reply
+}
+
 export async function waitForActiveRun(
   request: APIRequestContext,
   conversationId: string,
@@ -235,30 +277,6 @@ export async function waitForActiveRun(
     )
     .toMatch(/queued|running|interrupted/)
   return runId
-}
-
-export async function expectPlainReplyForRun(
-  page: Page,
-  request: APIRequestContext,
-  conversationId: string,
-  runId: string,
-) {
-  const reply = page.locator('[data-moldy-message-role="assistant"]').last()
-  await expect(reply.getByText('E2E scripted document model is ready.', { exact: true })).toBeVisible()
-  await expect.poll(async () => {
-    const id = await reply.getAttribute('data-moldy-message-id')
-    if (!id) return null
-    const links = records(
-      await apiGetJson(
-        request,
-        `${API_BASE}/api/conversations/${conversationId}/run-message-links?message_id=${encodeURIComponent(id)}`,
-      ),
-      'message links',
-    )
-    return links.find((link) => link.message_id === id)?.run_id
-  }).toBe(runId)
-  await expect(reply.locator('[data-chat-streaming="true"]')).toHaveCount(0)
-  await expect(reply.getByTestId('run-summary')).toHaveCount(0)
 }
 
 export async function waitForRunStatus(

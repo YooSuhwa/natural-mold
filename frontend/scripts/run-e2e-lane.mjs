@@ -33,6 +33,8 @@ export function parseArguments(lane, rawArguments) {
         throw new Error('Duplicate Playwright execution policy override.')
       }
       consumedPolicy.add(argument)
+    } else if (lane === 'live' && argument === '--list' && arguments_.length === 1) {
+      forwarded.push(argument)
     } else if (argument.startsWith('-')) {
       throw new Error('Only --workers=1 and --retries=0 execution options are accepted.')
     } else {
@@ -82,7 +84,8 @@ function runResourceFreeLiveList(project, forwarded) {
   const environment = buildLaneEnvironment(
     'live',
     {
-      ...process.env,
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
       E2E_LLM_BASE_URL: 'http://127.0.0.1:1/v1',
       E2E_LLM_API_KEY: 'selection-only',
       E2E_LLM_MODEL: 'selection-only',

@@ -5,7 +5,7 @@
 Living record of Playwright E2E coverage across Moldy's feature surface.
 Update this whenever you add/change a spec or ship a user-facing feature.
 
-The scripted `ag-ui-history-pagination.spec.ts` opens 11-, 50- and 100-turn private conversations, loads earlier pages, searches the full conversation and sends another turn from the bottom. The Rooms browser scenarios cover independent room and thread read positions, restoration and membership changes. [Rooms acceptance plan](exec-plans/active/projects-rooms.md)
+The scripted `ag-ui-history-pagination.spec.ts` opens 11-, 50- and 100-turn private conversations, verifies page cursors and restores earlier turns even when the window regains focus during loading, searches the full conversation and sends another turn from the bottom. The Rooms browser scenarios cover independent room and thread read positions, restoration and membership changes. [Rooms acceptance plan](exec-plans/active/projects-rooms.md)
 
 
 > Goal: every feature that *can* be tested end-to-end has a real E2E test.
@@ -27,6 +27,38 @@ bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
 bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full \
   --manifest .omo/evidence/project-restart-consolidated-roadmap/full-regression-r1.json
 ```
+
+Local scripted and live commands start a private Portless proxy at
+`https://e2e-<run-id>.moldy.localhost:<port>`. Use the printed URL for this
+run only. The frontend, API and proxy ports are selected together, recorded
+in the manifest and checked on cleanup. The live provider egress proxy stays
+separate. Each run issues an ephemeral certificate and pins its server key in
+Chromium. No administrator access, global trust installation or shared dev
+server is required. Browser tests verify a Secure HttpOnly session over Portless.
+The local gateway forwards `/hooks` to the API so the displayed workflow
+webhook and the external caller use the same HTTPS origin.
+
+CI defaults to fixed ports. Use `E2E_PORTLESS=1` to opt in there or
+`E2E_PORTLESS=0` locally for the fixed-port lane. Protected browser projects
+always use their dedicated HTTPS runner. For interactive verification with
+private PostgreSQL binaries and a scripted model, follow the
+[verify-moldy skill](../.agents/skills/verify-moldy/SKILL.md).
+
+E2E and PostgreSQL runners can overlap. The startup preservation check excludes
+only disposable peers with both a runner name (`moldy-{e2e,pg,browser,inbox}-`
+and a 24-character hex run ID) and a 64-character hex owner label. Those peers
+can finish independently. Any other pre-existing container that disappears
+still fails `foreign_containers_preserved`. Before provisioning, if a short-lived
+document or OpenFGA test job is present, the runner polls up to 20 times at
+half-second intervals. Jobs still present in the final snapshot are protected.
+Each removal requires the exact
+container ID and this run's owner token. Independent `verify-moldy` runs use
+local PostgreSQL binaries and can run alongside E2E.
+
+The scripted-full project enables `DOCUMENT_READ_V2` for the API and workers
+so the composer can search attachments from other conversations. The attachment
+spec checks the capability before exercising the picker. This does not enable
+other protected document features or change the application defaults.
 
 Manifest filenames must be new (the runner refuses to overwrite evidence).
 The runner creates/migrates an owned PostgreSQL database, builds/starts isolated
@@ -96,7 +128,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
 - **Scripted lane:** a throwaway backend plus the seeded `e2e_scripted` model.
   Chat flows run a real start→stream→create turn deterministically with **no LLM
   API key** (the scripted model is keyless — `credential_resolution` bypasses it).
-- **Live lane:** uses frontend/backend `3200/8201`, a separate
+- **Live lane:** uses dynamic ports locally (fixed mode `3200/8201`), a separate
   `moldy_e2e_live` or `moldy_e2e_live_*` database, all three `E2E_LLM_*` values,
   and only its fixed compatible scenarios. It is never a substitute for the scripted
   regression lane.
@@ -133,27 +165,36 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
 | Session bootstrap | — | `auth` | `e2e/global-setup.mjs` (API login) | ✅ infra |
 | Signup / onboarding / login / logout UI | `(auth)/login`, `(auth)/register` | `auth` | `auth` | ✅ |
 | Profile personalization | `/settings` | `auth` | `profile-personalization` | ✅ name/initials/color/reset + avatar upload/render/delete |
-| Dashboard / static pages | `/`, `/tools`, `/models`, `/usage` | — | `smoke` | 🟦 |
+| Dashboard / static pages | `/`, `/tools`, `/models`, `/usage` | — | `smoke` | 🟦 checks the active organization and company for single and multiple memberships |
+| Approval inbox | `/approvals` | pending approvals | `design-baseline` | ✅ live inbox and two pending requests in both languages and themes |
+| Workflow rejection, cancellation and webhook | workflow runs | workflows, approvals | `workflow-inquiry`, `workflow-starts` | ✅ confirms rejection, checks audit records and uses the public webhook through Portless |
 | Agent creation pages | `/agents/new{,/manual,/template,/conversational}` | `agents`, `builder` | `smoke` | 🟦 |
-| Conversational builder (real flow) | `/agents/new/conversational` | `builder` | `builder` | ✅ |
+| Conversational builder (real flow) | `/agents/new/conversational` | `builder` | `builder`, `builder-ag-ui` | ✅ verifies each approval stream through final approval and recovery from failed status lookups |
 | Agent settings — system prompt edit | `/agents/[id]/settings` | `agents` | `agent-settings` | ✅ |
+| Manual creation — runtime policy | `/agents/new/manual` | `agents` | `agent-settings` | ✅ checks the selection before and after visiting the visual panel and the saved policy |
 | Attach sub-agent | `/agents/[id]/settings` | `agent_subagents` | `agent-settings` | ✅ |
 | Attach skill | `/agents/[id]/settings` | `agent_skills` | `agent-settings` | ✅ |
 | Attach tool | `/agents/[id]/settings` | `agent_tools` | `agent-settings` | ✅ |
 | Attach MCP tool | `/agents/[id]/settings` | `agent_mcp_tools` | `agent-mcp-attachment` | ✅ local MCP discovery, attach/reload/detach |
+| MCP App refresh and revocation | chat | MCP bindings, public tool calls | `chat-mcp-apps` | ✅ checks widget removal, denied private reads and a tool record with redacted inputs and results after server deletion |
 | **Subagent delegation run** | chat | `agents`, agent-runtime | `chat-langgraph-v3` | ✅ |
 | Chat run lifecycle | `/agents/[id]/conversations/[cid]` | `conversation_runs` | `chat-run-lifecycle` | ✅ |
 | Chat navigator + sort/view | sidebar | `conversations` | `chat-navigator`, `chat-navigator-live`, `smoke` | ✅ |
-| Draft conversation | `/conversations/new` | `conversations` | `draft-conversation` | ✅ |
+| Draft conversation | `/conversations/new` | `conversations` | `draft-conversation-langgraph-v3` | ✅ checks the saved reply before navigating back or opening a fresh draft |
+| Markdown export and search | chat | `conversation_messages` | `chat-export-search` | ✅ checks both downloaded prompts and the exact match count |
+| Archived chat history | chat | `conversation_messages` | `chat-compaction` | ✅ waits for the reply to be marked read, then checks read-only history before and after reload and a follow-up |
+| Assistant focus | agent settings | private Assistant conversation | `assistant-side-chat` | ✅ uses separate agents for each case, waits for the recovered reply to finish and checks the mobile composer and focus return on both layouts |
+| Rich chat reply | chat | `conversation_messages` | `chat-transcript-stability` | ✅ checks prompt continuity, formatted content and a decoded image before and after reload |
 | Token usage hover | chat | `conversation_messages` | `chat-token-usage`, `chat-langgraph-v3` | ✅/🟨 |
 | Document artifacts | chat | `artifacts` | `document-artifact-viewers` | ✅ |
-| Branching (regenerate/edit) + feedback + multi-turn | chat | `conversation_branches`, `feedback` | `chat-interactions` | ✅ |
-| Selected-text quotes and side chat | chat | `conversation_side_chats`, `conversation_runs` | `chat-side-chat` | ✅ source/comment preview, independent side run, main draft isolation, return to main, save/reopen/reload, tablet/mobile draft preservation; focused scripted run 2026-09-10 |
+| Branching (regenerate/edit) + feedback + multi-turn | chat | `conversation_branches`, `feedback` | `chat-interactions`, `chat-langgraph-v3-regressions` | ✅ checks the displayed reply's run ID after switching branches and reloading |
+| Selected-text quotes and side chat | chat | `conversation_side_chats`, `conversation_runs` | `chat-side-chat` | ✅ numbered quotes with source text, comment preview, independent side run, return to main, save/reopen/reload, tablet/mobile draft preservation |
 | Message attachments (upload on send) | chat | `uploads` | `message-attachments` | ✅ |
 | HITL tool approval (approve / reject) | chat | `conversation_messages` | `document-artifact-viewers` (approve), `hitl-approval` (reject) | ✅ |
 | Credentials (user) | `/credentials` | `credentials` | `credentials` | ✅ (create only) |
-| Skills | `/skills` | `skills` | `skills-management` | ✅ (create only) |
-| Tools | `/tools` | `tools` | `tools-catalog` | ✅ (create only) |
+| Skills | `/skills` | `skills` | `skills-management`, `skill-export` | ✅ text skill creation and source, named row selection, bulk deletion and versioned package download |
+| Skill builder approvals | chat | `skills` | `skill-builder-chat` | ✅ separate approvals for draft tests and saving, session consent, replay and source conflicts |
+| Tools | `/tools` | `tools` | `tools-catalog` | ✅ creates an HTTP tool from the localized catalog |
 | Models (discover/ranking/test/fallback) | `/models` | `models` | `models-discover`, `model-ranking`, `model-test`, `model-fallback` | 🟨 |
 | MCP registry / wizard / health | `/mcp-servers` | `mcp`, `health` | `mcp-registry`, `mcp-server-wizard`, `health-check` | ✅/🟨 |
 | MCP Atlassian OAuth | `/mcp-servers` | `mcp` | `manual-atlassian-oauth` | 🔒 |
@@ -161,7 +202,7 @@ after the i55 migration. Provider-side policy refusal was not observed in this c
 | Schedules / triggers | `/agents/[id]/settings` (schedule tab) | `triggers` | `agent-triggers` | ✅ (create + render) |
 | Live LLM instruction quality | chat | `conversation_runs`, agent-runtime | `agent-live-quality` | ✅ exact marker + required Korean terms, persisted and rendered |
 | Public share link | `/shared/[id]` | `shares` | `share-link` | ✅ |
-| Marketplace browse + install/update | `/marketplace` | `marketplace` | `marketplace`, `marketplace-install-lifecycle` | ✅ catalog install + credential setup recovery + dirty overwrite |
+| Marketplace browse + install/update | `/marketplace` | `marketplace` | `marketplace`, `marketplace-install-lifecycle` | ✅ fresh member install and Open link, credential setup recovery, new-copy default and explicit overwrite |
 | Marketplace publish/moderation | `/`, `/mcp-servers`, `/settings/marketplace-admin` | `marketplace` | `marketplace-publish-moderation` | ✅ Agent publish/approve, MCP publish/disable, member denial |
 | Memory controls | `/settings/memory` | `memory` | `memory-controls` | ✅ |
 | Agent API deployment | `/settings/agent-api` | `agent_api` | `agent-api` | ✅ |

@@ -228,9 +228,9 @@ test('configures a needs-setup install and safely overwrites a dirty update', as
     await expect(page.getByRole('button', { name: '업데이트 검토', exact: true })).toBeVisible()
     await page.getByRole('button', { name: '업데이트 검토', exact: true }).click()
     const updateDialog = page.getByRole('dialog', { name: `${name} 업데이트` })
-    const safeDefault = updateDialog.getByRole('radio', { name: /새 복사본으로 설치/ })
+    const safeDefault = updateDialog.getByRole('radio', { name: '새 복사본으로 설치', exact: true })
     await expect(safeDefault).toBeChecked()
-    await updateDialog.getByRole('radio', { name: /내 변경 사항 덮어쓰기/ }).check()
+    await updateDialog.getByRole('radio', { name: '내 변경 사항 덮어쓰기', exact: true }).check()
     const updateResponse = page.waitForResponse(
       (response) =>
         response.url().endsWith(`/api/marketplace/installations/${installationId}/update`) &&

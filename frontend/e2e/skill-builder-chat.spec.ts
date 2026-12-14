@@ -136,7 +136,11 @@ test.describe('skill builder chat', () => {
     await expect(rail.getByTestId('builder-status-rows')).toBeVisible({ timeout: 15_000 })
 
     await sendMessage('E2E_SKILL_BUILDER_TEST run=1')
-    await expect(page.getByText('승인이 필요합니다').last()).toBeVisible({ timeout: 45_000 })
+    await expect(
+      page
+        .getByRole('group', { name: '도구 사용 승인이 필요합니다', exact: true })
+        .getByText('스킬 초안 시험 실행', { exact: true }),
+    ).toBeVisible({ timeout: 45_000 })
     const consent = page.getByTestId('approval-session-consent').last()
     await expect(consent).toBeVisible()
     await consent.check()

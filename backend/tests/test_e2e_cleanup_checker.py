@@ -1296,3 +1296,16 @@ def test_validate_live_absence_accepts_bound_non_listener(monkeypatch: pytest.Mo
         payload = _configure_live_absence_probe(monkeypatch, port)
 
         lifecycle.validate_live_absence(payload)
+
+
+@pytest.mark.parametrize("field", ["frontend_port", "backend_port", "portless_port"])
+def test_portless_receipt_binds_each_listener_to_run_id(tmp_path: Path, field: str) -> None:
+    from e2e_runner_contract import portless_ports
+
+    payload = _manifest(tmp_path)
+    web, api, proxy = portless_ports(str(payload["run_id"]))
+    payload.update(frontend_port=web, backend_port=api, portless_port=proxy)
+    validate_payload(payload, repository_root=tmp_path)
+    payload[field] = 9999
+    with pytest.raises(ManifestValidationError, match="ports"):
+        validate_payload(payload, repository_root=tmp_path)

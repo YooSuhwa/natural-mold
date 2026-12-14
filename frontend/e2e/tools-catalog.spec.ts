@@ -59,9 +59,9 @@ test.describe('Tools catalog', () => {
 
     await page.goto('/tools')
 
-    const tool = page.getByRole('button', { name: /HTTP 요청 보내기/ })
-    await expect(tool).toBeVisible()
-    await tool.click()
+    const httpRequest = page.getByRole('button', { name: /HTTP 요청 보내기/ })
+    await expect(httpRequest).toBeVisible()
+    await httpRequest.click()
 
     await expect(page.getByRole('heading', { name: '새 HTTP 요청 보내기' })).toBeVisible()
     await page.getByLabel(/이름/).fill('Webhook')

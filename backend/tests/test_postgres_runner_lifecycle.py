@@ -192,7 +192,7 @@ def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(
     container_id = "a" * 64
     captured_owner: list[OwnedContainer] = []
     monkeypatch.setattr(postgres_test_runner, "start_process_scope", lambda: None)
-    monkeypatch.setattr(postgres_test_runner, "docker_ids", lambda: {"foreign"})
+    monkeypatch.setattr(postgres_test_runner, "docker_baseline_ids", lambda: {"foreign"})
     monkeypatch.setattr(postgres_runner_cleanup, "process_groups_stopped", lambda: True)
     monkeypatch.setattr(postgres_test_runner, "build_docker_env", lambda _password: {})
     monkeypatch.setattr(
@@ -270,7 +270,7 @@ def test_cleanup_failure_overrides_child_success(monkeypatch, tmp_path: Path) ->
             "child_exit_code": 0,
         },
     )
-    monkeypatch.setattr(postgres_test_runner, "docker_ids", lambda: {"foreign"})
+    monkeypatch.setattr(postgres_test_runner, "docker_baseline_ids", lambda: {"foreign"})
     monkeypatch.setattr(postgres_test_runner, "build_docker_env", lambda _password: {})
     monkeypatch.setattr(
         postgres_test_runner,
@@ -301,7 +301,7 @@ def test_cleanup_failure_overrides_child_success(monkeypatch, tmp_path: Path) ->
 def test_second_signal_during_cleanup_is_deferred_until_all_cleanup_finishes(monkeypatch) -> None:
     cleanup_steps: list[str] = []
     monkeypatch.setattr(postgres_test_runner, "start_process_scope", lambda: None)
-    monkeypatch.setattr(postgres_test_runner, "docker_ids", lambda: {"foreign"})
+    monkeypatch.setattr(postgres_test_runner, "docker_baseline_ids", lambda: {"foreign"})
     monkeypatch.setattr(postgres_runner_cleanup, "docker_ids", lambda: {"foreign"})
     monkeypatch.setattr(postgres_test_runner, "build_docker_env", lambda _password: {})
 

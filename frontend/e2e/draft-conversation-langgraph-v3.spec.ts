@@ -1,7 +1,7 @@
 import { userMessageBubble } from './message-bubble'
 import { test, expect, API_BASE, apiDeleteOk, apiGetJson, failWithBody, isRecord } from './fixtures'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expectPlainReplyForRun, sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import { expectPlainScriptedReply, sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
 import { readAgUiRunInput, waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 
 interface ConversationRow {
@@ -927,7 +927,8 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       })
       expect(accepted.conversationId).toBe(promotedConversationId)
       await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
-      await expectPlainReplyForRun(page, request, promotedConversationId, accepted.runId)
+      await expectPlainScriptedReply(page, request, promotedConversationId, accepted.runId)
+      await errors.expectCompletedStream(accepted.request)
 
       await page.goBack()
       await expect(page).toHaveURL(
@@ -1049,6 +1050,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
         ),
         page.getByRole('button', { name: '새 채팅', exact: true }).first().click(),
       ])
+      expect(detached).toBe(accepted.request)
       expect(detached.failure()?.errorText).toBe('net::ERR_ABORTED')
       await page.waitForURL(`**/agents/${setup.parentAgentId}/conversations/new`)
       await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible()

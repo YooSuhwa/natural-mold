@@ -1,6 +1,6 @@
 import { API_BASE, apiPostJson, expect, isRecord, test } from './fixtures'
 import { text as streamText } from 'node:stream/consumers'
-import { expectPlainReplyForRun, sendMessageForRun, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import { expectPlainScriptedReply, sendMessageForRun, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
 
 test.describe('Chat export + in-conversation search (G5/G6)', () => {
   test('export downloads a markdown file and search finds a match', async ({ page, request }) => {
@@ -31,7 +31,7 @@ test.describe('Chat export + in-conversation search (G5/G6)', () => {
     for (const text of prompts) {
       const runId = await sendMessageForRun(page, conversationId, text)
       await waitForRunStatus(request, conversationId, runId, 'completed')
-      await expectPlainReplyForRun(page, request, conversationId, runId)
+      await expectPlainScriptedReply(page, request, conversationId, runId)
     }
 
     const row = page.locator(
@@ -52,7 +52,7 @@ test.describe('Chat export + in-conversation search (G5/G6)', () => {
     await page.keyboard.press('ControlOrMeta+f')
     const overlay = page.getByRole('search')
     await expect(overlay).toBeVisible({ timeout: 10_000 })
-    await overlay.getByRole('textbox').fill('E2E')
-    await expect(overlay.getByText(/^\d+\/[2-9]\d*$/)).toBeVisible({ timeout: 10_000 })
+    await overlay.getByRole('textbox').fill('회의')
+    await expect(overlay.getByText('1/2', { exact: true })).toBeVisible({ timeout: 10_000 })
   })
 })

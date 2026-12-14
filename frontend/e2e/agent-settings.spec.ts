@@ -310,19 +310,27 @@ test.describe('Agent settings — edit & attach', () => {
     try {
       await page.goto('/agents/new/manual')
       await page.getByPlaceholder('에이전트 이름').fill(name)
-      await page.locator('summary').filter({ hasText: '실행 동작 고급 설정' }).click()
-      const runtimeSettings = page
+      const form = page.getByRole('tabpanel', { name: '폼', exact: true })
+      const advanced = form.locator('details').filter({ hasText: '실행 동작 고급 설정' })
+      const openAdvanced = async () => {
+        await expect(advanced).toBeVisible()
+        if ((await advanced.getAttribute('open')) === null) await advanced.locator('summary').click()
+        await expect(advanced).toHaveJSProperty('open', true)
+      }
+      await openAdvanced()
+      const runtimeSettings = form
         .getByRole('heading', { name: '실행 동작' })
         .locator('xpath=ancestor::section[1]')
       await runtimeSettings.getByRole('button', { name: '직접 설정', exact: true }).click()
-      await runtimeSettings.getByRole('button', { name: '검토만', exact: true }).click()
+      const inspect = runtimeSettings.getByRole('button', { name: '검토만', exact: true })
+      await inspect.click()
+      await expect(inspect).toHaveAttribute('aria-pressed', 'true')
 
       await page.getByRole('tab', { name: '비주얼', exact: true }).click()
+      await expect(page.getByRole('tabpanel', { name: '비주얼', exact: true })).toBeVisible()
       await page.getByRole('tab', { name: '폼', exact: true }).click()
-      await page.locator('summary').filter({ hasText: '실행 동작 고급 설정' }).click()
-      await expect(
-        runtimeSettings.getByRole('button', { name: '검토만', exact: true }),
-      ).toHaveAttribute('aria-pressed', 'true')
+      await openAdvanced()
+      await expect(inspect).toHaveAttribute('aria-pressed', 'true')
 
       await page.getByRole('button', { name: '저장', exact: true }).click()
       await expect(page).toHaveURL(/\/agents\/[^/]+\/settings$/)

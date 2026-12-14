@@ -369,7 +369,7 @@ async def test_approval_resume_cannot_add_child_control_to_untracked_run(
         assert all(item.run_id not in {untracked_id, resumed_id} for item in page.items)
 
 
-async def test_child_authorization_and_owned_event_insert_lock_conversation_first(
+async def test_child_access_check_and_owned_event_insert_lock_conversation_first(
     children: Children, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.chat_recovery.fence import RunOwnershipLost, claim_run_owner, run_fence_scope
