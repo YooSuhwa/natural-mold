@@ -1,0 +1,232 @@
+"""Review and release a file produced by a single-use, offline studio container."""
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import io
+import json
+import re
+import tempfile
+import zipfile
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from defusedxml import ElementTree
+from pydantic import Field
+
+from app.authz.org_context import OrgContext
+from app.config import settings
+from app.database import async_session, tenant_session
+from app.schemas.document_editing import MAX_EDIT_BYTES, EditorInput, Sha256
+from app.services import verified_skill
+from app.services.artifacts import (
+    document_engine,
+    document_properties,
+    hangul,
+    office_checks,
+    office_fields,
+)
+from app.services.document_studio import SKILLS, sources
+from app.services.document_studio.sources import AuthorReceipt, SourceError
+
+
+class Project(EditorInput):
+    studio: Literal[2]
+    kind: Literal["hwpx", "xlsx", "pptx"]
+    title: str = Field(pattern=r"^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 _()-]{0,79}$")
+    program: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}\.py$")
+    inputs: list[str] = Field(default_factory=list, max_length=64)
+    review: Sha256 | None = None
+
+
+def program(path: Path) -> bytes:
+    if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+        raise SourceError("작업 폴더 안의 제작 코드를 확인해 주세요.")
+    with path.open("rb") as file:
+        data = file.read(512 * 1024 + 1)
+    if not 0 < len(data) <= 512 * 1024:
+        raise SourceError("제작 코드가 비어 있거나 실행 용량을 초과했습니다.")
+    return data
+
+
+def strip_printer_settings(data: bytes) -> bytes:
+    """Remove the optional printer profile shipped by the default slide template."""
+    filename = "ppt/printerSettings/printerSettings1.bin"
+    with zipfile.ZipFile(io.BytesIO(data)) as package:
+        if filename not in package.namelist():
+            return data
+        if (
+            len(package.infolist()) > 2000
+            or sum(i.file_size for i in package.infolist()) > 64 * 1024**2
+        ):
+            raise ValueError("Oversized presentation")
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w") as clean:
+            for entry in package.infolist():
+                if entry.filename == filename:
+                    continue
+                content = package.read(entry)
+                if entry.filename == "ppt/_rels/presentation.xml.rels":
+                    content = re.sub(
+                        rb'<Relationship [^>]*Type="[^"]+/printerSettings" '
+                        rb'Target="printerSettings/printerSettings1.bin"\s*/>',
+                        b"",
+                        content,
+                    )
+                elif entry.filename == "[Content_Types].xml":
+                    content = re.sub(
+                        rb'<Default Extension="bin" ContentType="[^"]+printerSettings"\s*/>',
+                        b"",
+                        content,
+                    )
+                clean.writestr(entry, content)
+    return output.getvalue()
+
+
+def inspect(data: bytes, kind: str) -> tuple[bytes, dict]:
+    if not 0 < len(data) <= MAX_EDIT_BYTES:
+        raise ValueError
+    if kind == "hwpx":
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = archive.namelist()
+            if (
+                len(names) != len(set(names))
+                or len(names) > 2000
+                or any(
+                    n.startswith("/")
+                    or ".." in n.split("/")
+                    or "\\" in n
+                    or n.lower().endswith((".exe", ".js", ".ole", ".bin"))
+                    for n in names
+                )
+            ):
+                raise ValueError
+        root, parts = hangul.section(data)
+        if not root.findall("{*}p"):
+            raise ValueError
+        stats = {
+            "paragraphs": len(root.findall("{*}p")),
+            "tables": len(root.findall(".//{*}tbl")),
+            "pictures": len(root.findall(".//{*}pic")),
+            "characters": sum(
+                len("".join(node.itertext()).strip()) for node in root.findall(".//{*}t")
+            ),
+        }
+        return document_properties.hangul(data, parts["version.xml"]), stats
+    if kind == "pptx":
+        data = strip_printer_settings(data)
+    parts = office_checks.read_package(data)
+    if b"macroEnabled" in parts["[Content_Types].xml"] or any(
+        "/activeX/" in name or "/externalLinks/" in name for name in parts
+    ):
+        raise ValueError
+    if kind == "pptx":
+        slides = office_fields.slides(parts, kind)
+        if not slides:
+            raise ValueError
+        for name, payload in parts.items():
+            if name.startswith("ppt/embeddings/"):
+                if not name.endswith(".xlsx"):
+                    raise ValueError
+                office_checks.read_package(payload)
+        stats = {"slides": len(slides)}
+    else:
+        sheets = ElementTree.fromstring(parts["xl/workbook.xml"]).findall(".//{*}sheet")
+        cells = formulas = uncached = 0
+        for name, content in parts.items():
+            if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", name):
+                for cell in ElementTree.fromstring(content).findall(".//{*}c"):
+                    cells += 1
+                    if cell.get("t") == "e":
+                        raise SourceError("계산 오류가 있는 셀을 수정해 주세요.")
+                    if cell.find("{*}f") is not None:
+                        formulas += 1
+                        uncached += not cell.findtext("{*}v")
+        if not sheets or not cells:
+            raise ValueError
+        stats = {"sheets": len(sheets), "cells": cells, "formulas": formulas, "uncached": uncached}
+    stats["charts"] = sum(bool(re.fullmatch(r"(xl|ppt)/charts/chart\d+\.xml", n)) for n in parts)
+    return document_properties.office(data, parts), stats
+
+
+def check(data: bytes, name: str, receipt: AuthorReceipt):
+    if name != receipt.name or hashlib.sha256(data).hexdigest() != receipt.digest:
+        raise ValueError("Different output")
+    inspect(data, receipt.kind)
+
+
+def review_key(cid: UUID, receipt: AuthorReceipt) -> str:
+    if not settings.jwt_secret:
+        raise SourceError("검토 서명 설정이 필요합니다.")
+    message = f"studio-review:{cid}:{receipt.model_dump_json()}".encode()
+    return hmac.digest(settings.jwt_secret.encode(), message, "sha256").hex()
+
+
+def review_file(cid: UUID, work: Path, data: bytes, receipt: AuthorReceipt) -> str:
+    key = review_key(cid, receipt)
+    with tempfile.NamedTemporaryFile(dir=work) as tmp:
+        tmp.write(data)
+        tmp.flush()
+        Path(tmp.name).replace(work / (key + ".preview"))
+    return key
+
+
+async def create(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, job: Project) -> str:
+    if SKILLS[slug] != job.kind or not document_engine.enabled("studio"):
+        raise SourceError("원본 스킬 전용 실행 환경을 확인해 주세요.")
+    names = set(job.inputs)
+    if len(names) != len(job.inputs) or any(
+        not re.fullmatch(r"[^/\\\x00-\x1f]{1,180}\.(xlsx|hwpx|pptx|png|jpe?g|csv|txt|md)", n, re.I)
+        for n in names
+    ):
+        raise SourceError("같은 대화에서 만든 입력 파일의 이름과 확장자를 확인해 주세요.")
+    work = root / ".moldy-work"
+    code = await asyncio.to_thread(program, work / job.program)
+    pinned = document_engine.image("studio")
+    async with tenant_session(ctx, maker=async_session) as db:
+        refs, raw = await sources.read_inputs(db, ctx, cid, names, lock=False)
+    name = job.title + "." + job.kind
+    if job.review:
+        path = work / (job.review + ".preview")
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_EDIT_BYTES:
+            raise SourceError("검토본을 찾을 수 없습니다. review를 빼고 다시 검사하세요.")
+        data = await asyncio.to_thread(path.read_bytes)
+        stats = None
+    else:
+        assets = {n: base64.b64encode(blob).decode() for n, blob in raw.items()}
+        result = await document_engine.run("author", job.kind, "studio", code, assets=assets)
+        if result.startswith(b"DIAGNOSTIC\n"):
+            raise SourceError(
+                "격리 실행 오류 (출력은 참고 자료) " + result[11:1411].decode(errors="replace")
+            )
+        data, stats = await asyncio.to_thread(inspect, result, job.kind)
+    receipt = AuthorReceipt(
+        studio_receipt=2,
+        name=name,
+        kind=job.kind,
+        sources=refs,
+        image=pinned,
+        digest=hashlib.sha256(data).hexdigest(),
+        program=hashlib.sha256(code).hexdigest(),
+    )
+    if not job.review:
+        if job.kind == "hwpx" and stats is not None:
+            pages = json.loads(await document_engine.run("layout", job.kind, "studio", data))
+            stats["rendered_pages"] = len(pages)
+            stats["check_sparse"] = [p["page"] for p in pages if p["check_sparse"]]
+            stats["pages"] = pages[:20]
+        key = await asyncio.to_thread(review_file, cid, work, data, receipt)
+        return json.dumps(
+            {"review": key, "structure": stats, "published": False}, ensure_ascii=False
+        )
+    proof = receipt.model_dump_json()
+    if not hmac.compare_digest(review_key(cid, receipt), job.review):
+        raise SourceError("입력·코드·검토본이 달라졌습니다. review를 빼고 다시 검사하세요.")
+    async with tenant_session(ctx, maker=async_session) as db:
+        await sources.recheck(db, ctx, cid, receipt)
+        await asyncio.to_thread(verified_skill.persist, data, root / name, run, proof)
+    return json.dumps(
+        {"file": name, "structure_checked": True, "published": True}, ensure_ascii=False
+    )

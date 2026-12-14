@@ -4484,6 +4484,10 @@
           "name": "Google Chat 메시지 보내기",
           "description": "연결한 채팅방에 메시지를 보내요."
         },
+        "edit_file": {
+          "name": "파일 수정",
+          "description": "표시된 파일에서 지정한 내용을 바꿔요."
+        },
         "write_file": {
           "name": "파일 쓰기",
           "description": "파일을 만들거나 내용을 바꿔요."
@@ -4572,6 +4576,10 @@
           "name": "발표 자료 만들기",
           "description": "요청한 내용을 발표용 슬라이드로 만들어요."
         },
+        "read_studio_reference": {
+          "name": "스킬 자료 확인",
+          "description": "연결된 원본 스킬에서 제작 방법을 확인합니다."
+        },
         "inspect_saved_document": {
           "name": "문서 확인",
           "description": "현재 대화의 저장본과 수정할 위치를 확인합니다."
@@ -4582,7 +4590,7 @@
         },
         "hangulReport": {
           "name": "한글 보고서 만들기",
-          "description": "조사 자료와 최신 분석표로 한글 보고서를 만들어요."
+          "description": "요청하신 자료와 구성에 맞춰 한글 문서를 만들어요."
         },
         "documentPhoto": {
           "name": "이미지 만들기",

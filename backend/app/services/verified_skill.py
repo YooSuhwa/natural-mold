@@ -50,6 +50,12 @@ def parse(draft: str):
 def check(data: bytes, name: str, draft: str):
     if len(draft.encode()) > 131072:
         raise ValueError("Invalid draft length")
+    if json.loads(draft).get("studio_receipt") == 2:
+        from app.services.document_studio import authored, sources
+
+        original = sources.AuthorReceipt.model_validate_json(draft)
+        authored.check(data, name, original)
+        return original
     if "studio_receipt" in json.loads(draft):
         from app.services.document_studio import publish
         from app.services.document_studio.sources import Receipt

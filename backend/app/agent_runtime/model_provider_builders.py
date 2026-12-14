@@ -112,7 +112,6 @@ def create_chat_model(
         and model_name == "claude-opus-5-5"
         and extra.get("reasoning_effort") == "high"
     ):
-        # LiteLLM maps reasoning_effort to legacy enabled thinking on this route.
         kwargs.pop("temperature", None)
         kwargs.pop("top_p", None)
         kwargs["extra_body"] = {

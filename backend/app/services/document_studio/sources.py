@@ -37,6 +37,16 @@ class Receipt(EditorInput):
     pictures: dict[str, Sha256]
 
 
+class AuthorReceipt(EditorInput):
+    studio_receipt: Literal[2]
+    name: str
+    kind: Literal["hwpx", "xlsx", "pptx"]
+    sources: dict[str, Revision]
+    program: Sha256
+    image: str
+    digest: Sha256
+
+
 class SourceError(ValueError):
     pass
 
@@ -55,9 +65,22 @@ def filenames(spec: Analysis | Report | Deck) -> set[str]:
 
 
 async def load(db: AsyncSession, ctx: OrgContext, cid: UUID, draft: Draft, *, lock: bool):
+    refs, raw = await read_inputs(db, ctx, cid, filenames(draft.document), lock=lock, legacy=True)
+    return await asyncio.to_thread(snapshot, draft, refs, raw)
+
+
+async def read_inputs(
+    db: AsyncSession,
+    ctx: OrgContext,
+    cid: UUID,
+    names: set[str],
+    *,
+    lock: bool,
+    legacy: bool = False,
+):
     await require_private_actor(db, ctx)
     await proposals.destination(db, ctx, cid, lock=lock)
-    names = filenames(draft.document)
+    remaining = MAX_EDIT_BYTES
     raw: dict[str, bytes] = {}
     refs: dict[str, Revision] = {}
     for name in sorted(names):
@@ -84,12 +107,14 @@ async def load(db: AsyncSession, ctx: OrgContext, cid: UUID, draft: Draft, *, lo
             or not row.sha256
             or row.conversation_id != cid
             or row.logical_path != name
-            or not 0 < row.size_bytes <= MAX_EDIT_BYTES
+            or not 0 < row.size_bytes <= remaining
         ):
             raise SourceError("원본 파일을 다시 열어 확인해 주세요.")
+        if not legacy:
+            remaining -= row.size_bytes
         refs[name] = Revision(artifact=row.id, version=row.current_version_id, sha256=row.sha256)
         raw[name] = await file_proposals.read_base(db, row, row.current_version_id, row.sha256)
-    return await asyncio.to_thread(snapshot, draft, refs, raw)
+    return refs, raw
 
 
 def snapshot(draft: Draft, refs: dict[str, Revision], raw: dict[str, bytes]):
@@ -125,7 +150,18 @@ def snapshot(draft: Draft, refs: dict[str, Revision], raw: dict[str, bytes]):
     ), pictures
 
 
-async def recheck(db: AsyncSession, ctx: OrgContext, cid: UUID, receipt: Receipt):
+async def recheck(db: AsyncSession, ctx: OrgContext, cid: UUID, receipt: Receipt | AuthorReceipt):
+    if isinstance(receipt, AuthorReceipt):
+        from app.services.artifacts import document_engine
+
+        refs, _ = await read_inputs(db, ctx, cid, set(receipt.sources), lock=True)
+        if (
+            refs != receipt.sources
+            or not document_engine.enabled("studio")
+            or receipt.image != document_engine.image("studio")
+        ):
+            raise SourceError("제작 환경이나 원본이 바뀌었습니다. 다시 검사하세요.")
+        return
     actual, _ = await load(db, ctx, cid, receipt.draft, lock=True)
     if actual != receipt:
         raise SourceError(

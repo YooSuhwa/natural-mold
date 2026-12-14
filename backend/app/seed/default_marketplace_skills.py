@@ -271,7 +271,8 @@ async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceI
             )
         )
     from app.services import verified_skill
-    from app.services.document_studio import SKILLS, publish
+    from app.services.artifacts import document_engine
+    from app.services.document_studio import SKILLS, originals, publish
 
     descriptions = {
         "xlsx-studio": ("엑셀 스튜디오", "수식, 합계, 차트가 연결된 엑셀 분석표를 만듭니다."),
@@ -290,7 +291,12 @@ async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceI
         name, description = descriptions[slug]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / slug
-            await asyncio.to_thread(shutil.copytree, _PACKAGE_ROOT / slug, root)
+            original = document_engine.enabled("studio")
+            if original:
+                await originals.stage(root, slug, ext)
+                description = f"{originals.NAMES[ext]} 원본 스킬로 {ext.upper()} 문서를 만듭니다."
+            else:
+                await asyncio.to_thread(shutil.copytree, _PACKAGE_ROOT / slug, root)
             (root / "scripts").mkdir()
             await asyncio.to_thread(
                 shutil.copyfile, verified_skill.SCRIPT, root / "scripts/prepare.py"
@@ -309,7 +315,7 @@ async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceI
                         "artifact_extensions": [ext],
                         "execution_profile": PYTHON_DOCUMENT_EXECUTION_PROFILE,
                         "release_notes": description,
-                        "version": "1.1.1",
+                        "version": "2.0.0" if original else "1.1.1",
                     },
                     storage_root=_system_storage_root(),
                 )

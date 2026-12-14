@@ -98,4 +98,7 @@ def tools_for(cfg: AgentConfig, run_id: str | None, trigger: bool, policy: Any):
         layer = SavedDocumentMiddleware(cfg.org_context, UUID(cfg.thread_id), UUID(run_id))
     except ValueError:
         return [], policy
+    from app.agent_runtime.studio_reference import reference_tools
+
+    layer.tools = [*layer.tools, *reference_tools(getattr(cfg, "agent_skills", None))]
     return [layer], True if policy is True else {**(policy or {}), EDIT: RULE}

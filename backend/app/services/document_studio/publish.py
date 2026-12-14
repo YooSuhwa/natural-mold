@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import zipfile
 from pathlib import Path
 from uuid import UUID
 
@@ -65,6 +66,13 @@ async def publish(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, p
         if not run or not enabled(slug) or len(payload.encode()) > 32768:
             return "Error: 이 채팅에서는 문서 스튜디오를 사용할 수 없습니다."
         try:
+            from app.services.document_studio import authored
+
+            parsed = json.loads(payload)
+            if isinstance(parsed, dict) and parsed.get("studio") == 2:
+                return await authored.create(
+                    ctx, cid, slug, root, run, authored.Project.model_validate_json(payload)
+                )
             draft = Draft.model_validate_json(payload)
         except ValidationError as exc:
             paths = set()
@@ -97,7 +105,7 @@ async def publish(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, p
         return "Error: " + str(exc)
     except (HTTPException, AppError):
         return "Error: 현재 채팅의 파일에 접근할 수 없거나 문서 엔진이 검사를 마치지 못했습니다."
-    except (ValueError, KeyError, IndexError, OSError):
+    except (ValueError, KeyError, IndexError, OSError, zipfile.BadZipFile):
         return (
             "Error: 새 파일 이름과 초안 내용을 확인해 주세요. 같은 이름의 파일은 덮어쓰지 않습니다."
         )

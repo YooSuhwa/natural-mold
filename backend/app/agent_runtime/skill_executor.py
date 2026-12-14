@@ -379,9 +379,11 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 return [f.name for f in output_dir.iterdir() if f.is_file()]
             return []
 
-        files = (
-            [json.loads(result)["file"]] if studio else await asyncio.to_thread(_collect_outputs)
-        )
+        if studio:
+            outcome = json.loads(result)
+            files = [] if outcome.get("published") is False else [outcome["file"]]
+        else:
+            files = await asyncio.to_thread(_collect_outputs)
         if files:
             result += "\n\nOUTPUT_FILES: " + ", ".join(files)
 

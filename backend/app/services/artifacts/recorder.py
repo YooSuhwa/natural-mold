@@ -225,7 +225,7 @@ async def ingest_changed_files(
             if receipt is None or receipt.checked_sha256 != sha256:
                 raise ValueError("Conflicting document publication")
             continue
-        studio = managed if isinstance(managed, sources.Receipt) else None
+        studio = managed if isinstance(managed, (sources.Receipt, sources.AuthorReceipt)) else None
         if studio:
             await sources.recheck(db, context.org_context, context.conversation_id, studio)
         if (

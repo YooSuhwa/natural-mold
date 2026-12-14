@@ -4484,6 +4484,10 @@
           "name": "Send a Google Chat message",
           "description": "Post a message to the connected space."
         },
+        "edit_file": {
+          "name": "Edit file",
+          "description": "Change the specified content in the displayed file."
+        },
         "write_file": {
           "name": "Write file",
           "description": "Create a file or change its contents."
@@ -4572,6 +4576,10 @@
           "name": "Create a presentation",
           "description": "Create slides from the requested content."
         },
+        "read_studio_reference": {
+          "name": "Read skill reference",
+          "description": "Check the instructions for an attached skill."
+        },
         "inspect_saved_document": {
           "name": "Inspect document",
           "description": "Check the saved version and editable fields in this conversation."
@@ -4582,7 +4590,7 @@
         },
         "hangulReport": {
           "name": "Create a Hangul report",
-          "description": "Use the research and the latest workbook to create a Hangul report."
+          "description": "Create a Hangul document using the requested content and layout."
         },
         "documentPhoto": {
           "name": "Generate an image",

@@ -10,7 +10,7 @@ from uuid import UUID
 from app.models.document_generation_output import DocumentGenerationOutput
 from app.schemas.document_editing import MAX_EDIT_BYTES
 from app.services.artifacts.snapshots import ArtifactFileState, ArtifactSnapshot
-from app.services.document_studio.sources import Receipt
+from app.services.document_studio.sources import AuthorReceipt, Receipt
 
 
 def _marker(path: Path, run_id: str) -> Path:
@@ -34,7 +34,9 @@ def recover_pending(snapshot: ArtifactSnapshot, run_id: str) -> ArtifactSnapshot
     )
 
 
-def validate_document_output(state: ArtifactFileState, run_id: str, digest: str) -> bool | Receipt:
+def validate_document_output(
+    state: ArtifactFileState, run_id: str, digest: str
+) -> bool | Receipt | AuthorReceipt:
     if not _managed(state, run_id):
         return False
     marker = _marker(state.path, run_id)
@@ -79,7 +81,7 @@ def generation_receipt(
     name: str,
     digest: str,
     *,
-    studio: Receipt | None = None,
+    studio: Receipt | AuthorReceipt | None = None,
 ) -> DocumentGenerationOutput:
     key = hashlib.sha256(f"{conversation_id}\0{name}".encode()).hexdigest()
     ext = Path(name).suffix.lower().lstrip(".")
@@ -91,6 +93,12 @@ def generation_receipt(
     )
     if studio:
         build = f"{ext}-studio/1.0.0"
+        if isinstance(studio, AuthorReceipt):
+            build = f"{ext}-studio/2.0.0"
+            validation.pop("spec_checked", None)
+            validation.update(
+                structure_checked=True, program_sha256=studio.program, engine_image=studio.image
+            )
         validation["source_versions"] = [r.model_dump(mode="json") for r in studio.sources.values()]
     return DocumentGenerationOutput(
         artifact_id=artifact_id,

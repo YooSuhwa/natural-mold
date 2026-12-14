@@ -193,6 +193,9 @@ async def test_skill_accepts_only_its_own_virtual_draft(enabled, monkeypatch):
         info, files = (await run(target)).split("\n\nOUTPUT_FILES: ")
         assert json.loads(info)["checked"]
         assert files == "지역별 이용 현황.xlsx"
+    review = {"published": False, "review": "a" * 64}
+    ctx.studio_publishers[slug] = AsyncMock(return_value=json.dumps(review))
+    assert json.loads(await run(".moldy-work/table.json")) == review
     (ctx.descriptors[slug].runtime_storage_path / "scripts/prepare.py").write_text("print('other')")
     assert (await run(".moldy-work/table.json")).startswith("Error")
 
@@ -266,3 +269,97 @@ def test_studio_publishers_belong_only_to_private_chat_initiator(enabled, scope)
     assert set(ctx.descriptors) == SKILLS.keys()
     assert set(ctx.studio_publishers) == (set(SKILLS) if scope == "private" else set())
     assert ctx.requires_sandbox is (scope == "room")
+
+
+async def test_author_review_binds_bytes_inputs_code_and_run(enabled, monkeypatch):
+    import io
+
+    from xlsxwriter import Workbook
+
+    from app.services.document_studio import authored
+
+    cid, agent = await seed_artifact_conversation()
+    ctx = unit_context(TEST_USER_ID)
+    work = enabled / ".moldy-work"
+    work.mkdir(exist_ok=True)
+    (work / "build.py").write_text("print(1)")
+    monkeypatch.setattr(settings, "document_studio_image", "sha256:" + "b" * 64)
+    monkeypatch.setattr(settings, "jwt_secret", "test-only")
+    monkeypatch.setattr(authored, "async_session", TestSession)
+    job = {"studio": 2, "title": "월간 비교", "kind": "xlsx", "program": "build.py", "inputs": []}
+    calls = []
+
+    async def isolated(action, source, target, data, *, assets):
+        assert (action, source, target, assets) == ("author", "xlsx", "studio", {})
+        calls.append(data)
+        file = io.BytesIO()
+        book = Workbook(file)
+        page = book.add_worksheet("월별")
+        book.add_worksheet("원자료")
+        for i in range(12):
+            page.write_row(i, 0, [i] * 9)
+        book.close()
+        return file.getvalue()
+
+    monkeypatch.setattr(publish.document_engine, "run", isolated)
+
+    async def send(**changes):
+        return await publish.publish(
+            ctx, cid, "xlsx-studio", enabled, "build", json.dumps({**job, **changes})
+        )
+
+    for bad in ("../build.py", "/tmp/build.py"):
+        assert (await send(program=bad)).startswith("Error:")
+    assert (await send(inputs=["../private.xlsx"])).startswith("Error:")
+    result = json.loads(await send())
+    assert not result["published"]
+    assert result["structure"]["sheets"] == 2 and result["structure"]["cells"] == 108
+    assert not list(enabled.glob("*.xlsx"))
+    job["review"] = result["review"]
+    reviewed = work / (result["review"] + ".preview")
+    data = reviewed.read_bytes()
+    reviewed.write_bytes(b"other file")
+    assert (await send()).startswith("Error:")
+    reviewed.write_bytes(data)
+    (work / "build.py").write_text("print(2)")
+    assert (await send()).startswith("Error:")
+    (work / "build.py").write_text("print(1)")
+    assert (await send(title="다른 이름")).startswith("Error:")
+    assert json.loads(await send())["published"]
+    assert json.loads(await send())["published"]
+    assert calls == [b"print(1)"]
+    assert (enabled / "월간 비교.xlsx").read_bytes() == data
+    context = ArtifactRuntimeContext(
+        conversation_id=cid,
+        org_context=ctx,
+        agent_id=agent,
+        assistant_msg_id="build",
+        output_dir=enabled,
+    )
+    recorder = ArtifactDeltaRecorder(
+        session_factory=TestSession, context=context, storage=LocalArtifactStorageBackend()
+    )
+    await recorder.prepare()
+    events = await recorder.collect_after_tool_result(
+        tool_name="execute_in_skill", tool_call_id="create"
+    )
+    assert len(events) == 1
+    async with TestSession() as db:
+        record = (
+            await db.scalars(
+                select(DocumentGenerationOutput).where(DocumentGenerationOutput.run_id == "build")
+            )
+        ).one()
+        assert record.generator_build == "xlsx-studio/2.0.0"
+        assert record.validation["structure_checked"] and "spec_checked" not in record.validation
+
+
+def test_author_code_never_uses_shared_engine_socket(enabled, monkeypatch):
+    engine = publish.document_engine
+    monkeypatch.setattr(settings, "document_studio_image", "sha256:" + "a" * 64)
+    assert engine.enabled("studio")
+    monkeypatch.setattr(settings, "document_engine_socket_dir", "/engine")
+    assert not engine.enabled("studio")
+    monkeypatch.setattr(settings, "document_engine_socket_dir", "")
+    monkeypatch.setattr(settings, "app_env", "production")
+    assert not engine.enabled("studio")

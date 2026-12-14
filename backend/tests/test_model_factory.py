@@ -463,10 +463,12 @@ class TestContextWindowProfileInjection:
 
 
 def test_opus_high_uses_adaptive_thinking_on_compatible_gateway():
+    from langchain_openai import ChatOpenAI
+
     from app.agent_runtime.model_factory import create_chat_model
 
     def build(name: str, **params):
-        return create_chat_model(
+        instance = create_chat_model(
             "openai_compatible",
             name,
             api_key="test",
@@ -476,6 +478,9 @@ def test_opus_high_uses_adaptive_thinking_on_compatible_gateway():
             max_tokens=16000,
             **params,
         )
+
+        assert isinstance(instance, ChatOpenAI)
+        return instance
 
     model = build("claude-opus-5-5", reasoning_effort="high")
     payload = model._get_request_payload("hello")

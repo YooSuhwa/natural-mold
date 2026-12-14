@@ -19,6 +19,8 @@ DOCKER_START_FAILURES = (125, 126, 127)
 
 
 def image(target: str) -> str:
+    if target == "studio":
+        return settings.document_studio_image
     if target == "print":
         return settings.document_print_image
     return (
@@ -29,6 +31,8 @@ def image(target: str) -> str:
 
 
 def enabled(target: str = "docx") -> bool:
+    if target == "studio" and (settings.document_engine_socket_dir or settings.app_env != "dev"):
+        return False
     return bool(
         settings.document_editor_enabled
         and settings.artifact_revisions
@@ -104,6 +108,10 @@ async def run(
     changes: list[dict] | None = None,
     assets: dict[str, str] | None = None,
 ) -> bytes:
+    if target == "studio" and (
+        source not in {"xlsx", "pptx", "hwpx"} or action not in {"reference", "author", "layout"}
+    ):
+        raise ValueError("Unknown studio operation")
     printing = action == "print"
     engine_key = source if target == "pdf" and action == "convert" else target
     if printing:
@@ -144,7 +152,9 @@ async def run(
                 "--read-only",
                 "--cap-drop=ALL",
                 "--security-opt=no-new-privileges",
-                "--tmpfs=/tmp:rw,noexec,nosuid,size=112m"
+                "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=256m"
+                if engine_key == "studio"
+                else "--tmpfs=/tmp:rw,noexec,nosuid,size=112m"
                 if printing
                 else "--tmpfs=/tmp:rw,size=192m",
                 "--memory=3600m" if printing else "--memory=1g",
