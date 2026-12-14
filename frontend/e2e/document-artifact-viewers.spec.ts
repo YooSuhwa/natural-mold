@@ -318,6 +318,13 @@ async function checkPreviewZoom(view: Locator) {
   await expect.poll(relativeWidth).toBeCloseTo(1, 2)
 }
 
+async function openDocumentTools(panel: Locator) {
+  const toggle = panel.locator('details > summary').filter({ hasText: '문서 도구' })
+  await expect(toggle).toBeVisible()
+  if (!(await toggle.evaluate((node) => node.parentElement?.hasAttribute('open'))))
+    await toggle.click()
+}
+
 function artifactViewerPanel(page: Page, filename: string): Locator {
   return page
     .getByRole('complementary')
@@ -794,6 +801,7 @@ test.describe('Document artifact viewers', () => {
         await waitForArtifactByName(api, setup.conversationId, 'working-copy.docx')
         await expect(page.getByText('작업 문서 · working-copy.md v3')).toBeVisible()
         const conversion = page.getByRole('dialog').last()
+        await openDocumentTools(artifactViewerPanel(page, name))
         const fromMenu = artifactViewerPanel(page, name).getByRole('button', {
           name: '변환 · DOCX',
         })
@@ -813,6 +821,7 @@ test.describe('Document artifact viewers', () => {
       }
       if (test.info().config.metadata.hangulImport) {
         const panel = artifactViewerPanel(page, name)
+        await openDocumentTools(panel)
         await expect(panel.getByRole('button', { name: '변환 · HWPX' })).toBeVisible()
         const count = await countArtifacts('working-copy.docx')
         const bytes = await convertWorkingFile(
@@ -858,6 +867,7 @@ test.describe('Document artifact viewers', () => {
     await expect(composer).toBeVisible({ timeout: UI_TIMEOUT_MS })
     await expect(composer).toBeEnabled({ timeout: UI_TIMEOUT_MS })
     if (!name.endsWith('.md')) {
+      await openDocumentTools(panel)
       if (connection === 'connect') {
         await panel.getByRole('button', { name: '이 문서로 대화', exact: true }).click()
       }
@@ -1082,6 +1092,7 @@ test.describe('Document artifact viewers', () => {
         await checkChart(page, ['120', '1,000', '85', '1,000', '36', '1,000'])
       }
       await screenshot(page, captureDir, 'genoffice-' + document.kind + '.png')
+      await openDocumentTools(panel)
       const open = panel.getByRole('button', { name: '항목 편집' })
       const modal = page.getByRole('dialog').last()
       const [before, after] =
@@ -1106,6 +1117,7 @@ test.describe('Document artifact viewers', () => {
       await expect(modal.getByText(after, { exact: true })).toBeVisible({ timeout: 30000 })
       await modal.getByRole('button', { name: '저장 확정' }).click()
       await expect(modal).not.toBeVisible()
+      await openDocumentTools(panel)
       await open.click()
       await expect(modal.locator('input[value="' + after + '"]')).toBeVisible()
       await modal.getByRole('button', { name: '취소', exact: true }).click()
@@ -1113,6 +1125,7 @@ test.describe('Document artifact viewers', () => {
         await expect(wordText(panel, after)).toBeVisible({ timeout: 30000 })
         await expect(wordText(panel, before)).toHaveCount(0)
       }
+      await openDocumentTools(panel)
       const pdfButton = panel.getByRole('button', { name: '변환 · PDF', exact: true })
       await expect(pdfButton).toHaveCount(printing ? 1 : 0)
       if (printing && document.kind === 'pptx') {
@@ -1161,9 +1174,11 @@ test.describe('Document artifact viewers', () => {
         await expect(modal).not.toBeVisible()
       }
       if (document.kind === 'docx' && !test.info().config.metadata.hangulImport) {
+        await openDocumentTools(panel)
         await expect(panel.getByRole('button', { name: '변환 · HWPX' })).toHaveCount(0)
       }
       if (document.kind === 'docx' && test.info().config.metadata.hangulImport) {
+        await openDocumentTools(panel)
         await expect(panel.getByRole('button', { name: '변환 · HWPX' })).toBeVisible()
         const report = await convertWorkingFile(
           page,
@@ -1344,6 +1359,7 @@ test.describe('Document artifact viewers', () => {
       await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
       await openArtifactViewer(page, from)
       const panel = artifactViewerPanel(page, from)
+      await openDocumentTools(panel)
       await panel.getByRole('button', { name: '변환 · ' + to, exact: true }).click()
       const dialog = page.getByRole('dialog').last()
       await expect(dialog.getByText(/표와 그림을 각각 8개/)).toBeVisible()
@@ -1540,6 +1556,7 @@ test.describe('Document artifact viewers', () => {
         await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
         await openArtifactViewer(page, name)
         const panel = artifactViewerPanel(page, name)
+        await openDocumentTools(panel)
         await panel.getByRole('button', { name: '항목 편집' }).click()
         const dialog = page.getByRole('dialog').last()
         await dialog
@@ -1580,6 +1597,7 @@ test.describe('Document artifact viewers', () => {
         }
         expect(await (await api.get(API_BASE + '/api/uploads/' + source)).body()).toEqual(buffer)
         await expect(panel.getByTestId('pptx-preview-canvas')).toBeVisible()
+        await openDocumentTools(panel)
         await panel.getByRole('button', { name: '항목 편집' }).click()
         await expect(dialog.getByAltText('원래 그림')).toHaveCount(shared ? 2 : 1)
         await dialog.getByRole('button', { name: '취소', exact: true }).click()
@@ -1621,6 +1639,7 @@ test.describe('Document artifact viewers', () => {
     await openArtifactViewer(page, name)
     const panel = artifactViewerPanel(page, name)
     await expect(panel.getByRole('img', { name })).toBeVisible({ timeout: 30000 })
+    await openDocumentTools(panel)
     const button = panel.getByRole('button', { name: '항목 편집' })
     await button.click()
     const dialog = page.getByRole('dialog').last()
@@ -1639,12 +1658,14 @@ test.describe('Document artifact viewers', () => {
     expect((await done).status()).toBe(201)
     await expect(dialog).not.toBeVisible()
     await expect(panel.getByRole('img', { name })).toBeVisible({ timeout: 30000 })
+    await openDocumentTools(panel)
     await button.click()
     await expect(first).toHaveValue('김하늘')
     await expect(second).toHaveValue('박지수')
     await expect(dialog.getByRole('textbox', { name: '표 1 · 4행 3열' })).toHaveValue('')
     await dialog.getByRole('button', { name: '취소', exact: true }).click()
     if (test.info().config.metadata.requireEngines) {
+      await openDocumentTools(panel)
       await expect(panel.getByRole('button', { name: '변환 · DOCX' })).toBeVisible()
       const word = await convertWorkingFile(
         page,
@@ -1659,6 +1680,7 @@ test.describe('Document artifact viewers', () => {
       expect(body).toContain('박지수')
       expect(body.match(/<w:tc>/g)).toHaveLength(16)
       if (test.info().config.metadata.hangulPdf) {
+        await openDocumentTools(panel)
         await expect(panel.getByRole('button', { name: '변환 · PDF' })).toBeVisible()
         const pdf = await convertWorkingFile(
           page,
@@ -1670,6 +1692,7 @@ test.describe('Document artifact viewers', () => {
         )
         expect(pdf.toString('ascii', 0, 5)).toBe('%PDF-')
       } else {
+        await openDocumentTools(panel)
         await expect(panel.getByRole('button', { name: '변환 · PDF' })).toHaveCount(0)
       }
       const legacy = data.title + '.hwp'
@@ -1690,6 +1713,7 @@ test.describe('Document artifact viewers', () => {
         artifactViewerPanel(page, legacy).getByRole('img', { name: legacy, exact: true }),
       ).toBeVisible({ timeout: 30000 })
       await checkPreviewZoom(artifactViewerPanel(page, legacy))
+      await openDocumentTools(artifactViewerPanel(page, legacy))
       await expect(
         artifactViewerPanel(page, legacy).getByRole('button', { name: '변환 · DOCX' }),
       ).toBeVisible()
@@ -1774,6 +1798,7 @@ test.describe('Document artifact viewers', () => {
       .getByRole('button', { name: name + ' 파일 열기', exact: true })
       .click({ timeout: 15000 })
     const original = page.getByRole('dialog', { name, exact: true })
+    await openDocumentTools(original)
     await original.getByRole('button', { name: '변환 · CSV' }).click({ timeout: 10000 })
     const dialog = page.getByRole('dialog').last()
     const publish = dialog.getByRole('button', { name: '변환본 만들기' })
@@ -2222,6 +2247,7 @@ test.describe('Document artifact viewers', () => {
     await openArtifactViewer(page, name)
     const panel = artifactViewerPanel(page, name)
     await checkPreviewZoom(panel)
+    await openDocumentTools(panel)
     await panel.getByRole('button', { name: '항목 편집' }).click()
     const modal = page.getByRole('dialog').last()
     await modal.getByRole('checkbox', { name: /Review date/ }).check()
@@ -2235,6 +2261,7 @@ test.describe('Document artifact viewers', () => {
     expect(after.subarray(0, buffer.length)).toEqual(buffer)
     expect(after.toString('latin1')).toContain('/Highlight')
     expect(await (await api.get(API_BASE + '/api/uploads/' + id)).body()).toEqual(buffer)
+    await openDocumentTools(panel)
     await panel.getByRole('button', { name: '변환 · MD' }).click()
     const sheet = page.getByRole('dialog').last()
     const matcher = '**/api/documents/convert'
@@ -2285,6 +2312,7 @@ test.describe('Document artifact viewers', () => {
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
     await expect(composer).toBeVisible({ timeout: UI_TIMEOUT_MS })
     await expect(composer).toBeEnabled({ timeout: UI_TIMEOUT_MS })
+    await openDocumentTools(panel)
     await panel.getByRole('button', { name: '이 문서로 대화' }).click()
     await expect(page.getByText('작업 문서 · quarterly-review.pdf v2')).toBeVisible()
     await waitForAcceptedRunStart(page, setup.conversationId, () =>
