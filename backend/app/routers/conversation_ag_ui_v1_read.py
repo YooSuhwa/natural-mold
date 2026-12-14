@@ -16,7 +16,7 @@ from app.dependencies import get_current_user, get_db, get_org_context
 from app.schemas.ag_ui_snapshot import AgUiHistoryPage, AgUiSnapshot, AgUiTurnDelta
 from app.services import conversation_stream_service
 from app.services.ag_ui_commands import load_public_run_id
-from app.services.ag_ui_history_pages import history_page
+from app.services.ag_ui_history_pages import HistoryWindow
 from app.services.ag_ui_read import ag_ui_run_response, read_frame_page
 from app.services.ag_ui_read_access import require_read_conversation, require_read_run
 from app.services.ag_ui_read_target import resolve_read_target
@@ -92,8 +92,11 @@ async def read_history_page(
             db, request=request, context=context, conversation_id=conversation_id
         )
         selected = conversation.active_branch_checkpoint_id
-        snapshot = await load_ag_ui_snapshot(db, conversation, context, include_display=True)
-        page = history_page(snapshot, before=before, turns=turns)
+        window = HistoryWindow(before, turns)
+        snapshot = await load_ag_ui_snapshot(
+            db, conversation, context, include_display=True, window=window
+        )
+        page = window.page(snapshot)
         current = await require_read_conversation(
             db, request=request, context=context, conversation_id=conversation_id
         )

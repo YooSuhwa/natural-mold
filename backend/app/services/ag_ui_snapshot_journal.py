@@ -171,6 +171,7 @@ async def replay_snapshot_run(
             conversation=conversation,
             physical_run_id=run.id,
             after=projection.source_ordinal,
+            snapshot=True,
             secret_values=secret_values,
         )
         initial_page = None

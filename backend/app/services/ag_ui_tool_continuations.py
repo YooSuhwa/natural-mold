@@ -125,6 +125,20 @@ async def _matching_decision(
     )
 
 
+def _prefix_key(context: OrgContext, run: ConversationRun, checkpoint_id: str | None):
+    return (
+        context.tenant_id,
+        context.org_id,
+        context.user_id,
+        run.conversation_id,
+        run.agent_id,
+        run.id,
+        run.parent_run_id,
+        run.interrupt_id,
+        checkpoint_id,
+    )
+
+
 async def _predecessors(
     db: AsyncSession,
     conversation: Conversation,
@@ -132,7 +146,8 @@ async def _predecessors(
     run: ConversationRun,
     checkpoint_id: str | None,
     saver: BaseCheckpointSaver[Any],
-) -> list[_Predecessor]:
+    prefixes: dict[tuple[object, ...], tuple[ToolContinuation, ...]] | None,
+) -> tuple[list[_Predecessor], tuple[ToolContinuation, ...]]:
     chain: list[_Predecessor] = []
     seen = {run.id}
     current = run
@@ -188,7 +203,15 @@ async def _predecessors(
             )
         )
         current = parent
-    return chain
+        identity = identities.get(parent.id)
+        if prefixes and parent.source == "resume":
+            pin = identity[1] if identity else (parent.metadata_json or {}).get("checkpoint_id")
+            prefix = prefixes.get(
+                _prefix_key(context, parent, pin if isinstance(pin, str) else None)
+            )
+            if prefix is not None:
+                return chain, prefix
+    return chain, ()
 
 
 async def _issued(
@@ -297,9 +320,15 @@ async def read_tool_continuations(
         run = await require_read_run(db, conversation=conversation, context=context, run_id=run.id)
         if conversation.agent_lifecycle_state == "purged":
             return ()
+        prefixes = cache.snapshot_prefixes if cache else None
+        key = _prefix_key(context, run, checkpoint_id)
+        if prefixes is not None and key in prefixes:
+            return prefixes[key]
         try:
             saver = await loaded_conversation_checkpointer(conversation, context, db=db)
-            chain = await _predecessors(db, conversation, context, run, checkpoint_id, saver)
+            chain, pending = await _predecessors(
+                db, conversation, context, run, checkpoint_id, saver, prefixes
+            )
         except AppError as error:
             if error.status not in (403, 404):
                 raise
@@ -308,9 +337,10 @@ async def read_tool_continuations(
             return ()
         if not chain:
             return ()
-        secrets = await collect_conversation_secret_values(db, conversation, context)
+        secrets = cache.snapshot_secrets if cache else None
+        if secrets is None:
+            secrets = await collect_conversation_secret_values(db, conversation, context)
         redaction = sha256(orjson.dumps(sorted(secrets))).digest() if cache else b""
-        pending: tuple[ToolContinuation, ...] = ()
         for origin in reversed(chain):
             pending = await _verified_issuance(
                 db, conversation, context, origin, pending, secrets, redaction, cache
@@ -325,4 +355,6 @@ async def read_tool_continuations(
                     != origin.visibility
                 ):
                     return ()
+        if prefixes is not None:
+            prefixes[key] = pending
         return pending

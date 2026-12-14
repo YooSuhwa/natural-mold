@@ -67,6 +67,16 @@ describe('AG-UI history session', () => {
       snapshot: snapshot({
         checkpointId: 'head',
         activeTipMessageId: id,
+        approvalDecisions: [
+          {
+            messageId: id,
+            toolCallId: 'call-' + id,
+            physicalRunId: physical,
+            interruptId: 'approval-' + id,
+            actionIndex: 0,
+            decision: 'approve',
+          },
+        ],
         messages: [{ id, role: 'user', content: id }],
         messageLinks: [
           { messageId: id, parentMessageId: null, uiMessageId: id, physicalRunId: physical },
@@ -97,6 +107,9 @@ describe('AG-UI history session', () => {
       'second',
       'third',
     ])
+    expect(
+      session.getSnapshot().snapshot?.approvalDecisions?.map((item) => item.messageId),
+    ).toEqual(['second', 'third'])
     expect(session.getSnapshot().olderCursor).toBe('second')
     const protectedPage = page('first', null, 'second')
     protectedPage.snapshot.outputPolicyVersion = 'b'.repeat(64)
@@ -246,6 +259,23 @@ describe('AG-UI history session', () => {
     expect((await session.refreshRepository()).messages).toEqual([])
     session.dispose()
   })
+
+  it.each(['provider_budget_exceeded', 'provider_timeout'])(
+    'shows the public provider failure %s',
+    async (errorCode) => {
+      const session = sessionFor(async () =>
+        snapshot({
+          failedPhysicalRunId: physical,
+          latestPhysicalRunId: physical,
+          runStatus: 'failed',
+          errorCode,
+        }),
+      )
+      const [notice] = (await session.refreshRepository()).messages
+      expect(notice.message.metadata.custom.providerFailure).toBe(errorCode)
+      session.dispose()
+    },
+  )
 
   it('restores a retry anchor only for the latest failed execution on the selected branch', async () => {
     const failure = {

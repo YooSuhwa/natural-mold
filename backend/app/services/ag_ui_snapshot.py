@@ -17,6 +17,7 @@ from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation
 from app.agent_runtime.ag_ui_v1_outcomes import PendingInterrupts, run_terminal_event
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.agent_runtime.message_utils import parse_msg_id
+from app.agent_runtime.projection_memo import projection_memo
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_events import ProtocolInterrupt
 from app.authz.conversation_scope import require_private_conversation
@@ -31,6 +32,7 @@ from app.schemas.ag_ui_snapshot import (
     SnapshotQuotaStop,
     SnapshotTodo,
 )
+from app.services.ag_ui_history_pages import HistoryWindow
 from app.services.ag_ui_journal import read_completed_journal_pages
 from app.services.ag_ui_prepared_display import load_prepared_run_displays
 from app.services.ag_ui_read_cursor import CursorScope
@@ -268,14 +270,15 @@ async def load_ag_ui_snapshot(
     cursor: str | None = None,
     include_display: bool = False,
     after_checkpoint: str | None = None,
+    window: HistoryWindow | None = None,
 ) -> AgUiSnapshot:
     """Return committed public state at the selected conversation head."""
     if projection_version != "1":
         raise snapshot_required()
-    with db.no_autoflush:
+    with db.no_autoflush, projection_memo():
         conversation = await require_private_conversation(db, conversation.id, context)
         policy = await conversation_output_policy(db, conversation, context)
-        continuations = ContinuationCache()
+        continuations = ContinuationCache(snapshot_prefixes={})
         target = (
             await resolve_read_target(
                 db, conversation, context, public_run_id, continuation_cache=continuations
@@ -302,6 +305,7 @@ async def load_ag_ui_snapshot(
             raise snapshot_required()
         selection = conversation.active_branch_checkpoint_id
         secrets = await collect_conversation_secret_values(db, conversation, context)
+        continuations.snapshot_secrets = frozenset(secrets)
         history = await load_snapshot_history(
             db,
             conversation,
@@ -323,7 +327,24 @@ async def load_ag_ui_snapshot(
             [message["id"] for _, message in entries],
             run_id=requested,
         )
+        continuations.non_delegating.update(
+            (context.tenant_id, conversation.id, owner) for owner in history.non_delegating
+        )
+        all_entries = entries
         candidates = runs.candidates
+        if (
+            window is not None
+            and include_display
+            and not requested
+            and not public_run_id
+            and after_checkpoint is None
+            and conversation.source == "ui"
+            and history.source == "checkpoint"
+            and not history.has_branches
+            and history.checkpoint_id
+            and (policy is None or policy.mode == "off")
+        ):
+            entries, candidates = window.select(entries, runs)
         if after_checkpoint is not None:
             origin = next(
                 (
@@ -513,13 +534,26 @@ async def load_ag_ui_snapshot(
             },
         )
         display = (
-            await load_snapshot_display(db, conversation, context, history, entries)
+            await load_snapshot_display(db, conversation, context, history, all_entries)
             if include_display
             else None
         )
 
+        if display is not None and entries is not all_entries:
+            visible_ids = {message["id"] for _, message in entries}
+            display = display.model_copy(
+                update={
+                    "messages": [
+                        row for row in display.messages if row.runtime_message_id in visible_ids
+                    ]
+                }
+            )
+
         async def verify_read_scope() -> dict[UUID, frozenset[tuple[str, str]]]:
+            continuations.snapshot_prefixes = {}
             current = await require_private_conversation(db, conversation.id, context)
+            if await collect_conversation_secret_values(db, current, context) != secrets:
+                raise snapshot_required()
             if current.active_branch_checkpoint_id != selection:
                 raise snapshot_required()
             final_roots = await load_completed_root_targets(

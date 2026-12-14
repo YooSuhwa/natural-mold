@@ -21,3 +21,16 @@ it('combines urgent arrivals, ignores invalid dates and never announces removed 
   expect(approvalNotices(seen, [list[0]], now + 1)).toEqual([])
   expect(approvalNotices(seen, [item(-1, 'late')], now)).toEqual(['elapsed'])
 })
+
+it('scopes decisions to the affected chat and understands older tabs', async () => {
+  const { notifyApprovals, listenApprovals } = await import('./approval-attention')
+  const ids: (string | undefined)[] = []
+  const stop = listenApprovals((_reason, _peer, id) => ids.push(id))
+  try {
+    notifyApprovals('decision', 'chat1')
+    notifyApprovals('decision')
+    expect(ids).toEqual(['chat1', undefined])
+  } finally {
+    stop()
+  }
+})

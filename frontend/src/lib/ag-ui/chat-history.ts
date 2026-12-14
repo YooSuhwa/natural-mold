@@ -268,7 +268,11 @@ export function createAgUiChatSession({
       const previous = state.snapshot
       let snapshot: WireChatSnapshot | undefined
       let paging: Pick<ChatHistoryPage, 'olderCursor' | 'olderTipMessageId'> | undefined
-      const refreshWindow = keepWindow && !turnRunId && previous && state.olderCursor
+      const refreshWindow =
+        keepWindow &&
+        previous &&
+        state.olderCursor &&
+        !(turnRunId && readTurnDelta && canAppendAgUiTurn(previous))
       if (readHistoryPage && (initial || (previous && olderCursor) || refreshWindow)) {
         try {
           if (olderCursor && olderCursor !== state.olderCursor) throw new SupersededHistoryRead()

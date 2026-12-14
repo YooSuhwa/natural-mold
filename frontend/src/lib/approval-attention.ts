@@ -20,23 +20,39 @@ export function approvalNotices(seen: Map<string, number>, list: RequestClock[],
 }
 
 const name = 'moldy:approvals-changed'
-export function notifyApprovals(reason: 'arrival' | 'decision') {
+type ApprovalChange = 'arrival' | 'decision'
+
+export function notifyApprovals(reason: ApprovalChange, conversationId?: string | null) {
   if (typeof window === 'undefined') return
-  window.dispatchEvent(new CustomEvent(name, { detail: reason }))
+  const detail = conversationId ? { reason, conversationId } : reason
+  window.dispatchEvent(new CustomEvent(name, { detail }))
   if (typeof window.BroadcastChannel === 'function') {
     const channel = new BroadcastChannel(name)
-    channel.postMessage(reason)
+    channel.postMessage(detail)
     channel.close()
   }
 }
-export function listenApprovals(refresh: (reason: 'arrival' | 'decision', peer: boolean) => void) {
-  const local = (event: Event) => refresh((event as CustomEvent).detail, false)
+
+export function listenApprovals(
+  refresh: (reason: ApprovalChange, peer: boolean, conversationId?: string) => void,
+) {
+  function receive(data: unknown, peer: boolean) {
+    if (data === 'arrival' || data === 'decision') refresh(data, peer)
+    else if (
+      data &&
+      typeof data === 'object' &&
+      'reason' in data &&
+      (data.reason === 'arrival' || data.reason === 'decision') &&
+      'conversationId' in data &&
+      typeof data.conversationId === 'string'
+    ) {
+      refresh(data.reason, peer, data.conversationId)
+    }
+  }
+  const local = (event: Event) => receive((event as CustomEvent).detail, false)
   window.addEventListener(name, local)
   const channel = typeof window.BroadcastChannel === 'function' ? new BroadcastChannel(name) : null
-  if (channel)
-    channel.onmessage = ({ data }) => {
-      if (data === 'arrival' || data === 'decision') refresh(data, true)
-    }
+  if (channel) channel.onmessage = ({ data }) => receive(data, true)
   return () => {
     channel?.close()
     window.removeEventListener(name, local)

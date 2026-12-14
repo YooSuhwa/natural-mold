@@ -1,6 +1,7 @@
 """Page across whole turns on the authorized, selected checkpoint transcript."""
 
 from bisect import bisect_left
+from dataclasses import dataclass
 
 from app.schemas.ag_ui_snapshot import AgUiHistoryPage, AgUiSnapshot
 from app.schemas.conversation_graph_input import INBOX_STEER_AUTHOR, STEER_AUTHOR
@@ -106,3 +107,98 @@ def history_page(snapshot: AgUiSnapshot, *, before: str | None, turns: int) -> A
         older_cursor=roots[first] if first else None,
         older_tip_message_id=roots[first - 1] if first else None,
     )
+
+
+@dataclass
+class HistoryWindow:
+    """Page long approval chains only at a verified, completed root-turn boundary."""
+
+    before: str | None
+    turns: int
+    selected: bool = False
+    older_cursor: str | None = None
+    older_tip: str | None = None
+
+    def select(self, entries, runs):
+        candidates = runs.candidates
+        whole = (entries, candidates)
+        if len(candidates) < 24 or runs.independent or not entries:
+            return whole
+        order = {r.id: i for i, r in enumerate(candidates)}
+        if any(
+            r.id not in runs.branch_verified
+            or r.run_source != "CHAT"
+            or (r.is_active and r.id != candidates[-1].id)
+            for r in candidates
+        ):
+            return whole
+        if not any(r.source == "resume" for r in candidates):
+            return whole
+        for i, run in enumerate(candidates):
+            if run.source == "resume":
+                if not i or run.parent_run_id != candidates[i - 1].id:
+                    return whole
+            elif run.source not in ("start", "chat") or run.parent_run_id is not None:
+                return whole
+        boundaries = [(0, 0)]
+        last = -1
+        for i, (_, msg) in enumerate(entries):
+            owner = runs.message_runs.get(msg["id"])
+            if owner not in order or order[owner] < last:
+                return whole
+            pos = order[owner]
+            if (
+                i
+                and pos > last
+                and pos > 0
+                and candidates[pos].source != "resume"
+                and candidates[pos - 1].status == "completed"
+                and msg["role"] == "user"
+                and msg.get("name") not in (STEER_AUTHOR, INBOX_STEER_AUTHOR)
+                and entries[i - 1][1]["role"] == "assistant"
+                and not entries[i - 1][1].get("toolCalls")
+                and entries[i - 1][1]["id"]
+                and len(msg["id"]) <= 512
+            ):
+                boundaries.append((pos, i))
+            last = pos
+        end, stop = len(candidates), len(entries)
+        if self.before is not None:
+            match = next(
+                (
+                    idx
+                    for idx, (_, i) in enumerate(boundaries)
+                    if entries[i][1]["id"] == self.before
+                ),
+                None,
+            )
+            if not match:
+                return whole
+            end, stop = boundaries[match]
+            boundaries = boundaries[:match]
+        start, first = boundaries[-1]
+        for index, offset in reversed(boundaries[-self.turns :]):
+            if end - index > 8:
+                break
+            start, first = index, offset
+        if not first and not self.before:
+            return whole
+        self.selected = True
+        if first:
+            self.older_cursor = entries[first][1]["id"]
+            self.older_tip = entries[first - 1][1]["id"]
+        return entries[first:stop], candidates[start:end]
+
+    def page(self, snapshot: AgUiSnapshot) -> AgUiHistoryPage:
+        if not self.selected:
+            return history_page(snapshot, before=self.before, turns=self.turns)
+        if self.older_cursor and (
+            not snapshot.messages or snapshot.messages[0].id != self.older_cursor
+        ):
+            raise snapshot_required()
+        return AgUiHistoryPage(
+            history=snapshot,
+            before=self.before,
+            older_cursor=self.older_cursor,
+            older_tip_message_id=self.older_tip,
+        )

@@ -238,17 +238,27 @@ async def read_journal_page(
     conversation: Conversation,
     physical_run_id: UUID,
     after: int = 0,
-    limit: int = _SNAPSHOT_PAGE,
+    limit: int | None = None,
     secret_values: Collection[str] = (),
+    snapshot: bool = False,
 ) -> JournalPage:
     """Return only committed source rows. The caller reauthorizes before each page."""
+    if limit is None:
+        limit = _MAX_PAGE if snapshot else _SNAPSHOT_PAGE
     if after < 0 or not 1 <= limit <= _MAX_PAGE:
         raise ValueError("invalid journal position or page size")
     record = MessageEvent(conversation_id=conversation.id, assistant_msg_id=str(physical_run_id))
     with db.no_autoflush:
         if conversation.agent_lifecycle_state == "purged":
             return await _retained_page(db, record, after, limit, secret_values)
-        return await _live_page(db, record, after, limit, secret_values)
+        return await _live_page(
+            db,
+            record,
+            after,
+            limit,
+            secret_values,
+            chunk_limit=32 if snapshot else _CHUNKS_PER_PAGE,
+        )
 
 
 def _chunk_range(
@@ -417,6 +427,8 @@ async def _live_page(
     limit: int,
     secrets: Collection[str],
     legacy_projector: EntryProjector | None = None,
+    *,
+    chunk_limit: int = _CHUNKS_PER_PAGE,
 ) -> JournalPage:
     chunk = MessageEventChunk
     run_scope = (
@@ -463,7 +475,7 @@ async def _live_page(
                 chunk.seq_start <= min(horizon, after + limit),
             )
             .order_by(chunk.seq_start, chunk.created_at, chunk.id)
-            .limit(_CHUNKS_PER_PAGE)
+            .limit(chunk_limit)
         )
         for first, last, events, ids in parts:
             item = _chunk_range(first, last, events, ids, prefix_size)

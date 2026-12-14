@@ -161,10 +161,17 @@ export function useAgUiHitlActions({
   }, [readyBatchKey])
   useEffect(() => {
     if (!readyBatchKey || !refreshPending) return
-    return listenApprovals((reason, peer) => {
-      if (peer && reason === 'decision') refreshPending()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = listenApprovals((reason, peer, id) => {
+      if (!peer || reason !== 'decision' || (id && id !== conversationId)) return
+      clearTimeout(timer)
+      timer = setTimeout(refreshPending, 100)
     })
-  }, [readyBatchKey, refreshPending])
+    return () => {
+      stop()
+      clearTimeout(timer)
+    }
+  }, [conversationId, readyBatchKey, refreshPending])
   const submissions = useRef(new Set<string>())
   const respond = useCallback(
     async (responses: ReadonlyMap<string, { readonly decisions: Decision[] }>) => {
@@ -194,7 +201,7 @@ export function useAgUiHitlActions({
         await submission
       } finally {
         submissions.current.delete(key)
-        notifyApprovals('decision')
+        notifyApprovals('decision', conversationId)
       }
     },
     [agentId, byId, conversationId, currentBatch, runtime],

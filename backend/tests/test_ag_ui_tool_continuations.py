@@ -497,6 +497,8 @@ async def test_snapshot_reuses_verified_approval_only_within_one_request(
 
     issued = AsyncMock(wraps=continuations._issued)
     monkeypatch.setattr(continuations, "_issued", issued)
+    edges = AsyncMock(wraps=continuations._matching_decision)
+    monkeypatch.setattr(continuations, "_matching_decision", edges)
     run_id, thread_id = str(approved.child.id), str(approved.room.id)
     approved.db.add(
         MessageEvent(
@@ -527,3 +529,4 @@ async def test_snapshot_reuses_verified_approval_only_within_one_request(
         assert snapshot.status_code == 200, snapshot.text[:200]
         assert any(item["role"] == "tool" for item in snapshot.json()["messages"])
         assert issued.await_count == count
+        assert edges.await_count == count * 2

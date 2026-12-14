@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final
 
 from app.agent_runtime.memory_event_projection import MEMORY_EVENT_NAMES, MEMORY_TOOL_NAMES
+from app.agent_runtime.projection_memo import repeated_text
 from app.agent_runtime.run_secrets import get_run_secrets
 from app.marketplace.redaction import prepare_secret_values, replace_prepared_secret_values
 from app.schemas.conversation_graph_input import PRIVATE_STEER_CHANNELS
@@ -209,6 +210,7 @@ def _normalize_key(key: str) -> str:
     return spaced.lower()
 
 
+@repeated_text
 def _is_sensitive_protocol_key(key: str) -> bool:
     normalized = _normalize_key(key)
     if normalized in SAFE_TOKEN_METRIC_KEYS or _SAFE_METRIC_KEY_RE.search(normalized):
@@ -218,6 +220,7 @@ def _is_sensitive_protocol_key(key: str) -> bool:
     return SENSITIVE_PROTOCOL_KEY_RE.search(normalized) is not None
 
 
+@repeated_text
 def _redact_sensitive_string(data: str) -> str:
     parsed = _parse_json_container(data)
     if parsed is not None:

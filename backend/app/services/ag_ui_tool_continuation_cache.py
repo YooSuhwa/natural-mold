@@ -18,6 +18,8 @@ from app.models.message_event import MessageEvent, MessageEventChunk
 
 @dataclass(slots=True)
 class ContinuationCache:
+    snapshot_secrets: frozenset[str] | None = field(default=None, repr=False)
+    snapshot_prefixes: dict[tuple[object, ...], tuple[ToolContinuation, ...]] | None = None
     non_delegating: set[tuple[UUID, UUID, str]] = field(default_factory=set)
     entries: dict[UUID, tuple[tuple[object, ...], tuple[ToolContinuation, ...]]] = field(
         default_factory=dict
