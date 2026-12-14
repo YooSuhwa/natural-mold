@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.config import settings
 from app.dependencies import get_db
 from app.main import create_app
@@ -33,6 +32,7 @@ from app.models.organization import (
 from app.models.tenant_invitation import TenantInvitation
 from app.models.user import User
 from tests.authz.company_administration_migration_fixture import _runner_dsns
+from tests.login_fixture import fixture_access, fixture_csrf
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,14 +51,14 @@ class NativeCreationDatabase:
 
         app = create_app()
         app.dependency_overrides[get_db] = database_session
-        csrf = create_csrf_token(actor_id)
+        csrf = fixture_csrf(actor_id)
         async with AsyncClient(
             transport=ASGITransport(app=app, raise_app_exceptions=False),
             base_url="http://native-test",
         ) as client:
             client.cookies.set(
                 settings.cookie_name_access,
-                create_access_token(actor_id, is_super_user=True),
+                await fixture_access(actor_id, is_super_user=True, sessions=sessions),
             )
             client.cookies.set(settings.cookie_name_csrf, csrf)
             client.headers["X-CSRF-Token"] = csrf

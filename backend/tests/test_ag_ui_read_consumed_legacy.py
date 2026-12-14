@@ -13,7 +13,6 @@ from sqlalchemy import delete, select, update
 
 from app.agent_runtime import checkpointer
 from app.agent_runtime.ag_ui_v1_issuance import public_tool_call_id
-from app.auth.jwt import create_csrf_token
 from app.config import settings
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.agent_subagent import AgentSubAgentLink
@@ -21,6 +20,7 @@ from app.models.conversation_run import ConversationRun
 from tests.integration.ag_ui_legacy_checks import OldRun, assert_standard_resume
 from tests.integration.test_ag_ui_archived_child_approval import _archived_run
 from tests.integration.test_ag_ui_archived_child_approval import old_run as old_run
+from tests.login_fixture import fixture_csrf
 from tests.test_ag_ui_read_pending_native_legacy import _read_public_views, _reader_client
 
 pytestmark = pytest.mark.integration
@@ -122,7 +122,7 @@ async def _assert_history(case: OldRun, monkeypatch: pytest.MonkeyPatch, *, reta
 
         snapshot, frames, allowed_cursor = await _read_public_views(client, case)
         _assert_consumed(case, snapshot, frames, expected_decision)
-        csrf = create_csrf_token(case.user_id)
+        csrf = fixture_csrf(case.user_id)
         client.cookies.set(settings.cookie_name_csrf, csrf)
         again = await client.post(
             f"/api/conversations/{case.conversation_id}/ag-ui/runs",

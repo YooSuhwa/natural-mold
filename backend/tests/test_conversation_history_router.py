@@ -14,7 +14,6 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import checkpointer
-from app.auth.jwt import create_access_token
 from app.config import settings
 from app.dependencies import CurrentUser
 from app.models.conversation import Conversation
@@ -26,6 +25,7 @@ from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
 from tests.conftest import TEST_USER_ID, seed_agent
 from tests.conversation_history_fixture import seed_purged_history
+from tests.login_fixture import fixture_access
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +47,7 @@ async def history_http(client: AsyncClient, db: AsyncSession) -> tuple[AsyncClie
         db, CurrentUser(id=TEST_USER_ID, email="test@test.com", name="History owner")
     )
     await db.commit()
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     return client, db
 
 
@@ -246,7 +246,7 @@ async def test_agentless_history_denies_foreign_conversation(
         db, CurrentUser(id=TEST_USER_ID, email="test@test.com", name="History owner")
     )
     await db.commit()
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     foreign_run_id = uuid4()
     foreign_artifact_id = uuid4()
     probes = [
@@ -295,7 +295,7 @@ async def test_lifecycle_history_keeps_stable_live_and_archived_envelopes(
     db.add(conversation)
     await db.commit()
 
-    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    client.cookies.set(settings.cookie_name_access, await fixture_access(TEST_USER_ID))
     endpoint = f"/api/conversations/{conversation.id}"
     snapshot = await client.get(f"{endpoint}/ag-ui/snapshot")
     assert snapshot.status_code == 200, snapshot.text

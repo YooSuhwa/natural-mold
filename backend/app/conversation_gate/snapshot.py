@@ -359,7 +359,12 @@ class _HistoryProjection:
         base_checkpoint: str | None,
     ) -> AgUiSnapshot:
         ids = snapshot.model_dump(include=_SNAPSHOT_IDS)
-        await self.identifiers(snapshot.run_id, snapshot.active_run_id)
+        for public, physical in (
+            (snapshot.run_id, snapshot.selected_physical_run_id),
+            (snapshot.active_run_id, snapshot.physical_run_id),
+        ):
+            if public != physical:
+                await self.identifiers(public)
         if base_checkpoint and await self.checkpoint(base_checkpoint) is None:
             from app.services.ag_ui_read_target import snapshot_required
 
@@ -497,7 +502,8 @@ class _HistoryProjection:
             refs = link.model_dump(include=_LINK_IDS)
             parent = retained_ancestor(link.parent_message_id)
             refs["parent_message_id"] = parent if parent != link.message_id else None
-            await self.identifiers(link.run_id)
+            if link.run_id != link.physical_run_id:
+                await self.identifiers(link.run_id)
             if link.ui_message_id == link.message_id and link.message_id in verified_user_rows:
                 await self.user_identifier(link.message_id)
             elif link.ui_message_id:

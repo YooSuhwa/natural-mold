@@ -95,6 +95,7 @@ class SsoConnection(Identity, Timestamps, Base):
     scopes: Mapped[list[str]] = mapped_column(JSON, server_default='["openid","email","profile"]')
     claim_mapping: Mapped[dict[str, JsonValue]] = mapped_column(JSON, server_default="{}")
     group_role_mapping: Mapped[dict[str, JsonValue]] = mapped_column(JSON, server_default="{}")
+    idp_logout_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     jit_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     trust_email_claim: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     default_role: Mapped[str] = mapped_column(String(20), server_default="member")

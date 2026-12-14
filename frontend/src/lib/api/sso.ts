@@ -57,6 +57,11 @@ export const tenantSsoApi = {
     apiFetch<{ items: SsoConnection[] }>(tenantPath(tenantId, '/sso-connections')),
   createConnection: (tenantId: string, input: OidcConnectionInput | LdapConnectionInput) =>
     apiFetch<SsoConnection>(tenantPath(tenantId, '/sso-connections'), json('POST', input)),
+  setProviderLogout: (tenantId: string, id: string, enabled: boolean) =>
+    apiFetch<SsoConnection>(
+      tenantPath(tenantId, `/sso-connections/${id}`),
+      json('PATCH', { idp_logout_enabled: enabled }),
+    ),
   testConnection: (
     tenantId: string,
     id: string,

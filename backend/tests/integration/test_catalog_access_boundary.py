@@ -1,0 +1,192 @@
+import asyncio
+from uuid import uuid4
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.auth.cookies import ACTIVE_ORG_COOKIE
+from app.authz.client import open_client
+from app.authz.runtime import get_authz
+from app.authz.service import AuthzService
+from app.authz.tuple_types import RelationTuple
+from app.config import settings
+from app.dependencies import get_db
+from app.migrations.org_authz_v1.rls_activation import set_rls
+from app.models import Agent, Model, Organization, OrganizationMember, TenantMember, User
+from app.models.audit_event import AuditEvent
+from app.models.marketplace import MarketplaceItem
+from tests.authz.i06_rls_lab import async_url, rls_lab
+from tests.authz.openfga_fixture import openfga_url as openfga_url
+from tests.authz.platform_tenant_suspension_native_fixture import _client
+from tests.integration.test_room_membership_projection_recovery import live_config as live_config
+
+pytestmark = pytest.mark.integration
+
+
+def provide(service):
+    return lambda: service
+
+
+def seed(lab):
+    user, model, other = uuid4(), uuid4(), uuid4()
+    orgs = []
+    items = []
+    with lab.admin.begin() as db:
+        db.execute(
+            sa.insert(User).values(
+                id=user, name="Tester", email=f"{user}@example.com", is_super_user=True
+            )
+        )
+        for key in (model, other):
+            db.execute(
+                sa.insert(Model).values(
+                    id=key, provider="test", model_name=key.hex, display_name="Fixture"
+                )
+            )
+        for company in (lab.tenant_a, lab.tenant_b):
+            db.execute(sa.insert(TenantMember).values(tenant_id=company, user_id=user))
+        for tenant, count in [(lab.tenant_a, 3), (lab.tenant_a, 2), (lab.tenant_b, 4)]:
+            org, item = uuid4(), uuid4()
+            orgs.append(org)
+            items.append(item)
+            db.execute(
+                sa.insert(Organization).values(id=org, tenant_id=tenant, name="Org", slug=org.hex)
+            )
+            scope = {"tenant_id": tenant, "org_id": org, "user_id": user}
+            db.execute(sa.insert(OrganizationMember).values(**scope))
+            for key in [model] * count + ([other] if tenant == lab.tenant_b else []):
+                name = uuid4().hex
+                db.execute(
+                    sa.insert(Agent).values(
+                        **scope,
+                        id=uuid4(),
+                        name=name,
+                        runtime_name=name,
+                        system_prompt="test",
+                        model_id=key,
+                    )
+                )
+            db.execute(
+                sa.insert(MarketplaceItem).values(
+                    id=item,
+                    tenant_id=tenant,
+                    org_id=org,
+                    owner_user_id=user,
+                    slug=item.hex,
+                    name="Report",
+                    resource_type="skill",
+                    status="published",
+                    visibility="public",
+                    is_listed=False,
+                    is_system=False,
+                )
+            )
+    return user, model, other, orgs, items
+
+
+async def assert_waits_for_eligibility(lab, http, item, change):
+    with lab.admin.begin() as writer:
+        writer.execute(
+            sa.update(MarketplaceItem).where(MarketplaceItem.id == item).values(**change)
+        )
+        waiting = asyncio.create_task(
+            http.post(f"/api/marketplace/admin/items/{item}/listed", json={"is_listed": True})
+        )
+        try:
+            async with asyncio.timeout(8):
+                while not writer.scalar(
+                    sa.text(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                        "WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+                    )
+                ):
+                    assert not waiting.done(), (
+                        "approval returned before the other transaction committed"
+                    )
+                    await asyncio.sleep(0.02)
+        except BaseException:
+            waiting.cancel()
+            await asyncio.gather(waiting, return_exceptions=True)
+            raise
+    response = await asyncio.wait_for(waiting, 8)
+    assert response.status_code == 404
+    with lab.admin.begin() as read:
+        assert (
+            read.scalar(sa.select(MarketplaceItem.is_listed).where(MarketplaceItem.id == item))
+            is False
+        )
+        assert not read.scalar(
+            sa.select(AuditEvent.id).where(
+                AuditEvent.target_id == str(item),
+                AuditEvent.action.in_(
+                    ["marketplace.admin_set_listed", "marketplace.super_moderation"]
+                ),
+            )
+        )
+        read.execute(
+            sa.update(MarketplaceItem)
+            .where(MarketplaceItem.id == item)
+            .values(status="published", visibility="public")
+        )
+
+
+@pytest.mark.parametrize("rls", [True, False])
+async def test_catalog_matrix(raw_test_app, live_config, monkeypatch, rls):
+    monkeypatch.setattr(settings, "db_rls_enabled", rls)
+    with rls_lab() as lab:
+        if not rls:
+            with lab.admin.begin() as db:
+                set_rls(db, enabled=False)
+        user, model, peer, orgs, items = seed(lab)
+        engine = create_async_engine(async_url(lab.app_url))
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr("app.database.async_session", sessions)
+        monkeypatch.delitem(raw_test_app.dependency_overrides, get_db)
+        live_config.authz_enforce_types = "llm_model,marketplace_item"
+        try:
+            async with (
+                open_client(live_config) as fga,
+                _client(sessions, raw_test_app, user, super_user=True) as http,
+            ):
+                await fga.write(
+                    [
+                        RelationTuple(f"user:{user}", "consumer", f"llm_model:{key}")
+                        for key in (model, peer)
+                    ]
+                )
+                for mode in ("legacy", "shadow", "enforce"):
+                    live_config.authz_mode = mode
+                    authz = AuthzService.from_settings(fga, live_config)
+                    monkeypatch.setitem(
+                        raw_test_app.dependency_overrides, get_authz, provide(authz)
+                    )
+                    for org, expected in zip(orgs, [5, 5, 4], strict=True):
+                        http.cookies.set(ACTIVE_ORG_COOKIE, str(org))
+                        for hidden in [True, False]:
+                            response = await http.get(
+                                "/api/models", params={"include_hidden": hidden}
+                            )
+                            assert response.status_code == 200
+                            rows = {row["id"]: row for row in response.json()}
+                            assert rows[str(model)]["agent_count"] == expected
+                            assert rows[str(model)]["agent_count_scope"] == "company"
+                            assert rows[str(peer)]["agent_count"] == int(org == orgs[-1])
+                    http.cookies.set(ACTIVE_ORG_COOKIE, str(orgs[0]))
+                    path = f"/api/models/{peer}"
+                    assert (await http.delete(path)).status_code == 409
+                    assert (
+                        await http.patch(
+                            path, json={"kind": "embedding", "embedding_dimensions": 1536}
+                        )
+                    ).status_code == 409
+                    for item, status in zip(items, [200, 404, 404], strict=True):
+                        response = await http.post(
+                            f"/api/marketplace/admin/items/{item}/listed", json={"is_listed": True}
+                        )
+                        assert response.status_code == status
+                http.cookies.set(ACTIVE_ORG_COOKIE, str(orgs[-1]))
+                for change in [{"status": "disabled"}, {"visibility": "private"}]:
+                    await assert_waits_for_eligibility(lab, http, items[-1], change)
+        finally:
+            await engine.dispose()

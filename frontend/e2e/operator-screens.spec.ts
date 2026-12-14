@@ -84,8 +84,10 @@ test.describe('Operator screens (super_user)', () => {
       )
       .toBe('openai:true')
 
-    page.once('dialog', (d) => d.accept())
-    await row.getByRole('button').last().click()
+    await row.getByRole('button', { name: `${credName} 삭제`, exact: true }).click()
+    const confirmation = page.getByRole('alertdialog').filter({ hasText: credName })
+    await confirmation.getByRole('button', { name: '삭제', exact: true }).click()
+    await expect(row).toHaveCount(0)
     await expect
       .poll(async () => (await listSystemCredentials(request)).some((x) => x.name === credName), {
         timeout: 15_000,

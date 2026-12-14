@@ -44,6 +44,7 @@ class TokenPayload(BaseModel):
     iat: int
     jti: str
     is_super_user: bool = False
+    sid: uuid.UUID | None = None
     session_version: int = Field(default=0, ge=0, strict=True)
 
 
@@ -94,8 +95,52 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def session_cutover() -> int | None:
+    if settings.auth_sid_cutover_at is None and settings.app_env == "dev":
+        return 0
+    return settings.auth_sid_cutover_at
+
+
+def issue_session_ids() -> bool:
+    cutover = session_cutover()
+    return cutover is not None and int(_now().timestamp()) >= cutover
+
+
+def _session_token(payload: dict[str, object], sid: uuid.UUID | None) -> str:
+    if sid is not None:
+        payload["sid"] = str(sid)
+    elif issue_session_ids():
+        raise ValueError("session id required after cutover")
+    return _encode(payload)
+
+
+def _check_session_claim(raw: dict, kind: TokenType) -> None:
+    if "sid" in raw:
+        if not isinstance(raw["sid"], str):
+            raise InvalidTokenError("invalid session id")
+        return
+    cutover = session_cutover()
+    if cutover is None:
+        return
+    lifetime = (
+        settings.refresh_token_expire_days * 86400
+        if kind == "refresh"
+        else settings.access_token_expire_minutes * 60
+    )
+    if (
+        type(raw["iat"]) is not int
+        or raw["iat"] >= cutover
+        or int(_now().timestamp()) >= cutover + lifetime
+    ):
+        raise InvalidTokenError("legacy token expired")
+
+
 def create_access_token(
-    user_id: uuid.UUID, *, is_super_user: bool = False, session_version: int = 0
+    user_id: uuid.UUID,
+    *,
+    is_super_user: bool = False,
+    session_version: int = 0,
+    sid: uuid.UUID | None,
 ) -> str:
     now = _now()
     exp = now + timedelta(minutes=settings.access_token_expire_minutes)
@@ -108,10 +153,12 @@ def create_access_token(
         "exp": int(exp.timestamp()),
         "jti": uuid.uuid4().hex,
     }
-    return _encode(payload)
+    return _session_token(payload, sid)
 
 
-def create_refresh_token(user_id: uuid.UUID, *, session_version: int = 0) -> tuple[str, str, str]:
+def create_refresh_token(
+    user_id: uuid.UUID, *, session_version: int = 0, sid: uuid.UUID | None
+) -> tuple[str, str, str]:
     """Mint a refresh token.
 
     Returns ``(token, jti, sha256_hex)`` so the caller can persist the
@@ -129,12 +176,14 @@ def create_refresh_token(user_id: uuid.UUID, *, session_version: int = 0) -> tup
         "exp": int(exp.timestamp()),
         "jti": jti,
     }
-    token = _encode(payload)
+    token = _session_token(payload, sid)
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
     return token, jti, digest
 
 
-def create_csrf_token(user_id: uuid.UUID, *, session_version: int = 0) -> str:
+def create_csrf_token(
+    user_id: uuid.UUID, *, session_version: int = 0, sid: uuid.UUID | None
+) -> str:
     now = _now()
     exp = now + timedelta(minutes=settings.csrf_token_expire_minutes)
     payload: dict[str, object] = {
@@ -145,7 +194,7 @@ def create_csrf_token(user_id: uuid.UUID, *, session_version: int = 0) -> str:
         "exp": int(exp.timestamp()),
         "jti": uuid.uuid4().hex,
     }
-    return _encode(payload)
+    return _session_token(payload, sid)
 
 
 def decode_token(token: str, *, expected_type: TokenType) -> TokenPayload:
@@ -168,10 +217,11 @@ def decode_token(token: str, *, expected_type: TokenType) -> TokenPayload:
             f"wrong token type: expected {expected_type}, got {raw.get('type')!r}"
         )
 
+    _check_session_claim(raw, expected_type)
     try:
         return TokenPayload.model_validate(raw)
     except Exception as exc:
-        raise InvalidTokenError(f"payload validation failed: {exc}") from exc
+        raise InvalidTokenError("payload validation failed") from exc
 
 
 def access_expiry_for_subject(token: str, user_id: uuid.UUID) -> int:

@@ -69,7 +69,11 @@ process.env.E2E_RESULTS_DIR = runPaths.resultsDir
 process.env.E2E_PROJECT = e2eProject
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${frontendPort}`
 const apiBaseURL = process.env.E2E_API_BASE_URL ?? `http://localhost:${backendPort}`
-const corsOrigins = `http://localhost:${frontendPort},http://127.0.0.1:${frontendPort}`
+const protectedHttps = process.env.E2E_PROTECTED_HTTPS === '1'
+if (protectedHttps && (baseURL !== 'https://127.0.0.1:8443' || apiBaseURL !== baseURL || !process.env.E2E_BROWSER_WS || !process.env.NODE_EXTRA_CA_CERTS)) {
+  throw new Error('Protected browser requires the isolated HTTPS runner')
+}
+const corsOrigins = protectedHttps ? baseURL : `http://localhost:${frontendPort},http://127.0.0.1:${frontendPort}`
 const testTimeout = Number(process.env.E2E_TEST_TIMEOUT_MS ?? '60000')
 
 if (!selectionOnly && !skipBackend) assertIsolatedDatabaseEnvironment(e2eLane, process.env)
@@ -84,6 +88,7 @@ if (
 }
 
 const runtimeWebServers = [
+  ...(protectedHttps ? [{ command: 'node scripts/e2e-protected-proxy.mjs',port:8443,reuseExistingServer:false,timeout:webServerTimeout }] : []),
   ...(skipBackend
     ? []
     : [
@@ -93,7 +98,7 @@ const runtimeWebServers = [
             process.env.E2E_SKILL_EVALUATION_ENABLED === 'true',
             corsOrigins,
             backendPort,
-          ),
+          ) + (protectedHttps ? ' --no-access-log' : ''),
           cwd: backendSourceRoot,
           env: e2eLane === 'scripted' && e2eProject === 'scripted-full'
             ? { ...independentJobEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
@@ -135,6 +140,7 @@ const runtimePolicyCaptureSpecGlobs = [
   '**/chat-recovery-discovery.spec.ts',
 ]
 const scriptedFullIgnore = [
+  ...(protectedHttps ? [] : ['**/protected-files.spec.ts']),
   '**/account-mail.spec.ts',
   ...(process.env.E2E_CHAT_GOAL_NOTIFICATIONS === '1'
     ? []
@@ -186,6 +192,12 @@ const projects = [
     grep: new RegExp(buildExactLiveTitleFilter()),
     use: buildPlaywrightProjectUse(E2E_PROJECTS[3]),
   },
+  {
+    name: E2E_PROJECTS[4],
+    testMatch: protectedHttps ? ['**/protected-files.spec.ts'] : [],
+    grep: /@protected-webkit/,
+    use: buildPlaywrightProjectUse(E2E_PROJECTS[4]),
+  },
 ]
 
 export default defineConfig({
@@ -202,6 +214,7 @@ export default defineConfig({
   ],
   use: {
     baseURL,
+    ...(protectedHttps ? {connectOptions:{wsEndpoint:process.env.E2E_BROWSER_WS ?? '',exposeNetwork:'127.0.0.1'}} : {}),
     timezoneId: 'UTC',
     storageState: authStatePath,
     trace: 'retain-on-failure',

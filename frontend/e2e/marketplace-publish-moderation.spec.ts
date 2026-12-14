@@ -81,8 +81,8 @@ test('agent UI publication waits for operator approval and becomes listed', asyn
     await page.goto('/')
     const card = page
       .getByRole('main')
-      .locator(`a[href="/agents/${agent.id}"]`)
-      .filter({ hasText: name })
+      .locator('[data-slot="card"]')
+      .filter({ has: page.locator(`a[href="/agents/${agent.id}"]`, { hasText: name }) })
     await card.hover()
     await card.getByRole('button', { name: '마켓플레이스에 게시', exact: true }).click()
     const item = await publishPublic(page, name, `/api/marketplace/items/from-agent/${agent.id}`)

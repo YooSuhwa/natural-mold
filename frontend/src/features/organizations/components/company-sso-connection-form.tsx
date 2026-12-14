@@ -37,6 +37,7 @@ export function CompanySsoConnectionForm({
     user_filter: '(sAMAccountName={username})',
   })
   const [startTls, setStartTls] = useState(true)
+  const [providerLogout, setProviderLogout] = useState(false)
   const [jit, setJit] = useState(false)
   const [trustEmail, setTrustEmail] = useState(false)
   const fields = protocol === 'oidc' ? OIDC_FIELDS : LDAP_FIELDS
@@ -54,6 +55,7 @@ export function CompanySsoConnectionForm({
       protocol === 'oidc'
         ? {
             protocol: 'oidc' as const,
+            idp_logout_enabled: providerLogout,
             issuer: value('issuer'),
             client_id: value('client_id'),
             client_secret: value('client_secret'),
@@ -116,6 +118,15 @@ export function CompanySsoConnectionForm({
           {t('startTls')}
         </label>
       ) : null}
+      {protocol === 'oidc' && (
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox
+            checked={providerLogout}
+            onCheckedChange={(next) => setProviderLogout(next === true)}
+          />
+          {t('providerLogout')}
+        </label>
+      )}
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={jit} onCheckedChange={(next) => setJit(next === true)} />
         {t('jit')}

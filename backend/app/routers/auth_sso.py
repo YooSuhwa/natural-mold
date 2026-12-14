@@ -19,6 +19,7 @@ from app.auth.sso import state
 from app.auth.sso.errors import sso_error
 from app.auth.sso.ldap_login import ldap_profile
 from app.auth.sso.link_pending import set_link_cookie
+from app.auth.sso.logout import config_hash
 from app.auth.sso.oidc import authorization_url, discover
 from app.auth.sso.provisioning import LinkPending, sso_sign_in
 from app.authz.policies import PUBLIC, authz_policy
@@ -112,9 +113,12 @@ async def sso_callback(
         try:
             user = await sso_sign_in(db, row, profile, request)
         except LinkPending as pending:
+            fingerprint = config_hash(row)
             await record_failure(db, request, ref, "sso_link_pending")
             redirect = _redirect("/login?sso_link=pending")
-            set_link_cookie(redirect, pending.user_id, connection_id, profile)
+            set_link_cookie(
+                redirect, pending.user_id, connection_id, profile, login_hash=fingerprint
+            )
             return redirect
         redirect = _redirect("/")
         await finish_login(db, request, redirect, user, row)

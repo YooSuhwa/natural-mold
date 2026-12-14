@@ -18,6 +18,8 @@ describe('pending independent job requests', () => {
     const first = await pendingJobRequest('run', 'agent', 'same work', pending, 'child-a')
     const second = await pendingJobRequest('run', 'agent', 'same work', pending, 'child-b')
     expect(first.id).not.toBe(second.id)
+    sessionStorage.setItem('document:0349c1da-5556-4e28-ad97-550a93df8383', 'draft')
+    sessionStorage.setItem('document:fc9a90a6-f267-45fe-ab52-e4feb3fa9684', 'draft')
     sessionStorage.setItem('unrelated-display-preference', 'wide')
     clearOrgScopedStorage()
     expect(Object.keys(sessionStorage)).toEqual(['unrelated-display-preference'])

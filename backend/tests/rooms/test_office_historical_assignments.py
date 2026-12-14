@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import database
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token
 from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.runtime import get_authz
 from app.config import settings
@@ -21,6 +20,7 @@ from tests.authz.d04_support import OTHER_USER_ID
 from tests.authz.h01_support import tuples
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession
+from tests.login_fixture import fixture_access
 from tests.rooms.direct_work_fixture import direct_work_authz
 from tests.rooms.office_fixture import enable_office
 from tests.rooms.room_execution_fixture import (
@@ -77,7 +77,7 @@ async def test_office_batch_preserves_input_order_and_applies_fresh_room_scope(
         )
     )
     for actor in (owner, peer):
-        raw_client.cookies.set(settings.cookie_name_access, create_access_token(actor.user_id))
+        raw_client.cookies.set(settings.cookie_name_access, await fixture_access(actor.user_id))
         response = await raw_client.get(path, params={"assignment_ids": requested})
         assert response.status_code == 200, response.text
         assert response.headers["cache-control"] == "private, no-store"
@@ -117,7 +117,7 @@ async def test_office_batch_preserves_input_order_and_applies_fresh_room_scope(
     tenant.settings = with_feature(tenant.settings, ROOM_OFFICE, False)
     await db.commit()
     for actor in (peer, owner):
-        raw_client.cookies.set(settings.cookie_name_access, create_access_token(actor.user_id))
+        raw_client.cookies.set(settings.cookie_name_access, await fixture_access(actor.user_id))
         withheld = await raw_client.get(path, params={"assignment_ids": requested})
         assert withheld.status_code == 404 and str(first.assignment.id) not in withheld.text
 
@@ -128,7 +128,7 @@ async def test_office_batch_requires_one_to_fifty_canonical_uuids(
     monkeypatch.setattr(database, "async_session", TestSession)
     scene = await seed_unit_room_execution(db)
     await enable_office(db, scene.actor.tenant_id)
-    raw_client.cookies.set(settings.cookie_name_access, create_access_token(scene.actor.user_id))
+    raw_client.cookies.set(settings.cookie_name_access, await fixture_access(scene.actor.user_id))
     raw_client.cookies.set(ACTIVE_ORG_COOKIE, str(scene.actor.org_id))
     path = f"/api/rooms/{scene.room.id}/office-collaboration"
     valid = [str(uuid4()) for _ in range(50)]

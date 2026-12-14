@@ -23,7 +23,6 @@ from app.agent_runtime.langgraph_lifecycle_events import lifecycle_protocol_even
 from app.agent_runtime.protocol_events import stored_protocol_event
 from app.approvals import service as approvals
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.exceptions import NotFoundError
@@ -40,6 +39,7 @@ from tests.authz.agent_execution_runtime_fixture import seed_runtime_run
 from tests.authz.queue_resource_fixture import queue_resource_sql
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import make_user
+from tests.login_fixture import fixture_access
 
 pytestmark = pytest.mark.asyncio
 
@@ -357,7 +357,7 @@ async def test_resumed_result_rejoins_original_call_on_public_cold_stream(
     )
     await approved.db.commit()
     raw_client.cookies.set(
-        settings.cookie_name_access, create_access_token(approved.context.user_id)
+        settings.cookie_name_access, await fixture_access(approved.context.user_id)
     )
     raw_client.cookies.set(ACTIVE_ORG_COOKIE, str(approved.context.org_id))
     url = f"/api/conversations/{thread_id}/ag-ui/stream"

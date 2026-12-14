@@ -2,11 +2,12 @@ import { test, expect } from './fixtures'
 import type { APIRequestContext, Browser } from '@playwright/test'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const FRONTEND =
-  process.env.E2E_FRONTEND_BASE_URL ?? `http://localhost:${process.env.E2E_FRONTEND_PORT ?? '3000'}`
+  process.env.E2E_FRONTEND_BASE_URL ??
+  process.env.E2E_BASE_URL ??
+  `http://localhost:${process.env.E2E_FRONTEND_PORT ?? '3000'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
 const PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
@@ -250,7 +251,7 @@ test.describe('Chat attachments display', () => {
     const search = async () => {
       const result = await session.get(`${API}/api/documents/attachments?q=${title}`)
       expect(result.ok()).toBeTruthy()
-      return ((await result.json()) as {items: {id: string; conversation_id: string}[]}).items
+      return ((await result.json()) as { items: { id: string; conversation_id: string }[] }).items
     }
     const original = await search()
     expect(original).toHaveLength(1)

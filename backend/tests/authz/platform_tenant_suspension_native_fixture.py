@@ -12,7 +12,7 @@ company overview routers, one SaaS operator and the seeded company member.
 from __future__ import annotations
 
 import sys
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from uuid import UUID, uuid4
@@ -29,7 +29,6 @@ from sqlalchemy.ext.asyncio import (
 import app.database as database
 from app.agent_api import service as agent_api_service
 from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.dependencies import get_db
@@ -44,6 +43,7 @@ from app.services.tenants.versioning import etag
 from tests import conftest
 from tests.authz.company_administration_migration_fixture import _runner_dsns
 from tests.authz.execution_gateway_testkit import GatewayGraph, seed_graph
+from tests.login_fixture import fixture_access, fixture_csrf
 
 Sessions = async_sessionmaker[database.ShieldedAsyncSession]
 
@@ -134,12 +134,15 @@ def _app(sessions: Sessions):
 
 
 @asynccontextmanager
-async def _client(app: object, user_id: UUID, *, super_user: bool) -> AsyncIterator[AsyncClient]:
+async def _client(
+    sessions: Callable[[], AsyncSession], app: object, user_id: UUID, *, super_user: bool
+) -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=app, raise_app_exceptions=False)  # type: ignore[arg-type]
     async with AsyncClient(transport=transport, base_url="http://task13") as client:
-        csrf = create_csrf_token(user_id)
+        csrf = fixture_csrf(user_id)
         client.cookies.set(
-            settings.cookie_name_access, create_access_token(user_id, is_super_user=super_user)
+            settings.cookie_name_access,
+            await fixture_access(user_id, is_super_user=super_user, sessions=sessions),
         )
         client.cookies.set(settings.cookie_name_csrf, csrf)
         client.headers["X-CSRF-Token"] = csrf
@@ -193,9 +196,9 @@ async def native_suspension(lane: SuspensionLane) -> AsyncIterator[NativeSuspens
     app = _app(lane.sessions)
     try:
         async with (
-            _client(app, operator.id, super_user=True) as operator_client,
-            _client(app, operator.id, super_user=True) as rival,
-            _client(app, graph.context.user_id, super_user=False) as member,
+            _client(lane.sessions, app, operator.id, super_user=True) as operator_client,
+            _client(lane.sessions, app, operator.id, super_user=True) as rival,
+            _client(lane.sessions, app, graph.context.user_id, super_user=False) as member,
         ):
             yield NativeSuspension(
                 lane, graph, operator_client, rival, member, trigger_id, public_id, api_key

@@ -195,6 +195,9 @@ def create_app() -> FastAPI:
         description="AI Agent Builder API",
         version="0.1.2",
         lifespan=lifespan,
+        docs_url=None if settings.app_env == "production" else "/docs",
+        redoc_url=None if settings.app_env == "production" else "/redoc",
+        openapi_url=None if settings.app_env == "production" else "/openapi.json",
     )
 
     from app.services.room_timeline_transport import install_room_timeline
@@ -213,6 +216,7 @@ def create_app() -> FastAPI:
             "Authorization",
             "X-Api-Key",
             "X-CSRF-Token",
+            "X-Logout-Context",
             "Last-Event-ID",
             "If-Match",
             "X-Client-Request-Id",
@@ -222,6 +226,7 @@ def create_app() -> FastAPI:
             "X-Moldy-Connection-Wait",
         ],
         expose_headers=[
+            "X-Logout-Context",
             "ETag",
             "X-Run-Id",
             "X-Resume-Mode",

@@ -86,11 +86,16 @@ async def test_non_production_only_warns(
 
 
 async def test_production_with_a_safe_role_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import AsyncMock
+
+    verify = AsyncMock(return_value=[])
+    monkeypatch.setattr(rls_role_check, "verify_targets", verify)
     reads = _patch(monkeypatch, SAFE)
     safe = settings.model_copy(
         update={"db_rls_enabled": True, "database_url": PG, "app_env": "production"}
     )
     await enforce_rls_role_safety(safe)
+    verify.assert_awaited_once()
     assert len(reads) == 1
 
 

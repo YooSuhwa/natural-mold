@@ -1,6 +1,12 @@
 'use client'
 
-import { clearRoomLocations } from '@/lib/rooms/room-view-location'
+import { notifyAccessChange } from '@moldy/room-client/access-change'
+import { clearDocumentHandoffs, clearOrgScopedStorage } from '@/lib/org-scope/org-scoped-storage'
+import { useTranslations } from 'next-intl'
+import { toast } from 'sonner'
+import { forgetLogin, logoutDestination } from '@/lib/api/logout'
+import { ApiError } from '@/lib/api/client'
+import type { User } from '@/lib/types/user'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
@@ -26,6 +32,10 @@ export function isSafeCallback(url: string | null | undefined): url is string {
 }
 
 export function persistAuth(res: AuthResponse, queryClient: ReturnType<typeof useQueryClient>) {
+  forgetLogin()
+  clearDocumentHandoffs()
+  notifyAccessChange()
+  queryClient.clear()
   csrfStore.set(res.csrf_token)
   resetRefreshBackoff()
   resetSessionExpiredFlag()
@@ -107,24 +117,45 @@ export function useAccountEmailVerification() {
 }
 
 export function useLogout() {
+  const t = useTranslations('auth.errors')
   const router = useRouter()
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: () => authApi.logout(),
+    mutationFn: () => authApi.logout(queryClient.getQueryData<User>(SESSION_QUERY_KEY)?.id),
+    retry: false,
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === 'logout_context_mismatch') {
+        forgetLogin()
+        clearOrgScopedStorage()
+        queryClient.clear()
+        csrfStore.clear()
+        window.location.reload()
+        return
+      }
+      if (error instanceof ApiError && error.code === 'session_expired') return
+      toast.error(
+        t(
+          error instanceof ApiError && error.code === 'confirm_logout'
+            ? 'confirmLogout'
+            : 'logoutFailed',
+        ),
+      )
+    },
     onMutate: async () => {
-      resetRefreshBackoff()
       await queryClient.cancelQueries()
     },
-    onSettled: () => {
+    onSuccess: (result) => {
+      forgetLogin()
+      notifyAccessChange()
       rememberOfficeReturn(null)
-      clearRoomLocations()
+      clearOrgScopedStorage()
       csrfStore.clear()
       resetRefreshBackoff()
       resetSessionExpiredFlag()
       queryClient.clear()
       if (typeof window !== 'undefined') {
-        window.location.href = '/login'
+        window.location.href = logoutDestination(result.idp_logout_url)
       } else {
         router.push('/login')
       }

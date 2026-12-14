@@ -8,7 +8,6 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_csrf_token
 from app.authz.org_context import OrgContext
 from app.authz.published_conversation import PublishedConversationContext
 from app.config import settings
@@ -32,6 +31,7 @@ from tests.artifact_test_helpers import seed_artifact_conversation
 from tests.authz.test_independent_job_authority import delegation as delegation
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
+from tests.login_fixture import fixture_csrf
 from tests.test_ag_ui_v1_read_recovery import _sign_in
 from tests.test_builder_router import _seed as seed_builder
 
@@ -170,8 +170,8 @@ async def test_room_file_omitted_before_library_pagination_and_denied_by_id(
 ) -> None:
     personal, hidden = files
     client = raw_client
-    _sign_in(client)
-    csrf = create_csrf_token(TEST_USER_ID)
+    await _sign_in(client)
+    csrf = fixture_csrf(TEST_USER_ID)
     client.cookies.set(settings.cookie_name_csrf, csrf)
     client.headers["X-CSRF-Token"] = csrf
     library = "/api/artifacts"

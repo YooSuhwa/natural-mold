@@ -173,7 +173,7 @@ PLATFORM_ONLY: Final = frozenset(
         "agent_creation_sessions",
     }
 )
-GLOBAL_IDENTITY: Final = frozenset({"refresh_tokens", "user_identities", "users"})
+GLOBAL_IDENTITY: Final = frozenset({"login_sessions", "refresh_tokens", "user_identities", "users"})
 IDENTITY_DIRECTORY: Final = frozenset(
     {
         "audit_events",

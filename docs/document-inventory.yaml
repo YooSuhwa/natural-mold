@@ -418,6 +418,10 @@ documents:
     lifecycle: active-plan
     status: active
     index: active-plan
+  - path: docs/exec-plans/active/2026-12-13-moldy-api-access-plan.html
+    lifecycle: active-plan
+    status: active
+    index: active-plan
   - path: docs/exec-plans/active/agents-api-plan.md
     lifecycle: active-plan
     status: active

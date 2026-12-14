@@ -21,7 +21,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent_runtime import checkpointer
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import create_access_token, create_csrf_token
 from app.config import settings
 from app.dependencies import get_db
 from app.main import create_app
@@ -37,6 +36,7 @@ from tests.integration.test_conversation_queue_concurrency import (
     _postgres_session_factory,
     _seed_conversation,
 )
+from tests.login_fixture import fixture_access, fixture_csrf
 from tests.test_chat_steer_routes import steer_envelope, steer_receipt
 
 pytestmark = pytest.mark.integration
@@ -90,13 +90,13 @@ async def active_chat(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[ActiveCh
                 yield db
 
         app.dependency_overrides[get_db] = isolated_db
-        csrf = create_csrf_token(user_id)
+        csrf = fixture_csrf(user_id)
         async with AsyncClient(
             transport=ASGITransport(app=app),
             base_url="http://test",
             headers={"X-CSRF-Token": csrf},
             cookies={
-                settings.cookie_name_access: create_access_token(user_id),
+                settings.cookie_name_access: await fixture_access(user_id, sessions=sessions),
                 settings.cookie_name_csrf: csrf,
                 ACTIVE_ORG_COOKIE: str(TEST_ORG_ID),
             },

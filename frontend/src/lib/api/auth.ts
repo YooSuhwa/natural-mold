@@ -1,3 +1,4 @@
+import { logout, readSession } from './logout'
 import { apiFetch, apiUpload } from '@/lib/api/client'
 import type { AuthResponse, RefreshResponse, SignupChallenge, User } from '@/lib/types/user'
 
@@ -89,15 +90,12 @@ export const authApi = {
       method: 'DELETE',
     }),
 
-  logout: () =>
-    apiFetch<{ ok: boolean }>('/api/auth/logout', {
-      method: 'POST',
-    }),
+  logout,
 
   refresh: () =>
     apiFetch<RefreshResponse>('/api/auth/refresh', {
       method: 'POST',
     }),
 
-  me: () => apiFetch<User>('/api/auth/me'),
+  me: readSession,
 }

@@ -37,6 +37,7 @@ class _Common(BaseModel):
 
 
 class OidcConnectionCreate(_Common):
+    idp_logout_enabled: bool = False
     protocol: Literal["oidc"]
     issuer: _Text
     client_id: Annotated[str, Field(min_length=1, max_length=500)]
@@ -90,6 +91,7 @@ class SsoConnectionUpdate(BaseModel):
     group_filter: str | None = None
     attribute_mapping: dict[str, str] | None = None
     ca_certificate: str | None = None
+    idp_logout_enabled: bool | None = None
     jit_enabled: bool | None = None
     trust_email_claim: bool | None = None
     default_role: Role | None = None
@@ -126,6 +128,7 @@ class SsoConnectionRead(BaseModel):
     attribute_mapping: dict[str, JsonValue]
     has_ca_certificate: bool
     group_role_mapping: dict[str, JsonValue]
+    idp_logout_enabled: bool
     jit_enabled: bool
     trust_email_claim: bool
     default_role: Role

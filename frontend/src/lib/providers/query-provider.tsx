@@ -1,5 +1,9 @@
 'use client'
 
+import { guardAccessChanges } from '@moldy/room-client/access-change'
+import { clearOrgScopedStorage } from '@/lib/org-scope/org-scoped-storage'
+import { resetOrgScopedModuleState } from '@/lib/org-scope/org-scope-reset'
+import { rememberOfficeReturn } from '@/lib/auth/office-return'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
@@ -23,10 +27,22 @@ export function QueryProvider({ children }: { children: ReactNode }) {
       }),
   )
 
+  useEffect(
+    () =>
+      guardAccessChanges(() => {
+        queryClient.clear()
+        rememberOfficeReturn(null)
+        clearOrgScopedStorage()
+        resetOrgScopedModuleState()
+      }),
+    [queryClient],
+  )
+
   useEffect(() => {
     const handler = () => {
       try {
         queryClient.clear()
+        clearOrgScopedStorage()
       } catch {}
       showSessionExpiredToast({
         title: t('sessionExpired'),

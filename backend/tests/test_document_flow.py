@@ -441,7 +441,7 @@ async def test_selection_is_bound_to_run_revision_and_source(
 
 
 @pytest.mark.asyncio
-async def test_search_attachment_by_conversation(db: AsyncSession, tmp_path: Path):
+async def test_search_attachment_by_conversation(client, db: AsyncSession, tmp_path: Path):
     from app.services.documents import list_attachments
     from tests.integration._seed import seed_conversation_with_agent
 
@@ -453,6 +453,11 @@ async def test_search_attachment_by_conversation(db: AsyncSession, tmp_path: Pat
     await db.flush()
     result = await list_attachments(db, unit_context(TEST_USER_ID), "출장보고서_5%", None, 10)
     assert [item["id"] for item in result["items"]] == [rec.id]
+    await db.commit()
+    listing = await client.get("/api/documents/attachments", params={"q": row.title})
+    assert listing.status_code == 200
+    assert listing.headers.get_list("cache-control") == ["private, no-store"]
+    assert [item["id"] for item in listing.json()["items"]] == [str(rec.id)]
 
 
 @pytest.mark.asyncio
@@ -494,7 +499,7 @@ async def test_old_approval_checks_the_original_attachment(db: AsyncSession, tmp
 
 
 @pytest.mark.asyncio
-async def test_range_link_reads_only_the_pinned_excerpt(db: AsyncSession, tmp_path: Path):
+async def test_range_link_reads_only_the_pinned_excerpt(client, db: AsyncSession, tmp_path: Path):
     from app.models.conversation_run import ConversationRun
     from app.services.documents import message_evidence
     from tests.integration._seed import seed_conversation_with_agent
@@ -547,6 +552,13 @@ async def test_range_link_reads_only_the_pinned_excerpt(db: AsyncSession, tmp_pa
         )
     assert source["url"].endswith("/evidence?citation_id=" + source["citation_id"])
     assert "RIGHT HERE" not in str(source)
+    await db.commit()
+    documents = await client.get(f"/api/conversations/{cid}/runs/{rid}/documents")
+    excerpt = await client.get(source["url"])
+    for response in (documents, excerpt):
+        assert response.status_code == 200, response.text
+        assert response.headers.get_list("cache-control") == ["private, no-store"]
+    assert excerpt.text == "RIGHT HERE"
     assert (await message_evidence(db, context, cid, rid, uuid.UUID(source["citation_id"])))[
         "excerpt"
     ] == "RIGHT HERE"

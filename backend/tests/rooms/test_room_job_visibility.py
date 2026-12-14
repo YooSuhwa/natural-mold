@@ -7,7 +7,6 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_csrf_token
 from app.config import settings
 from app.conversation_runs.site import CHAT_JOBS, ROOM_JOBS, RUN_JOB
 from app.jobs import service
@@ -15,6 +14,7 @@ from app.models.conversation import Conversation
 from app.services import conversation_run_service
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
+from tests.login_fixture import fixture_csrf
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.test_ag_ui_v1_read_recovery import _sign_in
 
@@ -65,8 +65,8 @@ async def test_personal_job_http_requires_a_personal_run(
     personal.state = "succeeded"
     await db.commit()
 
-    _sign_in(raw_client)
-    csrf = create_csrf_token(TEST_USER_ID)
+    await _sign_in(raw_client)
+    csrf = fixture_csrf(TEST_USER_ID)
     raw_client.cookies.set(settings.cookie_name_csrf, csrf)
     raw_client.headers["X-CSRF-Token"] = csrf
     personal_url = f"/api/jobs/{personal.id}"

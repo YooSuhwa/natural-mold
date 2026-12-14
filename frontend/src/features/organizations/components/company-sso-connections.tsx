@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 
 import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { openExternalUrl } from '@/lib/browser/window-open'
@@ -49,7 +50,8 @@ export function CompanySsoConnections({ tenantId }: { tenantId: string }) {
 function ConnectionRow({ tenantId, connection }: { tenantId: string; connection: SsoConnection }) {
   const t = useTranslations('orgAdmin.sso.connections')
   const errorText = useSsoErrorText()
-  const { testConnection, activateConnection, deleteConnection } = useTenantSsoMutations(tenantId)
+  const { setProviderLogout, testConnection, activateConnection, deleteConnection } =
+    useTenantSsoMutations(tenantId)
   const [account, setAccount] = useState({ username: '', password: '' })
   const ldap = connection.protocol === 'ldap'
   const canActivate = connection.status === 'tested'
@@ -82,6 +84,23 @@ function ConnectionRow({ tenantId, connection }: { tenantId: string; connection:
           {ldap ? connection.server_url : connection.issuer}
         </span>
       </div>
+      {!ldap && (
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox
+            checked={connection.idp_logout_enabled}
+            disabled={setProviderLogout.isPending}
+            onCheckedChange={(next) =>
+              setProviderLogout.mutate(
+                { id: connection.id, enabled: next === true },
+                {
+                  onError: (error) => toast.error(errorText(error)),
+                },
+              )
+            }
+          />
+          {t('providerLogout')}
+        </label>
+      )}
       {connection.redirect_uri ? (
         <p className="text-xs text-muted-foreground">
           {t('redirectUri')}{' '}

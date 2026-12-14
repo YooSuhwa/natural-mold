@@ -153,6 +153,15 @@ describe('E2E lane contract', () => {
     expect(command).not.toContain('next dev')
   })
 
+  it('enables only the isolated HTTPS projects and keeps ordinary lanes unchanged', () => {
+    const input = { E2E_PROTECTED_HTTPS: '1', COOKIE_SECURE: 'true', NODE_EXTRA_CA_CERTS: '/run/tls/ca.crt' }
+    expect(buildLaneEnvironment('scripted',input,'scripted-protected-webkit')).toMatchObject(input)
+    expect(buildPlaywrightProjectUse('scripted-protected-webkit')).toEqual({browserName:'webkit', trace:'off', screenshot:'off'})
+    expect(() => buildLaneEnvironment('scripted',input,'scripted-smoke')).toThrow('HTTPS')
+    expect(() => buildLaneEnvironment('scripted',{},'scripted-protected-webkit')).toThrow('HTTPS')
+    expect(buildLaneEnvironment('scripted',{COOKIE_SECURE:'true'},'scripted-full')).not.toHaveProperty('COOKIE_SECURE')
+  })
+
   it('keeps each project artifact policy compatible with export rules', () => {
     const smokeUse = buildPlaywrightProjectUse('scripted-smoke')
     const fullUse = buildPlaywrightProjectUse('scripted-full')
@@ -708,6 +717,7 @@ describe('E2E lane contract', () => {
       'scripted-full',
       'scripted-capture',
       'live-manual',
+      'scripted-protected-webkit',
     ])
     expect(scriptedProject).toBe('scripted-full')
     expect(liveProject).toBe('live-manual')

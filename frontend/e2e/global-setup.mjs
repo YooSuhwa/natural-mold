@@ -119,6 +119,12 @@ export default async function globalSetup() {
       throw authenticationSetupFailure('E2E authentication setup', response.status())
     }
 
+    if (process.env.E2E_PROTECTED_HTTPS === '1') {
+      const {cookies} = await api.storageState()
+      if (!cookies.some(cookie => cookie.name === 'moldy_at' && cookie.secure && cookie.httpOnly)) {
+        throw new Error('Missing Secure HttpOnly access cookie')
+      }
+    }
     await api.storageState({ path: authFile })
   } finally {
     await api.dispose()

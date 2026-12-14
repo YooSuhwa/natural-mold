@@ -35,6 +35,7 @@ export interface Model {
   source: ModelSource | null
   default_credential_id: string | null
   agent_count: number
+  agent_count_scope?: 'company' | null
   rankings: ModelRankings | null
   created_at: string
 }

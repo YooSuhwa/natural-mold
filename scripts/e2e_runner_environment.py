@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from e2e_runner_contract import E2eContractError, E2eDsns, Lane, Project
+from e2e_runner_contract import E2eContractError, E2eDsns, Lane, Project, lane_ports
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,6 +57,30 @@ def _optional_frontend_controls(project: Project) -> dict[str, str]:
         if project != "scripted-full" or goal_notifications != "1":
             raise E2eContractError("invalid_chat_goal_notifications")
         controls["E2E_CHAT_GOAL_NOTIFICATIONS"] = goal_notifications
+    protected = os.environ.get("E2E_PROTECTED_HTTPS")
+    if project == "scripted-protected-webkit" or protected is not None:
+        if protected != "1" or project not in {
+            "scripted-full",
+            "scripted-protected-webkit",
+        }:
+            raise E2eContractError("invalid_protected_https")
+        origin = "https://127.0.0.1:8443"
+        controls.update(
+            {
+                "E2E_PROTECTED_HTTPS": "1",
+                "E2E_BASE_URL": origin,
+                "E2E_API_BASE_URL": origin,
+                "CORS_ALLOWED_ORIGINS": origin,
+                "NEXT_PUBLIC_API_BASE_URL": origin,
+                "COOKIE_SECURE": "true",
+                "DEPLOYMENT_MODE": "multi_tenant",
+                "DOCUMENT_READ_V2": "true",
+                "ARTIFACT_REVISIONS": "true",
+                "DOCUMENT_RANGE_TOOLS": "true",
+                "DOCUMENT_PARSE_FORMATS": "docx,pptx,xlsx,hwp,hwpx",
+                "E2E_TEST_TIMEOUT_MS": "120000",
+            }
+        )
     return controls
 
 
@@ -74,7 +98,7 @@ def build_lane_environment(
         "LOGNAME",
     }
     env = {key: value for key, value in os.environ.items() if key in allowed}
-    frontend_port, backend_port = (3100, 8101) if lane == "scripted" else (3200, 8201)
+    frontend_port, backend_port = lane_ports(lane)
     env.update(
         {
             "TZ": "UTC",

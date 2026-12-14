@@ -167,7 +167,14 @@ async def test_admin_routes_are_super_only_in_enforce(
     item = await add_item(db, visibility="public", org=OTHER_ORG_ID)
     authz.use()
     listed = await client.post(f"{BASE}/admin/items/{item.id}/listed", json={"is_listed": False})
+    assert listed.status_code == 404
+    await db.refresh(item)
+    assert item.is_listed is True
+    item.tenant_publication = "approved"
+    await db.commit()
+    listed = await client.post(f"{BASE}/admin/items/{item.id}/listed", json={"is_listed": False})
     assert listed.status_code == 200, listed.text
+    assert listed.json()["is_listed"] is False
     assert (await client.post(f"{BASE}/admin/k-skill/sync")).status_code == 200
 
 

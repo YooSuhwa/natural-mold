@@ -15,7 +15,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
-from app.auth.jwt import create_csrf_token
 from app.config import settings
 from app.dependencies import CurrentUser, get_current_user, get_db
 from app.exception_handlers import register_exception_handlers
@@ -32,6 +31,7 @@ from app.services.platform.tenant_directory import (
     update_platform_tenant,
 )
 from app.services.tenants.versioning import etag
+from tests.login_fixture import fixture_csrf, fixture_sid
 
 if TYPE_CHECKING:
     from tests.authz.org_context_fixture import OrgFixture
@@ -48,7 +48,7 @@ def _mutation_app(db: AsyncSession, actor: CurrentUser) -> FastAPI:
         yield db
 
     async def current_user() -> CurrentUser:
-        return actor
+        return replace(actor, login_session_id=fixture_sid(actor.id))
 
     app.dependency_overrides[get_db] = session
     app.dependency_overrides[get_current_user] = current_user
@@ -99,7 +99,7 @@ async def test_patch_denials_do_not_autoflush_caller_state_or_audit(
     original_name = pending.name
     original_version = pending.updated_at
     pending.name = "caller-pending-state"
-    token = create_csrf_token(actor.id)
+    token = fixture_csrf(actor.id)
     headers = {"X-CSRF-Token": token}
     if missing_target:
         headers["If-Match"] = etag(target.updated_at)

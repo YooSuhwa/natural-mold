@@ -16,12 +16,13 @@ from uuid import UUID, uuid4
 from httpx import AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import create_access_token, create_csrf_token
+from app.auth.jwt import create_access_token
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.models.organization import Organization, TenantMember, TenantRoleGrant
 from app.models.user import User
 from app.services.orgs.versioning import etag
+from tests.login_fixture import fixture_csrf, fixture_login
 
 SessionFactory = Callable[[], AsyncSession]
 
@@ -55,14 +56,16 @@ async def seed_company_admin(db: AsyncSession, context: OrgContext) -> CompanyAd
             TenantRoleGrant(tenant_id=context.tenant_id, user_id=admin.id, role="admin"),
         )
     )
+    login = fixture_login(admin.id)
+    db.add(login)
     await db.commit()
     return CompanyAdmin(
         admin.id,
         context.tenant_id,
         context.org_id,
         sibling.id,
-        create_access_token(admin.id),
-        create_csrf_token(admin.id),
+        create_access_token(admin.id, sid=login.id),
+        fixture_csrf(admin.id),
     )
 
 

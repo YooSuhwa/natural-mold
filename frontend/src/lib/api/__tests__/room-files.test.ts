@@ -46,7 +46,7 @@ it('reads only the visible version projection from the selected room or assignme
     Response.json({ items: [{ ...shared, source_conversation_id: room }] }),
   )
   await expect(roomFilesApi.candidates(room, assignment)).resolves.toEqual({ items: [version] })
-  expect(fetcher.mock.calls[0][0]).toBe(`${base}/candidates?assignment_id=${assignment}`)
+  expect(fetcher.mock.calls[0][0]).toBe(`${base}/candidates?assignment_id=${assignment}&cv=2`)
   expect(fetcher.mock.calls[0][1]).toMatchObject({ cache: 'no-store', credentials: 'include' })
   await expect(roomFilesApi.list(room)).rejects.toThrow()
 })
@@ -56,7 +56,7 @@ it('previews the exact protected candidate bytes and publishes the selected vers
   fetcher.mockResolvedValueOnce(Response.json(shared))
   await expect(roomFilesApi.preview(room, version, true)).resolves.toBe(body)
   await roomFilesApi.publish(room, version, command)
-  expect(fetcher.mock.calls[0][0]).toBe(`${base}/candidates/${version.id}/preview`)
+  expect(fetcher.mock.calls[0][0]).toBe(`${base}/candidates/${version.id}/preview?cv=2`)
   const [path, init] = fetcher.mock.calls[1]
   expect(path).toBe(`${base}/candidates/${version.id}/publish`)
   expect(new Headers(init?.headers).get('X-CSRF-Token')).toBe('room-file-test')

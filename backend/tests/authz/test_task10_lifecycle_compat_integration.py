@@ -20,7 +20,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import func, select, update
 
-from app.auth.jwt import create_access_token, create_csrf_token, create_org_invitation_token
+from app.auth.jwt import create_org_invitation_token
 from app.config import settings
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
@@ -38,6 +38,7 @@ from tests.authz.execution_gateway_testkit import GatewayGraph, seed_graph
 from tests.authz.organization_archive_workload import seed_workload
 from tests.authz.task10_runtime_barriers import assert_blocked, finish, park_after
 from tests.authz.test_tenant_org_lifecycle_wiring import _snapshot
+from tests.login_fixture import fixture_access, fixture_csrf
 
 if TYPE_CHECKING:
     from tests.authz.task10_native_fixture import Lane
@@ -164,9 +165,11 @@ async def _invitation(lane: Lane, graph: GatewayGraph) -> tuple[UUID, str, User]
 
 
 async def _accept(lane: Lane, invitee: User, token: str) -> Any:
-    csrf = create_csrf_token(invitee.id)
+    csrf = fixture_csrf(invitee.id)
     lane.client.cookies.clear()
-    lane.client.cookies.set(settings.cookie_name_access, create_access_token(invitee.id))
+    lane.client.cookies.set(
+        settings.cookie_name_access, await fixture_access(invitee.id, sessions=lane.sessions)
+    )
     lane.client.cookies.set(settings.cookie_name_csrf, csrf)
     return await lane.client.post(
         "/api/invitations/accept", json={"token": token}, headers={"X-CSRF-Token": csrf}

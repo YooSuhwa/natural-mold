@@ -176,6 +176,16 @@ def _canonical_runtime_uuid(text: str) -> bool:
     return str(value) == text and value.version in (4, 5, 6, 7)
 
 
+def _server_random_uuid(text: str) -> bool:
+    """Versions 4, 6 and 7 carry server randomness and clock bits, never a client-chosen name."""
+    return _canonical_runtime_uuid(text) and UUID(text).version != 5
+
+
+_SERVER_UUID_COLLISIONS: Final = frozenset(
+    {("kr", "POSTAL_CODE"), ("kr", "PHONE"), ("kr", "BUSINESS_REG"), ("common", "CARD")}
+)
+
+
 def _runtime_postal_collision(text: str, finding: Finding) -> bool:
     """A local legacy postal code can coincide with a canonical UUID group separator."""
     if (
@@ -238,6 +248,8 @@ async def inspect_with_observations(
         raise GateRejected(GateReason.LIMIT_EXCEEDED)
     if identifier and direction == "egress" and is_private_egress_identifier(text):
         raise GateRejected(GateReason.POLICY_BLOCKED)
+    if identifier in ("server", "scoped") and _server_random_uuid(text):
+        return text, ()
     try:
         async with asyncio.timeout(INSPECTION_TIMEOUT_SECONDS):
             found = await asyncio.to_thread(detect, text, sorted(packs - {"kr_model"}))
@@ -277,11 +289,7 @@ async def inspect_with_observations(
                         and text[finding.start : finding.end] not in corroborated_names
                     )
                     or (identifier == "runtime" and _runtime_postal_collision(text, finding))
-                    or (
-                        server_bound
-                        and finding.pack == "kr"
-                        and finding.entity in ("POSTAL_CODE", "PHONE", "BUSINESS_REG")
-                    )
+                    or (server_bound and (finding.pack, finding.entity) in _SERVER_UUID_COLLISIONS)
                     or (
                         server_bound
                         and identifier == "scoped"

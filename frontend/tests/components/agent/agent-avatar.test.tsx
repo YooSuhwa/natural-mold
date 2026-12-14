@@ -8,7 +8,7 @@ describe('AgentAvatar', () => {
     const image = screen.getByRole('img', { name: 'Guide' })
     expect(image).toHaveAttribute(
       'src',
-      'http://localhost:8001/api/agents/a-1/image?t=123&variant=preview',
+      'http://localhost:8001/api/agents/a-1/image?t=123&variant=preview&cv=2',
     )
   })
 

@@ -45,10 +45,13 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         sys.path.insert(0, legacy)
     assert (version("deepagents"), version("langgraph")) == ("0.7.32", "1.2.19")
 
+    from importlib import import_module
+
     from app.agent_runtime import checkpointer, langgraph_agent_stream_runner
     from app.agent_runtime.runtime_config import AgentConfig
     from app.auth.cookies import ACTIVE_ORG_COOKIE
-    from app.auth.jwt import create_access_token, create_csrf_token
+
+    legacy_jwt = import_module("app.auth.jwt")
     from app.config import settings
     from app.database import async_session, engine
     from app.main import create_app
@@ -61,7 +64,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         assert conversation is not None and conversation.user_id == args.user_id
         tenant_id = conversation.tenant_id
 
-    csrf = create_csrf_token(args.user_id)
+    csrf = legacy_jwt.create_csrf_token(args.user_id)
     path = f"/api/conversations/{args.conversation_id}/langgraph/threads/{args.conversation_id}"
     effects: list[str] = []
     commands: list[tuple[UUID, object]] = []
@@ -72,7 +75,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             base_url="http://fixture",
             headers={"X-CSRF-Token": csrf},
             cookies={
-                settings.cookie_name_access: create_access_token(args.user_id),
+                settings.cookie_name_access: legacy_jwt.create_access_token(args.user_id),
                 settings.cookie_name_csrf: csrf,
                 ACTIVE_ORG_COOKIE: str(args.org_id),
             },
