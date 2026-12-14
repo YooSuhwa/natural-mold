@@ -79,11 +79,11 @@ export function useConnectionWaitActions(
       setStatusEvent((shown) => ({ id: shown.id + 1, status: 'checkUnavailable' }))
     })
   }
-  const cancel = () => {
+  const cancel = () =>
     store.cancel(wait.waitId).then(
       (ended) => {
-        if (!ended) onCancelFallback?.()
-        else if (ended.status === 'canceled') onCanceled?.()
+        if (ended?.status === 'canceled') onCanceled?.()
+        else if (!ended?.alreadyContinuing) onCancelFallback?.()
       },
       (error: unknown) => {
         if (error instanceof ApiError && error.code === CHECKPOINT_CANCEL_UNAVAILABLE) {
@@ -94,7 +94,6 @@ export function useConnectionWaitActions(
         toast.error(t('runFailed'))
       },
     )
-  }
   return { active, statusEvent, check, cancel }
 }
 

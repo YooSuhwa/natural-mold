@@ -29,6 +29,11 @@ const CONNECTION_WAIT_OUTCOMES = [
 ] as const
 export type ConnectionWaitOutcome = (typeof CONNECTION_WAIT_OUTCOMES)[number]
 
+export interface ConnectionWaitSlot {
+  readonly interruptId: string
+  readonly attempt: number
+}
+
 export interface ConnectionWait {
   readonly waitId: string
   readonly targetKind: ConnectionWaitTarget
@@ -41,9 +46,10 @@ export interface ConnectionWait {
   readonly requirements: readonly ConnectionRequirement[]
   readonly inputText: string | null
   readonly checkRequested: boolean
+  readonly slots: readonly ConnectionWaitSlot[]
 }
 
-export type ConnectionWaitUpdate = Omit<ConnectionWait, 'sourceRunId' | 'inputId'>
+export type ConnectionWaitUpdate = Omit<ConnectionWait, 'sourceRunId' | 'inputId' | 'slots'>
 
 export type SnapshotConnectionWait = Omit<ConnectionWait, 'inputText'>
 
@@ -76,6 +82,16 @@ const requirementList = z
   .catch([])
   .transform((items) => parseConnectionRequirementList(items))
 const checkRequested = z.boolean().catch(false)
+const slotSchema = z.object({ interruptId: z.string().min(1), attempt: z.number().int() })
+const slotList = z
+  .array(z.unknown())
+  .catch([])
+  .transform((items) =>
+    items.flatMap((item) => {
+      const parsed = slotSchema.safeParse(item)
+      return parsed.success ? [parsed.data] : []
+    }),
+  )
 
 const waitResponseSchema = z
   .object({
@@ -119,6 +135,7 @@ const snapshotWaitSchema = z
     continuationRunId: nullableText,
     requirements: requirementList,
     checkRequested,
+    slots: slotList,
   })
   .transform(
     (wait): SnapshotConnectionWait => ({
@@ -132,6 +149,7 @@ const snapshotWaitSchema = z
       inputId: wait.inputId,
       requirements: wait.requirements,
       checkRequested: wait.checkRequested,
+      slots: wait.slots,
     }),
   )
 
@@ -163,6 +181,21 @@ export function parseConnectionWaitStart(raw: unknown): ConnectionWaitStart | nu
 
 export function isActiveConnectionWait(wait: { readonly status: string }): boolean {
   return ACTIVE_STATUSES.has(wait.status as ConnectionWaitStatus)
+}
+
+export function awaitsOtherSlots(wait: Pick<ConnectionWait, 'status' | 'continuation'>): boolean {
+  return wait.status === 'released' && wait.continuation === 'awaiting_other_slots'
+}
+
+export function awaitsOtherSlotsFor(
+  wait: Pick<ConnectionWait, 'status' | 'continuation' | 'slots'>,
+  interruptId: string | null | undefined,
+  attempt: number | undefined,
+): boolean {
+  return (
+    awaitsOtherSlots(wait) &&
+    wait.slots.some((slot) => slot.interruptId === interruptId && slot.attempt === attempt)
+  )
 }
 
 export type ConnectionWaitStatusKey =
@@ -224,8 +257,7 @@ export function connectionWaitEnding(
       return wait.targetKind === 'input' ? 'expiredInput' : 'expiredRun'
     case 'superseded':
       if (wait.targetKind === 'input') return 'supersededInput'
-      if (retriedByUser(wait)) return null
-      if (wait.targetKind !== 'retry') return 'superseded'
+      if (wait.targetKind === 'checkpoint' || retriedByUser(wait)) return null
       return wait.sourceRunId && wait.sourceRunId === failedRunId ? 'superseded' : 'supersededRetry'
     default:
       return null

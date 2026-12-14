@@ -245,6 +245,21 @@ describe('FailedRunConnectionCard with a server retry wait (2-7)', () => {
     expect(retried).not.toHaveBeenCalled()
   })
 
+  it.each(['superseded', 'expired'])(
+    'closes the card like stage 1 when the cancel finds the wait already %s (2-7)',
+    async (status) => {
+      const posts = serve(() => Response.json(restWait(status)))
+      const user = userEvent.setup()
+      render(<Harness store={waitStore()} />)
+      const shown = screen.getByRole('region', { name: 'Confluence에 다시 연결해 주세요' })
+      await user.click(within(shown).getByRole('button', { name: '작업 취소' }))
+      expect(await screen.findByText('plain failed bubble')).toBeVisible()
+      expect(screen.queryByRole('region', { name: 'Confluence에 다시 연결해 주세요' })).toBeNull()
+      expect(posts).toEqual([waitPath + '/cancel'])
+      expect(retried).not.toHaveBeenCalled()
+    },
+  )
+
   it('names the true reason above the composer and stops continuing from the bubble once the server ends the retry wait of the latest run (2-7)', async () => {
     serve(undefined, () =>
       Response.json({ ...restWait('superseded'), input_text: '이번 주 일정 정리해 줘' }),

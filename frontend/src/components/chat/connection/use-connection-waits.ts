@@ -44,6 +44,7 @@ export function useConnectionWaits({
   runtime,
   messageQueue,
   onClaimedRun,
+  onRunCanceled,
   running,
 }: {
   readonly conversationId: string
@@ -51,18 +52,21 @@ export function useConnectionWaits({
   readonly runtime: Runtime
   readonly messageQueue: Pick<ServerMessageQueueController, 'refresh'>
   readonly onClaimedRun: (runId: string) => void
+  readonly onRunCanceled: () => void
   readonly running: boolean
 }) {
-  const latest = useRef({ runtime, messageQueue, onClaimedRun })
+  const latest = useRef({ runtime, messageQueue, onClaimedRun, onRunCanceled })
   useLayoutEffect(() => {
-    latest.current = { runtime, messageQueue, onClaimedRun }
-  }, [runtime, messageQueue, onClaimedRun])
+    latest.current = { runtime, messageQueue, onClaimedRun, onRunCanceled }
+  }, [runtime, messageQueue, onClaimedRun, onRunCanceled])
   const store = useMemo(
     () =>
       createConnectionWaitStore(conversationId, () => ({
         onEnded: (wait) => {
           if (wait.targetKind !== 'checkpoint') {
             void latest.current.messageQueue.refresh()
+          } else if (wait.status === 'canceled') {
+            latest.current.onRunCanceled()
           } else if (
             wait.status === 'released' &&
             wait.continuationRunId &&

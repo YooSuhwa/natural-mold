@@ -109,6 +109,7 @@ function Scope({
     runtime,
     messageQueue,
     onClaimedRun,
+    onRunCanceled: vi.fn(),
     running: false,
   })
   const scope = useMemo(() => ({ store, interruptRunId: interruptedRun }), [store])

@@ -1,6 +1,14 @@
 'use client'
 
-import { useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type SyntheticEvent,
+} from 'react'
 import { useParams } from 'next/navigation'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { KeyRoundIcon } from 'lucide-react'
@@ -12,7 +20,11 @@ import {
 import { useConnectionWaitActions } from '@/components/chat/connection/connection-wait-card'
 import { useConnectionCopy } from '@/components/chat/connection/use-connection-copy'
 import { useCheckpointConnectionWait } from '@/components/chat/connection/use-connection-waits'
-import { isActiveConnectionWait } from '@/lib/chat/connection-wait'
+import {
+  awaitsOtherSlots,
+  awaitsOtherSlotsFor,
+  isActiveConnectionWait,
+} from '@/lib/chat/connection-wait'
 import type { ConnectionWaitStore, TrackedConnectionWait } from '@/lib/chat/connection-wait-store'
 import { useHiTL, type HiTLContextValue } from '@/lib/chat/hitl-context'
 import { canRespondToAction, useApprovalGeneration } from '@/lib/chat/hitl-readiness'
@@ -96,10 +108,12 @@ export function AuthRequiredForm({
 
 function WaitingConnectionActions({
   waiting,
+  onCanceling,
   onCancelFallback,
   ...actions
 }: ConnectionActionsProps & {
   readonly waiting: ConnectionWaitBinding
+  readonly onCanceling: (canceling: boolean) => void
   readonly onCancelFallback: () => void
 }) {
   const { active, statusEvent, check, cancel } = useConnectionWaitActions(
@@ -114,7 +128,11 @@ function WaitingConnectionActions({
       initialStatus={statusEvent.status}
       statusEvent={statusEvent}
       onCheck={check}
-      onCancel={cancel}
+      onRetry={check}
+      onCancel={() => {
+        onCanceling(true)
+        void cancel().finally(() => onCanceling(false))
+      }}
     />
   )
 }
@@ -143,6 +161,7 @@ function AuthRequiredAttempt({
   const t = useTranslations('chat.connection')
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
   const [answered, setAnswered] = useState<AuthRequiredResponse | null>(null)
+  const [canceling, setCanceling] = useState(false)
   const [failures, setFailures] = useState(0)
   const failed = failures > 0
   const requiresSlot = hitl?.canRespond !== undefined || hitl?.canRespondTo !== undefined
@@ -157,7 +176,8 @@ function AuthRequiredAttempt({
       currentPermission.current = null
     }
   }, [permission])
-  const askedAttempt = typeof args?.attempt === 'number' ? args.attempt : 1
+  const attempt = typeof args?.attempt === 'number' ? args.attempt : undefined
+  const askedAttempt = attempt ?? 1
   const parsed = useMemo(
     () => sortConnectionRequirements(authRequiredItems(args).map((item) => item.requirement)),
     [args],
@@ -187,8 +207,11 @@ function AuthRequiredAttempt({
     submitted.current = true
     setState('sending')
     setAnswered(response)
+    await decide(response, displayText)
+  }
+
+  async function decide(response: AuthRequiredResponse, displayText: string) {
     try {
-      const attempt = typeof args?.attempt === 'number' ? args.attempt : undefined
       const decision = authRequiredDecision(response, attempt)
       if (typeof args?.hitl_action_index === 'number' && hitl?.registerDecision) {
         await hitl.registerDecision(
@@ -210,20 +233,42 @@ function AuthRequiredAttempt({
   }
 
   const recheckText = copy.secondary('recheck')
+  const slotConnected =
+    !!connectionWait &&
+    !failed &&
+    !canceling &&
+    (!answered || answered === 'retry') &&
+    awaitsOtherSlotsFor(connectionWait.wait, args?.hitl_interrupt_id, attempt)
+  const registerConnectedSlot = useEffectEvent(() => {
+    if (!mayAct()) return
+    submitted.current = true
+    void decide('retry', recheckText)
+  })
+  useEffect(() => {
+    if (slotConnected && canRespond) registerConnectedSlot()
+  }, [slotConnected, canRespond])
+  const canceled = connectionWait?.wait.status === 'canceled' && connectionWait.wait.seenActive
   const names = requirements.map((req) => req.resource.name).join(', ')
   const [first] = requirements
   const multi = requirements.length > 1
-  const title = !first
-    ? t('status.sharedRecord')
-    : multi
-      ? copy.multiTitle(requirements.length)
-      : copy.title(connectionReasonCopyKey(first, 'inrun'), first.resource.name)
-  const body =
-    first && !multi ? copy.body(connectionBodyKey(first, 'inrun'), first.resource.name) : null
+  const title = canceled
+    ? copy.endedTitle('canceled')
+    : !first
+      ? t('status.sharedRecord')
+      : multi
+        ? copy.multiTitle(requirements.length)
+        : copy.title(connectionReasonCopyKey(first, 'inrun'), first.resource.name)
+  const body = canceled
+    ? copy.endedBody('canceled')
+    : first && !multi
+      ? copy.body(connectionBodyKey(first, 'inrun'), first.resource.name)
+      : null
   const done = resolved || state === 'sent'
   const waiting =
     connectionWait &&
-    (isActiveConnectionWait(connectionWait.wait) || connectionWait.wait.status === 'released')
+    (isActiveConnectionWait(connectionWait.wait) ||
+      (connectionWait.wait.status === 'released' &&
+        (!awaitsOtherSlots(connectionWait.wait) || slotConnected)))
       ? connectionWait
       : null
 
@@ -238,15 +283,15 @@ function AuthRequiredAttempt({
       </div>
       <div className="space-y-3 p-4 text-sm">
         {body && <p className="text-muted-foreground break-keep">{body}</p>}
-        {first && !multi && hasApiKeyItem(requirements) && (
+        {!canceled && first && !multi && hasApiKeyItem(requirements) && (
           <p className="text-muted-foreground break-keep">{copy.apiKeyWarning()}</p>
         )}
-        {failed && !resolved && (
+        {!canceled && failed && !resolved && (
           <p role="alert" className="text-xs text-destructive break-keep">
             {copy.status('resumeFailed', names)}
           </p>
         )}
-        {done ? (
+        {canceled ? null : done ? (
           <p role="status" className="text-xs text-muted-foreground break-keep">
             {answered === 'skip' && !resolved
               ? copy.status('skipping', names)
@@ -264,8 +309,8 @@ function AuthRequiredAttempt({
                 disabled={!canRespond || state === 'sending'}
                 canContinue={mayAct}
                 initiallyAttempted
-                onRetry={() => void answer('retry', copy.secondary('retry'))}
                 onSkip={() => void answer('skip', copy.secondary('skip'))}
+                onCanceling={setCanceling}
                 onCancelFallback={() => void answer('cancel', copy.secondary('cancel'))}
               />
             ) : (

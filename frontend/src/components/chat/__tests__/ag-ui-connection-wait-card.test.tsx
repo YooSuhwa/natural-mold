@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
 import { installChatApi, question, threadId } from '../../../../tests/ag-ui/ordinary-chat-api'
 import type { ConversationRunInput } from '@/lib/api/conversation-run-inputs'
+import type { ConversationRun } from '@/lib/types'
 import { csrfStore } from '@/lib/auth/csrf'
 import { wireRequirement } from '@/lib/chat/__tests__/connection-requirement-fixtures'
 import { queuedInput } from '@/lib/chat/message-queue/__tests__/server-message-queue-test-fixtures'
@@ -883,4 +884,138 @@ it('reads the queue again when the snapshot already shows the wait released but 
   openChat()
   await screen.findByRole('textbox')
   await waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 3_000 })
+})
+
+const pausedRun = '5b8e2c1d-7f3a-4e6b-9c0d-1a2b3c4d5e6f'
+const pausedPhysicalRun = 'c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f'
+const slackInRun = wireRequirement(
+  { reason: 'expired', phase: 'in_run' },
+  { kind: 'oauth', credential_id: 'cred-1' },
+  { id: 'srv-slack', name: 'Slack' },
+)
+const stoppedAt = '2026-12-14T00:00:01Z'
+const canceledPausedRun: ConversationRun = {
+  id: pausedPhysicalRun,
+  conversation_id: threadId,
+  agent_id: agentId,
+  parent_run_id: null,
+  status: 'canceled',
+  source: 'chat',
+  worker_instance_id: null,
+  interrupt_id: null,
+  last_event_id: null,
+  input_preview: null,
+  error_code: null,
+  error_message: null,
+  cancel_requested_at: stoppedAt,
+  started_at: stoppedAt,
+  heartbeat_at: null,
+  completed_at: stoppedAt,
+  created_at: stoppedAt,
+  updated_at: stoppedAt,
+  metrics: null,
+}
+
+function pausedOnConnection(canceled: boolean): Wire {
+  const messages = [
+    { id: 'paused-user', role: 'user', content: question },
+    {
+      id: 'paused-assistant',
+      role: 'assistant',
+      content: 'Slack에 올리기 전에 연결을 확인할게요.',
+    },
+  ]
+  return {
+    checkpointId: 'paused-checkpoint',
+    activeTipMessageId: 'paused-assistant',
+    runId: pausedRun,
+    latestPhysicalRunId: pausedPhysicalRun,
+    runStatus: canceled ? 'canceled' : 'interrupted',
+    activeRunId: null,
+    physicalRunId: null,
+    interruptRunId: canceled ? null : pausedRun,
+    physicalInterruptRunId: canceled ? null : pausedPhysicalRun,
+    messages,
+    messageLinks: messages.map((message, index) => ({
+      messageId: message.id,
+      uiMessageId: message.id,
+      parentMessageId: messages[index - 1]?.id ?? null,
+      runId: pausedRun,
+      physicalRunId: pausedPhysicalRun,
+    })),
+    approvalDecisions: [],
+    interrupts: canceled
+      ? []
+      : [
+          {
+            id: 'interrupt-auth-paused',
+            reason: 'moldy.auth_required',
+            metadata: {
+              moldy: {
+                type: 'auth_required',
+                auth_request_id: 'auth-request-paused',
+                reason: 'auth_needed',
+                attempt: 1,
+                items: [
+                  {
+                    resource_name: 'Slack',
+                    resource_type: 'mcp_server',
+                    fixable_by: 'me',
+                    connection: slackInRun,
+                  },
+                ],
+              },
+            },
+          },
+        ],
+  }
+}
+
+it('cancels the paused run from its in-run card, reads the history again, and shows the run stopped (3-A18)', async () => {
+  const chat = installChatApi({ textOnly: true })
+  const canceled = () => api.waitCalls.includes('POST /cancel')
+  const checkpoint = { target_kind: 'checkpoint', requirements: [slackInRun] }
+  const api = serve({
+    wait: () => restWait({ ...checkpoint, status: canceled() ? 'canceled' : 'waiting' }),
+    snapshot: () => pausedOnConnection(canceled()),
+    waits: () => [
+      snapshotWait({
+        targetKind: 'checkpoint',
+        status: canceled() ? 'canceled' : 'waiting',
+        sourceRunId: pausedPhysicalRun,
+        inputId: null,
+        requirements: [slackInRun],
+        slots: [
+          {
+            interruptId: 'interrupt-auth-paused',
+            authRequestId: 'auth-request-paused',
+            attempt: 1,
+          },
+        ],
+      }),
+    ],
+  })
+  const served = globalThis.fetch
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    new URL(input instanceof Request ? input.url : String(input), 'http://localhost').pathname ===
+    `/api/conversations/${threadId}/runs/${pausedPhysicalRun}`
+      ? Promise.resolve(Response.json(canceledPausedRun))
+      : served(input, init),
+  )
+  const user = userEvent.setup()
+  openChat()
+  expect(await card('Slack에 다시 연결해 주세요')).toBeVisible()
+  const cancel = screen.getByRole('button', { name: '작업 취소' })
+  await waitFor(() => expect(cancel).toBeEnabled())
+  const reads = chat.snapshotReads.mock.calls.length
+  expect(screen.queryByText('중단됨')).toBeNull()
+
+  await user.click(cancel)
+  expect(await screen.findByText('중단됨')).toBeVisible()
+  expect(chat.snapshotReads).toHaveBeenCalledTimes(reads + 1)
+  expect(api.waitCalls.filter((call) => call.startsWith('POST '))).toEqual(['POST /cancel'])
+  expect(screen.queryByRole('region', { name: 'Slack에 다시 연결해 주세요' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '작업 취소' })).toBeNull()
+  expect(screen.getByText('Slack에 올리기 전에 연결을 확인할게요.')).toBeVisible()
+  expect(api.posts).toEqual([])
 })

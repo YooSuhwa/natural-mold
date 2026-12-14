@@ -7,6 +7,7 @@ import { parseWireChatSnapshot } from '@/lib/ag-ui/chat-history-types'
 import { queuedInput } from '@/lib/chat/message-queue/__tests__/server-message-queue-test-fixtures'
 
 import {
+  awaitsOtherSlotsFor,
   connectionHeldInputIds,
   connectionWaitEnding,
   connectionWaitStatus,
@@ -164,6 +165,7 @@ describe('connection wait shapes from the backend (2-7)', () => {
         continuationRunId: null,
         requirements: [connectionRequirement({}, { kind: 'oauth', credential_id: 'cred-1' })],
         checkRequested: false,
+        slots: [],
       },
       expect.objectContaining({
         waitId: 'wait-retry',
@@ -284,7 +286,7 @@ describe('connection wait copy keys (2-7)', () => {
     expect(end('checkpoint', 'expired')).toBe('expiredRun')
     expect(end('input', 'superseded')).toBe('supersededInput')
     expect(end('retry', 'superseded')).toBe('supersededRetry')
-    expect(end('checkpoint', 'superseded')).toBe('superseded')
+    expect(end('checkpoint', 'superseded')).toBeNull()
     expect(end('input', 'waiting')).toBeNull()
     expect(end('input', 'released')).toBeNull()
     expect(end('retry', 'superseded', 'retry_submitted')).toBeNull()
@@ -580,6 +582,84 @@ describe('connection wait store', () => {
     await store.refresh(waitId)
     expect(store.getSnapshot()).toEqual([])
     expect(callbacks.onGone).toHaveBeenCalledOnce()
+  })
+
+  describe('a checkpoint wait released while other answers remain (3-2)', () => {
+    const slots = [{ interruptId: 'interrupt-auth', attempt: 1 }]
+    const checkpoint = (overrides: Record<string, unknown> = {}) =>
+      snapshotItem({ targetKind: 'checkpoint', sourceRunId: runId, inputId: null, ...overrides })
+    const released = (continuation: string, extra: Record<string, unknown> = {}) =>
+      reply({ target_kind: 'checkpoint', status: 'released', continuation, ...extra })
+
+    it('keeps the slots of the snapshot when the wait API answers without them', async () => {
+      const { store } = setup(released('awaiting_other_slots'))
+      store.sync(checkpoint({ slots }))
+      await store.refresh(waitId)
+      expect(store.getSnapshot()[0]).toMatchObject({
+        status: 'released',
+        continuation: 'awaiting_other_slots',
+        slots,
+      })
+    })
+
+    it('does not call such a release already continuing when it answers a cancel', async () => {
+      const waiting = setup(released('awaiting_other_slots'))
+      waiting.store.sync(checkpoint({ slots }))
+      const remaining = await waiting.store.cancel(waitId)
+      expect(remaining?.status).toBe('released')
+      expect(remaining?.alreadyContinuing).toBeFalsy()
+
+      const resumed = setup(released('resumed', { continuation_run_id: 'run-resumed' }))
+      resumed.store.sync(checkpoint({ slots }))
+      expect((await resumed.store.cancel(waitId))?.alreadyContinuing).toBe(true)
+    })
+  })
+})
+
+describe('the slots of a checkpoint wait in the snapshot (3-2)', () => {
+  const checkpoint = (slots: unknown) =>
+    parseWireChatSnapshot(
+      {
+        ...envelope,
+        connectionWaits: [
+          snapshotWait({
+            targetKind: 'checkpoint',
+            status: 'released',
+            continuation: 'awaiting_other_slots',
+            sourceRunId: runId,
+            inputId: null,
+            slots,
+          }),
+        ],
+      },
+      threadId,
+    ).connectionWaits[0]
+
+  it('reads which interrupt and attempt each slot answers, and drops broken slots', () => {
+    expect(
+      checkpoint([
+        { interruptId: 'interrupt-auth', authRequestId: 'auth-request-1', attempt: 2 },
+        { interruptId: '', attempt: 1 },
+        { interruptId: 'interrupt-other' },
+        { interruptId: 'interrupt-half', attempt: 1.5 },
+        'broken',
+      ]).slots,
+    ).toEqual([{ interruptId: 'interrupt-auth', attempt: 2 }])
+    expect(checkpoint(undefined).slots).toEqual([])
+    expect(checkpoint('broken').slots).toEqual([])
+  })
+
+  it('counts the release for a card only with the same interrupt and attempt', () => {
+    const wait = checkpoint([{ interruptId: 'interrupt-auth', attempt: 2 }])
+    expect(awaitsOtherSlotsFor(wait, 'interrupt-auth', 2)).toBe(true)
+    expect(awaitsOtherSlotsFor(wait, 'interrupt-auth', 1)).toBe(false)
+    expect(awaitsOtherSlotsFor(wait, 'interrupt-approval', 2)).toBe(false)
+    expect(awaitsOtherSlotsFor(wait, null, 2)).toBe(false)
+    expect(awaitsOtherSlotsFor({ ...wait, continuation: 'resumed' }, 'interrupt-auth', 2)).toBe(
+      false,
+    )
+    expect(awaitsOtherSlotsFor({ ...wait, status: 'waiting' }, 'interrupt-auth', 2)).toBe(false)
+    expect(awaitsOtherSlotsFor({ ...wait, slots: [] }, 'interrupt-auth', 2)).toBe(false)
   })
 })
 

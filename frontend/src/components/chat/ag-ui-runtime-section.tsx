@@ -247,6 +247,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     runtime,
     messageQueue: waitQueueRefresh,
     onClaimedRun: setClaimedRunId,
+    onRunCanceled: refreshPending,
     running: isRunning,
   })
   const { actions, messageQueue, retryFailedInput } = useAgUiChatActions({

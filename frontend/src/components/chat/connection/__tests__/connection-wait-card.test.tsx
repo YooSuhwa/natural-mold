@@ -147,6 +147,7 @@ function fakeComposer(text = '') {
 
 const submit = vi.fn<ServerMessageQueueOptions['submit']>()
 const resumed = vi.fn<(runId: string) => void>()
+const runCanceled = vi.fn()
 const noSnapshotWaits: readonly SnapshotConnectionWait[] = []
 
 function sendWaitsOnServer(api: ReturnType<typeof serve>) {
@@ -184,6 +185,7 @@ function Harness({
     runtime,
     messageQueue: queue.controller,
     onClaimedRun: resumed,
+    onRunCanceled: runCanceled,
     running: false,
   })
   return (
@@ -708,6 +710,40 @@ describe('connection wait card (2-7)', () => {
     expect(ended).toHaveTextContent('나중에 연결해도 자동으로 실행하지 않아요.')
     expect(ended).not.toHaveTextContent('보낸 글은 입력창에 다시 넣어 두었어요.')
     expect(screen.queryByText(/24시간/)).toBeNull()
+    expect(composer.setText).not.toHaveBeenCalled()
+  })
+
+  it('shows no notice above the composer when a direct answer on the in-run card supersedes its checkpoint wait, and still says when one expires (3-1)', async () => {
+    serve()
+    const paused = {
+      waitId: 'wait-checkpoint',
+      targetKind: 'checkpoint',
+      sourceRunId: 'run-paused',
+      inputId: null,
+    }
+    const expired = {
+      ...paused,
+      waitId: 'wait-checkpoint-old',
+      sourceRunId: 'run-paused-old',
+      status: 'expired',
+    }
+    const composer = fakeComposer()
+    const { rerender } = render(<Harness waits={snapshotWaits(paused)} composer={composer} />)
+    await flush()
+    expect(screen.queryByRole('region')).toBeNull()
+
+    rerender(
+      <Harness
+        waits={snapshotWaits({ ...paused, status: 'superseded' }, expired)}
+        composer={composer}
+      />,
+    )
+    await flush()
+    expect(card('24시간 동안 연결되지 않아 자동으로 이어서 진행하지 않아요')).toHaveTextContent(
+      '연결한 뒤 다시 시도해 주세요.',
+    )
+    expect(screen.getAllByRole('region')).toHaveLength(1)
+    expect(screen.queryByText('상황이 바뀌어서 이 요청은 이어서 진행하지 않아요')).toBeNull()
     expect(composer.setText).not.toHaveBeenCalled()
   })
 

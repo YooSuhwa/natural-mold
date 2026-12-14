@@ -6,6 +6,7 @@ import {
 } from '@/lib/api/tool-connection-waits'
 import { readLocalFlag, writeLocalFlag } from '@/lib/browser/local-flag'
 import {
+  awaitsOtherSlots,
   connectionWaitEnding,
   isActiveConnectionWait,
   returnsConnectionWaitText,
@@ -52,7 +53,7 @@ export interface ConnectionWaitStore {
 }
 
 type Incoming = ConnectionWaitUpdate &
-  Partial<Pick<ConnectionWait, 'sourceRunId' | 'inputId'>> & {
+  Partial<Pick<ConnectionWait, 'sourceRunId' | 'inputId' | 'slots'>> & {
     readonly alreadyContinuing?: boolean
   }
 
@@ -151,6 +152,7 @@ export function createConnectionWaitStore(
       requirements,
       inputText: incoming.inputText ?? existing?.inputText ?? null,
       checkRequested,
+      slots: incoming.slots ?? existing?.slots ?? [],
       revision: existing ? existing.revision + Number(moved) : 0,
       seenActive: (existing?.seenActive ?? false) || active,
       restore: existing?.restore,
@@ -167,7 +169,8 @@ export function createConnectionWaitStore(
       next.inputId === existing.inputId &&
       next.inputText === existing.inputText &&
       next.alreadyContinuing === existing.alreadyContinuing &&
-      JSON.stringify(next.requirements) === JSON.stringify(existing.requirements)
+      JSON.stringify(next.requirements) === JSON.stringify(existing.requirements) &&
+      JSON.stringify(next.slots) === JSON.stringify(existing.slots)
     if (!same) {
       put(next)
       emit()
@@ -236,7 +239,8 @@ export function createConnectionWaitStore(
     cancel: async (waitId) => {
       try {
         const result = await api.cancel(conversationId, waitId)
-        apply({ ...result, ...(result.status === 'released' && { alreadyContinuing: true }) })
+        const continuing = result.status === 'released' && !awaitsOtherSlots(result)
+        apply({ ...result, ...(continuing && { alreadyContinuing: true }) })
         return find(waitId) ?? null
       } catch (error) {
         if (!isGone(error)) throw error
