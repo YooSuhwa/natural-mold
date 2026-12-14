@@ -64554,6 +64554,18 @@
           "title": "Attempt",
           "type": "integer"
         },
+        "connection": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Connection"
+        },
         "kind": {
           "const": "connection",
           "default": "connection",
@@ -66104,10 +66116,20 @@
       "type": "object"
     },
     "SharedConversationView": {
-      "description": "Public read-only conversation snapshot returned by ``/api/shares/{token}``.\n\n``traces`` (W6): turn별 SSE event 시퀀스. 공개 페이지에서 도구/Skill 칩\n렌더에 사용된다. 빈 배열이면 trace가 없는 (W5 머지 이전에 만들어진) 대화.",
+      "description": "Public read-only conversation snapshot returned by ``/api/shares/{token}``.\n\n``traces`` (W6): turn별 SSE event 시퀀스. 공개 페이지에서 도구/Skill 칩\n렌더에 사용된다. 빈 배열이면 trace가 없는 (W5 머지 이전에 만들어진) 대화.\n``connection_stop_notice``: the tool connection card is on, so a request stopped for\na connection reads as such instead of a card (5).\n``connection_stopped``: with the card on, the conversation's latest request is stopped\nfor a connection, before it ran or in its run, so the record ends with that line (5).\nBoth are read for each request, never from the share cache.",
       "properties": {
         "agent": {
           "$ref": "#/components/schemas/SharedAgentBrief"
+        },
+        "connection_stop_notice": {
+          "default": false,
+          "title": "Connection Stop Notice",
+          "type": "boolean"
+        },
+        "connection_stopped": {
+          "default": false,
+          "title": "Connection Stopped",
+          "type": "boolean"
         },
         "conversation_created_at": {
           "format": "date-time",
@@ -74671,6 +74693,18 @@
     },
     "ToolRunResponse": {
       "properties": {
+        "connection": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Connection"
+        },
         "duration_ms": {
           "default": 0,
           "title": "Duration Ms",

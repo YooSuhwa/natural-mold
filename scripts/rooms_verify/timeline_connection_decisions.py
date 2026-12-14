@@ -77,11 +77,12 @@ async def _private_card(
     private: tuple[str, ...],
 ) -> dict[str, Any]:
     page = await _page(client, room, assignment)
-    _safe(page, private)
     rows = _wait_items(page["items"], assignment)
     if len(rows) != 1:
         raise AssertionError("The requester must see exactly one current connection wait")
     answer = rows[0].pop("answer", {})
+    _own_connection(answer.pop("connection", None))
+    _safe(page, private)
     if rows != [expected] or (
         set(answer) != {"kind", "answerToken", "attempt", "actions"}
         or answer["kind"] != "connection"
@@ -93,6 +94,26 @@ async def _private_card(
     ):
         raise AssertionError("Unexpected requester connection decision contract")
     return answer
+
+
+def _own_connection(connection: object) -> None:
+    """With the tool connection card on, the requester's own answer also names the news
+    connection to fix (stage 5): their own, with no credential or account of anyone."""
+    if connection is None:
+        return
+    if not isinstance(connection, dict) or (
+        connection.get("version") != 1
+        or connection.get("phase") != "in_run"
+        or connection.get("fixable_by") != "me"
+        or connection.get("reason") not in {"missing", "expired"}
+        or connection.get("tool_names") != ["naver_search_news"]
+        or not isinstance(resource := connection.get("resource"), dict)
+        or (resource.get("type"), resource.get("name")) != ("tool", "naver_search_news")
+        or not isinstance(connect := connection.get("connect"), dict)
+        or connect.get("credential_id") is not None
+        or {"subject_user_id", "left_out_by"} & set(connection)
+    ):
+        raise AssertionError("Unexpected requester connection requirement")
 
 
 async def _check_replay(

@@ -299,7 +299,7 @@ agent_runtime/room_text_surface.py	configure_room_text	cfg.room_execution is Non
 agent_runtime/room_text_surface.py	configure_room_text	not cfg.room_text_only	room-runtime
 agent_runtime/room_text_surface.py	configure_room_text	room_clock_configs(cfg.access_plan, cfg.conversation_gate, cfg.middleware_configs)	room-runtime
 agent_runtime/room_text_surface.py	configure_room_text	room_clock_configs(cfg.access_plan, cfg.conversation_gate, cfg.middleware_configs) if cfg.room_controls_enabled else []	room-runtime
-agent_runtime/runtime/connection_guard.py	pinned_guard.pin	run.source == 'resume' and run.parent_run_id is not None	room-lineage
+agent_runtime/runtime/connection_guard.py	_pinned.pin	run.source == 'resume' and run.parent_run_id is not None	room-lineage
 agent_runtime/runtime/connection_guard_policy.py	build_connection_guard_policy	cfg.room_execution is None	credential
 agent_runtime/runtime/direct_stream_retry.py	direct_stream_retry_for	cfg.run_path not in {'chat', 'subagent'}	retry
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	allowed_scopes_for(cfg.run_path, policy.allowed_scopes)	switch
@@ -365,7 +365,9 @@ agent_runtime/skill_executor_audit.py	_write_sandbox_run	execution_conversation_
 agent_runtime/subagents.py	_child_source	AgentRunSource.require(cfg.run_path)	mapper
 agent_runtime/subagents.py	_child_source	cfg.run_path == 'api'	mapper
 agent_runtime/subagents.py	_child_source	cfg.run_path == 'chat' and is_trigger_mode	mapper
-agent_runtime/subagents.py	build_subagents_config	links and parent_cfg.run_path == 'chat' and (not is_trigger_mode) and (not parent_cfg.room_execution)	no-child
+agent_runtime/subagents.py	build_subagents_config	links and private_chat	no-child
+agent_runtime/subagents.py	build_subagents_config	parent_cfg.run_path == 'chat' and (not is_trigger_mode) and (not parent_cfg.room_execution)	no-child
+agent_runtime/subagents.py	build_subagents_config	private_chat	no-child
 agent_runtime/subagents.py	build_subagents_config	run_path='subagent'	mapper
 agent_runtime/tool_factory.py	create_tool_for_runtime	_build_current_datetime_tool(RoomClockTool)	switch
 agent_runtime/tool_factory.py	create_tool_for_runtime	is_room_clock_config(tool_config)	switch
@@ -1418,6 +1420,7 @@ services/ag_ui_retry.py	_eligible_retry_input	ConversationRunInput.source == 'ch
 services/ag_ui_retry.py	_eligible_retry_input	status != 'failed' or active or source != 'chat' or (attribution not in (None, 'CHAT')) or (error in _REVIEW_REQUIRED) or partial or (await blocking_receipt_code(db, run_id) == 'recovery_effect_unconfirmed')	private-write
 services/ag_ui_retry.py	load_retry_start	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
 services/ag_ui_retry.py	load_retry_start	conversation.source == WORKFLOW_EDIT_SOURCE	private-write
+services/ag_ui_snapshot.py	_resume_chain	other.source == 'resume' and other.parent_run_id == current.id and (other.conversation_id == current.conversation_id) and (other.agent_id == current.agent_id) and (other.status not in RUN_ACTIVE_STATUSES) and (other not in chain)	private-read
 services/ag_ui_snapshot.py	load_ag_ui_snapshot	after_checkpoint is not None and (target is None or target.run is None or target.run.status != 'completed' or target.run.is_active or (target.run.source not in ('start', 'chat')) or (target.run.run_source != 'CHAT') or (target.run.parent_run_id is not None) or target.artifacts or target.widget_bindings or (conversation.source != 'ui') or (conversation.agent_lifecycle_state == 'purged'))	private-read
 services/ag_ui_snapshot.py	load_ag_ui_snapshot	run.source != 'resume'	private-read
 services/ag_ui_snapshot_approval_decisions.py	match_approval_decisions	continuation is None or continuation.source != 'resume' or continuation.parent_run_id != item.parent_run_id or (item.parent_run_id not in runs)	private-read
@@ -1629,6 +1632,7 @@ services/conversation_run_execution.py	_run_conversation	room_prestart and isins
 services/conversation_run_execution.py	_run_conversation	room_prestart and isinstance(exc, AppError) and room_start_deferred(exc)	privacy
 services/conversation_run_execution.py	_run_conversation	run_path=cfg.run_path	cache
 services/conversation_run_execution.py	_run_conversation	start is None and fence is None and (cfg.room_execution is not None)	privacy
+services/conversation_run_execution.py	_run_conversation	watch_refused_connections(refused_connections) if private_callbacks and requirements.card_enabled() else contextlib.nullcontext()	privacy
 services/conversation_run_execution.py	_run_conversation._finalize_run_status	{'persist_resume_outputs': partial(persist_completed_outputs, run_id, cfg.org_context, cfg.secret_values)} if private_callbacks and moldy_source == 'resume' else {}	privacy
 services/conversation_run_execution.py	_run_conversation._finalize_run_status	{'retry_target': WorkerConversationTarget(conversation_id, cfg.org_context)} if connection and private_callbacks else {}	private-write
 services/conversation_run_execution.py	_settle_personal_conversation	cfg.room_execution is not None	private-only

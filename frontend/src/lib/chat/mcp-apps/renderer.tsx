@@ -3,6 +3,8 @@
 import type { ReactNode } from 'react'
 import { McpAppRenderer, McpAppsRemoteHost, useAuiState } from '@assistant-ui/react'
 import { GenericToolFallback } from '@/components/chat/tool-ui/generic-tool-ui'
+import { connectionRequirementsOf } from '@/lib/chat/connection-requirement'
+import { McpAppConnectionFallback } from './connection-fallback'
 import { createMcpAppsScopedFetch } from './scoped-fetch'
 
 export interface MoldyMcpAppRendererOptions {
@@ -48,7 +50,11 @@ export function createMoldyMcpAppRenderer({
     maxHeight: 800,
     fallback: resolvedFallback,
     loadingFallback: resolvedFallback,
-    errorFallback: resolvedFallback,
+    errorFallback: (error: Error) => (
+      <McpAppConnectionFallback requirements={connectionRequirementsOf(error)}>
+        {resolvedFallback}
+      </McpAppConnectionFallback>
+    ),
     forPart: () => ({
       handlers: {
         openLink: denyBrowserCapability,

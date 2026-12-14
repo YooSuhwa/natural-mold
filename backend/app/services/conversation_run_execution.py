@@ -18,6 +18,7 @@ from app.agent_runtime.openai_prompt_cache import conversation_prompt_cache
 from app.agent_runtime.run_error_codes import protected_stream_error, run_error_code
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.run_metrics_types import TerminalRunState
+from app.agent_runtime.runtime.connection_guard_items import watch_refused_connections
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_error_messages import public_stream_error_message
 from app.agent_runtime.streaming import StreamErrorRecord
@@ -131,6 +132,7 @@ async def _run_conversation(
     failure: Exception | None = None
     error_code: str | None = None
     connection: list[dict[str, Any]] = []
+    refused_connections: list[dict[str, Any]] = []
     error_message: str | None = None
     interrupt_id: str | None = None
     heartbeat_task: asyncio.Task[None] | None = None
@@ -260,6 +262,9 @@ async def _run_conversation(
             stream_attempt_owner(_execution_target(run_id, conversation_id, cfg), registry),
             watch_refused_input() as refused_input,
             watch_document_hold() as document_errors,
+            watch_refused_connections(refused_connections)
+            if private_callbacks and requirements.card_enabled()
+            else contextlib.nullcontext(),
         ):
             async for chunk in (start.executor or executor_fn)(
                 cfg,
@@ -390,6 +395,7 @@ async def _run_conversation(
                     error_code=error_code,
                     error_message=error_message,
                     connection=connection,
+                    **({"connection_refused": refused_connections} if refused_connections else {}),
                     interrupt_id=interrupt_id,
                     cancellation_ack_worker_id=registry.worker_instance_id,
                     allow_workerless_cancellation_ack=workerless_cancel_before_start,

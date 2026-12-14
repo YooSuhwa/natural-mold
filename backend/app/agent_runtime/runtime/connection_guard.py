@@ -18,7 +18,8 @@ Modes (``ConnectionGuardPolicy.mode``): ``interrupt`` (user-facing root run), ``
 (triggers, invoke API: ``ConnectionBlockedError(auth_required)`` ends the run blocked),
 ``refuse`` (subagent graphs: pre-call problems are ``auth_required`` refusals, post-call
 auth errors stay error ToolMessages; never an interrupt or a raise — the subagent runs
-inside the parent's ToolNode). ``fixable_by=owner`` problems never interrupt the runner:
+inside the parent's ToolNode; a watching parent run keeps their connection requirements,
+``watch_refused_connections``). ``fixable_by=owner`` problems never interrupt the runner:
 personal runs notify the owner once per (run, credential). Every interrupt carries ``attempt``
 (1, 2, ... within one node execution) because LangGraph derives the interrupt id from the
 task namespace, so a still-broken ``retry`` re-asks under the same id. Resume (11.5):
@@ -46,9 +47,11 @@ from app.agent_runtime.runtime.connection_guard_items import (
     ConnectionBlockedError,
     auth_interrupt_of,
     bundle,
+    note_refused_connections,
     notify_owner,
     refusal,
     resolved,
+    watching_refused_connections,
 )
 from app.agent_runtime.runtime.connection_guard_policy import (
     ConnectionGuardPolicy,
@@ -61,6 +64,8 @@ from app.authz.runtime_access_planner import runtime_access_enforced
 logger = logging.getLogger(__name__)
 GUARD_NAME = "ConnectionGuardMiddleware"
 GUARD_PIN_KEY = "connection_guard_installed"
+SUBAGENT_GUARD_PIN_KEY = "subagent_connection_guard_installed"
+HELD_GUARD_KEY = "_moldy_connection_guard"
 Problem = tuple[ToolCall, str, dict[str, Any]]
 
 
@@ -124,6 +129,11 @@ class ConnectionGuardMiddleware(AgentMiddleware):
                 await notify_owner([i for _, _, i in owner], run=_run_key(), tenants=self._tenants)
             messages += [refusal(call, "owner_reconnect_required") for call, _, _ in owner]
             mine = [p for p in problems if p[2]["fixable_by"] != "owner"]
+            if self.policy.mode == "refuse":
+                note_refused_connections(
+                    ((reason, item) for _, reason, item in [*owner, *mine]),
+                    requester_user_id=self.policy.actor_user_id,
+                )
             payload = bundle((reason, item) for _, reason, item in mine)
             if payload is None and (self.policy.mode != "interrupt" or attempt >= recorded):
                 break
@@ -192,11 +202,11 @@ class ConnectionGuardMiddleware(AgentMiddleware):
     @hook_config(can_jump_to=["end"])
     async def abefore_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
         messages = state["messages"]
-        if (
-            self.policy.mode == "refuse"
-            or not messages
-            or not isinstance(messages[-1], ToolMessage)
-        ):
+        if not messages or not isinstance(messages[-1], ToolMessage):
+            return None
+        if self.policy.mode == "refuse":
+            if watching_refused_connections():
+                self._note_refused_results(messages)
             return None
         _, trailing = _last_step(messages)
         asked = [
@@ -231,6 +241,20 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         if decision == "cancel":
             update["jump_to"] = "end"
         return update
+
+    def _note_refused_results(self, messages: Sequence[AnyMessage]) -> None:
+        """A subagent's post-call auth errors stay error results; their requirements go to
+        the watching parent run like the pre-call refusals'."""
+        _, trailing = _last_step(messages)
+        asked = [
+            p
+            for m in trailing
+            if (p := auth_interrupt_of(m, resource=self._resource(m.name))) is not None
+        ]
+        note_refused_connections(
+            ((p.get("reason"), item) for p in asked for item in p.get("items") or ()),
+            requester_user_id=self.policy.actor_user_id,
+        )
 
     def _resource(self, name: str | None) -> tuple[str, str] | None:
         return self.policy.resources.get(name or "")
@@ -344,6 +368,28 @@ async def pinned_guard(
     the pin existed keeps the flag-off rule. Only the root (``interrupt``) graph is pinned.
     """
 
+    from app.credentials.connection_requirements import card_enabled
+
+    def wanted(card: bool) -> bool:
+        return guard_wanted(cfg, tools, mode=mode, card=card)
+
+    if mode != "interrupt":
+        return wanted(card_enabled())
+    return await _pinned(cfg, run_id, GUARD_PIN_KEY, wanted)
+
+
+async def pinned_subagent_guards(cfg: Any, run_id: str | None = None) -> bool:
+    """Whether the subagents of a private chat run get the card's ``refuse`` guard, fixed
+    on the run under its own key the way ``pinned_guard`` fixes the root's: the card flag
+    at the first preparation, the stored answer on recovery, the parent run's answer on a
+    resume, and the flag-off rule (no guard) for a run prepared before this pin existed."""
+
+    return await _pinned(cfg, run_id, SUBAGENT_GUARD_PIN_KEY, lambda card: card)
+
+
+async def _pinned(cfg: Any, run_id: str | None, key: str, wanted: Callable[[bool], bool]) -> bool:
+    """``wanted(card)`` stored on the run (``run_id``, or the fenced run) under ``key``."""
+
     from sqlalchemy import select
 
     from app.chat_recovery.fence import current_run_fence, lock_run_fence, open_run_session
@@ -351,12 +397,9 @@ async def pinned_guard(
     from app.database import async_session, tenant_session
     from app.models.conversation_run import ConversationRun
 
-    def unpinned() -> bool:
-        return guard_wanted(cfg, tools, mode=mode, card=card_enabled())
-
     async def pin(db: Any, run: ConversationRun, *, first: bool) -> bool:
         metadata = run.metadata_json or {}
-        stored = metadata.get(GUARD_PIN_KEY)
+        stored = metadata.get(key)
         if isinstance(stored, bool):
             return stored
         if run.source == "resume" and run.parent_run_id is not None:
@@ -366,23 +409,21 @@ async def pinned_guard(
                     ConversationRun.conversation_id == run.conversation_id,
                 )
             )
-            inherited = (parent or {}).get(GUARD_PIN_KEY) is True
-            installed = inherited or guard_wanted(cfg, tools, mode=mode, card=False)
+            inherited = (parent or {}).get(key) is True
+            installed = inherited or wanted(False)
         else:
-            installed = guard_wanted(cfg, tools, mode=mode, card=card_enabled() and first)
-        run.metadata_json = {**metadata, GUARD_PIN_KEY: installed}
+            installed = wanted(card_enabled() and first)
+        run.metadata_json = {**metadata, key: installed}
         await db.commit()
         return installed
 
-    if mode != "interrupt":
-        return unpinned()
     fence = current_run_fence()
     if fence is not None:
         async with open_run_session(fence) as db:
             return await pin(db, await lock_run_fence(db, fence), first=fence.generation == 1)
     run_uuid, conversation_id = _uuid(run_id), _uuid(getattr(cfg, "thread_id", None))
     if run_uuid is None or conversation_id is None:
-        return unpinned()
+        return wanted(card_enabled())
     try:
         async with tenant_session(cfg.org_context, maker=async_session) as db:
             run = await db.scalar(
@@ -393,10 +434,12 @@ async def pinned_guard(
                 )
                 .with_for_update()
             )
-            return unpinned() if run is None else await pin(db, run, first=True)
+            return wanted(card_enabled()) if run is None else await pin(db, run, first=True)
     except Exception:
-        logger.warning("connection guard pin unavailable run_id=%s", run_id, exc_info=True)
-        return guard_wanted(cfg, tools, mode=mode, card=False)
+        logger.warning(
+            "connection guard pin unavailable run_id=%s key=%s", run_id, key, exc_info=True
+        )
+        return wanted(False)
 
 
 def _uuid(value: str | None) -> uuid.UUID | None:
@@ -426,23 +469,79 @@ def with_connection_guard(
         installed = guard_wanted(cfg, tools, mode=mode, card=card_enabled())
     if not installed:
         return middleware
+    guard = ConnectionGuardMiddleware(build_connection_guard_policy(cfg, tools, mode=mode))
+    if mode == "interrupt":
+        _arm(guard, tools)
+    return [*middleware, guard]
+
+
+def _arm(guard: ConnectionGuardMiddleware, tools: Sequence[BaseTool]) -> None:
+    """With the runtime flag, the guard's credentialed registry tools turn a provider 401
+    into the auth error result (3-5) instead of failing."""
+
     from app.agent_runtime.tool_factory import RegistryTool
     from app.credentials.connection_requirements import runtime_enabled
 
-    policy = build_connection_guard_policy(cfg, tools, mode=mode)
-    guard = ConnectionGuardMiddleware(policy)
-    if mode == "interrupt" and runtime_enabled():
-        for tool in tools:
-            if isinstance(tool, RegistryTool) and tool.name in policy.guarded:
-                tool.on_auth_rejection(guard.provider_rejected)
-    return [*middleware, guard]
+    if not runtime_enabled():
+        return
+    for tool in tools:
+        if isinstance(tool, RegistryTool) and tool.name in guard.policy.guarded:
+            tool.on_auth_rejection(guard.provider_rejected)
+
+
+def hold_subagent_guard(spec: dict[str, Any], cfg: Any) -> None:
+    """Keep the guard of a private chat run's subagent ``spec`` (built from ``cfg``) for
+    ``place_subagent_guards``: the one the access plan installed, else a ``refuse`` guard
+    for the card. The card's guard stays out of ``spec["middleware"]`` until the run's pin
+    places it, so the child's recovery pin never depends on the flag."""
+
+    installed = next(
+        (m for m in spec.get("middleware", ()) if isinstance(m, ConnectionGuardMiddleware)),
+        None,
+    )
+    spec[HELD_GUARD_KEY] = installed or ConnectionGuardMiddleware(
+        build_connection_guard_policy(cfg, spec.get("tools") or (), mode="refuse")
+    )
+
+
+async def place_subagent_guards(cfg: Any, *, run_id: str | None) -> None:
+    """Before the root graph is built: the held card guards join their subagents when
+    ``pinned_subagent_guards`` says so, where the access plan's guard sits (before the
+    spend check), so the subagents' connection problems reach the watching run in every
+    authz mode. Like the root's, the guards arm their registry tools (provider 401)."""
+
+    from app.agent_runtime.runtime.usage_guard import UsageLimitGuardMiddleware
+
+    held = [
+        (spec, spec.pop(HELD_GUARD_KEY))
+        for spec in cfg.subagents_config or ()
+        if HELD_GUARD_KEY in spec
+    ]
+    if not held:
+        return
+    card = await pinned_subagent_guards(cfg, run_id)
+    for spec, guard in held:
+        middleware = list(spec.get("middleware") or ())
+        if not any(item is guard for item in middleware):
+            if not card:
+                continue
+            at = next(
+                (i for i, m in enumerate(middleware) if isinstance(m, UsageLimitGuardMiddleware)),
+                len(middleware),
+            )
+            spec["middleware"] = [*middleware[:at], guard, *middleware[at:]]
+        _arm(guard, spec.get("tools") or ())
 
 
 __all__ = [
     "GUARD_NAME",
     "GUARD_PIN_KEY",
+    "SUBAGENT_GUARD_PIN_KEY",
     "ConnectionGuardMiddleware",
     "guard_wanted",
+    "hold_subagent_guard",
     "pinned_guard",
+    "pinned_subagent_guards",
+    "place_subagent_guards",
     "with_connection_guard",
 ]

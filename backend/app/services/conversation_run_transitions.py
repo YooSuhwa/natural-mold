@@ -88,6 +88,7 @@ async def _transition(
     error_code: str | None = None,
     error_message: str | None = None,
     connection: Sequence[Mapping[str, Any]] = (),
+    connection_refused: Sequence[Mapping[str, Any]] = (),
     cancellation_ack_worker_id: str | None = None,
     allow_workerless_cancellation_ack: bool = False,
     require_unstarted: bool = False,
@@ -106,6 +107,9 @@ async def _transition(
     A failure kept with its ``connection`` for the card (1-5) also opens, in the same
     transaction, the ``retry`` wait of ``retry_target``'s conversation, locked before the
     run (2-3); the owners of its requirements hear after the commit (2-6).
+    ``connection_refused``: the run's subagents' connection refusals, added to the left-out
+    tools the run kept when it started (5); an ``interrupted`` run holds them apart, and the
+    snapshot places them (``ag_ui_snapshot._attach_connection_skipped``).
     """
     wait_id: uuid.UUID | None = None
     async with _tenant_session(tenant) as session:
@@ -180,6 +184,9 @@ async def _transition(
                 error_message=error_message,
                 cancellation_ack_worker_id=cancellation_ack_worker_id,
                 allow_workerless_cancellation_ack=allow_workerless_cancellation_ack,
+            )
+            requirements.record_refused(
+                run, connection_refused, interrupted=effective_status == "interrupted"
             )
             if effective_status == "failed" and connection:
                 run.metadata_json = {

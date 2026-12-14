@@ -476,6 +476,65 @@ def record_skipped(run: Any, items: Sequence[Mapping[str, Any]]) -> None:
     run.metadata_json = metadata
 
 
+REFUSED_KEY = "connection_refused"
+"""Internal key of an interrupted run's subagents' connection refusals (5): the snapshot
+shows them under the answer of the resume that ends its interrupt, or under the run's
+own answer when none does."""
+
+
+def record_refused(
+    run: Any, items: Sequence[Mapping[str, Any]], *, interrupted: bool = False
+) -> None:
+    """Add the run's subagents' connection refusals (5) to the tools it left out when it
+    started (``with_refusals``), or hold them apart when it ends ``interrupted``."""
+
+    if not items:
+        return
+    metadata = dict(run.metadata_json or {})
+    key = REFUSED_KEY if interrupted else SKIPPED_KEY
+    metadata[key] = with_refusals(metadata.get(key), items)
+    run.metadata_json = metadata
+
+
+def with_refusals(stored: object, items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """``stored`` items with subagent connection refusals (5) added: one entry per
+    resource and fixing user. A refusal for a link already there adds its tools to that
+    entry, and a substitute offer for it no longer hides it from the notice (the subagent
+    answered without the tool)."""
+    out = (
+        [dict(item) for item in stored if isinstance(item, Mapping)]
+        if isinstance(stored, list)
+        else []
+    )
+    for item in items:
+        known = next((entry for entry in out if _refusal_key(entry) == _refusal_key(item)), None)
+        if known is None:
+            out.append(dict(item))
+            continue
+        names = [str(name) for name in known.get("tool_names") or ()]
+        known["tool_names"] = names + [
+            str(name) for name in item.get("tool_names") or () if str(name) not in names
+        ]
+        offer = known.get(SUBSTITUTE_KEY)
+        if isinstance(offer, Mapping):
+            known[SUBSTITUTE_KEY] = {**offer, _SUBAGENT_LEFT_OUT: True}
+    return out
+
+
+def held_refusals(metadata: object) -> list[dict[str, Any]]:
+    """The refusals an interrupted run held apart (``record_refused``)."""
+    held = metadata.get(REFUSED_KEY) if isinstance(metadata, Mapping) else None
+    return (
+        [dict(item) for item in held if isinstance(item, Mapping)] if isinstance(held, list) else []
+    )
+
+
+def _refusal_key(item: Mapping[str, Any]) -> tuple[object, object, object]:
+    raw = item.get("resource")
+    resource: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
+    return resource.get("type"), resource.get("id") or resource.get("name"), item.get("fixable_by")
+
+
 SUBSTITUTE_KEY = "connection_substitute"
 """Internal key of a left-out MCP server's item (3-4): ``{"mcp_server_name": ...,
 "tools": [{"mcp_tool_id", "mcp_tool_name", "mcp_reviewed_fingerprint",
@@ -780,6 +839,7 @@ __all__ = [
     "CheckResult",
     "Checked",
     "LEFT_OUT_BY_KEY",
+    "REFUSED_KEY",
     "SKIPPED_KEY",
     "SUBSTITUTE_KEY",
     "SUBSTITUTE_REASONS",
@@ -794,6 +854,7 @@ __all__ = [
     "from_mcp_auth",
     "from_missing",
     "from_subject_mismatch",
+    "held_refusals",
     "inspect_requirement",
     "is_published",
     "kind_for_definition",
@@ -801,6 +862,7 @@ __all__ = [
     "merged_children",
     "offer_substitutes",
     "publish",
+    "record_refused",
     "record_skipped",
     "left_out_key",
     "left_out_of",
@@ -814,5 +876,6 @@ __all__ = [
     "WAITABLE",
     "wait_enabled",
     "waitable",
+    "with_refusals",
     "without_substitute",
 ]

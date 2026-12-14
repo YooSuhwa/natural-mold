@@ -19,7 +19,9 @@ import asyncio
 import json
 import logging
 from collections import OrderedDict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Literal
 
 from langchain_core.messages import ToolMessage
@@ -166,6 +168,51 @@ def auth_interrupt_of(
     return None
 
 
+_REFUSED: ContextVar[list[dict[str, Any]] | None] = ContextVar("connection_refusals", default=None)
+
+
+@contextmanager
+def watch_refused_connections(seen: list[dict[str, Any]]) -> Iterator[None]:
+    """Inside the block a subagent graph's connection refusals (``refuse`` mode) add their
+    requirements (internal form, ``required=False``: the run answered without the tool) to
+    ``seen``, which the run keeps with its left-out tools when it ends (5, subagents)."""
+    token = _REFUSED.set(seen)
+    try:
+        yield
+    finally:
+        _REFUSED.reset(token)
+
+
+def watching_refused_connections() -> bool:
+    return _REFUSED.get() is not None
+
+
+def note_refused_connections(
+    problems: Iterable[tuple[str | None, Mapping[str, Any]]], *, requester_user_id: object
+) -> None:
+    """Add the requirements of refused calls' ``(reason, item)`` pairs to the watching run
+    (nothing when none watches), one entry per resource and fixing user."""
+    seen = _REFUSED.get()
+    if seen is None:
+        return
+    from app.credentials.connection_requirements import from_guard_item
+
+    for reason, item in problems:
+        found = from_guard_item(
+            {**item, "required": False}, requester_user_id=requester_user_id, reason=reason
+        )
+        known = next((entry for entry in seen if _refusal_key(entry) == _refusal_key(found)), None)
+        if known is None:
+            seen.append(found)
+            continue
+        known["tool_names"] += [n for n in found["tool_names"] if n not in known["tool_names"]]
+
+
+def _refusal_key(req: Mapping[str, Any]) -> tuple[object, object, object]:
+    resource = req["resource"]
+    return resource["type"], resource["id"] or resource["name"], req["fixable_by"]
+
+
 _NOTIFIED: OrderedDict[tuple[str, str], bool] = OrderedDict()
 """(run, credential) keys handled, with whether the owner got a notice for it."""
 _NOTIFIED_LIMIT = 4096
@@ -227,7 +274,10 @@ __all__ = [
     "auth_interrupt_of",
     "bundle",
     "decision_of",
+    "note_refused_connections",
     "notify_owner",
     "refusal",
     "resolved",
+    "watch_refused_connections",
+    "watching_refused_connections",
 ]

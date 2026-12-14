@@ -1,4 +1,6 @@
 import { apiFetch } from '@/lib/api/client'
+import { connectionRequirementsOf } from '@/lib/chat/connection-requirement'
+import { noteMcpAppCallConnection } from './call-connection'
 import { readMcpAppRouteToken } from './metadata'
 
 const ALLOWED_METHODS = new Set([
@@ -132,10 +134,22 @@ export function createMcpAppsScopedFetch(
       `/api/conversations/${encodeURIComponent(conversationId)}` +
       `/runs/${encodeURIComponent(request.context.runId)}` +
       `/mcp-apps/${encodeURIComponent(request.context.toolCallId)}`
-    const result = await invoke(path, {
-      method: 'POST',
-      body: JSON.stringify({ method: request.method, params: backendParams }),
-    })
+    const fromApp = request.method !== 'mcp-apps/read-resource'
+    let result: unknown
+    try {
+      result = await invoke(path, {
+        method: 'POST',
+        body: JSON.stringify({ method: request.method, params: backendParams }),
+      })
+    } catch (error: unknown) {
+      const requirements = fromApp ? connectionRequirementsOf(error) : []
+      if (requirements.length > 0) {
+        noteMcpAppCallConnection(conversationId, request.context, requirements)
+      }
+      throw error
+    }
+    if (fromApp && request.method !== 'resources/list')
+      noteMcpAppCallConnection(conversationId, request.context, [])
     const payload = request.method === 'mcp-apps/read-resource' ? hardenResource(result) : result
     return new Response(JSON.stringify(payload), {
       status: 200,

@@ -18,6 +18,7 @@ from app.agent_runtime.identity import (
     make_agent_runtime_name,
 )
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
+from app.agent_runtime.runtime.connection_guard import hold_subagent_guard
 from app.agent_runtime.runtime_component_builder import (
     _MOLDY_ACTOR_ID_KEY,
     _prepare_runtime_components,
@@ -135,12 +136,10 @@ async def build_subagents_config(
         links = [link for link in links if link.sub_agent_id in allowed]
     tracked_conversation = None
     enabled = False
-    if (
-        links
-        and parent_cfg.run_path == "chat"
-        and not is_trigger_mode
-        and not parent_cfg.room_execution
-    ):
+    private_chat = (
+        parent_cfg.run_path == "chat" and not is_trigger_mode and not parent_cfg.room_execution
+    )
+    if links and private_chat:
         from app.child_tasks.persistence import has_open_child_tasks
         from app.guardrails.events import parse_uuid
 
@@ -254,6 +253,8 @@ async def build_subagents_config(
         }
         if components.middleware:
             spec["middleware"] = components.middleware
+        if private_chat:
+            hold_subagent_guard(spec, child_cfg)
         if tracked_conversation is not None:
             from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
             from app.chat_recovery.identity import child_runtime_pin

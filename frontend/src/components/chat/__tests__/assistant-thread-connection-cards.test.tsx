@@ -154,6 +154,25 @@ describe('skipped card under an answer (spec 1-1)', () => {
     expect(within(card).queryByRole('button', { name: '작업 취소' })).not.toBeInTheDocument()
   })
 
+  it('shows the tool a subagent was refused for under the parent answer (5-A2)', () => {
+    const refused = connectionRequirement(
+      { required: false, reason: 'expired', phase: 'in_run', tool_names: ['slack_post'] },
+      { kind: 'oauth', credential_id: 'cred-1' },
+      { id: 'srv-s', name: 'Slack' },
+    )
+    render(
+      <Message
+        id="answer-4"
+        content={[{ type: 'text', text: '찾은 내용만 정리했어요.' }]}
+        custom={{ connectionSkipped: [refused] }}
+      />,
+    )
+    const card = screen.getByRole('region', { name: 'Slack 연결 없이 답했어요' })
+    expect(within(card).getByText('연결하면 다음 요청부터 이 도구도 함께 쓸게요.')).toBeVisible()
+    expect(within(card).queryByRole('button', { name: '작업 취소' })).not.toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument()
+  })
+
   it('shows no skipped card for an answer without skipped tools, or read-only', () => {
     const { unmount } = render(
       <Message id="answer-2" content={[{ type: 'text', text: '정리했어요.' }]} custom={{}} />,

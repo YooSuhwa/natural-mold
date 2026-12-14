@@ -23,7 +23,11 @@ from app.agent_runtime.mcp_tool_loader import (
 from app.agent_runtime.memory_paths import memory_access
 from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
 from app.agent_runtime.runtime import memory_context
-from app.agent_runtime.runtime.connection_guard import pinned_guard, with_connection_guard
+from app.agent_runtime.runtime.connection_guard import (
+    pinned_guard,
+    place_subagent_guards,
+    with_connection_guard,
+)
 from app.agent_runtime.runtime.direct_stream_retry import (
     DirectStreamRetryMiddleware,
     configured_attempts,
@@ -517,6 +521,8 @@ async def prepare_runtime_components_impl(
     middleware = with_connection_guard(
         middleware, cfg, langchain_tools, mode=mode, installed=installed
     )
+    if mode == "interrupt":
+        await place_subagent_guards(cfg, run_id=run_id)
     middleware = await with_usage_guard(middleware, cfg)
     if room_guard:
         from app.agent_runtime.room_credentials import room_actor_policy

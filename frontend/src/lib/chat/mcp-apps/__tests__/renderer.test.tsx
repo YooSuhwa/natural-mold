@@ -27,7 +27,7 @@ describe('Moldy MCP App renderer resource', () => {
       expect.objectContaining({
         fallback,
         loadingFallback: fallback,
-        errorFallback: fallback,
+        errorFallback: expect.any(Function),
         host: expect.objectContaining({ hook: expect.any(Function) }),
         forPart: expect.any(Function),
       }),

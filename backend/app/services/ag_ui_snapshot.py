@@ -143,24 +143,51 @@ def _message_link(
     )
 
 
-def _skipped_by_run(runs: Mapping[UUID, ConversationRun]) -> dict[str, list[Any]]:
-    """Each run's skipped items for its notice, less those whose tools all had a connection
-    substitute (3-4): a run whose guard was pinned in interrupt mode registered them."""
-    out: dict[str, list[Any]] = {}
+@dataclass(frozen=True, slots=True)
+class _SkippedNotices:
+    """Each run's skipped items for its notice, with whether its guard was pinned in
+    interrupt mode (3-4), and the subagent refusals each interrupted run held, with the
+    runs whose answer may show them, the last resume that continued it first (5)."""
+
+    stored: dict[str, tuple[list[Any], bool]]
+    held: list[tuple[tuple[str, ...], list[dict[str, Any]]]]
+
+    def __bool__(self) -> bool:
+        return bool(self.stored or self.held)
+
+
+def _skipped_by_run(runs: Mapping[UUID, ConversationRun]) -> _SkippedNotices:
+    stored: dict[str, tuple[list[Any], bool]] = {}
+    held: list[tuple[tuple[str, ...], list[dict[str, Any]]]] = []
     for run in runs.values():
         metadata = run.metadata_json or {}
         items = metadata.get(requirements.SKIPPED_KEY)
-        if not isinstance(items, list):
-            continue
-        if metadata.get(GUARD_PIN_KEY) is True:
-            items = [
-                item
-                for item in items
-                if not (isinstance(item, Mapping) and requirements.substituted(item))
-            ]
-        if items:
-            out[str(run.id)] = items
-    return out
+        if isinstance(items, list) and items:
+            stored[str(run.id)] = (items, metadata.get(GUARD_PIN_KEY) is True)
+        refused = requirements.held_refusals(metadata)
+        if refused:
+            held.append((_resume_chain(runs, run), refused))
+    return _SkippedNotices(stored, held)
+
+
+def _resume_chain(runs: Mapping[UUID, ConversationRun], run: ConversationRun) -> tuple[str, ...]:
+    """``run`` and the ended resumes that continued it one after another, the last first."""
+    chain = [run]
+    while True:
+        current = chain[-1]
+        resumes = [
+            other
+            for other in runs.values()
+            if other.source == "resume"
+            and other.parent_run_id == current.id
+            and other.conversation_id == current.conversation_id
+            and other.agent_id == current.agent_id
+            and other.status not in RUN_ACTIVE_STATUSES
+            and other not in chain
+        ]
+        if not resumes:
+            return tuple(str(item.id) for item in reversed(chain))
+        chain.append(max(resumes, key=lambda other: other.created_at))
 
 
 def _public(items: object, context: OrgContext, *, can_view_config: bool) -> list[dict[str, Any]]:
@@ -176,12 +203,16 @@ def _public(items: object, context: OrgContext, *, can_view_config: bool) -> lis
 def _attach_connection_skipped(
     messages: Sequence[Mapping[str, Any]],
     links: Sequence[AgUiSnapshotMessageLink],
-    skipped: Mapping[str, list[Any]],
+    skipped: _SkippedNotices,
     context: OrgContext,
     *,
     can_view_config: bool,
 ) -> None:
-    """Show each run's skipped optional tools under its last answer (``to_public``)."""
+    """Show each run's skipped optional tools under its last answer (``to_public``), less
+    those whose tools all had a connection substitute when its guard was pinned (3-4).
+    The subagent refusals an interrupted run held show once (5): under the answer of the
+    last resume that continued it, or else of the nearest run before that one with an
+    answer, the interrupted run's own included."""
     if not skipped:
         return
     answers = {
@@ -193,14 +224,28 @@ def _attach_connection_skipped(
     for link in links:
         if (
             link.physical_run_id is not None
-            and link.physical_run_id in skipped
             and link.message_id in answers
             and not link.subagent_run_id
             and not link.parent_tool_call_id
         ):
             last[link.physical_run_id] = link
+    shown: dict[str, list[Any]] = {
+        run_id: list(items) for run_id, (items, _) in skipped.stored.items()
+    }
+    for chain, refused in skipped.held:
+        target = next((run_id for run_id in chain if run_id in last), None)
+        if target is not None:
+            shown[target] = requirements.with_refusals(shown.get(target), refused)
     for run_id, link in last.items():
-        link.connection_skipped = _public(skipped[run_id], context, can_view_config=can_view_config)
+        items = shown.get(run_id) or []
+        if run_id in skipped.stored and skipped.stored[run_id][1]:
+            items = [
+                item
+                for item in items
+                if not (isinstance(item, Mapping) and requirements.substituted(item))
+            ]
+        if items:
+            link.connection_skipped = _public(items, context, can_view_config=can_view_config)
 
 
 async def _current_interrupts(

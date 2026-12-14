@@ -537,7 +537,9 @@ FORWARDED = {
     ),
     "services.room_answer_source._field_shape": (
         "room_recording.product_question_value(item)",
-        "RoomAnswerSlot(token, 'connection', attempt=product_connection(item).attempt)",
+        "product_connection(item)",
+        "RoomAnswerSlot(token, 'connection', attempt=native.attempt, "
+        "connection=None if requester is None else _connection_of(native.payload, requester))",
         "RoomAnswerSlot(token, 'option', value['question'], tuple(enumerate(choices)))",
     ),
     "services.room_answer_source.answer_source": (
@@ -548,6 +550,7 @@ FORWARDED = {
         "interrupts[0].interrupt_id != wait.interrupt_id",
         "room_recording.room_wait_kind(interrupts[0]) != wait.kind",
         "require_product_connection(db, context, run, interrupt, policy)",
+        "_field_shape(wait.kind, interrupt, token, actor.user_id)",
         "ag_ui_request_digest(['room.question.display.v1', str(room_id), str(actor.user_id), "
         "str(target.period_id), str(assignment_id), str(wait.id), str(run.id), "
         "room_policy_semantic_digest(policy), "
