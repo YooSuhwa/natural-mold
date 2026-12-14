@@ -28,7 +28,7 @@ from app.services.artifacts import (
     office_checks,
     office_fields,
 )
-from app.services.document_studio import SKILLS, sources
+from app.services.document_studio import SKILLS, calculated, sources
 from app.services.document_studio.sources import AuthorReceipt, SourceError
 
 
@@ -165,8 +165,6 @@ def inspect(data: bytes, kind: str) -> tuple[bytes, dict]:
                 office_checks.read_package(payload)
         stats = {"slides": len(slides)}
     else:
-        from app.services.document_studio import calculated
-
         refreshed = calculated.populate(data, parts)
         if refreshed is not data:
             data = refreshed
@@ -231,6 +229,11 @@ async def create(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, jo
         if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_EDIT_BYTES:
             raise SourceError("검토본을 찾을 수 없습니다. review를 빼고 다시 검사하세요.")
         data = await asyncio.to_thread(path.read_bytes)
+        if (
+            job.kind == "xlsx"
+            and calculated.populate(data, office_checks.read_package(data)) != data
+        ):
+            raise SourceError("계산 결과가 빠진 검토본입니다. review를 제거하고 다시 검사하세요.")
         stats = None
     else:
         assets = {n: base64.b64encode(blob).decode() for n, blob in raw.items()}
@@ -250,6 +253,10 @@ async def create(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, jo
         program=hashlib.sha256(code).hexdigest(),
     )
     if not job.review:
+        if stats and stats.get("uncached"):
+            raise SourceError(
+                "수식 결과가 비어 있습니다. 수식과 계산 결과를 확인하고 다시 검사하세요."
+            )
         if job.kind == "hwpx" and stats is not None:
             pages = json.loads(await document_engine.run("layout", job.kind, "studio", data))
             check_layout(pages)

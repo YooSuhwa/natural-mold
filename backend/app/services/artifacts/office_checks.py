@@ -69,7 +69,13 @@ def number(value: str) -> Decimal:
     return result
 
 
+def cell_reference(expr: str) -> bool:
+    return bool(re.fullmatch(r"[A-Z]{1,3}[1-9]\d{0,5}", expr))
+
+
 def evaluate(formula: str, values: dict[str, str]) -> Decimal:
+    if cell_reference(formula):
+        return number(values[formula])
     if m := re.fullmatch(r"SUM\(([^)]+)\)", formula):
         return sum((number(values[a]) for a in addresses(m[1])), Decimal(0))
     if m := re.fullmatch(r"([A-Z]{1,3}\d+)\*([A-Z]{1,3}\d+)", formula):
@@ -112,9 +118,13 @@ def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str
             formulas[addr] = f.text or ""
     known: dict[str, str] = {}
     budget = 100000
-    for addr, value in values.items():
+    aliases = {a for a, f in formulas.items() if cell_reference(f)}
+    for addr in [a for a in values if a not in aliases] + list(aliases):
+        value = values[addr]
         if addr in formulas:
             formula = formulas[addr]
+            if addr in aliases and formula in aliases:
+                raise ValueError("Unsupported chained references")
             budget -= len(addresses(formula[4:-1])) if formula.startswith("SUM(") else 2
             if budget < 0 or not matches_cache(value, formula, known):
                 raise ValueError("Stale formula")

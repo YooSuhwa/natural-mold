@@ -104,6 +104,9 @@ def test_only_fill_missing_supported_formula_results():
     sheet.write_row(0, 0, [3, 4])
     sheet.write_row(1, 0, [4, 5])
     for address, expr in [
+        ("D3", "=C4"),
+        ("C4", "=SUM(C1:C2)"),
+        ("D2", "=C3"),
         ("C1", "=A1*B1"),
         ("D1", "=A1/B1"),
         ("C2", "=A2*B2"),
@@ -115,3 +118,18 @@ def test_only_fill_missing_supported_formula_results():
     assert stats["uncached"] == 0
     _, cells, _ = office_checks.sheet_values(office_checks.read_package(data))
     assert cells["C3"] == "32" and cells["D1"] == "0.75"
+    assert cells["D2"] == cells["D3"] == "32"
+
+
+def test_chart_categories_and_series_reopen_from_source_cells():
+    from app.services.artifacts import office_checks
+    from app.services.document_studio import calculated
+
+    raw = b"""<chart><ser><cat><numRef><f>Sheet!$B$2:$B$3</f></numRef></cat>
+    <val><numRef><f>Sheet!$C$2:$C$3</f></numRef></val></ser></chart>"""
+    values = {"B2": "A", "B3": "B", "C2": "10", "C3": "20"}
+    out = calculated.chart_caches(raw, "Sheet", values)
+    root = office_checks.ElementTree.fromstring(out)
+    points = list(office_checks.chart_points(root, "Sheet", values))
+    assert [p.text for p, v in points] == ["10", "20"]
+    assert calculated.chart_caches(out, "Sheet", values) == out
