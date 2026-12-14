@@ -21,7 +21,7 @@ vi.mock('@/lib/ag-ui/use-chat-history-display', () => ({
   useChatHistoryDisplay: () => ({ display: history.ready ? { messages: [] } : undefined }),
 }))
 vi.mock('../ag-ui-runtime-section', () => ({
-  AgUiRuntimeSection: () => <textarea data-moldy-composer-input="true" />,
+  AgUiRuntimeSection: () => <textarea aria-label="Message" data-moldy-composer-input="true" />,
 }))
 
 afterEach(() => {
@@ -33,15 +33,15 @@ it('focuses the mobile composer before history arrives and respects subsequent k
   vi.useFakeTimers()
   const panel = () => (
     <div role="dialog">
-      <button type="button" />
+      <button type="button">Close</button>
       <AssistantAgUiRuntime agentId="agent" panel="global" />
     </div>
   )
   const view = render(panel())
-  const close = view.getByRole('button')
+  const close = view.getByRole('button', { name: 'Close' })
   close.focus()
   act(() => vi.advanceTimersToNextFrame())
-  expect(view.getByRole('textbox')).toHaveFocus()
+  expect(view.getByRole('textbox', { name: 'Message' })).toHaveFocus()
   close.focus()
   history.ready = true
   view.rerender(panel())
