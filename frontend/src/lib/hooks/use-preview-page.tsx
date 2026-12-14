@@ -46,5 +46,5 @@ export function PreviewPageScope({
 export function usePreviewPage() {
   const scoped = useContext(PageContext)
   const local = useState(0)
-  return scoped ?? local
+  return [...(scoped ?? local), scoped !== null] as const
 }

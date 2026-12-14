@@ -69,15 +69,17 @@ export function DocumentPanel(props: Props) {
   if (!target) return props.children
   const documentKey = JSON.stringify([target, artifact.id, !!props.upload])
   return (
-    <PreviewPageScope key={documentKey} documentKey={documentKey}>
+    <>
       <ConvertDocument
         key={[target, artifact.id, artifact.version_id].join('/')}
         artifact={artifact}
         target={target}
         upload={props.upload}
       />
-      <EditPanel {...props} />
-    </PreviewPageScope>
+      <PreviewPageScope key={documentKey} documentKey={documentKey}>
+        <EditPanel {...props} />
+      </PreviewPageScope>
+    </>
   )
 }
 

@@ -7,6 +7,7 @@ import type {
   RenderTask,
   TextLayer,
 } from 'pdfjs-dist'
+import { usePreviewPage } from '@/lib/hooks/use-preview-page'
 import { usePdfPreview } from '@/lib/hooks/use-pdf-preview'
 import { DocumentPreviewShell, PageButtons } from './document-preview-shell'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
@@ -111,7 +112,7 @@ export function PdfReview({
 }) {
   const [loaded, setLoaded] = useState<{ source: PdfSource; document: PDFDocumentProxy }>()
   const [failed, setFailed] = useState<PdfSource>()
-  const [pageIndex, setPageIndex] = useState(0)
+  const [pageIndex, setPageIndex, scoped] = usePreviewPage()
   useEffect(() => {
     let task: PDFDocumentLoadingTask | undefined
     let cancelled = false
@@ -134,7 +135,7 @@ export function PdfReview({
       })
       const document = await task.promise
       if (cancelled) return
-      setPageIndex(0)
+      setPageIndex((current) => (scoped ? Math.min(current, document.numPages - 1) : 0))
       setLoaded({ source: data, document })
     }
     void open().catch(() => {
@@ -144,7 +145,7 @@ export function PdfReview({
       cancelled = true
       void task?.destroy()
     }
-  }, [data])
+  }, [data, scoped, setPageIndex])
   const document = loaded?.source === data ? loaded.document : undefined
   const onError = useCallback(() => setFailed(data), [data])
   return (

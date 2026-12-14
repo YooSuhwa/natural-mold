@@ -1,3 +1,4 @@
+import { PreviewPageScope } from '@/lib/hooks/use-preview-page'
 import { DocumentPreviewShell } from '../providers/document-preview-shell'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../../tests/test-utils'
@@ -95,6 +96,8 @@ function content(text: string): ArtifactTextContent {
 describe('ArtifactPreview data viewers', () => {
   beforeEach(() => {
     pdfEngine.getDocument.mockReset()
+    pdfEngine.destroy.mockClear()
+    pdfEngine.cancel.mockClear()
     mockedGetArtifactTextContent.mockReset()
     vi.mocked(apiFetchBinary).mockReset()
   })
@@ -246,6 +249,34 @@ describe('ArtifactPreview data viewers', () => {
       expect(pdfEngine.getDocument).not.toHaveBeenCalled()
     },
   )
+
+  it('keeps the current PDF page when reopening the same document in a wider panel', async () => {
+    vi.mocked(apiFetchBinary).mockResolvedValue(new Blob(['%PDF-1.7'], { type: 'application/pdf' }))
+    const page = {
+      getViewport: () => ({ width: 320, height: 240, userUnit: 1 }),
+      render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+      streamTextContent: vi.fn(),
+      cleanup: vi.fn(),
+    }
+    const getPage = vi.fn(async () => page)
+    pdfEngine.getDocument.mockReturnValue({
+      promise: Promise.resolve({ numPages: 2, getPage }),
+      destroy: pdfEngine.destroy,
+    })
+    const view = (key: string) => (
+      <PreviewPageScope documentKey="one">
+        <ArtifactPreview key={key} artifact={pdf} />
+      </PreviewPageScope>
+    )
+    const { rerender } = render(view('narrow'))
+    await userEvent.click(await screen.findByRole('button', { name: '다음 페이지' }))
+    await screen.findByText('2 / 2')
+    rerender(view('wide'))
+    await waitFor(() => expect(pdfEngine.getDocument).toHaveBeenCalledTimes(2))
+    await screen.findByTestId('pdf-page')
+    expect(screen.getByText('2 / 2')).toBeVisible()
+    expect(getPage).toHaveBeenLastCalledWith(2)
+  })
 
   it('checks the versioned PDF before opening it and releases it on close', async () => {
     vi.mocked(apiFetchBinary).mockResolvedValue(new Blob(['%PDF-1.7'], { type: 'application/pdf' }))
