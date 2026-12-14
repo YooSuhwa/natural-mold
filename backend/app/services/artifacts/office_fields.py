@@ -70,6 +70,17 @@ def fields(data: bytes, ext: str) -> list[dict]:
         runs = root.findall(".//{*}t")
         if len(runs) != len(TEXT.findall(parts[path])):
             raise ValueError("Unsupported runs")
+        titles = (
+            {
+                text
+                for shape in root.findall(".//{*}sp")
+                if shape.find("{*}nvSpPr/{*}cNvPr[@name='제목']") is not None
+                or shape.find("{*}nvSpPr/{*}nvPr/{*}ph[@type='title']") is not None
+                for text in shape.findall(".//{*}t")
+            }
+            if ext == "pptx"
+            else set()
+        )
         for pos, run in enumerate(runs):
             if run.text and run.text.strip() and len(run.text) <= 1000 and len(run) == 0:
                 items.append(
@@ -78,6 +89,7 @@ def fields(data: bytes, ext: str) -> list[dict]:
                         "kind": "word" if ext == "docx" else "slide",
                         "slide": slide,
                         "run": pos + 1,
+                        **({"role": "title"} if run in titles else {}),
                         "value": run.text,
                     }
                 )

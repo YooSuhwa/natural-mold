@@ -26,7 +26,7 @@ def prepare(data: bytes, target: Literal["report", "cover", "detail"]) -> bytes:
                 photo = ImageOps.fit(matte, (1380, 920), Image.Resampling.LANCZOS)
                 photo.save(output, "JPEG", quality=90, optimize=True)
             else:
-                size = (1064, 1200) if target == "cover" else (1360, 960)
+                size = (1064, 1200)
                 photo = ImageOps.fit(matte, size, Image.Resampling.LANCZOS)
                 photo.save(output, "JPEG", quality=92, optimize=True)
             return output.getvalue()

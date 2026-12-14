@@ -115,3 +115,115 @@ async def test_roundtrip_page_scoped_edits_then_print(dataset, draft, monkeypatc
         report.read(changed, dataset, draft.workbook)
     output = await document_engine.run("convert", "hwpx", "pdf", changed)
     assert output.startswith(b"%PDF-")
+
+
+@pytest.fixture
+def outline(draft):
+    from app.services.document_studio.models import Deck
+
+    return Deck(
+        studio=1,
+        kind="pptx",
+        workbook=draft.workbook,
+        report="운영 계획.hwpx",
+        titles=(
+            "세 지역 방문 기록",
+            "근거 자료를 확인합니다",
+            "대전은 왜 다를까요",
+            "우리 지점의 방문 횟수",
+            "세 단계로 준비합니다",
+            "다음 달에 시작합니다",
+        ),
+    )
+
+
+def test_editable_deck_checks_native_objects_and_evidence(dataset, draft, outline):
+    import hashlib
+
+    from app.services.artifacts import office_fields
+    from app.services.document_studio import deck
+
+    outline.image = "라운지.png"
+    images = {"cover": photo()}
+    hashes = {"cover": hashlib.sha256(images["cover"]).hexdigest()}
+    raw = deck.render("세 지점 이야기", outline, draft, dataset, images)
+    deck.check(raw, outline, draft, dataset, hashes)
+    with pytest.raises(ValueError, match="photo"):
+        deck.check(raw, outline, draft, dataset, {"cover": "other"})
+    fields = office_fields.fields(raw, "pptx")
+    assert [(t["slide"], t["value"]) for t in fields if t.get("role") == "title"] == list(
+        enumerate(outline.titles[1:5], 2)
+    )
+    cell = next(f for f in fields if f["slide"] == 4 and f["value"] == "120")
+    changed = office_fields.replace_runs(raw, "pptx", [{**cell, "before": "120", "after": "130"}])
+    with pytest.raises(ValueError, match="table mismatch"):
+        deck.check(changed, outline, draft, dataset, hashes)
+    draft.steps[-1].check = "월별 실적"
+    with pytest.raises(ValueError, match="sources"):
+        deck.check(raw, outline, draft, dataset, hashes)
+
+
+def test_studio_chart_validates_printed_labels_and_individual_columns(dataset, draft, outline):
+    from app.services.artifacts import printed_documents
+    from app.services.document_studio import deck
+
+    raw = deck.render("세 지점 이야기", outline, draft, dataset, {})
+    chart = printed_documents.prepare("pptx", raw, {})[2][2].bars
+    assert chart and chart.visible_numbers and not chart.legend
+    boxes = [[0, 0, 10, 120], [12, 0, 22, 85], [24, 0, 34, 36]]
+    caption = "050100150서울대전부산1208536"
+    chart.check(caption, boxes)
+    with pytest.raises(ValueError, match="labels"):
+        chart.check(caption + "지역", boxes)
+    with pytest.raises(ValueError, match="heights"):
+        chart.check(caption, [boxes[0], boxes[1], [24, 0, 34, 39]])
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_DOCUMENT_ENGINE_IMAGE"), reason="Needs GenOffice")
+async def test_reopen_and_change_slide_titles_only(monkeypatch, dataset, draft, outline):
+    from app.services.artifacts import office_checks, office_fields
+    from app.services.document_studio import deck
+
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_engine_image", os.environ["TEST_DOCUMENT_ENGINE_IMAGE"])
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(settings, "artifact_revisions", True)
+    raw = await deck.build("세 지점 이야기", outline, draft, dataset, {})
+    item = ConversationArtifact(extension="pptx")
+    for slide, title in [(3, "대전의 특징"), (4, "방문 횟수 비교")]:
+        fields = office_fields.fields(raw, "pptx")
+        (field,) = [f for f in fields if f["slide"] == slide and f.get("role") == "title"]
+        edited = await structured_edits.apply(item, raw, edit(field, title))
+        prev = office_checks.read_package(raw)
+        now = office_checks.read_package(edited)
+        assert now.keys() == prev.keys()
+        assert [name for name, data in now.items() if prev[name] != data] == [
+            f"ppt/slides/slide{slide}.xml"
+        ]
+        assert office_fields.fields(edited, "pptx")[field["index"]]["value"] == title
+        raw = edited
+
+
+@pytest.mark.skipif(
+    not all(os.environ.get(k) for k in ("TEST_DOCUMENT_PRINT_IMAGE", "TEST_HANGUL_IMAGE")),
+    reason="Needs pinned print and PDF workers",
+)
+async def test_print_keeps_both_photos_and_native_chart(monkeypatch, dataset, draft, outline):
+    from app.services.artifacts import printed_documents
+    from app.services.document_studio import deck
+
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(settings, "artifact_revisions", True)
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    monkeypatch.setattr(settings, "document_print_image", os.environ["TEST_DOCUMENT_PRINT_IMAGE"])
+    images = {}
+    for key, shade in [("cover", "orange"), ("detail", "teal")]:
+        buf = BytesIO()
+        Image.new("RGB", (1200, 960), shade).save(buf, "JPEG")
+        images[key] = photos.prepare(buf.getvalue(), key)
+    outline.image = "매장.jpg"
+    outline.detail_image = "손님.jpg"
+    raw = deck.render("세 지점 이야기", outline, draft, dataset, images)
+    pdf = await printed_documents.export("pptx", raw, {})
+    assert pdf.startswith(b"%PDF-")

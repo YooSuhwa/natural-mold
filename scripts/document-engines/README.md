@@ -372,3 +372,7 @@ python3 scripts/document-engines/record_review.py "$CANDIDATES" "$RUN" "$DECISIO
 | `reviewed_at` | 시간대가 포함된 검수 시각. ISO 8601 형식 |
 
 결과는 같은 위치의 `<RUN>.decisions/<format>.json`에 따로 저장합니다. 후보나 근거가 바뀌면 보관을 중단합니다. 같은 결정은 다시 보관해도 한 건입니다. 결정이 바뀌면 다시 실행해 새 검수 기록에 연결합니다.
+
+### 발표 자료를 PDF로 변환할 때 사진 확인
+
+GenOffice 0.14.625에서 사진 해독 직후 화면에 반영되기 전에 인쇄하면 사진이 빠질 수 있습니다. `print/build.sh`는 격리된 게스트를 만들 때 `slide_export.py`로 해당 버전의 인쇄 호출부 한 곳만 변경합니다. 인쇄에 쓸 모든 사진이 준비된 상태에서 변환하고, 완료한 PDF에서 본문과 사진 수, 차트 값과 막대 높이를 다시 검사합니다. 원본 자바스크립트의 SHA-256이나 호출부가 바뀌면 빌드를 중단합니다. 버전을 올릴 때 원본에 같은 문제가 남았는지 먼저 확인하고 사진 두 장과 차트가 있는 `test_print_keeps_both_photos_and_native_chart`를 실행하세요. 기존 인쇄 이미지에는 이 변경이 없으므로 이미지를 다시 빌드하고 새 ID로 검증해야 합니다.

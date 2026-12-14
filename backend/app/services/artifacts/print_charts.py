@@ -24,6 +24,7 @@ class Bars:
     visible_numbers: bool
     sheet: bool
     title: str
+    legend: bool = True
 
     def check(self, caption: str, shapes: list[list[float]]):
         heights = [v for row in self.values for v in row]
@@ -36,7 +37,8 @@ class Bars:
             suffix += label
         if self.visible_numbers and not self.sheet:
             suffix += "".join(map(str, heights))
-        suffix += "".join(self.series)
+        if self.legend:
+            suffix += "".join(self.series)
         suffix = compact(suffix)
         title = compact(self.title)
         body = caption.replace(",", "")
@@ -102,13 +104,18 @@ def columns(raw: bytes, *, sheet: bool) -> Bars:
         labels,
         sheet,
         "".join(n.text or "" for n in root.findall(".//{*}title//{*}t")),
+        sheet or root.find(".//{*}legend") is not None,
     )
 
 
 class PrintedSeries(slide_charts.SlideChart):
-    name: Annotated[
-        str, Field(min_length=1, max_length=32, pattern=r"^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 _()-]*$")
-    ]
+    name: Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[^\x00-\x1f]+$")]
+    categories: list[
+        Annotated[str, Field(min_length=1, max_length=12, pattern=r"^[^\x00-\x1f]+$")]
+    ] = Field(min_length=2, max_length=8)
+    values: list[Annotated[int, Field(strict=True, ge=0, le=999999)]] = Field(
+        min_length=2, max_length=8
+    )
 
 
 def slide(parts: dict[str, bytes], path: str, root: Element, index: int) -> Bars:

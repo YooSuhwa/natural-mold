@@ -11,8 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends qemu-system-x86
 FROM tools AS disk
 RUN apt-get update && apt-get install -y --no-install-recommends kmod xz-utils
 COPY --from=guest / /guest/
-COPY prepare.sh init /
-RUN bash /prepare.sh
+COPY prepare.sh slide_export.py init /
+RUN python3 /slide_export.py && bash /prepare.sh
 FROM tools AS renderer
 COPY --from=disk /out/ /vm/
 COPY job.py boot /payload/
