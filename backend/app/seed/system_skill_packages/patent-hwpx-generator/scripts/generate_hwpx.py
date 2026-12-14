@@ -265,13 +265,20 @@ def generate(input_path: Path, output_path: Path) -> None:
     with zipfile.ZipFile(TEMPLATE_PATH, "r") as archive:
         section = fill_section(archive.read("Contents/section0.xml"), data)
         hpf = archive.read("Contents/content.hpf")
+        version = archive.read("version.xml").decode()
+    version = re.sub(r'application="[^"]*"', 'application="몰디"', version)
+    version = re.sub(r'appVersion="[^"]*"', 'appVersion="0.1.2"', version)
     iso = data["date"].isoformat().encode() + b"T00:00:00Z"
     hpf = re.sub(rb'(name="ModifiedDate"[^>]*>)[^<]*', lambda m: m[1] + iso, hpf)
     with tempfile.TemporaryDirectory(dir=output_path.parent) as work:
         candidate = Path(work) / "candidate.hwpx"
         package_hwpx(
             TEMPLATE_PATH,
-            {"Contents/section0.xml": section, "Contents/content.hpf": hpf},
+            {
+                "Contents/section0.xml": section,
+                "Contents/content.hpf": hpf,
+                "version.xml": version.encode(),
+            },
             candidate,
         )
         with zipfile.ZipFile(candidate) as archive:

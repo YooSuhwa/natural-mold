@@ -16,6 +16,7 @@ from app.schemas.document_editing import EditorInput
 from app.services.artifacts import (
     document_engine,
     document_output,
+    document_properties,
     office_checks,
     report_layout,
     slide_layout,
@@ -335,6 +336,13 @@ def verify_chart(parts: dict, doc: Sheet, chart: ColumnChart):
         raise ValueError("Print area changed")
 
 
+def finalize(body: OfficeRequest, data: bytes) -> bytes:
+    parts = office_checks.check_office(data, body.document.kind)
+    result = document_properties.office(data, parts)
+    verify(body, result)
+    return result
+
+
 async def build_document(body: OfficeRequest) -> bytes:
     ext = body.document.kind
     source, payload = prepare(body)
@@ -362,7 +370,7 @@ async def build_document(body: OfficeRequest) -> bytes:
     try:
         if isinstance(doc, Slides):
             result = await asyncio.to_thread(slide_layout.restore, result, doc.pages())
-        await asyncio.to_thread(verify, body, result)
+        result = await asyncio.to_thread(finalize, body, result)
     except ValueError:
         raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED") from None
     return result

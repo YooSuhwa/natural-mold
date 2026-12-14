@@ -5,7 +5,7 @@ import pytest
 
 from app.config import settings
 from app.services.artifacts import hangul
-from tests.artifact_test_helpers import seed_artifact_conversation
+from tests.artifact_test_helpers import assert_application, seed_artifact_conversation
 
 PATH = "/api/documents/generate-hwpx"
 
@@ -35,6 +35,7 @@ async def test_generate_then_edit_one_cell(client, monkeypatch, tmp_path):
     base = response.json()
     url = f"/api/artifacts/{base['artifact_id']}"
     first = (await client.get(url + "/download")).content
+    assert_application(first)
     targets = await client.get(url + "/edit-fields", params={"version_id": base["version_id"]})
     assert targets.status_code == 200, targets.text
     fields = targets.json()["fields"]
@@ -73,6 +74,7 @@ async def test_generate_then_edit_one_cell(client, monkeypatch, tmp_path):
             retry = await client.post(endpoint, json=confirmation)
             assert retry.status_code == 200 and retry.json() == commit.json()
     after = (await client.get(url + "/download")).content
+    assert_application(after)
     values = [f["value"] for f in hangul.fields(after)]
     assert values[4] == "김하늘" and values[8] == "박지수" and values[-2] == ""
     with pytest.raises(ValueError, match="Out of scope"):

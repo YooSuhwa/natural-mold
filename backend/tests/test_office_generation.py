@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from app.config import settings
 from app.services.artifacts import document_engine, office_checks, office_generation
-from tests.artifact_test_helpers import seed_artifact_conversation
+from tests.artifact_test_helpers import assert_application, seed_artifact_conversation
 
 PATH = "/api/documents/generate-office"
 SPECS = [
@@ -182,6 +182,7 @@ async def test_real_generation(client, request_body, monkeypatch, spec):
     result = response.json()
     data = (await client.get(f"/api/artifacts/{result['artifact_id']}/download")).content
     office_checks.check_office(data, spec["kind"])
+    assert_application(data)
     assert result["version_number"] == 1
     repeat = await client.post(PATH, json=body)
     assert repeat.status_code == 200 and repeat.json() == result
@@ -270,8 +271,9 @@ async def test_real_structured_edit(client, request_body, monkeypatch, spec, ori
     assert fresh.json()["fields"] == [
         {**f, "value": replacement} if f == slot else f for f in response.json()["fields"]
     ]
+    data = (await client.get(url + "/download")).content
+    assert_application(data)
     if spec["kind"] == "xlsx":
-        data = (await client.get(url + "/download")).content
         _, numbers, _ = office_checks.sheet_values(office_checks.check_office(data, "xlsx"))
         assert (numbers["B5"], numbers["D5"]) == ("251", "251000")
 

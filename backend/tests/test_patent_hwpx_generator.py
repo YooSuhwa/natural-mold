@@ -8,6 +8,8 @@ from zipfile import ZipFile
 
 import pytest
 
+from tests.artifact_test_helpers import assert_application
+
 SKILL = Path(__file__).resolve().parents[1] / "app/seed/system_skill_packages/patent-hwpx-generator"
 
 
@@ -46,6 +48,7 @@ def test_form_preserves_only_supplied_fields(tmp_path, count):
             person["share"] = f"{share}%"
     result = generate(tmp_path, people)
     assert result.returncode == 0, result.stderr
+    assert_application((tmp_path / "test.hwpx").read_bytes())
     with ZipFile(tmp_path / "test.hwpx") as archive:
         assert archive.testzip() is None
         root = ET.fromstring(archive.read("Contents/section0.xml"))  # noqa: S314 - bundled template or its own serialized output

@@ -13,7 +13,7 @@ from pydantic import Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
-from app.services.artifacts import document_engine, document_output
+from app.services.artifacts import document_engine, document_output, document_properties
 from app.services.document_jobs import DOCUMENT_MIMES, document_mime
 
 SECTION = "Contents/section0.xml"
@@ -117,6 +117,13 @@ def check_new(body: HangulRequest, data: bytes) -> None:
         raise ValueError("HWPX content mismatch")
 
 
+def finalize(body: HangulRequest, data: bytes) -> bytes:
+    _, parts = section(data)
+    result = document_properties.hangul(data, parts.get("version.xml", b""))
+    check_new(body, result)
+    return result
+
+
 async def build_document(body: HangulRequest) -> bytes:
     blocks: list = [["para", text] for text in [body.title, *body.paragraphs]]
     if body.headers:
@@ -134,7 +141,7 @@ async def build_document(body: HangulRequest) -> bytes:
     )
     data = await document_engine.run("create", "json", "hwpx", spec.encode())
     try:
-        await asyncio.to_thread(check_new, body, data)
+        data = await asyncio.to_thread(finalize, body, data)
     except ValueError:
         raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED") from None
     return data

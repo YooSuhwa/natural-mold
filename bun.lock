@@ -15,6 +15,7 @@
       "version": "0.1.0",
       "dependencies": {
         "docx": "9.7.1",
+        "jszip": "3.10.1",
         "pptxgenjs": "4.0.1",
         "xlsx": "file:../../vendor/xlsx-0.20.3.tgz",
       },

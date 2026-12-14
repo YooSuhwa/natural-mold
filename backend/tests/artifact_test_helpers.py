@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import io
 import uuid
+import zipfile
 from datetime import UTC, datetime
+
+from defusedxml import ElementTree
 
 from app.dependencies import CurrentUser
 from app.models.agent import Agent
@@ -46,3 +50,24 @@ async def seed_artifact_conversation() -> tuple[uuid.UUID, uuid.UUID]:
         db.add(conv)
         await db.commit()
         return conv.id, agent.id
+
+
+def assert_application(data: bytes):
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        assert archive.testzip() is None
+        if "version.xml" in archive.namelist():
+            assert archive.infolist()[0].filename == "mimetype"
+            assert ElementTree.fromstring(archive.read("version.xml")).get("application") == "몰디"
+            return
+        rels = ElementTree.fromstring(archive.read("_rels/.rels"))
+        types = ElementTree.fromstring(archive.read("[Content_Types].xml"))
+        assert len({r.get("Id") for r in rels}) == len(rels)
+        assert [
+            r.get("Target") for r in rels if r.attrib["Type"].endswith("/extended-properties")
+        ] == ["docProps/app.xml"]
+        assert [
+            t.get("ContentType") for t in types if t.get("PartName") == "/docProps/app.xml"
+        ] == ["application/vnd.openxmlformats-officedocument.extended-properties+xml"]
+        props = ElementTree.fromstring(archive.read("docProps/app.xml"))
+        ns = "{http://schemas.openxmlformats.org/officeDocument/2006/extended-properties}"
+        assert [e.text for e in props.findall(ns + "Application")] == ["몰디"]
