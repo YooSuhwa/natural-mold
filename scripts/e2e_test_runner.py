@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 
 from e2e_cleanup_contract import preexecution_failure_reason
-from e2e_protected_browser import start_browser
+from e2e_protected_browser import issue_certificates, start_browser
 from e2e_runner_cleanup import cleanup_resources
 from e2e_runner_cli import run_cli
 from e2e_runner_contract import (
@@ -15,6 +15,8 @@ from e2e_runner_contract import (
     SelfTest,
     lane_ports,
     parse_e2e_dsns,
+    portless_ports,
+    use_portless,
 )
 from e2e_runner_environment import assert_pinned_node, build_lane_environment
 from e2e_runner_execution import read_execution_receipt
@@ -89,7 +91,9 @@ def _run(
 
     try:
         assert_pinned_node()
-        assert_ports_available(lane_ports(lane))
+        portless = use_portless()
+        if not portless:
+            assert_ports_available(lane_ports(lane))
         if lane == "live" and any(
             not inherited.get(name, "").strip()
             for name in ("E2E_LLM_BASE_URL", "E2E_LLM_API_KEY", "E2E_LLM_MODEL")
@@ -100,6 +104,22 @@ def _run(
         ownership["database"] = True
         run_id = resources.run_id
         env = build_lane_environment(lane, project, resources.dsns, resources.run_root)
+        if portless:
+            resources.portless = True
+            frontend, backend, port = portless_ports(run_id)
+            host = f"e2e-{run_id}.moldy.localhost"
+            origin = f"https://{host}:{port}"
+            issue_certificates(resources.run_root / "tls", host)
+            env.update(
+                E2E_FRONTEND_PORT=str(frontend),
+                E2E_BACKEND_PORT=str(backend),
+                E2E_PORTLESS="1",
+                E2E_BASE_URL=origin,
+                E2E_API_BASE_URL=origin,
+                NODE_EXTRA_CA_CERTS=str(resources.run_root / "tls/ca.crt"),
+                COOKIE_SECURE="true",
+            )
+            print(f"Portless E2E: {origin}", flush=True)
         if env.get("E2E_PROTECTED_HTTPS") == "1":
             assert_ports_available((8443,))
             browser = OwnedContainer(resources.owner.owner_token, run_id, f"moldy-browser-{run_id}")
@@ -148,6 +168,8 @@ def _run(
         if any(node.spec == ACCOUNT_MAIL_SPEC for node in selected):
             inbox = OwnedContainer(resources.owner.owner_token, run_id, f"moldy-inbox-{run_id}")
             env.update(start_test_inbox(inbox, env["E2E_FRONTEND_PORT"]))
+        if portless:
+            env["ACCOUNT_PUBLIC_ORIGIN"] = env["E2E_BASE_URL"]
         if self_test == "sigint":
             raise RunnerInterrupted(2)
         if lane == "live":
@@ -247,7 +269,7 @@ def _run(
                         removed = cleanup_container(browser)
                         assert_ports_available((8443,))
                         process_stopped = process_stopped and removed
-                    except BaseException:
+                    except BaseException:  # noqa: BLE001 - finalize the remaining resources
                         process_stopped = False
                 inbox_removed = True
                 if inbox is not None:
@@ -313,6 +335,9 @@ def _run(
         cleanup=cleanup,
         final_run=final_run,
     )
+    if resources is not None and resources.portless:
+        frontend, backend, port = portless_ports(run_id)
+        manifest.update(frontend_port=frontend, backend_port=backend, portless_port=port)
     return manifest, child_exit if status == "interrupted" else (0 if status == "passed" else 1)
 
 

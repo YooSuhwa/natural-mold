@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from e2e_runner_contract import Lane, Project, lane_ports
+from e2e_runner_contract import Lane, Project, lane_ports, portless_ports
 from e2e_runner_process import ports_have_no_listener
 from e2e_runner_runtime import REPO_ROOT, E2eResources
 from postgres_runner_runtime import (
@@ -114,7 +114,7 @@ def cleanup_resources(
         foreign_preserved: bool | None = resources.before_containers.issubset(current)
     except BaseException:  # noqa: BLE001 - teardown must return conservative facts
         foreign_preserved = None
-    ports = lane_ports(lane)
+    ports = portless_ports(resources.run_id) if resources.portless else lane_ports(lane)
     lane_ports_removed = _wait_for_ports_removed(ports)
     return {
         "cleanup_container_removed": container_removed and identity_absent,
@@ -123,7 +123,7 @@ def cleanup_resources(
         "owned_database_removed": container_removed and identity_absent,
         "backend_port_removed": lane_ports_removed,
         "frontend_port_removed": lane_ports_removed,
-        "proxy_port_removed": process_stopped,
+        "proxy_port_removed": process_stopped and (not resources.portless or lane_ports_removed),
         "process_group_stopped": process_stopped,
         "cleanup_run_root_removed": run_root_removed,
         "foreign_containers_preserved": foreign_preserved,

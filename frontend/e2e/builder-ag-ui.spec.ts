@@ -12,6 +12,7 @@ for (const failures of [1, 3]) {
   test(`restores the builder and opens the saved agent after ${failures} failed status lookup(s)`, async ({
     page,
     request,
+    errors,
   }) => {
     test.setTimeout(90_000)
     await loginApi(request)
@@ -80,7 +81,7 @@ for (const failures of [1, 3]) {
         page.getByRole('button', { name: '승인하고 진행', exact: true }).click(),
       ])
       expect(resume.ok()).toBe(true)
-      expect(await resume.finished()).toBeNull()
+      await errors.expectCompletedStream(resume.request())
     }
     let completedReads = 0
     await page.route(`**/api/builder/${sessionId}`, async (route) => {

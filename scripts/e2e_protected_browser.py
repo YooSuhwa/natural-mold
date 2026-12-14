@@ -26,7 +26,7 @@ VERSION = "1.60.0"
 IMAGE = f"moldy-protected-browser:{VERSION}"
 
 
-def issue_certificates(directory: Path) -> None:
+def issue_certificates(directory: Path, hostname: str = "localhost") -> None:
     directory.mkdir(mode=0o700)
     issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Moldy isolated test")])
     ca = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -46,14 +46,14 @@ def issue_certificates(directory: Path) -> None:
         .sign(ca, hashes.SHA256())
     )
     leaf = (
-        builder.subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")]))
+        builder.subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)]))
         .serial_number(x509.random_serial_number())
         .public_key(server.public_key())
         .add_extension(
             x509.SubjectAlternativeName(
                 [
                     x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
-                    x509.DNSName("localhost"),
+                    x509.DNSName(hostname),
                 ]
             ),
             critical=False,
@@ -96,11 +96,15 @@ def start_browser(owner: OwnedContainer, run_root: Path) -> dict[str, str]:
             IMAGE,
             "sh",
             "-ec",
-            "update-ca-certificates >/dev/null; "
-            "for dir in ~/.pki/nssdb ~/.local/share/pki/nssdb; do "
-            'mkdir -p "$dir"; certutil -N --empty-password -d sql:"$dir"; '
-            'certutil -A -d sql:"$dir" -t C,, -n moldy -i /usr/local/share/ca-certificates/moldy.crt; done; '
-            f"export NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/moldy.crt; exec node /pw/cli.js run-server --port 3000 --host 0.0.0.0 --path /{endpoint}",
+            (
+                "update-ca-certificates >/dev/null; "
+                "for dir in ~/.pki/nssdb ~/.local/share/pki/nssdb; do "
+                'mkdir -p "$dir"; certutil -N --empty-password -d sql:"$dir"; '
+                'certutil -A -d sql:"$dir" -t C,, -n moldy '
+                "-i /usr/local/share/ca-certificates/moldy.crt; done; "
+                "export NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/moldy.crt; "
+                f"exec node /pw/cli.js run-server --port 3000 --host 0.0.0.0 --path /{endpoint}"
+            ),
         ],
         timeout=180,
     )

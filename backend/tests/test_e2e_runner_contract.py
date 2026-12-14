@@ -15,6 +15,7 @@ from e2e_runner_contract import (
     build_e2e_dsns,
     parse_e2e_dsns,
     parse_project,
+    use_portless,
     validate_forwarded_arguments,
 )
 
@@ -83,3 +84,15 @@ def test_dsns_round_trip_without_reflecting_secret() -> None:
 
     assert target.port == 54321
     assert target.database == "moldy_e2e_live_ab12"
+
+
+@pytest.mark.parametrize(
+    ("enabled", "protected", "expected"),
+    [("1", "", True), ("1", "1", False), ("0", "", False)],
+)
+def test_portless_keeps_fixed_and_protected_lanes_separate(
+    monkeypatch: pytest.MonkeyPatch, enabled: str, protected: str, expected: bool
+) -> None:
+    monkeypatch.setenv("E2E_PORTLESS", enabled)
+    monkeypatch.setenv("E2E_PROTECTED_HTTPS", protected)
+    assert use_portless() is expected

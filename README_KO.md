@@ -578,6 +578,7 @@ LLM 키는 화면에서 등록하는 것을 권장합니다. 개발 환경에서
   테스트를 돌린 뒤, 만든 것을 기록해 정리할 수 있게 합니다. 정리 확인:
   `cd backend && uv run python ../scripts/check-isolation-cleanup.py ../<file>.json`.
 - `tests/integration/`은 기본 pytest 실행에서 빠집니다. `-m integration`으로 실행합니다.
+- 로컬 E2E와 [verify-moldy](.agents/skills/verify-moldy/SKILL.md)는 실행마다 별도 Portless HTTPS 주소와 임시 인증서를 사용합니다. 개발 서버를 미리 켤 필요가 없습니다. 고정 포트로 E2E를 실행하려면 `E2E_PORTLESS=0`을 지정하세요.
 - E2E는 기본으로 scripted 모델을 써서 LLM 키가 필요 없습니다. 포트 격리와 시드 계정은 [E2E 가이드](docs/e2e-coverage.md)를 참고하세요.
 - CI는 백엔드, PostgreSQL, 타입 검사, 프론트엔드, OpenFGA 모델, E2E smoke 작업을 병렬로
   돌리며 전체 약 20분 걸립니다.

@@ -14,7 +14,7 @@ type InboxMessage = {
 test.use({ trace: 'off', screenshot: 'off', video: 'off' })
 
 const adminInbox = 'operator-mail@example.com'
-const apiBase = `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8101'}`
+const apiBase = process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8101'}`
 
 async function receivedMail(
   recipient: string,

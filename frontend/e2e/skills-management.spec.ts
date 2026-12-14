@@ -39,7 +39,7 @@ test.describe('Skills page', () => {
       return route.fulfill({ json: skills })
     })
     await page.route(/\/api\/skills\/skill-1$/, (route) => route.fulfill({ json: skills[0] }))
-    await page.route(/\/api\/skills\/skill-1\/content$/, (route) =>
+    await page.route('**/api/skills/skill-1/content?cv=2', (route) =>
       route.fulfill({ json: { content } }),
     )
 
@@ -116,7 +116,7 @@ test.describe('Skills page', () => {
       await page
         .getByRole('row')
         .filter({ hasText: name })
-        .getByRole('checkbox', { name: '행 선택' })
+        .getByRole('checkbox', { name: `${name} 선택`, exact: true })
         .check()
     }
     await expect(page).toHaveURL(/\/skills$/)

@@ -54,7 +54,7 @@ test('quotes, comments, independent side run and return to main', async ({ page,
   try {
     await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
     await test.step('send initial message', () =>
-      sendMessage(page, '사이드 채팅을 살펴보겠습니다.'))
+      sendMessage(page, '곁가지 대화를 살펴보겠습니다.'))
     const main = page.locator(`[data-chat-selection-thread="${setup.conversationId}"]`)
     const answer = main
       .locator('[data-moldy-message-role="assistant"] [data-chat-quote-text]')
@@ -67,7 +67,7 @@ test('quotes, comments, independent side run and return to main', async ({ page,
       .getByTestId('chat-selection-actions')
       .getByRole('button', { name: '채팅에 추가', exact: true })
       .click()
-    const note = main.getByRole('button', { name: '주석 1', exact: true })
+    const note = main.getByRole('button', { name: `주석 1 ${fixtureAnswer}`, exact: true })
     await expect(note).toBeVisible()
     await note.click()
     const comment = page.getByRole('textbox', { name: '내 댓글' })
@@ -91,7 +91,7 @@ test('quotes, comments, independent side run and return to main', async ({ page,
     )
     await page
       .getByTestId('chat-selection-actions')
-      .getByRole('button', { name: '사이드 채팅에 질문하기' })
+      .getByRole('button', { name: '곁가지 대화에 질문하기' })
       .click()
     const createdResponse = await created
     expect(createdResponse.status()).toBe(201)
@@ -132,10 +132,10 @@ test('quotes, comments, independent side run and return to main', async ({ page,
     })
     await capture(page, '03-side-chat-desktop.png')
     await side.getByRole('button', { name: '채팅에 추가', exact: true }).click()
-    await expect(main.getByRole('button', { name: '주석 2', exact: true })).toBeVisible()
-    await side.getByRole('button', { name: '사이드 채팅 닫기', exact: true }).click()
+    await expect(main.getByRole('button', { name: `주석 2 ${fixtureAnswer}`, exact: true })).toBeVisible()
+    await side.getByRole('button', { name: '곁가지 대화 닫기', exact: true }).click()
     await expect(side).toBeHidden()
-    await page.getByRole('button', { name: '사이드 채팅', exact: true }).click()
+    await page.getByRole('button', { name: '곁가지 대화', exact: true }).click()
     await expect(side.getByTestId('sent-quote-context')).toBeVisible()
     const listing = await apiGetJson(
       request,
@@ -154,7 +154,7 @@ test('quotes, comments, independent side run and return to main', async ({ page,
     ] as const) {
       await page.setViewportSize({ width, height })
       await expect(
-        page.getByRole('dialog').getByText('사이드 채팅', { exact: true }).first(),
+        page.getByRole('dialog').getByText('곁가지 대화', { exact: true }).first(),
       ).toBeAttached()
       await expect(side.locator('textarea[data-moldy-composer-input]')).toBeVisible({
         timeout: 20_000,
@@ -188,7 +188,7 @@ test('quotes, comments, independent side run and return to main', async ({ page,
     await expect(main.locator('textarea[data-moldy-composer-input]')).toBeVisible()
     await expect(main.locator('textarea[data-moldy-composer-input]')).toBeEnabled()
     const sideToggle = page.getByRole('button', {
-      name: '사이드 채팅',
+      name: '곁가지 대화',
       exact: true,
       includeHidden: true,
     })

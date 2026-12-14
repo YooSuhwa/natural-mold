@@ -50,3 +50,26 @@ it('retains unrelated conflicts after successful recovery', async () => {
   await Promise.resolve()
   expect(history.conflicts[0]).toMatchObject({ requiresSnapshot: false, restored: true })
 })
+
+it.each(['(Conflict)', '()'])(
+  'matches only one recovered Chromium 409 %s per URL',
+  async (reason) => {
+    const url = api + '/api/conversations/first/ag-ui/turn-delta'
+    const text = 'Failed to load resource: the server responded with a status of 409 ' + reason
+    const error = { url, text }
+    read('turn-delta', 409, conflict)
+    await Promise.resolve()
+    expect(history.unexpectedConsoleErrors([error])).toEqual([text])
+    read('history-page', 200, { history: snapshot })
+    await Promise.resolve()
+    expect(history.unexpectedConsoleErrors([error])).toEqual([])
+    expect(
+      history.unexpectedConsoleErrors([
+        { url: url + '?other', text },
+        { url, text: 'unrelated' },
+        error,
+        error,
+      ]),
+    ).toEqual([text, 'unrelated', text])
+  },
+)

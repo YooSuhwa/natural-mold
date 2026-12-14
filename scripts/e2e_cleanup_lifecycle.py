@@ -8,7 +8,7 @@ import subprocess
 
 from cleanup_docker import probe_docker
 from e2e_cleanup_contract import HEX_64, PORTS, PROJECTS, RUN_ID, require, string
-from e2e_runner_contract import PROTECTED_PORTS, PROTECTED_PROXY_PORT
+from e2e_runner_contract import PROTECTED_PORTS, PROTECTED_PROXY_PORT, portless_ports
 from postgres_cleanup_checker import ManifestValidationError
 
 
@@ -50,6 +50,10 @@ def validate_lifecycle(payload: dict[str, object]) -> tuple[str, str, bool]:
         and payload.get("frontend_port") == PROTECTED_PORTS[0]
     )
     ports = PROTECTED_PORTS if protected else PORTS[lane]
+    if "portless_port" in payload:
+        web, api, proxy = portless_ports(string(payload.get("run_id"), "run_id"))
+        require(payload["portless_port"] == proxy and not protected, "ports")
+        ports = (web, api)
     require(
         (project != "scripted-protected-webkit" or protected)
         and payload.get("frontend_port") == ports[0]
@@ -85,7 +89,7 @@ def validate_lifecycle(payload: dict[str, object]) -> tuple[str, str, bool]:
 
 
 def validate_live_absence(payload: dict[str, object]) -> None:
-    """Check actual fixed-port listeners and the logical owned Docker name."""
+    """Check the recorded listeners and the logical owned Docker name."""
     lane = string(payload.get("lane"), "lane")
     run_id = string(payload.get("run_id"), "run_id")
     ports = (
@@ -93,6 +97,8 @@ def validate_live_absence(payload: dict[str, object]) -> None:
         if payload.get("frontend_port") == PROTECTED_PORTS[0]
         else PORTS[lane]
     )
+    if "portless_port" in payload:
+        ports = portless_ports(run_id)
     for port in ports:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             probe.settimeout(0.25)
