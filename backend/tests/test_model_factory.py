@@ -491,6 +491,27 @@ def test_opus_high_uses_adaptive_thinking_on_compatible_gateway():
     assert not {"temperature", "top_p", "reasoning_effort"} & payload.keys()
     default = build("claude-opus-5-5")
     assert default is not model
-    for other in (default, build("other", reasoning_effort="high")):
-        assert other.temperature == 0.7
-        assert not other.extra_body
+    assert not {"temperature", "top_p"} & default._get_request_payload("hello").keys()
+    assert not default.extra_body
+    other = build("other", reasoning_effort="high")
+    assert other.temperature == 0.7
+    assert not other.extra_body
+
+
+def test_opus_connection_check_omits_deprecated_sampling_parameters():
+    from langchain_openai import ChatOpenAI
+
+    from app.agent_runtime.model_factory import create_chat_model_for_test
+    from app.services.model_test import _provider_wire_shape
+
+    args = {
+        "provider": "openai_compatible",
+        "model_name": "claude-opus-5-5",
+        "api_key": "test",
+        "base_url": "https://example.test/v1",
+    }
+    probe = create_chat_model_for_test(**args)
+    assert isinstance(probe, ChatOpenAI)
+    _, _, body = _provider_wire_shape(**args)
+    for request in (probe._get_request_payload("hello"), body):
+        assert not {"temperature", "top_p"} & request.keys()
