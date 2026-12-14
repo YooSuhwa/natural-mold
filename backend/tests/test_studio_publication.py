@@ -1,0 +1,235 @@
+import json
+import os
+import uuid
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from app.config import settings
+from app.models.document_generation_output import DocumentGenerationOutput
+from app.services.artifact_service import ArtifactDeltaRecorder, ArtifactRuntimeContext
+from app.services.artifact_storage import LocalArtifactStorageBackend
+from app.services.document_studio import SKILLS, publish, sources
+from app.services.document_studio.models import Draft
+from tests.artifact_test_helpers import seed_artifact_conversation
+from tests.authz.unit_scope_fixture import unit_context
+from tests.conftest import TEST_USER_ID, TestSession
+
+
+def sample(slug: str):
+    root = Path(__file__).parents[1] / "app/seed/system_skill_packages"
+    content = (root / slug / "SKILL.md").read_text()
+    code = content.split("```json\n")[1].split("\n```")[0]
+    payload = json.loads(code)
+    for key in ("image", "detail_image"):
+        payload["document"].pop(key, None)
+    draft = Draft.model_validate(payload)
+    assert draft.document.kind == SKILLS[slug]
+    return draft
+
+
+@pytest.fixture
+def enabled(tmp_path, monkeypatch):
+    for name, value in {
+        "artifact_revisions": True,
+        "document_editor_enabled": True,
+        "document_sheet_charts_enabled": True,
+        "document_slide_charts_enabled": True,
+        "document_engine_image": os.getenv("TEST_DOCUMENT_ENGINE_IMAGE") or "sha256:" + "c" * 64,
+        "document_hangul_image": os.getenv("TEST_HANGUL_IMAGE") or "sha256:" + "d" * 64,
+        "app_env": "dev",
+        "artifact_storage_dir": str(tmp_path / "objects"),
+    }.items():
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setattr(publish, "async_session", TestSession)
+    monkeypatch.setattr(publish.document_engine.shutil, "which", lambda cmd: cmd)
+    out = tmp_path / "outputs"
+    out.mkdir()
+    return out
+
+
+async def produce(root, cid, agent, slug):
+    org = unit_context(TEST_USER_ID)
+    ctx = ArtifactRuntimeContext(
+        conversation_id=cid, org_context=org, agent_id=agent, assistant_msg_id=slug, output_dir=root
+    )
+    doc = sample(slug)
+    raw = doc.model_dump_json()
+    result = await publish.publish(org, cid, slug, root, slug, raw)
+    assert not result.startswith("Error"), result
+    assert json.loads(result)["file"] == doc.title + "." + doc.document.kind
+    assert await publish.publish(org, cid, slug, root, slug, raw) == result
+    for i in range(2):
+        recorder = ArtifactDeltaRecorder(
+            session_factory=TestSession, context=ctx, storage=LocalArtifactStorageBackend()
+        )
+        await recorder.prepare()
+        events = await recorder.collect_after_tool_result(
+            tool_name="execute_in_skill", tool_call_id="prep"
+        )
+        assert len(events) == 1 - i
+    async with TestSession() as db:
+        return (
+            await db.scalars(
+                select(DocumentGenerationOutput).where(DocumentGenerationOutput.run_id == slug)
+            )
+        ).one()
+
+
+async def revise(client, item, where, value):
+    prefix = f"/api/artifacts/{item.artifact_id}"
+    response = await client.get(f"{prefix}/edit-fields?version_id={item.version_id}")
+    assert response.status_code == 200, response.text
+    info = response.json()
+    (target,) = [f for f in info["fields"] if where(f)]
+    edit = {"index": target["index"], "before": target["value"], "after": value}
+    request = {
+        "request_id": str(uuid.uuid4()),
+        "base_version_id": info["version_id"],
+        "base_sha256": info["sha256"],
+        "changes": [edit],
+    }
+    review = await client.post(prefix + "/field-proposals", json=request)
+    assert review.status_code == 202, review.text
+    row = review.json()
+    reply = await client.post(
+        f"{prefix}/proposals/{row['proposal_id']}/commit",
+        json={k: row[k] for k in ("request_id", "base_version_id", "digest")},
+    )
+    assert reply.status_code == 201, reply.text
+    return reply.json()["version_id"]
+
+
+async def test_shared_inputs_cannot_cross_chat_or_silently_change(enabled, client):
+    cid, agent = await seed_artifact_conversation()
+    org = unit_context(TEST_USER_ID)
+    sheet = await produce(enabled, cid, agent, "xlsx-studio")
+    assert sheet.generator_build == "xlsx-studio/1.0.0"
+    other, _ = await seed_artifact_conversation()
+    report = sample("hwpx-studio")
+    async with TestSession() as db:
+        with pytest.raises(sources.SourceError):
+            await sources.load(db, org, other, report, lock=False)
+        snapshot, _ = await sources.load(db, org, cid, report, lock=False)
+    assert snapshot.sheet and not snapshot.sheet.total
+    latest = await revise(client, sheet, lambda f: f["kind"] == "total", "on")
+    async with TestSession() as db:
+        with pytest.raises(sources.SourceError, match="바뀌"):
+            await sources.recheck(db, org, cid, snapshot)
+        newer, _ = await sources.load(db, org, cid, report, lock=False)
+    assert newer.sheet and newer.sheet.total
+    assert str(next(iter(newer.sources.values())).version) == latest
+    wrong = await publish.publish(org, cid, "pptx-studio", enabled, "new", report.model_dump_json())
+    assert wrong.startswith("Error")
+    assert not list(enabled.glob("*.hwpx"))
+
+
+@pytest.mark.skipif(
+    not os.getenv("TEST_HANGUL_IMAGE") or not os.getenv("TEST_DOCUMENT_ENGINE_IMAGE"),
+    reason="Both isolated engines",
+)
+async def test_publish_read_latest_and_record_sources(enabled, client):
+    cid, agent = await seed_artifact_conversation()
+    sheet = await produce(enabled, cid, agent, "xlsx-studio")
+    v2 = await revise(client, sheet, lambda f: f.get("address") == "B6", "91")
+    report = await produce(enabled, cid, agent, "hwpx-studio")
+    assert [r["version"] for r in report.validation["source_versions"]] == [v2]
+    h2 = await revise(client, report, lambda f: f["value"] == "방문 빈도", "재방문율")
+    deck = await produce(enabled, cid, agent, "pptx-studio")
+    assert {r["version"] for r in deck.validation["source_versions"]} == {v2, h2}
+    res = await client.get(
+        f"/api/artifacts/{deck.artifact_id}/edit-fields?version_id={deck.version_id}"
+    )
+    values = {(f["slide"], f["value"]) for f in res.json()["fields"]}
+    assert (4, "91") in values and (5, "재방문율") in values
+    assert (4, "85") not in values and (5, "방문 빈도") not in values
+
+
+async def test_skill_accepts_only_its_own_virtual_draft(enabled, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.agent_runtime.skill_executor import _create_skill_execute_tool
+    from app.marketplace.skill_runtime import build_skill_runtime_context
+    from app.services import verified_skill
+    from tests.test_runtime_isolation import (
+        _make_cfg,
+        _seed_skill_on_disk,
+        _skill_descriptor_dict,
+        tool_coroutine,
+    )
+
+    cid, _ = await seed_artifact_conversation()
+    slug = "xlsx-studio"
+    monkeypatch.setattr(
+        "app.services.skill_usage_service.record_chat_execution_nonfatal", AsyncMock()
+    )
+    src = _seed_skill_on_disk(enabled, slug=slug)
+    (src / "scripts/prepare.py").write_bytes(verified_skill.SCRIPT.read_bytes())
+    cfg = _make_cfg(
+        thread_id=str(cid),
+        user_id=str(TEST_USER_ID),
+        skills=[_skill_descriptor_dict(uuid.uuid4(), slug, src)],
+    )
+    ctx = build_skill_runtime_context(cfg, data_dir=enabled)
+    ctx.goal_sandbox_run_id = "run"
+    assert ctx.output_dir and slug in ctx.studio_publishers
+    work = ctx.output_dir / ".moldy-work"
+    work.mkdir(parents=True)
+    (work / "table.json").write_text(sample(slug).model_dump_json())
+    execute = tool_coroutine(_create_skill_execute_tool(ctx))
+
+    async def run(target):
+        return await execute(
+            skill_directory=f"/runtime/{cid}/skills/{slug}",
+            command=f"python scripts/prepare.py --input {target}",
+        )
+
+    for prefix in [f"/conversations/{uuid.uuid4()}/", f"/conversations/{cid}/../", "/tmp/"]:
+        assert (await run(prefix + ".moldy-work/table.json")).startswith("Error")
+    assert not list(ctx.output_dir.glob("*.xlsx"))
+    (ctx.output_dir / "old.xlsx").write_bytes(b"old")
+    for target in (f"/conversations/{cid}/.moldy-work/table.json", ".moldy-work/table.json"):
+        info, files = (await run(target)).split("\n\nOUTPUT_FILES: ")
+        assert json.loads(info)["checked"]
+        assert files == "지역별 이용 현황.xlsx"
+    (ctx.descriptors[slug].runtime_storage_path / "scripts/prepare.py").write_text("print('other')")
+    assert (await run(".moldy-work/table.json")).startswith("Error")
+
+
+async def test_only_enabled_studios_are_seeded_and_reuse_the_pinned_reader(
+    db, tmp_path, enabled, monkeypatch
+):
+    from app.models.marketplace import MarketplaceVersion
+    from app.seed.default_marketplace_skills import seed_default_marketplace_skills
+    from app.services.verified_skill import SCRIPT
+    from app.storage.paths import resolve_data_path
+
+    monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    monkeypatch.setattr(settings, "document_sheet_charts_enabled", False)
+    monkeypatch.setattr(settings, "document_slide_charts_enabled", False)
+    subset = await seed_default_marketplace_skills(db)
+    assert {s.slug for s in subset} & SKILLS.keys() == {"hwpx-studio"}
+    monkeypatch.setattr(settings, "document_sheet_charts_enabled", True)
+    monkeypatch.setattr(settings, "document_slide_charts_enabled", True)
+
+    async def installed():
+        return {
+            s.slug: s.latest_version_id
+            for s in await seed_default_marketplace_skills(db)
+            if s.slug in SKILLS
+        }
+
+    versions = await installed()
+    assert versions.keys() == SKILLS.keys() and await installed() == versions
+    for slug, id_ in versions.items():
+        ver = await db.get(MarketplaceVersion, id_)
+        assert (
+            ver
+            and ver.version_label == "1.0.0"
+            and ver.payload["artifact_extensions"] == [SKILLS[slug]]
+        )
+        assert ver.credential_requirements == []
+        assert (
+            resolve_data_path(ver.storage_path) / "scripts/prepare.py"
+        ).read_bytes() == SCRIPT.read_bytes()

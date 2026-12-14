@@ -61,6 +61,7 @@ from app.services.document_generation import (
     recover_pending,
     validate_document_output,
 )
+from app.services.document_studio import sources
 
 ARTIFACT_SOURCE_TOOL_NAMES = frozenset({"execute_in_skill", "write_file", "edit_file"})
 
@@ -224,6 +225,9 @@ async def ingest_changed_files(
             if receipt is None or receipt.checked_sha256 != sha256:
                 raise ValueError("Conflicting document publication")
             continue
+        studio = managed if isinstance(managed, sources.Receipt) else None
+        if studio:
+            await sources.recheck(db, context.org_context, context.conversation_id, studio)
         if (
             existing is not None
             and goal_output_receipt
@@ -343,6 +347,7 @@ async def ingest_changed_files(
                     context.assistant_msg_id,
                     normalized.logical_path,
                     sha256,
+                    studio=studio,
                 )
             )
             await db.flush()

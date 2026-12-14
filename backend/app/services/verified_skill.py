@@ -48,6 +48,15 @@ def parse(draft: str):
 
 
 def check(data: bytes, name: str, draft: str):
+    if len(draft.encode()) > 131072:
+        raise ValueError("Invalid draft length")
+    if "studio_receipt" in json.loads(draft):
+        from app.services.document_studio import publish
+        from app.services.document_studio.sources import Receipt
+
+        receipt = Receipt.model_validate_json(draft)
+        publish.check(data, name, receipt)
+        return receipt
     ext, body = parse(draft)
     if name != body.title + "." + ext:
         raise ValueError
@@ -55,6 +64,7 @@ def check(data: bytes, name: str, draft: str):
         hangul.check_new(body, data)
     else:
         office_generation.verify(body, data)
+    return None
 
 
 def link(src: Path, dest: Path):

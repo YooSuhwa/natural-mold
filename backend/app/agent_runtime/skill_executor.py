@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import time
@@ -272,7 +273,11 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             timeout_seconds=timeout_seconds,
         )
 
-        verified = descriptor.slug == "verified-document"
+        from app.services.document_studio import SKILLS
+
+        studio = descriptor.slug in SKILLS
+        verified = studio or descriptor.slug == "verified-document"
+        publisher = ctx.studio_publishers.get(descriptor.slug) if studio else ctx.document_publisher
         if verified and (
             not ctx.goal_sandbox_run_id
             or ctx.requires_sandbox
@@ -280,7 +285,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             or not ctx.user_id
             or injected_env
             or ctx.audit_kind != "execute_in_skill"
-            or not ctx.document_publisher
+            or not publisher
             or not ctx.document_script
             or len(args) != 4
             or args[1:3] != ["scripts/prepare.py", "--input"]
@@ -288,6 +293,10 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             or (resolved / args[1]).read_bytes() != ctx.document_script.read_bytes()
         ):
             return "Error: 이 채팅에서는 검증 후 문서 만들기를 사용할 수 없습니다."
+
+        if verified:
+            # write_file exposes a conversation URI. The pinned reader accepts a relative draft.
+            args[3] = args[3].removeprefix(f"/conversations/{ctx.thread_id}/")
 
         if output_dir is not None:
             await asyncio.to_thread(output_dir.mkdir, parents=True, exist_ok=True)
@@ -315,10 +324,10 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 run.returncode != 0
                 or not output_dir
                 or not ctx.goal_sandbox_run_id
-                or not ctx.document_publisher
+                or not publisher
             ):
                 return "Error: 문서 초안의 위치와 내용을 확인해 주세요."
-            result = await ctx.document_publisher(output_dir, ctx.goal_sandbox_run_id, result)
+            result = await publisher(output_dir, ctx.goal_sandbox_run_id, result)
             if result.startswith("Error:"):
                 return result
         if run.returncode != 0:
@@ -345,7 +354,9 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 return [f.name for f in output_dir.iterdir() if f.is_file()]
             return []
 
-        files = await asyncio.to_thread(_collect_outputs)
+        files = (
+            [json.loads(result)["file"]] if studio else await asyncio.to_thread(_collect_outputs)
+        )
         if files:
             result += "\n\nOUTPUT_FILES: " + ", ".join(files)
 

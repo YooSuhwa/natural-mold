@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import shutil
+import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -269,6 +270,50 @@ async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceI
                 storage_root=_system_storage_root(),
             )
         )
+    from app.services import verified_skill
+    from app.services.document_studio import SKILLS, publish
+
+    descriptions = {
+        "xlsx-studio": ("엑셀 스튜디오", "수식, 합계, 차트가 연결된 엑셀 분석표를 만듭니다."),
+        "hwpx-studio": (
+            "한글 스튜디오",
+            "조사 결과와 최신 분석표에 사진, 표, 차트를 더해 한글 보고서를 만듭니다.",
+        ),
+        "pptx-studio": (
+            "발표 스튜디오",
+            "분석표와 한글 보고서를 바탕으로 차트와 표를 편집할 수 있는 발표 자료를 만듭니다.",
+        ),
+    }
+    for slug, ext in SKILLS.items():
+        if not publish.enabled(slug):
+            continue
+        name, description = descriptions[slug]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / slug
+            await asyncio.to_thread(shutil.copytree, _PACKAGE_ROOT / slug, root)
+            (root / "scripts").mkdir()
+            await asyncio.to_thread(
+                shutil.copyfile, verified_skill.SCRIPT, root / "scripts/prepare.py"
+            )
+            seeded.append(
+                await _seed_document_skill(
+                    db,
+                    spec={
+                        "name": name,
+                        "slug": slug,
+                        "description": description,
+                        "skill_dir": root,
+                        "categories": ["document"],
+                        "tags": [ext, "studio"],
+                        "runtime": "python",
+                        "artifact_extensions": [ext],
+                        "execution_profile": PYTHON_DOCUMENT_EXECUTION_PROFILE,
+                        "release_notes": description,
+                        "version": "1.0.0",
+                    },
+                    storage_root=_system_storage_root(),
+                )
+            )
     return seeded
 
 
@@ -505,6 +550,7 @@ async def _seed_document_skill(
     db: AsyncSession, *, spec: dict[str, Any], storage_root: Path
 ) -> MarketplaceItem:
     slug = str(spec["slug"])
+    label = str(spec.get("version", "0.1.0"))
     skill_dir = Path(spec["skill_dir"])
     findings = await asyncio.to_thread(scan_package, skill_dir)
     if findings:
@@ -580,14 +626,14 @@ async def _seed_document_skill(
     version = MarketplaceVersion(
         id=version_id,
         item_id=item.id,
-        version_label="0.1.0",
+        version_label=label,
         version_number=version_number,
         resource_type="skill",
         payload_kind="skill_package",
         payload={
             "kind": "package",
             "name": slug,
-            "version": "0.1.0",
+            "version": label,
             "runtime": spec["runtime"],
             "artifact_extensions": list(spec["artifact_extensions"]),
         },

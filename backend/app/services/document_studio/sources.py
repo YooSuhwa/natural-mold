@@ -1,0 +1,133 @@
+"""Resolve explicit sources only within the current private conversation.
+
+The persisted version, not the agent's working directory, includes user edits.
+Read before rendering and check again under the publication transaction.
+"""
+
+import asyncio
+import hashlib
+from typing import Literal
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.artifact_scope import private_artifact_predicate
+from app.authz.org_context import OrgContext
+from app.authz.private_actor import require_private_actor
+from app.models.conversation_artifact import ConversationArtifact
+from app.schemas.document_editing import MAX_EDIT_BYTES, EditorInput, Sha256
+from app.services.artifacts import file_proposals, office_checks, proposals
+from app.services.document_studio import photos, report, workbook
+from app.services.document_studio.models import Analysis, Deck, Draft, Report
+
+
+class Revision(EditorInput):
+    artifact: UUID
+    version: UUID
+    sha256: Sha256
+
+
+class Receipt(EditorInput):
+    studio_receipt: Literal[1]
+    draft: Draft
+    sources: dict[str, Revision]
+    sheet: Analysis | None
+    brief: Report | None
+    pictures: dict[str, Sha256]
+
+
+class SourceError(ValueError):
+    pass
+
+
+def filenames(spec: Analysis | Report | Deck) -> set[str]:
+    if isinstance(spec, Analysis):
+        return set()
+    names = {spec.workbook}
+    if spec.image:
+        names.add(spec.image)
+    if isinstance(spec, Deck):
+        names.add(spec.report)
+        if spec.detail_image:
+            names.add(spec.detail_image)
+    return names
+
+
+async def load(db: AsyncSession, ctx: OrgContext, cid: UUID, draft: Draft, *, lock: bool):
+    await require_private_actor(db, ctx)
+    await proposals.destination(db, ctx, cid, lock=lock)
+    names = filenames(draft.document)
+    raw: dict[str, bytes] = {}
+    refs: dict[str, Revision] = {}
+    for name in sorted(names):
+        ids = (
+            await db.scalars(
+                select(ConversationArtifact.id)
+                .where(
+                    private_artifact_predicate(ctx),
+                    ConversationArtifact.conversation_id == cid,
+                    ConversationArtifact.logical_path == name,
+                    ConversationArtifact.status == "ready",
+                )
+                .limit(2)
+            )
+        ).all()
+        if len(ids) != 1:
+            raise SourceError(
+                "현재 채팅에 저장한 원본의 파일 이름과 확장자를 확인해 주세요."
+                " 같은 이름의 파일이 여러 개면 사용할 수 없습니다."
+            )
+        row = await proposals.source(db, ctx, ids[0], lock=lock)
+        if (
+            not row.current_version_id
+            or not row.sha256
+            or row.conversation_id != cid
+            or row.logical_path != name
+            or not 0 < row.size_bytes <= MAX_EDIT_BYTES
+        ):
+            raise SourceError("원본 파일을 다시 열어 확인해 주세요.")
+        refs[name] = Revision(artifact=row.id, version=row.current_version_id, sha256=row.sha256)
+        raw[name] = await file_proposals.read_base(db, row, row.current_version_id, row.sha256)
+    return await asyncio.to_thread(snapshot, draft, refs, raw)
+
+
+def snapshot(draft: Draft, refs: dict[str, Revision], raw: dict[str, bytes]):
+    doc = draft.document
+    sheet = None
+    brief = None
+    pictures: dict[str, bytes] = {}
+    if isinstance(doc, (Report, Deck)):
+        try:
+            _, sheet = workbook.parse(office_checks.check_office(raw[doc.workbook], "xlsx"))
+        except (ValueError, KeyError) as exc:
+            raise SourceError("엑셀 스튜디오로 만든 분석표의 최신 파일을 지정해 주세요.") from exc
+        if isinstance(doc, Deck):
+            try:
+                brief = report.read(raw[doc.report], sheet, doc.workbook)
+            except (ValueError, KeyError, IndexError) as exc:
+                raise SourceError(
+                    "보고서와 분석표의 표와 차트가 일치하는지 확인해 주세요."
+                ) from exc
+            if doc.image:
+                pictures["cover"] = photos.prepare(raw[doc.image], "cover")
+            if doc.detail_image:
+                pictures["detail"] = photos.prepare(raw[doc.detail_image], "detail")
+        elif doc.image:
+            pictures["report"] = photos.prepare(raw[doc.image], "report")
+    return Receipt(
+        studio_receipt=1,
+        draft=draft,
+        sources=refs,
+        sheet=sheet,
+        brief=brief,
+        pictures={k: hashlib.sha256(v).hexdigest() for k, v in pictures.items()},
+    ), pictures
+
+
+async def recheck(db: AsyncSession, ctx: OrgContext, cid: UUID, receipt: Receipt):
+    actual, _ = await load(db, ctx, cid, receipt.draft, lock=True)
+    if actual != receipt:
+        raise SourceError(
+            "만드는 동안 원본이 바뀌었습니다. 최신 버전을 확인한 뒤 다시 요청해 주세요."
+        )

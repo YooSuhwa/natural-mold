@@ -170,7 +170,7 @@ def test_studio_chart_validates_printed_labels_and_individual_columns(dataset, d
     raw = deck.render("세 지점 이야기", outline, draft, dataset, {})
     chart = printed_documents.prepare("pptx", raw, {})[2][2].bars
     assert chart and chart.visible_numbers and not chart.legend
-    boxes = [[0, 0, 10, 120], [12, 0, 22, 85], [24, 0, 34, 36]]
+    boxes: list[list[float]] = [[0, 0, 10, 120], [12, 0, 22, 85], [24, 0, 34, 36]]
     caption = "050100150서울대전부산1208536"
     chart.check(caption, boxes)
     with pytest.raises(ValueError, match="labels"):
@@ -221,7 +221,7 @@ async def test_print_keeps_both_photos_and_native_chart(monkeypatch, dataset, dr
     for key, shade in [("cover", "orange"), ("detail", "teal")]:
         buf = BytesIO()
         Image.new("RGB", (1200, 960), shade).save(buf, "JPEG")
-        images[key] = photos.prepare(buf.getvalue(), key)
+        images[key] = photos.prepare(buf.getvalue(), "cover" if key == "cover" else "detail")
     outline.image = "매장.jpg"
     outline.detail_image = "손님.jpg"
     raw = deck.render("세 지점 이야기", outline, draft, dataset, images)

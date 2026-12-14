@@ -133,6 +133,9 @@ class SkillToolContext:
     document_publisher: Callable[[Path, str, str], Awaitable[str]] | None = field(
         default=None, kw_only=True
     )
+    studio_publishers: dict[str, Callable[[Path, str, str], Awaitable[str]]] = field(
+        default_factory=dict, kw_only=True
+    )
     document_script: Path | None = field(default=None, kw_only=True)
     requires_sandbox: bool = field(default=False, kw_only=True)
     tenant_id: uuid.UUID = field(kw_only=True)
@@ -291,8 +294,24 @@ def build_skill_runtime_context(
             _materialize_skill(descriptor, runtime_root)
             descriptors[descriptor.slug] = descriptor
 
+    from functools import partial
+
+    from app.services.document_studio import SKILLS
+
     publisher = None
     script = None
+    studio_publishers = {}
+    if SKILLS.keys() & descriptors.keys():
+        from app.services import verified_skill
+        from app.services.document_studio import publish
+
+        cid = _uuid_or_none(cfg.thread_id)
+        actor = _uuid_or_none(cfg.credential_subject_user_id or cfg.user_id)
+        if cid and actor == cfg.org_context.user_id and cfg.room_execution is None:
+            for slug in SKILLS.keys() & descriptors.keys():
+                if publish.enabled(slug):
+                    studio_publishers[slug] = partial(publish.publish, cfg.org_context, cid, slug)
+                    script = verified_skill.SCRIPT
     if "verified-document" in descriptors:
         from app.services import verified_skill
 
@@ -302,6 +321,7 @@ def build_skill_runtime_context(
 
     return SkillToolContext(
         document_publisher=publisher,
+        studio_publishers=studio_publishers,
         document_script=script,
         thread_id=cfg.thread_id,
         output_dir=output_dir,

@@ -10,6 +10,7 @@ from uuid import UUID
 from app.models.document_generation_output import DocumentGenerationOutput
 from app.schemas.document_editing import MAX_EDIT_BYTES
 from app.services.artifacts.snapshots import ArtifactFileState, ArtifactSnapshot
+from app.services.document_studio.sources import Receipt
 
 
 def _marker(path: Path, run_id: str) -> Path:
@@ -33,7 +34,7 @@ def recover_pending(snapshot: ArtifactSnapshot, run_id: str) -> ArtifactSnapshot
     )
 
 
-def validate_document_output(state: ArtifactFileState, run_id: str, digest: str) -> bool:
+def validate_document_output(state: ArtifactFileState, run_id: str, digest: str) -> bool | Receipt:
     if not _managed(state, run_id):
         return False
     marker = _marker(state.path, run_id)
@@ -53,8 +54,7 @@ def validate_document_output(state: ArtifactFileState, run_id: str, digest: str)
             data = f.read(MAX_EDIT_BYTES + 1)
         if len(data) != state.size_bytes or hashlib.sha256(data).hexdigest() != digest:
             raise ValueError("Invalid publication bytes")
-        check(data, state.path.name, meta["draft"])
-        return True
+        return check(data, state.path.name, meta["draft"]) or True
     if marker.stat().st_size != 64 or marker.read_bytes() != digest.encode("ascii"):
         raise ValueError("Generated document does not match its publication digest")
     if not 0 < state.size_bytes <= MAX_EDIT_BYTES:
@@ -72,10 +72,26 @@ def validate_document_output(state: ArtifactFileState, run_id: str, digest: str)
 
 
 def generation_receipt(
-    artifact_id: UUID, version_id: UUID, conversation_id: UUID, run_id: str, name: str, digest: str
+    artifact_id: UUID,
+    version_id: UUID,
+    conversation_id: UUID,
+    run_id: str,
+    name: str,
+    digest: str,
+    *,
+    studio: Receipt | None = None,
 ) -> DocumentGenerationOutput:
     key = hashlib.sha256(f"{conversation_id}\0{name}".encode()).hexdigest()
     ext = Path(name).suffix.lower().lstrip(".")
+    build = "markdown-document/1.0.0" if ext == "md" else "verified-document/1.0.0"
+    validation: dict = (
+        {"utf8": True, "nonempty": True, "sha256": True}
+        if ext == "md"
+        else {"spec_checked": True, "sha256": True, "format": ext}
+    )
+    if studio:
+        build = f"{ext}-studio/1.0.0"
+        validation["source_versions"] = [r.model_dump(mode="json") for r in studio.sources.values()]
     return DocumentGenerationOutput(
         artifact_id=artifact_id,
         version_id=version_id,
@@ -83,9 +99,7 @@ def generation_receipt(
         output_id=key,
         request_hash=hashlib.sha256(f"{ext}-v1\0{key}\0{digest}".encode()).hexdigest(),
         checked_sha256=digest,
-        generator_build="markdown-document/1.0.0" if ext == "md" else "verified-document/1.0.0",
+        generator_build=build,
         spec_revision=1,
-        validation={"utf8": True, "nonempty": True, "sha256": True}
-        if ext == "md"
-        else {"spec_checked": True, "sha256": True, "format": ext},
+        validation=validation,
     )
