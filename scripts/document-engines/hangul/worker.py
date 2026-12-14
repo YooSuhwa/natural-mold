@@ -1,6 +1,7 @@
 """Isolated HWPX builder, HWP importer and cell editor."""
 
 import base64
+import copy
 import json
 import os
 import subprocess
@@ -23,9 +24,24 @@ def edit(changes):
         xml = etree.fromstring(src.read("Contents/section0.xml"), parser=parser)
         cells = xml.findall(".//{*}tc")
         for change in changes:
+            if change.get("kind") == "alignment":
+                table = xml.findall(".//{*}tbl")[change["table"] - 1]
+                for row in table.findall("{*}tr")[1:]:
+                    for p in row.findall(".//{*}p"):
+                        before = p.attrib["paraPrIDRef"]
+                        p.set("paraPrIDRef", change["styles"][before])
+                continue
             target = cells[change["index"]].findall(".//{*}t")
-            if len(target) != 1 or len(target[0]) or (target[0].text or "") != change["before"]:
+            if len(target) != 1:
                 raise ValueError("Incorrect target")
+            before = target[0].text or ""
+            for part in target[0]:
+                if not part.tag.endswith(("}nbSpace", "}fwSpace")):
+                    raise ValueError("Unsupported text")
+                before += " " + (part.tail or "")
+            if before != change["before"]:
+                raise ValueError("Incorrect target")
+            target[0][:] = []
             target[0].text = change["after"]
         for entry in src.infolist():
             if entry.filename.startswith("Preview/"):
@@ -36,12 +52,47 @@ def edit(changes):
             dst.writestr(entry, body)
 
 
-def reserve_picture_lines():
+def include_centered_style(raw, section, parser):
+    header = etree.fromstring(raw, parser=parser)
+    properties = header.find(".//{*}paraProperties")
+    styles = {p.attrib["id"]: p for p in properties.findall("{*}paraPr")}
+    if set(styles) != {str(i) for i in range(len(properties))}:
+        raise ValueError("Invalid paragraph styles")
+    plan = section.findall(".//{*}tbl")[1]
+    ids = {
+        p.attrib["paraPrIDRef"]
+        for row in plan.findall("{*}tr")[1:]
+        for p in row.findall(".//{*}p")
+    }
+    for ref in sorted(ids):
+        centered = copy.deepcopy(styles[ref])
+        centered.set("id", str(len(properties)))
+        centered.find("{*}align").set("horizontal", "CENTER")
+        properties.append(centered)
+    properties.set("itemCnt", str(len(properties)))
+    return etree.tostring(header, encoding="UTF-8", xml_declaration=True)
+
+
+def reserve_picture_lines(studio=False):
     section = "Contents/section0.xml"
     with zipfile.ZipFile("result.hwpx") as src:
         parser = etree.XMLParser(resolve_entities=False, no_network=True)
         root = etree.fromstring(src.read(section), parser=parser)
-        if root.find(".//{*}pic") is None:
+        if studio:
+            bars = root.find(".//{*}container").findall("{*}rect")
+            count = len(bars) // 3
+            for i, box in enumerate(bars[count:]):
+                box.find(".//{*}subList").set("vertAlign", "TOP")
+                for name in ("orgSz", "curSz"):
+                    box.find("{*}" + name).set("height", "1950")
+                for name in ("pt2", "pt3"):
+                    box.find("{*}" + name).set("y", "1950")
+                if i < count:
+                    offset = box.find("{*}offset")
+                    y = str(max(0, int(offset.get("y")) - 640))
+                    offset.set("y", y)
+                    box.find("{*}renderingInfo/{*}transMatrix").set("e6", y)
+        if not studio and root.find(".//{*}pic") is None:
             return
         for paragraph in root.findall("{*}p"):
             pic = paragraph.find("{*}run/{*}pic")
@@ -66,12 +117,14 @@ def reserve_picture_lines():
                 baseline=size,
                 spacing="600",
                 horzpos="0",
-                horzsize="42520",
+                horzsize=bounds.attrib["width"] if studio else "42520",
                 flags="393216",
             )
         with zipfile.ZipFile("spaced.hwpx", "w") as out:
             for entry in src.infolist():
                 body = src.read(entry)
+                if studio and entry.filename == "Contents/header.xml":
+                    body = include_centered_style(body, root, parser)
                 if entry.filename == section:
                     body = etree.tostring(root, encoding="UTF-8", xml_declaration=True)
                 out.writestr(entry, body)
@@ -113,9 +166,26 @@ def main():
 
             sys.stdout.buffer.write(process(job, data))
             return
+        if action == "fields" and job.get("source") == job.get("target") == "hwpx":
+            Path("result.hwpx").write_bytes(data)
+            call("node", "/engine/reopen.mjs", "tables")
+            sys.stdout.buffer.write(Path("tables.json").read_bytes())
+            return
         if action == "create":
-            Path("input.json").write_bytes(data)
+            spec = json.loads(data)
+            studio = spec.pop("studio_report", False) is True
+            if job.get("assets"):
+                if not studio or set(job["assets"]) != {"photo.jpg"}:
+                    raise ValueError("Unexpected assets")
+                photo = base64.b64decode(job["assets"]["photo.jpg"], validate=True)
+                if not photo.startswith(b"\xff\xd8") or len(photo) > 2 * 1024**2:
+                    raise ValueError("Invalid photograph")
+                Path("photo.jpg").write_bytes(photo)
+            Path("input.json").write_text(json.dumps(spec,ensure_ascii=False))
             call(sys.executable, STUDIO / "build.py", "input.json", "result.hwpx")
+            if studio:
+                reserve_picture_lines(studio=True)
+                Path("check-report").touch()
         elif action == "convert" and job.get("target") == "hwp":
             Path("input.hwpx").write_bytes(data)
             with (

@@ -33,14 +33,33 @@ function inspect(path, exportHwp=false) {
     const pages = doc.pageCount()
     if (pages < 1 || pages > 50) throw Error('page limit')
     const content = []
+    const tables = []
+    const report = existsSync('check-report')
     for (let i = 0; i < pages; i++) {
       const svg=doc.renderPageSvg(i)
       if (!svg.includes('<svg')) throw Error('empty page')
       const { runs } = JSON.parse(doc.getPageTextLayout(i))
       const text=runs.map(r=>r.text).join('').replace(/\s/g,'')
       const images = existsSync('input.html') ? checkPrintArea(svg, runs) : imageEvidence(svg)
+      if (report || process.argv[2] === 'tables') {
+        for (const node of JSON.parse(doc.getPageControlLayout(i)).controls) {
+          if (node.type === 'table' && node.secIdx === 0) {
+            tables.push({ page: i + 1, paragraph: node.paraIdx, rows: node.rowCount, columns: node.colCount })
+          }
+          if (report && node.type === 'image') {
+            if (node.x < 0 || node.x + node.w > 794 || node.y < 0 || node.y + node.h > 1123 ||
+                runs.some(r => r.text.trim() && node.x < r.x + r.w && r.x < node.x + node.w &&
+                  node.y < r.y + r.h && r.y < node.y + node.h)) throw Error('Photo and text overlap')
+          }
+        }
+      }
       content.push({text,images})
     }
+    if (report && (pages !== 3 || tables.length !== 2 || tables[0].page !== 2 ||
+        tables[1].page !== 3 || content.some((p,i) => !p.text.startsWith('0' + (i+1) + '/')))) {
+      throw Error('Unexpected page layout')
+    }
+    if (process.argv[2] === 'tables') writeFileSync('tables.json', JSON.stringify(tables))
     if (exportHwp) writeFileSync('result.hwp',doc.exportHwp())
     return content
   } finally {

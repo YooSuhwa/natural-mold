@@ -18,11 +18,51 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
 FONT = Path(__file__).parent / "fonts/NanumMyeongjo.ttf"
-ALLOWED = {"svg", "defs", "clipPath", "rect", "line", "g", "text", "image"}
+ALLOWED = {"svg", "defs", "clipPath", "rect", "line", "g", "text", "image", "circle"}
 
 
 def normalized(text):
     return "".join(text.split())
+
+
+def check_chart(root):
+    groups = root.findall(".//{*}container")
+    rects = root.findall(".//{*}rect")
+    lines = root.findall(".//{*}line")
+    if not (groups or rects or lines):
+        return
+    if (
+        len(groups) != 1
+        or len(lines) != 1
+        or lines != groups[0].findall("{*}line")
+        or rects != groups[0].findall("{*}rect")
+        or len(rects) % 3
+        or not 6 <= len(rects) <= 24
+    ):
+        raise ValueError("Unsupported chart")
+
+    def value(node):
+        return normalized("".join("".join(t.itertext()) for t in node.findall(".//{*}t")))
+
+    count = len(rects) // 3
+    data = root.find(".//{*}tbl").findall("{*}tr")[1 : count + 1]
+    labels = [value(r) for r in rects[2 * count:]]
+    series = [value(r) for r in rects[count:2 * count]]
+    if (
+        [value(r[0]) for r in data] != labels
+        or [value(r[1]) for r in data] != series
+        or not all(re.fullmatch(r"[0-9][0-9,]*", s) for s in series)
+    ):
+        raise ValueError("Stale chart")
+    numbers = [int(s.replace(",", "")) for s in series]
+    if min(numbers) <= 0:
+        raise ValueError("Cannot verify empty columns")
+    heights = [int(box.find("{*}curSz").get("height")) for box in rects[:count]]
+    scale = max(heights) / max(numbers)
+    if min(heights) <= 0 or any(
+        abs(h - n * scale) > 1.1 for h, n in zip(heights, numbers, strict=True)
+    ):
+        raise ValueError("Chart size mismatch")
 
 
 def compare_source(pages, pictures):
@@ -46,9 +86,6 @@ def compare_source(pages, pictures):
                 "ole",
                 "video",
                 "chart",
-                "container",
-                "line",
-                "rect",
                 "ellipse",
                 "polygon",
                 "arc",
@@ -60,6 +97,7 @@ def compare_source(pages, pictures):
             )
         ):
             raise ValueError("Unsupported object")
+        check_chart(root)
         source = normalized(
             "".join("".join(str(part) for part in t.itertext()) for t in root.findall(".//{*}t"))
         )
@@ -106,6 +144,10 @@ def render(index, font, pictures):
                 or ("url(" in value.lower() and not re.fullmatch(r"url\(#[\w-]+\)", value))
             ):
                 raise ValueError("Unsupported SVG attribute")
+        if kind == "circle":
+            if not 0 < float(node.get("r")) <= 3:
+                raise ValueError("Unsupported marker")
+            visible.append("·")
         if kind == "text":
             node.set("font-family", font.face.familyName.decode("utf8"))
             visible.append(node.text or "")
@@ -146,8 +188,12 @@ def make_pdf():
     for index in range(len(list(Path.cwd().glob("*.svg")))):
         width, height, runs, expected = render(index, font, pictures)
         texts.append(expected)
-        canvas.setPageSize((width * 0.75, height * 0.75))
-        canvas.drawImage(ImageReader(f"{index}.png"), 0, 0, width * 0.75, height * 0.75)
+        picture = ImageReader(f"{index}.png")
+        w_pt, h_pt = (v / 2 for v in picture.getSize())
+        if abs(w_pt - width * 0.75) > 0.5 or abs(h_pt - height * 0.75) > 0.5:
+            raise ValueError("Paper size changed")
+        canvas.setPageSize((w_pt, h_pt))
+        canvas.drawImage(picture, 0, 0, w_pt, h_pt)
         for run in runs:
             value = run["text"]
             if not value.strip():
@@ -161,7 +207,7 @@ def make_pdf():
                 and 1 <= size <= 300
             ):
                 raise ValueError("Text outside page")
-            layer = canvas.beginText(x * 0.75, (height - y - h * 0.85) * 0.75)
+            layer = canvas.beginText(x * 0.75, h_pt - (y + h * 0.85) * 0.75)
             layer.setFont("Nanum", size * 0.75)
             scale = w * 100 / pdfmetrics.stringWidth(value, "Nanum", size)
             if not math.isfinite(scale) or not 35 <= scale <= 250:

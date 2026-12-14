@@ -13,7 +13,12 @@ from pydantic import Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
-from app.services.artifacts import document_engine, document_output, document_properties
+from app.services.artifacts import (
+    document_engine,
+    document_output,
+    document_properties,
+    hangul_tables,
+)
 from app.services.document_jobs import DOCUMENT_MIMES, document_mime
 
 SECTION = "Contents/section0.xml"
@@ -66,17 +71,44 @@ def content(node: Element) -> str:
     return text
 
 
-def fields(data: bytes) -> list[dict]:
-    root, _ = section(data)
+def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
+    root, parts = section(data)
+    locations = hangul_tables.locations(root, pages) if pages else {}
+    header = parts.get("Contents/header.xml")
+    lookup = hangul_tables.styles(header) if locations and header else {}
+    alignments = []
     if root.find(".//{*}tbl//{*}tbl") is not None:
         raise ValueError("Nested table")
     items = []
     index = 0
     for table, tbl in enumerate(root.findall(".//{*}tbl"), 1):
+        position = {}
+        if table in locations:
+            position["page"] = locations[table]
+            label = ""
+            row = tbl.find("{*}tr")
+            if row is not None:
+                label = " · ".join(content(t) for t in row.findall(".//{*}t")[:3])
+            option = hangul_tables.alignment(tbl, lookup)
+            if option:
+                alignments.append(
+                    {
+                        "kind": "alignment",
+                        "table": table,
+                        "label": label[:72],
+                        "value": option[0],
+                        "options": option[1],
+                        **position,
+                    }
+                )
         for tc in tbl.findall(".//{*}tc"):
             addr = tc.find("{*}cellAddr")
             slots = tc.findall(".//{*}t")
-            if addr is not None and len(slots) == 1 and not len(slots[0]):
+            if (
+                addr is not None
+                and len(slots) == 1
+                and all(c.tag.endswith(("}nbSpace", "}fwSpace")) for c in slots[0])
+            ):
                 row = int(addr.attrib["rowAddr"]) + 1
                 column = int(addr.attrib["colAddr"]) + 1
                 items.append(
@@ -86,11 +118,37 @@ def fields(data: bytes) -> list[dict]:
                         "table": table,
                         "row": row,
                         "column": column,
-                        "value": slots[0].text or "",
+                        "value": content(slots[0]),
+                        **position,
                     }
                 )
             index += 1
-    return items
+    return [{**field, "index": index + i} for i, field in enumerate(alignments)] + items
+
+
+async def targets(data: bytes) -> list[dict]:
+    basic = await asyncio.to_thread(fields, data)
+    if not any(f["table"] > 1 for f in basic):
+        return basic
+    try:
+        geometry = await document_engine.run("fields", "hwpx", "hwpx", data)
+    except HTTPException as e:
+        if e.detail == "DOCUMENT_ENGINE_FAILED":
+            return basic
+        raise
+    return await asyncio.to_thread(fields, data, json.loads(geometry))
+
+
+def with_styles(data: bytes, changes: list[dict]) -> list[dict]:
+    if not any(c.get("kind") == "alignment" for c in changes):
+        return changes
+    root, parts = section(data)
+    return [
+        {**c, "styles": hangul_tables.patch(root, parts["Contents/header.xml"], c)}
+        if c.get("kind") == "alignment"
+        else c
+        for c in changes
+    ]
 
 
 def check_edit(before: bytes, after: bytes, changes: list[dict]) -> None:
@@ -98,9 +156,13 @@ def check_edit(before: bytes, after: bytes, changes: list[dict]) -> None:
     actual, remaining = section(after)
     cells = root.findall(".//{*}tc")
     for edit in changes:
+        if edit.get("kind") == "alignment":
+            hangul_tables.patch(root, unchanged["Contents/header.xml"], edit)
+            continue
         text = cells[edit["index"]].findall(".//{*}t")
-        if len(text) != 1 or len(text[0]) or (text[0].text or "") != edit["before"]:
+        if len(text) != 1 or content(text[0]) != edit["before"]:
             raise ValueError("Cell changed")
+        text[0][:] = []
         text[0].text = edit["after"]
     if remaining != unchanged or tostring(root) != tostring(actual):
         raise ValueError("Out of scope change")

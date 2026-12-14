@@ -60,7 +60,7 @@ async def get_fields(data: bytes, ext: str) -> list[dict]:
             raise HTTPException(422, "PDF_NO_TEXT")
         return items
     if ext == "hwpx":
-        return await asyncio.to_thread(hangul.fields, data)
+        return await hangul.targets(data)
     return await asyncio.to_thread(office_fields.fields, data, ext)
 
 
@@ -120,6 +120,16 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
             if await document_engine.run("check", ext, ext, result) != result:
                 raise ValueError("Unexpected result")
             return result
+        changes = await asyncio.to_thread(
+            hangul.with_styles,
+            data,
+            [
+                {**change, "kind": "alignment", "table": indexed[change["index"]]["table"]}
+                if indexed[change["index"]]["kind"] == "alignment"
+                else change
+                for change in changes
+            ],
+        )
         after = await document_engine.run("edit", "hwpx", "hwpx", data, changes=changes)
         await asyncio.to_thread(hangul.check_edit, data, after, changes)
     except (ValueError, IndexError, KeyError) as exc:

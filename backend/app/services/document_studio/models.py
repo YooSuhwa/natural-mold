@@ -73,6 +73,7 @@ class Step(EditorInput):
     period: Label
     action: Heading
     check: Heading
+    detail: Caption | None = None
 
 
 class Source(EditorInput):
