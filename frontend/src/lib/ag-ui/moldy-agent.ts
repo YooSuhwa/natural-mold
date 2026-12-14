@@ -7,7 +7,7 @@ import {
 } from '@ag-ui/client'
 import type { BaseEvent, RunAgentInput } from '@ag-ui/core'
 import { TokenUsageSchema } from '@ag-ui/core/schemas'
-import { catchError, defer, EMPTY, filter, map, switchMap, takeWhile } from 'rxjs'
+import { catchError, defer, EMPTY, filter, map, switchMap } from 'rxjs'
 import { z } from 'zod'
 import { apiFetchResponse } from '@/lib/api/client'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
@@ -468,7 +468,6 @@ export class MoldyAgUiAgent extends HttpAgent {
           ...(typeof event.timestamp === 'number' && { timestamp: event.timestamp }),
         }
       }),
-      takeWhile((event) => event.type !== 'RUN_ERROR', true),
     )
   }
 
