@@ -1120,6 +1120,25 @@ describe('durable official chat history', () => {
     view.unmount()
   })
 
+  it.each([physicalRunId, 'resume'])(
+    'does not reload an already completed queue claim after %s but follows a newer run',
+    async (latestPhysicalRunId) => {
+      const calls = intercept(() =>
+        Response.json(savedChat('last', { latestPhysicalRunId, runStatus: 'completed' })),
+      )
+      const view = mountChat()
+      await waitFor(() =>
+        expect(view.result.current.runtime.thread.getState().messages.at(-1)?.id).toBe('last'),
+      )
+      const count = calls.length
+      await act(async () => view.rerender({ serverActiveRunId: physicalRunId }))
+      expect(calls).toHaveLength(count)
+      await act(async () => view.rerender({ serverActiveRunId: 'another' }))
+      await waitFor(() => expect(calls).toHaveLength(count + 1))
+      view.unmount()
+    },
+  )
+
   it('reads once more after server run changes during a pending snapshot', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     let respond: () => Response | Promise<Response> = () => Response.json(savedChat('initial'))
