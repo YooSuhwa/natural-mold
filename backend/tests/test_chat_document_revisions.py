@@ -87,20 +87,24 @@ def test_reject_ambiguous_or_unsafe_sort(error):
 
 def test_saved_documents_are_private_and_writes_always_require_approval(monkeypatch):
     from types import SimpleNamespace
+    from typing import cast
     from uuid import uuid4
 
     from app.agent_runtime import saved_documents as chat
 
     actor = uuid4()
-    cfg = SimpleNamespace(
-        org_context=SimpleNamespace(user_id=actor),
-        user_id=str(actor),
-        credential_subject_user_id=None,
-        thread_id=str(uuid4()),
-        run_path="chat",
-        runtime_profile="standard",
-        runtime_policy=SimpleNamespace(source="legacy_compat"),
-        room_execution=None,
+    cfg = cast(
+        chat.AgentConfig,
+        SimpleNamespace(
+            org_context=SimpleNamespace(user_id=actor),
+            user_id=str(actor),
+            credential_subject_user_id=None,
+            thread_id=str(uuid4()),
+            run_path="chat",
+            runtime_profile="standard",
+            runtime_policy=SimpleNamespace(source="legacy_compat"),
+            room_execution=None,
+        ),
     )
     monkeypatch.setattr(chat.settings, "artifact_revisions", True)
     monkeypatch.setattr(chat.settings, "document_editor_enabled", True)

@@ -135,11 +135,12 @@ export function HangulPages({
     >
       <div
         ref={viewport}
-        className="relative max-h-[68dvh] overflow-y-auto overscroll-contain bg-background px-3"
+        className="relative max-h-[var(--document-height)] overflow-y-auto overscroll-contain bg-background px-3"
         onScroll={(event) => {
           const view = event.currentTarget
-          const middle = view.scrollTop + view.clientHeight / 2
           const pages = view.children
+          const height = (pages[0] as HTMLElement | undefined)?.offsetHeight || view.clientHeight
+          const middle = view.scrollTop + Math.min(height, view.clientHeight) / 2
           let low = 0,
             high = pages.length - 1
           while (low < high) {
@@ -147,7 +148,11 @@ export function HangulPages({
             if ((pages[mid] as HTMLElement).offsetTop <= middle) low = mid
             else high = mid - 1
           }
-          if (view.clientHeight && pages.length) setPageIndex(low)
+          if (view.clientHeight && pages.length && view.scrollHeight > view.clientHeight) {
+            setPageIndex(
+              view.scrollTop + view.clientHeight >= view.scrollHeight - 1 ? pages.length - 1 : low,
+            )
+          }
         }}
       >
         {ready && ready === binary.data ? (
