@@ -77,6 +77,12 @@ def check_layout(pages: list[dict]) -> None:
         issues = set(page.get("issues", []))
         if "image_overlap" in issues:
             problems.append(f"{page['page']}쪽 그림 겹침. 캡션을 앞에 놓고 그림을 맨 끝에 두세요.")
+        if "cell_text_overlap" in issues:
+            problems.append(
+                f"{page['page']}쪽 표 안의 문단이 겹칩니다. 제목과 설명을 다른 열에 넣으세요."
+            )
+        if "page_overflow" in issues:
+            problems.append(f"{page['page']}쪽 인쇄 영역을 넘습니다. 표나 본문을 나눠 주세요.")
         if "duplicate_unit" in issues:
             problems.append(f"{page['page']}쪽 단위 중복. unit에 단위명만 넣으세요.")
     if problems:
