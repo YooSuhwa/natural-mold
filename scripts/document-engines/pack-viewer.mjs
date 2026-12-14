@@ -132,7 +132,7 @@ export function packViewer(viewer, path) {
       join(temp, 'package.json'),
       JSON.stringify({
         name: '@moldy/document-' + viewer,
-        version: viewer === 'chart' ? '0.14.625-2' : '0.14.625-1',
+        version: viewer === 'chart' ? '0.14.625-3' : '0.14.625-1',
         license: 'Apache-2.0',
         files: [viewer + '.js', 'NOTICE', 'THIRD-PARTY-NOTICES.txt'],
         upstream: revision,

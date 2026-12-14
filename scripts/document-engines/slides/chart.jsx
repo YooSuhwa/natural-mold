@@ -44,7 +44,9 @@ async function parse(bytes) {
       id &&
         matches.length === 1 &&
         !matches[0].hasAttribute('TargetMode') &&
-        matches[0].getAttribute('Target') === path + '.xml',
+        [path + '.xml', '/xl/' + path.replace(/^\.\.\//, '') + '.xml'].includes(
+          matches[0].getAttribute('Target'),
+        ),
     )
     return read(path.replace(/^\.\.\//, ''))
   }
@@ -87,11 +89,12 @@ async function parse(bytes) {
   const count = find(one(list[0], 'cat'), 'pt').length
   check(count >= 2 && count <= 12)
   const categoryRef = value(one(list[0], 'cat'), 'f')
-  const bounds = /!\$A\$([1-9]\d{0,2}):\$A\$([1-9]\d{0,2})$/.exec(categoryRef)
+  const bounds = /!\$([A-Z])\$([1-9]\d{0,2}):\$\1\$([1-9]\d{0,2})$/.exec(categoryRef)
   check(bounds)
-  const start = Number(bounds[1])
-  check(start >= 2 && start + count - 1 === Number(bounds[2]) && Number(bounds[2]) <= 200)
-  const categories = Array.from({ length: count }, (_, i) => text('A' + (i + start)))
+  const category = bounds[1]
+  const start = Number(bounds[2])
+  check(start >= 2 && start + count - 1 === Number(bounds[3]) && Number(bounds[3]) <= 200)
+  const categories = Array.from({ length: count }, (_, i) => text(category + (i + start)))
   check(new Set(categories).size === count && categories.every((c) => c.trim() && c.length <= 12))
   function cached(source, col) {
     const ref = value(source, 'f')
@@ -104,34 +107,70 @@ async function parse(bytes) {
       return value(pt, 'v')
     })
   }
+  function number(cell) {
+    check(!cell.hasAttribute('t') || cell.getAttribute('t') === 'n')
+    const raw = value(cell, 'v')
+    const n = Number(raw)
+    check(/^-?\d+(?:\.\d+)?$/.test(raw) && Math.abs(n) <= 1e12)
+    return n
+  }
+  function operand(ref) {
+    const cell = cells.get(ref)
+    const n = number(cell)
+    check(!find(cell, 'f').length && Number.isSafeInteger(n))
+    return n
+  }
+  const year = categories[0].slice(0, 4)
+  const sameYear = categories.every((c) => /^\d{4}-\d{2}-\d{2}$/.test(c) && c.startsWith(year))
+  const labels = sameYear ? categories.map((c) => c.slice(5)) : categories
+  const used = new Set([category])
   const seriesList = list.map((series, i) => {
-    const col = 'BC'[i]
+    const source = one(series, 'val')
+    const col = /!\$([A-Z])\$/.exec(value(source, 'f'))?.[1]
+    check(col && !used.has(col))
+    used.add(col)
     const heading = text(col + (start - 1))
-    check(heading.trim() && heading.length <= 12 && value(one(series, 'tx'), 'v') === heading)
-    const refs = find(one(series, 'tx'), 'f')
+    const tx = one(series, 'tx')
+    const refs = find(tx, 'f')
     if (refs.length) {
-      const ref = value(one(series, 'tx'), 'f')
-      const cell = '!$' + col + '$' + (start - 1)
-      check(ref === name + cell || ref === "'" + name + "'" + cell)
-    }
-    check(cached(one(series, 'cat'), 'A').every((val, k) => val === categories[k]))
-    const values = cached(one(series, 'val'), col).map((val, k) => {
-      const cell = cells.get(col + (k + start))
-      check(!find(cell, 'f').length && (!cell.hasAttribute('t') || cell.getAttribute('t') === 'n'))
-      const n = Number(val)
+      const ref = value(tx, 'f')
+      const cell = col + (start - 1)
+      const absolute = '$' + col + '$' + (start - 1)
       check(
-        Number.isSafeInteger(n) &&
-          Math.abs(n) <= 1e12 &&
-          String(n) === val &&
-          value(cell, 'v') === val,
+        [name, "'" + name + "'"].some((prefix) =>
+          [cell, absolute].some((addr) => ref === prefix + '!' + addr),
+        ),
       )
-      return n
+    }
+    check(
+      heading.trim() &&
+        heading.length <= 12 &&
+        (find(tx, 'v').length ? value(tx, 'v') === heading : refs.length === 1),
+    )
+    check(cached(one(series, 'cat'), category).every((val, k) => val === categories[k]))
+    let ratios = 0
+    const values = cached(source, col).map((val, k) => {
+      const row = k + start
+      const cell = cells.get(col + row)
+      const n = number(cell)
+      check(value(cell, 'v') === val)
+      if (!find(cell, 'f').length) {
+        check(Number.isSafeInteger(n) && String(n) === val)
+        return n
+      }
+      const ratio = /^([A-Z])([1-9]\d{0,2})\/([A-Z])\2$/.exec(value(cell, 'f'))
+      check(ratio && Number(ratio[2]) === row && list.length === 1)
+      const result = operand(ratio[1] + row) / operand(ratio[3] + row)
+      check(Number.isFinite(result) && Math.abs(result - n) < 1e-12 && n >= 0 && n <= 1)
+      ratios++
+      return Number((result * 100).toFixed(2))
     })
+    check(!ratios || ratios === count)
     const swatch = find(series, 'srgbClr')[0]?.getAttribute('val')
     const color = /^[A-Fa-f0-9]{6}$/.test(swatch ?? '') ? '#' + swatch : ['#4472c4', '#cd531c'][i]
-    return { name: heading, categories, values, color }
+    return { name: ratios ? heading + ' (%)' : heading, categories: labels, values, color }
   })
-  return { title, seriesList }
+  return { title: sameYear ? title + ' (' + year + ')' : title, seriesList }
 }
 
 window.addEventListener('message', async function receive(event) {
@@ -162,7 +201,10 @@ window.addEventListener('message', async function receive(event) {
     const labels = main.querySelectorAll('.data-label')
     check(
       labels.length === expected.length &&
-        expected.every((n, i) => labels[i].textContent === n.toLocaleString('en-US')),
+        expected.every(
+          (n, i) =>
+            labels[i].textContent === n.toLocaleString('en-US', { maximumFractionDigits: 4 }),
+        ),
     )
     check(main.querySelectorAll('rect').length === expected.length)
     port.postMessage(true)

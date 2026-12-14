@@ -225,11 +225,11 @@ Word는 4 MiB 이하, 압축 해제 후 총 24 MiB 이하인 DOCX를 대상으�
 
 ### Excel 막대 차트와 인쇄 범위
 
-GenOffice의 `BarChart`와 좌표 계산 코드를 본문 전용으로 빌드합니다. 소스 커밋과 차트 모듈 해시를 확인하고 시트 메뉴, 편집기, 로케일 의존성은 제외합니다. 항목 열과 수치 열의 참조 범위, 바로 위의 열 이름, 실제 셀과 캐시의 값이 모두 일치하는지 확인합니다. 제목과 설명이 있는 분석표에서는 병합 범위와 셀 서식도 반영합니다.
+GenOffice의 `BarChart`와 좌표 계산 코드를 본문 전용으로 빌드합니다. 소스 커밋과 차트 모듈 해시를 확인하고 시트 메뉴, 편집기, 로케일 의존성은 제외합니다. 항목 열과 수치 열의 참조 범위, 바로 위의 열 이름, 실제 셀과 캐시의 값이 모두 일치하는지 확인합니다. 통합 문서 내부의 고정 경로는 상대 주소와 /xl/로 시작하는 주소를 모두 확인합니다. 한 계열이 같은 행의 두 정수 셀을 나눈 비율이면 다시 계산해 캐시와 대조한 뒤 %로 표시합니다. 같은 연도의 날짜는 제목에 연도를 쓰고 가로축에는 월·일만 표시합니다. 제목과 설명이 있는 분석표에서는 병합 범위와 셀 서식도 반영합니다.
 
 ```sh
 (cd "$OUT" && node "$ROOT/scripts/document-engines/pack-chart.mjs" "$GENOFFICE_CHECKOUT")
-node scripts/document-engines/install-chart.mjs "$OUT/moldy-document-chart-0.14.625-2.tgz"
+node scripts/document-engines/install-chart.mjs "$OUT/moldy-document-chart-0.14.625-3.tgz"
 python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-sheet-charts --with-word --with-slides --with-hangul-pdf
 ```
 
