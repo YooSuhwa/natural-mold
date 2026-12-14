@@ -167,3 +167,25 @@ def test_blocked_heartbeat_failure_reaches_ci_with_its_stage_and_reason(tmp_path
     assert "failure record: tests/other.py:11:in other_frame" in lines.splitlines()
     assert "failure record: FAILED tests/other.py::test_other - TimeoutError" in lines.splitlines()
     assert "private" not in lines
+
+
+def test_company_failure_survives_cleanup_failure_without_message_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    output = "app/conversation_gate/ingress.py:303: GateRejected: private-canary"
+    _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, output)
+    cleanup = postgres_test_runner.cleanup_scenario_resources
+
+    def failed_cleanup(context: postgres_test_runner.CleanupContext) -> dict[str, object]:
+        return {**cleanup(context), "foreign_containers_preserved": False}
+
+    monkeypatch.setattr(postgres_test_runner, "cleanup_scenario_resources", failed_cleanup)
+    outcome = postgres_test_runner._run_scenario(
+        "company-administration", process_id=999999, process_identity="d" * 64
+    )
+    assert outcome["failure_reason"] == "cleanup_failed"
+    diagnostics = outcome["child_failure_diagnostics"]
+    assert isinstance(diagnostics, dict)
+    assert diagnostics["records"] == ["app/conversation_gate/ingress.py:303:GateRejected"]
+    assert outcome["failure_before_cleanup"] == "child_exit"
+    assert "private-canary" not in json.dumps(outcome)

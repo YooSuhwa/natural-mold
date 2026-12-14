@@ -30,7 +30,7 @@ from app.agent_runtime.prepared_run_input_policy import (
 )
 from app.agent_runtime.room_credentials import room_actor_policy
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
-from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.runtime_config import AgentConfig, SpendModel
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.subagents import (
     _parent_identity_from_config,
@@ -107,6 +107,15 @@ async def resolve_prepared_children(
             plan, path="subagent", db=db, identity=identity, conversation_id=cfg.thread_id
         )
         tool_configs = child_runtime.tools_config
+        cfg.child_spend_models[identity.runtime_name] = SpendModel(
+            child.model.id,
+            float(child.model.cost_per_input_token)
+            if child.model.cost_per_input_token is not None
+            else None,
+            float(child.model.cost_per_output_token)
+            if child.model.cost_per_output_token is not None
+            else None,
+        )
         child_cfg = AgentConfig(
             org_context=context,
             provider=child.model.provider,

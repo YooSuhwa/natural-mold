@@ -30,6 +30,7 @@ tail; ``activity_truncated`` tells persistence/UI that older activity was remove
 from __future__ import annotations
 
 import time
+import uuid
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from typing import Any
@@ -48,6 +49,7 @@ from app.agent_runtime.protocol_usage_normalization import (
     usage_candidate_from_mapping,
     usage_mapping,
 )
+from app.hooks.base import ModelCharge
 
 __all__ = [
     "MessageIdentity",
@@ -110,6 +112,7 @@ class RunMetricsAccumulator:
         self._usage_by_message: dict[MessageIdentity, UsageCandidate] = {}
         self._pending_model_messages: set[MessageIdentity] = set()
         self._protected = False
+        self._charges: dict[uuid.UUID, ModelCharge] = {}
         self._activities = RunActivityAccumulator(
             complete_event_capture=complete_event_capture, activity_limit=activity_limit
         )
@@ -153,6 +156,10 @@ class RunMetricsAccumulator:
             return
         self._finish_model_generation(invocation_id, self._monotonic())
 
+    def record_charge(self, charge: ModelCharge) -> None:
+        if self._terminal_snapshot is None:
+            self._charges.setdefault(charge.event_id, charge)
+
     def record_private_model_usage(self, invocation_id: str, usage: Mapping[str, Any]) -> None:
         if self._terminal_snapshot is None:
             identity = ((), "private:" + invocation_id)
@@ -194,6 +201,7 @@ class RunMetricsAccumulator:
             )
         return RunMetricsSnapshot(
             terminal_state=self._terminal_state,
+            model_charges=tuple(self._charges.values()),
             elapsed_ms=elapsed_ms,
             ttft_ms=ttft_ms,
             generation_ms=generation_ms,

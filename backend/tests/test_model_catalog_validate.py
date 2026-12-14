@@ -9,13 +9,9 @@ def _minimal_valid() -> dict:
     return {
         "version": 1,
         "updated_at": "2026-04-29T12:00:00Z",
-        "providers": {
-            "openai": {"display_name": "OpenAI", "api_type": "openai"}
-        },
+        "providers": {"openai": {"display_name": "OpenAI", "api_type": "openai"}},
         "models": {"gpt-4o": {"display_name": "GPT-4o", "context_window": 128000}},
-        "provider_models": {
-            "openai/gpt-4o": {"model_ref": "gpt-4o", "enabled": True}
-        },
+        "provider_models": {"openai/gpt-4o": {"model_ref": "gpt-4o", "enabled": True}},
     }
 
 

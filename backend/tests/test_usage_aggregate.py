@@ -247,3 +247,54 @@ async def test_my_daily_filters_billed_organization_on_every_axis(client: AsyncC
         "/api/usage/daily", params={"target_kind": "user", "from": today.isoformat()}
     )
     assert old.json()[0]["total_cost_usd"] == 9.004
+
+
+async def test_old_usage_and_current_receipts_keep_caller_and_model(client: AsyncClient) -> None:
+    from sqlalchemy import update
+
+    from app.services.spend_flush import write_daily_spend
+    from app.services.spend_writer import SpendEntry
+    from tests.authz.d04_support import OTHER_ORG_ID
+
+    ids = await _seed_basic()
+    today = date_type.today()
+    async with TestSession() as db:
+        await db.execute(update(TokenUsage).values(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID))
+        await write_daily_spend(
+            db,
+            [
+                SpendEntry(
+                    today,
+                    user,
+                    3,
+                    2,
+                    Decimal(price),
+                    tenant_id=TEST_TENANT_ID,
+                    org_id=org,
+                    agent_id=ids["agent_a"],
+                    model_id=ids["model_a"],
+                )
+                for user, org, price in (
+                    (TEST_USER_ID, TEST_ORG_ID, "0.25000001"),
+                    (OTHER_CALLER, TEST_ORG_ID, "5"),
+                    (TEST_USER_ID, OTHER_ORG_ID, "12"),
+                )
+            ],
+        )
+        await db.execute(
+            update(Agent).where(Agent.id == ids["agent_a"]).values(model_id=ids["model_b"])
+        )
+        await db.commit()
+    url = "/api/me/usage/daily"
+    params = {
+        "target_kind": "model",
+        "group_by": "target",
+        "from": today.isoformat(),
+        "to": today.isoformat(),
+    }
+    response = await client.get(url, params=params)
+    assert response.status_code == 200
+    rows = {r["target_id"]: (r["request_count"], r["total_cost_usd"]) for r in response.json()}
+    assert rows == {str(ids["model_a"]): (1, 0.25000001), str(ids["model_b"]): (2, 0.004)}
+    response = await client.get(url, params={**params, "target_id": str(ids["model_a"])})
+    assert len(response.json()) == 1 and response.json()[0]["total_cost_usd"] == 0.25000001

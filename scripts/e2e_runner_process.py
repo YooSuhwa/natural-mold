@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import os
 import signal
 import socket
+import stat
 import subprocess
 import time
 from dataclasses import dataclass
@@ -28,6 +30,31 @@ class ProcessResult:
 class OwnedProcessInterrupted(BaseException):
     signal_number: int | None
     process_group_stopped: bool
+
+
+# A single host namespace, independent of worktree, HOME and per-run TMPDIR.
+LOCK_ROOT = Path("/tmp")
+
+
+def lock_ports(stack: contextlib.ExitStack, ports: tuple[int, ...]) -> None:
+    """Serialize cooperating runners until cleanup, including the gap before server bind."""
+    for port in sorted(set(ports)):
+        path = LOCK_ROOT / f"moldy-e2e-{os.getuid()}-{port}.lock"
+        flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+        fd = os.open(path, flags, 0o600)
+        stack.callback(os.close, fd)
+        info = os.fstat(fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_nlink != 1
+            or info.st_mode & 0o077
+        ):
+            raise RuntimeError("runner_preflight_failed")
+        # Leave the empty inode in place so waiters never lock two different files.
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if not os.path.samestat(info, path.lstat()):
+            raise RuntimeError("runner_preflight_failed")
 
 
 def assert_ports_available(

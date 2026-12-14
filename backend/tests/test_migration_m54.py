@@ -10,10 +10,7 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
 _MIGRATION = (
-    Path(__file__).resolve().parent.parent
-    / "alembic"
-    / "versions"
-    / "m54_agent_identity.py"
+    Path(__file__).resolve().parent.parent / "alembic" / "versions" / "m54_agent_identity.py"
 )
 
 
@@ -61,8 +58,7 @@ async def test_upgrade_downgrade_roundtrip_sqlite() -> None:
                 ")"
             )
             conn.exec_driver_sql(
-                "INSERT INTO users (id) VALUES "
-                "('00000000-0000-0000-0000-000000000001')"
+                "INSERT INTO users (id) VALUES ('00000000-0000-0000-0000-000000000001')"
             )
             conn.exec_driver_sql(
                 "INSERT INTO agents (id, user_id, name) VALUES ("

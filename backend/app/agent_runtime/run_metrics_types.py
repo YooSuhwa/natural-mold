@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
+from app.hooks.base import ModelCharge
+
 TerminalRunState = Literal["completed", "failed", "canceled", "interrupted", "stale"]
 ActivityKind = Literal["model_usage", "tool_call", "subagent_call"]
 type MessageIdentity = tuple[tuple[str, ...], str]
@@ -79,6 +81,8 @@ class RunMetricsSnapshot:
     descendant_subagent_calls: int | None
     activity: tuple[RunMetricActivity, ...]
     activity_truncated: bool
+    # Transaction-only receipts. Never expose billing identifiers in activity JSON.
+    model_charges: tuple[ModelCharge, ...] = ()
 
     def to_persistence_payload(self) -> RunMetricsPayload:
         return {

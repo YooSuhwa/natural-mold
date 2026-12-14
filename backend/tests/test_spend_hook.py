@@ -35,7 +35,11 @@ async def test_spend_hook_skips_canceled_run_without_usage(
 ) -> None:
     """usage 보고 전에 취소된 run — crash 없이 빈 row 적재도 하지 않는다."""
     added: list[SpendEntry] = []
-    monkeypatch.setattr(spend_queue, "add", added.append)
+
+    async def record(entry: SpendEntry) -> None:
+        added.append(entry)
+
+    monkeypatch.setattr(spend_queue, "add", record)
 
     await SpendHook().async_post_call_hook(_ctx(), HookResult(duration_ms=10))
 
@@ -48,7 +52,11 @@ async def test_spend_hook_enqueues_usage_emitted_before_cancel(
 ) -> None:
     """cancel 직전까지 emit 된 usage 는 그대로 비용 집계 큐에 적재된다."""
     added: list[SpendEntry] = []
-    monkeypatch.setattr(spend_queue, "add", added.append)
+
+    async def record(entry: SpendEntry) -> None:
+        added.append(entry)
+
+    monkeypatch.setattr(spend_queue, "add", record)
 
     await SpendHook().async_post_call_hook(
         _ctx(),
@@ -67,7 +75,11 @@ async def test_spend_hook_ignores_non_agent_invoke_kinds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     added: list[SpendEntry] = []
-    monkeypatch.setattr(spend_queue, "add", added.append)
+
+    async def record(entry: SpendEntry) -> None:
+        added.append(entry)
+
+    monkeypatch.setattr(spend_queue, "add", record)
 
     await SpendHook().async_post_call_hook(
         _ctx(kind="tool_call"),

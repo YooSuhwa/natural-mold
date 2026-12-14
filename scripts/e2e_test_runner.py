@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import os
+from contextlib import ExitStack, suppress
 
 from e2e_cleanup_contract import preexecution_failure_reason
 from e2e_protected_browser import start_browser
 from e2e_runner_cleanup import cleanup_resources
 from e2e_runner_cli import run_cli
 from e2e_runner_contract import (
+    PROTECTED_PORTS,
+    PROTECTED_PROXY_PORT,
     E2eContractError,
     E2eDsns,
     FinalE2eRun,
@@ -31,6 +34,7 @@ from e2e_runner_playwright import (
 from e2e_runner_process import (
     OwnedProcessInterrupted,
     assert_ports_available,
+    lock_ports,
     run_owned_process,
 )
 from e2e_runner_proxy import (
@@ -43,6 +47,7 @@ from e2e_runner_runtime import (
     E2eResources,
     ProvisioningError,
     provision_resources,
+    remove_owned_container,
 )
 from e2e_runner_scenario import (
     cleanup_passed,
@@ -57,7 +62,21 @@ from e2e_runner_scenario import (
     selection_environment,
 )
 from postgres_manifest_io import RunnerInterrupted, defer_cleanup_signals
-from postgres_runner_runtime import OwnedContainer, cleanup_container
+from postgres_runner_runtime import OwnedContainer
+
+# Never emit arbitrary exception text when reporting a secondary cleanup failure.
+_RUN_FAILURES = frozenset(
+    {
+        "playwright_failed",
+        "playwright_list_failed",
+        "server_start_failed",
+        "empty_playwright_selection",
+        "signal",
+        "child_interrupted",
+        "child_start_failed",
+        "execution_selection_mismatch",
+    }
+)
 
 
 def _run(
@@ -86,10 +105,16 @@ def _run(
     ownership = initial_ownership()
     run_id = os.urandom(12).hex()
     inherited = dict(os.environ)
+    claims = ExitStack()
+    failure_before_cleanup = None
 
     try:
         assert_pinned_node()
-        assert_ports_available(lane_ports(lane))
+        ports: tuple[int, ...] = lane_ports(lane)
+        if ports == PROTECTED_PORTS:
+            ports = (*ports, PROTECTED_PROXY_PORT)
+        lock_ports(claims, ports)
+        assert_ports_available(ports)
         if lane == "live" and any(
             not inherited.get(name, "").strip()
             for name in ("E2E_LLM_BASE_URL", "E2E_LLM_API_KEY", "E2E_LLM_MODEL")
@@ -101,7 +126,7 @@ def _run(
         run_id = resources.run_id
         env = build_lane_environment(lane, project, resources.dsns, resources.run_root)
         if env.get("E2E_PROTECTED_HTTPS") == "1":
-            assert_ports_available((8443,))
+            assert_ports_available((PROTECTED_PROXY_PORT,))
             browser = OwnedContainer(resources.owner.owner_token, run_id, f"moldy-browser-{run_id}")
             env.update(start_browser(browser, resources.run_root))
         if self_test == "dsn-failure":
@@ -161,6 +186,8 @@ def _run(
                 }
             )
             secrets_to_scan += (inherited["E2E_LLM_API_KEY"], proxy.token)
+        # Recheck non-cooperating listeners that started during provisioning.
+        assert_ports_available(ports)
         execution = run_owned_process(
             playwright_argv(project, effective_arguments, selection_only=False),
             cwd=resources.run_root / "frontend",
@@ -234,7 +261,7 @@ def _run(
             else "child_start_failed"
         )
     finally:
-        with defer_cleanup_signals() as deferred:
+        with defer_cleanup_signals() as deferred, claims:
             try:
                 proxy_stopped = stop_live_proxy(proxy)
             except BaseException:  # noqa: BLE001 - finalizer must continue
@@ -242,19 +269,20 @@ def _run(
             egress = read_proxy_receipt(proxy, proxy_stopped)
             process_stopped = process_stopped and proxy_stopped
             if resources is not None:
+                auxiliary_removed = True
+                auxiliary_preserved = True
+                for auxiliary in (browser, inbox):
+                    if auxiliary is not None:
+                        removed, preserved = remove_owned_container(
+                            auxiliary, resources.before_containers
+                        )
+                        auxiliary_removed &= removed
+                        auxiliary_preserved &= preserved is True
+                proxy_port_removed = browser is None
                 if browser is not None:
-                    try:
-                        removed = cleanup_container(browser)
-                        assert_ports_available((8443,))
-                        process_stopped = process_stopped and removed
-                    except BaseException:
-                        process_stopped = False
-                inbox_removed = True
-                if inbox is not None:
-                    try:
-                        inbox_removed = cleanup_container(inbox)
-                    except BaseException:  # noqa: BLE001
-                        inbox_removed = False
+                    with suppress(BaseException):
+                        assert_ports_available((PROTECTED_PROXY_PORT,))
+                        proxy_port_removed = True
                 runner_receipts_published, export = publish_and_export_artifacts(
                     resources,
                     lane,
@@ -265,8 +293,12 @@ def _run(
                 )
                 try:
                     cleanup = cleanup_resources(resources, process_stopped, lane)
-                    if not inbox_removed:
+                    if not proxy_port_removed:
+                        cleanup["proxy_port_removed"] = False
+                    if not auxiliary_removed:
                         cleanup["cleanup_container_removed"] = False
+                    if not auxiliary_preserved:
+                        cleanup["foreign_containers_preserved"] = False
                 except BaseException:  # noqa: BLE001 - finalizer must emit conservative facts
                     cleanup = dict.fromkeys(empty_cleanup(), False)
         if deferred:
@@ -276,6 +308,10 @@ def _run(
             ownership["database"] or cleanup.get("foreign_containers_preserved") is not None
         )
         if not cleanup_passed(cleanup, resources_acquired=foreign_observation_required):
+            if reason is not None:
+                failure_before_cleanup = (
+                    reason if reason in _RUN_FAILURES else preexecution_failure_reason(reason)
+                )
             status, reason = "failed", "cleanup_failed"
         export_failed = (
             not export.secret_scan_passed
@@ -313,6 +349,8 @@ def _run(
         cleanup=cleanup,
         final_run=final_run,
     )
+    if failure_before_cleanup is not None:
+        manifest["failure_before_cleanup"] = failure_before_cleanup
     return manifest, child_exit if status == "interrupted" else (0 if status == "passed" else 1)
 
 

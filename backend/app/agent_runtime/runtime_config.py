@@ -56,6 +56,13 @@ class AsyncSubagentTarget:
     update_strategy: str = "enqueue"
 
 
+@dataclass(frozen=True, slots=True)
+class SpendModel:
+    model_id: uuid.UUID
+    input_rate: float | None
+    output_rate: float | None
+
+
 @dataclass
 class AgentConfig:
     """에이전트 실행에 필요한 설정 묶음. executor 공용 함수들의 시그니처를 단순화.
@@ -118,6 +125,7 @@ class AgentConfig:
     secret_values: set[str] = field(default_factory=set)
     access_plan: RuntimeAccessPlan | None = None
     usage_root_agent_id: str | None = None
+    child_spend_models: dict[str, SpendModel] = field(default_factory=dict, kw_only=True)
     llm_credential_scope: str | None = None
     resolved_model_credential_id: str | None = field(default=None, kw_only=True)
     resolved_model_credential_version: str | None = field(default=None, kw_only=True)

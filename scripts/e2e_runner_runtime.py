@@ -7,6 +7,7 @@ import secrets
 import stat
 import sys
 import tempfile
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -176,6 +177,32 @@ def _partial_cleanup(
     }
 
 
+def remove_owned_container(
+    owner: OwnedContainer, initial: set[str] | None
+) -> tuple[bool, bool | None]:
+    """Check every foreign container present at the time of this removal."""
+    if initial is None:
+        # Provisioning failed before the first docker run.
+        return owner.container_id is None, None
+    # Teardown must continue even after an interruption. Each missing
+    # observation fails its own check, including a missing first snapshot.
+    before: set[str] | None = None
+    after: set[str] | None = None
+    removed = False
+    with suppress(BaseException):
+        before = docker_ids()
+    with suppress(BaseException):
+        removed = cleanup_container(owner, protected_ids=initial)
+    with suppress(BaseException):
+        after = docker_ids()
+    if before is None or after is None:
+        return removed, False
+    # A failed docker run may have left a container resolvable only by name.
+    if removed and owner.container_id is not None and owner.container_id not in initial:
+        before = before - {owner.container_id}
+    return removed, before.issubset(after)
+
+
 def provision_resources(lane: Lane, project: Project) -> E2eResources:
     run_id = secrets.token_hex(12)
     owner_token = secrets.token_hex(32)
@@ -227,20 +254,11 @@ def provision_resources(lane: Lane, project: Project) -> E2eResources:
             postgres_password=password,
         )
     except BaseException as error:
-        try:
-            container_removed = cleanup_container(owner)
-        except BaseException:  # noqa: BLE001 - partial cleanup must continue
-            container_removed = False
+        container_removed, foreign_preserved = remove_owned_container(owner, before)
         try:
             root_removed = cleanup_run_root(run_root, root_stat.st_dev, root_stat.st_ino)
         except BaseException:  # noqa: BLE001 - partial cleanup must return conservative facts
             root_removed = False
-        try:
-            foreign_preserved: bool | None = (
-                before.issubset(docker_ids()) if before is not None else None
-            )
-        except BaseException:  # noqa: BLE001 - an attempted Docker snapshot must fail closed
-            foreign_preserved = False if before is not None else None
         try:
             identity_absent, label_absent, port_absent = verify_container_absence(owner)
             label_query = run_command(

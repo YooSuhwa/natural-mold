@@ -570,7 +570,7 @@ async def test_worker_commits_the_stream_tail_with_the_successful_run(
     async def billed(*args: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
         async for chunk in stream(*args, **kwargs):
             yield chunk
-        spend_queue.add(charge)
+        await spend_queue.add(charge)
 
     monkeypatch.setattr(runtime_service, "execute_agent_stream", billed)
     finish = agent_execution_runtime.finish

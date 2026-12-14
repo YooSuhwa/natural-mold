@@ -93,6 +93,7 @@ _SEPARATE_FIELDS = frozenset(
         "runtime_policy",
         "resolved_model_credential_version",
         "model_default_credential_id",
+        "child_spend_models",
         "room_skill_connections",
         "room_instructions",
         "room_resume_signature",
@@ -151,6 +152,17 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
     }
     if cfg.room_instructions is not None:
         values["room_instructions"] = cfg.room_instructions
+    # Preserve existing pins for ordinary chats and bind each priced child to
+    # its authorized model and rates without serializing runtime objects.
+    if cfg.child_spend_models:
+        values["child_spend_models"] = {
+            name: {
+                "model_id": str(model.model_id),
+                "input_rate": model.input_rate,
+                "output_rate": model.output_rate,
+            }
+            for name, model in cfg.child_spend_models.items()
+        }
     if attachments is not None:
         values["attachment_inputs"] = {"steer_loader": 1, "vision": attachments.supports_vision}
     if settings.chat_steer_enabled and cfg.steer_store is None:
