@@ -313,7 +313,9 @@ async def test_queued_document_retry_edit_resume_and_revoke(client, db, tmp_path
     [item] = await evidence_for_run(db, context, active)
     assert v1 in str(item)
     assert item["version_number"] == 1 and "marker" not in item
-    record = active.metadata_json["document_evidence"][0]
+    metadata = active.metadata_json
+    assert metadata is not None
+    record = metadata["document_evidence"][0]
     [quoted] = await evidence_for_run(db, context, active, [{**record, "cited": True}])
     assert quoted["marker"] == "[doc1]" and quoted["version_number"] == 1
     [partial] = await evidence_for_run(
