@@ -1,4 +1,4 @@
-"""Bounded, one-shot development runner for pinned document engine images."""
+"""Run a pinned document worker via a private socket or the development Docker CLI."""
 
 import asyncio
 import base64
@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import uuid
+from pathlib import Path
 
 from fastapi import HTTPException
 
@@ -28,12 +29,56 @@ def image(target: str) -> str:
 
 def enabled(target: str = "docx") -> bool:
     return bool(
-        settings.app_env == "dev"
-        and settings.document_editor_enabled
+        settings.document_editor_enabled
         and settings.artifact_revisions
         and re.fullmatch(r"sha256:[0-9a-f]{64}", image(target))
-        and shutil.which("docker")
+        and (
+            settings.document_engine_socket_dir
+            or (settings.app_env == "dev" and shutil.which("docker"))
+        )
     )
+
+
+async def _from_service(directory: str, target: str, pinned: str, payload: bytes) -> bytes:
+    kind = (
+        "print" if target == "print" else "hangul" if target in {"hwpx", "hwp", "pdf"} else "office"
+    )
+    path = Path(directory) / kind / "engine.sock"
+    if len(payload) > 32 * 1024**2:
+        raise HTTPException(413, "DOCUMENT_TOO_LARGE")
+    try:
+        async with asyncio.timeout(75):
+            try:
+                reader, writer = await asyncio.open_unix_connection(path)
+            except OSError:
+                raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE") from None
+            try:
+                identity = await reader.readexactly(71)
+                if identity != pinned.encode() or image(target) != pinned or not enabled(target):
+                    raise HTTPException(503, "DOCUMENT_ENGINE_CHANGED")
+                writer.write(len(payload).to_bytes(4, "big"))
+                writer.write(payload)
+                await writer.drain()
+                code = (await reader.readexactly(1))[0]
+                if code == 20:
+                    raise HTTPException(503, "DOCUMENT_RENDERER_UNAVAILABLE")
+                if code == 2:
+                    raise HTTPException(503, "DOCUMENT_ENGINE_INTERRUPTED")
+                if code == 3:
+                    raise HTTPException(413, "DOCUMENT_TOO_LARGE")
+                if code:
+                    raise HTTPException(422, "DOCUMENT_ENGINE_FAILED")
+                size = int.from_bytes(await reader.readexactly(4), "big")
+                if not 0 < size <= MAX_EDIT_BYTES:
+                    raise HTTPException(413, "DOCUMENT_TOO_LARGE")
+                result = await reader.readexactly(size)
+                if not enabled(target) or image(target) != pinned:
+                    raise HTTPException(503, "DOCUMENT_ENGINE_CHANGED")
+                return result
+            finally:
+                writer.close()
+    except (TimeoutError, OSError, asyncio.IncompleteReadError):
+        raise HTTPException(503, "DOCUMENT_ENGINE_INTERRUPTED") from None
 
 
 async def run(
@@ -68,6 +113,10 @@ async def run(
     async with PRINT_LIMIT if printing else LIMIT:
         if not enabled(engine_key) or pinned != image(engine_key):
             raise HTTPException(503, "DOCUMENT_ENGINE_CHANGED")
+        if settings.document_engine_socket_dir:
+            return await _from_service(
+                settings.document_engine_socket_dir, engine_key, pinned, payload
+            )
         try:
             proc = await asyncio.create_subprocess_exec(
                 "docker",

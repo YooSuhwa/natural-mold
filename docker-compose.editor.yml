@@ -1,0 +1,110 @@
+x-engine: &engine
+  entrypoint: ["python3", "-I", "-B", "/opt/moldy/serve.py"]
+  pull_policy: never
+  network_mode: none
+  user: "1001:1001"
+  read_only: true
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 1g
+  cpus: 2
+  pids_limit: 128
+  tmpfs:
+    - /tmp:rw,nosuid,nodev,size=192m
+  depends_on:
+    document-sockets:
+      condition: service_completed_successfully
+  healthcheck:
+    test: ["CMD", "python3", "-I", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/run/engine/engine.sock')"]
+    interval: 10s
+    timeout: 3s
+    retries: 5
+    start_period: 3s
+  restart: unless-stopped
+
+x-editor: &editor
+  group_add: ["1001"]
+  environment:
+    ARTIFACT_REVISIONS: "true"
+    DOCUMENT_EDITOR_ENABLED: "true"
+    DOCUMENT_READ_V2: "true"
+    DOCUMENT_RANGE_TOOLS: "true"
+    DOCUMENT_ENGINE_SOCKET_DIR: /run/document-engines
+    DOCUMENT_ENGINE_IMAGE: ${MOLDY_DOC_OFFICE:?Prepare the document editor bundle}
+    DOCUMENT_HANGUL_IMAGE: ${MOLDY_DOC_HANGUL:?Prepare the document editor bundle}
+    DOCUMENT_PRINT_IMAGE: ${MOLDY_DOC_PRINT:?Prepare the document editor bundle}
+    DOCUMENT_WORD_IMPORT_ENABLED: "true"
+    DOCUMENT_HANGUL_IMPORT_ENABLED: "true"
+    DOCUMENT_HANGUL_PDF_ENABLED: "true"
+    DOCUMENT_SHEET_CHARTS_ENABLED: "true"
+    DOCUMENT_SLIDE_CHARTS_ENABLED: "true"
+  volumes:
+    - doc_office:/run/document-engines/office:ro
+    - doc_hangul:/run/document-engines/hangul:ro
+    - doc_print:/run/document-engines/print:ro
+  depends_on:
+    document-office:
+      condition: service_started
+    document-hangul:
+      condition: service_started
+    document-print:
+      condition: service_started
+
+services:
+  document-sockets:
+    image: postgres:16-alpine
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: [no-new-privileges:true]
+    entrypoint: ["chown", "1001:1001", "/office", "/hangul", "/print"]
+    volumes:
+      - doc_office:/office
+      - doc_hangul:/hangul
+      - doc_print:/print
+  document-office:
+    <<: *engine
+    image: ${MOLDY_DOC_OFFICE}
+    environment:
+      ENGINE_KIND: office
+      ENGINE_ID: ${MOLDY_DOC_OFFICE}
+    volumes:
+      - ./scripts/document-engines/serve.py:/opt/moldy/serve.py:ro
+      - doc_office:/run/engine
+  document-hangul:
+    <<: *engine
+    image: ${MOLDY_DOC_HANGUL}
+    environment:
+      ENGINE_KIND: hangul
+      ENGINE_ID: ${MOLDY_DOC_HANGUL}
+    volumes:
+      - ./scripts/document-engines/serve.py:/opt/moldy/serve.py:ro
+      - doc_hangul:/run/engine
+  document-print:
+    <<: *engine
+    image: ${MOLDY_DOC_PRINT}
+    environment:
+      ENGINE_KIND: print
+      ENGINE_ID: ${MOLDY_DOC_PRINT}
+    mem_limit: 3600m
+    cpus: 3
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=112m
+    volumes:
+      - ./scripts/document-engines/serve.py:/opt/moldy/serve.py:ro
+      - doc_print:/run/engine
+
+  backend: *editor
+  worker: *editor
+  run-worker: *editor
+  frontend:
+    build:
+      args:
+        DOCUMENT_EDITOR_BUILD: "on"
+
+volumes:
+  doc_office:
+  doc_hangul:
+  doc_print:

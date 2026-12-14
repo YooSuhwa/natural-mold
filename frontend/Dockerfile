@@ -1,4 +1,5 @@
-FROM node:26.15.0-alpine AS builder
+ARG DOCUMENT_EDITOR_BUILD=off
+FROM node:26.15.0-alpine AS base
 
 WORKDIR /app
 
@@ -19,6 +20,17 @@ COPY packages/design-tokens/tokens.css packages/design-tokens/scoped.css ./packa
 COPY frontend ./frontend
 COPY backend/skill-node ./backend/skill-node
 
+FROM base AS editor-off
+
+FROM base AS editor-on
+COPY scripts/document-engines/install-*.mjs ./scripts/document-engines/
+COPY docker/document-engines/*.tgz ./archives/
+RUN --network=none set -eu; for name in text word slides chart; do \
+      node "scripts/document-engines/install-$name.mjs" archives/moldy-document-"$name"-*.tgz; \
+    done
+ENV NEXT_PUBLIC_MOLDY_CHART=true NEXT_PUBLIC_MOLDY_WORD=true NEXT_PUBLIC_MOLDY_SLIDES=true
+
+FROM editor-${DOCUMENT_EDITOR_BUILD} AS builder
 # The public API URL must be present at build time — Next inlines it into the client
 # bundle, so a runtime env var alone won't reach the browser. Compose passes
 # this via build args; the default suits local compose on localhost.

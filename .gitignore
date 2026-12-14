@@ -83,3 +83,4 @@ certs/
 /frontend/public/document-engines/
 
 /frontend/public/vendor/pdfjs/
+/docker/document-engines/

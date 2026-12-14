@@ -64,3 +64,5 @@ backend/data/
 dump.rdb
 
 certs/
+
+!scripts/document-engines/install-*.mjs
