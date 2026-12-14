@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { API_BASE, apiDeleteOk, expect, test } from './fixtures'
+import { API_BASE, apiDeleteOk, apiGetJson, expect, test } from './fixtures'
 import { setFailurePhase } from './helpers/failure-phase-diagnostic'
 import {
   sendMessage,
@@ -352,7 +352,17 @@ test.describe('Chat transcript stability QA bundle', () => {
       )
       await installUserPromptStabilityObserver(page, RICH_OUTPUT_PROMPT)
 
-      const runId = await sendMessageForRun(page, setup.conversationId, RICH_OUTPUT_PROMPT)
+      const conversationPath = `/api/conversations/${setup.conversationId}`
+      const [read, runId] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            new URL(response.url()).pathname === `${conversationPath}/read`,
+        ),
+        sendMessageForRun(page, setup.conversationId, RICH_OUTPUT_PROMPT),
+      ])
+      expect(read.status()).toBe(200)
+      expect(await read.json()).toMatchObject({ id: setup.conversationId, unread_count: 0 })
       await waitForRunStatus(request, setup.conversationId, runId, 'completed')
       await expect(
         page.locator('[data-moldy-message-role="user"]').filter({ hasText: RICH_OUTPUT_PROMPT }),
@@ -369,6 +379,10 @@ test.describe('Chat transcript stability QA bundle', () => {
         page.locator('[data-moldy-message-role="user"]').filter({ hasText: RICH_OUTPUT_PROMPT }),
       ).toBeVisible({ timeout: 30_000 })
       await expectRichOutputRendered(page)
+      expect(await apiGetJson(request, `${API_BASE}${conversationPath}`)).toMatchObject({
+        id: setup.conversationId,
+        unread_count: 0,
+      })
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
