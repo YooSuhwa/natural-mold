@@ -39,3 +39,40 @@ Do not point this at the persistent document conversion service. Arbitrary autho
 requires a disposable sandbox. Shared deployments and production are disabled for this
 runner. Stop using the authoring image by removing DOCUMENT_STUDIO_IMAGE and restarting
 the isolated stack. Existing versions and legacy rendering paths remain in storage.
+
+## Private document helpers
+
+Keep personal skill sources outside the repository and marketplace. Upload the original
+package for each helper to the user's private skills and attach it to the intended agent.
+Preserve the entire relative directory tree, including the license, templates and reference
+files. Exclude generated Python bytecode. Check that the extracted files match the source.
+If a writing profile references a sibling skill, install that dependency separately and
+attach both. There is no need to change their SKILL.md files.
+
+For diagram-design PNG exports, build a separate Chromium worker. This example uses ARM64.
+
+```sh
+PLATFORM=aarch64-manylinux_2_28 ./scripts/document-engines/diagram/build.sh
+export DOCUMENT_DIAGRAM_IMAGE="$(docker image inspect --format '{{.Id}}' moldy-diagram:local)"
+```
+
+Restart the development API and workers with that digest. In a private chat, write inputs
+under the conversation's `.moldy-work` with write_file. Use the attached skill's ordinary
+execute_in_skill approval. Example commands for a diagram requested in a document are
+
+```sh
+python3 scripts/self_check.py "$OUTPUTS_DIR/.moldy-work/figure.html"
+python3 scripts/verify-geometry.py "$OUTPUTS_DIR/.moldy-work/figure.html"
+python3 scripts/export_png.py "$OUTPUTS_DIR/.moldy-work/figure.html" "$OUTPUTS_DIR/figure.png" 2
+```
+
+The development exporter copies only the approved script and one HTML file into a fresh
+container. Chromium has no external network or host mounts. Use offline fonts and inline
+graphics. The scale must be in the original 1–4 range. Select a fresh filename and pass
+the resulting PNG by name to the studio after it has been saved. A missing worker or an
+existing destination stops export. Room and OpenSandbox runs keep their own environment.
+This worker applies only to PNG export. Other helpers use the existing skill executor.
+
+Use image-generation 0.3.0 with a connected model. If a model supports the OpenAI-compatible
+images/edits endpoint, add --reference followed by a filename already in this conversation.
+The original stays in place. A rejected edit does not start a fresh generation.

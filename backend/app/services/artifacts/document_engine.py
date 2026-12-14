@@ -19,6 +19,8 @@ DOCKER_START_FAILURES = (125, 126, 127)
 
 
 def image(target: str) -> str:
+    if target == "diagram":
+        return settings.document_diagram_image
     if target == "studio":
         return settings.document_studio_image
     if target == "print":
@@ -31,7 +33,9 @@ def image(target: str) -> str:
 
 
 def enabled(target: str = "docx") -> bool:
-    if target == "studio" and (settings.document_engine_socket_dir or settings.app_env != "dev"):
+    if target in {"studio", "diagram"} and (
+        settings.document_engine_socket_dir or settings.app_env != "dev"
+    ):
         return False
     return bool(
         settings.document_editor_enabled
@@ -108,6 +112,8 @@ async def run(
     changes: list[dict] | None = None,
     assets: dict[str, str] | None = None,
 ) -> bytes:
+    if target == "diagram" and (source, action) != ("html", "export"):
+        raise ValueError("Unknown diagram operation")
     if target == "studio" and (
         source not in {"xlsx", "pptx", "hwpx"} or action not in {"reference", "author", "layout"}
     ):
@@ -153,7 +159,7 @@ async def run(
                 "--cap-drop=ALL",
                 "--security-opt=no-new-privileges",
                 "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=256m"
-                if engine_key == "studio"
+                if engine_key in {"studio", "diagram"}
                 else "--tmpfs=/tmp:rw,noexec,nosuid,size=112m"
                 if printing
                 else "--tmpfs=/tmp:rw,size=192m",

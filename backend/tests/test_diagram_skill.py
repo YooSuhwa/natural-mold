@@ -1,0 +1,92 @@
+import base64
+import io
+import uuid
+
+import pytest
+from PIL import Image
+
+from app.agent_runtime.skill_executor import RootGoalSkillTool, _create_skill_execute_tool
+from app.config import settings
+from app.marketplace import diagram_export
+from app.marketplace.skill_runtime import SkillRuntimeDescriptor, SkillToolContext
+
+
+@pytest.mark.asyncio
+async def test_export_uses_attached_original_in_isolation_and_only_lists_new_output(
+    tmp_path, monkeypatch
+):
+    slug = "diagram-design"
+    skill = tmp_path / "skills" / slug
+    (skill / "scripts").mkdir(parents=True)
+    original = b"raise AssertionError('never run on host')"
+    (skill / "scripts/export_png.py").write_bytes(original)
+    directory = tmp_path / "chat"
+    work = directory / ".moldy-work"
+    work.mkdir(parents=True)
+    (work / "d.html").write_text("<svg/>")
+    (directory / "before.png").write_bytes(b"old")
+    context = SkillToolContext(
+        thread_id=str(uuid.uuid4()),
+        tenant_id=uuid.uuid4(),
+        output_dir=directory,
+        runtime_root=skill.parent,
+        descriptors={slug: SkillRuntimeDescriptor(uuid.uuid4(), slug, slug, "", skill, skill)},
+        goal_sandbox_run_id=str(uuid.uuid4()),
+    )
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", False)
+    monkeypatch.setattr(diagram_export.document_engine, "enabled", lambda kind: kind == "diagram")
+    calls = []
+
+    async def render(action, source, target, html, *, assets):
+        calls.append((action, source, target))
+        assert html == b"<svg/>"
+        assert base64.b64decode(assets["script"]) == original
+        assert float(assets["scale"]) == 2
+        buf = io.BytesIO()
+        Image.new("RGB", (12, 12)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    monkeypatch.setattr(diagram_export.document_engine, "run", render)
+    tool = _create_skill_execute_tool(context)
+    assert isinstance(tool, RootGoalSkillTool)
+    request = {
+        "skill_directory": slug,
+        "command": (
+            "python3 scripts/export_png.py $OUTPUTS_DIR/.moldy-work/d.html $OUTPUTS_DIR/out.png 2"
+        ),
+    }
+    assert (await tool.for_subagent().ainvoke(request)).startswith("Error:")
+    assert not calls
+    result = await tool.ainvoke(request)
+    assert "OUTPUT_FILES: out.png" in result
+    assert "before.png" not in result
+    assert calls == [("export", "html", "diagram")]
+    assert (await tool.ainvoke(request)).startswith("Error:")
+    assert (directory / "before.png").read_bytes() == b"old"
+    assert (skill / "scripts/export_png.py").read_bytes() == original
+
+
+@pytest.mark.asyncio
+async def test_export_rejects_other_chats_links_and_invalid_destinations(tmp_path, monkeypatch):
+    monkeypatch.setattr(diagram_export.document_engine, "enabled", lambda _: True)
+    root = tmp_path / "chat"
+    work = root / ".moldy-work"
+    work.mkdir(parents=True)
+    other = tmp_path / "other.html"
+    other.write_bytes(b"<svg/>")
+    (work / "link.html").symlink_to(other)
+    (work / "a.html").write_bytes(b"<svg/>")
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("invalid export requests must not reach the renderer")
+
+    monkeypatch.setattr(diagram_export.document_engine, "run", unexpected)
+    for src, dest, scale in [
+        (other, root / "ok.png", "2"),
+        (work / "link.html", root / "ok.png", "2"),
+        (work / "a.html", root / "../bad.png", "2"),
+        (work / "a.html", root / "bad.html", "2"),
+        (work / "a.html", root / "bad.png", "nan"),
+    ]:
+        result = await diagram_export.export_png(tmp_path, root, [str(src), str(dest), scale])
+        assert result.startswith("Error:")
