@@ -13,22 +13,24 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Final
 
-from sqlalchemy import ColumnElement, Select, or_, select
+from fastapi import HTTPException
+from sqlalchemy import ColumnElement, Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.tool_connection_wait_scope import owned_wait_predicate
 from app.credentials import connection_requirements as requirements
-from app.exceptions import ConflictError, NotFoundError
+from app.exceptions import AppError, NotFoundError
 from app.models.conversation import Conversation
-from app.models.conversation_run import utc_now_naive
+from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.tool_connection_wait import (
     ACTIVE,
     ToolConnectionWait,
     ToolConnectionWaitCredential,
 )
+from app.models.user import User
 from app.schemas.tool_connection_wait import ToolConnectionWaitResponse
 from app.services.ag_ui_read_target import conversation_output_policy
 from app.services.connection_publish import config_viewable_for
@@ -40,11 +42,24 @@ logger = logging.getLogger(__name__)
 
 SNAPSHOT_WINDOW: Final = timedelta(hours=24)
 ROLLED_BACK: Final = "rolled_back"
-CHECKPOINT_CANCEL_CODE: Final = "TOOL_CONNECTION_WAIT_CHECKPOINT_CANCEL_UNAVAILABLE"
+CANCEL_UNAVAILABLE_CODE: Final = "TOOL_CONNECTION_WAIT_CHECKPOINT_CANCEL_UNAVAILABLE"
+"""The server cannot cancel a checkpoint wait's run: nothing changed, and the run's card
+cancels it with its own answer (2-A21)."""
 
 
 def wait_not_found() -> NotFoundError:
     return NotFoundError("TOOL_CONNECTION_WAIT_NOT_FOUND", "Tool connection wait not found")
+
+
+def cancel_unavailable(*, retryable: bool = True) -> AppError:
+    """The interrupted run's checkpoint could not be read (503, try again), or its pending
+    interrupts do not take the cancel answer (409): nothing changed."""
+    return AppError(
+        CANCEL_UNAVAILABLE_CODE,
+        "The interrupted run cannot be canceled right now",
+        503 if retryable else 409,
+        details={"retryable": retryable},
+    )
 
 
 def _viewer_waits(
@@ -338,6 +353,97 @@ class CanceledWait:
     """The conversation lock was taken (the agent can still run the conversation)."""
 
 
+async def _cancel_checkpoint_run(
+    db: AsyncSession, context: OrgContext, conversation_id: uuid.UUID, wait_id: uuid.UUID
+) -> CanceledWait | None:
+    """3-A18: an active checkpoint wait's cancel ends its interrupted run the way the run's
+    card does, with the cancel decision, sent by the server for the wait's user under the
+    wait's run ID (``connection_run_id``, so the server's resume of the same wait and this
+    cancel cannot both be admitted). The conversation execution lock comes first, before
+    the checkpoint is read; the admission then ends the wait ``canceled`` in its
+    transaction (``CancelingWait``), ``continuing`` included. Each auth slot is answered at
+    the attempt the wait recorded and every other pending interrupt is cancelled.
+
+    ``None`` when the run cannot be answered that way: the conversation cannot run any
+    more, the run moved on, is protected or no longer waits at the slots' attempts, or
+    another path ended the wait first; the caller then ends only the wait or answers with
+    its current state. A checkpoint that could not be read (503), or a cancel the
+    admission refuses for good (409, an approval that does not allow ``reject``), is
+    refused with nothing changed (``cancel_unavailable``); other trouble that may pass
+    is raised as it is."""
+    from app.services import tool_connection_wait_worker as worker
+    from app.services.ag_ui_pending_checkpoint import CheckpointUnavailable
+    from app.services.ag_ui_server_submission import (
+        CancelingWait,
+        WaitNotContinuing,
+        resume_command,
+        submit_server_ag_ui_command,
+    )
+    from app.services.conversation_run_queue_worker_metadata import queue_current_user
+    from app.services.tool_connection_wait_cleanup import lock_conversation_first
+
+    wait = await db.scalar(
+        select(ToolConnectionWait)
+        .where(
+            ToolConnectionWait.id == wait_id,
+            ToolConnectionWait.conversation_id == conversation_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    if wait is None or wait.target_kind != "checkpoint" or wait.status not in ACTIVE:
+        return None
+    slots = [dict(slot) for slot in wait.slots or [] if isinstance(slot, Mapping)]
+    run_id, user_id = wait.source_run_id, wait.user_id
+    if not await lock_conversation_first(db, conversation_id, context):
+        return None
+    owner = await db.get(User, user_id)
+    try:
+        target = await worker.checkpoint_target(db, context, conversation_id, run_id, slots)
+    except CheckpointUnavailable as error:
+        await db.rollback()
+        raise cancel_unavailable() from error
+    if target is None or owner is None:
+        return None
+    conversation, _run, pending = target
+    attempts = {str(slot.get("interrupt_id")): slot.get("attempt") for slot in slots}
+    entries = [
+        {
+            "interruptId": item["id"],
+            "status": "resolved",
+            "payload": {
+                "decisions": [
+                    {"type": "respond", "message": "cancel", "attempt": attempts[item["id"]]}
+                ]
+            },
+        }
+        if item["id"] in attempts
+        else {"interruptId": item["id"], "status": "cancelled"}
+        for item in pending.interrupts
+    ]
+    try:
+        await submit_server_ag_ui_command(
+            db,
+            context=context,
+            user=queue_current_user(owner),
+            conversation=conversation,
+            run_input=resume_command(conversation_id, wait_id, entries),
+            wait=CancelingWait(wait_id),
+        )
+    except WaitNotContinuing:
+        return None
+    except (AppError, HTTPException) as error:
+        if not worker.permanent_refusal(error):
+            raise
+        logger.info(
+            "tool connection checkpoint cancel refused wait_id=%s: %s",
+            wait_id,
+            getattr(error, "code", None) or type(error).__name__,
+        )
+        await db.rollback()
+        raise cancel_unavailable(retryable=False) from error
+    return CanceledWait("checkpoint", ended=True, executable=True)
+
+
 async def cancel_wait(
     db: AsyncSession, *, context: OrgContext, conversation_id: uuid.UUID, wait_id: uuid.UUID
 ) -> CanceledWait:
@@ -348,14 +454,16 @@ async def cancel_wait(
     cancels its pending input through the input-cancel path. When the conversation cannot
     run any more (archived agent, 2-A20g) only the wait ends, without the conversation lock.
 
-    A checkpoint wait on a conversation that can still run is refused with nothing
-    changed: the run cancel path stops only queued or running runs, and ending an
-    interrupted run takes a server-sent cancel decision, which comes with the checkpoint
-    resume (3-A18). Ending only the wait would leave the run interrupted. An
-    authorization outage is refused with nothing changed too (503, ``authz_unavailable``).
+    An active checkpoint wait cancels its interrupted run first (``_cancel_checkpoint_run``,
+    3-A18), which commits; when the run cannot be answered any more only the wait ends,
+    and when it cannot be canceled now nothing changes (``cancel_unavailable``).
+    An authorization outage is refused with nothing changed (503, ``authz_unavailable``).
     """
     from app.services.tool_connection_wait_cleanup import lock_conversation_first
 
+    canceled = await _cancel_checkpoint_run(db, context, conversation_id, wait_id)
+    if canceled is not None:
+        return canceled
     executable = await lock_conversation_first(db, conversation_id, context)
     wait = await db.scalar(
         select(ToolConnectionWait)
@@ -371,8 +479,6 @@ async def cancel_wait(
     kind = wait.target_kind
     if wait.status not in ACTIVE:
         return CanceledWait(kind, ended=False, executable=executable)
-    if executable and kind == "checkpoint":
-        raise ConflictError(CHECKPOINT_CANCEL_CODE, "Cancel the interrupted run from its card")
     if executable and kind == "input" and wait.input_id is not None:
         queued = await db.scalar(
             select(ConversationRunInput)
@@ -395,13 +501,36 @@ async def cancel_wait(
 async def snapshot_waits(
     db: AsyncSession, context: OrgContext, conversation_id: uuid.UUID
 ) -> list[ToolConnectionWait]:
-    """The viewer's active waits and those finished within 24 hours (by ``updated_at``)."""
+    """The viewer's active waits and those finished within 24 hours (by ``updated_at``).
+
+    A checkpoint wait ``released`` with ``awaiting_other_slots`` stays while its run is
+    still interrupted without a resume, later than 24 hours too: the run's card registers
+    the auth retry from it when the other answers are sent (3-2)."""
     since = utc_now_naive() - SNAPSHOT_WINDOW
+    pending = and_(
+        ToolConnectionWait.continuation == "awaiting_other_slots",
+        select(ConversationRun.id)
+        .where(
+            ConversationRun.id == ToolConnectionWait.source_run_id,
+            ConversationRun.status == "interrupted",
+        )
+        .exists(),
+        ~select(ConversationRun.id)
+        .where(
+            ConversationRun.parent_run_id == ToolConnectionWait.source_run_id,
+            ConversationRun.source == "resume",
+        )
+        .exists(),
+    )
     return list(
         await db.scalars(
             _viewer_waits(context, conversation_id)
             .where(
-                or_(ToolConnectionWait.status.in_(ACTIVE), ToolConnectionWait.updated_at >= since)
+                or_(
+                    ToolConnectionWait.status.in_(ACTIVE),
+                    ToolConnectionWait.updated_at >= since,
+                    pending,
+                )
             )
             .order_by(ToolConnectionWait.created_at, ToolConnectionWait.id)
         )
@@ -424,11 +553,26 @@ def snapshot_item(
             wait.requirements, context, can_view_config=can_view_config
         ),
         "checkRequested": wait.check_seq > 0,
+        "slots": [
+            {
+                "interruptId": slot["interrupt_id"],
+                "authRequestId": (
+                    slot["auth_request_id"]
+                    if isinstance(slot.get("auth_request_id"), str)
+                    else None
+                ),
+                "attempt": slot["attempt"],
+            }
+            for slot in wait.slots or []
+            if isinstance(slot, Mapping)
+            and isinstance(slot.get("interrupt_id"), str)
+            and type(slot.get("attempt")) is int
+        ],
     }
 
 
 __all__ = [
-    "CHECKPOINT_CANCEL_CODE",
+    "CANCEL_UNAVAILABLE_CODE",
     "CanceledWait",
     "cancel_wait",
     "input_connection_wait",

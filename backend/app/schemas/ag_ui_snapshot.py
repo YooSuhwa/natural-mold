@@ -81,12 +81,22 @@ class SnapshotSubagent(_SnapshotModel):
     todos: list[SnapshotTodo] = Field(default_factory=list)
 
 
+class SnapshotConnectionWaitSlot(_SnapshotModel):
+    """A checkpoint wait's auth interrupt at the attempt the wait holds (3-1)."""
+
+    interrupt_id: str
+    auth_request_id: str | None = None
+    attempt: int
+
+
 class SnapshotConnectionWait(_SnapshotModel):
     """One of the viewer's own connection waits (2-7). ``source_run_id`` is the failed or
     interrupted run of a retry or checkpoint wait, null for an input wait.
     ``check_requested`` is the wait GET's: a check was ever asked for (``check_seq > 0``).
     A retry wait the user's own retry ended is ``superseded`` with ``continuation``
-    ``retry_submitted``; one superseded any other way has no continuation."""
+    ``retry_submitted``; one superseded any other way has no continuation. ``slots`` are a
+    checkpoint wait's auth interrupts, by which the run's card registers its retry when
+    the wait awaits the other answers (3-2); empty for an input or retry wait."""
 
     wait_id: str
     target_kind: str
@@ -98,6 +108,7 @@ class SnapshotConnectionWait(_SnapshotModel):
     continuation_run_id: str | None = None
     requirements: list[dict[str, Any]] = Field(default_factory=list)
     check_requested: bool = False
+    slots: list[SnapshotConnectionWaitSlot] = Field(default_factory=list)
 
 
 type PublicMessage = Annotated[

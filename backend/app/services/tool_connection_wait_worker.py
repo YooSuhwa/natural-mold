@@ -11,18 +11,21 @@ one (2-A3). Every later change is made under ``id``, the claimed status and the
    ``superseded``.
 2. Target check, in a read transaction before the wait row is locked (the protection
    reads never lock the conversation): an input wait's input is still pending, a retry
-   wait's failed run is still the conversation's latest, and the conversation is not
-   protected. Otherwise ``superseded``, and the queue is woken (2-A19b). Checkpoint
-   targets come with stage 3.
+   wait's failed run is still the conversation's latest, a checkpoint wait's run is still
+   the interrupted run to resume with each of its auth slots pending at its attempt, and
+   the conversation is not protected. Otherwise ``superseded``, and the queue is woken
+   (2-A19b).
 3. Requirement check (``verifying`` only): the requirements are rebuilt from the agent's
    current configuration (2-A25), each through ``inspect_requirement``.
 4. Finish, in a new transaction: all resolved releases an input wait and wakes its
-   queue, or moves a retry/checkpoint wait to ``continuing`` with a new lease; an
+   queue, or moves a retry/checkpoint wait to ``continuing`` with a new lease (a
+   checkpoint wait only once a check was asked for since it was recorded); an
    unresolved item returns the wait to ``waiting`` unless a check request came during
    the check (``check_seq`` moved); only transient trouble retries in 30 seconds, and
    the third time in a row returns it to ``waiting`` (``check_unavailable``).
-5. Server submission of a ``continuing`` retry wait through the browser's command path
-   (``submit_continuation``); a failure is classified under the lease (``submission_failed``).
+5. Server submission of a ``continuing`` retry or checkpoint wait through the browser's
+   command path (``submit_continuation``); a failure is classified under the lease
+   (``submission_failed``).
 
 A wait row lock is never held while another lock is taken (2-5 lock order).
 """
@@ -61,7 +64,7 @@ from app.credentials.oauth_refresh import company_keys_after_transaction
 from app.database import SessionTenant, async_session, tenant_session
 from app.database_errors import CONNECTION_ERRORS, connection_lost, connection_out_of_step
 from app.error_codes import agent_not_found
-from app.exceptions import AppError
+from app.exceptions import AppError, ConflictError
 from app.guardrails.pinning import queue_admission_policy
 from app.mcp import review
 from app.models.conversation import Conversation
@@ -69,14 +72,22 @@ from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.tool_connection_wait import ToolConnectionWait
 from app.models.user import User
+from app.services import conversation_run_service
+from app.services.ag_ui_pending_checkpoint import (
+    CheckpointUnavailable,
+    PendingCheckpoint,
+    read_pending_checkpoint,
+)
 from app.services.ag_ui_server_submission import (
     ContinuingWait,
     WaitNotContinuing,
+    resume_command,
     retry_command,
     submit_server_ag_ui_command,
 )
 from app.services.authorized_runtime import plan_authorized_runtime
 from app.services.conversation_agent_context import load_execution_conversation
+from app.services.conversation_continuation_gate import require_unprotected_resume
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
 from app.services.conversation_run_queue_worker_metadata import queue_current_user
 from app.services.runtime_links import runnable_agent
@@ -109,6 +120,8 @@ class ClaimedWait:
     input_id: uuid.UUID | None
     source_run_id: uuid.UUID | None
     requirements: tuple[dict[str, Any], ...]
+    slots: tuple[dict[str, Any], ...] = ()
+    """A checkpoint wait's auth interrupts: ``interrupt_id``, ``auth_request_id``, ``attempt``."""
 
 
 class WaitTarget(Protocol):
@@ -122,6 +135,8 @@ class WaitTarget(Protocol):
     def input_id(self) -> uuid.UUID | None: ...
     @property
     def source_run_id(self) -> uuid.UUID | None: ...
+    @property
+    def slots(self) -> Sequence[Mapping[str, Any]]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,6 +217,7 @@ async def claim_due_waits(
                 requirements=tuple(
                     dict(item) for item in wait.requirements or [] if isinstance(item, Mapping)
                 ),
+                slots=tuple(dict(slot) for slot in wait.slots or [] if isinstance(slot, Mapping)),
             )
         )
     await db.commit()
@@ -244,10 +260,67 @@ async def _protected(
     return policy is not None
 
 
+def _attempt(value: object) -> object:
+    return value.get("attempt", 1) if isinstance(value, Mapping) else None
+
+
+def slots_pending(pending: PendingCheckpoint, slots: Sequence[Mapping[str, Any]]) -> bool:
+    """Each auth slot of the wait is still a pending ``auth_required`` interrupt at the
+    attempt the wait recorded. Other pending interrupts do not count (3-A5b)."""
+    values = {item["id"]: item["value"] for item in pending.interrupts}
+    return bool(slots) and all(
+        pending.native_kinds.get(str(slot.get("interrupt_id"))) == "auth_required"
+        and _attempt(values.get(str(slot.get("interrupt_id")))) == slot.get("attempt")
+        for slot in slots
+    )
+
+
+async def checkpoint_target(
+    db: AsyncSession,
+    context: OrgContext,
+    conversation_id: uuid.UUID,
+    run_id: uuid.UUID | None,
+    slots: Sequence[Mapping[str, Any]],
+) -> tuple[Conversation, ConversationRun, PendingCheckpoint] | None:
+    """A checkpoint wait's run, if a resume would still answer it: the conversation's
+    latest interrupted run with no resume after it (the parent the resume verification
+    picks), an unprotected conversation (``require_unprotected_resume``, which locks
+    nothing) and every auth slot pending at its attempt. A checkpoint read that fails is
+    raised (``CheckpointUnavailable``): the wait is checked again later."""
+    conversation = await db.scalar(
+        select(Conversation)
+        .where(Conversation.id == conversation_id)
+        .execution_options(populate_existing=True)
+    )
+    if conversation is None or run_id is None:
+        return None
+    readable = await conversation_run_service.readable_conversation_run_ids(
+        db, conversation, context
+    )
+    run = await conversation_run_service.get_latest_interrupted_run(
+        db, conversation_id=conversation.id, context=context, readable_run_ids=readable
+    )
+    if run is None or run.id != run_id:
+        return None
+    try:
+        await require_unprotected_resume(db, conversation, context, run)
+    except (GateRejected, ConflictError):
+        return None
+    pending = await read_pending_checkpoint(
+        db, conversation=conversation, context=context, parent_run=run, raise_on_unavailable=True
+    )
+    if pending is None or not slots_pending(pending, slots):
+        return None
+    return conversation, run, pending
+
+
 async def target_open(db: AsyncSession, context: OrgContext, claimed: WaitTarget) -> bool:
     """Whether the wait's target can still be continued (2-5, step 2)."""
     if claimed.target_kind == "checkpoint":
-        return True
+        target = await checkpoint_target(
+            db, context, claimed.conversation_id, claimed.source_run_id, claimed.slots
+        )
+        return target is not None
     conversation = await db.scalar(
         select(Conversation)
         .where(Conversation.id == claimed.conversation_id)
@@ -488,6 +561,12 @@ async def finish_check(
     """Apply a check's result to a still-claimed ``verifying`` wait (2-5, step 4).
 
     Returns the new lease token when the wait moved to ``continuing``.
+
+    A checkpoint wait no check was asked for since it was recorded (``check_seq`` 0)
+    returns to ``waiting`` even when its requirements resolve: its run was refused with
+    the connection the check finds in place, so resuming would meet the same refusal
+    and record the next wait, without end (3-5). A connection change or the card's
+    check asks for the check that resumes it (3-A12).
     """
     wait = await _locked(db, claimed)
     if wait is None:
@@ -501,6 +580,12 @@ async def finish_check(
         wait.target_kind,
         "resolved" if outcome.resolved else "transient" if outcome.transient_only else "unresolved",
     )
+    if outcome.resolved and wait.target_kind == "checkpoint" and wait.check_seq == 0:
+        wait.status = "waiting"
+        wait.transient_streak = 0
+        _clear_lease(wait)
+        await db.commit()
+        return None
     if outcome.resolved:
         wait.transient_streak = 0
         if wait.target_kind == "input":
@@ -554,35 +639,105 @@ async def wake_queue(conversation_id: uuid.UUID) -> None:
         )
 
 
+async def _checkpoint_resume(
+    db: AsyncSession, context: OrgContext, claimed: ClaimedWait, token: uuid.UUID
+) -> dict[str, object] | None:
+    """3-2: the resume command of a ``continuing`` checkpoint wait, from the pending
+    checkpoint read again, or ``None`` once the wait is settled without one.
+
+    Every remaining interrupt is one of the wait's auth slots at its attempt: each is
+    answered ``retry`` at that attempt, as the in-run card does. Approval or question
+    interrupts remain too: ``released`` with ``awaiting_other_slots`` and no submission,
+    as connecting does not answer them (D7, 3-A4); the user's own answer carries the
+    auth retry. A slot that is gone or at another attempt, or an auth interrupt the wait
+    does not hold: ``superseded``."""
+    try:
+        target = await checkpoint_target(
+            db, context, claimed.conversation_id, claimed.source_run_id, claimed.slots
+        )
+    except CheckpointUnavailable as error:
+        await db.rollback()
+        await submission_failed(db, claimed, token, error)
+        return None
+    if target is None:
+        await db.rollback()
+        await _end_continuing(db, claimed, token, "superseded", "target")
+        return None
+    conversation, _run, pending = target
+    attempts = {str(slot.get("interrupt_id")): slot.get("attempt") for slot in claimed.slots}
+    others = [item["id"] for item in pending.interrupts if item["id"] not in attempts]
+    if others:
+        await db.rollback()
+        if all(pending.native_kinds.get(ident) == "auth_required" for ident in others):
+            await _end_continuing(db, claimed, token, "superseded", "slots")
+            return None
+        wait = await _continuing(db, claimed, token)
+        if wait is None:
+            await db.rollback()
+            return None
+        wait.status = "released"
+        wait.continuation = "awaiting_other_slots"
+        _clear_lease(wait)
+        logger.info("tool connection wait awaits other answers wait_id=%s", claimed.id)
+        await db.commit()
+        return None
+    entries = [
+        {
+            "interruptId": item["id"],
+            "status": "resolved",
+            "payload": {
+                "decisions": [
+                    {"type": "respond", "message": "retry", "attempt": attempts[item["id"]]}
+                ]
+            },
+        }
+        for item in pending.interrupts
+    ]
+    return resume_command(conversation.id, claimed.id, entries)
+
+
 async def submit_continuation(
     db: AsyncSession, context: OrgContext, claimed: ClaimedWait, token: uuid.UUID
 ) -> None:
-    """Step 5: the server submission of a ``continuing`` retry wait (2-5, D13).
+    """Step 5: the server submission of a ``continuing`` wait (2-5, D13).
 
-    The failed input's retry goes through the browser's command path under the wait's own
-    run ID (``connection_run_id``) at the failed input's place in the queue (2-4); its admission
-    transaction releases the wait. A checkpoint wait is resumed from stage 3 (P15); until
-    then its lease runs out without a result.
+    The command goes through the browser's command path under the wait's own run ID
+    (``connection_run_id``), and its admission transaction releases the wait: a retry
+    wait's failed input is retried at its place in the queue (2-4); a checkpoint wait's
+    run is resumed (``_checkpoint_resume``, 3-2), the resume run's parent being that run.
     """
-    if claimed.target_kind != "retry" or claimed.input_id is None:
-        logger.debug("tool connection wait submission deferred wait_id=%s", claimed.id)
-        return
     conversation = await db.get(Conversation, claimed.conversation_id, populate_existing=True)
-    original = await db.get(ConversationRunInput, claimed.input_id, populate_existing=True)
     owner = await db.get(User, claimed.user_id)
-    if conversation is None or original is None or owner is None:
-        await db.rollback()
-        await _end_continuing(db, claimed, token, "superseded", "target")
-        return
+    queue_order = None
+    if claimed.target_kind == "checkpoint":
+        if conversation is None or owner is None:
+            await db.rollback()
+            await _end_continuing(db, claimed, token, "superseded", "target")
+            return
+        command = await _checkpoint_resume(db, context, claimed, token)
+        if command is None:
+            return
+    else:
+        original = (
+            await db.get(ConversationRunInput, claimed.input_id, populate_existing=True)
+            if claimed.input_id is not None
+            else None
+        )
+        if conversation is None or original is None or owner is None:
+            await db.rollback()
+            await _end_continuing(db, claimed, token, "superseded", "target")
+            return
+        command = retry_command(conversation.id, claimed.id, original.id)
+        queue_order = (original.priority, original.position)
     try:
         await submit_server_ag_ui_command(
             db,
             context=context,
             user=queue_current_user(owner),
             conversation=conversation,
-            run_input=retry_command(conversation.id, claimed.id, original.id),
+            run_input=command,
             wait=ContinuingWait(claimed.id, token),
-            queue_order=(original.priority, original.position),
+            queue_order=queue_order,
         )
     except WaitNotContinuing:
         logger.info("tool connection wait submission rolled back wait_id=%s", claimed.id)
@@ -600,11 +755,12 @@ def _status(error: BaseException) -> int | None:
 
 
 def _retryable(error: BaseException) -> bool:
-    """A usage limit, a retryable 503 (authorization unavailable included), or a database
-    connection that was lost or is out of step: the same command can succeed later, and an
-    admission that committed released the wait, so a retry submits nothing twice."""
+    """A usage limit, a retryable 503 (authorization unavailable included), a database
+    connection that was lost or is out of step, or a checkpoint that could not be read: the
+    same command can succeed later, and an admission that committed released the wait, so a
+    retry submits nothing twice."""
     if (
-        isinstance(error, (AuthzUnavailable, OperationalError))
+        isinstance(error, (AuthzUnavailable, OperationalError, CheckpointUnavailable))
         or connection_lost(error)
         or connection_out_of_step(error)
     ):
@@ -621,6 +777,11 @@ def _retryable(error: BaseException) -> bool:
 _PERMANENT: Final = frozenset({404, 409, 422})
 """Not the latest run (404), not retryable (409), a run ID conflict (409), a refusal of
 the protection gate or a protected conversation (422)."""
+
+
+def permanent_refusal(error: BaseException) -> bool:
+    """A refusal the same command meets again (``_PERMANENT``)."""
+    return _status(error) in _PERMANENT
 
 
 async def submission_failed(
@@ -665,7 +826,7 @@ async def submission_failed(
         await db.commit()
         return
     code = getattr(error, "code", None) or _status(error) or type(error).__name__
-    why = "refused" if _status(error) in _PERMANENT else f"unclassified:{code}"
+    why = "refused" if permanent_refusal(error) else f"unclassified:{code}"
     await _end_continuing(db, claimed, token, "superseded", why)
 
 
@@ -717,7 +878,7 @@ async def process_claimed_wait(claimed: ClaimedWait) -> None:
             if claimed.status == "verifying":
                 await finish_check(db, claimed, _unavailable(claimed))
             return
-        except (AuthzUnavailable, *CONNECTION_ERRORS) as error:
+        except (AuthzUnavailable, CheckpointUnavailable, *CONNECTION_ERRORS) as error:
             await db.rollback()
             logger.warning(
                 "tool connection check unavailable wait_id=%s: %s", claimed.id, type(error).__name__
@@ -755,10 +916,13 @@ __all__ = [
     "CheckOutcome",
     "ClaimedWait",
     "WaitTarget",
+    "checkpoint_target",
     "claim_due_waits",
     "current_requirements",
     "finish_check",
+    "permanent_refusal",
     "process_claimed_wait",
+    "slots_pending",
     "submission_failed",
     "submit_continuation",
     "target_open",

@@ -72,6 +72,7 @@ from app.services.room_queue_binding import room_start_deferred
 from app.services.room_work_budget import RoomBudgetExceeded
 from app.services.run_feature_settings import PROMPT_CACHE, configure_run_steering, run_feature
 from app.services.stream_attempt_owner import stream_attempt_owner
+from app.services.tool_connection_wait_open import record_checkpoint_wait
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
@@ -481,6 +482,7 @@ async def _run_conversation(
                         await record_interrupted_run_best_effort(
                             run_id, cfg.org_context, secret_values=cfg.secret_values
                         )
+                        await record_checkpoint_wait(run_id, cfg.org_context)
 
                 await _finalize_trace_for_status(effective_status)
 

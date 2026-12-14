@@ -15,8 +15,11 @@ F-07/G-03, lifts it into the actual interrupt; trigger runs end ``blocked``).
   (F-15 ``plan_scope_step_up``); the same server and tool step up at most
   ``MAX_STEP_UP_ATTEMPTS`` times per conversation (the budget survives the
   runtime rebuild that a ``retry`` resume does; trigger runs: per run), then the
-  call just fails. The budget is per process (another worker starts at zero);
-  merged scopes over ``MAX_SCOPE_CHARS``/``MAX_SCOPES`` are refused.
+  call just fails. The budget lives in process memory; with the runtime flag a
+  conversation run also keeps the count in ``metadata_json["scope_upgrade_attempts"]``
+  (by server id, then tool name; 3-3), so a run another worker resumes or starts
+  continues it (the larger of the two counts wins). Merged scopes over
+  ``MAX_SCOPE_CHARS``/``MAX_SCOPES`` are refused.
 * ``permission_denied`` (other 403) is a permission error: no interrupt.
 """
 
@@ -27,14 +30,17 @@ import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Final, Literal
 from urllib.parse import urlparse
 
-from sqlalchemy import and_, or_, true, update
+from sqlalchemy import Select, and_, or_, select, true, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.mcp_auth_errors import McpAuthError
+from app.credentials.connection_requirements import runtime_enabled
 from app.credentials.mcp_oauth_step_up import ScopeStepUpBudget, merge_scopes, plan_scope_step_up
 from app.database import SessionTenant, async_session, tenant_session
+from app.models.conversation_run import ConversationRun
 from app.models.credential import Credential
 
 logger = logging.getLogger(__name__)
@@ -44,6 +50,8 @@ MAX_SCOPE_CHARS = 1024
 MAX_SCOPES = 64
 _BUDGETS: OrderedDict[str, ScopeStepUpBudget] = OrderedDict()
 _OAUTH_FIELDS = ("access_token", "refresh_token", "client_id")
+ATTEMPTS_KEY: Final = "scope_upgrade_attempts"
+_MAX_CHAIN: Final = 64
 
 
 def _uuid(value: Any) -> uuid.UUID | None:
@@ -173,7 +181,118 @@ def _interrupt(error: McpAuthError, context: McpAuthContext, tool_name: str) -> 
     }
 
 
-def _step_up(
+@dataclass(frozen=True, slots=True)
+class _StoredRun:
+    run_id: uuid.UUID
+    conversation_id: uuid.UUID
+    tenant: SessionTenant
+    resource_id: str
+
+
+def _stored_run(context: McpAuthContext, run_id: str | None) -> _StoredRun | None:
+    """The run that keeps the step-up count (3-3): a conversation run, with the runtime flag,
+    calling a server that has an id. Otherwise process memory alone counts, as before."""
+
+    run, conversation = _uuid(run_id), _uuid(context.conversation_id)
+    tenant = _uuid(context.tenant_id)
+    if (
+        run is None
+        or conversation is None
+        or tenant is None
+        or not context.server_id
+        or context.run_source == "trigger"
+        or not runtime_enabled()
+    ):
+        return None
+    return _StoredRun(run, conversation, SessionTenant(tenant), context.server_id)
+
+
+async def _stored_attempts(db: AsyncSession, run: ConversationRun) -> dict[str, Any]:
+    """The run's count, or the one it starts from: a resume run its parent's, any other run
+    the conversation's latest earlier run's. A run without one starts from nothing."""
+
+    current = run
+    for _ in range(_MAX_CHAIN):
+        value = (current.metadata_json or {}).get(ATTEMPTS_KEY)
+        if isinstance(value, dict):
+            return value
+        if current.source != "resume" or current.parent_run_id is None:
+            break
+        parent = await db.scalar(
+            select(ConversationRun).where(
+                ConversationRun.id == current.parent_run_id,
+                ConversationRun.conversation_id == run.conversation_id,
+            )
+        )
+        if parent is None:
+            return {}
+        current = parent
+    else:
+        return {}
+    latest = await db.scalar(
+        select(ConversationRun.metadata_json)
+        .where(
+            ConversationRun.conversation_id == run.conversation_id,
+            ConversationRun.created_at < current.created_at,
+            ConversationRun.metadata_json[ATTEMPTS_KEY].as_string().is_not(None),
+        )
+        .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
+        .limit(1)
+    )
+    value = (latest or {}).get(ATTEMPTS_KEY)
+    return value if isinstance(value, dict) else {}
+
+
+def _count(attempts: dict[str, Any], resource_id: str, tool_name: str) -> int:
+    tools = attempts.get(resource_id)
+    value = tools.get(tool_name) if isinstance(tools, dict) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def _run_statement(stored: _StoredRun) -> Select[tuple[ConversationRun]]:
+    return select(ConversationRun).where(
+        ConversationRun.id == stored.run_id,
+        ConversationRun.conversation_id == stored.conversation_id,
+    )
+
+
+async def _used_attempts(stored: _StoredRun, tool_name: str) -> int:
+    try:
+        async with tenant_session(stored.tenant, maker=async_session) as db:
+            run = await db.scalar(_run_statement(stored))
+            if run is None:
+                return 0
+            return _count(await _stored_attempts(db, run), stored.resource_id, tool_name)
+    except Exception:
+        logger.warning("step-up count unavailable run_id=%s", stored.run_id, exc_info=True)
+        return 0
+
+
+async def _record_attempts(stored: _StoredRun, tool_name: str, used: int) -> None:
+    """Merge ``used`` into the run's count under the run row lock, re-reading the metadata so
+    only ``ATTEMPTS_KEY`` changes (best effort: process memory still counts)."""
+
+    try:
+        async with tenant_session(stored.tenant, maker=async_session) as db:
+            run = await db.scalar(
+                _run_statement(stored).with_for_update().execution_options(populate_existing=True)
+            )
+            if run is None:
+                return
+            attempts = {
+                key: dict(value)
+                for key, value in (await _stored_attempts(db, run)).items()
+                if isinstance(value, dict)
+            }
+            count = max(_count(attempts, stored.resource_id, tool_name), used)
+            attempts.setdefault(stored.resource_id, {})[tool_name] = count
+            run.metadata_json = {**(run.metadata_json or {}), ATTEMPTS_KEY: attempts}
+            await db.commit()
+    except Exception:
+        logger.warning("step-up count not recorded run_id=%s", stored.run_id, exc_info=True)
+
+
+async def _step_up(
     error: McpAuthError, context: McpAuthContext, tool_name: str, run_id: str | None
 ) -> dict | None:
     challenge = error.challenge
@@ -181,10 +300,16 @@ def _step_up(
         return None
     if _scope_too_large(merge_scopes(context.granted_scope, challenge.scope)):
         return None
+    budget = step_up_budget(budget_scope(context, run_id))
+    stored = _stored_run(context, run_id)
+    key = (context.server_url, tool_name)
+    if stored is not None:
+        used = await _used_attempts(stored, tool_name)
+        budget.attempts[key] = max(budget.attempts.get(key, 0), used)
     planned = plan_scope_step_up(
         credential_data={"scope": context.granted_scope},
         challenge=challenge,
-        budget=step_up_budget(budget_scope(context, run_id)),
+        budget=budget,
         resource=context.server_url,
         resource_name=context.server_name,
         tool_name=tool_name,
@@ -194,6 +319,8 @@ def _step_up(
     )
     if planned is None:
         return None
+    if stored is not None:
+        await _record_attempts(stored, tool_name, budget.attempts[key])
     for item in planned.interrupt["items"]:
         item["definition_key"] = context.definition_key
     return planned.interrupt
@@ -236,7 +363,7 @@ async def auth_error_result(
         if _should_mark(error, context):
             await mark_credential_auth_needed(context)
     elif context is not None and error.kind == "insufficient_scope":
-        interrupt = _step_up(error, context, tool_name, run_id)
+        interrupt = await _step_up(error, context, tool_name, run_id)
         exhausted = interrupt is None
     detail = _MESSAGES[error.kind] + (" (step-up limit reached)" if exhausted else "")
     payload: dict[str, Any] = {
@@ -342,6 +469,7 @@ async def mark_credential_auth_needed(context: McpAuthContext) -> None:
 
 __all__ = [
     "ARTIFACT_KEY",
+    "ATTEMPTS_KEY",
     "McpAuthContext",
     "auth_error_result",
     "mark_credential_auth_needed",

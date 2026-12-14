@@ -180,6 +180,39 @@ async def supersede_retry_waits(
     return waits
 
 
+async def supersede_answered_waits(
+    db: AsyncSession, context: OrgContext, run_id: uuid.UUID, *, public_run_id: str
+) -> list[ToolConnectionWait]:
+    """The user answers an interrupted run's card directly (3-1, 3-A19): the caller's
+    ``waiting``/``verifying`` checkpoint wait on that run ends ``superseded``, so the server
+    resumes nothing after the answer. The caller holds the conversation lock (2-5 lock
+    order). A ``continuing`` wait is left to its submission, which the changed attempt or
+    the resumed run refuses, and the server's own command for a wait (its run ID is the
+    wait's ``connection_run_id``) leaves that wait to the command."""
+    from app.services.ag_ui_server_submission import connection_run_id
+
+    waits = list(
+        await db.scalars(
+            select(ToolConnectionWait)
+            .where(
+                ToolConnectionWait.target_kind == "checkpoint",
+                ToolConnectionWait.source_run_id == run_id,
+                ToolConnectionWait.status.in_(("waiting", "verifying")),
+                ToolConnectionWait.tenant_id == context.tenant_id,
+                owned_wait_predicate(context.user_id, context.org_id),
+            )
+            .order_by(ToolConnectionWait.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    ended = [wait for wait in waits if connection_run_id(wait.id) != public_run_id]
+    for wait in ended:
+        wait.status = "superseded"
+    await db.flush()
+    return ended
+
+
 async def record_continuation_run(
     db: AsyncSession, queued: ConversationRunInput, run_id: uuid.UUID
 ) -> None:
@@ -237,5 +270,6 @@ __all__ = [
     "record_continuation_run",
     "require_not_waiting",
     "retry_basis_position",
+    "supersede_answered_waits",
     "supersede_retry_waits",
 ]

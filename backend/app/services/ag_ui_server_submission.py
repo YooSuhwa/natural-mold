@@ -8,12 +8,17 @@ locked again under its ``continuing`` status and lease token and released in the
 transaction. When the row cannot be locked (a cancel or another job came first) the whole
 command rolls back, so a committed command always released its wait and its new input is
 never held by it.
+
+The cancel of a checkpoint wait (3-A18) is the in-run card's cancel decision, sent the same
+way under the same run ID: whichever of the resume and the cancel commits first holds the
+receipt, and the other is refused as a run ID conflict.
 """
 
 from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -27,7 +32,7 @@ from app.credentials import connection_requirements as requirements
 from app.credentials.oauth_refresh import company_keys_after_transaction
 from app.dependencies import CurrentUser
 from app.models.conversation import Conversation
-from app.models.tool_connection_wait import ToolConnectionWait
+from app.models.tool_connection_wait import ACTIVE, ToolConnectionWait
 from app.services.ag_ui_commands import AgUiRunBinding
 from app.services.ag_ui_submission import accept_ag_ui_command
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
@@ -43,8 +48,16 @@ class ContinuingWait:
     token: uuid.UUID
 
 
+@dataclass(frozen=True, slots=True)
+class CancelingWait:
+    """An active wait whose user cancels it: the command ends the wait as ``canceled``."""
+
+    id: uuid.UUID
+
+
 class WaitNotContinuing(Exception):
-    """The wait was no longer this job's ``continuing`` claim; the command rolled back."""
+    """The wait was no longer this job's ``continuing`` claim, or no longer active for a
+    cancel; the command rolled back."""
 
 
 _CONSONANTS: Final = "bcdfghjklmnpqrtv"
@@ -72,6 +85,23 @@ def retry_command(conversation_id: uuid.UUID, wait_id: uuid.UUID, input_id: uuid
     }
 
 
+def resume_command(
+    conversation_id: uuid.UUID, wait_id: uuid.UUID, entries: Sequence[Mapping[str, object]]
+) -> dict:
+    """The resume the browser's interrupt answers send (``moldyCommandInput``)."""
+    return {
+        "threadId": str(conversation_id),
+        "runId": connection_run_id(wait_id),
+        "protocolVersion": "1.0",
+        "messages": [],
+        "state": {},
+        "tools": [],
+        "context": [],
+        "forwardedProps": {},
+        "resume": [dict(entry) for entry in entries],
+    }
+
+
 async def submit_server_ag_ui_command(
     db: AsyncSession,
     *,
@@ -79,35 +109,40 @@ async def submit_server_ag_ui_command(
     user: CurrentUser,
     conversation: Conversation,
     run_input: dict[str, object],
-    wait: ContinuingWait,
+    wait: ContinuingWait | CancelingWait,
     queue_order: tuple[int, int] | None = None,
 ) -> AgUiRunBinding:
-    """Admit ``run_input`` (the wire command) for ``wait``'s user, release the wait in the
+    """Admit ``run_input`` (the wire command) for ``wait``'s user, end the wait in the
     same transaction, then wake the work; a failed wake is left to the queue and delivery
     recovery. Errors are raised after the rollback for the caller to classify;
     ``WaitNotContinuing`` means another path ended the wait.
+
+    A ``ContinuingWait`` is released with what continued it; a ``CancelingWait`` (any
+    active status, ``continuing`` too) becomes ``canceled``.
 
     The admission resolves connections with the card flag's behaviour whatever the flag
     says: an active wait is continued to the end after the flag is turned off (rollout).
     """
 
     async def release(binding: AgUiRunBinding) -> None:
-        locked = await db.scalar(
-            select(ToolConnectionWait)
-            .where(
-                ToolConnectionWait.id == wait.id,
+        query = select(ToolConnectionWait).where(ToolConnectionWait.id == wait.id)
+        if isinstance(wait, ContinuingWait):
+            query = query.where(
                 ToolConnectionWait.status == "continuing",
                 ToolConnectionWait.lease_token == wait.token,
             )
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
+        else:
+            query = query.where(ToolConnectionWait.status.in_(ACTIVE))
+        locked = await db.scalar(query.with_for_update().execution_options(populate_existing=True))
         if locked is None:
             raise WaitNotContinuing(str(wait.id))
-        locked.status = "released"
-        locked.continuation = "resumed" if parsed.resume else "retry_submitted"
-        locked.continuation_input_id = binding.input_id
-        locked.continuation_run_id = binding.run_id
+        if isinstance(wait, ContinuingWait):
+            locked.status = "released"
+            locked.continuation = "resumed" if parsed.resume else "retry_submitted"
+            locked.continuation_input_id = binding.input_id
+            locked.continuation_run_id = binding.run_id
+        else:
+            locked.status = "canceled"
         locked.lease_until = None
         locked.lease_token = None
         await db.flush()
@@ -145,9 +180,11 @@ async def submit_server_ag_ui_command(
 
 
 __all__ = [
+    "CancelingWait",
     "ContinuingWait",
     "WaitNotContinuing",
     "connection_run_id",
+    "resume_command",
     "retry_command",
     "submit_server_ag_ui_command",
 ]

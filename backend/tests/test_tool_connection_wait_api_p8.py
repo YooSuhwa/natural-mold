@@ -11,13 +11,18 @@ import pytest
 from fastapi import FastAPI, Request
 from httpx import AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.types import interrupt
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime import checkpointer
 from app.authz.org_context import OrgContext
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.snapshot import protect_snapshot
 from app.credentials import connection_requirements as requirements
 from app.dependencies import CurrentUser, get_current_user, get_org_context
+from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
@@ -28,13 +33,16 @@ from app.models.user import User
 from app.rate_limit import limiter
 from app.routers import tool_connection_waits as wait_routes
 from app.schemas.ag_ui_snapshot import AgUiSnapshot
+from app.services import ag_ui_deferred_delivery as delivery
 from app.services import conversation_run_queue_service, conversation_run_service
 from app.services import tool_connection_waits as wait_service
 from app.services.ag_ui_snapshot import load_ag_ui_snapshot
 from app.services.tool_connection_wait_store import set_requirements
+from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
+from tests.test_tool_connection_wait_submission_p10 import _server_run_id
 
 pytestmark = pytest.mark.asyncio
 
@@ -495,24 +503,189 @@ async def _interrupted_run(db: AsyncSession, conversation_id: UUID) -> Conversat
     return run
 
 
-async def test_cancel_refuses_a_checkpoint_wait_it_cannot_end_the_run_of(
-    client: AsyncClient, db: AsyncSession, woken: list[UUID]
-) -> None:
-    """3-A18 is not met by ending only the wait: the run would stay interrupted."""
-    conversation_id = await seed_conversation_with_agent()
-    run = await _interrupted_run(db, conversation_id)
-    wait = await _wait(
-        db, conversation_id, kind="checkpoint", source_run_id=run.id, status="waiting"
+def _auth_interrupt(state: MessagesState) -> dict[str, Any]:
+    interrupt(
+        {
+            "type": "auth_required",
+            "reason": "auth_needed",
+            "items": [
+                {
+                    "resource_type": "mcp_server",
+                    "resource_id": str(UUID(int=7)),
+                    "resource_name": "Docs",
+                    "tool_names": ["search_docs"],
+                    "fixable_by": "me",
+                    "connect": {"kind": "oauth"},
+                }
+            ],
+            "allowed_decisions": ["respond"],
+            "attempt": 1,
+        }
     )
+    return {}
+
+
+async def _paused_on_auth(
+    db: AsyncSession, conversation_id: UUID, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ConversationRun, str, list[UUID]]:
+    """An interrupted web chat run paused on a real ``auth_required`` interrupt; the resume
+    runs the server would launch."""
+    saver = InMemorySaver()
+    monkeypatch.setattr(checkpointer, "_checkpointer", saver)
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)
+    launched: list[UUID] = []
+
+    async def launch(run_id: UUID) -> None:
+        launched.append(run_id)
+
+    monkeypatch.setattr(delivery, "dispatch_ag_ui_run", launch)
+    run = await _interrupted_run(db, conversation_id)
+    graph = (
+        StateGraph(MessagesState)
+        .add_node("guard", _auth_interrupt)
+        .add_edge(START, "guard")
+        .add_edge("guard", END)
+        .compile(checkpointer=saver)
+    )
+    paused = await graph.ainvoke(
+        {"messages": []},
+        {"configurable": run_configurable(str(conversation_id), run.id, TEST_TENANT_ID)},
+    )
+    (asked,) = paused["__interrupt__"]
+    run.interrupt_id = asked.id
+    await db.commit()
+    return run, asked.id, launched
+
+
+async def _resume_children(db: AsyncSession, run_id: UUID) -> list[ConversationRun]:
+    return list(
+        await db.scalars(
+            select(ConversationRun)
+            .where(ConversationRun.parent_run_id == run_id)
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+@pytest.mark.parametrize("status", ["waiting", "verifying", "continuing"])
+async def test_cancel_ends_a_checkpoint_waits_run_with_the_wait(
+    client: AsyncClient,
+    db: AsyncSession,
+    woken: list[UUID],
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+) -> None:
+    """3-A18: the card's "작업 취소" cancels the interrupted run, the way its own cancel
+    answer does (the server sends it under the wait's run ID), and the wait ends canceled
+    in that transaction, a ``continuing`` one too."""
+    conversation_id = await seed_conversation_with_agent()
+    run, asked, launched = await _paused_on_auth(db, conversation_id, monkeypatch)
+    run_id = run.id
+    wait = await _wait(db, conversation_id, kind="checkpoint", source_run_id=run_id, status=status)
+    wait.slots = [{"interrupt_id": asked, "auth_request_id": None, "attempt": 1}]
+    if status == "continuing":
+        wait.lease_token, wait.lease_until = uuid4(), utc_now_naive() + timedelta(seconds=60)
+    await db.commit()
+    wait_id = wait.id
+
+    response = await client.post(_path(conversation_id, wait_id, "cancel"))
+
+    assert (response.status_code, response.json()["status"]) == (200, "canceled")
+    (resumed,) = await _resume_children(db, run_id)
+    assert (resumed.source, resumed.parent_run_id) == ("resume", run_id)
+    assert (resumed.metadata_json or {})["resume_decisions"] == [
+        {"interrupt_id": asked, "kind": "auth_required", "decision": "cancel", "attempt": 1}
+    ]
+    receipt = await db.scalar(
+        select(AgUiCommandReceipt.public_run_id).where(
+            AgUiCommandReceipt.conversation_id == conversation_id
+        )
+    )
+    assert receipt == _server_run_id(wait_id)
+    assert launched == [resumed.id]
+    assert woken == []
+
+    again = await client.post(_path(conversation_id, wait_id, "cancel"))
+    assert (again.status_code, again.json()["status"]) == (200, "canceled")
+    assert len(await _resume_children(db, run_id)) == 1
+
+
+async def test_cancel_of_an_ended_checkpoint_wait_answers_its_state(
+    client: AsyncClient, db: AsyncSession, woken: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """data "API": a checkpoint wait that already ended is answered as it is (200); its run
+    is not canceled."""
+    conversation_id = await seed_conversation_with_agent()
+    run, asked, launched = await _paused_on_auth(db, conversation_id, monkeypatch)
+    run_id = run.id
+    wait = await _wait(
+        db,
+        conversation_id,
+        kind="checkpoint",
+        source_run_id=run_id,
+        status="released",
+        continuation="awaiting_other_slots",
+    )
+    wait.slots = [{"interrupt_id": asked, "auth_request_id": None, "attempt": 1}]
+    await db.commit()
 
     response = await client.post(_path(conversation_id, wait.id, "cancel"))
 
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == wait_service.CHECKPOINT_CANCEL_CODE
-    await db.refresh(wait)
+    assert (response.status_code, response.json()["status"]) == (200, "released")
+    assert await _resume_children(db, run_id) == [] and launched == []
     await db.refresh(run)
-    assert (wait.status, run.status) == ("waiting", "interrupted")
-    assert woken == []
+    assert run.status == "interrupted"
+
+
+async def test_cancel_of_a_checkpoint_wait_whose_run_moved_on_ends_the_wait_only(
+    client: AsyncClient, db: AsyncSession, woken: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The slot's interrupt is no longer pending at its attempt (the run was asked again):
+    nothing is left to cancel in the run, so only the wait ends."""
+    conversation_id = await seed_conversation_with_agent()
+    run, asked, launched = await _paused_on_auth(db, conversation_id, monkeypatch)
+    run_id = run.id
+    wait = await _wait(
+        db, conversation_id, kind="checkpoint", source_run_id=run_id, status="waiting"
+    )
+    wait.slots = [{"interrupt_id": asked, "auth_request_id": None, "attempt": 2}]
+    await db.commit()
+
+    response = await client.post(_path(conversation_id, wait.id, "cancel"))
+
+    assert (response.status_code, response.json()["status"]) == (200, "canceled")
+    assert await _resume_children(db, run_id) == [] and launched == []
+
+
+async def test_cancel_while_the_checkpoint_cannot_be_read_changes_nothing(
+    client: AsyncClient, db: AsyncSession, woken: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run cannot be canceled while its checkpoint is unreadable: 503 to try again, and
+    the wait still waits (ending it alone would leave the run interrupted, 3-A18). The code
+    is the one the run's card answers by cancelling with its own answer (2-A21)."""
+    conversation_id = await seed_conversation_with_agent()
+    run, asked, _launched = await _paused_on_auth(db, conversation_id, monkeypatch)
+    run_id = run.id
+    wait = await _wait(
+        db, conversation_id, kind="checkpoint", source_run_id=run_id, status="waiting"
+    )
+    wait.slots = [{"interrupt_id": asked, "auth_request_id": None, "attempt": 1}]
+    await db.commit()
+
+    def unavailable() -> Any:
+        raise ConnectionError("checkpoint store down")
+
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", unavailable)
+
+    response = await client.post(_path(conversation_id, wait.id, "cancel"))
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == (
+        "TOOL_CONNECTION_WAIT_CHECKPOINT_CANCEL_UNAVAILABLE"
+    )
+    await db.refresh(wait)
+    assert wait.status == "waiting"
+    assert await _resume_children(db, run_id) == []
 
 
 async def test_cancel_with_an_archived_agent_ends_a_checkpoint_wait_only(
@@ -580,6 +753,7 @@ async def test_the_snapshot_lists_the_viewers_current_and_recent_waits(
                 requirements.to_public(item, viewer_user_id=TEST_USER_ID, can_view_config=False)
             ],
             "checkRequested": False,
+            "slots": [],
         },
         {
             "waitId": str(recent.id),
@@ -592,6 +766,7 @@ async def test_the_snapshot_lists_the_viewers_current_and_recent_waits(
             "continuationRunId": None,
             "requirements": [],
             "checkRequested": False,
+            "slots": [],
         },
     ]
     assert "subject_user_id" not in listed[0]["requirements"][0]

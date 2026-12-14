@@ -68654,7 +68654,7 @@
     },
     "SnapshotConnectionWait": {
       "additionalProperties": false,
-      "description": "One of the viewer's own connection waits (2-7). ``source_run_id`` is the failed or\ninterrupted run of a retry or checkpoint wait, null for an input wait.\n``check_requested`` is the wait GET's: a check was ever asked for (``check_seq > 0``).\nA retry wait the user's own retry ended is ``superseded`` with ``continuation``\n``retry_submitted``; one superseded any other way has no continuation.",
+      "description": "One of the viewer's own connection waits (2-7). ``source_run_id`` is the failed or\ninterrupted run of a retry or checkpoint wait, null for an input wait.\n``check_requested`` is the wait GET's: a check was ever asked for (``check_seq > 0``).\nA retry wait the user's own retry ended is ``superseded`` with ``continuation``\n``retry_submitted``; one superseded any other way has no continuation. ``slots`` are a\ncheckpoint wait's auth interrupts, by which the run's card registers its retry when\nthe wait awaits the other answers (3-2); empty for an input or retry wait.",
       "properties": {
         "checkRequested": {
           "default": false,
@@ -68713,6 +68713,13 @@
           "title": "Requirements",
           "type": "array"
         },
+        "slots": {
+          "items": {
+            "$ref": "#/components/schemas/SnapshotConnectionWaitSlot"
+          },
+          "title": "Slots",
+          "type": "array"
+        },
         "sourceRunId": {
           "anyOf": [
             {
@@ -68743,6 +68750,37 @@
         "status"
       ],
       "title": "SnapshotConnectionWait",
+      "type": "object"
+    },
+    "SnapshotConnectionWaitSlot": {
+      "additionalProperties": false,
+      "description": "A checkpoint wait's auth interrupt at the attempt the wait holds (3-1).",
+      "properties": {
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "authRequestId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Authrequestid"
+        },
+        "interruptId": {
+          "title": "Interruptid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "interruptId",
+        "attempt"
+      ],
+      "title": "SnapshotConnectionWaitSlot",
       "type": "object"
     },
     "SnapshotQuotaStop": {

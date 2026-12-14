@@ -1,33 +1,52 @@
 """Create the wait that holds a chat request until its tool connection is in place.
 
 The start stage (2-2) waits the new pending input; the worker stage (2-3) waits the failed
-input the server retries. A new wait is ``verifying`` and due now (2-A30): a connection
-finished in another tab while the request was being saved found no row to wake, so the
-first check resolves it.
+input the server retries; an interrupted run's pending ``auth_required`` interrupts wait
+for the server's resume (3-1). A new wait is ``verifying`` and due now (2-A30): a
+connection finished in another tab while the request was being saved found no row to
+wake, so the first check resolves it. A checkpoint wait's first check does not resume
+its run unless a check was asked for since (``finish_check``).
 """
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
 from fastapi import Request
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import QueryParams
 
+from app.agent_runtime.memory_paths import origin_run, origin_run_path
+from app.authz.conversation_run_scope import owned_run_predicate
 from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
+from app.authz.scoping import private_scope_predicate
+from app.conversation_gate.decisions import GateRejected
 from app.credentials import connection_requirements as requirements
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
+from app.database import async_session, tenant_session
+from app.exceptions import ConflictError
+from app.models.conversation import (
+    AGENT_BUILDER_SOURCE,
+    INDEPENDENT_JOB_SOURCE,
+    ROOM_SOURCE,
+    Conversation,
+)
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
-from app.models.tool_connection_wait import ToolConnectionWait
+from app.models.credential import Credential
+from app.models.tool_connection_wait import ACTIVE, ToolConnectionWait
+from app.services.ag_ui_pending_checkpoint import read_pending_checkpoint
 from app.services.ag_ui_retry import retry_eligible
 from app.services.ag_ui_start_input import RETRY_REQUEST_PREFIX
-from app.services.tool_connection_wait_store import set_requirements
+from app.services.conversation_continuation_gate import require_unprotected_resume
+from app.services.tool_connection_wait_store import credential_ids, set_requirements
+
+logger = logging.getLogger(__name__)
 
 CONNECTION_WAIT_HEADER: Final = "X-Moldy-Connection-Wait"
 """The browser's ``1`` says it shows a wait card for a start that waits (2-2, 2-A8c). The
@@ -55,9 +74,10 @@ def _new_wait(
     context: OrgContext,
     conversation_id: uuid.UUID,
     agent_id: uuid.UUID,
-    target_kind: Literal["input", "retry"],
-    input_id: uuid.UUID,
+    target_kind: Literal["input", "retry", "checkpoint"],
+    input_id: uuid.UUID | None,
     source_run_id: uuid.UUID | None = None,
+    slots: list[dict[str, Any]] | None = None,
 ) -> ToolConnectionWait:
     return ToolConnectionWait(
         id=uuid.uuid4(),
@@ -69,6 +89,7 @@ def _new_wait(
         target_kind=target_kind,
         input_id=input_id,
         source_run_id=source_run_id,
+        slots=slots,
         status="verifying",
         available_at=utc_now_naive(),
     )
@@ -144,6 +165,7 @@ class _RetryTarget:
     input_id: uuid.UUID
     source_run_id: uuid.UUID
     target_kind: str = "retry"
+    slots: tuple[dict[str, Any], ...] = ()
 
 
 async def open_retry_wait(
@@ -230,11 +252,211 @@ async def open_run_retry_wait(
     )
 
 
+async def open_checkpoint_wait(
+    db: AsyncSession, *, context: OrgContext, conversation: Conversation, run: ConversationRun
+) -> uuid.UUID | None:
+    """3-1: one checkpoint wait for the interrupted ``run``'s pending ``auth_required``
+    interrupts (3-A2), in the caller's transaction, which holds ``conversation`` locked.
+
+    Only a web chat run of the AG-UI chat router or one of its resume runs: the run's
+    source is ``chat`` or ``resume`` and its resume chain starts with a ``chat`` run whose
+    path is chat (``origin_run_path``: no origin or ``CHAT``, no API or schedule link), so
+    a run resumed once that loses its connection again waits again (3-A12). A protected
+    conversation (``require_unprotected_resume``) waits for nothing (3-A11). Each auth
+    interrupt is a slot (``interrupt_id``, ``auth_request_id``, ``attempt``); its items
+    are the requirements, each checkable by its resource, or no wait at all (the check
+    could only resolve it unchecked and resume into the same refusal). The run's active
+    wait, when it has one, takes the new slots and requirements instead of a second wait.
+    Returns the wait's id, else ``None`` (the card answers the interrupt itself)."""
+    if run.source not in ("chat", "resume") or conversation.agent_id is None:
+        return None
+    try:
+        first = await origin_run(db, run)
+        if first is None or first.source != "chat" or await origin_run_path(db, run) != "chat":
+            return None
+        await require_unprotected_resume(db, conversation, context, run)
+    except (GateRejected, ConflictError):
+        return None
+    pending = await read_pending_checkpoint(
+        db, conversation=conversation, context=context, parent_run=run
+    )
+    if pending is None:
+        return None
+    slots: list[dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
+    for interrupt in pending.interrupts:
+        if pending.native_kinds.get(interrupt["id"]) != "auth_required":
+            continue
+        value = interrupt["value"]
+        reason = value.get("reason")
+        found = [
+            requirements.from_guard_item(
+                item,
+                requester_user_id=context.user_id,
+                reason=reason if isinstance(reason, str) else None,
+            )
+            for item in value.get("items") or ()
+            if isinstance(item, Mapping)
+        ]
+        if not found or not all(item["resource"]["id"] for item in found):
+            return None
+        slots.append(
+            {
+                "interrupt_id": interrupt["id"],
+                "auth_request_id": value.get("auth_request_id"),
+                "attempt": value.get("attempt", 1),
+            }
+        )
+        items = requirements.merged(items, found)
+    if not slots:
+        return None
+    wait = await db.scalar(
+        select(ToolConnectionWait)
+        .where(
+            ToolConnectionWait.target_kind == "checkpoint",
+            ToolConnectionWait.source_run_id == run.id,
+            ToolConnectionWait.status.in_(ACTIVE),
+            ToolConnectionWait.tenant_id == context.tenant_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    changed = await _changed_since_start(db, context=context, run=run, items=items)
+    if wait is not None:
+        wait.slots = slots
+        await set_requirements(db, wait, items)
+        if changed:
+            wait.check_seq = max(wait.check_seq, 1)
+        await db.flush()
+        return wait.id
+    wait = _new_wait(
+        context=context,
+        conversation_id=conversation.id,
+        agent_id=conversation.agent_id,
+        target_kind="checkpoint",
+        input_id=None,
+        source_run_id=run.id,
+        slots=slots,
+    )
+    if changed:
+        wait.check_seq = 1
+    return (await _add(db, wait, items)).id
+
+
+async def _changed_since_start(
+    db: AsyncSession,
+    *,
+    context: OrgContext,
+    run: ConversationRun,
+    items: Sequence[Mapping[str, Any]],
+) -> bool:
+    """Whether a credential the requirements name, or one of the requester's own, changed
+    after the refused ``run`` started (``connection_revision``). A change committed between
+    the refusal and this recording asked for a check of no wait (D6), so it counts as the
+    check request that lets the first check resume (``finish_check``); the next run starts
+    after the change, so a repeat refusal records a wait with no such change."""
+    started = run.started_at or run.created_at
+    named = credential_ids(items)
+    whose = Credential.user_id == context.user_id
+    found = await db.scalar(
+        select(Credential.id)
+        .where(
+            Credential.tenant_id == context.tenant_id,
+            or_(Credential.id.in_(named), whose) if named else whose,
+            Credential.updated_at > started,
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
+async def record_checkpoint_wait(run_id: uuid.UUID, context: OrgContext) -> uuid.UUID | None:
+    """3-1 once the run's ``interrupted`` state committed, beside its approval recording, in
+    a session of its own: with the wait, runtime and card flags, the run waits for the
+    server's resume (``open_checkpoint_wait``) under the conversation lock, unless a later
+    run or the run's resume came first. A Room run, an independent job or a builder chat
+    does not wait. Best effort: a failure is logged, and the card answers the interrupt
+    itself as before the wait."""
+    if (
+        not requirements.wait_enabled()
+        or not requirements.runtime_enabled()
+        or isinstance(context, RoomExecutionContext)
+    ):
+        return None
+    try:
+        async with tenant_session(context, maker=async_session) as db:
+            target = (
+                await db.execute(
+                    select(Conversation.id, Conversation.source, ConversationRun.created_at)
+                    .join(ConversationRun, Conversation.id == ConversationRun.conversation_id)
+                    .where(
+                        ConversationRun.id == run_id,
+                        ConversationRun.status == "interrupted",
+                        private_scope_predicate(Conversation, context),
+                        private_scope_predicate(ConversationRun, context),
+                    )
+                )
+            ).one_or_none()
+            if target is None or target.source in (
+                ROOM_SOURCE,
+                INDEPENDENT_JOB_SOURCE,
+                AGENT_BUILDER_SOURCE,
+            ):
+                return None
+            conversation = await db.scalar(
+                select(Conversation)
+                .where(
+                    Conversation.id == target.id,
+                    Conversation.source == target.source,
+                    private_scope_predicate(Conversation, context),
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if conversation is None:
+                return None
+            successor = await db.scalar(
+                select(ConversationRun.id)
+                .where(
+                    ConversationRun.conversation_id == conversation.id,
+                    owned_run_predicate(context),
+                    ConversationRun.id != run_id,
+                    or_(
+                        ConversationRun.parent_run_id == run_id,
+                        ConversationRun.created_at >= target.created_at,
+                    ),
+                )
+                .limit(1)
+            )
+            run = await db.scalar(
+                select(ConversationRun)
+                .where(
+                    ConversationRun.id == run_id,
+                    ConversationRun.conversation_id == conversation.id,
+                    ConversationRun.status == "interrupted",
+                    private_scope_predicate(ConversationRun, context),
+                )
+                .execution_options(populate_existing=True)
+            )
+            if successor is not None or run is None:
+                return None
+            wait_id = await open_checkpoint_wait(
+                db, context=context, conversation=conversation, run=run
+            )
+            await db.commit()
+            return wait_id
+    except Exception:
+        logger.exception("tool connection checkpoint wait recording failed run_id=%s", run_id)
+        return None
+
+
 __all__ = [
     "CONNECTION_WAIT_HEADER",
     "CONNECTION_WAIT_QUERY",
     "connection_wait_requested",
+    "open_checkpoint_wait",
     "open_input_wait",
     "open_retry_wait",
     "open_run_retry_wait",
+    "record_checkpoint_wait",
 ]

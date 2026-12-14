@@ -6,7 +6,9 @@ and ``verifying`` waits whose lease is free or run out; ``continuing`` waits are
 cleaned (their submission decides). An expired wait becomes ``expired``: an input wait
 also cancels its pending input through the input-cancel path, so the card puts the sent
 text back. A wait whose target ended, protection included, or whose user lost the
-membership (the job's steps 1 and 2) becomes ``superseded``.
+membership (the job's steps 1 and 2) becomes ``superseded``: a checkpoint wait also when
+its run was resumed or ended another way (the inbox, the user's own answer). An expired
+checkpoint wait ends alone; its run stays interrupted for the card.
 
 Lock order (2-5): the expiry and the rollback take the conversation execution lock
 before the wait row; a target that ended is settled on the wait row alone. When the
@@ -18,10 +20,11 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final
+from typing import Any, Final
 
 from fastapi import HTTPException
 from sqlalchemy import ColumnElement, Text, and_, cast, exists, func, or_, select
@@ -73,10 +76,12 @@ def _published(dialect: str) -> ColumnElement[bool]:
 def _target_gone(dialect: str) -> ColumnElement[bool]:
     """A cheap filter of the job's steps 1 and 2 (``end_wait`` decides with the same
     ``resolve_conversation_actor`` and ``worker.target_open``): the input left the queue, a
-    run follows the failed one, the conversation changed agent or is protected, or the
-    user's membership is gone. Protected is ``queue_admission_policy``'s rule: the input's
-    admission pin, or a standard web chat in a company whose web input policy is published
-    (since the wait began, 2-A19b).
+    run follows the failed one, a checkpoint wait's run is no longer interrupted or has a
+    resume, the conversation changed agent or is protected, or the user's membership is
+    gone. Protected is ``queue_admission_policy``'s rule: the input's admission pin, or a
+    standard web chat in a company whose web input policy is published (since the wait
+    began, 2-A19b); a checkpoint wait's web chat has no input, the conversation and its
+    agent are the chat (``require_unprotected_resume``).
 
     PostgreSQL may run an EXISTS once for all waits (a hashed subplan, without the wait's
     own values); tables tied to each other only through the wait, or joined to each other
@@ -95,12 +100,7 @@ def _target_gone(dialect: str) -> ColumnElement[bool]:
         ConversationRunInput.id == ToolConnectionWait.input_id,
         ConversationRunInput.admission_policy_snapshot["mode"].as_string() != "off",
     )
-    web_protected = and_(
-        exists_per_row(
-            ConversationRunInput.id == ToolConnectionWait.input_id,
-            ConversationRunInput.source == "chat",
-            ConversationRunInput.agent_id == ToolConnectionWait.agent_id,
-        ),
+    web_chat = and_(
         exists_per_row(
             Agent.id == ToolConnectionWait.agent_id,
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
@@ -110,6 +110,24 @@ def _target_gone(dialect: str) -> ColumnElement[bool]:
             Conversation.source.in_(("draft", "ui")),
         ),
         exists_per_row(Tenant.id == ToolConnectionWait.tenant_id, _published(dialect)),
+    )
+    web_protected = and_(
+        exists_per_row(
+            ConversationRunInput.id == ToolConnectionWait.input_id,
+            ConversationRunInput.source == "chat",
+            ConversationRunInput.agent_id == ToolConnectionWait.agent_id,
+        ),
+        web_chat,
+    )
+    run_ended = or_(
+        ~exists_per_row(
+            ConversationRun.id == ToolConnectionWait.source_run_id,
+            ConversationRun.status == "interrupted",
+        ),
+        exists_per_row(
+            ConversationRun.parent_run_id == ToolConnectionWait.source_run_id,
+            ConversationRun.source == "resume",
+        ),
     )
     source = aliased(ConversationRun)
     newer = aliased(ConversationRun)
@@ -135,6 +153,10 @@ def _target_gone(dialect: str) -> ColumnElement[bool]:
             ToolConnectionWait.target_kind != "checkpoint",
             or_(~same_agent, pinned, web_protected),
         ),
+        and_(
+            ToolConnectionWait.target_kind == "checkpoint",
+            or_(run_ended, ~same_agent, web_chat),
+        ),
         ~private_actor_current_rows(ToolConnectionWait),
     )
 
@@ -159,6 +181,7 @@ class EndingWait:
     input_id: uuid.UUID | None
     source_run_id: uuid.UUID | None
     expired: bool
+    slots: tuple[dict[str, Any], ...] = ()
 
 
 async def cleanup_candidates(
@@ -174,6 +197,7 @@ async def cleanup_candidates(
             ToolConnectionWait.input_id,
             ToolConnectionWait.source_run_id,
             ToolConnectionWait.expires_at,
+            ToolConnectionWait.slots,
         )
         .where(
             ToolConnectionWait.tenant_id == tenant_id,
@@ -185,9 +209,17 @@ async def cleanup_candidates(
     await db.rollback()
     return [
         EndingWait(
-            wait_id, tenant_id, user_id, conversation_id, kind, input_id, run_id, ends <= now
+            wait_id,
+            tenant_id,
+            user_id,
+            conversation_id,
+            kind,
+            input_id,
+            run_id,
+            ends <= now,
+            tuple(dict(slot) for slot in slots or () if isinstance(slot, Mapping)),
         )
-        for wait_id, user_id, conversation_id, kind, input_id, run_id, ends in rows.tuples()
+        for wait_id, user_id, conversation_id, kind, input_id, run_id, ends, slots in rows.tuples()
     ]
 
 

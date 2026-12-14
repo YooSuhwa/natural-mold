@@ -673,15 +673,35 @@ async def test_check_requests_keep_the_sixty_second_submission_spacing(
     assert await worker.claim_due_waits(db, TEST_TENANT_ID) == []
 
 
-async def test_a_checkpoint_wait_is_not_submitted_before_stage_three(
+async def test_a_checkpoint_wait_whose_run_moved_on_ends_superseded_unsent(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The checkpoint resume comes with P15; the stage 2 job leaves it alone."""
+    """3-2: the run the wait was recorded for is not the conversation's interrupted run any
+    more (here it ended failed), so the server resumes nothing and the wait ends superseded."""
     conversation_id = await seed_conversation_with_agent()
     calls = _raising(monkeypatch, AssertionError("not submitted"))
+    _, run_id = await _failed(db, conversation_id)
+    conversation = await db.get_one(Conversation, conversation_id)
+    token = uuid4()
+    wait = ToolConnectionWait(
+        tenant_id=TEST_TENANT_ID,
+        org_id=TEST_ORG_ID,
+        conversation_id=conversation_id,
+        agent_id=conversation.agent_id,
+        user_id=TEST_USER_ID,
+        target_kind="checkpoint",
+        source_run_id=run_id,
+        slots=[{"interrupt_id": "auth-1", "auth_request_id": None, "attempt": 1}],
+        requirements=[],
+        status="continuing",
+        lease_token=token,
+        lease_until=utc_now_naive() + timedelta(seconds=60),
+    )
+    db.add(wait)
+    await db.commit()
     claimed = worker.ClaimedWait(
-        id=UUID(int=1),
-        token=UUID(int=2),
+        id=wait.id,
+        token=token,
         seq=0,
         status="continuing",
         target_kind="checkpoint",
@@ -689,11 +709,14 @@ async def test_a_checkpoint_wait_is_not_submitted_before_stage_three(
         conversation_id=conversation_id,
         user_id=TEST_USER_ID,
         input_id=None,
-        source_run_id=UUID(int=3),
+        source_run_id=run_id,
         requirements=(),
+        slots=tuple(wait.slots or ()),
     )
 
-    await worker.submit_continuation(db, OWNER, claimed, claimed.token)
+    await worker.submit_continuation(db, OWNER, claimed, token)
 
     assert calls == []
     assert await db.scalar(select(func.count()).select_from(AgUiCommandReceipt)) == 0
+    done = await _reload(db, wait)
+    assert (done.status, done.lease_token) == ("superseded", None)

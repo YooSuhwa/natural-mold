@@ -131,6 +131,7 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_tool_connection_wait_submission_concurrency.py",
     "tests/integration/test_tool_connection_wait_creation_pg.py",
     "tests/integration/test_tool_connection_wait_cleanup_plan_pg.py",
+    "tests/integration/test_tool_connection_wait_checkpoint_pg.py",
     "tests/integration/test_skill_connection_wait_pg.py",
     "tests/integration/test_tool_receipt_auth_rejected_migration.py",
 )

@@ -96,6 +96,8 @@ agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	room is not None	roo
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	room is not None and kind == 'provider'	room-runtime
 agent_runtime/lease_snapshot_backend.py	LeaseSnapshotBackend.__init__	room_context is None	room-sandbox
 agent_runtime/mcp_auth_context.py	McpAuthContext.from_config	config.get('run_source')	credential
+agent_runtime/mcp_auth_context.py	_stored_attempts	current.source != 'resume' or current.parent_run_id is None	credential
+agent_runtime/mcp_auth_context.py	_stored_run	run is None or conversation is None or tenant is None or (not context.server_id) or (context.run_source == 'trigger') or (not runtime_enabled())	credential
 agent_runtime/mcp_auth_context.py	budget_scope	context.conversation_id and context.run_source != 'trigger'	credential
 agent_runtime/memory_paths.py	<module>	RunPath = Literal['chat', 'trigger', 'api', 'channel', 'subagent', 'workflow']	origin
 agent_runtime/memory_paths.py	<module>	_ACCESS: Final[dict[str, MemoryPathAccess]] = {'chat': MemoryPathAccess(True, True, True, True), 'trigger': MemoryPathAccess(False, True, True, False), 'api': MemoryPathAccess(False, False, False, False), 'channel': MemoryPathAccess(False, False, False, False), 'subagent': MemoryPathAccess(False, False, False, False), 'workflow': MemoryPathAccess(False, True, False, False)}	no-personal
@@ -2523,10 +2525,17 @@ services/share_service.py	load_share_with_conversation_and_agent	conversation is
 services/share_service.py	load_share_with_conversation_and_agent	conversation.source == INDEPENDENT_JOB_SOURCE	no-share
 services/skill_builder_service.py	attach_chat_runtime	Conversation.source != ROOM_SOURCE	panel
 services/tool_connection_wait_cleanup.py	_target_gone	Conversation.source.in_(('draft', 'ui'))	web
+services/tool_connection_wait_cleanup.py	_target_gone	ConversationRun.source == 'resume'	web
 services/tool_connection_wait_cleanup.py	_target_gone	ConversationRunInput.source == 'chat'	web
+services/tool_connection_wait_open.py	open_checkpoint_wait	first is None or first.source != 'chat' or await origin_run_path(db, run) != 'chat'	mapper
+services/tool_connection_wait_open.py	open_checkpoint_wait	run.source not in ('chat', 'resume') or conversation.agent_id is None	mapper
 services/tool_connection_wait_open.py	open_retry_wait	agent_id is None or not requirements.wait_enabled() or (not requirements.waitable(items)) or (conversation_source in (ROOM_SOURCE, INDEPENDENT_JOB_SOURCE)) or isinstance(context, RoomExecutionContext) or await _user_retry(db, conversation_id, input_id) or await _rolled_back(db, input_id) or (not await retry_eligible(db, context=context, conversation_id=conversation_id, agent_id=agent_id, input_id=input_id))	private-write
+services/tool_connection_wait_open.py	record_checkpoint_wait	Conversation.source == target.source	private-write
+services/tool_connection_wait_open.py	record_checkpoint_wait	not requirements.wait_enabled() or not requirements.runtime_enabled() or isinstance(context, RoomExecutionContext)	private-write
+services/tool_connection_wait_open.py	record_checkpoint_wait	target is None or target.source in (ROOM_SOURCE, INDEPENDENT_JOB_SOURCE, AGENT_BUILDER_SOURCE)	private-write
 services/tool_connection_wait_worker.py	_current_links	load_execution_conversation(db, conversation_id, context)	room-proof
 services/tool_connection_wait_worker.py	_current_links	source=AgentRunSource.CHAT	origin
+services/tool_connection_waits.py	snapshot_waits	ConversationRun.source == 'resume'	private-read
 services/trace_debug_spans.py	source_from_events	public_source if isinstance(public_source, str) else 'chat'	display-label
 services/trace_debug_spans.py	source_from_events	return 'chat'	display-label
 services/trace_storage.py	get_readable_conversation_traces	conversation.source != INDEPENDENT_JOB_SOURCE	private-read

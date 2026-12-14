@@ -128,6 +128,7 @@ async def accept_ag_ui_command(
                     request=request,
                     entries=run_input.resume,
                     admission=admission,
+                    audit_metadata=audit_metadata,
                 )
             else:
                 if checked:
