@@ -179,7 +179,7 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
       {activeSheet && columnCount > 0 ? (
         <div className="overflow-auto">
           <table className="w-full border-collapse text-left text-xs">
-            <thead className="bg-muted text-center font-mono text-[11px] text-muted-foreground">
+            <thead className="bg-muted text-center font-mono text-xs text-muted-foreground">
               <tr>
                 <th aria-hidden="true" />
                 {columnIndexes.map((i) => (
@@ -194,7 +194,7 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
                 <tr key={`${activeSheet.name}-${rowIndex}`} className="border-b border-border/40">
                   <th
                     scope="row"
-                    className="w-8 border border-border/60 bg-muted px-1 text-center font-mono text-[11px] font-medium text-muted-foreground"
+                    className="w-8 border border-border/60 bg-muted px-1 text-center font-mono text-xs font-medium text-muted-foreground"
                   >
                     {activeSheet.firstRow + rowIndex}
                   </th>
