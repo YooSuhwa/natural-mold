@@ -351,3 +351,105 @@ async def test_mixed_receipts_and_messages_choose_one_complete_source(
     assert (result.prompt_tokens, result.completion_tokens, result.estimated_cost) == (6, 4, 0.50)
     await writer().recover()
     assert list((await totals()).values()) == [(2, 6, 4, Decimal("0.50"))]
+
+
+@pytest.mark.parametrize(
+    "followup",
+    ["cancelled", "replay", "unreported", "paid", "live", "baseline", "fresh_values", "takeover"],
+)
+async def test_checkpoint_usage_is_not_a_second_charge(
+    monkeypatch: pytest.MonkeyPatch, followup: str
+) -> None:
+    from contextlib import nullcontext
+
+    from app.agent_runtime.agent_stream_hooks import _hook_result_from_usage
+    from app.agent_runtime.langgraph_streaming import stream_agent_response_langgraph
+    from app.agent_runtime.recovery_stream import RecoveryStreamCursor, continue_protocol_delivery
+    from tests.agent_runtime.langgraph_streaming_fixtures import ProtocolAgent, sse_payload
+
+    cb = await _callback(monkeypatch)
+    assert cb.ctx is not None
+    previous = AIMessage(
+        id="old",
+        content="prior answer",
+        usage_metadata={"input_tokens": 3, "output_tokens": 2, "total_tokens": 5},
+    )
+    await cb.on_llm_end(LLMResult(generations=[[ChatGeneration(message=previous)]]), run_id=uuid4())
+    await writer().recover()
+    assert list((await totals()).values()) == [(1, 3, 2, Decimal("0.25"))]
+
+    cb.sink.clear()
+    cb.ctx.request_id = str(uuid4())
+    history = [previous.model_dump()]
+    if followup not in {"baseline", "takeover"}:
+        history.append({"type": "human", "content": "follow up"})
+    if followup == "fresh_values":
+        history.append({**previous.model_dump(), "id": "new"})
+    metrics = (
+        RunMetricsAccumulator(started_at=None, baseline_message_identities=[((), "old")])
+        if followup == "baseline"
+        else None
+    )
+    events = [
+        {
+            "type": "event",
+            "method": "values",
+            "params": {"namespace": [], "data": {"messages": history}},
+            "seq": 1,
+        }
+    ]
+    if followup == "live":
+        events.append(
+            {
+                "type": "event",
+                "method": "messages",
+                "params": {"namespace": [], "data": {**previous.model_dump(), "id": "new"}},
+                "seq": 2,
+            }
+        )
+    cursor = RecoveryStreamCursor.from_events("second", "two-turns", [])
+    with continue_protocol_delivery(cursor) if followup == "takeover" else nullcontext():
+        chunks = [
+            chunk
+            async for chunk in stream_agent_response_langgraph(
+                ProtocolAgent(events),
+                {"messages": []},
+                {"configurable": {"thread_id": "two-turns"}},
+                cost_per_input_token=0.05,
+                cost_per_output_token=0.05,
+                usage_sink=cb.sink,
+                run_id="second",
+                run_metrics=metrics,
+            )
+        ]
+    assert any("prior answer" in chunk for chunk in chunks)
+    if followup in {"cancelled", "paid", "unreported"}:
+        run = uuid4()
+        await cb.on_chat_model_start({}, [[]], run_id=run)
+        if followup == "cancelled":
+            await cb.on_llm_error(asyncio.CancelledError(), run_id=run)
+        else:
+            message = (
+                previous.model_copy(update={"id": "new"})
+                if followup == "paid"
+                else AIMessage("no usage")
+            )
+            await cb.on_llm_end(
+                LLMResult(generations=[[ChatGeneration(message=message)]]), run_id=run
+            )
+    await spend_hook.SpendHook().async_post_call_hook(cb.ctx, _hook_result_from_usage(0, cb.sink))
+    await writer().recover()
+    count = 2 if followup in {"live", "paid", "fresh_values"} else 1
+    assert list((await totals()).values()) == [
+        (count, 3 * count, 2 * count, Decimal("0.25") * count)
+    ]
+    payloads = [sse_payload(chunk) for chunk in chunks]
+    projected = [
+        event["params"]["data"]["payload"]["assistant_msg_id"]
+        for event in payloads
+        if event["method"] == "custom" and event["params"]["data"].get("name") == "usage"
+    ]
+    if followup == "takeover":
+        assert projected == ["old"]
+    else:
+        assert projected == (["new"] if followup in {"live", "fresh_values"} else [])

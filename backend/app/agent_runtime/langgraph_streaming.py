@@ -141,6 +141,25 @@ async def stream_agent_response_langgraph(
         event: StoredProtocolEvent, *, finish: bool = False
     ) -> StoredProtocolEvent | None:
         nonlocal first_token_at, side_effect_seq
+        # Values can replay a prior paid answer before this turn has any usage.
+        # Scope only the usage projection, keeping the full state for delivery.
+        if (
+            event["method"] == "values"
+            and isinstance(data := event["data"], dict)
+            and isinstance(messages := data.get("messages"), list)
+        ):
+            current = current_turn_messages(messages)
+            if run_metrics is not None:
+                scope = tuple(event["namespace"])
+                current = [
+                    msg
+                    for msg in current
+                    if not isinstance(msg, dict)
+                    or not run_metrics.is_baseline_message(
+                        scope, msg.get("id") or msg.get("assistant_msg_id")
+                    )
+                ]
+            event = {**event, "data": {**data, "messages": current}}
         if first_token_at is None and event_has_model_content(
             event, bounded_usage=output_policy is not None
         ):
@@ -149,7 +168,8 @@ async def stream_agent_response_langgraph(
             event,
             next_seq=side_effect_seq,
             seen_keys=set() if finish else usage_keys(tuple(event["namespace"])),
-            usage_sink=usage_sink,
+            # The takeover worker has only its own physical call receipts.
+            usage_sink=None if continuation and event["method"] == "values" else usage_sink,
             cost_per_input_token=cost_per_input_token,
             cost_per_output_token=cost_per_output_token,
             started_at=stream_started_at,

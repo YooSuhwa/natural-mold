@@ -127,6 +127,12 @@ class RunMetricsAccumulator:
         self._baseline_message_identities.update(message_ids)
         self.baseline_completed_tool_call_source_identities = frozenset(completed_tools)
 
+    def is_baseline_message(self, namespace: tuple[str, ...], message_id: object) -> bool:
+        return (
+            isinstance(message_id, str)
+            and (namespace, message_id) in self._baseline_message_identities
+        )
+
     def protect_producer_metrics(self) -> None:
         """Persist only bounded measurements and omit unchecked activity identifiers."""
         self._protected = True
@@ -235,11 +241,7 @@ class RunMetricsAccumulator:
         for message in protocol_message_mappings(event, bounded_usage=self._protected):
             message_id = text_value(message.get("id") or message.get("assistant_msg_id"))
             usage = usage_mapping(message)
-            possible_identity = (namespace, message_id) if message_id is not None else None
-            if (
-                possible_identity is not None
-                and possible_identity in self._baseline_message_identities
-            ):
+            if self.is_baseline_message(namespace, message_id):
                 continue
             if (
                 self._first_token_at is None
