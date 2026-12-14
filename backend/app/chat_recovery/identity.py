@@ -115,6 +115,7 @@ _SEPARATE_FIELDS = frozenset(
         "recalled_memories",
         "steer_store",
         "connection_requirements",
+        "conversation_run_id",
     }
 )
 

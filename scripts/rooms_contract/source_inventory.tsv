@@ -369,6 +369,7 @@ agent_runtime/subagents.py	build_subagents_config	links and parent_cfg.run_path 
 agent_runtime/subagents.py	build_subagents_config	run_path='subagent'	mapper
 agent_runtime/tool_factory.py	create_tool_for_runtime	_build_current_datetime_tool(RoomClockTool)	switch
 agent_runtime/tool_factory.py	create_tool_for_runtime	is_room_clock_config(tool_config)	switch
+agent_runtime/tool_manifest.py	pins_new_manifest	bool(settings.tool_manifest_prompt_enabled) and source != 'resume' and (stored_manifest(metadata) is None)	room-lineage
 agent_runtime/tools/memory.py	build_memory_tools	is_trigger_mode or run_path == 'trigger'	no-personal
 agent_runtime/tools/memory.py	build_memory_tools	run_path='chat'	no-personal
 agent_runtime/tools/memory.py	build_memory_tools	user_uuid is None or isinstance(context, RoomExecutionContext)	no-personal

@@ -95,6 +95,23 @@ def test_room_control_fields_preserve_existing_chat_recovery_pins(
     assert recovery_runtime_digest(replace(cfg, room_resume_signature=b"worker receipt")) is None
 
 
+def test_the_api_conversation_run_field_preserves_existing_chat_recovery_pins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run pinned before ``conversation_run_id`` existed keeps its pin, whatever the
+    field holds (the Agent API path sets it for its tool information block)."""
+    cfg = _config()
+    with monkeypatch.context() as legacy:
+        legacy.setattr(
+            identity,
+            "fields",
+            lambda config: [item for item in fields(config) if item.name != "conversation_run_id"],
+        )
+        old_pin = recovery_runtime_digest(cfg)
+    assert old_pin is not None and recovery_runtime_digest(cfg) == old_pin
+    assert recovery_runtime_digest(replace(cfg, conversation_run_id=str(uuid.uuid4()))) == old_pin
+
+
 def test_config_pin_tracks_effective_authority_and_ignores_the_resume_cursor() -> None:
     cfg = _config()
     original = recovery_runtime_digest(cfg)

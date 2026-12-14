@@ -146,6 +146,9 @@ class AgentConfig:
         default_factory=list, kw_only=True, repr=False
     )
     """Collect mode (2-2): the required connections a start waits for (internal form)."""
+    conversation_run_id: str | None = field(default=None, kw_only=True, repr=False)
+    """The ``ConversationRun`` a run pins its tool information block on when the run id it
+    is prepared under is another one (an Agent API run's public id)."""
 
     @property
     def room_execution(self) -> RoomExecutionContext | None:

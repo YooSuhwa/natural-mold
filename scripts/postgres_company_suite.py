@@ -134,6 +134,7 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_tool_connection_wait_checkpoint_pg.py",
     "tests/integration/test_skill_connection_wait_pg.py",
     "tests/integration/test_tool_receipt_auth_rejected_migration.py",
+    "tests/integration/test_tool_manifest_pin_pg.py",
 )
 COMPANY_ADMINISTRATION_LEGACY_NODES: Final[tuple[str, ...]] = (
     "tests/authz/test_org_catalog_invitation_integration.py"

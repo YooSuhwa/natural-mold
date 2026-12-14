@@ -719,6 +719,12 @@
           "default": "value:_HAS_DEFAULT_FACTORY_CLASS",
           "kind": "keyword_only",
           "name": "connection_requirements"
+        },
+        {
+          "annotation": "str | None",
+          "default": "none",
+          "kind": "keyword_only",
+          "name": "conversation_run_id"
         }
       ],
       "return": "None"

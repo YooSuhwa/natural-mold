@@ -44,6 +44,7 @@ from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
+from app.agent_runtime.tool_manifest import build_tool_manifest_prompt, pinned_tool_manifest
 from app.agent_runtime.tools.memory import build_memory_search_tool
 from app.approvals.tool_modes import legacy_always_from
 from app.config import settings
@@ -383,6 +384,7 @@ async def prepare_runtime_components_impl(
         if skills_block:
             skills_block = skills_block.replace("/skills/", skills_virtual_prefix)
             system_prompt += "\n" + skills_block
+    manifest_at = len(system_prompt)
 
     memory_sources: list[str] | None = None
     memo_mounted = not governed and memory_access(cfg.run_path).memo_mount
@@ -482,6 +484,21 @@ async def prepare_runtime_components_impl(
             if peer := RoomPeerTool.for_config(cfg):
                 langchain_tools.append(peer)
     langchain_tools.extend(free_substitutes(held, langchain_tools))
+    if include_agent_memory_file:
+        manifest = await pinned_tool_manifest(
+            cfg,
+            run_id,
+            partial(
+                build_tool_manifest_prompt,
+                runtime_tool_configs,
+                langchain_tools,
+                tool_risk=cfg.tool_risk,
+            ),
+        )
+        if manifest:
+            system_prompt = (
+                f"{system_prompt[:manifest_at]}\n\n{manifest}{system_prompt[manifest_at:]}"
+            )
 
     interrupt_on = bindings.build_interrupt_on_policy(
         cfg.middleware_configs,
