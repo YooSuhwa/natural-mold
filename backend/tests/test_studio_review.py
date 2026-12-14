@@ -148,3 +148,44 @@ async def test_reference_tool_redirects_non_studio_skills_without_opening_files(
     result = await tool.ainvoke({"skill": "diagram-design", "path": "references/export.md"})
     assert "read_file" in result["error"]
     assert "hwpx-studio" in result["error"] and "pptx-studio" not in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_conflicting_edits_after_retry_defer_only_later_calls_even_on_resume():
+    from typing import Any
+
+    from langchain_core.messages import ToolMessage
+
+    from app.agent_runtime.saved_documents import SavedDocumentMiddleware
+    from app.agent_runtime.studio_turn import respond
+
+    path = f"/conversations/{uuid4()}/.moldy-work/"
+    msg = AIMessage(
+        content="",
+        tool_calls=[
+            {"name": "edit_file", "id": str(i), "args": {"file_path": path + name}}
+            for i, name in enumerate(("a.py", "b.py", "./a.py"))
+        ],
+    )
+    calls = []
+
+    async def repeated(request):
+        return SimpleNamespace(result=[msg])
+
+    async def dispatch(request):
+        calls.append(request.tool_call["id"])
+        return ToolMessage(content="checked", tool_call_id=request.tool_call["id"])
+
+    model = SimpleNamespace(system_message=None, override=lambda **kw: kw)
+    result = await respond(model, repeated)
+    for index in (2, 0, 1, 2):
+        layer = SavedDocumentMiddleware([SimpleNamespace(name="read_studio_reference")])
+        req: Any = SimpleNamespace(
+            tool_call=msg.tool_calls[index], state={"messages": result.result}
+        )
+        reply = await layer.awrap_tool_call(req, dispatch)
+        if index == 2:
+            assert isinstance(reply, ToolMessage) and isinstance(reply.content, str)
+            assert reply.status == "error" and reply.tool_call_id == "2"
+            assert "실행하지 않았습니다" in reply.content
+    assert calls == ["0", "1"]

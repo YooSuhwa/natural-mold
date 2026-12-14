@@ -22,6 +22,31 @@ def draft_failure(message: AIMessage) -> str | None:
     return None
 
 
+def deferred_edits(message: AIMessage) -> set[str]:
+    if message.invalid_tool_calls:
+        return set()
+    ids: set[str] = set()
+    delayed: set[str] = set()
+    paths: set[PurePosixPath] = set()
+    for call in message.tool_calls:
+        path = call["args"].get("file_path")
+        identifier = call.get("id")
+        if (
+            call["name"] != "edit_file"
+            or not identifier
+            or identifier in ids
+            or not isinstance(path, str)
+            or "/.moldy-work/" not in path
+        ):
+            return set()
+        ids.add(identifier)
+        key = PurePosixPath(path)
+        if key in paths:
+            delayed.add(identifier)
+        paths.add(key)
+    return delayed
+
+
 async def respond(request, handler):
     result = await handler(request)
     for attempt in range(2):
@@ -32,6 +57,8 @@ async def respond(request, handler):
         if not problem:
             return result
         if attempt:
+            if deferred_edits(messages[0]):
+                return result
             raise ValueError(
                 "초안 작성 요청을 복구하지 못해 저장하지 않았습니다. 마지막 저장본은 유지됩니다."
             )
