@@ -1,8 +1,9 @@
 """Validate model output before any draft mutations or approvals run."""
 
+import asyncio
 from pathlib import PurePosixPath
 
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 
 
 def draft_failure(message: AIMessage) -> str | None:
@@ -22,29 +23,79 @@ def draft_failure(message: AIMessage) -> str | None:
     return None
 
 
-def deferred_edits(message: AIMessage) -> set[str]:
+def predecessors(message: AIMessage) -> dict[str, str]:
     if message.invalid_tool_calls:
-        return set()
+        return {}
     ids: set[str] = set()
-    delayed: set[str] = set()
-    paths: set[PurePosixPath] = set()
+    reads: set[PurePosixPath] = set()
+    previous: dict[str, str] = {}
+    paths: dict[PurePosixPath, str] = {}
     for call in message.tool_calls:
         path = call["args"].get("file_path")
         identifier = call.get("id")
-        if (
-            call["name"] != "edit_file"
-            or not identifier
-            or identifier in ids
-            or not isinstance(path, str)
-            or "/.moldy-work/" not in path
-        ):
-            return set()
+        if not identifier or identifier in ids or not isinstance(path, str):
+            return {}
         ids.add(identifier)
         key = PurePosixPath(path)
+        if ".." in key.parts:
+            return {}
+        if call["name"] == "read_file":
+            reads.add(key)
+            continue
+        if call["name"] != "edit_file" or "/.moldy-work/" not in path:
+            return {}
         if key in paths:
-            delayed.add(identifier)
-        paths.add(key)
-    return delayed
+            previous[identifier] = paths[key]
+        paths[key] = identifier
+    return {} if reads.intersection(paths) else previous
+
+
+class DraftOrder:
+    def __init__(self):
+        self.results: dict[tuple[str, str], asyncio.Future[bool]] = {}
+
+    async def dispatch(self, request, handler):
+        messages = request.state.get("messages", ())
+        issuer = next((m for m in reversed(messages) if isinstance(m, AIMessage)), None)
+        identifier = request.tool_call.get("id")
+        if issuer is None or not identifier:
+            return await handler(request)
+        prior = predecessors(issuer)
+        if identifier not in prior and identifier not in prior.values():
+            return await handler(request)
+        turn = issuer.id or str(id(issuer))
+        key = (turn, identifier)
+        blocked = ToolMessage(
+            content=(
+                "앞선 수정이 확인되지 않아 이 변경은 실행하지 않았습니다. "
+                "현재 내용을 확인한 후 남은 변경을 한 번에 하나씩 요청하세요."
+            ),
+            status="error",
+            name="edit_file",
+            tool_call_id=identifier,
+        )
+        if key in self.results:
+            return blocked
+        result = self.results[key] = asyncio.get_running_loop().create_future()
+        success = False
+        try:
+            source = next(c for c in issuer.tool_calls if c["id"] == identifier)
+            if source["args"].get("file_path") != request.tool_call["args"].get("file_path"):
+                return blocked
+            if identifier in prior:
+                earlier = self.results.get((turn, prior[identifier]))
+                if earlier is None or not await asyncio.shield(earlier):
+                    return blocked
+            reply = await handler(request)
+            success = (
+                isinstance(reply, ToolMessage)
+                and reply.status == "success"
+                and isinstance(reply.content, str)
+                and reply.content.startswith("Successfully replaced ")
+            )
+            return reply
+        finally:
+            result.set_result(success)
 
 
 async def respond(request, handler):
@@ -57,7 +108,7 @@ async def respond(request, handler):
         if not problem:
             return result
         if attempt:
-            if deferred_edits(messages[0]):
+            if predecessors(messages[0]):
                 return result
             raise ValueError(
                 "초안 작성 요청을 복구하지 못해 저장하지 않았습니다. 마지막 저장본은 유지됩니다."

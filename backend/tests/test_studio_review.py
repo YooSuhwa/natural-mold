@@ -189,3 +189,58 @@ async def test_conflicting_edits_after_retry_defer_only_later_calls_even_on_resu
             assert reply.status == "error" and reply.tool_call_id == "2"
             assert "실행하지 않았습니다" in reply.content
     assert calls == ["0", "1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed", [True, False])
+async def test_mixed_approved_draft_edits_only_continue_after_prior_success(failed):
+    import asyncio
+    from typing import Any
+
+    from langchain_core.messages import ToolMessage
+
+    from app.agent_runtime.saved_documents import SavedDocumentMiddleware
+    from app.agent_runtime.studio_turn import respond
+
+    path = f"/conversations/{uuid4()}/.moldy-work/"
+    msg = AIMessage(
+        content="",
+        id="turn1",
+        tool_calls=[
+            {"name": "edit_file", "id": "0", "args": {"file_path": path + "a.py"}},
+            {"name": "edit_file", "id": "1", "args": {"file_path": path + "a.py"}},
+            {"name": "read_file", "id": "2", "args": {"file_path": path + "b.py"}},
+        ],
+    )
+    log = []
+
+    async def repeated(request):
+        return SimpleNamespace(result=[msg])
+
+    async def dispatch(request):
+        key = request.tool_call["id"]
+        log.append("start" + key)
+        await asyncio.sleep(0)
+        log.append("end" + key)
+        return ToolMessage(
+            content="Error: rejected"
+            if failed and key == "0"
+            else "Successfully replaced 1 instance(s)",
+            tool_call_id=key,
+        )
+
+    model = SimpleNamespace(system_message=None, override=lambda **kw: kw)
+    result = await respond(model, repeated)
+    layer = SavedDocumentMiddleware([SimpleNamespace(name="read_studio_reference")])
+
+    async def run(call):
+        req: Any = SimpleNamespace(tool_call=call, state={"messages": result.result})
+        return await layer.awrap_tool_call(req, dispatch)
+
+    replies = await asyncio.gather(*(run(c) for c in msg.tool_calls))
+    assert "end2" in log
+    if failed:
+        assert "start1" not in log
+        assert isinstance(replies[1], ToolMessage) and replies[1].status == "error"
+    else:
+        assert log.index("start1") > log.index("end0")
