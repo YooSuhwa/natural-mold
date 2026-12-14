@@ -66,7 +66,6 @@ from e2e_runner_scenario import (
 from postgres_manifest_io import RunnerInterrupted, defer_cleanup_signals
 from postgres_runner_runtime import OwnedContainer
 
-# Never emit arbitrary exception text when reporting a secondary cleanup failure.
 _RUN_FAILURES = frozenset(
     {
         "playwright_failed",
@@ -211,7 +210,6 @@ def _run(
                 }
             )
             secrets_to_scan += (inherited["E2E_LLM_API_KEY"], proxy.token)
-        # Recheck non-cooperating listeners that started during provisioning.
         assert_ports_available(ports)
         execution = run_owned_process(
             playwright_argv(project, effective_arguments, selection_only=False),

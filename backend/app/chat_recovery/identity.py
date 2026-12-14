@@ -236,8 +236,6 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         values["resolved_model_credential_version"] = cfg.resolved_model_credential_version
     if cfg.room_instructions is not None:
         values["room_instructions"] = cfg.room_instructions
-    # Preserve existing pins for ordinary chats and bind each priced child to
-    # its authorized model and rates without serializing runtime objects.
     if cfg.child_spend_models:
         values["child_spend_models"] = {
             name: {

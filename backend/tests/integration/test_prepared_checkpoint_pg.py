@@ -228,8 +228,6 @@ async def test_text_gate_protects_root_chat_state_and_pending_writes_in_postgres
     )
     marker = "synthetic.graph.saver@example.invalid"
     (tmp_path / "AGENTS.md").write_text(f"Contact {marker} for review.")
-    # This saver test bypasses the runtime's protected model-call ID generator.
-    # Keep the raw marker in both responses, with distinct, stable message IDs.
     answer_ids = ["checkpoint-answer-0", "checkpoint-answer-1"]
     model = CharStreamModel(answers=[AIMessage(content=marker, id=key) for key in answer_ids])
     graph = build_agent(

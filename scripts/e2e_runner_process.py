@@ -32,7 +32,6 @@ class OwnedProcessInterrupted(BaseException):
     process_group_stopped: bool
 
 
-# A single host namespace, independent of worktree, HOME and per-run TMPDIR.
 LOCK_ROOT = Path("/tmp")
 
 
@@ -51,7 +50,6 @@ def lock_ports(stack: contextlib.ExitStack, ports: tuple[int, ...]) -> None:
             or info.st_mode & 0o077
         ):
             raise RuntimeError("runner_preflight_failed")
-        # Leave the empty inode in place so waiters never lock two different files.
         fcntl.flock(fd, fcntl.LOCK_EX)
         if not os.path.samestat(info, path.lstat()):
             raise RuntimeError("runner_preflight_failed")

@@ -42,7 +42,6 @@ class StreamSessionMiddleware:
                 and message.get("body")
             ):
                 try:
-                    # Keep the session lookup and its rollback together on disconnect.
                     await checkpoint_if_cancelled()
                     with fail_after(2, shield=True):
                         current_session = await stream_session_is_current(request, actor)

@@ -287,9 +287,6 @@ class RunMetricsAccumulator:
         return round((now - self._started_at) * 1000, 1)
 
     def _token_totals(self) -> tuple[TokenTotals, bool]:
-        # A callback-only receipt has no message to match. Choose a single
-        # source for the whole run. After recovery the new worker's callbacks
-        # alone cannot supersede the stream restored from the checkpoint.
         usage = tuple(self._usage_by_message.values())
         if not usage or (self._complete_event_capture and len(self._receipts) > len(usage)):
             usage = tuple(self._receipts.values())

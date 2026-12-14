@@ -96,8 +96,6 @@ async def persist_run_metrics_and_usage(
                 "llm_credential_scope": llm_credential_scope,
             },
         )
-    # The hook can fail or be interrupted before it stages a call. Reuse its physical
-    # IDs with the immutable run attribution. Never replay an aggregate by run ID.
     if snapshot.model_charges and run.tenant_id is not None:
         day = datetime.now(UTC).date()
         await stage_in_transaction(

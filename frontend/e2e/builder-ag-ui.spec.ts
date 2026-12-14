@@ -16,8 +16,6 @@ for (const failures of [1, 3]) {
   }) => {
     test.setTimeout(90_000)
     await loginApi(request)
-    // Check the terminal frame and EOF read by fetch. Chromium can discard
-    // the DevTools copy of an SSE response after the reader has consumed it.
     const streams = await installCompletedAgUiResponseObserver(page, API_BASE)
     page.once('close', () => streams.dispose())
     const prompt = 'Create a Korean assistant called Visitor Guide.'

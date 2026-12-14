@@ -84,7 +84,6 @@ async def test_one_charge_per_physical_call(monkeypatch: pytest.MonkeyPatch, sou
         await cb.on_llm_end(response, run_id=run)
     await writer().recover()
     assert list((await totals()).values()) == [(1, 3, 2, Decimal("0.25"))]
-    # A terminal replay with the same invocation must not charge twice.
     await cb.on_llm_end(response, run_id=run)
     await writer().recover()
     assert list((await totals()).values()) == [(1, 3, 2, Decimal("0.25"))]
@@ -333,7 +332,6 @@ async def test_mixed_receipts_and_messages_choose_one_complete_source(
         await cb.on_llm_end(
             LLMResult(generations=[[generation]], llm_output={"token_usage": USAGE}), run_id=run
         )
-    # Only one of the two distinct calls was visible in the protocol stream.
     message = stored_protocol_event(
         run_id="run",
         thread_id="thread",

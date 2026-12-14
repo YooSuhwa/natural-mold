@@ -119,8 +119,6 @@ class RecoveryToolMiddleware(AgentMiddleware):
         ):
             await _require_owner(fence)
             return await handler(request)
-        # Only the outer dispatch already admitted by DelegatedTaskDispatch
-        # is orchestration. Tools inside that child still need individual receipts.
         child = active_child()
         if (
             child

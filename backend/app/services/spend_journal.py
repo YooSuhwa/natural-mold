@@ -55,7 +55,6 @@ class Ticket:
     file: BinaryIO
 
     def acknowledge(self) -> None:
-        # A crash before unlink only causes an idempotent replay.
         self.path.unlink(missing_ok=True)
 
 
@@ -85,8 +84,6 @@ def save(root: Path, entry: SpendEntry) -> Ticket:
         fcntl.flock(fd, fcntl.LOCK_EX)
         handle.write(data)
         handle.flush()
-        # A complete, locked .writing file can still be authenticated and
-        # replayed. A failed sync/rename must not discard the last readable copy.
         path = Path(name)
         try:
             os.fsync(fd)
@@ -132,8 +129,6 @@ def _paths(root: Path) -> list[Path]:
     if not root.exists():
         return []
     _directory(root)
-    # The writer might have died between fsync and rename. Only a fully
-    # authenticated payload that is no longer locked can be replayed.
     return [*root.glob("charge-*.spend"), *root.glob("charge-*.writing")]
 
 

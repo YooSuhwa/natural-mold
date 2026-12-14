@@ -498,7 +498,6 @@ async def test_loss_before_first_postgres_write(
                 await asyncio.to_thread(proc.join, 45)
                 assert proc.exitcode == 32
                 if replica_only:
-                    # A replacement host cannot see the producer's disk or its files.
                     primary.rename(tmp_path / "lost")
                     assert replica and list(replica.glob("charge-*.spend"))
             finally:

@@ -33,7 +33,7 @@ SCHEMA_INPUTS = (
 )
 
 _lock = threading.Lock()
-PRE_RLS = "i07_tenant_exports"  # down_revision of i06_company_rls
+PRE_RLS = "i07_tenant_exports"
 
 
 def schema_inputs_digest(paths: tuple[Path, ...], root: Path = BACKEND) -> str:

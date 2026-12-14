@@ -141,8 +141,6 @@ async def stream_agent_response_langgraph(
         event: StoredProtocolEvent, *, finish: bool = False
     ) -> StoredProtocolEvent | None:
         nonlocal first_token_at, side_effect_seq
-        # Values can replay a prior paid answer before this turn has any usage.
-        # Scope only the usage projection, keeping the full state for delivery.
         if (
             event["method"] == "values"
             and isinstance(data := event["data"], dict)
@@ -168,7 +166,6 @@ async def stream_agent_response_langgraph(
             event,
             next_seq=side_effect_seq,
             seen_keys=set() if finish else usage_keys(tuple(event["namespace"])),
-            # The takeover worker has only its own physical call receipts.
             usage_sink=None if continuation and event["method"] == "values" else usage_sink,
             cost_per_input_token=cost_per_input_token,
             cost_per_output_token=cost_per_output_token,
@@ -179,7 +176,6 @@ async def stream_agent_response_langgraph(
         return usage
 
     def tool_phase_already_sent(event: StoredProtocolEvent) -> bool:
-        # Do not let a values snapshot synthesize success after a cancellation.
         key = tool_event_key(event, include_errors=True)
         if not dedupe_tool_events or key is None:
             return False

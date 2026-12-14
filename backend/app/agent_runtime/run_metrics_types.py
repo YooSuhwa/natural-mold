@@ -81,7 +81,6 @@ class RunMetricsSnapshot:
     descendant_subagent_calls: int | None
     activity: tuple[RunMetricActivity, ...]
     activity_truncated: bool
-    # Transaction-only receipts. Never expose billing identifiers in activity JSON.
     model_charges: tuple[ModelCharge, ...] = ()
 
     def to_persistence_payload(self) -> RunMetricsPayload:

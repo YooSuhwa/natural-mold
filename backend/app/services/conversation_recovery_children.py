@@ -90,8 +90,6 @@ async def verified_child_scopes(
         )
         if not head:
             raise RecoveryCheckpointBlocked()
-        # The parent owns the full result, including pending writes. Never feed the
-        # truncated, redacted UI preview back to a model or rerun a terminal task.
         result = results.get(call)
         if call in pending_tasks and ns != f"tools:{pending_tasks[call]}":
             raise RecoveryCheckpointBlocked()
@@ -99,8 +97,6 @@ async def verified_child_scopes(
             if row.checkpoint_id != head:
                 raise RecoveryCheckpointBlocked()
             if result is None:
-                # The child may have committed just before the parent could append
-                # the tool write. Only a signed, plain text return is reconstructible.
                 messages = await checkpoint_messages(saver, saved)
                 text = next(
                     (
@@ -123,8 +119,6 @@ async def verified_child_scopes(
             ):
                 raise RecoveryCheckpointBlocked()
         elif row.status in {"failed", "cancelled"}:
-            # A cancelled dispatch returns an error without a subgraph artifact.
-            # Its parent write must still belong to the task that was stopped.
             if not result or result.name != "task" or result.status != "error":
                 raise RecoveryCheckpointBlocked()
         elif row.status != "running" or result is not None:

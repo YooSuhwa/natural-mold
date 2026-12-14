@@ -71,8 +71,6 @@ class _Reader:
     @asynccontextmanager
     async def _read_session(self) -> AsyncIterator[AsyncSession]:
         await checkpoint_if_cancelled()
-        # Allow a quick query to finish on disconnect, but never wait for a
-        # blocked query indefinitely. Session close has its own rollback shield.
         try:
             async with anyio.create_task_group() as watcher:
                 with anyio.CancelScope(shield=True):
@@ -88,7 +86,6 @@ class _Reader:
                         finally:
                             watcher.cancel_scope.cancel()
         except BaseExceptionGroup as group:
-            # Preserve the reader's HTTP and authorization error contracts.
             if len(group.exceptions) == 1:
                 await checkpoint_if_cancelled()
                 raise group.exceptions[0] from None

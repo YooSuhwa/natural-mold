@@ -62,7 +62,6 @@ def _seed_companies(admin: Engine, *tenants: UUID) -> None:
 
 
 def _includes_prefix(config: Config, revision: str) -> bool:
-    # A historical lab can start before the shared prefix. Never migrate it backwards.
     if revision == "head":
         return True
     script = ScriptDirectory.from_config(config)
@@ -84,9 +83,6 @@ def rls_lab(*, revision: str = "head", from_base: bool = False) -> Iterator[RlsL
         config.set_main_option("script_location", str(BACKEND / "alembic"))
         config.attributes["database_url"] = async_url(target)
         if not from_base and _includes_prefix(config, revision):
-            # Alembic opens an async engine. Psycopg avoids asyncpg's prepare round
-            # trip for each one-off DDL statement. Application sessions and the
-            # full migration reference still use the deployed asyncpg driver.
             config.attributes["database_url"] = target.set(
                 drivername="postgresql+psycopg"
             ).render_as_string(hide_password=False)

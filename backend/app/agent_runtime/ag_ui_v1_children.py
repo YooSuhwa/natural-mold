@@ -186,8 +186,6 @@ class PublicChildren:
                 continue
             metadata = (frame.metadata or {}).get("moldy")
             failed = isinstance(metadata, Mapping) and metadata.get("isError") is True
-            # A tool result can precede discovery. Join only unambiguous public
-            # issuances after the complete journal prefix has been observed.
             self._returned[frame.tool_call_id] = "failed" if failed else "completed"
 
     def record_pause(self, namespace: Namespace) -> None:

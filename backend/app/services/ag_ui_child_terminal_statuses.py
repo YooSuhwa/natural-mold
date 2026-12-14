@@ -73,8 +73,6 @@ async def _bound_statuses(
             .where(
                 child.id.in_([UUID(ident) for _, _, ident in bindings]),
                 child.status.in_(("completed", "failed", "cancelled", "awaiting_approval")),
-                # Only interrupted parents can have their open tasks changed later.
-                # Final settlement itself follows assignment of completed_at.
                 (ConversationRun.status != "interrupted")
                 | (child.updated_at <= ConversationRun.completed_at),
                 ConversationRun.id == run.id,

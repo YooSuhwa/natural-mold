@@ -126,12 +126,9 @@ class RunActivityAccumulator:
         )
         path = data.get("namespace") or data.get("path")
         if namespace and isinstance(path, (tuple, list)) and tuple(path) == namespace:
-            # Child-scoped echoes are already covered by the parent dispatch.
             return
         trigger = text_value(data.get("trigger_call_id"))
         if event["method"] == "lifecycle":
-            # A native root-stream event carries the full path to the invoked graph.
-            # Its trigger is a graph task ID, never an additional tool issuance.
             if (
                 trigger
                 and isinstance(path, (tuple, list))

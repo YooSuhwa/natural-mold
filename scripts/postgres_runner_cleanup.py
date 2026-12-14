@@ -36,8 +36,6 @@ def _inventory() -> set[str] | None:
 
 def cleanup_scenario_resources(context: CleanupContext) -> dict[str, object]:
     """Attempt every cleanup step and return conservative observations."""
-    # Other lanes can start and finish during pytest. Bracket the only Docker
-    # removal, including containers that joined after our initial inventory.
     at_cleanup = _inventory()
     try:
         container_removed = cleanup_container(context.owner, protected_ids=context.before_ids)

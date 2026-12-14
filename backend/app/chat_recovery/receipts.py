@@ -36,7 +36,6 @@ class ToolDispatch:
     def storage_id(self) -> str:
         if self.child_id is None:
             return self.call_id
-        # Different child graphs can reuse the same provider-local tool ID.
         return f"child:{self.child_id}:{hashlib.sha256(self.call_id.encode()).hexdigest()}"
 
     @property

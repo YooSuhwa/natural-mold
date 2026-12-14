@@ -119,7 +119,6 @@ async def test_two_calls_same_run(
     @tool
     async def again() -> str:
         """Continue."""
-        # A second worker can recover the completed model even if this task dies here.
         await writer().recover()
         before_tool.append(await totals())
         if fail_after_first:

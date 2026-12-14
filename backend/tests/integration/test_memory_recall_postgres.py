@@ -212,8 +212,6 @@ async def test_vector_timeout_preserves_caller_and_keyword_fallback(
 
     async def rank() -> memory_recall.Ranked:
         async with tenant_session(who, maker=app_maker) as db:
-            # Establish the keyword baseline on this connection before testing the
-            # caller's vector budget. A cold candidate plan can itself take 25ms.
             await memory_recall._set_statement_timeout(db)
             keyword = await memory_recall.rank(db, who, query, filters, embedder=None)
             assert not keyword.vector_used and keyword.fallback is None

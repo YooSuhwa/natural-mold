@@ -20,7 +20,6 @@ class SpendEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    # A terminal usage row can summarize several calls. Link it without billing it again.
     usage_id: Mapped[UUID | None] = mapped_column(index=True)
     user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     org_id: Mapped[UUID | None] = mapped_column()

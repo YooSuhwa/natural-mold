@@ -136,7 +136,6 @@ async function enableHistoryArchive(
   const active = Array.isArray(orgs) && orgs.filter(isRecord).find((org) => org.is_active === true)
   if (!active) throw new Error('No active organization for compaction')
   const url = `${API_BASE}/api/orgs/${stringField(active, 'id', 'active organization')}/retention`
-  // Browser turns can outlast Uvicorn's idle window before the next API poll.
   const headers = { Connection: 'close' }
   const current = await apiJson(await request.get(url, { headers }), 'read archive period')
   if (

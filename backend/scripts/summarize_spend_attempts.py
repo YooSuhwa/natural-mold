@@ -27,7 +27,6 @@ def summarize(lines: Iterable[str], *, include_unconfirmed: bool = False) -> dic
             counts["started"] += 1
         else:
             counts["missing_start"] += 1
-        # A later valid receipt wins over any preceding report of missing usage.
         if "measured" in states:
             counts["measured"] += 1
             continue

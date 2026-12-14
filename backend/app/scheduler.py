@@ -469,7 +469,6 @@ async def update_model_catalog() -> dict[str, Any]:
 
 
 def register_catalog_update_job() -> None:
-    # Scripted stacks share the checkout, so neither job may refresh its on-disk catalog.
     if settings.app_env == "dev" and settings.e2e_scripted_model_enabled:
         return
     _register_cron_job(

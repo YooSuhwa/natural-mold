@@ -223,8 +223,6 @@ async def lock_private_conversation(
         row = held_conversation(db, conversation_id, context=context)
     else:
         if for_audit:
-            # Audit inserts reference these parents. Lock them in parent order
-            # before taking the conversation lock, including for archive writes.
             for parent in (
                 select(Tenant.id).where(Tenant.id == context.tenant_id),
                 select(Organization.id).where(

@@ -382,7 +382,6 @@ async def test_child_access_check_and_owned_event_insert_lock_conversation_first
         assert parent is not None
         old = claim_run_owner(parent, "old")
         await holder.commit()
-        # The authorization transaction has the conversation and needs the run next.
         await holder.get(Conversation, children.conversation_id, with_for_update=True)
         pid = await writer.scalar(text("select pg_backend_pid()"))
         assert pid
@@ -394,7 +393,6 @@ async def test_child_access_check_and_owned_event_insert_lock_conversation_first
             pending = asyncio.ensure_future(persist([{"id": "first"}]))
             try:
                 await _wait_for_database_lock(holder, pid)
-                # A writer that took the run first would deadlock here.
                 await holder.refresh(parent, with_for_update={"nowait": True})
             finally:
                 await holder.rollback()

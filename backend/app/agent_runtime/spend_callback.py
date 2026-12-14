@@ -49,7 +49,6 @@ def _reported_usage(
     output: Mapping[str, Any] | None,
     rates: tuple[float | None, float | None],
 ) -> UsageCandidate | None:
-    # These are alternative representations of the same receipt, never additive.
     sources: list[Mapping[str, Any]] = []
     if generation is not None:
         message = generation.message
@@ -123,7 +122,6 @@ class SpendCallback(AsyncCallbackHandler):
     async def on_stream_event(
         self, event: Mapping[str, Any], *, run_id: UUID, **kwargs: Any
     ) -> None:
-        # v3 emits a single cumulative receipt. Do not read checkpoint values.
         if event.get("event") == "message-finish":
             await self._record(run_id, 0, None, {"usage": event.get("usage")})
 
@@ -137,11 +135,8 @@ class SpendCallback(AsyncCallbackHandler):
     ) -> None:
         if not isinstance(chunk, ChatGenerationChunk):
             return
-        # Chat Completions can send the usage-only frame after the last choice,
-        # then disconnect before [DONE]. Never settle an incremental token delta.
         if _finished(chunk):
             self.finished.add(run_id)
-            # Some providers attach a final total to the last choice itself.
             await self._record(run_id, 0, chunk, None)
         elif run_id in self.finished and not chunk.message.content:
             await self._record(run_id, 0, chunk, None)
@@ -149,8 +144,6 @@ class SpendCallback(AsyncCallbackHandler):
     async def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
         response = kwargs.get("response")
         if isinstance(response, LLMResult) and len(response.generations) <= 1:
-            # An error response may contain partial generations. Only a provider
-            # total or a finished choice can establish the final usage.
             generation = None
             if response.generations and response.generations[0]:
                 first = response.generations[0][0]
@@ -169,7 +162,6 @@ class SpendCallback(AsyncCallbackHandler):
             if not generations or not isinstance(generations[0], ChatGeneration):
                 await self._record(run_id, index, None, output)
                 continue
-            # Match only a configured participant. Never accept prices or IDs from tool args.
             for call in getattr(generations[0].message, "tool_calls", ()):
                 if call["name"] == "task" and call.get("id"):
                     name = call["args"].get("subagent_type")

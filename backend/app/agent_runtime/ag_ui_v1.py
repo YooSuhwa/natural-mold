@@ -149,8 +149,6 @@ class AgUiV1Projector:
             and self._defer_terminal
             and self._children.managed(namespace)
         ):
-            # A graph can finish before the dispatch commits (or loses a cancellation race).
-            # Keep the journal prefix stable until the physical run outcome is available.
             return []
         return self._children.end(
             namespace,

@@ -406,8 +406,6 @@ export class MoldyAgUiAgent extends HttpAgent {
     this.reader = reader
     const transport = runHttpRequest(response).pipe(
       catchError((error: unknown) => {
-        // The SDK turns a reader abort into RUN_ERROR. After a terminal frame
-        // the local abort only closes the body and must not end the run twice.
         if (
           reader.terminal &&
           reader.signal.aborted &&

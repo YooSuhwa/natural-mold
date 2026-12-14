@@ -327,7 +327,6 @@ test.describe('Chat transcript stability QA bundle', () => {
       await expectAskUserActivityNotDuplicated(page)
       await expect(page.getByText('ask_user 실행 중')).toHaveCount(0)
 
-      // The UI can acknowledge both completed replies with one request.
       await expect.poll(() => apiGetJson(request, `${API_BASE}${conversationPath}`)).toMatchObject({
         id: firstRun.conversationId,
         unread_count: 0,

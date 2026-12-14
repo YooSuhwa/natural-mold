@@ -138,7 +138,6 @@ class DailySpendUpdateQueue:
                 try:
                     ticket.acknowledge()
                 except OSError as exc:
-                    # Database custody is established. A later replay can remove the copy.
                     logger.warning("spend journal cleanup pending error=%s", type(exc).__name__)
         try:
             self._ensure_queue().put_nowait(entry)
@@ -151,9 +150,6 @@ class DailySpendUpdateQueue:
         except (ConnectionError, DBAPIError) as exc:
             if isinstance(exc, DBAPIError) and not exc.connection_invalidated:
                 raise
-            # The server may have committed before the disconnect. A fresh
-            # transaction can safely present the same event, even for a
-            # prepared invocation with no subsequent terminal callback.
             logger.warning("spend connection lost event_id=%s", entry.event_id)
             await stage(entry, self._session_factory)
 

@@ -47,7 +47,6 @@ const PRESET_DAYS: Record<Exclude<RangePreset, 'custom'>, number> = {
 function recentUtcDays(days: number) {
   const date = new Date()
   const to = date.toISOString().slice(0, 10)
-  // Both endpoints are inclusive in /api/me/usage/daily.
   date.setUTCDate(date.getUTCDate() - days + 1)
   return { from: date.toISOString().slice(0, 10), to }
 }

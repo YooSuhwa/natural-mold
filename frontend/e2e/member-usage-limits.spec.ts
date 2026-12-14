@@ -566,7 +566,6 @@ test('실제 모델 호출의 정산·잔액·세 조회 축·CSV와 다음 요�
     await composer.fill('E2E_MEMBER_CONTEXT_USAGE')
     await composer.press('Enter')
     await expect(page.getByText('컨텍스트 사용량 확인을 마쳤습니다.').first()).toBeVisible()
-    // 96,000 × 0.00001 + 8 × 0.005 = 1 USD.
     const budget = z.object({
       available_amount: z.coerce.number(),
       is_blocked: z.boolean(),
@@ -609,7 +608,6 @@ test('실제 모델 호출의 정산·잔액·세 조회 축·CSV와 다음 요�
       const rows = (await readFile(file, 'utf8')).trim().split('\n').slice(1)
       expect(rows.map((row) => Number(row.split(',').at(-2)))).toEqual([1])
     }
-    // The admission cache can retain a below-80% snapshot for ten seconds.
     await page.goto(path)
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, expires - Date.now())))
     await composer.fill('정산 후 추가 요청')

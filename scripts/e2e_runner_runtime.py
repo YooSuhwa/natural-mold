@@ -193,12 +193,7 @@ def remove_owned_container(
 ) -> tuple[bool, bool | None]:
     """Check every foreign container present at the time of this removal."""
     if initial is None:
-        # Provisioning failed before the first docker run.
         return owner.container_id is None, None
-    # Teardown must continue even after an interruption. Each missing
-    # observation fails its own check, including a missing first snapshot.
-    # If creation failed before Docker returned an ID, preserve the stable
-    # baseline as well as any neighbors that appeared since provisioning.
     unresolved = owner.container_id is None
     before: set[str] | None = None
     after: set[str] | None = None
@@ -211,7 +206,6 @@ def remove_owned_container(
         after = docker_ids()
     if before is None or after is None:
         return removed, False
-    # A failed docker run may have left a container resolvable only by name.
     if removed and owner.container_id is not None and owner.container_id not in initial:
         before = before - {owner.container_id}
     return removed, before.issubset(after) and (not unresolved or initial.issubset(after))
