@@ -18,6 +18,7 @@ refresh 1-A6b runs on PostgreSQL in ``tests/integration``):
 import asyncio
 import importlib
 import logging
+import socket
 import time
 from typing import Any
 
@@ -38,7 +39,10 @@ from app.mcp import auth as mcp_auth
 from app.models.credential import Credential
 from app.models.credential_audit_log import CredentialAuditLog
 from app.models.organization import Tenant
-from app.outbound.destination import OutboundBlockedError
+from app.outbound import client as outbound_client
+from app.outbound import transport
+from app.outbound.client import outbound_http_client
+from app.outbound.destination import OutboundBlockedError, OutboundResolveError
 from app.security import tenant_keys
 from tests.authz.e01_support import add_credential, seed
 from tests.authz.f05_support import (
@@ -74,13 +78,6 @@ def _status(code: int) -> httpx.HTTPStatusError:
     )
 
 
-def _dns_failure() -> OutboundBlockedError:
-    try:
-        raise OutboundBlockedError("host could not be resolved") from OSError("nodename")
-    except OutboundBlockedError as exc:
-        return exc
-
-
 @pytest.mark.parametrize(
     ("exc", "expected"),
     [
@@ -91,7 +88,7 @@ def _dns_failure() -> OutboundBlockedError:
         (httpx.ReadTimeout("slow"), "transient"),
         (httpx.ConnectError("refused"), "transient"),
         (httpx.RemoteProtocolError("broken"), "transient"),
-        (_dns_failure(), "transient"),
+        (OutboundResolveError("host could not be resolved"), "transient"),
         (_status(400), "rejected"),
         (_status(401), "rejected"),
         (_status(403), "rejected"),
@@ -105,6 +102,33 @@ def _dns_failure() -> OutboundBlockedError:
 def test_refresh_failures_are_classified(exc: BaseException, expected: str) -> None:
     """1-A22 among them: an SSRF block is a refusal, a failed DNS lookup is transient."""
     assert classify_refresh_failure(exc) == expected
+
+
+async def _no_such_host(host: str, port: int) -> list[str]:
+    raise socket.gaierror(socket.EAI_NONAME, "nodename nor servname provided, or not known")
+
+
+async def _private_only(host: str, port: int) -> list[str]:
+    return ["10.0.0.7"]
+
+
+@pytest.fixture
+def no_env_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(outbound_client, "get_environment_proxies", dict)
+
+
+@pytest.mark.parametrize(
+    ("resolve", "expected"), [(_no_such_host, "transient"), (_private_only, "rejected")]
+)
+async def test_the_token_clients_own_lookup_failures_are_classified(
+    no_env_proxies: None, resolve: Any, expected: str
+) -> None:
+    """1-A22 as the app's client raises it: the connection pool re-raises the SSRF guard's
+    error without its cause."""
+    async with outbound_http_client(https_only=True, ssrf_guard=True, resolver=resolve) as client:
+        with pytest.raises(OutboundBlockedError) as caught:
+            await client.post(URL, data={"grant_type": "refresh_token"})
+    assert classify_refresh_failure(caught.value) == expected
 
 
 async def _expired_oauth(db: AsyncSession, owner: Any = CALLER) -> Credential:
@@ -359,12 +383,15 @@ def test_run_start_transactions_prepare_company_keys_after_they_end(entry: str) 
     assert getattr(getattr(importlib.import_module(module), name), "after_company_keys", False)
 
 
-async def _start_error(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> tuple[AppError, Any]:
+async def _start_error(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, *, real_provider: bool = False
+) -> tuple[AppError, Any]:
     agent = await shared_agent(db)
     server = await per_user_server(db, agent)
     server.credential_definition_key = "mcp_oauth2"
     await bind(db, CALLER, "mcp_server", server.id, await _expired_oauth(db))
-    _provider(monkeypatch, _status(503))
+    if not real_provider:
+        _provider(monkeypatch, _status(503))
     authz = enforce(
         (ME, "can_run", f"agent:{agent.id}"), (ME, "can_use", f"mcp_server:{server.id}")
     )
@@ -388,6 +415,49 @@ async def test_a_required_tool_that_is_briefly_unreachable_answers_503(
         "me",
     )
     assert req["resource"] == {"type": "mcp_server", "id": str(server.id), "name": server.name}
+
+
+async def test_a_failed_lookup_of_the_token_endpoint_answers_503_and_keeps_the_key(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, card_on: None, no_env_proxies: None
+) -> None:
+    """1-A22, 1-A5: the provider's own refresh request, its DNS lookup failing."""
+    monkeypatch.setattr(transport, "system_resolver", _no_such_host)
+    error, _ = await _start_error(db, monkeypatch, real_provider=True)
+    assert (error.status, error.code) == (503, "CREDENTIAL_TEMPORARILY_UNAVAILABLE")
+    [req] = requirements.requirements_of(error)
+    assert (req["reason"], req["connect"]["kind"]) == ("transient", "none")
+    credential_id = await db.scalar(
+        select(Credential.id).where(Credential.definition_key == "mcp_oauth2")
+    )
+    status, payload = await _stored(credential_id)
+    assert status == "active" and payload["refresh_token"] == "refresh-1"
+    async with TestSession() as fresh:
+        audits = await fresh.scalars(
+            select(CredentialAuditLog).where(CredentialAuditLog.credential_id == credential_id)
+        )
+        assert list(audits) == []
+
+
+async def test_a_token_endpoint_resolving_only_to_a_private_address_is_a_refusal(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, card_on: None, no_env_proxies: None
+) -> None:
+    """1-A22: the SSRF guard's refusal of the provider's own refresh request asks the user to
+    reconnect, and the credential is marked ``auth_needed``."""
+    monkeypatch.setattr(transport, "system_resolver", _private_only)
+    error, _ = await _start_error(db, monkeypatch, real_provider=True)
+    assert (error.status, error.code) == (422, "MCP_CREDENTIAL_AUTH_NEEDED")
+    [req] = requirements.requirements_of(error)
+    assert (req["reason"], req["connect"]["kind"]) == ("expired", "oauth")
+    credential_id = await db.scalar(
+        select(Credential.id).where(Credential.definition_key == "mcp_oauth2")
+    )
+    status, _ = await _stored(credential_id)
+    assert status == "auth_needed"
+    async with TestSession() as fresh:
+        audits = await fresh.scalars(
+            select(CredentialAuditLog).where(CredentialAuditLog.credential_id == credential_id)
+        )
+        assert [row.action for row in audits] == ["refresh"]
 
 
 async def test_without_the_flag_provider_trouble_is_the_old_422(
