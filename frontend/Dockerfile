@@ -24,7 +24,8 @@ FROM base AS editor-off
 
 FROM base AS editor-on
 COPY scripts/document-engines/install-*.mjs ./scripts/document-engines/
-COPY docker/document-engines/*.tgz ./archives/
+ARG DOCUMENT_EDITOR_BUNDLE
+COPY docker/document-engines/${DOCUMENT_EDITOR_BUNDLE}/*.tgz ./archives/
 RUN --network=none set -eu; for name in text word slides chart; do \
       node "scripts/document-engines/install-$name.mjs" archives/moldy-document-"$name"-*.tgz; \
     done

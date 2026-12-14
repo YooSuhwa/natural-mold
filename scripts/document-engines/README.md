@@ -15,6 +15,67 @@ node scripts/document-engines/install-text.mjs "$OUT/moldy-document-text-0.14.62
 
 문서 원문은 검증한 코드와 분리해 전용 포트의 연결 시점에 전달합니다. 격리 프레임은 동일 출처 권한과 네트워크 권한이 없습니다. 혼합 개행, 잘못된 UTF-8, NUL, 4 MiB를 넘는 텍스트는 직접 편집을 열지 않습니다.
 
+## Docker Compose에 문서 편집 추가하기
+
+몰디 기본 설치는 그대로 사용할 수 있습니다. 편집 기능을 쓸 때만 이 구성을 선택합니다. Python 3.11 이상, Docker Compose v2 이상과 호스트 CPU에 맞는 **신뢰한 빌드의 문서 묶음**이 필요합니다. 현재 이 저장소는 소스와 빌드 절차를 제공합니다. 공식 npm 패키지나 공개 이미지 저장소를 전제하지 않습니다. 일반 앱 이미지, 읽기 워커와 OCR 모델을 처음 빌드할 때는 네트워크가 필요할 수 있습니다.
+
+### 빌드 담당자가 준비할 파일
+
+아래 절차로 같은 소스에서 웹 패키지 4개와 서버 이미지 3개를 만듭니다. 인쇄와 차트를 포함한 전체 후보 검사를 마친 뒤 해당 후보 디렉터리에 원문·Word·발표 자료·차트용 `moldy-document-*.tgz` 4개를 복사합니다. 다음 명령은 검증한 이미지 ID 세 개를 Docker에서 읽어 묶습니다. 출력 경로는 새 디렉터리로 선택합니다.
+
+```bash
+python3 scripts/document-engines/deploy.py pack "$CANDIDATES" "$KIT"
+```
+
+`bundle.json`, `web.tar`, `images.tar`와 함께 어떤 소스 버전과 CPU에서 빌드했는지 기록합니다. 마지막에 출력된 64자리 SHA-256은 신뢰할 수 있는 별도 경로로 확인합니다. 전송 전 엔진과 글꼴의 사용·재배포 조건을 확인합니다. 앱의 사용자 파일·DB·인증 정보는 포함하지 않습니다.
+
+### 새 설치와 기존 설치 업데이트
+
+같은 소스 버전에서 실행합니다. 기존 설치는 프로젝트 이름과 환경 파일을 유지하고 데이터베이스 및 파일을 백업합니다. `KIT`는 위 묶음의 경로, `KIT_SHA256`은 별도로 확인한 값입니다.
+
+```bash
+python3 scripts/document-engines/deploy.py install "$KIT" --sha256 "$KIT_SHA256"
+python3 scripts/document-engines/deploy.py compose up -d --build
+python3 scripts/document-engines/deploy.py compose ps
+```
+
+설치 명령은 이미지와 패키지의 해시, 브라우저 코드 버전, 읽기 워커를 대조한 뒤 로컬 이미지를 불러옵니다. 실행 중인 앱은 다음 `up`에서 바뀝니다. `docker/document-engines/`에는 선택 정보와 해시별 웹 패키지를 보관합니다. 같은 묶음을 다시 설치해도 이전 선택을 덮어쓰지 않습니다. 새 버전을 설치한 뒤에도 복구용 Docker 이미지를 유지합니다.
+
+`deploy.py compose`는 기본 구성에 `docker-compose.documents.yml`과 `docker-compose.editor.yml`을 순서대로 추가합니다. 다른 구성 파일을 쓰는 설치에서는 기존 추가 파일도 `compose -f 경로 up -d --build`처럼 함께 지정합니다. 이 구성을 유지하는 동안에는 기본 `docker compose up` 대신 위 명령을 사용합니다. 새 웹 빌드는 npm 설치 스크립트와 네트워크를 끄고 패키지 4개를 설치합니다. rhwp와 PDF.js 파일은 기존 빌드에서 함께 준비합니다.
+
+Office·한글·PDF 출력 서비스는 각자 고정 이미지와 Unix 소켓을 사용합니다. 외부 포트, 사용자 저장소 또는 Docker 제어 소켓을 이 서비스에 연결하지 않습니다. 요청마다 새 작업 프로세스를 시작하며, 서비스 교체로 이미지 ID가 달라지면 원문을 보내기 전에 중단합니다. 출력 서비스는 작업 중 최대 3,600 MiB, Office와 한글 서비스는 각각 최대 1 GiB를 사용하도록 제한합니다. 문서 생성·편집은 서버 기능과 권한이 허용한 개인 대화에 한정됩니다.
+
+읽기 워커가 OCR 모델을 내려받지 못하면 [읽기 워커 준비](../../backend/document-worker/README.md)의 패키지 설치 후 아래 절차로 모델을 먼저 확인합니다. 조직 인증서가 호스트에 등록된 Node.js 22.15 이상 환경의 예입니다.
+
+```bash
+(cd backend/document-worker && KORDOC_MODEL_CACHE="$PWD/ocr-models" node --use-system-ca node_modules/kordoc/dist/cli.js check-ocr-models && sed 's@/models/@ocr-models/@' ocr.sha256 | shasum -a 256 -c -)
+```
+
+### 독립 브라우저 검사
+
+저장소에서 잠금 파일대로 의존성을 설치하고 Chromium과 읽기 워커 모델을 준비합니다. 별도 포트에서 실행하므로 다른 워크트리의 기본 검사 포트를 비울 필요가 없습니다.
+
+```bash
+bun install --frozen-lockfile
+(cd frontend && bunx playwright install chromium)
+bash scripts/document-engines/verify-compose.sh "$KIT" "$KIT_SHA256"
+```
+
+커밋한 소스에서 임시 디렉터리와 별도 Compose 프로젝트를 만듭니다. 빌드 후 임시 PostgreSQL에서 마이그레이션, 테스트 계정 로그인, API와 두 워커, 세 엔진과 읽기 워커의 경로를 검사합니다. 호스트의 프런트엔드 테스트와 커밋한 소스는 일치해야 합니다. 로컬 호스트에서만 테스트 계정을 사용합니다. 응답은 스크립트 모델이 제공하고 이 검사 전용 구성에서는 스킬 샌드박스와 외부 MCP 연결을 끕니다. 실제 사용자의 설치에 `test-compose.yml`을 적용하지 마세요. 테스트가 끝나면 해당 프로젝트와 임시 볼륨을 삭제합니다. 기본 설치의 데이터와 다른 프로젝트는 유지합니다.
+
+### 장애 처리와 복구
+
+엔진에 연결하지 못하면 해당 생성·변환을 재시도할 수 있습니다. 원본과 확정된 버전은 유지합니다. 일반 채팅과 읽기 워커를 계속 사용하면서 `deploy.py compose logs --tail 50 document-office`로 상태를 확인합니다. 중단한 서비스는 `deploy.py compose start document-office`로 다시 시작합니다. 한글은 `document-hangul`, PDF 출력은 `document-print`입니다.
+
+이전 묶음이 현재 앱과 호환될 때 다음 두 명령으로 돌아갑니다. 소스의 고정 해시가 변경된 경우에는 이전 묶음과 맞는 앱 소스, DB 마이그레이션 호환성을 먼저 확인합니다. 변경된 문서에 대해 검토 중이던 제안은 다시 검토합니다.
+
+```bash
+python3 scripts/document-engines/deploy.py rollback
+python3 scripts/document-engines/deploy.py compose up -d --build
+```
+
+이전 선택이 없거나 이전 패키지·이미지가 누락되면 전환을 거부합니다. 이 명령은 DB를 과거 시점으로 되돌리거나 볼륨을 삭제하지 않습니다.
+
 ## Office 생성 실험 환경
 
 이 서버 이미지는 웹 원문 편집기와 별도입니다. 승인받은 GenOffice 0.14.625 Linux amd64 deb를 `server/go.deb`로 두고 빌드합니다. 저장소에 엔진이나 결과물을 올리지 않습니다. 기본 이미지에는 glibc, Node 26, Python 3, dpkg-deb가 필요합니다. amd64가 아닌 호스트는 검증된 amd64 호환 계층과 런타임이 필요합니다.

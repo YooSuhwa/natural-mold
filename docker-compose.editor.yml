@@ -1,6 +1,8 @@
 x-engine: &engine
   entrypoint: ["python3", "-I", "-B", "/opt/moldy/serve.py"]
   pull_policy: never
+  labels:
+    org.moldy.document-bridge: ${MOLDY_DOC_BRIDGE:?Prepare the document editor bundle}
   network_mode: none
   user: "1001:1001"
   read_only: true
@@ -103,6 +105,7 @@ services:
     build:
       args:
         DOCUMENT_EDITOR_BUILD: "on"
+        DOCUMENT_EDITOR_BUNDLE: ${MOLDY_DOC_BUNDLE:?Prepare the document editor bundle}
 
 volumes:
   doc_office:

@@ -1,0 +1,37 @@
+x-test: &test
+  image: ${VERIFY_NAME:?}:app
+  environment:
+    E2E_SEED_USER_ENABLED: "true"
+    E2E_SCRIPTED_MODEL_ENABLED: "true"
+    E2E_TEST_HELPERS_ENABLED: "true"
+    E2E_USER_EMAIL: seoyun.kim@example.com
+    E2E_USER_NAME: 김서윤
+    E2E_USER_PASSWORD: ${E2E_USER_PASSWORD:?}
+    RATE_LIMIT_ENABLED: "false"
+    SKILL_SANDBOX_ENABLED: "false"
+    MCP_RUNTIME_URL: ""
+    MCP_GATEWAY_ENABLED: "false"
+    ACCOUNT_MAIL_SIGNUP_ENABLED: "false"
+    GUARDRAIL_PII_MODEL_URL: ""
+    CHECKPOINTER_POOL_MIN_SIZE: 1
+    CHECKPOINTER_POOL_MAX_SIZE: 2
+    WEEKLY_LIMIT_WRITES_ENABLED: "true"
+services:
+  postgres:
+    image: ${VERIFY_PG:?}
+    pull_policy: never
+    ports: !override []
+  backend:
+    <<: *test
+    ports: !override ["127.0.0.1:${E2E_BACKEND_PORT:?}:8000"]
+  worker: *test
+  run-worker: *test
+  init-secrets:
+    image: ${VERIFY_NAME:?}:app
+  migrate:
+    image: ${VERIFY_NAME:?}:app
+  document-reader:
+    image: ${VERIFY_NAME:?}:reader
+  frontend:
+    image: ${VERIFY_NAME:?}:web
+    ports: !override ["127.0.0.1:${E2E_FRONTEND_PORT:?}:3000"]
