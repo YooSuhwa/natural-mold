@@ -15,6 +15,7 @@ from app.schemas.document_editing import MAX_EDIT_BYTES
 
 LIMIT = asyncio.Semaphore(2)
 PRINT_LIMIT = asyncio.Semaphore(1)
+DOCKER_START_FAILURES = (125, 126, 127)
 
 
 def image(target: str) -> str:
@@ -79,6 +80,21 @@ async def _from_service(directory: str, target: str, pinned: str, payload: bytes
                 writer.close()
     except (TimeoutError, OSError, asyncio.IncompleteReadError):
         raise HTTPException(503, "DOCUMENT_ENGINE_INTERRUPTED") from None
+
+
+async def _write_request(proc: asyncio.subprocess.Process, payload: bytes) -> None:
+    # A missing local image can close Docker's stdin before the first write.
+    # uvloop reports a closed transport as RuntimeError, not BrokenPipeError.
+    if proc.returncode in DOCKER_START_FAILURES or not proc.stdin:
+        raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
+    try:
+        proc.stdin.write(payload)
+        await proc.stdin.drain()
+        proc.stdin.close()
+    except RuntimeError as error:
+        if not proc.stdin.is_closing():
+            raise
+        raise HTTPException(503, "DOCUMENT_ENGINE_INTERRUPTED") from error
 
 
 async def run(
@@ -146,11 +162,9 @@ async def run(
             raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE") from None
         try:
             async with asyncio.timeout(75):
-                if not proc.stdin or not proc.stdout:
+                if not proc.stdout:
                     raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
-                proc.stdin.write(payload)
-                await proc.stdin.drain()
-                proc.stdin.close()
+                await _write_request(proc, payload)
                 result = bytearray()
                 while chunk := await proc.stdout.read(65536):
                     result.extend(chunk)
@@ -159,7 +173,7 @@ async def run(
                 code = await proc.wait()
                 if code == 20:
                     raise HTTPException(503, "DOCUMENT_RENDERER_UNAVAILABLE")
-                if code in (125, 126, 127):
+                if code in DOCKER_START_FAILURES:
                     raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
                 if code or not result:
                     raise HTTPException(422, "DOCUMENT_ENGINE_FAILED")

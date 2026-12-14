@@ -140,3 +140,33 @@ async def test_skill_discards_new_output_if_engine_switched(configured, monkeypa
     result = await verified_skill.publish(tmp_path, "new", draft)
     persist.assert_not_called()
     assert result.startswith("Error")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [125, 126, 127])
+async def test_missing_local_image_before_payload_write_is_retryable(configured, monkeypatch, code):
+    from unittest.mock import Mock
+
+    writer = Mock(spec=asyncio.StreamWriter)
+    writer.is_closing.return_value = True
+    writer.write.side_effect = RuntimeError("transport closed")
+    proc = Mock(stdin=writer, stdout=asyncio.StreamReader(), returncode=code)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=proc))
+    with pytest.raises(HTTPException, match="DOCUMENT_ENGINE_UNAVAILABLE") as failure:
+        await engine.run("create", "md", "docx", b"report")
+    assert failure.value.status_code == 503
+    writer.write.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_pipe_closed_as_payload_is_written_is_retryable(configured, monkeypatch):
+    from unittest.mock import Mock
+
+    writer = Mock(spec=asyncio.StreamWriter)
+    writer.is_closing.return_value = True
+    writer.write.side_effect = RuntimeError("transport closed")
+    proc = Mock(stdin=writer, stdout=asyncio.StreamReader(), returncode=1)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=proc))
+    with pytest.raises(HTTPException, match="DOCUMENT_ENGINE_INTERRUPTED") as failure:
+        await engine.run("create", "md", "docx", b"report")
+    assert failure.value.status_code == 503
