@@ -718,6 +718,9 @@ documents:
   - path: scripts/document-engines/README.md
     lifecycle: canonical-current
     status: current
+  - path: scripts/document-engines/studio/README.md
+    lifecycle: canonical-current
+    status: current
   - path: scripts/rooms_contract/entry_http.md
     lifecycle: reference/spec
     status: reference

@@ -282,11 +282,11 @@ async def _resolve_versions(
 async def _available(
     db: AsyncSession, context: OrgContext, run: ConversationRun, ref: dict
 ) -> bool:
-    available, _ = await _verify_source(db, context, run, ref)
+    available, _ = await _verify_document_source(db, context, run, ref)
     return available
 
 
-async def _verify_source(
+async def _verify_document_source(
     db: AsyncSession, context: OrgContext, run: ConversationRun, ref: dict
 ) -> tuple[bool, int | None]:
     key = ref["id"]
@@ -461,7 +461,7 @@ async def evidence_for_run(
         available, number = (
             (False, None)
             if selection and not _excerpt_available(ref)
-            else await _verify_source(db, context, run, ref)
+            else await _verify_document_source(db, context, run, ref)
         )
         if not available:
             items.append({"citation_id": citation_id, "omitted_reason": "unavailable"})
