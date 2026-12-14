@@ -10,7 +10,7 @@ import re
 import tempfile
 import zipfile
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from defusedxml import ElementTree
@@ -37,6 +37,9 @@ class Project(EditorInput):
     kind: Literal["hwpx", "xlsx", "pptx"]
     title: str = Field(pattern=r"^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 _()-]{0,79}$")
     program: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}\.py$")
+    parts: list[Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}\.py$")]] = Field(
+        default_factory=list, max_length=24
+    )
     inputs: list[str] = Field(default_factory=list, max_length=64)
     review: Sha256 | None = None
 
@@ -49,6 +52,35 @@ def program(path: Path) -> bytes:
     if not 0 < len(data) <= 512 * 1024:
         raise SourceError("제작 코드가 비어 있거나 실행 용량을 초과했습니다.")
     return data
+
+
+def assemble(work: Path, job: Project) -> bytes:
+    names = [job.program, *job.parts]
+    if len(names) != len(set(names)):
+        raise SourceError("분할 제작 코드의 파일명이 중복됩니다.")
+    chunks = []
+    total = 0
+    for name in names:
+        chunk = program(work / name)
+        total += len(chunk) + int(bool(chunks))
+        if total > 512 * 1024:
+            raise SourceError("제작 코드의 전체 용량을 초과했습니다.")
+        chunks.append(chunk)
+    return b"\n".join(chunks)
+
+
+def check_layout(pages: list[dict]) -> None:
+    if not pages:
+        raise SourceError("한글 문서를 다시 열지 못했습니다.")
+    problems = []
+    for page in pages:
+        issues = set(page.get("issues", []))
+        if "image_overlap" in issues:
+            problems.append(f"{page['page']}쪽 그림 겹침. 캡션을 앞에 놓고 그림을 맨 끝에 두세요.")
+        if "duplicate_unit" in issues:
+            problems.append(f"{page['page']}쪽 단위 중복. unit에 단위명만 넣으세요.")
+    if problems:
+        raise SourceError(" ".join(problems[:8]) + " 저장하지 않았습니다. 수정 후 다시 검사하세요.")
 
 
 def strip_printer_settings(data: bytes) -> bytes:
@@ -133,6 +165,12 @@ def inspect(data: bytes, kind: str) -> tuple[bytes, dict]:
                 office_checks.read_package(payload)
         stats = {"slides": len(slides)}
     else:
+        from app.services.document_studio import calculated
+
+        refreshed = calculated.populate(data, parts)
+        if refreshed is not data:
+            data = refreshed
+            parts = office_checks.read_package(data)
         sheets = ElementTree.fromstring(parts["xl/workbook.xml"]).findall(".//{*}sheet")
         cells = formulas = uncached = 0
         for name, content in parts.items():
@@ -183,7 +221,7 @@ async def create(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, jo
     ):
         raise SourceError("같은 대화에서 만든 입력 파일의 이름과 확장자를 확인해 주세요.")
     work = root / ".moldy-work"
-    code = await asyncio.to_thread(program, work / job.program)
+    code = await asyncio.to_thread(assemble, work, job)
     pinned = document_engine.image("studio")
     async with tenant_session(ctx, maker=async_session) as db:
         refs, raw = await sources.read_inputs(db, ctx, cid, names, lock=False)
@@ -214,12 +252,19 @@ async def create(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, jo
     if not job.review:
         if job.kind == "hwpx" and stats is not None:
             pages = json.loads(await document_engine.run("layout", job.kind, "studio", data))
+            check_layout(pages)
             stats["rendered_pages"] = len(pages)
             stats["check_sparse"] = [p["page"] for p in pages if p["check_sparse"]]
             stats["pages"] = pages[:20]
         key = await asyncio.to_thread(review_file, cid, work, data, receipt)
         return json.dumps(
-            {"review": key, "structure": stats, "published": False}, ensure_ascii=False
+            {
+                "review": key,
+                "structure": stats,
+                "published": False,
+                "next": "검토 후 같은 계획에 review를 넣어 다시 실행해야 저장됩니다.",
+            },
+            ensure_ascii=False,
         )
     proof = receipt.model_dump_json()
     if not hmac.compare_digest(review_key(cid, receipt), job.review):

@@ -15,6 +15,13 @@ class SavedDocumentMiddleware(AgentMiddleware):
         super().__init__()
         self.tools = tools
 
+    async def awrap_model_call(self, request, handler):
+        if not any(t.name == "read_studio_reference" for t in self.tools):
+            return await handler(request)
+        from app.agent_runtime.studio_turn import respond
+
+        return await respond(request, handler)
+
 
 EDIT = "revise_saved_document"
 RULE = {"allowed_decisions": ["approve", "reject"]}

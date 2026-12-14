@@ -409,6 +409,12 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
 
         if studio:
             outcome = json.loads(result)
+            if not isinstance(outcome, dict) or (
+                outcome.get("published") is not False and not outcome.get("file")
+            ):
+                return (
+                    "Error: 최종 파일명을 확인하지 못했습니다. 파일 목록과 검토 상태를 확인하세요."
+                )
             files = [] if outcome.get("published") is False else [outcome["file"]]
         else:
             files = await asyncio.to_thread(_collect_outputs)

@@ -1,5 +1,6 @@
 """One job per disposable offline container. No host paths, mounts or credentials."""
 
+import ast
 import base64
 import json
 import os
@@ -12,6 +13,28 @@ ROOTS = {
     "xlsx": Path("/sources/xlsx"),
     "hwpx": Path("/sources/hwpx"),
 }
+
+
+def preflight(data):
+    try:
+        tree = ast.parse(data)
+    except SyntaxError as exc:
+        return f"line {exc.lineno}: {exc.msg}"
+    books = set()
+    for item in ast.walk(tree):
+        if (isinstance(item, ast.Assign) and isinstance(item.value, ast.Call)
+                and isinstance(item.value.func, ast.Name) and item.value.func.id == "Book"):
+            books.update(t.id for t in item.targets if isinstance(t,ast.Name))
+    for call in ast.walk(tree):
+        if not isinstance(call,ast.Call) or any(isinstance(a,ast.Starred) for a in call.args):
+            continue
+        attr=call.func
+        if (isinstance(attr,ast.Attribute) and attr.attr=="table" and isinstance(attr.value,ast.Name)
+                and attr.value.id in books and len(call.args)<3):
+            keys={a.arg for a in call.keywords}
+            if None not in keys and not set(("cols","header","rows")[len(call.args):]).issubset(keys):
+                return f"line {call.lineno}: Book.table(cols, header, rows), use table(None, header, rows) for automatic widths."
+    return None
 
 
 def main():
@@ -46,6 +69,10 @@ def main():
         return
     if job["action"] != "author":
         raise ValueError
+    issue=preflight(data)
+    if issue:
+        sys.stdout.buffer.write(b"DIAGNOSTIC\n"+issue.encode())
+        return
     inputs = Path("inputs")
     inputs.mkdir()
     for name, content in job["assets"].items():

@@ -1,0 +1,116 @@
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from langchain_core.messages import AIMessage
+
+from app.services.document_studio import authored
+from app.services.document_studio.sources import SourceError
+
+
+def test_split_program_keeps_order_and_rejects_duplicated_or_missing_parts(tmp_path):
+    (tmp_path / "base.py").write_text("x=1")
+    (tmp_path / "body.py").write_text("print(x)")
+    job = authored.Project(
+        studio=2, kind="hwpx", title="자료", program="base.py", parts=["body.py"]
+    )
+    assert authored.assemble(tmp_path, job) == b"x=1\nprint(x)"
+    with pytest.raises(SourceError, match="중복"):
+        authored.assemble(tmp_path, job.model_copy(update={"parts": ["base.py"]}))
+    with pytest.raises(SourceError, match="제작 코드"):
+        authored.assemble(tmp_path, job.model_copy(update={"parts": ["gone.py"]}))
+
+
+def test_block_severe_render_defects_before_issuing_review():
+    with pytest.raises(SourceError, match="5쪽"):
+        authored.check_layout([{"page": 5, "issues": ["image_overlap"]}])
+    with pytest.raises(SourceError, match="3쪽"):
+        authored.check_layout([{"page": 3, "issues": ["duplicate_unit"]}])
+    authored.check_layout([{"page": 1, "issues": ["split_table"], "check_sparse": True}])
+
+
+@pytest.mark.asyncio
+async def test_duplicate_reference_reuses_only_identical_offsets(monkeypatch):
+    from app.tools import saved_documents as tools
+
+    seen = []
+
+    async def ref(kind, path, offset):
+        seen.append((path, offset))
+        return {"length": 20000, "text": "ok"}
+
+    monkeypatch.setattr(tools.document_engine, "enabled", lambda _: True)
+    monkeypatch.setattr(tools.originals, "reference", ref)
+    tool = tools.reference_tools([{"slug": "hwpx-studio"}])[0]
+    args = {"skill": "hwpx-studio", "path": "UPSTREAM.md"}
+    assert (await tool.ainvoke(args))["text"] == "ok"
+    assert (await tool.ainvoke(args))["duplicate"]
+    assert (await tool.ainvoke({**args, "offset": 12000}))["text"] == "ok"
+    assert seen == [("SKILL.md", 0), ("SKILL.md", 12000)]
+
+
+@pytest.mark.asyncio
+async def test_partial_or_parallel_draft_never_executes_unchecked():
+    from app.agent_runtime.studio_turn import respond
+
+    path = f"/conversations/{uuid4()}/.moldy-work/main.py"
+    requests = []
+    req = SimpleNamespace(messages=[], system_message=None, override=lambda **kw: kw)
+    invalid = AIMessage(
+        content="",
+        invalid_tool_calls=[
+            {
+                "name": "write_file",
+                "id": "x",
+                "args": "{",
+                "error": "e",
+                "type": "invalid_tool_call",
+            }
+        ],
+        response_metadata={"finish_reason": "length"},
+    )
+
+    async def bad(request):
+        requests.append(request)
+        return SimpleNamespace(result=[invalid])
+
+    with pytest.raises(ValueError, match="저장하지"):
+        await respond(req, bad)
+    assert len(requests) == 2
+    calls = [{"name": "edit_file", "id": str(i), "args": {"file_path": path}} for i in range(2)]
+    requests.clear()
+
+    async def retry(request):
+        requests.append(request)
+        return SimpleNamespace(
+            result=[AIMessage(content="", tool_calls=calls if len(requests) == 1 else calls[:1])]
+        )
+
+    fixed = await respond(req, retry)
+    assert len(fixed.result[0].tool_calls) == 1 and len(requests) == 2
+
+
+def test_only_fill_missing_supported_formula_results():
+    from io import BytesIO
+
+    from xlsxwriter import Workbook
+
+    from app.services.artifacts import office_checks
+
+    out = BytesIO()
+    book = Workbook(out)
+    sheet = book.add_worksheet()
+    sheet.write_row(0, 0, [3, 4])
+    sheet.write_row(1, 0, [4, 5])
+    for address, expr in [
+        ("C1", "=A1*B1"),
+        ("D1", "=A1/B1"),
+        ("C2", "=A2*B2"),
+        ("C3", "=SUM(C1:C2)"),
+    ]:
+        sheet.write_formula(address, expr, None, "")
+    book.close()
+    data, stats = authored.inspect(out.getvalue(), "xlsx")
+    assert stats["uncached"] == 0
+    _, cells, _ = office_checks.sheet_values(office_checks.read_package(data))
+    assert cells["C3"] == "32" and cells["D1"] == "0.75"

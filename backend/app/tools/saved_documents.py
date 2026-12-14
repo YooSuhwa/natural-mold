@@ -95,6 +95,8 @@ def reference_tools(skills: list[dict] | None):
     if not allowed:
         return []
 
+    seen: set[tuple[str, str, int]] = set()
+
     @tool
     async def read_studio_reference(skill: str, path: str = "SKILL.md", offset: int = 0) -> dict:
         """Read an attached original xlsx-studio, hwpx-studio or pptx-studio guide, relative
@@ -104,7 +106,24 @@ def reference_tools(skills: list[dict] | None):
         """
         if skill in allowed and 0 <= offset <= 1000000 and 0 < len(path) <= 256:
             try:
-                return await originals.reference(SKILLS[skill], path, offset)
+                path = "SKILL.md" if path == "UPSTREAM.md" else path
+                key = (skill, path, offset)
+                if key in seen:
+                    return {
+                        "duplicate": True,
+                        "next": "이미 읽은 범위입니다. 다음 offset을 지정하거나 제작을 시작하세요.",
+                    }
+                seen.add(key)
+                try:
+                    result = await originals.reference(SKILLS[skill], path, offset)
+                except BaseException:
+                    seen.discard(key)
+                    raise
+                if len(seen) >= 6:
+                    result["next"] = (
+                        "더 필요한 API가 없다면 지금 제작을 시작하고 실행 결과로 확인하세요."
+                    )
+                return result
             except (HTTPException, ValueError):
                 pass
         return {"error": "연결된 스킬과 자료의 상대 경로를 확인하세요."}
