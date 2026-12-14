@@ -16,6 +16,9 @@ const fields = {
   research_search: ['query'],
   tavily_search: ['query'],
   web_search: ['query'],
+  compose_studio_draft: [],
+  studioReview: [],
+  studioPublish: [],
   read_studio_reference: ['path'],
   inspect_saved_document: ['filename'],
   export_saved_pdf: ['filename'],
@@ -72,7 +75,24 @@ export function displayAction(
 ) {
   const skill = args?.skill_directory ?? args?.skill ?? args?.skill_name
   if (name === 'execute_in_skill' && typeof skill === 'string') {
-    switch (skill.split('/').filter(Boolean).at(-1)) {
+    const slug = skill.split('/').filter(Boolean).at(-1)
+    if (
+      slug &&
+      ['xlsx-studio', 'hwpx-studio', 'pptx-studio'].includes(slug) &&
+      typeof args?.command === 'string'
+    ) {
+      const draft = /^python scripts\/prepare\.py --input draft-[g-v]{32}(-[g-v]{64})?$/.exec(
+        args.command,
+      )
+      if (draft) {
+        const phase = describeTool(draft[1] ? 'studioPublish' : 'studioReview', t)
+        return {
+          ...phase,
+          display_name: slug.split('-')[0].toUpperCase() + ' · ' + phase.display_name,
+        }
+      }
+    }
+    switch (slug) {
       case 'verified-document':
       case 'markdown-document':
       case 'docx-document':

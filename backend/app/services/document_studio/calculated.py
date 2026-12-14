@@ -54,16 +54,15 @@ def populate(data: bytes, parts: dict[str, bytes]) -> bytes:
     )
     known: dict[str, str] = {}
     changed = False
-    budget = 100000
+    expressions = {}
+    targets = {}
     try:
         cells = root.findall(".//{*}c")
         if len(cells) > 10000:
             return data
-        for cell in sorted(
-            cells, key=lambda c: office_checks.cell_reference(c.findtext("{*}f") or "")
-        ):
+        for cell in cells:
             addr = str(cell.attrib["r"])
-            if len(known) >= 10000 or addr in known:
+            if addr in known or addr in expressions:
                 return data
             if cell.get("t", "n") != "n":
                 continue
@@ -71,10 +70,13 @@ def populate(data: bytes, parts: dict[str, bytes]) -> bytes:
             if formula is None:
                 known[addr] = cell.findtext("{*}v") or ""
                 continue
-            expr = formula.text or ""
-            budget -= len(office_checks.addresses(expr[4:-1])) if expr.startswith("SUM(") else 2
-            if budget < 0 or formula.attrib:
+            if formula.attrib:
                 return data
+            expressions[addr] = formula.text or ""
+            targets[addr] = cell
+        for addr in office_checks.calculation_order(expressions):
+            cell = targets[addr]
+            expr = expressions[addr]
             v = cell.find("{*}v")
             if v is None:
                 v = etree.SubElement(cell, cell.tag[:-1] + "v")

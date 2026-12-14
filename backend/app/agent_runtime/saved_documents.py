@@ -12,8 +12,9 @@ from app.tools.saved_documents import reference_tools, revision_tools
 
 
 class SavedDocumentMiddleware(AgentMiddleware):
-    def __init__(self, tools):
+    def __init__(self, tools, thread_id: str = ""):
         super().__init__()
+        self.thread_id = thread_id
         self.tools = tools
         self.drafts = DraftOrder()
 
@@ -23,6 +24,14 @@ class SavedDocumentMiddleware(AgentMiddleware):
         return await respond(request, handler)
 
     async def awrap_tool_call(self, request, handler):
+        if self.thread_id and request.tool_call.get("name") in {
+            "compose_studio_draft",
+            "execute_in_skill",
+        }:
+            from app.services.document_studio.chat_draft import chat
+
+            with chat(self.thread_id, request.state.get("messages", ())):
+                return await handler(request)
         if request.tool_call.get("name") == "edit_file" and any(
             t.name == "read_studio_reference" for t in self.tools
         ):
@@ -59,7 +68,7 @@ def tools_for(cfg: AgentConfig, run_id: str | None, trigger: bool, policy: Any):
     except ValueError:
         return [], policy
     tools.extend(reference_tools(getattr(cfg, "agent_skills", None)))
-    layer = SavedDocumentMiddleware(tools)
+    layer = SavedDocumentMiddleware(tools, cfg.thread_id)
     return [layer], True if policy is True else {
         **(policy or {}),
         EDIT: RULE,

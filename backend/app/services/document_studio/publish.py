@@ -68,6 +68,16 @@ async def publish(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, p
         try:
             from app.services.document_studio import authored
 
+            if payload.startswith("draft-"):
+                from app.services.document_studio.chat_draft import prepare
+
+                try:
+                    draft_text = prepare(slug, payload)
+                except ValueError:
+                    return "Error: 이 대화의 초안 ID와 문서 형식을 확인하세요."
+                return await authored.create(
+                    ctx, cid, slug, root, run, draft_text.job, inline_code=draft_text.code
+                )
             parsed = json.loads(payload)
             if isinstance(parsed, dict) and parsed.get("studio") == 2:
                 return await authored.create(

@@ -90,7 +90,12 @@ def _interactive_tool_instruction_prompt() -> str:
 def _artifact_file_instruction_prompt(thread_id: str) -> str:
     return (
         "## Generated File Rules\n"
-        f"- When the user asks you to create, save, or output a file, call `write_file` "
+        "- For new studio documents when compose_studio_draft is available, compose in chat "
+        "and request execute_in_skill for review, then separately for publication. "
+        "Use os.environ['OUTPUT']. "
+        "Do not write intermediate code or JSON files for these drafts.\n"
+        f"- For other files, when the user asks you to create, save, or output a file, "
+        "call `write_file` "
         f"with an absolute path under `/conversations/{thread_id}/`.\n"
         f"- Example: `/conversations/{thread_id}/report.md` or "
         f"`/conversations/{thread_id}/charts/summary.csv`.\n"

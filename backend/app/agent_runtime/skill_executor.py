@@ -328,7 +328,9 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             if output_dir and (document_helper or descriptor.slug == "image-generation")
             else None
         )
-        if diagram and not sandboxed:
+        if studio and args[3].startswith("draft-"):
+            run = SkillRunResult(stdout=args[3], stderr="", returncode=0)
+        elif diagram and not sandboxed:
             if (
                 not output_dir
                 or not ctx.goal_sandbox_run_id

@@ -5,6 +5,7 @@ import posixpath
 import re
 import zipfile
 from decimal import Decimal, InvalidOperation
+from graphlib import TopologicalSorter
 from xml.etree.ElementTree import Element
 
 from defusedxml import ElementTree
@@ -73,19 +74,52 @@ def cell_reference(expr: str) -> bool:
     return bool(re.fullmatch(r"[A-Z]{1,3}[1-9]\d{0,5}", expr))
 
 
-def evaluate(formula: str, values: dict[str, str]) -> Decimal:
-    if cell_reference(formula):
-        return number(values[formula])
-    if m := re.fullmatch(r"SUM\(([^)]+)\)", formula):
-        return sum((number(values[a]) for a in addresses(m[1])), Decimal(0))
-    if m := re.fullmatch(r"([A-Z]{1,3}\d+)\*([A-Z]{1,3}\d+)", formula):
-        return number(values[m[1]]) * number(values[m[2]])
-    if m := re.fullmatch(r"([A-Z]{1,3}\d+)/([A-Z]{1,3}\d+)", formula):
-        denominator = number(values[m[2]])
-        if not denominator:
-            raise ValueError("Division by zero")
-        return number(values[m[1]]) / denominator
+_REF = r"\$?[A-Z]{1,3}\$?[1-9][0-9]{0,5}"
+
+
+def operands(expr: str) -> tuple[str, list[str]]:
+    if len(expr) > 128:
+        raise ValueError("Unsupported formula")
+    if re.fullmatch(_REF, expr):
+        return "ref", [expr.replace("$", "")]
+    if match := re.fullmatch(rf"SUM\(({_REF}:{_REF})\)", expr):
+        return "sum", addresses(match[1])
+    if match := re.fullmatch(rf"({_REF})([*/])({_REF})", expr):
+        return match[2], [match[i].replace("$", "") for i in (1, 3)]
+    if match := re.fullmatch(rf"IFERROR\(({_REF})/({_REF}),0\)", expr):
+        return "ratio", [match[i].replace("$", "") for i in (1, 2)]
     raise ValueError("Unsupported formula")
+
+
+def calculation_order(formulas: dict[str, str]) -> list[str]:
+    dependencies = {}
+    budget = 100000
+    for cell, expr in formulas.items():
+        operation, refs = operands(expr)
+        budget -= len(refs)
+        if budget < 0:
+            raise ValueError("Too many cell references")
+        dependencies[cell] = [r for r in refs if r in formulas]
+        if operation == "ref" and dependencies[cell] and re.fullmatch(_REF, formulas[refs[0]]):
+            raise ValueError("Unsupported chained references")
+    return list(TopologicalSorter(dependencies).static_order())
+
+
+def evaluate(formula: str, values: dict[str, str]) -> Decimal:
+    operation, refs = operands(formula)
+    if operation == "sum":
+        return sum((number(values[a]) for a in refs), Decimal(0))
+    first = number(values[refs[0]])
+    if operation == "ref":
+        return first
+    second = number(values[refs[1]])
+    if operation == "*":
+        return first * second
+    if second:
+        return first / second
+    if operation == "ratio":
+        return Decimal(0)
+    raise ValueError("Division by zero")
 
 
 def matches_cache(value: str, formula: str, known: dict[str, str]) -> bool:
@@ -116,19 +150,11 @@ def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str
         )
         if (f := c.find("{*}f")) is not None:
             formulas[addr] = f.text or ""
-    known: dict[str, str] = {}
-    budget = 100000
-    aliases = {a for a, f in formulas.items() if cell_reference(f)}
-    for addr in [a for a in values if a not in aliases] + list(aliases):
-        value = values[addr]
-        if addr in formulas:
-            formula = formulas[addr]
-            if addr in aliases and formula in aliases:
-                raise ValueError("Unsupported chained references")
-            budget -= len(addresses(formula[4:-1])) if formula.startswith("SUM(") else 2
-            if budget < 0 or not matches_cache(value, formula, known):
-                raise ValueError("Stale formula")
-        known[addr] = value
+    known = {k: v for k, v in values.items() if k not in formulas}
+    for addr in calculation_order(formulas):
+        if not matches_cache(values[addr], formulas[addr], known):
+            raise ValueError("Stale formula")
+        known[addr] = values[addr]
     return sheets[0].attrib["name"], values, formulas
 
 

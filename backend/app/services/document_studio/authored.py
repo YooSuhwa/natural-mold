@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from defusedxml import ElementTree
+from lxml import etree
 from pydantic import Field
 
 from app.authz.org_context import OrgContext
@@ -123,6 +124,47 @@ def strip_printer_settings(data: bytes) -> bytes:
     return output.getvalue()
 
 
+def reflow_cover(root) -> bool:
+    """Keep the studio's zero-height date and publisher visible above a cover photograph."""
+    end = next((i for i, p in enumerate(root) if p.get("pageBreak") == "1"), 0)
+    if end < 3:
+        return False
+    spacer, picture, footer = root[end - 3 : end]
+    rect = footer.find("./{*}run/{*}rect[@textWrap='IN_FRONT_OF_TEXT']")
+    if (
+        rect is None
+        or picture.find("./{*}run/{*}pic") is None
+        or any(n.text for n in footer.findall("./{*}run/{*}t"))
+        or len(footer.findall("./{*}run/*")) != 2
+        or rect.find("./{*}pos[@vertRelTo='PAPER'][@allowOverlap='1'][@treatAsChar='0']") is None
+    ):
+        return False
+    lines = rect.findall("./{*}drawText/{*}subList[@vertAlign='BOTTOM'][@textHeight='0']/{*}p")
+    if len(lines) != 2 or any(
+        len(p.findall("./{*}run/*")) != 1
+        or (text := p.find("./{*}run/{*}t")) is None
+        or not hangul.plain_text(text)
+        for p in lines
+    ):
+        return False
+    date, issuer = ["".join(p.itertext()).strip() for p in lines]
+    if not issuer or not re.fullmatch(r"\d{4}[.년]\s*\d{1,2}[.월](?:\s*\d{1,2}[.일])?", date):
+        return False
+    index = end - 2
+    if (
+        len(spacer.findall("./{*}run/*")) == 1
+        and spacer.find("./{*}run/{*}t") is not None
+        and not "".join(spacer.itertext()).strip()
+        and not list(spacer.iterfind(".//{*}ctrl"))
+    ):
+        root.remove(spacer)
+        index -= 1
+    root.remove(footer)
+    for i, line in enumerate(lines):
+        root.insert(index + i, line)
+    return True
+
+
 def inspect(data: bytes, kind: str) -> tuple[bytes, dict]:
     if not 0 < len(data) <= MAX_EDIT_BYTES:
         raise ValueError
@@ -144,6 +186,15 @@ def inspect(data: bytes, kind: str) -> tuple[bytes, dict]:
         root, parts = hangul.section(data)
         if not root.findall("{*}p"):
             raise ValueError
+        if reflow_cover(root):
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                xml = etree.fromstring(
+                    z.read(hangul.SECTION), etree.XMLParser(resolve_entities=False, no_network=True)
+                )
+            if not reflow_cover(xml):
+                raise ValueError("Cover layout mismatch")
+            rendered = etree.tostring(xml, encoding="UTF-8", xml_declaration=True, standalone=True)
+            data = document_properties.replace_parts(data, {hangul.SECTION: rendered})
         stats = {
             "paragraphs": len(root.findall("{*}p")),
             "tables": len(root.findall(".//{*}tbl")),
@@ -215,7 +266,16 @@ def review_file(cid: UUID, work: Path, data: bytes, receipt: AuthorReceipt) -> s
     return key
 
 
-async def create(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, job: Project) -> str:
+async def create(
+    ctx: OrgContext,
+    cid: UUID,
+    slug: str,
+    root: Path,
+    run: str,
+    job: Project,
+    *,
+    inline_code: bytes | None = None,
+) -> str:
     if SKILLS[slug] != job.kind or not document_engine.enabled("studio"):
         raise SourceError("원본 스킬 전용 실행 환경을 확인해 주세요.")
     names = set(job.inputs)
@@ -225,7 +285,13 @@ async def create(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, jo
     ):
         raise SourceError("같은 대화에서 만든 입력 파일의 이름과 확장자를 확인해 주세요.")
     work = root / ".moldy-work"
-    code = await asyncio.to_thread(assemble, work, job)
+    if inline_code is not None:
+        if work.is_symlink() or not 0 < len(inline_code) <= 512 * 1024:
+            raise SourceError("문서 초안과 작업 폴더를 확인하세요.")
+        work.mkdir(exist_ok=True)
+        code = inline_code
+    else:
+        code = await asyncio.to_thread(assemble, work, job)
     pinned = document_engine.image("studio")
     async with tenant_session(ctx, maker=async_session) as db:
         refs, raw = await sources.read_inputs(db, ctx, cid, names, lock=False)
@@ -261,7 +327,9 @@ async def create(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, jo
     if not job.review:
         if stats and stats.get("uncached"):
             raise SourceError(
-                "수식 결과가 비어 있습니다. 수식과 계산 결과를 확인하고 다시 검사하세요."
+                "수식 결과가 비어 있습니다. 단일 시트에서 숫자를 셀에 두고 "
+                "C7*D7, SUM(E7:E9), IFERROR(E7/$E$10,0) 형태를 사용하세요. "
+                "계산 엔진이나 폴더를 검색할 필요가 없습니다."
             )
         if job.kind == "hwpx" and stats is not None:
             pages = json.loads(await document_engine.run("layout", job.kind, "studio", data))
@@ -270,12 +338,21 @@ async def create(ctx: OrgContext, cid: UUID, slug: str, root: Path, run: str, jo
             stats["check_sparse"] = [p["page"] for p in pages if p["check_sparse"]]
             stats["pages"] = pages[:20]
         key = await asyncio.to_thread(review_file, cid, work, data, receipt)
+        next_step = "검토 후 같은 계획에 review를 넣어 다시 실행해야 저장됩니다."
+        if inline_code is not None:
+            from app.services.document_studio.chat_draft import Draft, encode_id
+
+            token = Draft(job, code).key(str(cid))
+            next_step = (
+                "검토 후 저장 승인 요청 명령은 "
+                f"python scripts/prepare.py --input draft-{token}-{encode_id(key)}"
+            )
         return json.dumps(
             {
-                "review": key,
+                "review": encode_id(key) if inline_code is not None else key,
                 "structure": stats,
                 "published": False,
-                "next": "검토 후 같은 계획에 review를 넣어 다시 실행해야 저장됩니다.",
+                "next": next_step,
             },
             ensure_ascii=False,
         )

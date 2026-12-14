@@ -64,3 +64,19 @@ it('shows the proposed sort or cell change without exposing internal handles', (
   ])
   expect(show({ updates: [{ index: 5, before: '6', after: '9' }] })).toEqual(['조사.hwpx', '6 → 9'])
 })
+
+it('separates preparing a review from publishing a document without exposing code', () => {
+  const t = (key: string) => key
+  const args = {
+    skill_directory: 'xlsx-studio',
+    command: 'python scripts/prepare.py --input draft-' + 'g'.repeat(32),
+  }
+  const prepare = displayAction('execute_in_skill', args, t)
+  const publish = displayAction(
+    'execute_in_skill',
+    { ...args, command: args.command + '-' + 'h'.repeat(64) },
+    t,
+  )
+  expect(prepare.display_name).not.toEqual(publish.display_name)
+  expect(publicArguments('compose_studio_draft', { code: 'private' }, t)).toEqual([])
+})

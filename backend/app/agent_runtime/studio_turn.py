@@ -1,16 +1,39 @@
 """Validate model output before any draft mutations or approvals run."""
 
 import asyncio
+import shlex
 from pathlib import PurePosixPath
 
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 
 
 def draft_failure(message: AIMessage) -> str | None:
-    if any(c.get("name") in {"write_file", "edit_file"} for c in message.invalid_tool_calls):
+    if any(
+        c.get("name") in {"write_file", "edit_file", "compose_studio_draft"}
+        for c in message.invalid_tool_calls
+    ):
         return "작성 요청이 잘렸습니다. 실행되지 않았습니다. 짧게 나눠 작성하세요."
     paths = set()
     for call in message.tool_calls:
+        if call["name"] == "execute_in_skill":
+            command = call["args"].get("command")
+            if isinstance(command, str):
+                try:
+                    args = shlex.split(command)
+                except ValueError:
+                    return "명령을 실행하지 않았습니다. 따옴표와 파일 이름을 확인하세요."
+                if args and (
+                    PurePosixPath(args[0]).name == "grep"
+                    or (
+                        PurePosixPath(args[0]).name in {"python", "node"}
+                        and len(args) > 1
+                        and args[1].startswith("-")
+                    )
+                ):
+                    return (
+                        "실행하지 않았습니다. 검색은 read_file의 offset과 limit을 사용하세요. "
+                        "스킬에서 제공하는 스크립트만 실행하고 사진은 저장된 이름을 사용하세요."
+                    )
         if call["name"] not in {"write_file", "edit_file"}:
             continue
         path = call["args"].get("file_path")

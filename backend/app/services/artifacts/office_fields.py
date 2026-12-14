@@ -183,20 +183,24 @@ def refresh_ratios(
 ) -> bool:
     """GenOffice may retain the original cached ratio after a direct input edit."""
     changed = {c["address"]: c["after"] for c in changes}
-    eligible = {
-        k: f
-        for k, f in formulas.items()
-        if "/" in f
-        and not changed.keys().isdisjoint(f.split("/"))
-        and formulas.keys().isdisjoint(f.split("/"))
-    }
+    inputs = {**values, **changed}
+    affected = set(changed)
+    eligible = {}
+    for cell in office_checks.calculation_order(formulas):
+        operation, refs = office_checks.operands(formulas[cell])
+        if affected.isdisjoint(refs):
+            continue
+        expected = str(office_checks.evaluate(formulas[cell], inputs))
+        inputs[cell] = expected
+        affected.add(cell)
+        if operation in {"/", "ratio"}:
+            eligible[cell] = formulas[cell]
     if not eligible:
         return False
     path = "xl/worksheets/sheet1.xml"
     root = etree.fromstring(
         parts[path], parser=etree.XMLParser(resolve_entities=False, no_network=True)
     )
-    inputs = {**values, **changed}
     updated = False
     for cell in root.iterfind(".//{*}c"):
         address = cell.attrib["r"]
@@ -204,7 +208,7 @@ def refresh_ratios(
             continue
         cached = cell.find("{*}v")
         if cached is not None and cached.text == values[address]:
-            cached.text = str(office_checks.evaluate(eligible[address], inputs))
+            cached.text = inputs[address]
             updated = True
     if updated:
         parts[path] = etree.tostring(root, encoding="UTF-8")

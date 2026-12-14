@@ -154,3 +154,27 @@ def test_read_only_sheet_context_includes_labels_and_verified_caches_without_edi
     )
     with pytest.raises(ValueError, match="Stale formula"):
         office_fields.sheet_context(package(total=10))
+
+
+def test_repair_dependent_absolute_share_only_when_unchanged_cache():
+    path = "xl/worksheets/sheet1.xml"
+
+    def workbook(booked, ratio):
+        out = io.BytesIO()
+        with ZipFile(out, "w") as z:
+            z.writestr("[Content_Types].xml", "<Types/>")
+            z.writestr("xl/workbook.xml", '<workbook><sheet name="Seats"/></workbook>')
+            z.writestr(
+                path,
+                f'<worksheet><c r="B1"><v>{booked}</v></c>'
+                f'<c r="C1"><f>IFERROR(B1/$B$3,0)</f><v>{ratio}</v></c>'
+                '<c r="B2"><v>75</v></c>'
+                f'<c r="B3"><f>SUM(B1:B2)</f><v>{booked + 75}</v></c></worksheet>',
+            )
+        return out.getvalue()
+
+    change = [{"address": "B1", "before": "75", "after": "25"}]
+    data = office_fields.verify_sheet(workbook(75, "0.5"), workbook(25, "0.5"), change)
+    assert office_checks.sheet_values(office_checks.read_package(data))[1]["C1"] == "0.25"
+    with pytest.raises(ValueError, match="Stale formula"):
+        office_fields.verify_sheet(workbook(75, "0.5"), workbook(25, "0.6"), change)

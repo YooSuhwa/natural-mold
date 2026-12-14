@@ -3512,6 +3512,8 @@
       "addKey": "Add API key",
       "retryMessage": "Resend this message",
       "dismissMessage": "Discard message",
+      "providerBudget": "The model provider budget is exhausted. Check with your administrator before trying again.",
+      "providerTimeout": "The model request timed out. Check saved files before continuing.",
       "runFailed": "The request couldn't be completed. Please try again.",
       "interruptStateLost": "The response paused, but the details could not be loaded. Refresh the page.",
       "conversationList": "Conversation List",
@@ -4575,6 +4577,18 @@
         "presentation": {
           "name": "Create a presentation",
           "description": "Create slides from the requested content."
+        },
+        "compose_studio_draft": {
+          "name": "Draft document",
+          "description": "Prepare the content in chat without writing files."
+        },
+        "studioReview": {
+          "name": "Build preview",
+          "description": "Run the document code in isolation and check the result. The file will stay out of the file list."
+        },
+        "studioPublish": {
+          "name": "Save reviewed document",
+          "description": "Save the checked document to this chat only if its inputs and contents are unchanged."
         },
         "read_studio_reference": {
           "name": "Read skill reference",

@@ -146,4 +146,6 @@ def reference_tools(skills: list[dict] | None):
                 pass
         return {"error": "연결된 스킬과 자료의 상대 경로를 확인하세요."}
 
-    return [read_studio_reference]
+    from app.services.document_studio.chat_draft import composer
+
+    return [read_studio_reference, composer({SKILLS[slug] for slug in allowed})]

@@ -193,6 +193,7 @@ function AssistantMessage() {
       (s.message?.metadata as { custom?: { terminalNotice?: TerminalNoticeStatus } } | undefined)
         ?.custom?.terminalNotice,
   )
+  const providerFailure = useAuiState((s) => s.message?.metadata?.custom?.providerFailure)
   const gateNotice = useAuiState(
     (s) => s.message?.metadata?.custom?.gateNotice as ConversationGateNotice | undefined,
   )
@@ -260,10 +261,22 @@ function AssistantMessage() {
               {hasMessageContent ? (
                 <AssistantMessageParts />
               ) : (
-                <p>{tChat(gateNotice ? `page.recovery.${gateNotice}` : 'page.runFailed')}</p>
+                <p>
+                  {tChat(
+                    providerFailure === 'provider_budget_exceeded'
+                      ? 'page.providerBudget'
+                      : providerFailure === 'provider_timeout'
+                        ? 'page.providerTimeout'
+                        : gateNotice
+                          ? `page.recovery.${gateNotice}`
+                          : 'page.runFailed',
+                  )}
+                </p>
               )}
               <MessageRunSummary />
-              {!readOnlyConversation && <RetryButton />}
+              {!readOnlyConversation && providerFailure !== 'provider_budget_exceeded' && (
+                <RetryButton />
+              )}
             </div>
           </div>
         ) : (

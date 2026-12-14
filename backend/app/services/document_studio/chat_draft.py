@@ -1,0 +1,201 @@
+"""Compose immutable text revisions from successful chat messages. No files or code execution."""
+
+import json
+import re
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from hashlib import sha256
+from typing import Any
+
+from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.tools import tool
+
+from app.services.document_studio import SKILLS
+from app.services.document_studio.authored import Project
+
+_SCOPE: ContextVar[tuple[str, Sequence[Any]]] = ContextVar("studio_chat", default=("", ()))
+_NAME = "compose_studio_draft"
+
+
+@contextmanager
+def chat(room: str, messages: Sequence[Any]) -> Iterator[None]:
+    token = _SCOPE.set((room, messages))
+    try:
+        yield
+    finally:
+        _SCOPE.reset(token)
+
+
+_HEX = "0123456789abcdef"
+_LETTERS = "ghijklmnopqrstuv"
+
+
+def encode_id(digest: str) -> str:
+    return digest.translate(str.maketrans(_HEX, _LETTERS))
+
+
+def decode_id(value: str) -> str:
+    return value.translate(str.maketrans(_LETTERS, _HEX))
+
+
+@dataclass(frozen=True, slots=True)
+class Draft:
+    job: Project
+    code: bytes
+
+    def key(self, room: str) -> str:
+        return encode_id(self.original_key(room))
+
+    def original_key(self, room: str) -> str:
+        header = self.job.model_dump_json().encode()
+        return sha256(room.encode() + b"\0" + header + b"\0" + self.code).hexdigest()[:32]
+
+
+def _apply(
+    known: dict[str, Draft],
+    *,
+    code: str,
+    kind: str = "",
+    title: str = "",
+    inputs: list[str] | None = None,
+    base: str = "",
+    old: str = "",
+) -> Draft:
+    if not isinstance(code, str) or len(code.encode()) > 512 * 1024:
+        raise ValueError
+    if base:
+        previous = known[base]
+        job = previous.job
+        if (
+            (kind and kind != job.kind)
+            or (title and title != job.title)
+            or (inputs is not None and inputs != job.inputs)
+        ):
+            raise ValueError
+        if old:
+            target = old.encode()
+            if previous.code.count(target) != 1:
+                raise ValueError
+            data = previous.code.replace(target, code.encode(), 1)
+        else:
+            data = previous.code + b"\n" + code.encode()
+    else:
+        if old:
+            raise ValueError
+        job = Project.model_validate(
+            {
+                "studio": 2,
+                "kind": kind,
+                "title": title,
+                "inputs": inputs or [],
+                "program": "chat.py",
+            }
+        )
+        data = code.encode()
+    if not data.strip() or len(data) > 512 * 1024 or len(job.model_dump_json().encode()) > 24576:
+        raise ValueError
+    return Draft(job, data)
+
+
+def _history(room: str, messages: Sequence[Any]) -> dict[str, Draft]:
+    calls: dict[str, Any] = {}
+    known: dict[str, Draft] = {}
+    for message in messages:
+        if isinstance(message, AIMessage):
+            for call in message.tool_calls:
+                if call["name"] == _NAME and (ident := call.get("id")):
+                    calls[ident] = call["args"]
+        elif isinstance(message, ToolMessage) and message.name == _NAME:
+            args = calls.pop(message.tool_call_id, None)
+            if not args or message.status != "success" or not isinstance(message.content, str):
+                continue
+            try:
+                result = json.loads(message.content)
+                draft = _apply(known, **args)
+                key = draft.key(room)
+                if isinstance(result, dict) and result.get("draft") in (
+                    key,
+                    draft.original_key(room),
+                ):
+                    key = result["draft"]
+                    known[key] = draft
+                    if len(known) > 32:
+                        del known[next(iter(known))]
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+    return known
+
+
+def composer(kinds: set[str]):
+    @tool
+    async def compose_studio_draft(
+        code: str,
+        kind: str = "",
+        title: str = "",
+        inputs: list[str] | None = None,
+        base: str = "",
+        old: str = "",
+    ) -> dict:
+        """Compose Python text in chat for an attached studio. No file writes or execution.
+        Start with kind (xlsx, hwpx, pptx), title without extension, inputs (file names), code.
+        Save to os.environ["OUTPUT"]. XLSX uses wb.save(os.environ["OUTPUT"]).
+        No LibreOffice. Use one sheet with integers, cell products, vertical SUM and ratios.
+        For a long draft, keep each call under 2500 characters to avoid gateway timeouts.
+        Continue with only base (last draft ID) and code to append. To replace a unique
+        substring also pass old. Wait for each new ID. Call execute_in_skill with the returned
+        command only after completing all parts. Publication requires separate approval.
+        """
+        room, messages = _SCOPE.get()
+        try:
+            draft = _apply(
+                _history(room, messages) if base else {},
+                code=code,
+                kind=kind,
+                title=title,
+                inputs=inputs,
+                base=base,
+                old=old,
+            )
+            if not room or draft.job.kind not in kinds:
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            return {
+                "error": "초안에 반영하지 않았습니다. 형식과 제목, 초안 ID를 확인하세요. "
+                "교체할 문구는 한 곳만 지정하세요. 이전 내용이 요약됐다면 새 초안을 만드세요."
+            }
+        if draft.job.kind == "xlsx" and (
+            b"OUTPUT_PATH" in draft.code
+            and b"OUTPUT_PATH =" not in draft.code
+            and b"OUTPUT_PATH=" not in draft.code
+            or b"save_and_validate(" in draft.code
+        ):
+            return {
+                "error": "LibreOffice와 기본 OUTPUT_PATH 변수가 없습니다. "
+                "import os 후 wb.save(os.environ['OUTPUT'])로 저장하세요. "
+                "몰디가 수식 결과를 계산하고 검증합니다."
+            }
+        key = draft.key(room)
+        return {
+            "draft": key,
+            "bytes": len(draft.code),
+            "published": False,
+            "command": f"python scripts/prepare.py --input draft-{key}",
+        }
+
+    return compose_studio_draft
+
+
+def prepare(slug: str, value: str) -> Draft:
+    room, messages = _SCOPE.get()
+    match = re.fullmatch(r"draft-([g-v]{32}|[a-f0-9]{32})(?:-([g-v]{64}|[a-f0-9]{64}))?", value)
+    if not match or not room:
+        raise ValueError("Invalid studio draft")
+    draft = _history(room, messages).get(match[1])
+    if draft is None or SKILLS.get(slug) != draft.job.kind:
+        raise ValueError("Invalid studio draft")
+    return Draft(
+        draft.job.model_copy(update={"review": decode_id(match[2]) if match[2] else None}),
+        draft.code,
+    )
