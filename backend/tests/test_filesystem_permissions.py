@@ -1311,6 +1311,13 @@ async def test_scoped_offload_permissions_follow_actor_backend(tmp_path: Path) -
     read_file = tool_coroutine(_tool_by_name(middleware, "read_file"))
     runtime = SimpleNamespace(tool_call_id="call-offload")
 
+    search = _tool_by_name(middleware, "grep")
+    assert "read_file" in search.description and "offset" in search.description
+    for path in (own_spill, sibling_spill):
+        blocked = await tool_coroutine(search)(path=path, pattern="spill", runtime=runtime)
+        assert blocked.status == "error"
+        assert blocked.content == "Error: filesystem permission denied"
+
     history = await read_file(file_path=own_history, runtime=runtime)
     spill = await read_file(file_path=own_spill, runtime=runtime)
     denied = await read_file(file_path=sibling_spill, runtime=runtime)

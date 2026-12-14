@@ -174,6 +174,12 @@ def _guard_tool(
             return _denial(tool.name, runtime)
         return _safe_result(result, tool.name, runtime, backend, guarded)
 
+    if tool.name == "grep":
+        tool.description = (
+            "Saved large tool results and conversation history cannot be searched. "
+            "Use read_file on the exact supplied reference with offset and limit instead.\n\n"
+            + tool.description
+        )
     tool.func = guarded_sync
     tool.coroutine = guarded_async
     return tool
