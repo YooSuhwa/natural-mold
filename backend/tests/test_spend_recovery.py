@@ -324,3 +324,45 @@ async def test_provider_token_usage_survives_first_stage_failure(
     assert len(attempts) == 2 and attempts[0] == attempts[1]
     assert model.calls == 1
     assert await totals() == {user: (1, 3, 2, Decimal("0.25"))}
+
+
+def test_empty_child_pricing_preserves_existing_chat_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import fields
+
+    from app.chat_recovery import identity
+    from tests.agent_runtime.test_chat_recovery_identity import _config
+
+    cfg = _config()
+    with monkeypatch.context() as legacy:
+        legacy.setattr(
+            identity,
+            "fields",
+            lambda config: [f for f in fields(config) if f.name != "child_spend_models"],
+        )
+        old_pin = identity.recovery_runtime_digest(cfg)
+    assert old_pin is not None
+    assert identity.recovery_runtime_digest(cfg) == old_pin
+
+
+def test_child_pricing_is_stable_and_bound_to_the_chat_pin() -> None:
+    from dataclasses import replace
+
+    from app.agent_runtime.runtime_config import SpendModel
+    from app.chat_recovery.identity import recovery_runtime_digest
+    from tests.agent_runtime.test_chat_recovery_identity import _config
+
+    cfg = _config()
+    first = SpendModel(uuid.uuid4(), 0.05, 0.10)
+    second = SpendModel(uuid.uuid4(), None, 0.10)
+    cfg.child_spend_models.update(research=first, review=second)
+    original = recovery_runtime_digest(cfg)
+    assert original is not None
+    rebound = replace(cfg, child_spend_models={"review": second, "research": first})
+    assert recovery_runtime_digest(rebound) == original
+    for changed in (
+        replace(first, model_id=uuid.uuid4()),
+        replace(first, input_rate=None),
+        replace(first, output_rate=0.20),
+    ):
+        rebound.child_spend_models["research"] = changed
+        assert recovery_runtime_digest(rebound) not in (None, original)
