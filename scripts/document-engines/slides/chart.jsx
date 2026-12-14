@@ -86,11 +86,16 @@ async function parse(bytes) {
   }
   const count = find(one(list[0], 'cat'), 'pt').length
   check(count >= 2 && count <= 12)
-  const categories = Array.from({ length: count }, (_, i) => text('A' + (i + 2)))
-  check(new Set(categories).size === count && categories.every((c) => c.trim() && c.length <= 10))
+  const categoryRef = value(one(list[0], 'cat'), 'f')
+  const bounds = /!\$A\$([1-9]\d{0,2}):\$A\$([1-9]\d{0,2})$/.exec(categoryRef)
+  check(bounds)
+  const start = Number(bounds[1])
+  check(start >= 2 && start + count - 1 === Number(bounds[2]) && Number(bounds[2]) <= 200)
+  const categories = Array.from({ length: count }, (_, i) => text('A' + (i + start)))
+  check(new Set(categories).size === count && categories.every((c) => c.trim() && c.length <= 12))
   function cached(source, col) {
     const ref = value(source, 'f')
-    const range = '!$' + col + '$2:$' + col + '$' + (count + 1)
+    const range = '!$' + col + '$' + start + ':$' + col + '$' + (start + count - 1)
     check(ref === "'" + name + "'" + range || ref === name + range)
     const pts = find(source, 'pt')
     check(pts.length === count && one(source, 'ptCount').getAttribute('val') === String(count))
@@ -101,11 +106,17 @@ async function parse(bytes) {
   }
   const seriesList = list.map((series, i) => {
     const col = 'BC'[i]
-    const heading = text(col + '1')
+    const heading = text(col + (start - 1))
     check(heading.trim() && heading.length <= 12 && value(one(series, 'tx'), 'v') === heading)
+    const refs = find(one(series, 'tx'), 'f')
+    if (refs.length) {
+      const ref = value(one(series, 'tx'), 'f')
+      const cell = '!$' + col + '$' + (start - 1)
+      check(ref === name + cell || ref === "'" + name + "'" + cell)
+    }
     check(cached(one(series, 'cat'), 'A').every((val, k) => val === categories[k]))
     const values = cached(one(series, 'val'), col).map((val, k) => {
-      const cell = cells.get(col + (k + 2))
+      const cell = cells.get(col + (k + start))
       check(!find(cell, 'f').length && (!cell.hasAttribute('t') || cell.getAttribute('t') === 'n'))
       const n = Number(val)
       check(
@@ -116,7 +127,9 @@ async function parse(bytes) {
       )
       return n
     })
-    return { name: heading, categories, values, color: ['#4472c4', '#cd531c'][i] }
+    const swatch = find(series, 'srgbClr')[0]?.getAttribute('val')
+    const color = /^[A-Fa-f0-9]{6}$/.test(swatch ?? '') ? '#' + swatch : ['#4472c4', '#cd531c'][i]
+    return { name: heading, categories, values, color }
   })
   return { title, seriesList }
 }

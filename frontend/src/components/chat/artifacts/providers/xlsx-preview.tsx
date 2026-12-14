@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { sheetFormat, type GridCell } from './sheet-format'
 import { useOfficeFrame } from '@/lib/hooks/use-office-frame'
 import type { ArtifactSummary } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -36,6 +37,7 @@ interface SheetPreview {
   hasChart: boolean
   name: string
   rows: string[][]
+  format: GridCell[][]
   totalRows: number
   totalColumns: number
   truncated: boolean
@@ -74,7 +76,8 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
         const workbook = XLSX.read(binary.data, {
           type: 'array',
           cellDates: true,
-          bookFiles: showCharts,
+          bookFiles: true,
+          cellStyles: true,
         })
         const hasChart =
           showCharts &&
@@ -90,10 +93,12 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
             blankrows: false,
           })
           const totalColumns = rawRows.reduce((max, row) => Math.max(max, row.length), 0)
+          const rows = normalizeRows(rawRows)
           return {
             name,
             hasChart,
-            rows: normalizeRows(rawRows),
+            rows,
+            format: sheetFormat(workbook, workbook.Sheets[name], rows, XLSX.utils),
             totalRows: rawRows.length,
             totalColumns,
             truncated: rawRows.length > MAX_ROWS || totalColumns > MAX_COLUMNS,
@@ -146,19 +151,26 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
       }
     >
       {activeSheet && columnCount > 0 ? (
-        <div className="max-h-[620px] overflow-auto">
+        <div className="overflow-auto">
           <table className="w-full border-collapse text-left text-xs">
             <tbody>
               {activeSheet.rows.map((row, rowIndex) => (
                 <tr key={`${activeSheet.name}-${rowIndex}`} className="border-b border-border/40">
-                  {columnIndexes.map((columnIndex) => (
-                    <td
-                      key={columnIndex}
-                      className="max-w-64 border-r border-border/40 px-3 py-2 align-top text-foreground last:border-r-0"
-                    >
-                      <span className="break-words">{row[columnIndex] ?? ''}</span>
-                    </td>
-                  ))}
+                  {columnIndexes.map((columnIndex) => {
+                    const cell = activeSheet.format[rowIndex]?.[columnIndex]
+                    if (cell?.skip) return null
+                    return (
+                      <td
+                        key={columnIndex}
+                        style={cell?.style}
+                        colSpan={cell?.colSpan}
+                        rowSpan={cell?.rowSpan}
+                        className="max-w-64 border-r border-border/40 px-1.5 py-2 align-middle text-foreground last:border-r-0"
+                      >
+                        <span className="break-keep break-words">{row[columnIndex] ?? ''}</span>
+                      </td>
+                    )
+                  })}
                 </tr>
               ))}
             </tbody>
