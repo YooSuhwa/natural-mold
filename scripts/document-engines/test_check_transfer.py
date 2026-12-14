@@ -21,9 +21,7 @@ class TransferTests(unittest.TestCase):
         self.candidate = self.folder / "trusted.json"
         self.web = self.folder / "web.tar"
         self.files = {"moldy-document-text-1.tgz": b"tested editor"}
-        bundle = {
-            "web": {"text": {"build": "text-1", "archive": digest(b"tested editor")}}
-        }
+        bundle = {"web": {"text": {"build": "text-1", "archive": digest(b"tested editor")}}}
         for name in ("office", "hangul", "print"):
             root = self.folder / name
             blobs = root / "blobs/sha256"
@@ -44,9 +42,7 @@ class TransferTests(unittest.TestCase):
                 json.dumps({"config": config, "layers": [layer]}).encode(),
                 "manifest.v1+json",
             )
-            index = blob(
-                json.dumps({"manifests": [manifest]}).encode(), "index.v1+json"
-            )
+            index = blob(json.dumps({"manifests": [manifest]}).encode(), "index.v1+json")
             (root / "index.json").write_text(json.dumps({"manifests": [index]}))
             bundle[name] = index["digest"]
         self.candidate.write_text(json.dumps(bundle))
@@ -100,9 +96,7 @@ class TransferTests(unittest.TestCase):
             self.files[name] = original
 
     def test_rejects_renamed_package_with_identical_contents(self):
-        self.files["moldy-document-text-2.tgz"] = self.files.pop(
-            "moldy-document-text-1.tgz"
-        )
+        self.files["moldy-document-text-2.tgz"] = self.files.pop("moldy-document-text-1.tgz")
         self.pack()
         with self.assertRaises(ValueError):
             verify(self.candidate, self.folder)
