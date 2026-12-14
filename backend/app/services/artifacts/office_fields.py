@@ -9,6 +9,7 @@ from xml.etree.ElementTree import tostring
 from xml.sax.saxutils import escape
 
 from defusedxml import ElementTree
+from lxml import etree
 
 from app.services.artifacts import office_checks, slide_pictures
 
@@ -177,8 +178,42 @@ def verify_sheet(before: bytes, after: bytes, changes: list[dict]) -> bytes:
         raise ValueError("Invalid Excel document") from exc
 
 
+def refresh_ratios(
+    parts: dict, values: dict[str, str], formulas: dict[str, str], changes: list[dict]
+) -> bool:
+    """GenOffice may retain the original cached ratio after a direct input edit."""
+    changed = {c["address"]: c["after"] for c in changes}
+    eligible = {
+        k: f
+        for k, f in formulas.items()
+        if "/" in f
+        and not changed.keys().isdisjoint(f.split("/"))
+        and formulas.keys().isdisjoint(f.split("/"))
+    }
+    if not eligible:
+        return False
+    path = "xl/worksheets/sheet1.xml"
+    root = etree.fromstring(
+        parts[path], parser=etree.XMLParser(resolve_entities=False, no_network=True)
+    )
+    inputs = {**values, **changed}
+    updated = False
+    for cell in root.iterfind(".//{*}c"):
+        address = cell.attrib["r"]
+        if address not in eligible or cell.findtext("{*}f") != eligible[address]:
+            continue
+        cached = cell.find("{*}v")
+        if cached is not None and cached.text == values[address]:
+            cached.text = str(office_checks.evaluate(eligible[address], inputs))
+            updated = True
+    if updated:
+        parts[path] = etree.tostring(root, encoding="UTF-8")
+    return updated
+
+
 def checked_sheet_edit(a: dict, b: dict, changes: list[dict], after: bytes) -> bytes:
     name, values, formulas = office_checks.sheet_values(a)
+    updated = refresh_ratios(b, values, formulas, changes)
     new_name, new_values, new_formulas = office_checks.sheet_values(b)
     for c in changes:
         if values[c["address"]] != c["before"] or c["address"] in formulas:
@@ -198,6 +233,8 @@ def checked_sheet_edit(a: dict, b: dict, changes: list[dict], after: bytes) -> b
     def structure(parts):
         root = ElementTree.fromstring(parts["xl/worksheets/sheet1.xml"])
         for c in root.findall(".//{*}c"):
+            if c.get("t") == "n":
+                del c.attrib["t"]
             v = c.find("{*}v")
             if v is not None:
                 v.text = ""
@@ -206,7 +243,6 @@ def checked_sheet_edit(a: dict, b: dict, changes: list[dict], after: bytes) -> b
     if structure(a) != structure(b):
         raise ValueError("Sheet structure changed")
 
-    updated = False
     for path in b:
         if path.startswith("xl/charts/chart") and path.endswith(".xml"):
             raw = refresh_chart(b[path], name, new_values)

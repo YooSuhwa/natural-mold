@@ -95,3 +95,50 @@ def test_refuses_unrelated_chart_changes_and_invalid_formula(proposed):
 def test_rejects_wrong_category_even_before_edit():
     with pytest.raises(ValueError, match="Stale"):
         office_checks.check_office(package(category="제주"), "xlsx")
+
+
+def test_check_ratio_caches_for_booking_and_total_rows():
+    def check(cached, seats="120"):
+        return office_checks.sheet_values(
+            {
+                "xl/workbook.xml": b'<workbook><sheet name="Seat"/></workbook>',
+                "xl/worksheets/sheet1.xml": (
+                    f'<worksheet><c r="C6"><v>{seats}</v></c><c r="D6"><v>74</v></c>'
+                    f'<c r="G6"><f>D6/C6</f><v>{cached}</v></c>'
+                    '<c r="C7"><f>SUM(C6:C6)</f><v>120</v></c>'
+                    '<c r="D7"><f>SUM(D6:D6)</f><v>74</v></c>'
+                    '<c r="G7"><f>D7/C7</f><v>0.616666666666667</v></c></worksheet>'
+                ).encode(),
+            }
+        )
+
+    _, values, formulas = check("0.6166666666666667")
+    assert values["D6"] == "74" and formulas["G7"] == "D7/C7"
+    with pytest.raises(ValueError, match="Stale formula"):
+        check("0.61667")
+    with pytest.raises(ValueError, match="zero"):
+        check("0", "0")
+
+
+def test_repair_only_stale_ratio_cache_after_numeric_cell_edit():
+    def workbook(booked, ratio, attr):
+        out = io.BytesIO()
+        with ZipFile(out, "w") as z:
+            z.writestr("[Content_Types].xml", "<Types/>")
+            z.writestr("xl/workbook.xml", '<workbook><sheet name="Seats"/></workbook>')
+            z.writestr(
+                "xl/worksheets/sheet1.xml",
+                f'<worksheet><c r="C6"><v>120</v></c>'
+                f'<c r="D6"{attr}><v>{booked}</v></c>'
+                f'<c r="G6"><f>D6/C6</f><v>{ratio}</v></c></worksheet>',
+            )
+        return out.getvalue()
+
+    change = [{"address": "D6", "before": "74", "after": "108"}]
+    cache = "0.6166666666666667"
+    source = workbook(74, cache, ' t="n"')
+    result = office_fields.verify_sheet(source, workbook(108, cache, ""), change)
+    _, cells, _ = office_checks.sheet_values(office_checks.check_office(result, "xlsx"))
+    assert cells["G6"] == "0.9"
+    with pytest.raises(ValueError, match="Stale formula"):
+        office_fields.verify_sheet(source, workbook(108, "0.8", ""), change)

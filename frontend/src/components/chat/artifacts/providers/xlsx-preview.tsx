@@ -36,6 +36,8 @@ function SheetChart({ bytes }: { bytes: ArrayBuffer }) {
 interface SheetPreview {
   hasChart: boolean
   name: string
+  firstRow: number
+  columns: string[]
   rows: string[][]
   format: GridCell[][]
   totalRows: number
@@ -88,20 +90,34 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
           )
         const nextSheets = workbook.SheetNames.map((name) => {
           const sheet = workbook.Sheets[name]
+          const range = XLSX.utils.decode_range(sheet['!ref'] ?? 'A1')
+          const totalRows = range.e.r - range.s.r + 1
+          const totalColumns = range.e.c - range.s.c + 1
+          const visible = {
+            s: range.s,
+            e: {
+              r: Math.min(range.e.r, range.s.r + MAX_ROWS - 1),
+              c: Math.min(range.e.c, range.s.c + MAX_COLUMNS - 1),
+            },
+          }
           const rawRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
             header: 1,
             raw: false,
-            blankrows: false,
+            blankrows: true,
+            range: visible,
           })
-          const totalColumns = rawRows.reduce((max, row) => Math.max(max, row.length), 0)
           const rows = normalizeRows(rawRows)
           return {
             name,
             hasChart,
+            firstRow: range.s.r + 1,
+            columns: Array.from({ length: Math.min(MAX_COLUMNS, totalColumns) }, (_, i) =>
+              XLSX.utils.encode_col(range.s.c + i),
+            ),
             rows,
             format: sheet['!ref']
               ? sheetFormat(workbook, rows, {
-                  range: XLSX.utils.decode_range(sheet['!ref']),
+                  range: visible,
                   merges: sheet['!merges'],
                   cellAt: (position) => {
                     const address = XLSX.utils.encode_cell(position)
@@ -109,9 +125,9 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
                   },
                 })
               : [],
-            totalRows: rawRows.length,
+            totalRows,
             totalColumns,
-            truncated: rawRows.length > MAX_ROWS || totalColumns > MAX_COLUMNS,
+            truncated: totalRows > MAX_ROWS || totalColumns > MAX_COLUMNS,
           }
         })
         if (!cancelled) {
@@ -163,19 +179,40 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
       {activeSheet && columnCount > 0 ? (
         <div className="overflow-auto">
           <table className="w-full border-collapse text-left text-xs">
+            <thead className="bg-muted text-center font-mono text-[11px] text-muted-foreground">
+              <tr>
+                <th aria-hidden="true" />
+                {columnIndexes.map((i) => (
+                  <th key={i} scope="col" className="border border-border/60 py-1 font-medium">
+                    {activeSheet.columns[i]}
+                  </th>
+                ))}
+              </tr>
+            </thead>
             <tbody>
               {activeSheet.rows.map((row, rowIndex) => (
                 <tr key={`${activeSheet.name}-${rowIndex}`} className="border-b border-border/40">
+                  <th
+                    scope="row"
+                    className="w-8 border border-border/60 bg-muted px-1 text-center font-mono text-[11px] font-medium text-muted-foreground"
+                  >
+                    {activeSheet.firstRow + rowIndex}
+                  </th>
                   {columnIndexes.map((columnIndex) => {
                     const cell = activeSheet.format[rowIndex]?.[columnIndex]
                     if (cell?.skip) return null
                     return (
                       <td
                         key={columnIndex}
+                        title={
+                          activeSheet.columns[columnIndex] +
+                          (activeSheet.firstRow + rowIndex) +
+                          (cell?.formula ? ' · =' + cell.formula : '')
+                        }
                         style={cell?.style}
                         colSpan={cell?.colSpan}
                         rowSpan={cell?.rowSpan}
-                        className="max-w-64 border-r border-border/40 px-1.5 py-2 align-middle text-foreground last:border-r-0"
+                        className="max-w-64 border border-border/60 px-1.5 py-2 align-middle text-foreground last:border-r-0"
                       >
                         <span className="break-keep break-words">{row[columnIndex] ?? ''}</span>
                       </td>

@@ -41,3 +41,21 @@ it('ignores merges extending beyond the preview instead of losing every cell', a
   expect(await screen.findByText('제주')).toBeVisible()
   expect(screen.getByText('50').closest('td')).not.toHaveAttribute('rowspan', '3')
 })
+
+it('preserves blank rows, cell coordinates, merged headers and formula text', async () => {
+  const sheet = Xlsx.utils.aoa_to_sheet([
+    ['좌석 현황'],
+    [],
+    ['예약', '좌석', '예약률'],
+    [74, 120, { t: 'n', v: 74 / 120, f: 'A4/B4' }],
+  ])
+  sheet['!merges'] = [Xlsx.utils.decode_range('A1:C1')]
+  const workbook = Xlsx.utils.book_new()
+  Xlsx.utils.book_append_sheet(workbook, sheet, '분석')
+  data.data = Xlsx.write(workbook, { type: 'array', bookType: 'xlsx' })
+  render(<XlsxPreview {...props} />)
+  expect((await screen.findByText('좌석 현황')).closest('td')).toHaveAttribute('colspan', '3')
+  expect(screen.getByRole('columnheader', { name: 'C' })).toBeVisible()
+  expect(screen.getByRole('rowheader', { name: '4' }).parentElement).toHaveTextContent('74')
+  expect(screen.getByTitle('C4 · =A4/B4')).toBeVisible()
+})

@@ -74,7 +74,20 @@ def evaluate(formula: str, values: dict[str, str]) -> Decimal:
         return sum((number(values[a]) for a in addresses(m[1])), Decimal(0))
     if m := re.fullmatch(r"([A-Z]{1,3}\d+)\*([A-Z]{1,3}\d+)", formula):
         return number(values[m[1]]) * number(values[m[2]])
+    if m := re.fullmatch(r"([A-Z]{1,3}\d+)/([A-Z]{1,3}\d+)", formula):
+        denominator = number(values[m[2]])
+        if not denominator:
+            raise ValueError("Division by zero")
+        return number(values[m[1]]) / denominator
     raise ValueError("Unsupported formula")
+
+
+def matches_cache(value: str, formula: str, known: dict[str, str]) -> bool:
+    expected = evaluate(formula, known)
+    actual = number(value)
+    if "/" in formula:
+        return abs(actual - expected) <= abs(expected) * Decimal("5e-15")
+    return actual == expected
 
 
 def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str, str]]:
@@ -103,7 +116,7 @@ def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str
         if addr in formulas:
             formula = formulas[addr]
             budget -= len(addresses(formula[4:-1])) if formula.startswith("SUM(") else 2
-            if budget < 0 or number(value) != evaluate(formula, known):
+            if budget < 0 or not matches_cache(value, formula, known):
                 raise ValueError("Stale formula")
         known[addr] = value
     return sheets[0].attrib["name"], values, formulas

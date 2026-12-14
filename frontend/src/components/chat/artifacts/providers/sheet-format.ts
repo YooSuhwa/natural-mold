@@ -1,10 +1,20 @@
 import type { CSSProperties } from 'react'
 import { SaxesParser } from 'saxes'
 
-export type GridCell = { colSpan?: number; rowSpan?: number; skip?: boolean; style?: CSSProperties }
+export type GridCell = {
+  formula?: string
+  colSpan?: number
+  rowSpan?: number
+  skip?: boolean
+  style?: CSSProperties
+}
 type Position = { c: number; r: number }
 type Region = { s: Position; e: Position }
-type DisplayCell = { t?: string; s?: { patternType?: string; fgColor?: { rgb?: string } } }
+type DisplayCell = {
+  f?: string
+  t?: string
+  s?: { patternType?: string; fgColor?: { rgb?: string } }
+}
 type SheetData = {
   range: Region
   merges?: Region[]
@@ -97,7 +107,7 @@ export function sheetFormat(
       if (font?.bold) style.fontWeight = 700
       if (font?.sz && Number.isFinite(font.sz))
         style.fontSize = Math.min(2, Math.max(1, font.sz / 11)) + 'em'
-      return { style }
+      return { style, formula: cell.f }
     }),
   )
   if (merged.length > rows.length * cols) return grid
