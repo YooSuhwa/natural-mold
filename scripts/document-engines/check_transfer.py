@@ -80,9 +80,14 @@ def packages(path, raw, web):
         for member in archive:
             if not member.isfile() or member.name not in expected:
                 raise ValueError(f"Unexpected web archive entry: {member.name}")
-            with archive.extractfile(member) as stream:
-                actual = hashlib.file_digest(stream, "sha256").hexdigest()
-            if actual != expected.pop(member.name):
+            stream = archive.extractfile(member)
+            if stream is None:
+                raise ValueError(f"Unreadable web archive entry: {member.name}")
+            digest = hashlib.sha256()
+            with stream:
+                while chunk := stream.read(1024 * 1024):
+                    digest.update(chunk)
+            if digest.hexdigest() != expected.pop(member.name):
                 raise ValueError(f"Changed web archive entry: {member.name}")
     if expected or not count:
         raise ValueError("Incomplete web archive")
