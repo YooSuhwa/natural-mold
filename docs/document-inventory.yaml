@@ -72,6 +72,9 @@ documents:
   - path: backend/app/seed/system_skill_packages/docx-document/SKILL.md
     lifecycle: reference/spec
     status: reference
+  - path: backend/app/seed/system_skill_packages/hwpx-studio/SKILL.md
+    lifecycle: reference/spec
+    status: reference
   - path: backend/app/seed/system_skill_packages/image-generation/SKILL.md
     lifecycle: reference/spec
     status: reference
@@ -96,10 +99,19 @@ documents:
   - path: backend/app/seed/system_skill_packages/pptx-presentation/SKILL.md
     lifecycle: reference/spec
     status: reference
+  - path: backend/app/seed/system_skill_packages/pptx-studio/SKILL.md
+    lifecycle: reference/spec
+    status: reference
   - path: backend/app/seed/system_skill_packages/verified-document/SKILL.md
     lifecycle: reference/spec
     status: reference
   - path: backend/app/seed/system_skill_packages/xlsx-spreadsheet/SKILL.md
+    lifecycle: reference/spec
+    status: reference
+  - path: backend/app/seed/system_skill_packages/xlsx-studio/SKILL.md
+    lifecycle: reference/spec
+    status: reference
+  - path: backend/app/services/document_studio/NOTICES.md
     lifecycle: reference/spec
     status: reference
   - path: backend/document-worker/README.md
