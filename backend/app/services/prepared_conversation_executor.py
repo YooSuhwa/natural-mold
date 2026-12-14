@@ -24,6 +24,7 @@ from langgraph.types import Command
 from sqlalchemy import select
 
 from app.agent_runtime import agent_stream_runner, langgraph_agent_stream_runner
+from app.agent_runtime.prepared_run_accounting import book_prepared_usage, prepared_measurements
 from app.agent_runtime.prepared_run_dispatch import USE_LEASE_MESSAGES, PreparedRunHandle
 from app.agent_runtime.prepared_run_persistence import PreparedRunPersistence
 from app.agent_runtime.prepared_run_write_capability import (
@@ -34,7 +35,6 @@ from app.agent_runtime.runtime_config import AgentConfig, PreparedRunBinding
 from app.config import settings
 from app.database import tenant_session
 from app.models.conversation_run import ConversationRun
-from app.services.prepared_run_accounting import book_prepared_usage, prepared_measurements
 
 logger = logging.getLogger(__name__)
 

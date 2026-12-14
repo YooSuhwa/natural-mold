@@ -268,7 +268,7 @@ async def execute_prepared_wait(request: ApiOwnedExecution, prepared: PreparedAp
 async def stream_prepared_run(
     request: ApiOwnedExecution, prepared: PreparedApiRun
 ) -> AsyncGenerator[str, None]:
-    from app.services.prepared_run_accounting import prepared_spend
+    from app.agent_runtime.prepared_run_accounting import prepared_spend
 
     async with (
         _prepared_ownership(request, prepared),

@@ -384,11 +384,11 @@ async def test_worker_dies_inside_first_tool(monkeypatch: pytest.MonkeyPatch) ->
 def _interrupt_before_commit(
     root: Path, entry: SpendEntry, mode: str, ready: Any, release: Any, mirror: Path | None
 ) -> None:
+    from app.agent_runtime.prepared_run_accounting import prepared_measurements
     from app.agent_runtime.runtime_config import PreparedRunBinding
     from app.agent_runtime.runtime_hydration_guard import post_marker_execution
     from app.hooks.base import ModelCharge
     from app.services import spend_writer
-    from app.services.prepared_run_accounting import prepared_measurements
 
     def crash() -> None:
         ready.set()

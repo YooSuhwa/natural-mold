@@ -104,6 +104,7 @@ async def test_historical_groups_wait_for_the_preceding_cursor_before_projection
     assert transport.hub.stats().subscribers == 0
 
 
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_disconnecting_with_a_half_applied_group_replays_from_original_cursor(
     raw_test_app: FastAPI,
     db: AsyncSession,
@@ -160,6 +161,7 @@ async def test_disconnecting_with_a_half_applied_group_replays_from_original_cur
     )
 
 
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_idle_client_disconnect_closes_before_next_heartbeat(
     raw_test_app: FastAPI, db: AsyncSession, writer: RoomWriter
 ) -> None:

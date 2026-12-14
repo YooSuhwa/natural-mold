@@ -9,44 +9,22 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
-import hmac
 import logging
 import os
 import stat
 import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 from uuid import UUID
 
-from pydantic import TypeAdapter
-from sqlalchemy.engine import make_url
-
-from app.config import settings
-from app.security import cipher, key_provider
+from app.security import spend_journal_codec
 
 if TYPE_CHECKING:
     from app.services.spend_writer import SpendEntry
 
 logger = logging.getLogger(__name__)
-
-
-@lru_cache(maxsize=1)
-def _codec() -> TypeAdapter[SpendEntry]:
-    from app.services.spend_writer import SpendEntry
-
-    return TypeAdapter(SpendEntry)
-
-
-def _keys() -> list[cipher.CipherKey]:
-    url = make_url(settings.database_url)
-    scope = f"moldy/spend/v1/{url.host}/{url.port}/{url.database}".encode()
-    return [
-        cipher.CipherKey.from_hex(hmac.digest(key.raw, scope, "sha256").hex())
-        for key in key_provider.get_keys()
-    ]
 
 
 @dataclass
@@ -77,7 +55,7 @@ def _directory(root: Path) -> None:
 
 def save(root: Path, entry: SpendEntry) -> Ticket:
     _directory(root)
-    data = cipher.encrypt(_codec().dump_json(entry).decode(), _keys()[0]).encode("ascii")
+    data = spend_journal_codec.seal(entry)
     fd, name = tempfile.mkstemp(dir=root, prefix="charge-", suffix=".writing")
     handle = os.fdopen(fd, "wb")
     try:
@@ -115,8 +93,7 @@ def _read(path: Path) -> tuple[Ticket, SpendEntry] | None:
             return None
         if not stat.S_ISREG(info.st_mode) or info.st_size > 8192:
             raise ValueError("invalid journal record")
-        raw = cipher.decrypt(handle.read().decode("ascii"), _keys())
-        return Ticket(path, handle), _codec().validate_json(raw, strict=True)
+        return Ticket(path, handle), spend_journal_codec.unseal(handle.read())
     except BlockingIOError:
         handle.close()
         return None

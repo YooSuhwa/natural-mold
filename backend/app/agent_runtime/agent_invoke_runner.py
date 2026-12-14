@@ -146,7 +146,7 @@ async def execute_prepared_agent_invoke(
     ``post_marker_execution`` and terminalizes.
     """
 
-    from app.services.prepared_run_accounting import prepared_spend
+    from app.agent_runtime.prepared_run_accounting import prepared_spend
 
     async with prepared_spend(cfg, handle.binding) as usage, prepared_dispatch(handle) as lease:
         text, _ = await _invoke_built_agent(

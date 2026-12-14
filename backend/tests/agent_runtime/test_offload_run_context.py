@@ -8,6 +8,7 @@ from uuid import UUID
 import pytest
 
 from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.spend_callback import SpendCallback
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 
@@ -164,7 +165,9 @@ async def test_trigger_invoke_propagates_effective_run_id_before_prepare(
             config: dict[str, Any],
         ) -> dict[str, list[Any]]:
             captured["streamed"] = captured["prepared"]
-            assert config == {"configurable": {}}
+            (spend,) = config["callbacks"]
+            assert isinstance(spend, SpendCallback)
+            assert config == {"configurable": {}, "callbacks": [spend]}
             return {"messages": [SimpleNamespace(content="completed")]}
 
     async def fake_prepare_agent(
