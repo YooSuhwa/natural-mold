@@ -195,6 +195,10 @@
   margin-inline-end: 0.25rem;
 }
 .real-office-skin {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
   padding-block: 0.35rem;
 }
 .real-office-skin [role="group"] {

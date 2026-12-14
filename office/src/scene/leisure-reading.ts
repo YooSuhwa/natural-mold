@@ -24,6 +24,7 @@ function dockedVolume(root: Object3D) {
     dock: root.parent!,
     at: root.position.clone(),
     basis: root.quaternion.clone(),
+    ribbon: root.getObjectByName("reader-bookmark")!,
     left: root.getObjectByName("left-cover")!,
     right: root.getObjectByName("right-cover")!,
     turn: root.getObjectByName("turning-page")!,
@@ -49,9 +50,10 @@ export function readingArt(
     handBasis = new Quaternion();
   const xAxis = new Vector3(1, 0, 0);
 
-  function reset(id: number) {
+  function reset(id: number, interrupted: boolean) {
     const loan = loans.get(id);
     if (!loan) return;
+    loan.ribbon.visible = interrupted;
     loan.dock.add(loan.root);
     loan.root.position.copy(loan.at);
     loan.root.quaternion.copy(loan.basis);
@@ -74,6 +76,7 @@ export function readingArt(
           item.root.userData.readerRunId === undefined,
       );
       if (!loan) return { props, contacts };
+      loan.ribbon.visible = false;
       loan.root.userData.readerRunId = run.id;
       loans.set(run.id, loan);
       stage.attach(loan.root);
@@ -91,7 +94,7 @@ export function readingArt(
     const opening = magazine
       ? lift * MathUtils.smoothstep(p, 0.03, 0.17)
       : collecting
-        ? 0.76 * lift
+        ? 0.76 * MathUtils.smoothstep(lift, 0.72, 1)
         : 0.76 + (reading ? 0.24 * MathUtils.smoothstep(p, 0, 0.08) : 0);
     loan.dock.localToWorld(worldPos.copy(loan.at));
     if (collecting || (magazine && lift < 0.95)) faceStation(actor, worldPos);
@@ -112,6 +115,11 @@ export function readingArt(
       new Quaternion().setFromAxisAngle(xAxis, -0.21 + 0.14 * opening),
     );
     worldPos.lerp(carried, lift);
+    if (collecting) {
+      const arc = 4 * lift * (1 - lift);
+      worldPos.addScaledVector(new Vector3(0, 0, 1).applyQuaternion(actor.root.quaternion),
+        0.14 * arc);
+    }
     loan.root.position.copy(stage.worldToLocal(worldPos));
     loan.root.quaternion
       .copy(stage.getWorldQuaternion(new Quaternion()).invert())
@@ -128,6 +136,8 @@ export function readingArt(
     ], loan.root);
     const left = loan.grips[0].getWorldPosition(new Vector3());
     const right = loan.grips[1].getWorldPosition(new Vector3());
+    const scan = Math.sin(run.seconds * 2.3);
+    actor.lookAtPoint?.(left.clone().lerp(right, 0.5 + 0.45 * scan));
     actor.reach?.(left, right);
     contacts.push(
       {

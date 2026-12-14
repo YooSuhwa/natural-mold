@@ -1,3 +1,4 @@
+import { REST_PALM } from "../characters/moldy/jelly-hand";
 import * as T from "three";
 import type { WaterBreak } from "./water-break";
 import type { createRoom } from "./room";
@@ -5,6 +6,7 @@ import { mouthHeight, radiusAt } from "../characters/moldy/surface";
 
 interface Actor {
   root: T.Group;
+  bodyPoint?(out: T.Vector3): T.Vector3;
   mouthPoint?(out: T.Vector3): T.Vector3;
   setHandOccupied?(occupied: boolean): void;
   turnForSip?(radians: number | null): void;
@@ -122,7 +124,7 @@ export function waterProps(
       const tilt = -0.55 * T.MathUtils.smoothstep(action.elapsed, 0.32, 1);
       const turn = actor.turnForSip
         ? 2.35 *
-          T.MathUtils.smoothstep(action.elapsed, 0, 0.95) *
+          T.MathUtils.smoothstep(action.elapsed, 0.34, 1.24) *
           (1 - T.MathUtils.smoothstep(action.elapsed, 2.55, 3.2))
         : 0;
       actor.turnForSip?.(turn);
@@ -134,6 +136,9 @@ export function waterProps(
       else actor.root.localToWorld(mouth.copy(localMouth));
       rimOffset.set(0, 0.219, -0.128).applyQuaternion(cup.quaternion);
       cup.position.lerp(mouth.sub(rimOffset), lift);
+      // Clear the tray before pivoting so the cup never cuts across the belly.
+      cup.position.addScaledVector(rimOffset.set(0, 0, 1).applyQuaternion(sipRotation),
+        0.115 * Math.sin(Math.PI * lift));
     }
     const fill =
       action.phase === "filling"
@@ -147,7 +152,11 @@ export function waterProps(
     stream.scale.y = nozzle.y - top;
     stream.position.set(nozzle.x, (nozzle.y + top) / 2, nozzle.z);
     const grip = cup.localToWorld(new T.Vector3(-0.09, 0.11, -0.035));
-    actor.reach?.(stream.visible ? button : null, grip, "contact");
+    const release = T.MathUtils.smoothstep(action.elapsed, 0, 0.32);
+    const hand = !stream.visible && release < 1 && actor.bodyPoint
+      ? button.clone().lerp(actor.bodyPoint(new T.Vector3(-REST_PALM.x, REST_PALM.y, REST_PALM.z)), release)
+      : null;
+    actor.reach?.(stream.visible ? button : hand, grip, "contact");
   }
   return {
     draw,

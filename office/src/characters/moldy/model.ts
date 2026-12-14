@@ -1,7 +1,8 @@
 import * as T from "three";
+import type { OfficeSkin } from "../../scene/office-skin";
 import { ModelKit } from "../../scene/model";
 import { bodyGeometry, mouthHeight, paintFace, radiusAt } from "./surface";
-import { createJellyHand, createJellySkin } from "./jelly-hand";
+import { createJellyHand, createJellySkin, REST_PALM, SHOULDER_Y } from "./jelly-hand";
 
 import {
   defaultAppearance,
@@ -42,16 +43,29 @@ export function createEmployee(
   const hands = [-1, 1].map((side) => {
     const hand = createJellyHand(palm, side, id);
     body.add(hand.mount);
-    hand.update(new T.Vector3(side * 0.60, 0.24, 0.19));
+    hand.update(new T.Vector3(side * REST_PALM.x, REST_PALM.y, REST_PALM.z));
     return hand;
   });
   const wardrobe = createWardrobe(kit, body);
   wardrobe.apply(initial);
   let head = initial.head;
-  let dressedForChristmas = false;
+  let season: OfficeSkin = "default";
+  let witchHat: T.Group | undefined;
   let santaHat: T.Group | undefined;
-  function updateSantaHat() {
-    const visible = dressedForChristmas && head === "none";
+  function updateHolidayHat() {
+    const halloween = season === "halloween" && head === "none";
+    if (halloween && !witchHat) {
+      witchHat = kit.group(body, -0.226, 0.92, 0.018);
+      witchHat.name = "office-witch-hat";
+      witchHat.userData.officeDecoration = true;
+      witchHat.rotation.z = 0.39;
+      kit.cylinder(witchHat, "#452953", 0.231, 0.238, 0.035, 0, 0, 0);
+      kit.cylinder(witchHat, "#533367", 0.017, 0.155, 0.32, -0.032, 0.16, 0).rotation.z = 0.2;
+      kit.cylinder(witchHat, "#df7929", 0.129, 0.151, 0.058, -0.01, 0.055, 0);
+      kit.box(witchHat, "#ffd17a", 0.065, 0.053, 0.016, 0, 0.056, 0.141, 0.008);
+    }
+    if (witchHat) witchHat.visible = halloween;
+    const visible = season === "christmas" && head === "none";
     if (visible && !santaHat) {
       santaHat = kit.group(body, -0.226, 0.921, 0);
       santaHat.name = "office-santa-hat";
@@ -64,31 +78,43 @@ export function createEmployee(
     }
     if (santaHat) santaHat.visible = visible;
   }
-  const band = kit.group(hands[1].mesh, 0, -0.29, 0);
+  const band = hands[1].cuff;
   band.name = "room-team-lead-armband";
   band.visible = false;
-  kit.cylinder(band, "#275c43", 0.124, 0.128, 0.12, 0, 0, 0);
+  kit.cylinder(band, "#275c43", 0.105, 0.105, 0.12, 0, 0, 0);
   for (const y of [-0.044, 0.044])
-    kit.cylinder(band, "#d2ad59", 0.130, 0.130, 0.021, 0, y, 0);
+    kit.cylinder(band, "#d2ad59", 0.109, 0.109, 0.021, 0, y, 0);
   let blink = false;
+  const gaze = new T.Vector3();
+  let gazeX = 0, gazeY = 0;
   let lastUpdate = 0;
+  let lastPitch = 0, lastRoll = 0, compression = 0;
+  const palmCenter = new T.Vector3();
+  function shadeHands() {
+    for (const [i, hand] of hands.entries()) {
+      hand.palmWorld(palmCenter);
+      skin.userData[i ? "rightPad" : "leftPad"].copy(body.worldToLocal(palmCenter));
+    }
+  }
+  shadeHands();
   let unwindSip = false;
   let lastFaceUpdate = 0;
   let armProportion = 1;
   function refitHands() {
     for (const arm of hands) arm.repose(root.scale.x);
     wardrobe.moveHand(body.worldToLocal(hands[1].tipWorld(wanted)));
+    shadeHands();
   }
   function redraw(elapsed: number) {
-    paintFace(canvas, tint, blink, expression, elapsed);
+    paintFace(canvas, tint, blink, expression, elapsed, gazeX, gazeY);
     texture.needsUpdate = true;
     lastFaceUpdate = elapsed;
   }
   return {
     root,
-    setSantaHat(active: boolean) {
-      dressedForChristmas = active;
-      updateSantaHat();
+    setHolidayHat(skin: OfficeSkin) {
+      season = skin;
+      updateHolidayHat();
     },
     setTeamLead(active: boolean) {
       band.visible = active;
@@ -97,18 +123,38 @@ export function createEmployee(
     setAppearance(appearance: Appearance) {
       wardrobe.apply(appearance);
       head = appearance.head;
-      updateSantaHat();
+      updateHolidayHat();
       if (appearance.tint !== tint) {
         tint = appearance.tint;
         palm.color.set(tint);
         redraw(lastUpdate);
       }
     },
+    lookAtPoint(point: T.Vector3 | null) {
+      if (point) body.worldToLocal(gaze.copy(point));
+      // Quantize the face texture changes so a moving ball needn't upload a
+      // full canvas on every frame.
+      const x = point ? Math.round(T.MathUtils.clamp(gaze.x, -1, 1) * 3) / 3 : 0;
+      const y = point ? Math.round(T.MathUtils.clamp(gaze.y - 0.6, -1, 1) * 3) / 3 : 0;
+      if (x === gazeX && y === gazeY) return;
+      if (point && lastUpdate >= lastFaceUpdate && lastUpdate - lastFaceUpdate < 0.12) return;
+      gazeX = x;
+      gazeY = y;
+      redraw(lastUpdate);
+    },
+    swaySprout(angle: number) {
+      wardrobe.sway(angle);
+      if (witchHat) witchHat.rotation.z = 0.39 + angle * 0.32;
+      if (santaHat) santaHat.rotation.z = 0.41 + angle * 0.35;
+    },
     setExpression(next: Expression) {
       if (next !== expression) {
         expression = next;
         redraw(lastUpdate);
       }
+    },
+    compress(amount: number) {
+      compression = T.MathUtils.clamp(amount, 0, 0.09);
     },
     setLeisurePose(pitch: number, roll: number, bob: number, yaw: number, lean = 0) {
       const turn = posture.rotation;
@@ -118,6 +164,9 @@ export function createEmployee(
       posture.position.x = Math.sin(yaw) * lean;
       posture.position.z = Math.cos(yaw) * lean;
       poseOrigin.copy(posture.position);
+      // The arm mesh owns its matrix. Invalidate even on a uniform body:
+      // a grip may be queried before the renderer updates descendants.
+      for (const arm of hands) arm.mesh.matrixWorldNeedsUpdate = true;
       if (changed && root.scale.y !== root.scale.x) refitHands();
     },
     bodyPoint(out: T.Vector3) {
@@ -148,12 +197,12 @@ export function createEmployee(
     reach(
       button: T.Vector3 | null,
       cup: T.Vector3 | null,
-      contact?: "contact",
+      contact?: "contact" | "typing",
     ) {
       posture.position.copy(poseOrigin);
       const targets = [button, cup];
-      if (contact) {
-        for (let pass = 0; pass < 5; pass++) {
+      if (contact === "contact") {
+        for (let pass = 0; pass < 12; pass++) {
           let settled = true;
           for (const [i, target] of targets.entries()) {
             if (!target) continue;
@@ -173,14 +222,25 @@ export function createEmployee(
         const arm = hands[i];
         const tip = target
           ? arm.mount.worldToLocal(target.clone())
-          : new T.Vector3((i ? 1 : -1) * 0.60, 0.24, 0.19);
-        arm.update(tip, root.scale.x);
+          : new T.Vector3((i ? 1 : -1) * REST_PALM.x, REST_PALM.y, REST_PALM.z);
+        arm.update(tip, root.scale.x, contact === "typing");
         if (i === 1) {
           wardrobe.moveHand(body.worldToLocal(arm.tipWorld(wanted)));
         }
       }
+      shadeHands();
     },
     update(elapsed: number) {
+      const lag: T.Vector2 = skin.userData.gelLag;
+      const step = elapsed - lastUpdate;
+      if (step > 0 && step < 0.1) {
+        lag.multiplyScalar(Math.exp(-step * 7));
+        lag.x += (posture.rotation.z - lastRoll) * 0.45;
+        lag.y -= (posture.rotation.x - lastPitch) * 0.45;
+        lag.clampLength(0, 0.14);
+      } else lag.set(0, 0);
+      lastRoll = posture.rotation.z;
+      lastPitch = posture.rotation.x;
       if (unwindSip) {
         const dt =
           elapsed > lastUpdate ? Math.min(0.05, elapsed - lastUpdate) : 1 / 60;
@@ -189,8 +249,13 @@ export function createEmployee(
         if (root.scale.y !== root.scale.x) refitHands();
       }
       lastUpdate = elapsed;
-      body.scale.y = 1 + Math.sin(elapsed * 2.1) * 0.014;
-      for (const arm of hands) arm.mount.scale.y = 1 / body.scale.y;
+      body.scale.y = 1 - compression + Math.sin(elapsed * 2.1) * 0.014;
+      // Cancel breathing scale about the shoulder, not the floor.
+      for (const arm of hands) {
+        arm.mount.scale.y = 1 / body.scale.y;
+        arm.mount.position.y = SHOULDER_Y * (1 - arm.mount.scale.y);
+        arm.mesh.matrixWorldNeedsUpdate = true;
+      }
       const proportion = root.scale.y / root.scale.x;
       if (Math.abs(proportion - armProportion) > 0.0001) {
         refitHands();

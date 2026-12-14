@@ -1,9 +1,9 @@
+import { approvalPress } from "./approval-press";
 import { loungeSeating, loungeTable } from "./upholstery";
 import {
   CanvasTexture,
   LatheGeometry,
   MathUtils,
-  RingGeometry,
   Vector2,
   type Vector3,
   MeshStandardMaterial,
@@ -28,28 +28,13 @@ export function approvalDesk(k: ModelKit, approvals: Group) {
   table(k, approvals, 4.1, 1.65);
   for (const x of [-1.48, 1.48])
     drawers(k, k.group(approvals, x, 0.08, 0), 0.83, 1.29, 0.94, 3);
-  const blotter = k.box(approvals, "#41675a", 1.82, 0.025, 0.97, 0.39, 1.22, 0);
-  blotter.rotation.y = -0.035;
+  const stamp = approvalPress(k, approvals);
   deskLamp(k, k.group(approvals, -1.58, 1.21, -0.24));
-  letterTray(k, k.group(approvals, 1.55, 1.21, -0.05));
+  letterTray(k, k.group(approvals, 1.65, 1.21, -0.05));
   books(k, k.group(approvals, -1.21, 1.21, 0.23), 4);
   const approvalSeat = k.group(approvals, 0, 0, 1.16);
   approvalSeat.rotation.y = Math.PI;
   chair(k, approvalSeat, "#ad845b");
-  k.box(approvals, "#f6edda", 0.8, 0.05, 0.58, 0.9, 1.23, 0);
-  for (const z of [-0.14, -0.04, 0.06])
-    k.box(approvals, "#a39f91", 0.48, 0.006, 0.015, 0.9, 1.256, z, 0);
-  const seal = k.group(approvals, 0, 1.24, 0);
-  k.cylinder(seal, "#a65044", 0.154, 0.182, 0.065, 0, 0.033, 0);
-  k.cylinder(seal, "#815631", 0.086, 0.105, 0.175, 0, 0.136, 0);
-  k.oval(seal, "#ab5844", 0.139, 0.094, 0.139, 0, 0.232, 0);
-  const print = k.shape(approvals, "approved-wax-print", () => new RingGeometry(0.09, 0.12, 28),
-    "#ad5144", 0.8, 1.258, 0.163);
-  print.rotation.x = -Math.PI / 2;
-  print.castShadow = false;
-  print.visible = false;
-  k.box(approvals, "#6d4b42", 0.36, 0.079, 0.32, 0.1, 1.244, 0.282, 0.041);
-  k.box(approvals, "#9b4b49", 0.299, 0.012, 0.259, 0.1, 1.285, 0.282, 0.021);
   const desk = fixture(
     approvals,
     [
@@ -59,26 +44,11 @@ export function approvalDesk(k: ModelKit, approvals: Group) {
     {
       approach: [0, 0, -1.75],
       seat: [0, 0.68, 1.16],
-      paper: [0.9, 1.27, 0],
-      stamp: [0, 1.48, 0],
+      paper: [0.76, 1.304, 0],
+      stamp: [0.2, 1.304, 0.158],
     },
   );
-  return {
-    ...desk,
-    stamp(seconds: number, reduced: boolean) {
-      const contact = 0.52;
-      print.visible = seconds < 3.2 && (seconds >= contact || reduced);
-      if (reduced || seconds >= 1.02) {
-        seal.position.set(0, 1.24, 0);
-        return print.visible;
-      }
-      const progress = seconds < contact
-        ? MathUtils.smoothstep(seconds, 0, contact)
-        : 1 - MathUtils.smoothstep(seconds, contact + 0.12, 1.02);
-      seal.position.set(0.8 * progress, 1.24 + 0.016 * progress + 0.39 * Math.sin(progress * Math.PI), 0.163 * progress);
-      return print.visible;
-    },
-  };
+  return { ...desk, stamp };
 }
 
 export function meetingTable(k: ModelKit, meeting: Group) {
@@ -88,6 +58,7 @@ export function meetingTable(k: ModelKit, meeting: Group) {
       k.cylinder(meeting, oak, 0.09, 0.065, 1.06, x, 0.53, z).rotation.z =
         -x * 0.07;
 
+  const seats: Group[] = [];
   const chairs: [number, number, number, number][] = [];
   for (const x of [-1.25, 1.25])
     for (const z of [-1.85, 1.85]) {
@@ -95,6 +66,7 @@ export function meetingTable(k: ModelKit, meeting: Group) {
       const seat = k.group(meeting, x, 0, z);
       seat.rotation.y = z > 0 ? Math.PI : 0;
       chair(k, seat, "#a0a56c");
+      seats.push(seat);
     }
   for (const [x, z, angle] of [
     [-0.64, 0.36, -0.17],
@@ -106,10 +78,18 @@ export function meetingTable(k: ModelKit, meeting: Group) {
     k.box(notebook, "#f5e9c9", 0.62, 0.025, 0.42, 0, 0.045, 0);
     k.box(notebook, "#648b83", 0.41, 0.012, 0.045, 0, 0.061, -0.09);
   }
-  return fixture(meeting, [[0, 0, 4.6, 1.9], ...chairs], {
+  const tableFixture = fixture(meeting, [[0, 0, 4.6, 1.9], ...chairs], {
     questionSeat: [1.25, 0.68, 1.85],
     approach: [2.72, 0, 1.85],
   });
+  return {
+    ...tableFixture,
+    tuckSeat(index: number, distance: number) {
+      const z = chairs[index][1];
+      // Slide only toward the table so the aisle stays clear.
+      seats[index].position.z = z - Math.sign(z) * 0.18 * MathUtils.smoothstep(distance, 0.92, 1.47);
+    },
+  };
 }
 
 export function whiteboard(k: ModelKit, board: Group) {
@@ -122,7 +102,7 @@ export function whiteboard(k: ModelKit, board: Group) {
     notes,
     ...fixture(board, [[0, 0, 3.6, 0.18]], {
       presenter: [-2.48, 0.02, 0.55],
-      writingPlace: [-2.98, 0.02, 0.45],
+      writingPlace: [-2.98, 0.02, 0.86],
       closeup: [-0.2, 1.3, 1.45],
       marker: [0.5, 1.5, 0.19],
     }),
@@ -446,6 +426,14 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
     watchTarget(out: Vector3) {
       return swimmers[0].fish.getWorldPosition(out);
     },
+    followHand(point: Vector3, amount: number) {
+      const fish = swimmers[0].fish;
+      const hand = aquarium.worldToLocal(point.clone());
+      fish.position.x = MathUtils.lerp(fish.position.x, -0.29, amount);
+      fish.position.z = MathUtils.lerp(fish.position.z, MathUtils.clamp(hand.z, -0.58, 0.58), amount);
+      fish.rotation.y += Math.atan2(Math.sin(-Math.PI / 2 - fish.rotation.y),
+        Math.cos(-Math.PI / 2 - fish.rotation.y)) * amount;
+    },
     swim(seconds: number) {
       if (seconds === lastSwim) return;
       lastSwim = seconds;
@@ -466,14 +454,14 @@ export function breakRoom(k: ModelKit, lounge: Group) {
   const loungeFixture = fixture(
     lounge,
     [
-      [sofa.position.x, sofa.position.z, 3.48, 1.18],
+      [sofa.position.x, sofa.position.z - 0.22, 4.02, 1.72],
       [2.35, 0.51, 1.02, 1.8],
-      [table.position.x, table.position.z, 1.68, 0.85],
+      [table.position.x, table.position.z, 1.21, 0.66],
     ],
     {
-      sofa: [sofa.position.x, 0.68, sofa.position.z],
+      sofa: [sofa.position.x, 0.765, sofa.position.z],
       table: [table.position.x, 0.675, table.position.z],
-      sofaApproach: [0.96, 0, 1.59],
+      sofaApproach: [1.05, 0, 1.75],
       massage: [2.35, 0.68, 0.15],
       massageApproach: [2.35, 0, 2.36],
     },

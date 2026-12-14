@@ -1,4 +1,7 @@
-import { Box3, Mesh, MeshStandardMaterial, Vector3 } from "three";
+import { createEmployee } from "../characters/moldy/model";
+import { appearanceOptions } from "@moldy/room-client/appearance";
+import { soloLeisureArt } from "./leisure-solo";
+import { Box3, Group, Mesh, MeshStandardMaterial, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bodyDimensions } from "../characters/moldy/shape";
 import { ModelKit } from "./model";
@@ -27,6 +30,135 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("office reactions", () => {
+  it("keeps winter parcels in the palms of all 16 body pairings and clears the visit on interruption", () => {
+    const kit = new ModelKit();
+    const room = createRoom(kit, "Reception");
+    const cast = ["a", "b"].map(id => createEmployee(kit, room.root, id));
+    const art = soloLeisureArt(room, cast);
+    const spots = officeFloor(room).leisure;
+    const places = [spots.window, spots.windowFriend];
+    const pose = (seconds: number) => {
+      cast.forEach(actor => actor.update(seconds));
+      art.draw([{ id: 1, actors: [0, 1], key: "window", step: "watching", phase: "using",
+        places, seconds, progress: seconds / 12 }]);
+    };
+    try {
+      room.setSky("noon", "clear", "christmas");
+      const parcel = room.root.getObjectByName("winter-gift")!;
+      for (const a of appearanceOptions.shape) for (const b of appearanceOptions.shape) {
+        for (const [i, shape] of [a, b].entries()) {
+          const { widthScale: w, heightScale: h } = bodyDimensions(shape);
+          cast[i].root.position.copy(places[i].use);
+          cast[i].root.scale.set(w, h, w);
+        }
+        for (const t of [5, 6.1, 6.99, 7.12, 7.24, 8.15, 9.42]) {
+          pose(t);
+          expect(parcel.visible).toBe(true);
+          for (const i of t < 6.98 ? [0] : t > 7.3 ? [1] : [0, 1]) {
+            const tip = cast[i].handPoint(i ? "left" : "right", new Vector3());
+            const edge = parcel.localToWorld(new Vector3(i ? 0.207 : -0.207, 0, 0));
+            expect(tip.distanceTo(edge), [a, b, t, i].join("/")).toBeLessThan(0.012);
+          }
+        }
+      }
+      art.draw([]);
+      expect(parcel.visible).toBe(false);
+      room.setSky("noon", "clear", "halloween");
+      pose(3.96);
+      const ghost = room.root.getObjectByName("window-boo")!;
+      expect(ghost.visible).toBe(true);
+      room.setSky("noon", "rain", "default");
+      pose(3.45);
+      expect(ghost.visible).toBe(false);
+      const splash = room.root.getObjectByName("window-droplet")!;
+      expect(splash.visible).toBe(true);
+      for (const part of splash.children)
+        if (part.visible && part instanceof Mesh) expect(part.scale.length()).toBeLessThan(0.06);
+      art.draw([]);
+      expect(splash.visible).toBe(false);
+    } finally {
+      art.dispose();
+      cast.forEach(actor => actor.dispose());
+      room.dispose();
+      kit.dispose();
+    }
+  });
+
+  it("rotates through four massages per employee even if another employee uses the chair", () => {
+    const kit = new ModelKit();
+    const room = createRoom(kit, "Reception");
+    const faces = ["", ""];
+    const cast = faces.map((_, i) => ({
+      root: new Group(),
+      setExpression: (face: string) => { faces[i] = face; },
+    }));
+    const art = soloLeisureArt(room, cast);
+    try {
+      const session = (id: number, actor: number) => {
+        const samples = [2, 3.52, 5, 9, 12.9, 15.25].map(seconds => {
+          art.draw([{ id, actors: [actor], key: "massage", step: "massage", phase: "using",
+            places: [], seconds, progress: seconds / 18 }]);
+          return faces[actor];
+        });
+        art.draw([]);
+        return samples.join("/");
+      };
+      const first = session(1, 0);
+      expect(session(2, 1)).toBe(first);
+      expect(new Set([first, session(4, 0), session(7, 0), session(10, 0)]).size).toBe(4);
+      expect(session(11, 0)).toBe(first);
+    } finally {
+      art.dispose();
+      room.dispose();
+      kit.dispose();
+    }
+  });
+
+  it("reacts at reception and only acknowledges a delivered letter at its assigned desk", () => {
+    const kit = new ModelKit();
+    const room = createRoom(kit, "Reception");
+    const canvas = { dataset: {} } as HTMLCanvasElement;
+    const people = ["a", "b"].map(id => ({ id, name: id, tint: "#74b8ca" }));
+    const seats = ["a"];
+    const reception = liveReception(canvas, room.reception, seats, () => room.workstations[0].point("delivery"));
+    const state = { pending: [], receipts: [], deliveries: [], assigned: [], muted: true, label: "", sharedLabel: "" };
+    let elapsed = 0;
+    const advance = (frames: number, reduced = false) => {
+      for (let i = 0; i < frames; i++) reception.tick(elapsed += 0.04, 0.04, reduced);
+      return room.reception.courierState();
+    };
+    try {
+      reception.update(state, people);
+      room.reception.react("failed");
+      expect(advance(15)).toMatchObject({ reaction: "failed", started: 0 });
+      const drop = room.root.getObjectByName("courier-fluster")!;
+      expect(drop.visible).toBe(true);
+      expect(drop.scale.y).toBeCloseTo(0.073, 4);
+      reception.update({ ...state, pending: ["x"], receipts: ["x"] }, people);
+      expect(advance(1).reaction).toBe("waiting");
+      expect(drop.visible).toBe(false);
+      const deliveries = people.map(({id}) => ({ key: id, agentId: id, receivedAt: "2026-12-15" }));
+      reception.update({ ...state, deliveries, receipts: ["x", "y"] }, people);
+      expect(advance(1).reaction).toBe("received");
+      expect(advance(25).phase).toBe("pickup");
+      expect(reception.arrivalFor(0, elapsed)).toBeNull();
+      expect(advance(92).drops).toBe(1);
+      expect(reception.arrivalFor(0, elapsed)).not.toBeNull();
+      expect(reception.arrivalFor(1, elapsed)).toBeNull();
+      expect(JSON.parse(canvas.dataset.officeMailboxSlots!)).toEqual([{id: "a", count: 0}, {id: "b", count: 1}]);
+      expect(advance(55).reaction).toBe("proud");
+      expect(reception.arrivalFor(0, elapsed)).toBeNull();
+      room.reception.react("failed");
+      expect(advance(1, true)).toMatchObject({ reaction: "idle", drops: 1, started: 1 });
+    } finally {
+      reception.dispose();
+      room.dispose();
+      kit.dispose();
+    }
+  });
+});
 
 describe("seasonal floor clearance", () => {
   it("delivers again after authorization is rechecked only if the first flight did not reach the desk", () => {
@@ -79,7 +211,20 @@ describe("seasonal floor clearance", () => {
       const room = createRoom(kit, "Reception");
       try {
         const original = officeFloor(room);
+        const trim = skin === "christmas" ? "winter-conservatory" : "harvest-conservatory";
         room.setSkin(skin);
+        const decoration = room.root.getObjectByName(trim)!;
+        expect(decoration.visible).toBe(true);
+        room.setSkin("default");
+        expect(decoration.visible).toBe(false);
+        room.setSkin(skin);
+        expect(room.root.getObjectsByProperty("name", trim)).toEqual([decoration]);
+        const blooms = room.root.getObjectsByProperty("name", "nursery-blossom");
+        expect(blooms).toHaveLength(9);
+        room.glasshouse.grow(1);
+        expect(blooms[0].scale.x).toBeGreaterThan(blooms[8].scale.x);
+        room.glasshouse.grow(6);
+        expect(blooms.every(b => b.scale.x === 0.48)).toBe(true);
         const floor = officeFloor(room);
         expect(floor).toEqual(original);
         room.root.updateMatrixWorld(true);
@@ -155,6 +300,45 @@ describe("seasonal floor clearance", () => {
     }
   });
 
+  it("keeps the falling letter clear of the mug, lamp, books and trays at every desk", () => {
+    const kit = new ModelKit();
+    const room = createRoom(kit, "Reception");
+    const desk = room.reception;
+    const mail = room.root.getObjectByName("dispatch-envelope")!;
+    const hits = new Set<string>();
+    try {
+      for (const [i, station] of room.workstations.entries()) {
+        const obstacles: Box3[] = [];
+        const delivery = station.point("delivery");
+        station.group.updateWorldMatrix(true, true);
+        station.group.traverseVisible(item => {
+          if (!(item instanceof Mesh)) return;
+          const box = new Box3().setFromObject(item);
+          if (box.max.y > delivery.y - 0.01) obstacles.push(box);
+        });
+        const key = String(i);
+        desk.retainDeliveries(new Set([key]));
+        desk.dispatch(key, station.point("delivery"));
+        for (let frame = 0; frame < 160; frame++) {
+          desk.tick(frame / 25, 1 / 25);
+          if (frame < 80 || frame >= 94) continue;
+          mail.updateWorldMatrix(true, true);
+          const envelope = new Box3().setFromObject(mail);
+          for (const box of obstacles) {
+            if (envelope.intersectsBox(box)) {
+              const center = station.group.worldToLocal(box.getCenter(new Vector3()));
+              hits.add(i + " " + center.toArray().map(x => x.toFixed(2)).join(","));
+            }
+          }
+        }
+      }
+      expect([...hits]).toEqual([]);
+    } finally {
+      room.dispose();
+      kit.dispose();
+    }
+  });
+
   it("changes a real desk's postcard artwork in flight without reassigning or dropping twice", () => {
     const kit = new ModelKit();
     const room = createRoom(kit, "Reception");
@@ -168,8 +352,18 @@ describe("seasonal floor clearance", () => {
       const recipient = new Vector3(-7, 1.27, -3);
       const mail = room.root.getObjectByName("dispatch-envelope")!;
       counter.retainDeliveries(new Set(["assignment"]));
-      counter.dispatch("assignment", recipient, counter.mailboxes.pickupPoint("employee"));
-      for (let i = 1; i <= 40; i++) counter.tick(i * 0.05, 0.05);
+      const pickup = counter.mailboxes.pickupPoint("employee")!;
+      counter.dispatch("assignment", recipient, pickup);
+      expect(mail.getWorldPosition(new Vector3()).distanceTo(pickup.position)).toBeLessThan(1e-6);
+      for (let i = 1; i <= 12; i++) counter.tick(i * 0.05, 0.05);
+      const extended = mail.getWorldPosition(new Vector3());
+      expect(extended.distanceTo(pickup.position)).toBeGreaterThan(0.3);
+      counter.tick(0.65, 0.05);
+      expect(counter.courierState().mailAtBeak).toBe(true);
+      expect(mail.getWorldPosition(new Vector3()).distanceTo(extended)).toBeLessThan(1e-6);
+      expect(mail.getWorldQuaternion(pickup.orientation.clone()).angleTo(pickup.orientation)).toBeLessThan(1e-6);
+      expect(mail.getWorldScale(new Vector3()).x).toBeCloseTo(pickup.scale);
+      for (let i = 14; i <= 40; i++) counter.tick(i * 0.05, 0.05);
       expect(counter.courierState()).toMatchObject({ active: "assignment", phase: "flying", mailAtBeak: true });
       const position = mail.position.clone();
       room.setSkin("halloween");

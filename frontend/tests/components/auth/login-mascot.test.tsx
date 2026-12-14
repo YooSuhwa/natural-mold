@@ -26,6 +26,32 @@ describe('Login mascot', () => {
     vi.restoreAllMocks()
   })
 
+  it('covers both eyes during ordinary password entry without WebGL', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MOLDY_LOGIN_3D', 'false')
+    const { container } = render(
+      <OfficeSproutFrame officeLogin={false}>
+        <LoginForm onSubmit={vi.fn()} isLoading={false} error={null} />
+      </OfficeSproutFrame>,
+    )
+    const password = container.querySelector<HTMLInputElement>('#login-password')
+    const reveal = container.querySelector<HTMLButtonElement>('[data-login-password-toggle]')
+    if (!password || !reveal) throw new Error('Missing login password controls')
+    act(() => password.focus())
+    const hands = () => Array.from(container.querySelectorAll('[data-hand] path:last-of-type'),
+      (path) => path.getAttribute('d'))
+    const covered = hands()
+    expect(covered).toHaveLength(2)
+    expect(container.querySelector('[data-pose=covered]')).toBeInTheDocument()
+    fireEvent.click(reveal)
+    expect(hands()[0]).toEqual(covered[0])
+    expect(hands()[1]).not.toEqual(covered[1])
+    fireEvent.click(reveal)
+    expect(hands()).toEqual(covered)
+    act(() => password.blur())
+    expect(container.querySelector('[data-pose=covered]')).toBeNull()
+    expect(container.querySelector('iframe')).toBeNull()
+  })
+
   it('uses the fallback without loading 3D when motion is reduced', async () => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)')
     vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true })

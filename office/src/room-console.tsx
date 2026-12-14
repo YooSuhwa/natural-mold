@@ -14,6 +14,7 @@ type Props = {
   authors: readonly RoomRosterEntry[];
   target: ConsoleTarget | null;
   onTargetUsed(): void;
+  onRequestFailed(): void;
   canPost: boolean;
   canRequest: boolean;
   connected: boolean;
@@ -21,7 +22,7 @@ type Props = {
   loadOlder(signal: AbortSignal): Promise<string | undefined>;
 };
 
-export function RoomConsole({ roomId, activity, authors, target, onTargetUsed, canPost, canRequest, connected, hidden, loadOlder }: Props) {
+export function RoomConsole({ roomId, activity, authors, target, onTargetUsed, onRequestFailed, canPost, canRequest, connected, hidden, loadOlder }: Props) {
   const t = useTranslations("realRoom");
   const locale = useLocale();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -127,7 +128,11 @@ export function RoomConsole({ roomId, activity, authors, target, onTargetUsed, c
         setFeedback("sent");
       }
     } catch {
-      if (!session.signal.aborted) setFeedback("error");
+      if (!session.signal.aborted) {
+        setFeedback("error");
+        if (mode === "auto" || mentions.some((person) => person.kind === "agent"))
+          onRequestFailed();
+      }
     } finally {
       if (controller.current === session) controller.current = null;
     }

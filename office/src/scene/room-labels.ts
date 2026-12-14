@@ -7,6 +7,7 @@ import {
   type Object3D,
   type PerspectiveCamera,
 } from "three";
+import { arrangeLabels, type LabelBox } from "./label-placement";
 import "./room-labels.css";
 
 interface EmployeeAnchor {
@@ -18,14 +19,17 @@ interface EmployeeAnchor {
 interface Marker {
   root: Object3D;
   hand?: Object3D;
+  crown?: Object3D;
+  bubble: HTMLDivElement;
   appearance?: unknown;
   button: HTMLButtonElement;
   name: HTMLSpanElement;
   activity: HTMLSpanElement;
   decision: HTMLButtonElement;
   covered: boolean;
-  left: number;
-  top: number;
+  x: number;
+  y: number;
+  face: LabelBox;
   width: number;
   height: number;
   depth: number;
@@ -89,9 +93,8 @@ export function createRoomLabels(
     const ids = new Set(active.map((employee) => employee.id));
     for (const [id, marker] of markers) {
       if (!ids.has(id)) {
-        observer.unobserve(marker.button);
-        marker.decision.remove();
-        marker.button.remove();
+        observer.unobserve(marker.bubble);
+        marker.bubble.remove();
         markers.delete(id);
       }
     }
@@ -108,7 +111,9 @@ export function createRoomLabels(
         button.type = "button";
         button.className = "office-room-label";
         button.dataset.officeAgentId = id;
-        button.style.visibility = "hidden";
+        const bubble = document.createElement("div");
+        bubble.className = "office-room-bubble";
+        bubble.style.visibility = "hidden";
         const name = document.createElement("span");
         const activity = document.createElement("span");
         activity.className = "office-room-activity";
@@ -141,24 +146,28 @@ export function createRoomLabels(
         button.addEventListener("click", (event) => {
           if (
             markers.get(id)?.button === button &&
-            button.style.visibility === "visible" &&
+            bubble.style.visibility === "visible" &&
             (event.detail === 0 || press)
           )
             onSelect(id);
           press = undefined;
         });
-        layer.append(button, decision);
-        observer.observe(button);
+        bubble.append(decision, button);
+        layer.append(bubble);
+        observer.observe(bubble);
         marker = {
           root,
           hand: root.getObjectByName("wardrobe-hand"),
+          crown: root.getObjectByName("wardrobe-top"),
+          bubble,
           button,
           name,
           activity,
           decision,
           covered: false,
-          left: 0,
-          top: 0,
+          x: 0,
+          y: 0,
+          face: { left: 0, top: 0, width: 0, height: 0 },
           width: 0,
           height: 0,
           depth: 0,
@@ -169,6 +178,7 @@ export function createRoomLabels(
       }
       if (marker.root !== root) {
         marker.root = root;
+        marker.crown = root.getObjectByName("wardrobe-top");
         marker.hand = root.getObjectByName("wardrobe-hand");
         lastOcclusion = -Infinity;
       }
@@ -181,6 +191,7 @@ export function createRoomLabels(
   }
 
   function draw(camera: PerspectiveCamera, labels?: {
+    requestsOnly?: boolean;
     approvalLabel?: string; questionLabel?: string; teamLeadLabel?: string;
     activityLabels?: Readonly<Record<string, string>>;
   }) {
@@ -190,6 +201,7 @@ export function createRoomLabels(
     const width = layer.clientWidth;
     const height = layer.clientHeight;
     const candidates: Marker[] = [];
+    const blocked: LabelBox[] = [];
     const now = performance.now();
     const checkOcclusion = now - lastOcclusion >= 175;
     for (const marker of markers.values()) {
@@ -197,8 +209,10 @@ export function createRoomLabels(
       const data = button.dataset;
       const approval: unknown = root.userData.officeApprovalPose;
       const approvalPose = typeof approval === "string" ? approval : undefined;
-      if (approvalPose) data.officeApprovalPose = approvalPose;
-      else delete data.officeApprovalPose;
+      if (approvalPose !== data.officeApprovalPose) {
+        if (approvalPose) data.officeApprovalPose = approvalPose;
+        else delete data.officeApprovalPose;
+      }
       const active: unknown = root.userData.officeActivity;
       const status = typeof active === "string" ? labels?.activityLabels?.[active] ?? labels?.activityLabels?.idle : undefined;
       if (marker.activity.textContent !== (status ?? "")) {
@@ -207,19 +221,26 @@ export function createRoomLabels(
         sizesChanged = true;
       }
       const lead = root.userData.officeTeamLead === true;
-      if (lead) data.officeTeamLead = "true";
-      else delete data.officeTeamLead;
-      if (lead && labels?.teamLeadLabel) button.setAttribute("aria-label", marker.name.textContent + " · " + labels.teamLeadLabel);
-      else button.removeAttribute("aria-label");
+      if (lead !== !!data.officeTeamLead) {
+        if (lead) data.officeTeamLead = "true";
+        else delete data.officeTeamLead;
+      }
+      const description = [marker.name.textContent, lead && labels?.teamLeadLabel, status]
+        .filter(Boolean).join(" · ");
+      if (button.getAttribute("aria-label") !== description) button.setAttribute("aria-label", description);
       const kind = approvalPose === "raised" ? "approval" : root.userData.officeQuestion === true ? "question" : undefined;
       const decisionLabel = kind === "approval" ? labels?.approvalLabel : labels?.questionLabel;
       if (kind && decisionLabel && onDecision) {
-        marker.decision.dataset.officeWait = kind;
-        const value = (kind === "approval" ? "! " : "? ") + decisionLabel;
-        if (marker.decision.textContent !== value) marker.decision.textContent = value;
+        if (marker.decision.dataset.officeWait !== kind || marker.decision.textContent !== decisionLabel) {
+          marker.decision.dataset.officeWait = kind;
+          marker.decision.textContent = decisionLabel;
+          marker.decision.hidden = false;
+          sizesChanged = true;
+        }
         const label = marker.name.textContent + " · " + decisionLabel;
         if (marker.decision.getAttribute("aria-label") !== label) marker.decision.setAttribute("aria-label", label);
-      } else {
+      } else if (!marker.decision.hidden) {
+        sizesChanged = true;
         delete marker.decision.dataset.officeWait;
         marker.decision.hidden = true;
       }
@@ -245,44 +266,19 @@ export function createRoomLabels(
       );
       if (data.officeHandVisible !== handVisible)
         data.officeHandVisible = handVisible;
-      if (sizesChanged) {
-        marker.width = button.offsetWidth;
-        marker.height = button.offsetHeight;
-      }
-      root.localToWorld(position.set(0, 1.38, 0)).project(camera);
+      // Wardrobe mounts already include the character's scale, hat and posture.
+      const crown = marker.crown;
+      if (crown) crown.localToWorld(position.set(0, crown.children.length ? 0.34 : 0.1, 0));
+      else root.localToWorld(position.set(0, 1.38, 0));
+      position.project(camera);
       marker.depth = position.z;
-      if (
-        !width ||
-        !height ||
-        !visible(root) ||
-        Math.abs(position.x) >= 1 ||
-        Math.abs(position.y) >= 1 ||
-        Math.abs(position.z) >= 1 ||
-        marker.width + 4 > width ||
-        marker.height + 4 > height
-      ) {
-        button.style.visibility = "hidden";
-        marker.decision.hidden = true;
+      if (!width || !height || !visible(root) || Math.abs(position.x) >= 1 ||
+          Math.abs(position.y) >= 1 || Math.abs(position.z) >= 1) {
+        marker.bubble.style.visibility = "hidden";
         continue;
       }
-      marker.left = Math.round(
-        Math.max(
-          2,
-          Math.min(
-            width - marker.width - 2,
-            ((position.x + 1) * width) / 2 - marker.width / 2,
-          ),
-        ),
-      );
-      marker.top = Math.round(
-        Math.max(
-          2,
-          Math.min(
-            height - marker.height - 2,
-            ((1 - position.y) * height) / 2 - marker.height,
-          ),
-        ),
-      );
+      marker.x = (position.x + 1) * width / 2;
+      marker.y = (1 - position.y) * height / 2 - 3;
       if (checkOcclusion) {
         root.localToWorld(position.set(0, 0.94, 0));
         direction.subVectors(position, eye);
@@ -295,37 +291,54 @@ export function createRoomLabels(
           return hits.length > 0;
         });
       }
-      if (marker.covered) { button.style.visibility = "hidden"; marker.decision.hidden = true; }
-      else candidates.push(marker);
+      if (marker.covered) {
+        marker.bubble.style.visibility = "hidden";
+        continue;
+      }
+      const body = crown?.parent ?? root;
+      body.localToWorld(position.set(0, 0.55, 0)).applyMatrix4(camera.matrixWorldInverse);
+      const distance = -position.z;
+      position.applyMatrix4(camera.projectionMatrix);
+      const radius = Math.abs(camera.projectionMatrix.elements[5] * height * root.scale.x /
+        (2 * distance)) * 0.46;
+      marker.face = {
+        left: (position.x + 1) * width / 2 - radius,
+        top: (1 - position.y) * height / 2 - radius,
+        width: 2 * radius, height: 2 * radius,
+      };
+      blocked.push(marker.face);
+      if (labels?.requestsOnly && marker.decision.hidden) {
+        marker.bubble.style.visibility = "hidden";
+        continue;
+      }
+      candidates.push(marker);
     }
-    sizesChanged = false;
+    // Batch layout reads after all text updates, including previously occluded labels.
+    if (sizesChanged) {
+      for (const marker of markers.values()) {
+        marker.width = marker.bubble.offsetWidth;
+        marker.height = marker.bubble.offsetHeight;
+      }
+      sizesChanged = false;
+    }
     if (checkOcclusion) lastOcclusion = now;
     const focused = document.activeElement;
     candidates.sort(
       (a, b) =>
-        Number(b.button === focused) - Number(a.button === focused) ||
+        Number(b.button === focused || b.decision === focused) - Number(a.button === focused || a.decision === focused) ||
+        Number(a.decision.hidden) - Number(b.decision.hidden) ||
         Number(b.button.dataset.officeApprovalPose === "raised") - Number(a.button.dataset.officeApprovalPose === "raised") ||
         a.depth - b.depth,
     );
-    const placed: Marker[] = [];
+    const layout = arrangeLabels(candidates, { width, height }, blocked);
     for (const marker of candidates) {
-      const collides = placed.some(
-        (other) =>
-          marker.left < other.left + other.width + 2 &&
-          other.left < marker.left + marker.width + 2 &&
-          marker.top < other.top + other.height + 2 &&
-          other.top < marker.top + marker.height + 2,
-      );
-      if (collides) { marker.button.style.visibility = "hidden"; marker.decision.hidden = true; }
-      else {
-        placed.push(marker);
-        marker.button.style.transform = `translate(${marker.left}px, ${marker.top}px)`;
-        marker.button.style.visibility = "visible";
-        if (marker.decision.dataset.officeWait) {
-          marker.decision.hidden = false;
-          marker.decision.style.transform = `translate(${marker.left + marker.width / 2}px, ${Math.max(0, marker.top - 31)}px) translateX(-50%)`;
-        }
-      }
+      const { bubble } = marker;
+      const box = layout.get(marker);
+      bubble.style.visibility = box ? "visible" : "hidden";
+      if (!box) continue;
+      bubble.style.transform = `translate(${box.left}px, ${box.top}px)`;
+      if (bubble.dataset.side !== box.side) bubble.dataset.side = box.side;
+      bubble.style.setProperty("--tip", box.tip + "px");
     }
   }
 

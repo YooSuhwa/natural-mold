@@ -32,6 +32,7 @@ export function isSafeCallback(url: string | null | undefined): url is string {
 }
 
 export function persistAuth(res: AuthResponse, queryClient: ReturnType<typeof useQueryClient>) {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('moldy-login-success'))
   forgetLogin()
   clearDocumentHandoffs()
   notifyAccessChange()

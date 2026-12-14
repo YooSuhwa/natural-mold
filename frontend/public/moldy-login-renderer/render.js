@@ -20,6 +20,7 @@
   let restTimer
   let reactionTimer
   let finished = false
+  let lastFailure = -Infinity
 
   function drawFor(ms) {
     if (model.onDemandUntil < performance.now() + ms) model.requestLoginFrames(ms)
@@ -38,11 +39,52 @@
     tilt.v = Math.max(-0.37, Math.min(0.37, tilt.v + 0.29 * strength * direction))
   }
 
+  // Portrait coordinates are larger than Office coordinates. Solve once per
+  // frame and pass the circle to the distance shader, not once per pixel.
+  const joints = [[-0.615, 0.224, 0.27], [0.615, 0.224, 0.27]]
+  const arcs = [new Float32Array(4), new Float32Array(4)]
+  function poseArm(palm, index, cover, peek) {
+    const side = index ? 1 : -1
+    const joint = joints[index]
+    const sweep = Math.sin(Math.PI * cover)
+    const glance = index ? peek : 0
+    let x = palm[0] * (1 - cover) + (0.02 + side * 0.216 + 0.21 * glance) * cover + side * 0.075 * sweep - joint[0]
+    const y = palm[1] * (1 - cover) + (0.584 - 0.24 * glance) * cover - 0.035 * sweep - joint[1]
+    const z = palm[2] * (1 - cover) + (0.705 - 0.065 * glance) * cover + 0.21 * sweep - joint[2]
+    // A rig reset can briefly place a palm directly on its joint.
+    if (Math.hypot(x, y, z) < 1e-6) x = side * 0.32
+    const distance = Math.hypot(x, y, z)
+    const length = 0.765
+    const chord = Math.min(distance, length - 0.008)
+    const scale = chord / distance
+    palm[0] = joint[0] + x * scale
+    palm[1] = joint[1] + y * scale
+    palm[2] = joint[2] + z * scale
+    let lo = 0, hi = Math.PI
+    for (let pass = 0; pass < 19; pass++) {
+      const a = (lo + hi) / 2
+      if (length * Math.sin(a) > chord * a) lo = a
+      else hi = a
+    }
+    const angle = (lo + hi) / 2
+    const radius = length / (2 * angle)
+    const down = -0.78 - 0.08 * cover
+    const depth = -1.16 + 1.45 * cover
+    const projection = (side * x + down * y + depth * z) / (distance * distance)
+    const bx = side - projection * x, by = down - projection * y, bz = depth - projection * z
+    const unit = radius / Math.hypot(bx, by, bz)
+    const arc = arcs[index]
+    arc[0] = bx * unit
+    arc[1] = by * unit
+    arc[2] = bz * unit
+    arc[3] = radius * Math.cos(angle)
+  }
+
   function restPalm(hand, sign, raised, lift) {
-    hand[0] = sign * 0.93
-    hand[1] = 0.065 - sign * 0.035 + lift
-    hand[2] = 0.42
-    hand[3] = Math.max(0, Math.min(0.65, (0.62 - raised) * 1.4))
+    hand[0] = sign * 0.71
+    hand[1] = -0.066 - sign * 0.018 + lift
+    hand[2] = 0.536
+    hand[3] = Math.max(0, Math.min(1, (0.71 - raised) * 1.8))
   }
 
   function rest() {
@@ -62,15 +104,20 @@
       finished = true
       handAt = -Infinity
       model.setEyesCovered(false, false)
+      canvas.animate([{ transform: 'scale(1)' }, { transform: 'scale(.90)' }], {
+        duration: 190, easing: 'ease-out', fill: 'forwards',
+      })
       model.setState('done')
       drawFor(1500)
     } else if (reaction === 'failure') {
-      model.setExpr('surprised')
+      const now = performance.now()
+      model.setExpr(now - lastFailure > 4500 ? 'surprised' : 'neutral')
+      lastFailure = now
       reactionTimer = setTimeout(() => {
         model.setExpr('neutral')
         drawFor(360)
-      }, 820)
-      drawFor(900)
+      }, 490)
+      drawFor(870)
     }
   }
 
@@ -88,6 +135,7 @@
     model.s.armL.x = model.s.armL.t = 0.12
     model.s.armR.x = model.s.armR.t = 0.07
     model.loginPosture = {
+      joints, arcs, poseArm,
       beat: (now) => {
         const phase = (now - handAt) / strokeDuration
         const beat = phase >= 0 && phase < 1 && !model.eyesCovered ? Math.sin(Math.PI * phase) ** 2 : 0
@@ -116,7 +164,8 @@
         handAt = lastBeat = -Infinity
         model.lookAt(null)
       }
-      drawFor(660)
+      // Let the 690 ms cover and 630 ms release settle even after the greeting.
+      drawFor(covered ? 860 : 790)
       rest()
     }, options)
     document.addEventListener('visibilitychange', () => {

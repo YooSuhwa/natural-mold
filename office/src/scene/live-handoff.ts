@@ -1,8 +1,10 @@
+import { REST_PALM } from "../characters/moldy/jelly-hand";
 import { Object3D, Quaternion, Vector3 } from "three";
 import type {
   OfficeRoomCollaboration,
   OfficeHandoff,
 } from "../room-collaboration";
+import { mannerFor } from "../manner";
 import type { createEmployee } from "../characters/moldy/model";
 import type { OfficeTraffic } from "./traffic";
 import type { createRoom } from "./room";
@@ -11,7 +13,7 @@ import { clearPath } from "./navigation";
 
 type Actor = Pick<
   ReturnType<typeof createEmployee>,
-  "root" | "bodyPoint" | "handPoint" | "reach" | "setHandOccupied" | "setLeisurePose"
+  "root" | "bodyPoint" | "handPoint" | "reach" | "setHandOccupied" | "setLeisurePose" | "setExpression" | "lookAtPoint" | "swaySprout"
 >;
 type Shelf = {
   envelope: (id: string) => Object3D | null;
@@ -33,6 +35,7 @@ type Transfer = {
   gripError: number | null;
   lastPosition: Vector3;
   orientation: Quaternion;
+  direction: number;
 };
 
 function standing(id: string, use: Vector3, lookAt: Vector3): Place {
@@ -65,7 +68,8 @@ function visible(actor: Actor | null | undefined, id: string): actor is Actor {
 }
 
 export function createLiveHandoff(
-  room: Pick<ReturnType<typeof createRoom>, "bookcase">,
+  room: Pick<ReturnType<typeof createRoom>, "bookcase"> &
+    Partial<Pick<ReturnType<typeof createRoom>, "workstations">>,
   traffic: OfficeTraffic,
   actorAt: (slot: number) => Actor | null | undefined,
   canJoin: (slot: number, row: OfficeHandoff) => boolean,
@@ -73,10 +77,20 @@ export function createLiveHandoff(
 ) {
   let active: Transfer | null = null;
   let armed = false;
+  const pending = new Map<string, { key: string; row: OfficeHandoff }>();
   const seen = new Map<string, Set<string>>();
   const localGrip = new Vector3();
   const grip = new Vector3();
   const parentOrientation = new Quaternion();
+
+  const receipts = new Map<number, {
+    person: Partner; row: OfficeHandoff; folder: Object3D; seconds: number;
+  }>();
+  function clearReceipt(slot: number) {
+    const receipt = receipts.get(slot);
+    if (receipt) receipt.folder.visible = false;
+    receipts.delete(slot);
+  }
 
   function sameActor(p: Partner) {
     const member = traffic.members[p.slot];
@@ -117,6 +131,9 @@ export function createLiveHandoff(
       p.actor.setLeisurePose(0, 0, 0, 0);
       p.actor.reach(null, null);
       p.actor.setHandOccupied(false);
+      p.actor.setExpression("neutral");
+      p.actor.lookAtPoint(null);
+      p.actor.swaySprout(0);
       const member = traffic.members[p.slot];
       if (member.target === run.from.place || member.target === run.to.place)
         traffic.send(p.slot, traffic.floor.desks[p.slot]);
@@ -152,7 +169,7 @@ export function createLiveHandoff(
     const near = room.bookcase.point("approach");
     near.x = dock.x;
     const spacing =
-      traffic.members[a].radius + traffic.members[b].radius + 0.16;
+      traffic.members[a].radius + traffic.members[b].radius + 0.45;
     const waiting = [1, -1]
       .map((side) => near.clone().add(new Vector3(side * spacing, 0, 0)))
       .find(
@@ -195,6 +212,7 @@ export function createLiveHandoff(
       owner: "shelf",
       gripError: null,
       lastPosition: dock.clone(),
+      direction: Math.sign(waiting.x - near.x),
       orientation: envelope.getWorldQuaternion(new Quaternion()),
     };
     traffic.send(a, giver.place);
@@ -205,10 +223,18 @@ export function createLiveHandoff(
     if (!ready || !data) {
       finish();
       armed = false;
+      for (const slot of receipts.keys()) clearReceipt(slot);
+      pending.clear();
       seen.clear();
       return;
     }
     const rows = new Map(data.handoffs.map((row) => [row.id, row]));
+    for (const [slot, receipt] of receipts) {
+      const row = rows.get(receipt.row.id);
+      if (!row?.canOpen || !inProgress(row) || row.toId !== receipt.person.id ||
+        row.fromId !== receipt.row.fromId || revision(row) !== revision(receipt.row))
+        clearReceipt(slot);
+    }
     if (active) {
       const row = rows.get(active.row.id);
       if (
@@ -222,6 +248,13 @@ export function createLiveHandoff(
       )
         finish();
       else active.row = row;
+    }
+    for (const [id, queued] of pending) {
+      const row = rows.get(id);
+      if (!row?.canOpen || !inProgress(row) || revision(row) !== revision(queued.row)
+        || row.fromId !== queued.row.fromId || row.toId !== queued.row.toId)
+        pending.delete(id);
+      else queued.row = row;
     }
     for (const id of seen.keys()) if (!rows.has(id)) seen.delete(id);
     for (const row of rows.values()) {
@@ -240,9 +273,20 @@ export function createLiveHandoff(
       history.add(event);
       if (handled) continue;
       history.add(pin);
-      if (armed && !active) begin(cue.key, row, cue.fromId, cue.toId);
+      if (armed && row.canOpen && inProgress(row) && row.fromId === cue.fromId && row.toId === cue.toId) {
+        pending.set(row.id, { key: cue.key, row });
+      }
     }
     armed = true;
+    startNext();
+  }
+
+  function startNext() {
+    for (const [id, { key, row }] of pending) {
+      if (active) break;
+      pending.delete(id);
+      if (row.fromId && row.toId) begin(key, row, row.fromId, row.toId);
+    }
   }
 
   function arrive(p: Partner, place: Place) {
@@ -289,21 +333,35 @@ export function createLiveHandoff(
 
   function pose(run: Transfer, side: "from" | "to", amount = 1) {
     const actor = run[side].actor;
-    const right = side === "from";
+    const right = (side === "from") === (run.direction > 0);
+    const cradle = side !== "to" ? 0 : run.phase === "receive"
+      ? smooth((run.time - 0.27) / 0.82) : run.phase === "return" ? 1
+      : run.phase === "file" ? 1 - smooth(run.time / 0.45) : 0;
     const tip = run.envelope.localToWorld(
-      localGrip.set(right ? -0.21 : 0.21, 0, 0.012),
+      localGrip.set((right ? -1 : 1) * (0.21 - 0.45 * cradle), -0.13 * Math.sin(cradle * Math.PI) - 0.056 * cradle, 0.012),
     );
-    if (run.phase !== "return") {
-      actor.setLeisurePose(0.12 * amount, 0, 0, 0, 0.17 * amount);
-    } else actor.setLeisurePose(0, 0, 0, 0);
+    actor.lookAtPoint(tip);
+    let lean = 0;
+    if (run.phase === "collect") lean = amount;
+    if (run.phase === "offer" && side === "from") lean = 1 - smooth(run.time / 0.85);
+    if (run.phase === "file") lean = smooth((run.time - 0.84) / 0.68);
+    const nod = side === "to" && run.phase === "offer"
+      ? Math.sin(Math.PI * smooth((run.time - 1.45) / 0.47)) : 0;
+    actor.setLeisurePose(0.065 * nod, 0, 0, 0, lean * 0.15);
     if (amount < 1) {
       const rest = actor.bodyPoint(
-        new Vector3(right ? 0.60 : -0.60, 0.24, 0.19),
+        new Vector3(right ? REST_PALM.x : -REST_PALM.x, REST_PALM.y, REST_PALM.z),
       );
       tip.lerp(rest, 1 - smooth(amount));
     }
-    actor.reach(right ? null : tip, right ? tip : null, "contact");
+    const support = cradle ? actor.bodyPoint(new Vector3(right ? -REST_PALM.x : REST_PALM.x, REST_PALM.y, REST_PALM.z))
+      .lerp(run.envelope.localToWorld(new Vector3(right ? -0.24 : 0.24, -0.06, 0.012)), cradle) : null;
+    actor.reach(right ? support : tip, right ? tip : support, amount === 1 ? "contact" : undefined);
     if (amount >= 1) {
+      if (support && cradle === 1) {
+        const supportError = actor.handPoint(right ? "left" : "right", grip).distanceTo(support);
+        run.gripError = Math.max(run.gripError ?? 0, supportError);
+      }
       const error = actor
         .handPoint(right ? "right" : "left", grip)
         .distanceTo(tip);
@@ -312,6 +370,18 @@ export function createLiveHandoff(
   }
 
   function tick(dt: number) {
+    for (const [slot, receipt] of receipts) {
+      const desk = traffic.floor.desks[slot];
+      if (!sameActor(receipt.person) || traffic.members[slot].target !== desk) {
+        clearReceipt(slot);
+      } else if (arrive(receipt.person, desk)) {
+        receipt.seconds += dt;
+        receipt.folder.visible = true;
+        receipt.folder.rotation.z = 1.18 * Math.sin(Math.PI * smooth(receipt.seconds / 2.3));
+        if (receipt.seconds >= 2.3) clearReceipt(slot);
+      }
+    }
+    if (!active && pending.size) startNext();
     const r = active;
     if (!r) return;
     if (!available(r, r.row)) {
@@ -338,52 +408,106 @@ export function createLiveHandoff(
       }
       return;
     }
-    const midpoint = r.from.place.use.clone().lerp(r.to.place.use, 0.5);
-    const carry = r.to.actor.bodyPoint(new Vector3(-0.36, 0.52, 0.48));
-    midpoint.y =
-      (r.from.actor.bodyPoint(new Vector3(0, 0.58, 0)).y + carry.y) / 2;
+    const sender = r.from.actor, receiver = r.to.actor;
+    const a = sender.root, b = receiver.root;
+    const dir = r.direction;
+    const pivot = r.from.place.use.clone();
+    pivot.x += dir * (traffic.members[r.from.slot].radius + 0.225);
+    pivot.y += (a.scale.y + b.scale.y) * 0.192;
+    pivot.z += Math.min(a.scale.x, b.scale.x) * 0.495;
+    function turn(p: Partner, yaw: number) {
+      traffic.members[p.slot].heading = p.actor.root.rotation.y = yaw;
+    }
+    // Carry the same sealed envelope around the outside of each body.
+    // A straight line from the shelf to the shared grip cuts through the torso.
+    function arc(root: Object3D, angle: number, height: number, radius: number) {
+      return root.position.clone().add(new Vector3(
+        Math.sin(angle) * radius, height, Math.cos(angle) * radius,
+      ));
+    }
+    const carryAngle = 0.20;
+    const carry = arc(b, -dir * carryAngle, b.scale.y * 0.37, b.scale.x * 0.643);
     if (r.phase === "collect") {
       face(r.from, dock);
+      turn(r.to, -dir * (Math.PI / 2 - 0.95 * smooth(r.time / 0.48)));
+      sender.setExpression("focus");
       pose(r, "from", Math.min(1, r.time / 0.4));
       if (r.time >= 0.48) {
         hold(r, "from");
         advance(r, "offer");
       }
     } else if (r.phase === "offer") {
-      face(r.from, r.lastPosition);
-      moveProp(r, dock.clone().lerp(midpoint, smooth(r.time / 0.8)), dt);
+      const give = smooth(r.time / 1.4);
+      const angle = Math.atan2(Math.abs(pivot.x - a.position.x), pivot.z - a.position.z);
+      const radius = Math.hypot(pivot.x - a.position.x, pivot.z - a.position.z);
+      const swing = Math.PI + (angle - Math.PI) * give;
+      const target = arc(a, dir * swing,
+        (dock.y - a.position.y) * (1 - give) + (pivot.y - a.position.y) * give + 0.075 * Math.sin(Math.PI * give),
+        (a.position.z - dock.z) * (1 - give) + radius * give);
+      const nearSide = Math.exp(-(((target.z - a.position.z) / 0.39) ** 2));
+      target.x += (pivot.x - target.x) * nearSide;
+      turn(r.from, dir * (Math.PI + (0.62 - Math.PI) * give));
+      moveProp(r, target, dt);
+      sender.setExpression(give < 0.55 ? "focus" : "happy");
       pose(r, "from");
-      r.to.actor.setHandOccupied(true);
-      pose(r, "to", Math.min(1, r.time / 0.8));
-      if (r.time >= 1) {
+      receiver.setHandOccupied(true);
+      pose(r, "to", Math.min(1, Math.max(0, (r.time - 0.93) / 0.51)));
+      receiver.swaySprout(0.18 * Math.sin(Math.PI * smooth((r.time - 1.45) / 0.47)));
+      if (r.time >= 1.93) {
+        receiver.setExpression("happy");
         hold(r, "to");
         advance(r, "receive");
       }
     } else if (r.phase === "receive") {
-      moveProp(r, midpoint.lerp(carry, smooth(r.time / 0.55)), dt);
+      // Let the sender release the near edge before drawing the letter in.
+      const take = smooth((r.time - 0.17) / 0.92);
+      turn(r.to, -dir * (0.62 - 0.42 * take));
+      pivot.y += 0.07 * Math.sin(Math.PI * take);
+      moveProp(r, pivot.lerp(carry, take), dt);
       pose(r, "to");
-      pose(r, "from", Math.max(0, 1 - r.time / 0.4));
-      if (r.time >= 0.65) {
-        r.from.actor.setLeisurePose(0, 0, 0, 0);
-        r.from.actor.reach(null, null);
-        r.from.actor.setHandOccupied(false);
+      pose(r, "from", Math.max(0, 1 - r.time / 0.42));
+      if (r.time > 0.44) sender.lookAtPoint(b.position);
+      if (take > 0.75) {
+        receiver.lookAtPoint(r.lastPosition);
+        receiver.swaySprout(0.14 * Math.sin(Math.PI * smooth((r.time - 0.81) / 0.56)));
+      }
+      sender.swaySprout(0.16 * Math.sin(Math.PI * take));
+      if (r.time >= 1.42) {
+        sender.setLeisurePose(0, 0, 0, 0);
+        sender.reach(null, null);
+        sender.setHandOccupied(false);
+        sender.setExpression("neutral");
+        sender.lookAtPoint(null);
         traffic.send(r.from.slot, traffic.floor.desks[r.from.slot]);
         traffic.send(r.to.slot, r.from.place);
         advance(r, "return");
       }
     } else if (r.phase === "return") {
       if (arrive(r.to, r.from.place)) {
-        face(r.to, dock);
-        r.to.actor.bodyPoint(carry.set(-0.36, 0.52, 0.48));
+        receiver.setExpression("focus");
         advance(r, "file");
       }
+      turn(r.to, -dir * carryAngle);
       moveProp(r, carry, dt);
       pose(r, "to");
     } else {
-      moveProp(r, carry.lerp(dock, smooth(r.time / 0.65)), dt);
+      const put = smooth((r.time - 0.32) / 1.2);
+      turn(r.to, -dir * (carryAngle + (Math.PI - carryAngle) * put));
+      moveProp(r, arc(b, -dir * (carryAngle + (Math.PI - carryAngle) * put),
+        (carry.y - b.position.y) * (1 - put) + (dock.y - b.position.y) * put,
+        b.scale.x * 0.643 * (1 - put) + (b.position.z - dock.z) * put), dt);
       pose(r, "to");
-      if (r.time >= 0.72 && r.lastPosition.distanceToSquared(dock) < 0.0001)
+      if (r.time >= 1.52 && mannerFor(r.to.id) === "tidy" && r.time < 1.92) {
+        const tap = Math.sin(Math.PI * (r.time - 1.52) / 0.4);
+        receiver.swaySprout(0.11 * tap);
+        receiver.lookAtPoint(dock);
+        return;
+      }
+      if (r.time >= 1.52 && r.lastPosition.distanceToSquared(dock) < 0.0001) {
+        const folder = room.workstations?.[r.to.slot]?.group.getObjectByName("received-folder");
+        if (folder) receipts.set(r.to.slot, { person: r.to, row: r.row, folder, seconds: 0 });
         finish();
+      }
     }
   }
 
@@ -409,6 +533,8 @@ export function createLiveHandoff(
     },
     dispose() {
       finish();
+      for (const slot of receipts.keys()) clearReceipt(slot);
+      pending.clear();
       seen.clear();
       armed = false;
     },

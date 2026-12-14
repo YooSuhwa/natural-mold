@@ -1,3 +1,4 @@
+import { mannerFor } from "../manner";
 import type { Daypart } from "./daypart";
 import type { Place } from "./office-floor";
 import type { OfficeTraffic } from "./traffic";
@@ -72,6 +73,8 @@ export class LeisureDirector {
     readonly water: WaterBreak,
     private random = Math.random,
     private isOccupiedByWork: (slot: number) => boolean = () => false,
+    private quiet = () => false,
+    private winter = () => false,
   ) {}
 
   private atHome(i: number) {
@@ -114,7 +117,7 @@ export class LeisureDirector {
           stage("watering", 4, p.plant),
         ];
       case "window":
-        return [stage("watching", 12, p.window)];
+        return [stage("watching", 12, p.window, ...(j === undefined ? [] : [p.windowFriend]))];
       case "stretch":
         return [stage("stretching", 4.8, desk)];
       case "nap":
@@ -160,6 +163,12 @@ export class LeisureDirector {
       actors.push(j);
     }
 
+    if (key === "window" && this.winter() && this.traffic.floor.leisure.windowFriend &&
+        !this.claims.has(this.traffic.floor.leisure.windowFriend)) {
+      const j = partner ?? this.traffic.members.findIndex((_, n) => n !== i && this.ready(n) &&
+        (this.cooldown.get(n)?.get("window") ?? 0) <= this.now);
+      if (j >= 0 && i !== j && this.ready(j)) actors.push(j);
+    }
     const stages = this.plan(key, i, actors[1]);
     const required = new Set(stages.flatMap((s) => s.places));
     const first = stages[0];
@@ -299,7 +308,12 @@ export class LeisureDirector {
     this.idleWait = 2 + this.random() * 4;
   }
 
+  idleAtDesk(i: number) {
+    return this.automatic && !this.quiet() && this.ready(i);
+  }
+
   private choose(day: Daypart) {
+    if (this.quiet()) return;
     const members = this.traffic.members;
     const offset = Math.floor(this.random() * members.length);
     for (let n = 0; n < members.length; n++) {
@@ -308,10 +322,17 @@ export class LeisureDirector {
       const eligible = (key: LeisureKey, actor: number) =>
         this.last.get(actor) !== key &&
         (this.cooldown.get(actor)?.get(key) ?? 0) <= this.now;
+      const style = mannerFor(members[i].id);
       const options = leisureKeys
         .filter((key) => eligible(key, i))
         .map((key) => {
           let weight = key === "coffee" ? 8 : 3;
+          if ((style === "sleepy" && ["nap", "coffee", "massage"].includes(key)) ||
+              (style === "social" && pairKeys.includes(key)) ||
+              (style === "thoughtful" && ["read", "fishtank"].includes(key)) ||
+              (style === "bouncy" && ["pingpong", "arcade"].includes(key)) ||
+              (style === "tidy" && key === "plant")) weight += 4;
+          if (this.winter() && key === "window") weight += 5;
           if (day === "morning" && (key === "coffee" || key === "stretch"))
             weight += 2;
           if (

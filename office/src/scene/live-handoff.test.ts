@@ -1,6 +1,7 @@
-import { Mesh, Vector3 } from "three";
+import { Matrix4, Mesh, Vector3 } from "three";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { createEmployee } from "../characters/moldy/model";
+import { radiusAt } from "../characters/moldy/surface";
 import { bodyDimensions } from "../characters/moldy/shape";
 import type { OfficeRoomCollaboration } from "../room-collaboration";
 import { ModelKit } from "./model";
@@ -134,6 +135,9 @@ it("passes the shelf's actual sealed envelope between two different body shapes 
   const prop = stations.envelope("target")!;
   const home = prop.parent;
   const seal = (prop.children[0] as Mesh).geometry;
+  const vertices = seal.getAttribute("position");
+  const point = new Vector3(), intoBody = new Matrix4();
+  let penetration = 0, dual = 0;
   const phases = new Set<string>();
   const owners = new Set<string>();
   let last = prop.getWorldPosition(new Vector3()),
@@ -152,6 +156,30 @@ it("passes the shelf's actual sealed envelope between two different body shapes 
     jump = Math.max(jump, next.distanceTo(last));
     last = next;
     grip = Math.max(grip, run.gripError ?? 0);
+    if (run.phase === "approach") continue;
+    prop.updateWorldMatrix(true, true);
+    if (run.phase === "return") {
+      for (const side of ["left", "right"] as const) {
+        const hand = prop.worldToLocal(actors[2].handPoint(side, point));
+        expect(hand.x).toBeCloseTo(side === "left" ? -0.24 : 0.24, 4);
+        expect(hand.y).toBeCloseTo(-0.058, 2);
+        expect(hand.z).toBeCloseTo(0.012, 4);
+      }
+    }
+    const touching = [actors[0], actors[2]].map((actor, index) => {
+      const body = actor.root.children[0].children[0];
+      body.updateWorldMatrix(true, false);
+      intoBody.copy(body.matrixWorld).invert().multiply(prop.children[0].matrixWorld);
+      for (let i = 0; i < vertices.count; i++) {
+        point.fromBufferAttribute(vertices, i).applyMatrix4(intoBody);
+        if (point.y <= 0 || point.y >= 1) continue;
+        penetration = Math.max(penetration, radiusAt(point.y) - Math.hypot(point.x, point.z));
+      }
+      const left = actor.root.position.x > actors[index ? 0 : 2].root.position.x;
+      const contact = prop.localToWorld(new Vector3(left ? 0.21 : -0.21, 0, 0.012));
+      return actor.handPoint(left ? "left" : "right", point).distanceTo(contact) < 0.0001;
+    });
+    if (touching.every(Boolean)) dual++;
   }
   expect([...phases]).toEqual([
     "approach",
@@ -170,6 +198,8 @@ it("passes the shelf's actual sealed envelope between two different body shapes 
       .getWorldPosition(new Vector3())
       .distanceTo(stations.position("handoff", "target")!),
   ).toBeLessThan(0.001);
+  expect(dual).toBeGreaterThan(8);
+  expect(penetration).toBeLessThan(0.002);
   expect(jump).toBeLessThan(0.28);
   expect(grip).toBeLessThan(0.0001);
   expect(traffic.members[0].target).toBe(traffic.floor.desks[0]);
@@ -177,6 +207,13 @@ it("passes the shelf's actual sealed envelope between two different body shapes 
   sync({ ...live, cues: [] });
   sync(live);
   expect(h.snapshot()).toBeNull();
+  const folder = room.workstations[2].group.getObjectByName("received-folder")!;
+  expect(folder.visible).toBe(false);
+  for (let i = 0; i < 800 && !folder.visible; i++) tick();
+  expect(folder.visible).toBe(true);
+  expect(traffic.members[2].occupied).toBe(traffic.floor.desks[2]);
+  sync({ ...live, handoffs: [{ ...live.handoffs[0], resultVersion: 5 }], cues: [] });
+  expect(folder.visible).toBe(false);
 });
 
 it("skips snapshot/replay and relinquishes a borrowed prop on withdrawal, changed permission, or superseding work", () => {
@@ -295,4 +332,22 @@ it("leaves an incoming employee's hand and new route untouched when the sender's
   expect(hand).not.toHaveBeenCalled();
   expect(traffic.members[0].target).toBe(next);
   expect(traffic.members[2].target).toBe(traffic.floor.desks[2]);
+});
+
+it.each([true, false])("serializes simultaneous handoffs and rechecks the queued permission (%s)", (allowed) => {
+  const { sync, h, tick } = office();
+  const second = { ...live.handoffs[0], id: "second", resultId: "report" };
+  const cue = live.cues[0];
+  if (cue.kind !== "handoff") throw Error("Missing handoff");
+  const both = { ...live, handoffs: [...live.handoffs, second],
+    cues: [cue, { ...cue, id: second.id, key: "report-v4" }] };
+  sync(blank);
+  sync(both);
+  expect(h.snapshot()?.id).toBe("target");
+  sync({ ...both, cues: [], handoffs: [...live.handoffs, { ...second, canOpen: allowed }] });
+  for (let i = 0; i < 1100 && h.snapshot()?.id === "target"; i++) tick();
+  tick();
+  expect(h.snapshot()?.id).toBe(allowed ? "second" : undefined);
+  sync(blank);
+  expect(h.snapshot()).toBeNull();
 });

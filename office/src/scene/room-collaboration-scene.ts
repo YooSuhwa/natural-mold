@@ -50,6 +50,7 @@ export function createRoomCollaborationScene(
   const poses = traffic.members.map(() => approvalPose(kit, room));
   const stamped = new Set<string>();
   let stampAt = -Infinity;
+  let lastApproval: string | undefined;
   let stampCount = 0;
   let stampMark = false;
   let data: OfficeRoomCollaboration | undefined;
@@ -109,6 +110,7 @@ export function createRoomCollaborationScene(
       if (!synchronized) {
         stages.clear();
         stampAt = -Infinity;
+        lastApproval = undefined;
       }
       const approvals =
         ready && data?.approvals.complete ? data.approvals : undefined;
@@ -120,6 +122,7 @@ export function createRoomCollaborationScene(
         if (stamped.has(id)) continue;
         stamped.add(id);
         stampAt = now;
+        lastApproval = id;
         stampCount++;
       }
       stages.sync(approvals, reading, now);
@@ -128,6 +131,18 @@ export function createRoomCollaborationScene(
       stations.sync(data, stages.queue);
       line.update(animated ? stages.queue.items : [], waiter);
       meeting.sync(data?.board ?? [], cues, animated, replacingRoster && animated);
+      if (animated && data) {
+        for (const cue of cues) {
+          if (cue.kind !== "handoff") continue;
+          const row = data.handoffs.find((item) => item.id === cue.id);
+          if (!row?.canOpen || row.fromId !== cue.fromId || row.toId !== cue.toId ||
+            !["queued", "running", "waiting"].includes(row.status)) continue;
+          const slots = [row.fromId, row.toId].map((id) =>
+            traffic.members.findIndex((member) => member.active && member.id === id));
+          if (slots.every((slot) => slot >= 0 && available(slot, row) && !meeting.owns(slot)))
+            slots.forEach(releaseLeisure);
+        }
+      }
       handoff.sync(data && { ...data, cues }, animated);
     },
     tick(dt: number, now: number, reduced: boolean) {
@@ -158,6 +173,7 @@ export function createRoomCollaborationScene(
     },
     blocksLeisure: (slot: number) => meeting.reservesTime(slot),
     meetingState: () => meeting.state(),
+    stampTime: (id: string) => id === lastApproval ? stampAt : -Infinity,
     approvalState: () => ({
       line: line.snapshot(),
       slots: Math.min(stages.queue.items.length, traffic.floor.approval.length),

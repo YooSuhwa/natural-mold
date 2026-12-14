@@ -1,5 +1,5 @@
 import { AutomaticDoor, type DoorKind } from "./automatic-door";
-import { Vector3 } from "three";
+import { MathUtils, Vector3 } from "three";
 import {
   clearPath,
   distance,
@@ -18,6 +18,7 @@ type Member = {
   radius: number;
   position: Vector3;
   heading: number;
+  speed: number;
   occupied: Place | null;
   target: Place;
   journey: Place | null;
@@ -50,6 +51,7 @@ export class OfficeTraffic {
         radius,
         position: desk.use.clone(),
         heading: 0,
+        speed: 0,
         occupied: desk,
         target: desk,
         journey: null,
@@ -68,8 +70,9 @@ export class OfficeTraffic {
     member.held = false;
     member.id = occupant?.id ?? "";
     member.radius = occupant?.radius ?? 0;
+    member.speed = 0;
     member.position.copy(start.use);
-    member.heading = 0;
+    member.heading = start === this.floor.visits.entrance ? Math.PI / 2 : 0;
     member.occupied = occupant ? start : null;
     member.target = start;
     member.journey = null;
@@ -286,30 +289,48 @@ export class OfficeTraffic {
     if (m.phase === "leaving" && dock) destination = dock.approach;
     else if (m.phase === "entering" && dock) destination = dock.use;
     else destination = m.path[0];
-    const length = distance(destination, m.position),
-      delta = Math.min(length, dt * 2.65);
+    const length = distance(destination, m.position);
+    const docking = m.phase === "entering";
+    const limit = docking && dock?.chair ? 1.95 : 2.65;
+    const remaining = docking ? length : m.phase === "walking" && m.journey && m.path.length === 1
+      ? length + distance(m.journey.use, m.journey.approach) : Infinity;
+    // Brake for the destination, not the intermediate pathfinding vertices.
+    m.speed = Math.min(limit, m.speed + (m.phase === "leaving" ? 24 : 13) * dt, Math.sqrt(20 * remaining));
+    const delta = Math.min(length, dt * m.speed);
     const fraction = length ? delta / length : 1;
     const next = {
       x: m.position.x + (destination.x - m.position.x) * fraction,
       z: m.position.z + (destination.z - m.position.z) * fraction,
     };
     m.yielding = false;
-    if (delta > 1e-5)
-      m.heading = Math.atan2(next.x - m.position.x, next.z - m.position.z);
+    if (delta > 1e-5) {
+      const sitting = m.phase === "entering" && dock?.chair;
+      const goal = sitting
+        ? (dock.id.startsWith("meeting-") && dock.use.z > this.floor.meeting[0].use.z ? Math.PI : 0)
+        : Math.atan2(next.x - m.position.x, next.z - m.position.z);
+      const turn = goal - m.heading;
+      m.heading += MathUtils.clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -7 * dt, 7 * dt);
+    }
     if (
       !this.doors.entrance.allowsStep(m.position, next, m.radius) ||
       !this.doors.greenhouse.allowsStep(m.position, next, m.radius)
     ) {
       m.yielding = true;
+      m.speed = 0;
       return;
     }
     m.position.x = next.x;
     m.position.z = next.z;
     if (dock && (m.phase === "leaving" || m.phase === "entering")) {
       const leg = distance(dock.use, dock.approach);
-      m.position.y = leg
-        ? dock.use.y * Math.max(0, 1 - distance(m.position, dock.use) / leg)
-        : dock.use.y;
+      const approach = leg ? 1 - distance(m.position, dock.use) / leg : 1;
+      if (dock.chair) {
+        // Clear the near edge before sliding onto the seat.
+        const lift = MathUtils.smoothstep(approach, 0, 0.24);
+        m.position.y = dock.use.y * lift + 0.043 * Math.sin(Math.PI * MathUtils.clamp(approach, 0, 1));
+      } else if (dock === this.floor.visits.greenhouse) {
+        m.position.y = dock.use.y * MathUtils.smoothstep(approach, 0.12, 0.59);
+      } else m.position.y = dock.use.y * Math.max(0, approach);
     }
     if (length - delta > 1e-5) return;
     if (m.phase === "leaving") {
@@ -323,6 +344,7 @@ export class OfficeTraffic {
       }
     } else if (m.phase === "entering") {
       m.phase = "using";
+      m.speed = 0;
       m.journey = null;
       m.retry = 0;
       m.position.copy(dock!.use);

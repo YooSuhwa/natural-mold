@@ -1,4 +1,5 @@
 import { type Group, TorusGeometry } from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { foliage } from "./houseplants";
 import { deskPedestal, workKeyboard } from "./fixtures";
@@ -44,7 +45,7 @@ function chairBack() {
       i,
       x * (0.94 + y * 0.17),
       y,
-      z * 0.45 + x * x * 0.42 - y * 0.13,
+      z * 0.45 + x * x * 0.10 - y * 0.13,
     );
   }
   shell.computeVertexNormals();
@@ -62,10 +63,10 @@ export function chair(
       const leg = k.cylinder(g, oak, 0.065, 0.045, 0.56, x, 0.29, z);
       leg.rotation.set(z * 0.24, 0, -x * 0.26);
     }
-    k.box(g, oak, 0.072, 0.62, 0.09, x, 0.73, -0.3).rotation.x = -0.11;
+    k.box(g, oak, 0.072, 0.62, 0.09, x, 0.73, -0.81).rotation.x = -0.11;
   }
-  k.box(g, "#90613e", 0.96, 0.1, 0.84, 0, 0.49, 0);
-  k.box(g, color, 1.02, 0.18, 0.9, 0, 0.585, 0, 0.088);
+  k.box(g, "#90613e", 0.96, 0.1, 1.24, 0, 0.49, -0.2);
+  k.box(g, color, 1.02, 0.18, 1.30, 0, 0.585, -0.2, 0.088);
   const back = k.shape(
     g,
     "curved-chair-back",
@@ -73,7 +74,7 @@ export function chair(
     color,
     0,
     1.105,
-    -0.33,
+    -0.90,
   );
   if (highBack) {
     back.scale.y = 1.43;
@@ -115,14 +116,31 @@ export function workstation(k: ModelKit, g: Group, station: number) {
   k.box(display, "#5d6664", 0.88, 0.48, 0.058, 0, -0.023, 0.052, 0.029);
   for (const y of [0.117, 0.157])
     k.box(display, "#414d4c", 0.36, 0.015, 0.009, 0, y, 0.082, 0);
-  k.box(display, "#b3b6a7", 0.13, 0.034, 0.01, 0, -0.008, 0.083, 0);
+  for (const side of [-1, 1])
+    k.oval(display, "#ecd99d", 0.067, 0.035, 0.009, side * 0.052, -0.023, 0.083).rotation.z = side * 0.48;
+  k.box(display, "#a6dbb0", 0.042, 0.014, 0.009, 0.394, -0.289, 0.054);
+  const panel = k.group(display, 0, 0.02, -0.075);
+  k.box(panel, "#93cec0", 0.7, 0.033, 0.007, 0.058, 0.206, 0);
+  for (let i = 0; i < 4; i++) {
+    const w = [0.42, 0.55, 0.33, 0.48][i];
+    const y = 0.09 - 0.085 * i;
+    k.box(panel, i === station % 4 ? "#ffd095" : "#a5d5c8", 0.04, 0.04, 0.006, 0.38, y, 0);
+    k.box(panel, "#bbdbd3", w, 0.021, 0.006, 0.30 - w / 2, y, 0);
+  }
   const { x, z } = workKeyboard;
   k.box(g, "#506b62", 0.8, 0.022, 0.33, x + 0.02, 1.215, z + 0.01, 0.011);
   k.box(g, "#ddd9bf", 0.56, 0.037, 0.21, x, 1.241, z, 0.015);
-  for (const row of [-0.05, 0, 0.05])
-    k.box(g, "#a5ab9d", 0.45, 0.008, 0.022, x, 1.262, z + row, 0);
+  k.shape(g, "office-keycaps", () => {
+    const caps = Array.from({ length: 30 }, (_, n) =>
+      new RoundedBoxGeometry(0.036, 0.008, 0.038, 1, 0.003)
+        .translate((n % 10 - 4.5) * 0.05, 0, (Math.floor(n / 10) - 1) * 0.055));
+    const keys = mergeGeometries(caps);
+    caps.forEach(cap => cap.dispose());
+    return keys;
+  }, "#899b8d", x, 1.262, z);
   k.box(g, cream, 0.43, 0.03, 0.32, 0.64, 1.23, -0.28).rotation.y = -0.08;
-  const mug = k.group(g, 0.96, 1.202, 0.02);
+  k.cylinder(g, "#ae7853", 0.163, 0.168, 0.017, 0.96, 1.21, 0.02);
+  const mug = k.group(g, 0.96, 1.219, 0.02);
   mug.name = "desk-mug";
   k.cylinder(mug, "#efd8ad", 0.13, 0.106, 0.215, 0, 0.11, 0);
   k.cylinder(mug, "#73513a", 0.1, 0.1, 0.006, 0, 0.218, 0);
@@ -135,8 +153,23 @@ export function workstation(k: ModelKit, g: Group, station: number) {
     0.117,
     0,
   );
-  const stationery = k.group(g, 0.44, 1.2, 0.16);
-  stationery.rotation.y = 0.12;
+  k.shape(mug, "ceramic-cup-rim", () => new TorusGeometry(0.119, 0.011, 8, 32),
+    "#fff0d7", 0, 0.216, 0).rotation.x = Math.PI / 2;
+  for (const side of [-1, 1])
+    k.oval(mug, "#5e9171", 0.033, 0.017, 0.008, side * 0.024, 0.114, 0.119).rotation.z = side * 0.48;
+  const folder = k.group(g, 0.43, 1.258, -0.28);
+  folder.name = "received-folder";
+  folder.visible = false;
+  k.box(folder, "#deba84", 0.42, 0.012, 0.32, 0.21, 0, 0);
+  k.cylinder(folder, "#ac5446", 0.031, 0.031, 0.009, 0.31, 0.01, 0.08);
+  const tab = k.group(g, 0.64, 1.247, -0.28);
+  tab.rotation.y = -0.08;
+  k.box(tab, ["#679387", "#c48462", "#ba9a5b"][station % 3], 0.105, 0.006, 0.056, 0.11, 0, 0.138);
+  for (let line = 0; line < 3; line++)
+    k.box(tab, "#b3a995", line === 2 ? 0.158 : 0.24, 0.005, 0.009, -0.028, 0, -0.06 + line * 0.045);
+  // Leave the front corner and the space above it open for falling mail.
+  const stationery = k.group(g, 0.31, 1.2, 0.16);
+  stationery.rotation.y = station % 3 === 0 ? 1.1 : 0.12;
   if (station % 3 === 1) books(k, stationery, 3);
   else if (station % 3 === 2) {
     stationery.scale.setScalar(0.73);

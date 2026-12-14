@@ -7,6 +7,7 @@ import type {
 import type { ModelKit } from "./model";
 import type { Place } from "./office-floor";
 import { createPeerBoard } from "./peer-board";
+import { mannerFor } from "../manner";
 import type { createRoom } from "./room";
 import type { OfficeTraffic } from "./traffic";
 
@@ -29,9 +30,11 @@ type Exchange = {
   presenter: Participant;
   seconds: number;
   replyPending: boolean;
+  turnSeconds: number;
 };
 
 const askDuration = 3.2;
+const turnDuration = 0.54;
 const replyDuration = 3.0;
 const joinWindow = 12;
 
@@ -60,6 +63,9 @@ export function createPeerMeeting(
   const seen = new Set<string>();
   const begun = new Set<string>();
   const pen = room.whiteboard.point("marker");
+  const boardAim = pen.clone();
+  const towardBoard = new Vector3();
+  const boardFront = new Vector3(0, 0, 1).transformDirection(room.whiteboard.group.matrixWorld);
   const left = new Vector3(),
     right = new Vector3();
   let current: Exchange | null = null;
@@ -122,6 +128,8 @@ export function createPeerMeeting(
 
   function release(p: Participant) {
     if (!stillAssigned(p)) return;
+    p.actor.lookAtPoint(null);
+    p.actor.swaySprout(0);
     p.actor.setHandOccupied(false);
     p.actor.setExpression("neutral");
     p.actor.setLeisurePose(0, 0, 0, 0);
@@ -170,6 +178,7 @@ export function createPeerMeeting(
       asker,
       presenter,
       replyPending: false,
+      turnSeconds: 0,
     };
     traffic.send(asker.slot, asker.place);
     traffic.send(presenter.slot, presenter.place);
@@ -274,6 +283,7 @@ export function createPeerMeeting(
     pitch = 0,
     lean = 0,
     forward = 0,
+    rise = 0,
   ) {
     const root = p.actor.root;
     const yaw = Math.atan2(
@@ -282,11 +292,13 @@ export function createPeerMeeting(
     );
     const turn = Math.atan2(Math.sin(yaw - p.facing), Math.cos(yaw - p.facing));
     p.facing += MathUtils.clamp(turn, -dt * 4.2, dt * 4.2);
-    p.actor.setLeisurePose(pitch, lean, 0, p.facing - root.rotation.y, forward);
+    p.actor.setLeisurePose(pitch, lean, rise, p.facing - root.rotation.y, forward);
   }
 
   function ask(run: Exchange, dt: number) {
     const { asker, presenter, seconds } = run;
+    const nod = Math.sin(Math.PI * MathUtils.smoothstep(seconds, 1.78, 2.54)) +
+      0.52 * Math.sin(Math.PI * MathUtils.smoothstep(seconds, 2.55, askDuration));
     const raised =
       MathUtils.smoothstep(seconds, 0, 0.52) *
       (1 - MathUtils.smoothstep(seconds, 2.45, askDuration));
@@ -297,20 +309,41 @@ export function createPeerMeeting(
       -0.045 * raised,
       -0.035 * raised,
     );
+    if (run.replyPending && seconds > askDuration - turnDuration)
+      run.turnSeconds += dt;
+    const turn = MathUtils.smoothstep(run.turnSeconds, 0, turnDuration);
+    towardBoard.copy(boardAim).addScaledVector(boardFront, 0.67);
+    towardBoard.lerp(asker.actor.root.position, 1 - turn);
     face(
       presenter,
-      asker.actor.root.position,
+      towardBoard,
       dt,
-      0.045 * Math.sin(seconds * 3),
+      (0.024 * Math.sin(seconds * 3) + 0.115 * nod) * (1 - turn) + 0.09 * turn,
+      mannerFor(presenter.id) === "thoughtful" ? 0.105 * raised : 0,
+      writingLean(presenter) * turn,
+      writingRise(presenter) * turn,
     );
+    asker.actor.lookAtPoint(presenter.actor.bodyPoint(left.set(0, 0.6, 0)));
+    presenter.actor.lookAtPoint(turn > 0.5 ? towardBoard : asker.actor.bodyPoint(left.set(0, 0.6, 0)));
+    presenter.actor.swaySprout((mannerFor(presenter.id) === "bouncy" ? 0.17 : 0.06) * Math.sin(seconds * 3 - 0.4));
     asker.actor.setExpression("think");
-    presenter.actor.setExpression("focus");
+    presenter.actor.setExpression(nod > 0.42 ? "happy" : "focus");
     asker.actor.bodyPoint(
-      left.set(-0.56, 0.31 + raised * 0.76, 0.2 + raised * 0.22),
+      left.set(-0.58 + raised * 0.25, 0.31 + raised * 0.6, 0.2 + raised * 0.44),
     );
     asker.actor.reach(left, null);
-    presenter.actor.bodyPoint(right.set(0.53, 0.4, 0.33));
+    presenter.actor.bodyPoint(right.set(0.53, 0.4 + 0.46 * turn, 0.33 + 0.28 * turn));
     presenter.actor.reach(null, right);
+  }
+
+  // Keep the torso clear of the stand. Smaller presenters rise into
+  // the stroke rather than pulling their shoulder up to the marker.
+  function writingLean(p: Participant) {
+    return 0.33 + Math.max(0, 1.32 - p.actor.root.scale.x);
+  }
+
+  function writingRise(p: Participant) {
+    return Math.max(0, 1.26 - p.actor.root.scale.y);
   }
 
   function write(run: Exchange, dt: number) {
@@ -324,14 +357,19 @@ export function createPeerMeeting(
       return;
     }
     pen.copy(tool.tip);
-    face(presenter, pen, dt, 0.11, 0, 0.31);
-    face(asker, pen, dt, 0.055 * Math.sin(seconds * 4));
-    asker.actor.setExpression("focus");
+    face(presenter, towardBoard.copy(pen).addScaledVector(boardFront, 0.67), dt,
+      0.09, 0, writingLean(presenter), writingRise(presenter));
+    presenter.actor.lookAtPoint(pen);
+    const wrap = MathUtils.smoothstep(seconds, 2.38, replyDuration);
+    asker.actor.lookAtPoint(wrap > 0.46 ? presenter.actor.bodyPoint(left.set(0, 0.65, 0)) : pen);
+    asker.actor.swaySprout(0.08 * Math.sin(seconds * 4 - 0.45));
+    face(asker, wrap > 0.46 ? presenter.actor.root.position : pen, dt,
+      0.055 * Math.sin(seconds * 4) + 0.12 * Math.sin(Math.PI * wrap));
+    asker.actor.setExpression(wrap > 0.52 ? "happy" : "focus");
     asker.actor.reach(null, null);
     presenter.actor.setExpression("focus");
     presenter.actor.setHandOccupied(true);
-    presenter.actor.bodyPoint(left.set(-0.46, 0.45, 0.28));
-    presenter.actor.reach(left, tool.grip, "contact");
+    presenter.actor.reach(null, tool.grip, "contact");
   }
 
   function tick(dt: number) {
@@ -385,7 +423,7 @@ export function createPeerMeeting(
     }
     if (run.phase === "asking") {
       ask(run, dt);
-      if (run.seconds < askDuration) return;
+      if (run.seconds < askDuration || (run.replyPending && run.turnSeconds < turnDuration)) return;
       if (!run.replyPending) {
         close(true);
         return;

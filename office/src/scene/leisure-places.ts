@@ -34,6 +34,7 @@ export function leisurePlaces(room: Room, loungeBoxes: FloorBox[]) {
     room.westWindow.point("approach"),
     room.westWindow.point("pane"),
   );
+  spot("windowFriend", at(room.westWindow.group, -1.92, 1.31), room.westWindow.point("pane"));
   spot(
     "plant",
     room.loungePlant.point("approach"),
@@ -56,11 +57,11 @@ export function leisurePlaces(room: Room, loungeBoxes: FloorBox[]) {
   for (const [index, side] of [-1, 1].entries()) {
     const seat = at(
       room.lounge.group,
-      sofa.x + (side < 0 ? -0.85 : 1.18),
-      sofa.z - 0.025,
+      sofa.x + side * 0.96,
+      sofa.z + 0.065,
       sofa.y,
     );
-    const approach = at(room.lounge.group, side < 0 ? -3.04 : 1.05, 1.385);
+    const approach = side < 0 ? at(room.lounge.group, -3.04, 1.75) : room.lounge.point("sofaApproach");
     spot(
       "sofa" + index,
       seat,
@@ -70,7 +71,7 @@ export function leisurePlaces(room: Room, loungeBoxes: FloorBox[]) {
     );
     spot(
       "arcade" + index,
-      at(room.arcade.group, side * 0.82, 1.64),
+      at(room.arcade.group, side * 0.93, 1.64),
       at(room.arcade.group, side * 0.24, 0.4, 1.37),
     );
     spot(

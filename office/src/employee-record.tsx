@@ -12,10 +12,11 @@ import {
 type Work = { id: string; attempt: number; label?: string };
 
 export default function EmployeeRecord({
-  roomId, employee, active, verified, tab, visible,
+  roomId, employee, active, verified, tab, visible, initialAssignment,
 }: {
   roomId: string;
   employee: OfficeEmployee;
+  initialAssignment?: { key: string; attempt: number };
   active: readonly ActiveAssignment[];
   verified: boolean;
   tab: "now" | "log";
@@ -23,7 +24,7 @@ export default function EmployeeRecord({
 }) {
   const t = useTranslations("realRoomPeople");
   const picker = useId();
-  const [selection, select] = useState<string>();
+  const [selection, select] = useState(initialAssignment?.key);
   const [page, setPage] = useState(0);
   const [history, setHistory] = useState<{ items: OfficeHistoryItem[]; more: boolean; page: number }>();
   const [historyError, setHistoryError] = useState(false);
@@ -50,12 +51,16 @@ export default function EmployeeRecord({
   const works: Work[] = tab === "now"
     ? active.filter((row) => row.detail_allowed).map((row) => ({ id: row.assignment_id, attempt: row.attempt_no, label: row.message_label }))
     : (history?.items ?? []).map((row) => ({ id: row.assignment.id, attempt: row.assignment.attemptNo, label: row.message_label }));
+  // The clicked report can predate the first history page. Fetch only its
+  // authorized attempt, even while the independent history list is loading.
+  if (tab === "log" && initialAssignment && !works.some(row => row.id === initialAssignment.key))
+    works.unshift({ id: initialAssignment.key, attempt: initialAssignment.attempt });
   const selected = works.find((row) => row.id === selection) ?? works[0];
   return (
     <section className="office-employee-record">
       <h3>{t(tab === "now" ? "plan" : "timeline")}</h3>
       {tab === "log" && historyError && <p role="status">{t("historyUnavailable")}</p>}
-      {tab === "log" && !history && !historyError && <p role="status">{t("loading")}</p>}
+      {tab === "log" && !selected && !history && !historyError && <p role="status">{t("loading")}</p>}
       {tab === "log" && !!history && !selected && <p>{t("noLog")}</p>}
       {tab === "now" && !selected && <p>{t("noPlan")}</p>}
       {selected && (

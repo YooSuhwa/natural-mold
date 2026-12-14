@@ -2,7 +2,7 @@ import * as T from "three";
 import type { ModelKit } from "./model";
 import { previewMinutes, type Daypart } from "./daypart";
 
-function drawnTexture(
+export function drawnTexture(
   width: number,
   height: number,
   draw: (c: CanvasRenderingContext2D) => void,
@@ -320,13 +320,69 @@ export function wallClock(kit: ModelKit, wall: T.Group) {
   };
 }
 
-export function studioBackdrop() {
+export function studioBackdrop(season?: "christmas" | "halloween") {
   return drawnTexture(768, 512, (c) => {
     const gradient = c.createRadialGradient(340, 160, 30, 340, 160, 530);
-    gradient.addColorStop(0, "#81654d");
-    gradient.addColorStop(0.62, "#594437");
-    gradient.addColorStop(1, "#382b25");
+    const winter = season === "christmas";
+    const colors = !season ? ["#81654d", "#594437", "#382b25"]
+      : winter ? ["#729697", "#294d57", "#12283b"] : ["#8c4e68", "#412949", "#1d1534"];
+    gradient.addColorStop(0, colors[0]);
+    gradient.addColorStop(0.62, colors[1]);
+    gradient.addColorStop(1, colors[2]);
     c.fillStyle = gradient;
     c.fillRect(0, 0, 768, 512);
+    if (!season) return;
+    // Fixed positions keep the sky stable through camera and skin changes.
+    for (let i = 1; i <= (winter ? 310 : 150); i++) {
+      const x = (i * 197 + 33 * Math.sin(i * 0.37)) % 768;
+      const y = (i * 79 + 92 * Math.sin(i * 0.57)) % 512;
+      const size = (1.15 + Math.sin(i * 15.35)) * (winter ? 1 : 0.72);
+      c.fillStyle = winter ? "#eafaff" : "#ffcf8c";
+      c.globalAlpha = 0.25 + 0.22 * (1 + Math.cos(i * 13.8));
+      c.beginPath();
+      c.arc(x, y, size, 0, Math.PI * 2);
+      c.fill();
+      if (winter && i % 13 === 0) {
+        c.save();
+        c.translate(x, y);
+        for (let spoke = 0; spoke < 6; spoke++) {
+          c.rotate(Math.PI / 3);
+          c.fillRect(-0.5, 0, 1, 6);
+          c.fillRect(-1.6, 3, 3.2, 0.85);
+        }
+        c.restore();
+      } else if (i % 11 === 0) {
+        c.fillRect(x - 3, y - 0.38, 6, 0.76);
+        c.fillRect(x - 0.38, y - 3, 0.76, 6);
+      }
+    }
+    if (winter) return;
+    c.globalAlpha = 1;
+    const glow = c.createRadialGradient(664, 61, 23, 664, 61, 88);
+    glow.addColorStop(0, "#ff944f80");
+    glow.addColorStop(1, "#ff944f00");
+    c.fillStyle = glow;
+    c.fillRect(576, 0, 176, 149);
+    c.fillStyle = "#ffcf86";
+    c.beginPath();
+    c.arc(664, 61, 25, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#2d1c3d";
+    for (const [x, y, scale] of [[639, 68, 1], [613, 55, 0.65], [683, 42, 0.72]]) {
+      c.save();
+      c.translate(x, y);
+      c.scale(scale, scale);
+      c.rotate(-0.22);
+      c.beginPath();
+      c.moveTo(-16, -5);
+      c.quadraticCurveTo(-6, -7, 0, 0);
+      c.quadraticCurveTo(6, -7, 16, -5);
+      c.quadraticCurveTo(10, -2, 10, 3);
+      c.quadraticCurveTo(4, 0, 0, 7);
+      c.quadraticCurveTo(-4, 0, -10, 3);
+      c.quadraticCurveTo(-10, -2, -16, -5);
+      c.fill();
+      c.restore();
+    }
   });
 }

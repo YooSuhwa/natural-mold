@@ -109,6 +109,8 @@ function RoomOffice({
   const [seats, setSeats] = useState<readonly (string | null)[] | null>(null);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [daypart, setDaypart] = useState<Daypart | null>(null);
+  const [requestsOnly, setRequestsOnly] = useState(false);
+  const [report, setReport] = useState<{ employee: string; key: string }>();
   const [weather, setWeather] = useState<Weather>("clear");
   const [skin, setSkin] = useState<OfficeSkin>(() => {
     try {
@@ -182,8 +184,9 @@ function RoomOffice({
   const panelOpen = !!(current || roomObject.selected || edited || deciding || entry || welcomed || greenhouse || building);
   const directoryVisible = !hasScene || (drawer === "roster" && !panelOpen);
   const menuVisible = drawer === "menu" && !panelOpen;
-  const decisionAllowed = verified && !readOnly && deciding && staff?.assignments.some((row) =>
+  const decisionRow = deciding && staff?.assignments.find((row) =>
     row.assignment_id === deciding.assignmentId && row.detail_allowed && row.status === "waiting" && row.can_decide);
+  const decisionAllowed = verified && !readOnly && !!decisionRow;
   const manages = [
     "can_edit_room",
     "can_manage_agents",
@@ -200,7 +203,7 @@ function RoomOffice({
     return {
       ...Object.fromEntries(keys.filter((key) => t.has("leisure.names." + key))
         .map((key) => [key, t("leisure.names." + key)])),
-      moving: rt("moving"), thinking: rt("thinking"), working: rt("working"),
+      moving: rt("moving"), thinking: rt("thinking"), queued: rt("queued"),
       idle: rt("leisure"),
     };
   }, [rt, t]);
@@ -251,6 +254,10 @@ function RoomOffice({
     const visible = new Set(employees.map((member) => member.id));
     return {
       employees,
+      requestsOnly,
+      reports: verified && workKnown ? (state.activity?.assignments ?? []).flatMap(row =>
+        row.status === "completed" && row.detailAllowed && row.assignee.kind === "agent" && row.assignee.id
+          ? [{ employee: row.assignee.id, key: row.id, attempt: row.attemptNo }] : []) : [],
       arrivals: joining && verified && visible.has(joining.id) && !arrivals.some(({ id }) => id === joining.id)
         ? [...arrivals, joining] : arrivals,
       rosterPending,
@@ -262,6 +269,7 @@ function RoomOffice({
       teamLeadLabel,
       activityLabels,
       readingApproval: decisionAllowed && deciding?.kind === "approval" ? deciding : undefined,
+      localApproval: verified && !readOnly ? confirmedApprovals.at(-1) : undefined,
       approvedIds: verified && !readOnly ? [...(approvedIds ?? []), ...confirmedApprovals] : undefined,
       reception: {
         pending: (staff?.pendingRequests ?? []).filter(({ message_id }) =>
@@ -277,7 +285,7 @@ function RoomOffice({
         muted,
       },
     };
-  }, [staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster, arrivals, joining, deliveries, receiptIds, mailboxLabel, sharedMailboxLabel, muted, approvalLabel, questionLabel, teamLeadLabel, activityLabels, decisionAllowed, deciding, approvedIds, confirmedApprovals, readOnly]);
+  }, [requestsOnly, state.activity?.assignments, staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster, arrivals, joining, deliveries, receiptIds, mailboxLabel, sharedMailboxLabel, muted, approvalLabel, questionLabel, teamLeadLabel, activityLabels, decisionAllowed, deciding, approvedIds, confirmedApprovals, readOnly]);
 
   useLayoutEffect(() => {
     const hide = () => {
@@ -285,6 +293,7 @@ function RoomOffice({
       resuming.current = false;
       opener.current = null;
       flushSync(() => {
+        setReport(undefined);
         setDeparted(true);
         setDrawer(null);
         setSeats(null);
@@ -403,8 +412,9 @@ function RoomOffice({
     return () => observer.disconnect();
   }, [current?.agentId, roomObject.selected, departed]);
 
-  function choose(id: string, button?: HTMLElement) {
+  function choose(id: string, button?: HTMLElement, key?: string) {
     if (!staff?.employees.some((employee) => employee.agentId === id)) return;
+    setReport(key ? { employee: id, key } : undefined);
     if (id !== selected) {
       actionOpener.current = null;
       edit(null);
@@ -424,6 +434,7 @@ function RoomOffice({
     select(id);
   }
   function closePanel() {
+    setReport(undefined);
     const previous = opener.current;
     select(null);
     requestAnimationFrame(() => {
@@ -658,6 +669,11 @@ function RoomOffice({
               ))}
             </div>
             <div className="real-office-skin real-office-environment">
+              <div role="group" aria-label={rt("requestsOnly")}>
+                <button type="button" aria-pressed={requestsOnly} onClick={() => setRequestsOnly(value => !value)}>
+                  {rt("requestsOnly")}
+                </button>
+              </div>
               <div role="group" aria-label={rt("skins.label")}>
                 <span>{rt("skins.label")}</span>
                 {officeSkins.map((choice) => (
@@ -737,7 +753,7 @@ function RoomOffice({
                 skin={skin}
                 dispatcherLabel={t("dispatcher")}
                 label={t("scene")}
-                onSelect={choose}
+                onSelect={(id, key) => choose(id, undefined, key)}
                 onDecision={(id, kind) => {
                   if (kind === "approval" && openSceneApproval({ agentId: id })) return;
                   const row = staff?.assignments.find((entry) => entry.assignee.id === id && entry.wait_reason === kind && entry.can_decide);
@@ -807,6 +823,9 @@ function RoomOffice({
           {canRequest && (!showScene || !available) && <button type="button" data-office-reception-request onClick={() => openReception(false)}>{rt("requestAtReception")}</button>}
           {staff && (
             <RealRoomPeople
+              report={report && report.employee === current?.agentId
+                ? scene.reports?.find(r => r.employee === report.employee && r.key === report.key) : undefined}
+              clearReport={() => setReport(undefined)}
               roomId={roomId}
               staff={staff}
               selectedId={
@@ -878,10 +897,16 @@ function RoomOffice({
         toggle={() => { setNewsCollapsed(!newsCollapsed); if (newsCollapsed) setDrawer(null); }}
         hidden={panelOpen || menuVisible || (hasScene && directoryVisible)} />}
       {!denied && <RoomConsole roomId={roomId} authors={staff?.authors ?? []} activity={verified ? state.activity : undefined}
+        onRequestFailed={() => camera.current?.requestFailed()}
         target={consoleTarget} onTargetUsed={() => setConsoleTarget(null)} canPost={canPost} canRequest={canRequest} connected={verified}
         hidden={!staff || !!(edited || entry || welcomed || greenhouse || building)} loadOlder={reader.loadOlder} />}
       {deciding && decisionAllowed && <WorkDecision key={deciding.assignmentId + "/" + deciding.kind + "/" + (deciding.waitId ?? "")}
+        look={decisionRow?.assignee.kind === "agent" ? scene.employees.find((person) => person.id === decisionRow.assignee.id)?.appearance : undefined}
         roomId={roomId} target={deciding} onClose={() => decideWork(null)} onChanged={() => void reader.refresh()}
+        onResolved={(kind) => {
+          if (decisionRow?.assignee.kind === "agent" && decisionRow.assignee.id && deciding)
+            camera.current?.respond(decisionRow.assignee.id, deciding.assignmentId, kind);
+        }}
         onApprovalConfirmed={(id) => setConfirmedApprovals((ids) => ids.includes(id) ? ids : [...ids, id])} />}
       {greenhouse && canAdd && !edited && !entry && !welcome && !building &&
         <section className="office-side-panel office-paper" data-office-panel="greenhouse" aria-label={t("visits.greenhouse")}

@@ -13,6 +13,8 @@ import { pickRoomObject } from "./scene/room-collaboration-scene";
 
 export interface RealRoomCameraControls {
   home(): void;
+  respond(id: string, key: string, kind: "approved" | "answered" | "rejected"): void;
+  requestFailed(): void;
   restore(): void;
   orbit(angle: number, scale: number): void;
   focus(id: string): void;
@@ -39,7 +41,7 @@ export interface RealRoomCanvasProps {
   label: string;
   onAvailable(available: boolean): void;
   onSeats(seats: readonly (string | null)[]): void;
-  onSelect(id: string): void;
+  onSelect(id: string, key?: string): void;
   onDecision(id: string, kind: "approval" | "question"): void;
   onLeisure(ids: readonly string[]): void;
   onArrival(id: string): void;
@@ -114,6 +116,8 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
   useImperativeHandle(
     props.ref,
     () => ({
+      respond(id, key, kind) { scene.current?.respond(id, key, kind); },
+      requestFailed() { scene.current?.requestFailed(); },
       home() {
         focused.current = null;
         beforeFocus.current = null;
@@ -148,9 +152,9 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
       current = mountRealRoomScene(
         canvas,
         latest.current.sceneState,
-        (id) => {
+        (id, key) => {
           if (focused.current === id) focus(id);
-          latest.current.onSelect(id);
+          latest.current.onSelect(id, key);
         },
         latest.current.dispatcherLabel,
         (selection) => {

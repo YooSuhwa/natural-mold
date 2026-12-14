@@ -11,4 +11,4 @@ It never sends field values or error details.
 The account forms, focus order, responsive layout and image/SVG fallbacks live in
 the product. The renderer is on by default. Build the frontend with
 `NEXT_PUBLIC_MOLDY_LOGIN_3D=false` to disable it. If WebGL2 fails or the visitor
-requests reduced motion, ordinary sign-in uses the WebP and Office uses the SVG.
+requests reduced motion, ordinary sign-in keeps the WebP at rest. Both sign-in paths use the SVG for password protection.

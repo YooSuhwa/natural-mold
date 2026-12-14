@@ -1,7 +1,7 @@
 import { Mesh, Vector3 } from "three";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { createEmployee } from "../characters/moldy/model";
-import { bodyDimensions } from "../characters/moldy/shape";
+import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
 import type {
   OfficeBoardExchange,
   OfficeCollaborationCue,
@@ -74,8 +74,8 @@ afterAll(() => {
 let cleanup: () => void;
 afterEach(() => cleanup?.());
 
-function rehearsal() {
-  const sizes = (["mini", "chubby", "normal"] as const).map(bodyDimensions);
+function rehearsal(presenter: MoldyShape = "chubby") {
+  const sizes = (["mini", presenter, "normal"] as const).map(bodyDimensions);
   const floor = officeFloor(room);
   const traffic = new OfficeTraffic(
     floor,
@@ -134,6 +134,27 @@ function rehearsal() {
     atHome,
   };
 }
+
+it.each(["mini", "normal", "tall", "chubby"] as const)(
+  "keeps the marker in the %s presenter's hand through the turn and final stroke",
+  (shape) => {
+    const { meeting, actors, until, step } = rehearsal(shape);
+    meeting.sync([exchange], [question], true);
+    until(() => meeting.state().active?.phase === "asking");
+    meeting.sync([answered], [reply], true);
+    until(() => meeting.state().active?.phase === "writing");
+    const grip = node("peer-meeting-marker-grip");
+    const hand = new Vector3(), pen = new Vector3();
+    let samples = 0, worst = 0;
+    while (meeting.state().active?.phase === "writing" && samples < 180) {
+      worst = Math.max(worst, actors[1].handPoint("right", hand).distanceTo(grip.getWorldPosition(pen)));
+      samples++;
+      step();
+    }
+    expect(samples).toBeGreaterThan(60);
+    expect(worst).toBeLessThan(0.00001);
+  },
+);
 
 it("leaves historical, unsynchronized, restricted and off-screen exchanges at the desks", () => {
   const { meeting, send, excluded, atHome } = rehearsal();

@@ -101,8 +101,26 @@ try {
     await email.press('End')
     await expect.poll(async () => (await gaze())[0]).toBe(endX)
     const eye = portrait.locator('[data-sprout-part="eyes"]')
-    const hands = () => portrait.locator('[data-hand] path:last-of-type').evaluateAll(
-      paths => paths.map(path => path.getAttribute('d')))
+    const hands = async () => {
+      const arms = await portrait.locator('[data-hand] path:last-of-type').evaluateAll(paths =>
+        paths.map(path => {
+          const length = path.getTotalLength()
+          const { x, y } = path.getPointAtLength(0)
+          const end = path.getPointAtLength(length)
+          return { d: path.getAttribute('d'), length, x, y, width: getComputedStyle(path).strokeWidth,
+            palm: [end.x, end.y] }
+        }))
+      assert.equal(arms.length, 2)
+      const state = await portrait.getAttribute('data-pose')
+      arms.forEach((arm, i) => {
+        assert.deepEqual([arm.x, arm.y, arm.width], [i ? 88.5 : 31.5, 81, '12.75px'])
+        assert.ok(Math.abs(arm.length - 24.5) < 0.03)
+        const distance = Math.hypot(arm.palm[0] - (i ? 70.3 : 49.7), arm.palm[1] - 67.5)
+        if (state === 'covered' || (state === 'revealed' && !i)) assert.ok(distance < 0.05)
+        else assert.ok(distance > 6.375)
+      })
+      return arms.map(arm => arm.d)
+    }
     const typingHands = await hands()
     assert.equal(typingHands.length, 2)
     await capture(page, 'email')

@@ -1,15 +1,15 @@
-import { MeshStandardMaterial, PointLight, type Group } from "three";
+import { MathUtils, MeshStandardMaterial, PointLight, type Group, type MeshBasicMaterial } from "three";
+import { conservatory, gardenBack, gardenCenter, gardenEnd, petals } from "./conservatory";
 import type { Daypart } from "./daypart";
 import { fixture } from "./fixtures";
 import type { ModelKit } from "./model";
 import { foliage } from "./houseplants";
 
 const sage = "#538577";
-const moulding = "#8eb49c";
-const stone = "#d9c5a5";
+const brass = "#b89453";
 const earthenware = "#b76644";
 const soil = "#4c3b2e";
-const benchX = -1.07;
+const benchX = gardenBack + 0.54;
 const benchWidth = 0.81;
 const benchLength = 3.11;
 const doorwayHalf = 0.96;
@@ -25,7 +25,7 @@ function pottingBench(k: ModelKit, house: Group) {
     for (const x of [-0.27, 0, 0.27])
       k.box(bench, "#ad845b", 0.25, 0.08, benchLength, x, y, 0);
   }
-  const tray = k.group(bench, 0.01, 0.8, -0.92);
+  const tray = k.group(bench, 0.01, 0.8, -1.065);
   k.box(tray, earthenware, 0.69, 0.2, 0.94, 0, 0.1, 0);
   k.box(tray, soil, 0.6, 0.035, 0.85, 0, 0.2, 0);
   for (const x of [-0.13, 0.13]) {
@@ -45,7 +45,7 @@ function pottingBench(k: ModelKit, house: Group) {
         ).rotation.z = side * 0.49;
     }
   }
-  const mint = k.group(bench, -0.04, 0.8, 0.02);
+  const mint = k.group(bench, -0.106, 0.8, 0.09);
   mint.scale.setScalar(0.85);
   foliage(k, mint, false, true);
   const flowers = k.group(bench, 0.02, 0.8, 1.12);
@@ -95,115 +95,20 @@ function pottingBench(k: ModelKit, house: Group) {
     k.oval(bloom, "#e2b848", 0.06, 0.046, 0.06, 0, 0.024, 0);
   }
   for (const z of [-0.79, -0.27, 0.25])
-    k.cylinder(bench, earthenware, 0.205, 0.145, 0.31, 0.03, 0.41, z);
+    k.cylinder(bench, earthenware, 0.205, 0.145, 0.31, -0.04, 0.41, z);
 }
 
 export function greenhouse(
   k: ModelKit,
   house: Group,
+  landscape: MeshBasicMaterial,
 ) {
   house.name = "office-greenhouse";
-  const glass = k.surface("greenhouse-clear-glass", () => new MeshStandardMaterial({
-    color: "#cfe9e1",
-    transparent: true,
-    opacity: 0.117,
-    roughness: 0.15,
-    depthWrite: false,
-    envMapIntensity: 0.26,
-  }));
-  k.box(house, "#a68d6b", 3.65, 0.16, 4.5, 0, 0.055, 0);
-  for (const x of [-0.89, 0, 0.89])
-    for (const z of [-1.47, -0.49, 0.49, 1.47])
-      k.box(house, "#d5c4a2", 0.87, 0.027, 0.96, x, 0.148, z);
-
-  function glazing(
-    w: number,
-    h: number,
-    d: number,
-    x: number,
-    y: number,
-    z: number,
-  ) {
-    const pane = k.box(house, "#c2dfcd", w, h, d, x, y, z, 0);
-    pane.material = glass;
-    pane.castShadow = false;
-    pane.receiveShadow = false;
-    return pane;
-  }
-
-  function bay(x: number, z: number, length: number, alongZ: boolean) {
-    const bar = (color: string, depth: number, height: number, y: number) =>
-      k.box(
-        house,
-        color,
-        alongZ ? depth : length,
-        height,
-        alongZ ? length : depth,
-        x,
-        y,
-        z,
-      );
-    bar(stone, 0.15, 0.34, 0.32);
-    bar(moulding, 0.18, 0.09, 0.52);
-    bar(sage, 0.076, 0.045, 1.72);
-    glazing(
-      alongZ ? 0.022 : length,
-      1.89,
-      alongZ ? length : 0.022,
-      x,
-      1.505,
-      z,
-    );
-  }
-  for (const x of [-1.65, 1.65])
-    k.box(house, sage, 0.106, 0.096, 4.22, x, 2.52, 0);
-  for (const z of [-2, 2]) {
-    bay(0, z, 3.3, false);
-    k.box(house, sage, 3.42, 0.13, 0.14, 0, 2.52, z);
-    for (const x of [-1.65, -0.55, 0.55, 1.65])
-      k.box(house, sage, 0.085, 2.38, 0.09, x, 1.34, z);
-  }
-  bay(-1.65, 0, 4, true);
-  for (const z of [-1, 0, 1])
-    k.box(house, moulding, 0.09, 1.93, 0.068, -1.65, 1.51, z);
-
-  const endBay = 2 - doorwayHalf;
+  const bulbs = conservatory(k, house, landscape);
+  const endBay = gardenEnd - doorwayHalf;
   const endCenter = doorwayHalf + endBay / 2;
-  for (const side of [-1, 1]) {
-    bay(1.65, side * endCenter, endBay, true);
-    k.box(house, sage, 0.13, 2.41, 0.12, 1.65, 1.34, side * doorwayHalf);
-  }
-  k.box(house, moulding, 0.17, 0.13, 2, 1.65, 2.38, 0);
-  k.box(house, "#b89453", 0.35, 0.026, 1.78, 1.61, 0.157, 0);
-
-  for (const side of [-1, 1]) {
-    const pitch = -side * Math.atan2(0.83, 1.65);
-    const run = Math.hypot(0.83, 1.65);
-    const roof = glazing(run, 0.03, 4.13, side * 0.825, 2.94, 0);
-    roof.rotation.z = pitch;
-    for (const z of [-2.05, -1, 0, 1, 2.05]) {
-      const glazingBar = k.box(
-        house,
-        sage,
-        run + 0.1,
-        0.08,
-        0.069,
-        side * 0.825,
-        2.97,
-        z,
-      );
-      glazingBar.rotation.z = pitch;
-    }
-    k.box(house, moulding, 0.055, 0.06, 4.17, side * 0.82, 2.98, 0);
-  }
-  k.box(house, sage, 0.11, 0.098, 4.34, 0, 3.385, 0, 0.029);
-  k.box(house, moulding, 0.052, 0.018, 4.25, 0, 3.44, 0, 0.006);
-  for (const z of [-2, 2]) {
-    k.box(house, moulding, 0.075, 0.8, 0.06, 0, 2.93, z);
-    k.oval(house, "#b89453", 0.089, 0.14, 0.089, 0, 3.52, z);
-  }
   pottingBench(k, house);
-  const planter = k.group(house, -0.28, 0.156, -0.17);
+  const planter = k.group(house, -0.41, 0.156, -0.17);
   planter.name = "office-growth-planter";
   k.cylinder(planter, earthenware, 0.545, 0.35, 0.58, 0, 0.33, 0);
   k.cylinder(planter, "#ab6147", 0.47, 0.45, 0.095, 0, 0.052, 0);
@@ -211,38 +116,95 @@ export function greenhouse(
   k.oval(planter, soil, 0.515, 0.042, 0.515, 0, 0.645, 0);
   for (const [x, z, size] of [[-0.29, -0.15, 0.09], [0.18, 0.17, 0.06], [0.28, -0.18, 0.07]])
     k.oval(planter, "#826747", size, size * 0.35, size, x, 0.667, z);
-  const lamp = k.group(house, -0.56, 2.72, -0.23);
-  k.box(lamp, sage, 0.15, 0.34, 1.36, 0, 0.13, 0, 0.043);
-  const diffuser = k.box(lamp, "#f5e7ae", 0.124, 0.046, 1.25, 0, -0.061, 0, 0.023);
+  for (const side of [-1, 1]) {
+    const herb = k.group(house, -1.08, 0.164, side * 1.38);
+    herb.scale.setScalar(0.85);
+    foliage(k, herb, false, side < 0);
+  }
+  k.cylinder(planter, "#905438", 0.58, 0.62, 0.054, 0, 0.024, 0);
+  k.cylinder(planter, "#f0c488", 0.51, 0.49, 0.058, 0, 0.448, 0);
+  const badge = k.group(planter, 0, 0.34, 0);
+  badge.rotation.y = 1.09;
+  k.cylinder(badge, "#f8d7a5", 0.139, 0.14, 0.035, 0, 0, 0.459).rotation.x = 1.24;
+  for (const side of [-1, 1])
+    k.oval(badge, sage, 0.061, 0.035, 0.022, 0.043 * side, 0.015, 0.489).rotation.z = side * 0.55;
+  const bud = k.group(planter, 0, 0.681, 0);
+  bud.name = "nursery-seedling";
+  bud.rotation.y = 0.78;
+  k.cylinder(bud, sage, 0.023, 0.036, 0.25, 0, 0.112, 0);
+  for (const side of [-1, 1])
+    k.oval(bud, side < 0 ? "#83aa4a" : "#a1bf50", 0.201, 0.091, 0.104,
+      side * 0.142, 0.305, 0).rotation.z = side * 0.5;
+  // Buds around the pot open in a wave as the newcomer wakes up.
+  const blooms = Array.from({ length: 9 }, (_, i) => {
+    const a = i * Math.PI * 2 / 9;
+    const flower = k.group(planter, 0.543 * Math.cos(a), 0.56, 0.543 * Math.sin(a));
+    flower.name = "nursery-blossom";
+    flower.rotation.y = Math.PI / 2 - a;
+    k.shape(flower, "nursery-petals", petals, ["#fff2d2", "#ffaca2", "#f7c687"][i % 3],
+      0, 0.045, 0.078).rotation.x = 0.96;
+    k.oval(flower, "#e9aa46", 0.063, 0.058, 0.052, 0, 0.084, 0.12);
+    for (const sign of [-1, 1])
+      k.oval(flower, "#709955", 0.135, 0.044, 0.048, sign * 0.105, -0.044, 0.068)
+        .rotation.z = -sign * 0.42;
+    flower.scale.setScalar(0.48);
+    return flower;
+  });
+  const lamp = k.group(house, gardenCenter, 3.09, -0.17);
+  k.cylinder(lamp, brass, 0.023, 0.023, 0.47, 0, 0.37, 0);
+  k.cylinder(lamp, brass, 0.11, 0.11, 0.09, 0, 0.15, 0);
+  k.cylinder(lamp, sage, 0.117, 0.36, 0.174, 0, 0.048, 0);
+  k.cylinder(lamp, brass, 0.367, 0.367, 0.031, 0, -0.043, 0);
+  const diffuser = k.oval(lamp, "#f5e7ae", 0.291, 0.097, 0.291, 0, -0.06, 0);
   diffuser.material = k.surface("greenhouse-lamp", () => new MeshStandardMaterial({
     color: "#faeac1", emissive: "#ffd88d", emissiveIntensity: 0,
   }));
+  let nightLevel = 0;
   const growLight = new PointLight("#ffe2a0", 0, 5.2, 2);
   lamp.add(growLight);
   growLight.position.set(0.14, -0.17, 0);
   const plan = fixture(
     house,
     [
-      [0, -2, 3.42, 0.18],
-      [0, 2, 3.42, 0.18],
-      [-1.65, 0, 0.18, 4],
+      [gardenCenter, -gardenEnd + 0.19, 4.38, 0.64],
+      [gardenCenter, gardenEnd - 0.19, 4.38, 0.64],
+      [gardenBack, 0, 0.18, gardenEnd * 2],
+      [-1.08, 1.38, 0.68, 0.68],
+      [-1.08, -1.38, 0.68, 0.68],
       [1.65, -endCenter + 0.03, 0.18, endBay + 0.06],
       [1.65, endCenter - 0.03, 0.18, endBay + 0.06],
       [benchX, 0, benchWidth, benchLength],
-      [-0.39, -0.17, 0.81, 0.9],
+      [-0.41, -0.17, 1.16, 1.16],
     ],
     {
       entrance: [1.8, 0.16, 0],
-      approach: [0.91, 0.16, 0],
-      sprout: [-0.28, 0.81, -0.17],
-      closeup: [0.42, 1.35, 0],
+      approach: [1.01, 0.16, 0],
+      sprout: [-0.41, 0.81, -0.17],
+      closeup: [-0.34, 1.54, 0],
     },
   );
   return {
     ...plan,
+    grow(age: number) {
+      const amount = age < 0 ? 0 : 1 - MathUtils.smoothstep(age, 3.1, 5.2);
+      const sprouting = age < 0 ? 1 : 1 - MathUtils.smoothstep(age, 0, 0.29)
+        + MathUtils.smoothstep(age, 4.04, 5.15);
+      bud.visible = sprouting > 0;
+      if (bud.visible) bud.scale.setScalar(sprouting);
+      for (const [i, flower] of blooms.entries()) {
+        const local = age - 0.085 * i;
+        const unfurl = MathUtils.smoothstep(local, 0.31, 1.33) * (1 - MathUtils.smoothstep(age, 3.49, 5.2));
+        flower.scale.setScalar(0.48 + 0.41 * unfurl);
+        flower.rotation.x = -0.23 * unfurl + 0.12 * Math.sin(local * 7) * unfurl;
+      }
+      growLight.intensity = nightLevel + amount * 3.1;
+      diffuser.material.emissiveIntensity = (nightLevel ? 0.58 : 0) + amount * 0.85;
+    },
     setDaypart(period: Daypart) {
       const lit = period === "evening" || period === "night";
-      growLight.intensity = lit ? 5.6 : 0;
+      nightLevel = lit ? 7.6 : 0;
+      bulbs.emissiveIntensity = lit ? 2.3 : 0.12;
+      growLight.intensity = nightLevel;
       diffuser.material.emissiveIntensity = lit ? 0.58 : 0;
     },
   };

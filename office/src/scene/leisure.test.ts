@@ -9,7 +9,7 @@ function floorSpot(id: string, x: number, z: number) {
   return { id, use, approach: use };
 }
 
-function actorsAtDesks(random = Math.random) {
+function actorsAtDesks(random = Math.random, winter = false) {
   const desks = [0, 1, 2, 3, 4, 5].map((i) => ({
     ...floorSpot("desk-" + i, i * 2, -2),
     chair: { left: i * 2 - 0.4, right: i * 2 + 0.4, back: -2.4, front: -1.6 },
@@ -26,6 +26,8 @@ function actorsAtDesks(random = Math.random) {
         coffeeQueue0: floorSpot("queue-0", 1, 5),
         coffeeQueue1: floorSpot("queue-1", -1, 5),
         coffeeQueue2: floorSpot("queue-2", -3, 5),
+        window: floorSpot("window", 7, -5),
+        windowFriend: floorSpot("windowFriend", 9, -5),
         plant: floorSpot("plant", 3, 2),
         sofa0: floorSpot("sofa-left", 7, 2),
         sofa1: floorSpot("sofa-right", 9, 2),
@@ -42,10 +44,25 @@ function actorsAtDesks(random = Math.random) {
     desks.map((d) => ({ id: d.id, radius: 0.31 })),
   );
   const breaks = new WaterBreak(traffic);
-  const director = new LeisureDirector(traffic, breaks, random);
+  const director = new LeisureDirector(traffic, breaks, random, undefined, undefined, () => winter);
   desks.forEach((_, i) => director.updateWork(i, "idle"));
   return { traffic, breaks, director };
 }
+
+it("reserves separate winter window spots, releases both on work and never recruits busy peers", () => {
+  const { director, traffic } = actorsAtDesks(Math.random, true);
+  director.updateWork(1, "busy");
+  expect(director.request("window", 0)).toBe(true);
+  expect(director.views()[0].actors).toEqual([0, 2]);
+  expect(traffic.members[2].target).toBe(traffic.floor.leisure.windowFriend);
+  expect(director.request("window", 3)).toBe(false);
+  director.updateWork(2, "busy");
+  expect(director.views()).toHaveLength(0);
+  expect(traffic.members[0].target).toBe(traffic.floor.desks[0]);
+  for (const i of [0, 4, 5]) director.updateWork(i, "busy");
+  expect(director.request("window", 3)).toBe(true);
+  expect(director.views()[0].actors).toEqual([3]);
+});
 
 it("skips an occupied outlet for leisure, while the explicit water rehearsal can queue", () => {
   const { director, breaks } = actorsAtDesks();

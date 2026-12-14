@@ -25,6 +25,8 @@ interface PeopleProps {
   panelHidden: boolean;
   directoryVisible: boolean;
   canRequest: boolean;
+  report?: { key: string; attempt: number };
+  clearReport?: () => void;
   onSelect: (id: string, opener: HTMLButtonElement) => void;
   onClose: () => void;
   onEdit: (id: string) => void;
@@ -192,6 +194,7 @@ export default function RealRoomPeople({
   panelHidden,
   directoryVisible,
   canRequest,
+  report, clearReport,
   onSelect,
   onEdit,
   onClose,
@@ -219,8 +222,9 @@ export default function RealRoomPeople({
   const selectedWork = selected ? rowsByAgent.get(selected.agentId) ?? [] : [];
   const members = staff.authors.filter((author) => author.kind === "user");
   const workProps = { roomId, workKnown, verified, onDecide };
-  const tab = selected ? tabs[selected.agentId] ?? "now" : "now";
+  const tab = report ? "log" : selected ? tabs[selected.agentId] ?? "now" : "now";
   const setTab = (next: "now" | "log") => {
+    clearReport?.();
     if (selected) setTabs((previous) => ({ ...previous, [selected.agentId]: next }));
   };
   return (
@@ -269,7 +273,7 @@ export default function RealRoomPeople({
           </div>
           <div className="office-paper-body" id={panelId + "-contents"} role="tabpanel" aria-labelledby={panelId + "-" + tab}>
             {tab === "now" && selectedWork.length > 0 && <WorkList {...workProps} rows={selectedWork} />}
-            <EmployeeRecord key={selected.agentId + "/" + tab} roomId={roomId} employee={selected}
+            <EmployeeRecord initialAssignment={report} key={selected.agentId + "/" + tab + "/" + (report?.key ?? "")} roomId={roomId} employee={selected}
               active={selectedWork} verified={verified} tab={tab} visible={!panelHidden} />
             {tab === "now" && verified && <EmployeeTools key={selected.agentId} id={selected.agentId} visible={!panelHidden} />}
           </div>

@@ -9,29 +9,28 @@ export type SproutPose =
 const body =
   'M60 46 C76.3 45.6 88.9 57.4 92.1 72.9 C94.2 82.8 95.5 94.1 97.4 104.8 C99.6 117.7 84.5 120.2 60 120.2 C34.5 120.2 20.7 117.1 22.9 103.9 C24.6 93.4 26.5 81.8 28.7 72.3 C32.4 56.8 45 46.4 60 46Z'
 
-function mitten(shoulderX: number, shoulderY: number, x: number, y: number, radius: number) {
-  const dx = x - shoulderX
-  const dy = y - shoulderY
-  const length = Math.hypot(dx, dy)
-  const point = (u: number, v: number) =>
-    `${(shoulderX + (u * dx - v * dy) / length).toFixed(2)} ${(shoulderY + (u * dy + v * dx) / length).toFixed(2)}`
-  const wrist = radius * 0.66
-  const d = [
-    `M${point(-1, -wrist)}`,
-    `C${point(length * 0.31, -wrist)} ${point(length * 0.64, -radius - 0.6)} ${point(length, -radius)}`,
-    `C${point(length + radius * 1.35, -radius * 0.9)} ${point(length + radius * 1.3, radius * 0.87)} ${point(length, radius)}`,
-    `C${point(length * 0.62, radius + 0.35)} ${point(length * 0.29, wrist)} ${point(-1, wrist)}`,
-    `C${point(-6, wrist)} ${point(-6, -wrist)} ${point(-1, -wrist)}Z`,
-  ].join(' ')
+// The same rounded stroke reaches the eyes, cheek and resting pose.
+function mitten(side: -1 | 1, x: number, y: number) {
+  const shoulder = 60 + side * 28.5
+  const chord = Math.hypot(x - shoulder, y - 81)
+  const length = 24.5
+  let lo = 0, hi = Math.PI
+  for (let pass = 0; pass < 18; pass++) {
+    const angle = (lo + hi) / 2
+    if (length * Math.sin(angle) > chord * angle) lo = angle
+    else hi = angle
+  }
+  const radius = length / (lo + hi)
+  const d = `M${shoulder} 81 A${radius} ${radius} 0 ${lo + hi > Math.PI ? 1 : 0} ${side > 0 ? 1 : 0} ${x} ${y}`
   return { d, x, y }
 }
 
-const leftRest = mitten(28.3, 77.8, 25, 85, 6.2)
-const rightRest = mitten(92.7, 80.4, 102, 100, 5.7)
-const leftCover = mitten(37.1, 80.1, 49.7, 67.5, 8.25)
-const rightCover = mitten(82.9, 80.1, 70.3, 67.5, 8.25)
-const rightPeek = mitten(82.9, 80.1, 80.7, 75.5, 8.25)
-const typingPalm = mitten(28.3, 77.8, 28.4, 87.5, 6.2)
+const leftRest = mitten(-1, 31, 104)
+const rightRest = mitten(1, 89, 104)
+const leftCover = mitten(-1, 49.7, 67.5)
+const rightCover = mitten(1, 70.3, 67.5)
+const rightPeek = mitten(1, 74, 87)
+const typingPalm = mitten(-1, 28, 102)
 
 function normalized(value: number) {
   return Number.isFinite(value) ? Math.min(1, Math.max(-1, value)) : 0
@@ -82,12 +81,21 @@ export function OfficeSproutPortrait({ pose }: { pose: SproutPose }) {
           <stop offset=".965" stopColor="#fff" stopOpacity=".33" />
           <stop offset="1" stopColor="#71a998" stopOpacity=".26" />
         </radialGradient>
-        <radialGradient id={id + '-limb'} cx="34%" cy="26%" r="78%">
-          <stop offset="0" stopColor="#d7f2e9" />
-          <stop offset=".43" stopColor="#a6dfcc" />
-          <stop offset=".9" stopColor="#78b7a1" />
-          <stop offset="1" stopColor="#a4d1bf" />
-        </radialGradient>
+        {[left, right].map((hand, i) => (
+          <radialGradient
+            key={i}
+            id={id + '-limb-' + i}
+            gradientUnits="userSpaceOnUse"
+            cx={hand.x - 2}
+            cy={hand.y - 2}
+            r="25"
+          >
+            <stop offset="0" stopColor="#d7f2e9" />
+            <stop offset=".43" stopColor="#a6dfcc" />
+            <stop offset=".9" stopColor="#78b7a1" />
+            <stop offset="1" stopColor="#a4d1bf" />
+          </radialGradient>
+        ))}
         <radialGradient id={id + '-light'}>
           <stop offset="0" stopColor="#fff" stopOpacity=".87" />
           <stop offset=".67" stopColor="#fff" stopOpacity=".72" />
@@ -178,12 +186,12 @@ export function OfficeSproutPortrait({ pose }: { pose: SproutPose }) {
           <g
             data-sprout-part="eyes"
             className={styles.eyes}
-            transform={`translate(${revealed ? 2 : x * 1.8} ${y * 0.6})`}
+            transform={`translate(${x * 1.8} ${y * 0.6})`}
           >
             {[49.7, 70.3].map((cx, i) => {
               const closed = covered || (revealed && i === 0)
               return (
-                <g key={cx}>
+                <g key={cx} transform={revealed && !closed ? 'translate(2 0)' : undefined}>
                   <g opacity={closed ? 0 : 1}>
                     <ellipse
                       cx={cx}
@@ -215,15 +223,15 @@ export function OfficeSproutPortrait({ pose }: { pose: SproutPose }) {
           />
         </g>
         {[left, right].map((hand, i) => (
-          <g key={i} data-hand={i ? 'right' : 'left'}>
+          <g key={i} fill="none" strokeWidth="12.75" strokeLinecap="round" data-hand={i ? 'right' : 'left'}>
             <path
               className={styles.arm}
               d={hand.d}
               transform="translate(.2 1.1)"
-              fill="#52796b"
+              stroke="#52796b"
               opacity={privacy ? '.19' : '.04'}
             />
-            <path className={styles.arm} d={hand.d} fill={paint('limb')} />
+            <path className={styles.arm} d={hand.d} stroke={paint('limb-' + i)} />
             <ellipse
               className={styles.glint}
               cx={hand.x - 1.5}
