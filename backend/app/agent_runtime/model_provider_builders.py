@@ -107,6 +107,18 @@ def create_chat_model(
             kwargs[param] = extra[param]
 
     _apply_anthropic_quirks(provider, kwargs)
+    if (
+        provider == "openai_compatible"
+        and model_name == "claude-opus-5-5"
+        and extra.get("reasoning_effort") == "high"
+    ):
+        # LiteLLM maps reasoning_effort to legacy enabled thinking on this route.
+        kwargs.pop("temperature", None)
+        kwargs.pop("top_p", None)
+        kwargs["extra_body"] = {
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": "high"},
+        }
     _apply_gpt5_quirks(
         provider, model_name, kwargs, completion_token_default=_GPT5_DEFAULT_COMPLETION_TOKENS
     )

@@ -460,3 +460,32 @@ class TestContextWindowProfileInjection:
             context_window=0,
         )
         assert model.profile is None
+
+
+def test_opus_high_uses_adaptive_thinking_on_compatible_gateway():
+    from app.agent_runtime.model_factory import create_chat_model
+
+    def build(name: str, **params):
+        return create_chat_model(
+            "openai_compatible",
+            name,
+            api_key="test",
+            base_url="https://example.test/v1",
+            temperature=0.7,
+            top_p=0.8,
+            max_tokens=16000,
+            **params,
+        )
+
+    model = build("claude-opus-5-5", reasoning_effort="high")
+    payload = model._get_request_payload("hello")
+    assert payload["extra_body"] == {
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": "high"},
+    }
+    assert not {"temperature", "top_p", "reasoning_effort"} & payload.keys()
+    default = build("claude-opus-5-5")
+    assert default is not model
+    for other in (default, build("other", reasoning_effort="high")):
+        assert other.temperature == 0.7
+        assert not other.extra_body
