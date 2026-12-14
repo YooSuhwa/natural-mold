@@ -133,3 +133,18 @@ def test_chart_categories_and_series_reopen_from_source_cells():
     points = list(office_checks.chart_points(root, "Sheet", values))
     assert [p.text for p, v in points] == ["10", "20"]
     assert calculated.chart_caches(out, "Sheet", values) == out
+
+
+@pytest.mark.asyncio
+async def test_reference_tool_redirects_non_studio_skills_without_opening_files(monkeypatch):
+    from app.tools import saved_documents as tools
+
+    async def unexpected(*args):
+        pytest.fail("Unapproved reference lookup")
+
+    monkeypatch.setattr(tools.document_engine, "enabled", lambda _: True)
+    monkeypatch.setattr(tools.originals, "reference", unexpected)
+    tool = tools.reference_tools([{"slug": "hwpx-studio"}, {"slug": "diagram-design"}])[0]
+    result = await tool.ainvoke({"skill": "diagram-design", "path": "references/export.md"})
+    assert "read_file" in result["error"]
+    assert "hwpx-studio" in result["error"] and "pptx-studio" not in result["error"]
