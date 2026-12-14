@@ -197,7 +197,11 @@ def _auth_item(value: object, reason: object = None) -> JsonObject | None:
             scope = connect.get("scope")
             if isinstance(scope, str) and scope:
                 item["connect"]["scope"] = scope
-    item["connection"] = _connection(value, reason)
+    shown = value.get("connection")
+    if isinstance(shown, Mapping) and "resource_id" not in value:
+        item["connection"] = dict(shown)
+    else:
+        item["connection"] = _connection(value, reason)
     return item
 
 

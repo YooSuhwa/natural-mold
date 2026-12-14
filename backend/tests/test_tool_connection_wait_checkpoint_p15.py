@@ -842,3 +842,27 @@ async def test_the_servers_retry_runs_a_succeeded_sibling_call_once() -> None:
     reconnected = tool_messages(done)["call-slack_post"]
     assert reconnected.artifact["connection_guard"] == {"code": "reconnected"}
     assert done["messages"][-1].content == "done"
+
+
+async def test_the_snapshot_card_names_the_resource_and_definition_to_connect(
+    web_chat: PausedChat,
+) -> None:
+    """P4, P5 and the contract (resource.id): the conversation snapshot shows a paused run's
+    auth card with the same requirement the live stream carries, so a tab opened later can
+    open the connection dialog for that resource and definition."""
+    chat, db = web_chat, web_chat.db
+    tool = await _tool(db, chat.conversation.id)
+    ids = await _pause(chat, guard=_auth(tool))
+    conversation = await db.get_one(Conversation, chat.conversation.id)
+
+    snapshot = await load_ag_ui_snapshot(db, conversation, chat.context)
+
+    dumped = snapshot.model_dump(by_alias=True, mode="json")
+    (shown,) = [item for item in dumped["interrupts"] if item["id"] == ids["guard"]]
+    (item,) = shown["metadata"]["moldy"]["items"]
+    connection = item["connection"]
+    assert connection["resource"] == {"type": "tool", "id": str(tool.id), "name": tool.name}
+    assert (connection["connect"]["kind"], connection["connect"]["definition_key"]) == (
+        "binding",
+        "http_bearer",
+    )
