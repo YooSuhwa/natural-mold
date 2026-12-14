@@ -1,7 +1,7 @@
 ---
 name: image-generation
 description: Use when the user asks to create, generate, draw, render, or make an image, illustration, thumbnail, logo, icon, scene, product mockup, or visual concept from text.
-version: 0.2.0
+version: 0.2.1
 ---
 
 # Image Generation
@@ -29,6 +29,8 @@ Use `--image-size` with one of `512`, `1K`, `2K`, `4K`.
 Do not pass `--model` unless the user explicitly asks for a model. By default the script uses the image model configured on the bound endpoint. Never request, read or print any credential values. If no model was configured, the fallback depends on the endpoint.
 - OpenRouter (`openrouter.ai`): `openai/gpt-5.4-image-2` via `/chat/completions` with `modalities`.
 - Other OpenAI-compatible endpoints: `gpt-image-2` via `/images/generations`.
+
+For documents, identify the image placement and crop before describing the subject. Preserve the user's constraints on text, logos and negative space. Keep numerical labels, comparison charts and timelines editable in the document. Never draw figures or source citations into the photograph.
 
 ## Result
 

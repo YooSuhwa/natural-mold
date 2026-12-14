@@ -22,9 +22,15 @@ DEFAULT_TIMEOUT_SECONDS = 360.0
 
 _DATA_URL_RE = re.compile(r"data:(image/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)")
 _RAW_BASE64_RE = re.compile(r"\b([A-Za-z0-9+/]{32,}={0,2})\b")
-_TRAVEL_HINT_RE = re.compile(r"(여행|관광|투어).*(가이드|가이드맵|지도|맵)")
-_ENGLISH_TRAVEL_HINT_RE = re.compile(
-    r"\b(?:travel|tourism|tourist|itinerary|guide\s*map|map[- ]style|landmarks?)\b",
+_TRAVEL_HINT_RE = re.compile(
+    r"(?:여행|관광|투어)\s*(?:가이드\s*맵|가이드(?!북)|지도|맵)"
+    r"|\b(?:travel|tourism|tourist|itinerary)\s+(?:guide\s+)?map\b"
+    r"|\b(?:travel|tourism|tourist)\s+guide\s+(?:illustration|image)\b",
+    re.IGNORECASE,
+)
+_KEEP_IMAGE_BRIEF = re.compile(
+    r"사진|실사|포토|표지|다이어그램|지도.{0,10}(?:말|마세|없이|금지|제외)"
+    r"|\b(?:photo\w*|diagram|cover|no\s+(?:guide\s+)?maps?)\b",
     re.IGNORECASE,
 )
 _BRACKET_LOCATION_RE = re.compile(r"^\s*\[([^\]]+)\]")
@@ -117,23 +123,7 @@ def prepare_prompt(prompt: str) -> str:
 
 
 def _looks_like_travel_guide_request(prompt: str) -> bool:
-    if _TRAVEL_HINT_RE.search(prompt):
-        return True
-    if "여행" in prompt and any(token in prompt for token in ("이미지", "그림", "일러스트")):
-        return True
-    lowered = prompt.lower()
-    return bool(_ENGLISH_TRAVEL_HINT_RE.search(lowered)) and any(
-        token in lowered
-        for token in (
-            "travel",
-            "tourism",
-            "tourist",
-            "guide",
-            "guide map",
-            "landmark",
-            "route",
-        )
-    )
+    return bool(_TRAVEL_HINT_RE.search(prompt)) and not _KEEP_IMAGE_BRIEF.search(prompt)
 
 
 def _extract_travel_location(prompt: str) -> str:
