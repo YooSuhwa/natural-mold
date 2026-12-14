@@ -27,6 +27,8 @@ from app.credentials import connection_requirements as requirements
 from app.error_codes import resume_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
+from app.models.tool_connection_wait import ACTIVE as ACTIVE_WAITS
+from app.models.tool_connection_wait import ToolConnectionWait
 from app.schemas.ag_ui_snapshot import (
     AgUiSnapshot,
     AgUiSnapshotMessageLink,
@@ -168,6 +170,17 @@ def _skipped_by_run(runs: Mapping[UUID, ConversationRun]) -> _SkippedNotices:
         if refused:
             held.append((_resume_chain(runs, run), refused))
     return _SkippedNotices(stored, held)
+
+
+def _retry_wait_shown(waits: list[ToolConnectionWait], run_id: UUID) -> bool:
+    """Whether the failed bubble of ``run_id`` shows a retry wait: the one the client picks
+    (the active one, else the latest) is active or released. The card flag does not gate
+    it: a wait is handled to the end, and its card is the bubble's (2-3, 2-7)."""
+    retries = [w for w in waits if w.target_kind == "retry" and w.source_run_id == run_id]
+    shown = next((w for w in retries if w.status in ACTIVE_WAITS), None) or (
+        retries[-1] if retries else None
+    )
+    return shown is not None and (shown.status in ACTIVE_WAITS or shown.status == "released")
 
 
 def _resume_chain(runs: Mapping[UUID, ConversationRun], run: ConversationRun) -> tuple[str, ...]:
@@ -585,11 +598,14 @@ async def load_ag_ui_snapshot(
                     link.checkpoint_id = None
                 if link.parent_checkpoint_id not in known_checkpoints:
                     link.parent_checkpoint_id = None
-        skipped = _skipped_by_run(accepted)
-        failed_connection = (
-            (failed.metadata_json or {}).get(requirements.CONNECTION_KEY) if failed else None
-        )
+        card = requirements.card_enabled()
+        skipped = _skipped_by_run(accepted if card else {})
         waits = await snapshot_waits(db, context, conversation.id)
+        failed_connection = (
+            (failed.metadata_json or {}).get(requirements.CONNECTION_KEY)
+            if failed and (card or _retry_wait_shown(waits, failed.id))
+            else None
+        )
         viewable = (
             await config_viewable_for(db, context, conversation.agent_id)
             if skipped or failed_connection or any(wait.requirements for wait in waits)

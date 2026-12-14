@@ -16,11 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.agent_runtime.message_utils import parse_msg_id
 from app.authz.org_context import OrgContext
+from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
+from app.credentials import connection_requirements as requirements
 from app.exceptions import ConflictError, NotFoundError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.tool_connection_wait import ToolConnectionWait
 from app.schemas.ag_ui_snapshot import AgUiSnapshot
 from app.services import ag_ui_snapshot as api
 from app.services.ag_ui_read_cursor import CursorScope
@@ -497,3 +500,116 @@ async def test_checkpoint_quota_stop_only_projects_recovery_on_assistant_link(ca
         "recovery": "reset",
         "retry_at": "2027-01-01T00:00:00Z",
     }
+
+
+def _kept_requirement(context: OrgContext, *, required: bool) -> dict[str, Any]:
+    return requirements.requirement(
+        reason="expired",
+        resource_type="mcp_server",
+        resource_id=uuid4(),
+        resource_name="Confluence",
+        subject_user_id=context.user_id,
+        requester_user_id=context.user_id,
+        connect_kind="oauth",
+        required=required,
+        tool_names=["search"],
+        credential_id=uuid4(),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("card", [True, False])
+async def test_left_out_tools_kept_while_the_card_was_on_show_only_with_the_card_flag(
+    case: Case, monkeypatch: pytest.MonkeyPatch, card: bool
+) -> None:
+    """A run kept the optional tools it left out while the card flag was on (1-1). With
+    the flag turned off the answer shows as it did before the card (off is today's
+    behaviour), so the snapshot sends no ``connectionSkipped``."""
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", card)
+    monkeypatch.setattr(api, "config_viewable_for", AsyncMock(return_value=False))
+    case.run.status, case.run.is_active = "completed", False
+    case.run.metadata_json = {
+        requirements.SKIPPED_KEY: [_kept_requirement(case.context, required=False)]
+    }
+    view = await case.load()
+    [answer] = [link for link in view.message_links if link.message_id == "answer"]
+    assert bool(answer.connection_skipped) is card
+    links = view.model_dump(mode="json", by_alias=True)["messageLinks"]
+    assert any("connectionSkipped" in link for link in links) is card
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("card", [True, False])
+async def test_a_failed_runs_kept_connection_shows_only_with_the_card_flag(
+    case: Case, monkeypatch: pytest.MonkeyPatch, card: bool
+) -> None:
+    """A run failed with its connection kept while the card flag was on (1-2, 1-5). With
+    the flag turned off the failure shows as the plain error, without ``connection``."""
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", card)
+    monkeypatch.setattr(api, "config_viewable_for", AsyncMock(return_value=False))
+    case.run.status, case.run.is_active = "failed", False
+    case.run.error_code = "credential_binding_required"
+    case.run.metadata_json = {
+        requirements.CONNECTION_KEY: [_kept_requirement(case.context, required=True)]
+    }
+    view = await case.load()
+    assert view.failed_physical_run_id == str(case.run.id)
+    assert (view.connection is not None) is card
+    assert ("connection" in view.model_dump(mode="json", by_alias=True)) is card
+
+
+def _retry_wait(case: Case, status: str, *, run_id: UUID | None = None) -> ToolConnectionWait:
+    return ToolConnectionWait(
+        id=uuid4(),
+        conversation_id=case.conversation.id,
+        user_id=case.context.user_id,
+        target_kind="retry",
+        source_run_id=run_id or case.run.id,
+        status=status,
+        requirements=[],
+        check_seq=0,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("statuses", "other_run", "shown"),
+    [
+        (["waiting"], False, True),
+        (["verifying"], False, True),
+        (["continuing"], False, True),
+        (["released"], False, True),
+        (["canceled"], False, False),
+        (["expired"], False, False),
+        (["superseded"], False, False),
+        (["waiting", "canceled"], False, True),
+        (["released", "expired"], False, False),
+        (["waiting"], True, False),
+    ],
+)
+async def test_a_failed_runs_retry_wait_keeps_its_card_with_the_card_flag_off(
+    case: Case,
+    monkeypatch: pytest.MonkeyPatch,
+    statuses: list[str],
+    other_run: bool,
+    shown: bool,
+) -> None:
+    """With the card flag off a wait is still handled to the end and the snapshot still
+    sends it (rollout, 2-7), and a retry wait shows only in the failed bubble's card, which
+    the client draws from ``connection`` (2-3). So the failed run keeps its connection while
+    the retry wait the client shows for it (the active one, else the latest) is active or
+    released, and shows the plain error once that wait is over or belongs to another run."""
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", False)
+    monkeypatch.setattr(api, "config_viewable_for", AsyncMock(return_value=False))
+    case.run.status, case.run.is_active = "failed", False
+    case.run.error_code = "credential_binding_required"
+    case.run.metadata_json = {
+        requirements.CONNECTION_KEY: [_kept_requirement(case.context, required=True)]
+    }
+    run_id = uuid4() if other_run else None
+    waits = [_retry_wait(case, status, run_id=run_id) for status in statuses]
+    monkeypatch.setattr(api, "snapshot_waits", AsyncMock(return_value=waits))
+    view = await case.load()
+    assert [wait.status for wait in view.connection_waits] == statuses
+    assert view.failed_physical_run_id == str(case.run.id)
+    assert (view.connection is not None) is shown
