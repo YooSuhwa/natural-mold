@@ -85,12 +85,14 @@ def test_reject_ambiguous_or_unsafe_sort(error):
         )
 
 
-def test_saved_documents_are_private_and_writes_always_require_approval(monkeypatch):
+def test_saved_documents_are_private_and_local_edits_respect_stricter_policies(monkeypatch):
     from types import SimpleNamespace
     from typing import cast
     from uuid import uuid4
 
     from app.agent_runtime import saved_documents as chat
+    from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY, resolve_runtime_policy
+    from app.guardrails.tool_risk import ToolRiskPolicy
 
     actor = uuid4()
     cfg = cast(
@@ -102,8 +104,10 @@ def test_saved_documents_are_private_and_writes_always_require_approval(monkeypa
             thread_id=str(uuid4()),
             run_path="chat",
             runtime_profile="standard",
-            runtime_policy=SimpleNamespace(source="legacy_compat"),
+            runtime_policy=LEGACY_RUNTIME_POLICY,
             room_execution=None,
+            legacy_document_approval=False,
+            tool_risk=None,
         ),
     )
     monkeypatch.setattr(chat.settings, "artifact_revisions", True)
@@ -115,10 +119,31 @@ def test_saved_documents_are_private_and_writes_always_require_approval(monkeypa
         "revise_saved_document",
         "export_saved_pdf",
     }
-    assert rules == {
-        name: {"allowed_decisions": ["approve", "reject"]}
-        for name in ("revise_saved_document", "export_saved_pdf")
+    assert rules == {"export_saved_pdf": {"allowed_decisions": ["approve", "reject"]}}
+    assert chat.tools_for(cfg, run, False, True)[1] is True
+    for key in (chat.EDIT, f"builtin:{chat.EDIT}"):
+        explicit = {key: {"allowed_decisions": ["approve", "reject"]}, "execute": True}
+        policy = chat.tools_for(cfg, run, False, explicit)[1]
+        assert isinstance(policy, dict)
+        assert policy[chat.EDIT] == explicit[key] and policy["execute"] is True
+    cfg.tool_risk = ToolRiskPolicy({"write_internal": "allow"}, frozenset({chat.EDIT}))
+    policy = chat.tools_for(cfg, run, False, None)[1]
+    assert isinstance(policy, dict) and policy[chat.EDIT] == chat.RULE
+    cfg.tool_risk = ToolRiskPolicy({"write_internal": "block"})
+    assert {t.name for t in chat.tools_for(cfg, run, False, None)[0][0].tools} == {
+        "inspect_saved_document"
     }
+    cfg.tool_risk = None
+    cfg.runtime_policy = resolve_runtime_policy(
+        {
+            "version": 1,
+            "filesystem": {"mode": "artifact_write"},
+            "tool_approval": {"tools": {chat.EDIT: {"mode": "always"}}},
+        }
+    )
+    policy = chat.tools_for(cfg, run, False, None)[1]
+    assert isinstance(policy, dict) and policy[chat.EDIT] == chat.RULE
+    cfg.runtime_policy = LEGACY_RUNTIME_POLICY
     assert not chat.enabled_for(cfg, run, True)
     assert not chat.enabled_for(cfg, None, False)
     for attr, disallowed in (

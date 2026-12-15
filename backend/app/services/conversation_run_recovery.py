@@ -300,6 +300,7 @@ async def _recover(
             guardrail_rules=pinned.rules,
             guardrail_resolved=True,
             tool_risk=pinned.tool_risk,
+            legacy_document_approval=pinned.legacy_document_approval,
             conversation_gate=pinned.conversation_gate,
         )
         configure_run_steering(run, cfg)

@@ -56,7 +56,8 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
         title or cell use updates with exact index, before=value, after=new string. For an Excel
         total row change kind=total from off to on. For HWPX 행 정렬 supply only sort with
         page, table, column (header text) and order (ascending or descending). Never sort
-        by rewriting individual cells. The UI requests user approval before execution.
+        by rewriting individual cells. Save only changes the user explicitly requested.
+        A local revision keeps the previous version. Do not ask for redundant confirmation.
         Only report success after receiving the saved version. Never retry a rejected edit.
         """
         try:

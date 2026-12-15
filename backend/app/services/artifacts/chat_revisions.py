@@ -1,4 +1,4 @@
-"""Reopen a named artifact in the current private chat. Approval pins the exact version."""
+"""Reopen a named artifact in the current private chat and verify its exact version."""
 
 import json
 import uuid
