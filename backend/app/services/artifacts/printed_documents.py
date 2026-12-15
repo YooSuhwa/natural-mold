@@ -28,13 +28,18 @@ class PageContent:
     text: str
     images: int
     bars: print_charts.Bars | None = None
+    chart_offset: int | None = None
 
     def check(self, pages: list[dict]):
         printed = "".join(p["text"] for p in pages)
         value = compact(self.text)
+        offset = len(value) if self.chart_offset is None else self.chart_offset
+        prefix, suffix = value[:offset], value[offset:]
         if (
             not value
-            or not printed.startswith(value)
+            or not printed.startswith(prefix)
+            or not printed.endswith(suffix)
+            or len(printed) < len(value)
             or self.images != sum(len(p["images"]) for p in pages)
         ):
             raise ValueError("Printed text or picture count changed")
@@ -42,7 +47,7 @@ class PageContent:
             if printed != value:
                 raise ValueError("Unexpected print content")
         elif len(pages) == 1:
-            self.bars.check(printed[len(value) :], pages[0]["shapes"])
+            self.bars.check(printed[offset : len(printed) - len(suffix)], pages[0]["shapes"])
         else:
             raise ValueError("Unexpected chart pages")
 
@@ -86,19 +91,20 @@ def prepare(
         copy, text = print_sheet.layout(data, parts, cells, fit=bars is None)
         return copy, {}, [PageContent(text, 0, bars)]
     contents = []
-    index = 0
+    chart_parts: set[str] = set()
     for path in office_fields.slides(parts, "pptx"):
         root = ElementTree.fromstring(parts[path])
         if root.get("show") == "0":
             raise ValueError("Hidden slide")
         chart = None
+        offset = None
         if root.find(".//{*}chart") is not None:
-            index += 1
-            chart = print_charts.slide(parts, path, root, index)
+            chart = print_charts.slide(parts, path, root, chart_parts)
+            offset = len(compact(report_layout.before_chart(root)))
         contents.append(
-            PageContent(report_layout.text(root), len(root.findall(".//{*}pic")), chart)
+            PageContent(report_layout.text(root), len(root.findall(".//{*}pic")), chart, offset)
         )
-    if len([n for n in parts if re.fullmatch(r"ppt/charts/chart\d+\.xml", n)]) != index:
+    if {n for n in parts if re.fullmatch(r"ppt/charts/chart\d+\.xml", n)} != chart_parts:
         raise ValueError("Unverified chart")
     return data, {}, contents
 

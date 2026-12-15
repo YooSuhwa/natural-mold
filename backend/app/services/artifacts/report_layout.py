@@ -15,6 +15,16 @@ def text(node: Element) -> str:
     return "".join(hangul.content(t) for t in node.findall(".//{*}t")).replace("\xa0", " ")
 
 
+def before_chart(slide: Element) -> str:
+    chunks = []
+    for node in slide.iter():
+        if node.tag.endswith("}chart"):
+            return "".join(chunks)
+        if node.tag.endswith("}t"):
+            chunks.append(hangul.content(node))
+    raise ValueError("Missing chart")
+
+
 def blocks(root: Element):
     body = root.find("{*}body")
     order = []

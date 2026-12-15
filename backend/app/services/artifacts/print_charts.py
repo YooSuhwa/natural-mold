@@ -1,13 +1,16 @@
 """Check chart caches, labels and the heights of the bars drawn in a printed page."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Annotated
 from xml.etree.ElementTree import Element
 
 from defusedxml import ElementTree
 from pydantic import Field
 
+from app.schemas.document_editing import EditorInput
 from app.services.artifacts import slide_charts
 from app.services.artifacts.slide_charts import one
 
@@ -20,14 +23,27 @@ def compact(value: str) -> str:
 class Bars:
     labels: list[str]
     series: list[str]
-    values: list[list[int]]
+    values: Sequence[Sequence[int | Decimal]]
     visible_numbers: bool
     sheet: bool
     title: str
     legend: bool = True
+    horizontal: bool = False
+    number_format: str = ""
+
+    def number(self, value: int | Decimal) -> str:
+        if not self.number_format:
+            return str(value)
+        decimals = len(self.number_format.partition(".")[2])
+        separator = "," if self.number_format.startswith("#,") else ""
+        label = format(value, f"{separator}.{decimals}f")
+        if Decimal(label.replace(",", "")) != value:
+            raise ValueError("Rounded chart label")
+        return label
 
     def check(self, caption: str, shapes: list[list[float]]):
-        heights = [v for row in self.values for v in row]
+        values = [v for row in self.values for v in row]
+        heights = [float(v) for v in values]
         if min(heights) <= 0 or len(heights) < 2:
             raise ValueError("Unsupported column series")
         suffix = ""
@@ -36,24 +52,27 @@ class Bars:
                 suffix += "".join(map(str, row))
             suffix += label
         if self.visible_numbers and not self.sheet:
-            suffix += "".join(map(str, heights))
+            suffix += "".join(map(self.number, values))
         if self.legend:
             suffix += "".join(self.series)
         suffix = compact(suffix)
         title = compact(self.title)
-        body = caption.replace(",", "")
+        body = caption.replace(",", "") if self.sheet else caption
         if not body.startswith(title) or not body.endswith(suffix):
             raise ValueError("Changed printed chart labels")
         axis = body[len(title) : -len(suffix)]
         if not any(
-            axis == "".join(str(tick * step) for tick in range(count + 1))
+            axis == "".join(format(tick * step, fmt) for tick in range(count + 1))
             for step in (n * 10**i for i in range(10) for n in (1, 2, 5, 25))
             for count in range(2, 17)
             if count * step >= max(heights)
+            for fmt in ("", ",")
         ):
             raise ValueError("Unexpected chart scale")
         groups: dict[tuple[int, int], list[list[float]]] = {}
         for box in shapes:
+            if self.horizontal:
+                box = [box[1], box[0], box[3], box[2]]
             lft, bottom, right, _ = box
             groups.setdefault((round(bottom), round(right - lft)), []).append(box)
         matches = 0
@@ -77,10 +96,20 @@ def points(series: Element, field: str):
     return [one(p, "v").text or "" for p in one(series, field).findall(".//{*}pt")]
 
 
+def _values(series: Element, sheet: bool) -> list[int | Decimal]:
+    raw = points(series, "val")
+    if sheet:
+        return [int(value) for value in raw]
+    if any(not re.fullmatch(r"(?:0|[1-9]\d{0,5})(?:\.\d{1,3})?", value) for value in raw):
+        raise ValueError("Unsupported slide chart number")
+    return [Decimal(value) for value in raw]
+
+
 def columns(raw: bytes, *, sheet: bool) -> Bars:
     root = ElementTree.fromstring(raw)
     bars = one(root, "barChart")
-    if one(bars, "barDir").get("val") != "col":
+    orientation = one(bars, "barDir").get("val")
+    if orientation != "col" and (sheet or orientation != "bar"):
         raise ValueError("Unsupported chart type")
     series = bars.findall("{*}ser")
     if not 1 <= len(series) <= (2 if sheet else 1):
@@ -88,7 +117,7 @@ def columns(raw: bytes, *, sheet: bool) -> Bars:
     categories = points(series[0], "cat")
     if not 2 <= len(categories) <= 12 or any(points(s, "cat") != categories for s in series):
         raise ValueError("Changed categories")
-    values = [list(map(int, points(s, "val"))) for s in series]
+    values = [_values(s, sheet) for s in series]
     if any(len(v) != len(categories) for v in values):
         raise ValueError("Missing column")
     show = bars.findall(".//{*}showVal")
@@ -97,6 +126,11 @@ def columns(raw: bytes, *, sheet: bool) -> Bars:
     labels = bool(show and show[0].get("val") == "1")
     if sheet and not labels:
         raise ValueError("Unverified sheet labels")
+    code = ""
+    if labels and not sheet and bars.find(".//{*}numFmt") is not None:
+        code = one(bars, "numFmt").get("formatCode", "")
+        if not re.fullmatch(r"(?:#,##)?0(?:\.0{1,3})?", code):
+            raise ValueError("Unsupported chart label format")
     return Bars(
         categories,
         [one(one(s, "tx"), "v").text or "" for s in series],
@@ -105,26 +139,58 @@ def columns(raw: bytes, *, sheet: bool) -> Bars:
         sheet,
         "".join(n.text or "" for n in root.findall(".//{*}title//{*}t")),
         sheet or root.find(".//{*}legend") is not None,
+        horizontal=orientation == "bar",
+        number_format=code,
     )
 
 
+_SeriesName = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[^\x00-\x1f]+$")]
+_Categories = Annotated[
+    list[Annotated[str, Field(min_length=1, max_length=12, pattern=r"^[^\x00-\x1f]+$")]],
+    Field(min_length=2, max_length=8),
+]
+
+
 class PrintedSeries(slide_charts.SlideChart):
-    name: Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[^\x00-\x1f]+$")]
-    categories: list[
-        Annotated[str, Field(min_length=1, max_length=12, pattern=r"^[^\x00-\x1f]+$")]
-    ] = Field(min_length=2, max_length=8)
+    name: _SeriesName
+    categories: _Categories
     values: list[Annotated[int, Field(strict=True, ge=0, le=999999)]] = Field(
         min_length=2, max_length=8
     )
 
 
-def slide(parts: dict[str, bytes], path: str, root: Element, index: int) -> Bars:
+class _DecimalSeries(EditorInput):
+    name: _SeriesName
+    categories: _Categories
+    values: list[Annotated[Decimal, Field(ge=0, le=999999)]] = Field(min_length=2, max_length=8)
+
+
+def slide(parts: dict[str, bytes], path: str, root: Element, used: set[str]) -> Bars:
+    node = one(root, "chart")
     frame = one(root, "graphicFrame")
-    chart = columns(parts[f"ppt/charts/chart{index}.xml"], sheet=False)
-    model = PrintedSeries(
-        name=chart.series[0], categories=chart.labels, values=[v[0] for v in chart.values]
+    target = slide_charts.relationship(parts, path, node, "chart")
+    match = re.fullmatch(r"\.\./charts/chart([1-9][0-9]{0,8})\.xml", target)
+    name = "ppt/" + target.removeprefix("../")
+    if not match or name in used or name not in parts:
+        raise ValueError("Invalid or reused chart part")
+    index = int(match[1])
+    chart = columns(parts[name], sheet=False)
+    model = _DecimalSeries(
+        name=chart.series[0], categories=chart.labels, values=[Decimal(v[0]) for v in chart.values]
     )
-    slide_charts.verify(parts, path, frame, index, model, require_labels=chart.visible_numbers)
+    if len(set(model.categories)) != len(model.categories) or not all(model.values):
+        raise ValueError("Invalid chart categories or values")
+    slide_charts.verify(
+        parts,
+        path,
+        frame,
+        index,
+        model,
+        require_labels=chart.visible_numbers,
+        printed=True,
+        horizontal=chart.horizontal,
+    )
+    used.add(name)
     return chart
 
 

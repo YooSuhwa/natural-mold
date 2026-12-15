@@ -1,8 +1,10 @@
-"""Verify one generated column series against both its cache and its embedded sheet."""
+"""Verify a slide series against both its cache and its embedded sheet."""
 
 import io
 import re
-from typing import Annotated
+from collections.abc import Sequence
+from decimal import Decimal
+from typing import Annotated, Protocol
 from xml.etree.ElementTree import Element
 from zipfile import BadZipFile, ZipFile
 
@@ -55,22 +57,39 @@ def one(root: Element, name: str) -> Element:
     return found[0]
 
 
-def link(parts: dict[str, bytes], source: str, node: Element, kind: str, target: str):
+class ChartData(Protocol):
+    name: str
+    categories: list[str]
+
+    @property
+    def values(self) -> Sequence[int | Decimal]: ...
+
+
+def relationship(parts: dict[str, bytes], source: str, node: Element, kind: str) -> str:
     folder, name = source.rsplit("/", 1)
     links = ElementTree.fromstring(parts[f"{folder}/_rels/{name}.rels"])
     rid = node.attrib[f"{{{REL}}}id"]
     records = [
         item for item in links if item.get("Id") == rid or item.get("Type") == REL + "/" + kind
     ]
-    if len(records) != 1 or records[0].attrib != {
+    if len(records) != 1 or not rid:
+        raise ValueError("Missing or ambiguous chart relationship")
+    target = records[0].attrib["Target"]
+    if records[0].attrib != {
         "Id": rid,
         "Type": REL + "/" + kind,
         "Target": target,
     }:
         raise ValueError("Wrong chart relationship")
+    return target
 
 
-def verify_book(data: bytes, chart: SlideChart):
+def link(parts: dict[str, bytes], source: str, node: Element, kind: str, target: str):
+    if relationship(parts, source, node, kind) != target:
+        raise ValueError("Wrong chart relationship")
+
+
+def verify_book(data: bytes, chart: ChartData, *, omit_blank_corner: bool = False):
     with ZipFile(io.BytesIO(data)) as z:
         if len(z.infolist()) > 20 or sum(item.file_size for item in z.infolist()) > 131072:
             raise ValueError("Unexpected embedded workbook size")
@@ -97,6 +116,8 @@ def verify_book(data: bytes, chart: SlideChart):
             raise ValueError("Expected numeric chart cell")
         actual[key] = value
     expected = {"A1": "", "B1": chart.name}
+    if omit_blank_corner and "A1" not in actual:
+        del expected["A1"]
     for i, (label, n) in enumerate(zip(chart.categories, chart.values, strict=True), 2):
         expected[f"A{i}"] = label
         expected[f"B{i}"] = str(n)
@@ -109,19 +130,23 @@ def verify(
     slide: str,
     frame: Element,
     index: int,
-    chart: SlideChart,
+    chart: ChartData,
     *,
     require_labels: bool = True,
+    printed: bool = False,
+    horizontal: bool = False,
 ) -> None:
     path = f"ppt/charts/chart{index}.xml"
-    book = f"embeddings/Microsoft_Excel_Worksheet{index}.xlsx"
     try:
         link(parts, slide, one(frame, "chart"), "chart", f"../charts/chart{index}.xml")
         root = ElementTree.fromstring(parts[path])
-        link(parts, path, one(root, "externalData"), "package", "../" + book)
-        verify_book(parts["ppt/" + book], chart)
+        book = relationship(parts, path, one(root, "externalData"), "package")
+        short_name = printed and book == f"../embeddings/Microsoft_Excel_Sheet{index}.xlsx"
+        if not short_name and book != f"../embeddings/Microsoft_Excel_Worksheet{index}.xlsx":
+            raise ValueError("Wrong chart workbook")
+        verify_book(parts["ppt/" + book.removeprefix("../")], chart, omit_blank_corner=short_name)
         bars = one(root, "barChart")
-        if one(bars, "barDir").get("val") != "col" or (
+        if one(bars, "barDir").get("val") != ("bar" if horizontal else "col") or (
             require_labels and one(bars, "showVal").get("val") != "1"
         ):
             raise ValueError("Changed chart display")
