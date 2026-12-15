@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import {
+  appendFileSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -13,6 +14,12 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+
+export function inheritChartTextColor(source) {
+  const rule = "color: inside ? '#FFFFFF' : (ov?.color ?? '#404040'),"
+  if (source.split(rule).length !== 2) throw Error('Recheck GenOffice horizontal bar labels')
+  return source.replace(rule, rule.replace('ov?.color', 'ov?.color ?? model.defaultTextColor'))
+}
 
 export function packViewer(viewer, path) {
   if (!['word', 'slides', 'chart'].includes(viewer)) throw Error('Unknown viewer')
@@ -40,6 +47,14 @@ export function packViewer(viewer, path) {
     ])
     run('tar', ['-xf', 'src.tar'])
     if (viewer === 'chart') prepareChart(temp)
+    if (viewer === 'slides') {
+      const chart = join(temp, 'packages/pptx-render/src/build-chart.ts')
+      writeFileSync(chart, inheritChartTextColor(readFileSync(chart, 'utf8')))
+      appendFileSync(
+        join(temp, 'NOTICE'),
+        '\nMoldy changes: horizontal bar labels inherit the chart text color.\n',
+      )
+    }
     cpSync(new URL('slides', import.meta.url), join(temp, 'slides'), { recursive: true })
     run('npm', [
       'install',
@@ -132,7 +147,7 @@ export function packViewer(viewer, path) {
       join(temp, 'package.json'),
       JSON.stringify({
         name: '@moldy/document-' + viewer,
-        version: { chart: '0.14.625-3', slides: '0.14.625-2', word: '0.14.625-1' }[viewer],
+        version: { chart: '0.14.625-3', slides: '0.14.625-3', word: '0.14.625-1' }[viewer],
         license: 'Apache-2.0',
         files: [viewer + '.js', 'NOTICE', 'THIRD-PARTY-NOTICES.txt'],
         upstream: revision,

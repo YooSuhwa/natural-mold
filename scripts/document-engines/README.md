@@ -212,7 +212,7 @@ E2E_DOCUMENT_HANGUL_PDF=enabled bash scripts/run-isolated-e2e-tests.sh scripted 
 (cd "$OUT" && node "$ROOT/scripts/document-engines/pack-word.mjs" "$GENOFFICE_CHECKOUT")
 node scripts/document-engines/install-word.mjs "$OUT/moldy-document-word-0.14.625-1.tgz"
 (cd "$OUT" && node "$ROOT/scripts/document-engines/pack-slides.mjs" "$GENOFFICE_CHECKOUT")
-node scripts/document-engines/install-slides.mjs "$OUT/moldy-document-slides-0.14.625-2.tgz"
+node scripts/document-engines/install-slides.mjs "$OUT/moldy-document-slides-0.14.625-3.tgz"
 python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-word --with-slides --with-hangul-pdf
 E2E_DOCUMENT_WORD=enabled E2E_DOCUMENT_SLIDES=enabled E2E_DOCUMENT_HANGUL_PDF=enabled bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full -- e2e/document-artifact-viewers.spec.ts
 ```
@@ -375,4 +375,8 @@ python3 scripts/document-engines/record_review.py "$CANDIDATES" "$RUN" "$DECISIO
 
 ### 발표 자료를 PDF로 변환할 때 사진 확인
 
-GenOffice 0.14.625에서 사진 해독 직후 화면에 반영되기 전에 인쇄하면 사진이 빠질 수 있습니다. `print/build.sh`는 격리된 게스트를 만들 때 `slide_export.py`로 해당 버전의 인쇄 호출부 한 곳만 변경합니다. 인쇄에 쓸 모든 사진이 준비된 상태에서 변환하고, 완료한 PDF에서 본문과 사진 수, 차트 값과 막대 높이를 다시 검사합니다. 원본 자바스크립트의 SHA-256이나 호출부가 바뀌면 빌드를 중단합니다. 버전을 올릴 때 원본에 같은 문제가 남았는지 먼저 확인하고 사진 두 장과 차트가 있는 `test_print_keeps_both_photos_and_native_chart`를 실행하세요. 기존 인쇄 이미지에는 이 변경이 없으므로 이미지를 다시 빌드하고 새 ID로 검증해야 합니다.
+GenOffice 0.14.625에서 사진을 다 읽기 전에 인쇄하면 사진이 빠질 수 있습니다. `print/build.sh`는 격리된 게스트를 만들 때 `slide_export.py`로 사진이 모두 준비된 뒤 인쇄하도록 설정합니다. 완성된 PDF에서 본문과 사진 수, 차트 값과 막대 높이를 다시 검사합니다.
+
+가로 막대 바깥의 값은 각 항목에 지정한 글자색, 차트의 기본 글자색, 엔진의 기본 회색 순으로 표시합니다. 막대 안의 흰색은 유지합니다. 웹에서는 `pack-viewer.mjs`가 임시 빌드 폴더에만 이 규칙을 적용합니다. PDF에서는 앱이 실제 실행하는 `app.asar`의 `out/main/index.js`를 빌드 단계에서 수정하고 파일과 블록별 SHA-256을 갱신합니다. 각 파일의 위치와 길이는 그대로 둡니다. 슬라이드 모듈의 별도 `main/index.js`만 바꾸면 PDF에는 반영되지 않습니다.
+
+원본 해시나 대상 구문이 예상과 다르면 빌드를 중단합니다. 버전을 올릴 때는 원본에 같은 문제가 남았는지 확인하고 웹 패키지와 인쇄 이미지를 함께 다시 만드세요. 새 이미지로 `test_print_keeps_both_photos_and_native_chart`를 실행하고 어두운 배경의 가로 막대 차트에서 웹과 PDF의 숫자 색을 모두 비교하세요.
