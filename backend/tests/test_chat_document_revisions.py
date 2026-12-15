@@ -237,6 +237,35 @@ async def test_illustrated_report_can_be_inspected_before_requested_page_is_sele
         edits.engine(report)
 
 
+def test_only_offer_unique_rendered_standalone_text_without_reindexing_cells():
+    from defusedxml import ElementTree
+
+    from app.services.artifacts.hangul_text import body_fields
+
+    root = ElementTree.fromstring(
+        "<s><p><run><t>주: 많은 순</t></run></p>"
+        "<p><run><t>주: </t></run><run><t>적은 순</t></run></p>"
+        "<p><run><t>다른 쪽</t></run></p><p><run><t>&lt;표 1&gt; 인원</t></run></p></s>"
+    )
+    text = {"paragraph": 0, "page": 3, "text": "주: 많은 순"}
+    body = [
+        text,
+        {"paragraph": 1, "page": 3, "text": "주: 적은 순"},
+        {"paragraph": 2, "page": 3, "text": "다른 내용"},
+        {"paragraph": 3, "page": 3, "text": "<표 1> 인원"},
+    ]
+    [field] = body_fields(root, [{"body": body}], 629)
+    assert (field["index"], field["role"], field["page"], field["value"]) == (
+        629,
+        "body",
+        3,
+        text["text"],
+    )
+    assert not body_fields(root, [{"body": [text, {**text, "page": 4}]}], 629)
+    assert not body_fields(root, [{"body": [text]}], 2000)
+    assert not body_fields(root, [{"paragraphs": [text]}], 629)
+
+
 def test_caption_requires_rendered_text_match_in_single_run():
     from defusedxml import ElementTree
 
@@ -433,6 +462,40 @@ async def test_title_growth_needs_a_render_check_before_saving(monkeypatch):
         await edits.apply(item, b"original", body)
     renderer.assert_awaited_once()
     verify.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_even_equal_length_body_edits_need_a_verified_page(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+    from uuid import uuid4
+
+    from app.models.conversation_artifact import ConversationArtifact
+    from app.services.artifacts import structured_edits as edits
+
+    field = {
+        "index": 629,
+        "value": "주: 많은 순",
+        "kind": "paragraph",
+        "page": 3,
+        "paragraph": 21,
+        "role": "body",
+        "limit": 256,
+    }
+    monkeypatch.setattr(edits, "read", AsyncMock(return_value=[field]))
+    renderer = AsyncMock(return_value=b"reopened")
+    monkeypatch.setattr(edits.document_engine, "run", renderer)
+    monkeypatch.setattr(edits.hangul, "check_edit", Mock())
+    request = edits.Request(
+        base_version_id=uuid4(),
+        base_sha256="a" * 64,
+        request_id=uuid4(),
+        changes=[edits.FieldEdit(index=629, before="주: 많은 순", after="주: 적은 순")],
+    )
+    await edits.apply(ConversationArtifact(extension="hwpx"), b"original", request)
+    args = renderer.await_args
+    assert args is not None and args.args[0] == "checked_edit"
+    [change] = args.kwargs["changes"]
+    assert (change["role"], change["page"], change["paragraph"]) == ("body", 3, 21)
 
 
 @pytest.mark.asyncio

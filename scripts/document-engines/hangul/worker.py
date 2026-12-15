@@ -24,7 +24,7 @@ def edit(changes, *, checked=False):
         xml = etree.fromstring(src.read("Contents/section0.xml"), parser=parser)
         cells = xml.findall(".//{*}tc")
         prose = [change for change in changes if change.get("kind") == "paragraph"]
-        layout = [change for change in prose if change.get("role") == "caption"]
+        layout = [change for change in prose if change.get("role") in {"caption", "body"}]
         if len(prose) > len(layout):
             Path("check-report").touch()
             Path("report-edits.json").write_text(json.dumps(prose))

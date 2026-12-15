@@ -1,5 +1,6 @@
-"""Read the visible paragraphs of a three-page studio report without flattening objects."""
+"""Match visible paragraphs to the original single-run text without flattening objects."""
 
+from collections import Counter
 from xml.etree.ElementTree import Element
 
 
@@ -80,19 +81,32 @@ def report_fields(root: Element, geometry: list[dict], start: int) -> list[dict]
 
 
 def caption_fields(root: Element, geometry: list[dict], start: int) -> list[dict]:
+    return _standalone(root, geometry[0].get("captions", []), start, "caption", 120)
+
+
+def body_fields(root: Element, geometry: list[dict], start: int) -> list[dict]:
+    if not geometry or geometry[0].get("paragraphs") or start >= 2000:
+        return []
+    body = _standalone(root, geometry[0].get("body", []), start, "body", 256)
+    return body if len(body) <= 2000 - start else []
+
+
+def _standalone(root: Element, labels: list[dict], start: int, role: str, limit: int) -> list[dict]:
     nodes = root.findall("{*}p")
+    occurrences = Counter(label["paragraph"] for label in labels)
     result = []
-    for label in geometry[0].get("captions", []):
+    for label in labels:
         index = label["paragraph"]
         value = label["text"]
-        if not 0 <= index < len(nodes) or not 1 <= label["page"] <= 50:
+        if occurrences[index] != 1 or not 0 <= index < len(nodes) or not 1 <= label["page"] <= 50:
             continue
         p = nodes[index]
         t = p.find("{*}run/{*}t")
-        if t is None or len(p) != 1 or len(p[0]) != 1 or len(value) > 120:
+        if t is None or len(p) != 1 or len(p[0]) != 1 or len(value) > limit:
             continue
         if (
-            not value.startswith("<표 ")
+            not value.strip()
+            or value.startswith("<표 ") != (role == "caption")
             or not all(c.tag.endswith(("}nbSpace", "}fwSpace")) for c in t)
             or content(t) != value
         ):
@@ -103,9 +117,9 @@ def caption_fields(root: Element, geometry: list[dict], start: int) -> list[dict
                 "index": start + len(result),
                 "paragraph": index,
                 "page": label["page"],
-                "role": "caption",
+                "role": role,
                 "value": value,
-                "limit": 120,
+                "limit": limit,
             }
         )
     return result

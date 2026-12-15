@@ -113,7 +113,7 @@ async def inspect_bytes(
 
 async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> bytes:
     indexed = {f["index"]: f for f in await read(artifact, data)}
-    check_growth = False
+    check_layout = False
     for change in body.changes:
         field = indexed.get(change.index)
         if field is None or field["value"] != change.before:
@@ -125,6 +125,8 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
         if field["kind"] == "slide" and len(change.after) > len(change.before):
             raise HTTPException(422, "SLIDE_TEXT_OVERFLOW")
         label = field.get("role") == "caption"
+        if field.get("role") == "body":
+            check_layout = True
         if field["kind"] == "paragraph" and (
             not change.after.strip()
             or change.after.strip() != change.after
@@ -134,7 +136,7 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
         if "cell_paragraph" in field and not change.after.strip():
             raise HTTPException(422, "CELL_TOO_LONG")
         if (label or "cell_paragraph" in field) and len(change.after) > len(change.before):
-            check_growth = True
+            check_layout = True
         if field["kind"] == "cell" and len(change.after) > 45:
             raise HTTPException(422, "CELL_TOO_LONG")
     changes = [c.model_dump(exclude_none=True) for c in body.changes]
@@ -172,10 +174,10 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
                 change.update(kind="alignment", table=field["table"])
             elif field["kind"] == "paragraph":
                 change.update(kind="paragraph", paragraph=field["paragraph"], page=field["page"])
-                if field.get("role") == "caption":
-                    change.update(role="caption")
+                if field.get("role") in {"caption", "body"}:
+                    change.update(role=field["role"])
         changes = await asyncio.to_thread(hangul.with_styles, data, changes)
-        action = "checked_edit" if check_growth else "edit"
+        action = "checked_edit" if check_layout else "edit"
         after = await document_engine.run(action, "hwpx", "hwpx", data, changes=changes)
         await asyncio.to_thread(hangul.check_edit, data, after, changes)
     except (ValueError, IndexError, KeyError) as exc:

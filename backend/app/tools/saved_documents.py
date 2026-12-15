@@ -62,6 +62,8 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
         total row change kind=total from off to on. For HWPX 행 정렬 supply only sort with
         page, table, column (header text) and order (ascending or descending). Never sort
         by rewriting individual cells. Save only changes the user explicitly requested.
+        If a note outside a sorted table still describes the old order, mention that
+        separately. Only edit the note when asked and after inspecting its saved version.
         When several annotations address one file, submit the requested updates together
         in one revision. Preserve the parts outside the selections. Never guess ambiguous targets.
         A local revision keeps the previous version. Do not ask for redundant confirmation.

@@ -31,7 +31,7 @@ export type Field = {
   | {
       kind: 'paragraph'
       page: number
-      role: 'headline' | 'summary' | 'insight' | 'decision'
+      role: 'headline' | 'summary' | 'insight' | 'decision' | 'caption' | 'body'
       limit: number
     }
   | { kind: 'pdf'; page: number }

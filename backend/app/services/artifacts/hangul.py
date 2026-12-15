@@ -150,7 +150,8 @@ def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
         prose = captions
     start = index + len(controls) + len(prose)
     extras = [{**f, "index": start + i} for i, f in enumerate(paragraphs)]
-    return controls + prose + items + extras
+    body = hangul_text.body_fields(root, pages, start + len(extras)) if pages and locations else []
+    return controls + prose + body + items + extras
 
 
 def require_plain_grid(data: bytes, number: int, fields: list[dict]) -> None:

@@ -40,6 +40,8 @@ async def test_generate_then_edit_one_cell(client, monkeypatch, tmp_path):
     assert targets.status_code == 200, targets.text
     fields = targets.json()["fields"]
     assert [i["value"] for i in fields][-4:] == body["rows"][-1]
+    assert [i["index"] for i in fields if i["kind"] == "cell"] == list(range(16))
+    assert len({i["index"] for i in fields}) == len(fields)
     req = {
         "request_id": str(uuid.uuid4()),
         "base_sha256": base["sha256"],

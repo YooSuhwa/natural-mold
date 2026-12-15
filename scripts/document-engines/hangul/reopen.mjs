@@ -101,6 +101,9 @@ function inspect(path, exportHwp=false) {
         const labels = [...paragraphs.values()].filter(item =>
           item.page && /^<표 [0-9]+> /.test(item.text) && item.text.length <= 120)
         if (labels.length && labels.length <= 100) tables[0].captions = labels
+        const body = [...paragraphs.values()].filter(item =>
+          item.page && item.text.trim() && !item.text.startsWith('<표 '))
+        if (body.length && body.length <= 256) tables[0].body = body
       }
       writeFileSync('tables.json', JSON.stringify(tables))
     }
