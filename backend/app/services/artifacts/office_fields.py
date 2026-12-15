@@ -11,7 +11,7 @@ from xml.sax.saxutils import escape
 from defusedxml import ElementTree
 from lxml import etree
 
-from app.services.artifacts import office_checks, slide_pictures
+from app.services.artifacts import office_checks, sheet_dates, slide_pictures
 
 TEXT = re.compile(rb"<(\w+):t(?:\s+[^<>]*)?>([^<]*)</\1:t>")
 INTEGER = re.compile(r"-?(0|[1-9][0-9]{0,11})")
@@ -178,22 +178,22 @@ def verify_sheet(before: bytes, after: bytes, changes: list[dict]) -> bytes:
         raise ValueError("Invalid Excel document") from exc
 
 
-def refresh_ratios(
+def refresh_unchanged_caches(
     parts: dict, values: dict[str, str], formulas: dict[str, str], changes: list[dict]
 ) -> bool:
-    """GenOffice may retain the original cached ratio after a direct input edit."""
+    """Recompute dependent cells only when the engine left their verified old caches intact."""
     changed = {c["address"]: c["after"] for c in changes}
     inputs = {**values, **changed}
     affected = set(changed)
     eligible = {}
     for cell in office_checks.calculation_order(formulas):
-        operation, refs = office_checks.operands(formulas[cell])
+        _, refs = office_checks.operands(formulas[cell])
         if affected.isdisjoint(refs):
             continue
         expected = str(office_checks.evaluate(formulas[cell], inputs))
         inputs[cell] = expected
         affected.add(cell)
-        if operation in {"/", "ratio"}:
+        if expected != values[cell]:
             eligible[cell] = formulas[cell]
     if not eligible:
         return False
@@ -217,7 +217,7 @@ def refresh_ratios(
 
 def checked_sheet_edit(a: dict, b: dict, changes: list[dict], after: bytes) -> bytes:
     name, values, formulas = office_checks.sheet_values(a)
-    updated = refresh_ratios(b, values, formulas, changes)
+    updated = refresh_unchanged_caches(b, values, formulas, changes)
     new_name, new_values, new_formulas = office_checks.sheet_values(b)
     for c in changes:
         if values[c["address"]] != c["before"] or c["address"] in formulas:
@@ -277,6 +277,7 @@ def sheet_context(data: bytes) -> dict:
             k: v[:160]
             for k, v in values.items()
             if v and k not in formulas and not INTEGER.fullmatch(v)
-        },
+        }
+        | sheet_dates.date_labels(parts, values),
         "calculated": {k: {"formula": f, "value": values[k]} for k, f in formulas.items()},
     }

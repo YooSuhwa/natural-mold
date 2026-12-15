@@ -326,8 +326,10 @@ async def create(
     )
     if not job.review:
         if stats and stats.get("uncached"):
+            issues = calculated.formula_issues(office_checks.read_package(data))
+            detail = f"지원하지 않는 수식이 있는 셀은 {', '.join(issues)}입니다. " if issues else ""
             raise SourceError(
-                "수식 결과가 비어 있습니다. 단일 시트에서 숫자를 셀에 두고 "
+                detail + "수식 결과가 비어 있습니다. 단일 시트에서 숫자를 셀에 두고 "
                 "C7*D7, SUM(E7:E9), IFERROR(E7/$E$10,0) 형태를 사용하세요. "
                 "계산 엔진이나 폴더를 검색할 필요가 없습니다."
             )

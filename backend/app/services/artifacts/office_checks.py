@@ -11,6 +11,7 @@ from xml.etree.ElementTree import Element
 from defusedxml import ElementTree
 
 from app.schemas.document_editing import MAX_EDIT_BYTES
+from app.services.artifacts import sheet_conditions
 
 MAIN = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml"}
 
@@ -74,17 +75,17 @@ def cell_reference(expr: str) -> bool:
     return bool(re.fullmatch(r"[A-Z]{1,3}[1-9]\d{0,5}", expr))
 
 
-_REF = r"\$?[A-Z]{1,3}\$?[1-9][0-9]{0,5}"
+_REF = sheet_conditions.REF
 
 
 def operands(expr: str) -> tuple[str, list[str]]:
-    if len(expr) > 128:
+    if len(expr) > 256:
         raise ValueError("Unsupported formula")
     if re.fullmatch(_REF, expr):
         return "ref", [expr.replace("$", "")]
     if match := re.fullmatch(rf"SUM\(({_REF}:{_REF})\)", expr):
         return "sum", addresses(match[1])
-    if match := re.fullmatch(rf"({_REF})([*/])({_REF})", expr):
+    if match := re.fullmatch(rf"({_REF})([*/+-])({_REF})", expr):
         return match[2], [match[i].replace("$", "") for i in (1, 3)]
     if match := re.fullmatch(rf"IFERROR\(({_REF})/({_REF}),0\)", expr):
         return "ratio", [match[i].replace("$", "") for i in (1, 2)]
@@ -92,6 +93,10 @@ def operands(expr: str) -> tuple[str, list[str]]:
         guard, numerator, denominator = (ref.replace("$", "") for ref in match.groups())
         if guard == denominator:
             return "ratio", [numerator, denominator]
+    if expr.startswith("IF("):
+        return "label", sheet_conditions.classify(expr)[0]
+    if match := sheet_conditions.COUNT.fullmatch(expr):
+        return "countif", addresses(match[1])
     raise ValueError("Unsupported formula")
 
 
@@ -109,14 +114,22 @@ def calculation_order(formulas: dict[str, str]) -> list[str]:
     return list(TopologicalSorter(dependencies).static_order())
 
 
-def evaluate(formula: str, values: dict[str, str]) -> Decimal:
+def evaluate(formula: str, values: dict[str, str]) -> Decimal | str:
     operation, refs = operands(formula)
     if operation == "sum":
         return sum((number(values[a]) for a in refs), Decimal(0))
+    if operation == "label":
+        return sheet_conditions.classify(formula, values, number)[1]
+    if operation == "countif":
+        return sheet_conditions.count(formula, refs, values, number)
     first = number(values[refs[0]])
     if operation == "ref":
         return first
     second = number(values[refs[1]])
+    if operation == "+":
+        return first + second
+    if operation == "-":
+        return first - second
     if operation == "*":
         return first * second
     if second:
@@ -130,6 +143,8 @@ def matches_cache(
     value: str, formula: str, known: dict[str, str], formulas: dict[str, str]
 ) -> bool:
     expected = evaluate(formula, known)
+    if isinstance(expected, str):
+        return value == expected
     actual = number(value)
     if actual == expected:
         return True
@@ -149,11 +164,13 @@ def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str
     cells = ElementTree.fromstring(parts["xl/worksheets/sheet1.xml"]).findall(".//{*}c")
     values = {}
     formulas = {}
+    string_results = set()
     if len(cells) > 10000:
         raise ValueError("Sheet too large")
     for c in cells:
         addr = c.attrib["r"]
-        if addr in values or c.get("t", "n") not in {"inlineStr", "n"}:
+        cell_type = c.get("t", "n")
+        if addr in values or cell_type not in {"inlineStr", "str", "n"}:
             raise ValueError("Unsupported cell")
         values[addr] = (
             "".join(t.text or "" for t in c.findall(".//{*}t"))
@@ -161,9 +178,17 @@ def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str
             else c.findtext("{*}v") or ""
         )
         if (f := c.find("{*}f")) is not None:
+            if f.attrib or cell_type == "inlineStr":
+                raise ValueError("Unsupported formula")
             formulas[addr] = f.text or ""
+            if cell_type == "str":
+                string_results.add(addr)
+        elif cell_type == "str":
+            raise ValueError("Unsupported cell")
     known = {k: v for k, v in values.items() if k not in formulas}
     for addr in calculation_order(formulas):
+        if (addr in string_results) != (operands(formulas[addr])[0] == "label"):
+            raise ValueError("Incorrect formula result type")
         if not matches_cache(values[addr], formulas[addr], known, formulas):
             raise ValueError("Stale formula")
         known[addr] = values[addr]

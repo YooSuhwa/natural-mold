@@ -1,0 +1,155 @@
+import io
+from zipfile import ZipFile
+
+import pytest
+from defusedxml import ElementTree
+
+from app.services.artifacts import office_checks, office_fields
+from app.services.document_studio import authored, calculated
+
+XML = "xl/worksheets/sheet1.xml"
+
+
+def reservation_sheet(extra="", *, actual=74, delta=0):
+    labels = (
+        'IF(ABS(E6)&lt;=2,"A 최적",IF(ABS(E6)&lt;=5,"B 양호",'
+        'IF(ABS(E6)&lt;=8,"C 보통","D 비권장")))'
+    )
+    cells = f"""
+    <c r="B2"><v>120</v></c>
+    <c r="C2"><v>{actual}</v></c>
+    <c r="D2"><f>B2-C2</f><v/></c>
+    <c r="E2"><f>IFERROR(C2/B2,0)</f><v/></c>
+    <c r="F2"><f>IF($E2&gt;=85%,"높음","보통")</f><v/></c>
+    <c r="G2"><f>G3+G4</f><v/></c>
+    <c r="G3"><v>14</v></c><c r="G4"><v>5</v></c>
+    <c r="C6" s="1"><v>{46395 + delta}</v></c>
+    <c r="D6" s="1"><v>46395</v></c>
+    <c r="E6"><f>C6-J6</f><v/></c>
+    <c r="J6" s="1"><v>46395</v></c>
+    <c r="F6"><f>{labels}</f><v/></c>
+    <c r="F7" t="inlineStr"><is><t>A 최적</t></is></c>
+    <c r="F8"><f>COUNTIF($F$6:$F$7,"a*")</f><v/></c>
+    <c r="G8"><f>COUNTIF(E2:E2,"&gt;=0.7")</f><v/></c>
+    {extra}"""
+    stream = io.BytesIO()
+    with ZipFile(stream, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types></Types>")
+        z.writestr("_rels/.rels", "<Relationships></Relationships>")
+        z.writestr("xl/workbook.xml", '<workbook><sheet name="예약"/></workbook>')
+        z.writestr(
+            "xl/styles.xml",
+            "<styleSheet><numFmts>"
+            '<numFmt numFmtId="164" formatCode="[$-412]yyyy-mm-dd (aaa)"/></numFmts>'
+            '<cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>',
+        )
+        z.writestr(XML, f"<sheetData>{cells}</sheetData>")
+    return stream.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("delta", "grade", "count"),
+    [(0, "A 최적", "2"), (-3, "B 양호", "1"), (7, "C 보통", "1"), (-9, "D 비권장", "1")],
+)
+def test_calculate_and_reopen_sheet_with_dates_and_classification(delta, grade, count):
+    data, stats = authored.inspect(reservation_sheet(delta=delta), "xlsx")
+    assert stats["uncached"] == 0
+    parts = office_checks.check_office(data, "xlsx")
+    _, values, expressions = office_checks.sheet_values(parts)
+    assert (values["D2"], values["G2"], values["F2"]) == ("46", "19", "보통")
+    assert (values["E6"], values["F6"], values["F8"], values["G8"]) == (
+        str(delta),
+        grade,
+        count,
+        "0",
+    )
+    assert len(expressions) == 8
+    grade_cell = ElementTree.fromstring(parts[XML]).find(".//{*}c[@r='F6']")
+    assert grade_cell is not None and grade_cell.get("t") == "str"
+    assert calculated.populate(data, parts) == data
+    assert office_fields.sheet_context(data)["labels"]["D6"] == "2027-01-08"
+    assert office_fields.sheet_context(data)["calculated"]["F6"]["value"] == grade
+
+
+def test_validate_only_the_declared_edit_and_reject_incorrect_text_cache():
+    a, _ = authored.inspect(reservation_sheet(), "xlsx")
+    b, _ = authored.inspect(reservation_sheet(actual=108), "xlsx")
+    change = [{"address": "C2", "before": "74", "after": "108"}]
+    result = office_fields.verify_sheet(a, b, change)
+    parts = office_checks.check_office(result, "xlsx")
+    values = office_checks.sheet_values(parts)[1]
+    assert (values["D2"], values["F2"], values["G8"]) == ("12", "높음", "1")
+    stale = parts[XML]
+    with pytest.raises(ValueError, match="Stale formula"):
+        office_checks.sheet_values({**parts, XML: stale.replace(b"<v>1</v>", b"<v>0</v>")})
+    with pytest.raises(ValueError, match="Stale formula"):
+        office_checks.sheet_values(
+            {**parts, XML: parts[XML].replace("<v>높음</v>".encode(), "<v>보통</v>".encode())}
+        )
+
+
+def test_invalid_formula_diagnostics_identify_all_problem_cells_without_echoing_text():
+    extra = (
+        '<c r="A9"><f>INDIRECT("private")</f></c><c r="A10"><f>WEBSERVICE("private")</f><v/></c>'
+    )
+    package = office_checks.read_package(reservation_sheet(extra))
+    diagnostic = calculated.formula_issues(package)
+    assert diagnostic == ["A9", "A10"]
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        'IF(A1=2,"1",WEBSERVICE("x"))',
+        'IF(ABS(A1=0,"A","B")',
+        'IF(A1)=2,"x","y")',
+        'COUNTIF(A1:B3,"a*")',
+        'COUNTIF(A1:A2,"*a*b*")',
+        "A1+[book.xlsx]B1",
+        "IF(A1=0,0,C1/B1)",
+        "IF(B1=0,0,C1/B1)+C2",
+    ],
+)
+def test_rejects_unchecked_formula_parts(expr):
+    with pytest.raises(ValueError, match="Unsupported"):
+        office_checks.operands(expr)
+
+
+def test_recompute_only_unchanged_date_and_grade_caches_in_a_partial_engine_result():
+    from app.services.artifacts import document_properties
+
+    original, _ = authored.inspect(reservation_sheet(), "xlsx")
+    edited, _ = authored.inspect(reservation_sheet(delta=4), "xlsx")
+    change = [{"address": "C6", "before": "46395", "after": "46399"}]
+    xml = office_checks.read_package(edited)[XML]
+    retained = xml.replace(b"<v>4</v>", b"<v>0</v>").replace(
+        "<v>B 양호</v>".encode(), "<v>A 최적</v>".encode()
+    )
+    proposed = document_properties.replace_parts(edited, {XML: retained})
+    verified = office_fields.verify_sheet(original, proposed, change)
+    values = office_checks.sheet_values(office_checks.check_office(verified, "xlsx"))[1]
+    assert (values["E6"], values["F6"], values["F8"]) == ("4", "B 양호", "1")
+    wrong = retained.replace("<v>A 최적</v>".encode(), "<v>C 보통</v>".encode())
+    with pytest.raises(ValueError, match="Stale formula"):
+        office_fields.verify_sheet(
+            original, document_properties.replace_parts(edited, {XML: wrong}), change
+        )
+
+
+@pytest.mark.parametrize(
+    ("epoch", "serial", "expected"),
+    [
+        ("false", "59", "1900-02-28"),
+        ("0", "60", None),
+        ("0", "61", "1900-03-01"),
+        ("1", "0", "1904-01-01"),
+        ("true", "1", "1904-01-02"),
+        ("0", "9999999", None),
+    ],
+)
+def test_date_labels_respect_epoch_and_skip_non_calendar_days(epoch, serial, expected):
+    from app.services.artifacts.sheet_dates import date_labels
+
+    parts = office_checks.read_package(reservation_sheet())
+    parts["xl/workbook.xml"] = f'<workbook><workbookPr date1904="{epoch}"/></workbook>'.encode()
+    assert date_labels(parts, {"D6": serial, "B2": "46395"}).get("D6") == expected

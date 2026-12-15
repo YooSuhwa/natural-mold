@@ -2,6 +2,7 @@
 
 from decimal import DecimalException
 
+from defusedxml import ElementTree
 from lxml import etree
 
 from app.services.artifacts import document_properties, office_checks
@@ -45,6 +46,30 @@ def chart_caches(raw: bytes, name: str, values: dict[str, str]) -> bytes:
     return etree.tostring(chart, encoding="utf-8") if changed else raw
 
 
+def formula_issues(parts: dict[str, bytes]) -> list[str]:
+    """Report safe cell coordinates, without echoing model-written expressions."""
+    if "xl/worksheets/sheet1.xml" not in parts:
+        return []
+    root = ElementTree.fromstring(parts["xl/worksheets/sheet1.xml"])
+    issues = []
+    budget = 100000
+    for i, cell in enumerate(root.iterfind(".//{*}c")):
+        if i >= 10000 or budget <= 0:
+            break
+        address = cell.get("r", "")
+        expr = cell.find("{*}f")
+        if expr is None or not office_checks.cell_reference(address):
+            continue
+        try:
+            _, refs = office_checks.operands(expr.text or "")
+            budget -= len(refs)
+        except ValueError:
+            issues.append(address)
+            if len(issues) == 12:
+                break
+    return issues
+
+
 def populate(data: bytes, parts: dict[str, bytes]) -> bytes:
     path = "xl/worksheets/sheet1.xml"
     if path not in parts or any(n.startswith("_xmlsignatures/") for n in parts):
@@ -64,8 +89,11 @@ def populate(data: bytes, parts: dict[str, bytes]) -> bytes:
             addr = str(cell.attrib["r"])
             if addr in known or addr in expressions:
                 return data
-            if cell.get("t", "n") != "n":
+            if cell.get("t") == "inlineStr":
+                known[addr] = "".join(t.text or "" for t in cell.findall(".//{*}t"))
                 continue
+            if cell.get("t", "n") not in {"n", "str"}:
+                return data
             formula = cell.find("{*}f")
             if formula is None:
                 known[addr] = cell.findtext("{*}v") or ""
@@ -81,7 +109,10 @@ def populate(data: bytes, parts: dict[str, bytes]) -> bytes:
             if v is None:
                 v = etree.SubElement(cell, cell.tag[:-1] + "v")
             if not v.text:
-                v.text = str(office_checks.evaluate(expr, known))
+                result = office_checks.evaluate(expr, known)
+                if isinstance(result, str):
+                    cell.set("t", "str")
+                v.text = str(result)
                 changed = True
             known[addr] = v.text
         updates = {path: etree.tostring(root, encoding="utf-8")} if changed else {}
