@@ -16,7 +16,13 @@ from app.authz.private_actor import require_private_actor
 from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
 from app.models.conversation_run import ConversationRun
 from app.schemas.document_editing import EditorInput
-from app.services.artifacts import conversions, document_order, proposals, structured_edits
+from app.services.artifacts import (
+    conversions,
+    document_order,
+    file_proposals,
+    proposals,
+    structured_edits,
+)
 
 Format = Literal["xlsx", "hwpx", "pptx", "docx"]
 
@@ -76,6 +82,16 @@ async def active(db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, run: uuid.UU
     raise ValueError("Not the calling user's active chat")
 
 
+def _external_notes(cid: uuid.UUID, refs: list) -> list:
+    return [
+        ref
+        for ref in refs
+        if ref.get("annotation_scope")
+        and ref.get("source_conversation") != str(cid)
+        and ref.get("document_kind") == "artifact"
+    ]
+
+
 async def find_one(
     db: AsyncSession,
     ctx: OrgContext,
@@ -86,6 +102,8 @@ async def find_one(
     *,
     verify_run: uuid.UUID | None = None,
 ):
+    if _external_notes(cid, refs):
+        raise ValueError("No unique document in this chat")
     stmt = select(ConversationArtifact).where(
         private_artifact_predicate(ctx),
         ConversationArtifact.conversation_id == cid,
@@ -131,24 +149,56 @@ async def inspect(
     metadata_only: bool = False,
 ):
     refs = await active(db, ctx, cid, run)
-    item = await find_one(db, ctx, cid, refs, fmt, name, verify_run=run)
-    if not item.current_version_id:
-        raise ValueError
-    if metadata_only:
-        base = await proposals.version(db, item, item.current_version_id)
-        return json.dumps(
-            {
-                "filename": item.display_name,
-                "version_id": str(base.id),
-                "version": base.version_number,
-                "pdf": "pdf" in conversions.targets(fmt),
-            },
-            ensure_ascii=False,
+    notes = _external_notes(cid, refs)
+    if notes:
+        if len(notes) != 1 or sum(bool(ref.get("annotation_scope")) for ref in refs) != 1:
+            raise ValueError("Ambiguous document selection")
+        selected = notes[0]
+        item = await proposals.source(db, ctx, uuid.UUID(selected["source_id"]))
+        if (
+            str(item.conversation_id) != selected.get("source_conversation")
+            or item.extension != fmt
+            or (name and name != selected.get("filename"))
+            or selected.get("edit_target_id")
+        ):
+            raise ValueError("Document selection mismatch")
+        base = await proposals.version(db, item, uuid.UUID(selected["id"]))
+        if base.sha256 != selected.get(
+            "content_sha256"
+        ) or not base.original_filename.lower().endswith("." + fmt):
+            raise ValueError("Document version mismatch")
+        structured_edits.engine(item, version_size=base.size_bytes)
+        identity = {
+            "filename": selected["filename"],
+            "version_id": str(base.id),
+            "version": base.version_number,
+            "editable": False,
+            "pdf": False,
+            "source": "selected_version",
+        }
+        if metadata_only:
+            return json.dumps(identity, ensure_ascii=False)
+        raw = await file_proposals.read_verified_version(item, base, selected["content_sha256"])
+        result = await structured_edits.inspect_bytes(
+            item, raw, include_sheet_context=fmt == "xlsx"
         )
-    result = await structured_edits.targets(
-        db, ctx, item.id, item.current_version_id, include_sheet_context=fmt == "xlsx"
-    )
-    base = await proposals.version(db, item, item.current_version_id)
+    else:
+        item = await find_one(db, ctx, cid, refs, fmt, name, verify_run=run)
+        if not item.current_version_id:
+            raise ValueError
+        base = await proposals.version(db, item, item.current_version_id)
+        identity = {
+            "filename": item.display_name,
+            "version_id": str(base.id),
+            "version": base.version_number,
+        }
+        if metadata_only:
+            return json.dumps(
+                {**identity, "pdf": "pdf" in conversions.targets(fmt)}, ensure_ascii=False
+            )
+        result = await structured_edits.targets(
+            db, ctx, item.id, item.current_version_id, include_sheet_context=fmt == "xlsx"
+        )
     fields = [
         f
         for f in result["fields"]
@@ -157,12 +207,7 @@ async def inspect(
     ]
     if not fields:
         return "이 쪽에는 안전하게 수정할 수 있는 항목이 없습니다."
-    data = {
-        "filename": item.display_name,
-        "version_id": str(base.id),
-        "version": base.version_number,
-        "fields": fields,
-    }
+    data = {**identity, "fields": fields}
     if result.get("read_only"):
         data["read_only"] = result["read_only"]
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))

@@ -53,11 +53,12 @@ def edit_limit(ext: str | None) -> int:
     return MAX_EDIT_BYTES if ext in {"hwpx", "pptx", "docx", "xlsx"} else 4 * 1024**2
 
 
-def engine(artifact: ConversationArtifact) -> str:
+def engine(artifact: ConversationArtifact, *, version_size: int | None = None) -> str:
     ext = artifact.extension or ""
     if ext not in {"hwpx", "docx", "pptx", "xlsx", "pdf"} or not document_engine.enabled(ext):
         raise HTTPException(503, "DOCUMENT_ENGINE_UNAVAILABLE")
-    if artifact.size_bytes > edit_limit(ext):
+    size = artifact.size_bytes if version_size is None else version_size
+    if size > edit_limit(ext):
         raise HTTPException(413, "DOCUMENT_TOO_LARGE")
     return document_engine.image(ext)
 
@@ -97,7 +98,14 @@ async def targets(
     item = await proposals.source(db, context, artifact_id)
     engine(item)
     base = await file_proposals.read_base(db, item, version_id, item.sha256)
-    result = {"version_id": version_id, "sha256": item.sha256, "fields": await read(item, base)}
+    result = await inspect_bytes(item, base, include_sheet_context=include_sheet_context)
+    return {"version_id": version_id, "sha256": item.sha256, **result}
+
+
+async def inspect_bytes(
+    item: ConversationArtifact, base: bytes, *, include_sheet_context: bool
+) -> dict:
+    result: dict = {"fields": await read(item, base)}
     if include_sheet_context and item.extension == "xlsx":
         result["read_only"] = await asyncio.to_thread(office_fields.sheet_context, base)
     return result

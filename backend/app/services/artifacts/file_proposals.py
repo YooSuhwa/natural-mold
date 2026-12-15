@@ -12,7 +12,7 @@ from sqlalchemy.orm import undefer
 
 from app.authz.org_context import OrgContext
 from app.error_codes import file_not_found
-from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
+from app.models.conversation_artifact import ArtifactProposal, ArtifactVersion, ConversationArtifact
 from app.models.document_editing import DocumentEditSession
 from app.schemas.document_editing import DirectEdit
 from app.services.artifact_storage import get_artifact_storage_backend
@@ -26,6 +26,14 @@ async def read_base(
         raise HTTPException(409, "VERSION_CONFLICT")
     base = await proposals.version(db, artifact, version_id)
     if base.sha256 != expected or base.size_bytes != artifact.size_bytes:
+        raise HTTPException(409, "VERSION_CONFLICT")
+    return await read_verified_version(artifact, base, expected)
+
+
+async def read_verified_version(
+    artifact: ConversationArtifact, base: ArtifactVersion, expected: str
+) -> bytes:
+    if artifact.id != base.artifact_id or base.sha256 != expected:
         raise HTTPException(409, "VERSION_CONFLICT")
     try:
         path = await get_artifact_storage_backend().local_path(
