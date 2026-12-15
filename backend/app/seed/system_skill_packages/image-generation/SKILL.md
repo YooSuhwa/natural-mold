@@ -1,7 +1,7 @@
 ---
 name: image-generation
 description: Use for imagegen requests to create, edit or make variations of an image, illustration, thumbnail, logo, icon, scene, product mockup, or visual concept from text.
-version: 0.4.0
+version: 0.4.1
 ---
 
 # Image Generation

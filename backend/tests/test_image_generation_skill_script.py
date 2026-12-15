@@ -58,6 +58,7 @@ def test_generate_image_uses_images_generations_for_gpt_image_model(
         }
 
     monkeypatch.setattr(module, "_post_json", fake_post_json)
+    monkeypatch.setattr(module.time, "time_ns", lambda: 1797311016357889000)
 
     result = module.generate_image(
         prompt="A small teal robot icon",
@@ -69,6 +70,8 @@ def test_generate_image_uses_images_generations_for_gpt_image_model(
     output_path = Path(result["output_path"])
     assert output_path.read_bytes() == b"image-bytes"
     assert output_path.suffix == ".png"
+    name = output_path.stem.removeprefix("image-")
+    assert len(name) >= 16 and name.isascii() and name.isalpha() and name.islower()
     assert calls[0]["url"] == "https://image.example/v1/images/generations"
     assert calls[0]["headers"]["Authorization"] == "Bearer secret-key"
     assert calls[0]["payload"]["model"] == (configured or "gpt-image-2")

@@ -8,6 +8,8 @@ import html
 import json
 import os
 import re
+import secrets
+import string
 import time
 import urllib.error
 import urllib.request
@@ -720,7 +722,8 @@ def generate_image(
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     ext = _extension_for(image.mime_type, image.data)
-    output_path = out_dir / f"image-{time.time_ns()}.{ext}"
+    token = "".join(secrets.choice(string.ascii_lowercase) for _ in range(20))
+    output_path = out_dir / f"image-{token}.{ext}"
     with output_path.open("xb") as stream:
         stream.write(image.data)
 

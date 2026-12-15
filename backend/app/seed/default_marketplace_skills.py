@@ -403,14 +403,14 @@ async def _seed_image_generation_skill(
     version = MarketplaceVersion(
         id=version_id,
         item_id=item.id,
-        version_label="0.4.0",
+        version_label="0.4.1",
         version_number=version_number,
         resource_type="skill",
         payload_kind="skill_package",
         payload={
             "kind": "package",
             "name": "image-generation",
-            "version": "0.4.0",
+            "version": "0.4.1",
             "model": "auto",
             "model_defaults": {
                 "openai_compatible": "gpt-image-2",
