@@ -40,6 +40,26 @@ def normalized(text):
     return "".join(text.split())
 
 
+def numbered_step(rect, row):
+    """A step marker occupies the first cell of a one-row heading, before the caption."""
+    draw = rect.find("{*}drawText")
+    if draw is None or not re.fullmatch(r"[1-9][0-9]{0,2}", figures.text(draw)):
+        return False
+    cells = row.findall("{*}tc")
+    size = rect.find("{*}curSz")
+    return (
+        len(cells) == 2
+        and len(row.getparent().findall("{*}tr")) == 1
+        and cells[0].find(".//{*}rect") is rect
+        and figures.text(cells[0]) == figures.text(draw)
+        and any(c.isalpha() for c in figures.text(cells[1]))
+        and rect.find("{*}fillBrush/{*}winBrush") is not None
+        and size is not None
+        and size.get("width") == size.get("height")
+        and int(size.get("width", "0")) > 0
+    )
+
+
 def check_inline_bars(rects, *, labeled_rows=False):
     scales = {}
     units = {}
@@ -52,6 +72,10 @@ def check_inline_bars(rects, *, labeled_rows=False):
             continue
         if pos is None or pos.get("treatAsChar") != "1" or len(row.findall(".//{*}rect")) != 1:
             raise ValueError("Unsupported bar")
+        if rect.find("{*}drawText") is not None:
+            if not numbered_step(rect, row):
+                raise ValueError("Unsupported step marker")
+            continue
         labels = row.findall(".//{*}t")
         value = normalized(labels[-1].text or "") if labels else ""
         if labeled_rows and not value:
@@ -137,6 +161,7 @@ def compare_source(pages, pictures, geometry=None):
         rich = (
             any(root.find(".//{*}" + tag) is not None for tag in ("polygon", "ellipse"))
             or root.find(".//{*}container") is not None
+            or root.find(".//{*}tr//{*}rect/{*}drawText") is not None
         )
         if rich:
             if geometry is None:

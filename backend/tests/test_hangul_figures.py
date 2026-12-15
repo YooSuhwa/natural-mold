@@ -145,3 +145,33 @@ def test_inline_bar_units_and_proportions_are_checked_per_table(worker):
         check((1000, "7일 뒤"))
     with pytest.raises(ValueError, match="Invalid bar"):
         check((114, "0일"), (31897, "7일"))
+
+
+def test_numbered_step_captions_must_keep_their_square_and_text_when_mixed_with_bars(worker):
+    source = (
+        '<sec><tbl><tr><tc><rect><pos treatAsChar="1"/><curSz width="1814" height="1814"/>'
+        '<fillBrush><winBrush faceColor="#1B1F4B"/></fillBrush>'
+        "<drawText><t>1</t></drawText></rect><t/></tc><tc><t>관측</t></tc></tr></tbl>"
+        '<tbl><tr><tc><t>A</t></tc><tc><rect><pos treatAsChar="1"/>'
+        '<curSz width="1000" height="964"/><fillBrush><winBrush faceColor="#1B1F4B"/>'
+        "</fillBrush></rect><t>85%</t></tc></tr></tbl></sec>"
+    )
+    worker.check_chart(worker.etree.fromstring(source.encode()))
+    for altered in (
+        source.replace('height="1814"', 'height="1400"'),
+        source.replace("<t>1</t>", "<t>85%</t>"),
+        source.replace("관측", "85%"),
+        source.replace("85%", "누락"),
+    ):
+        with pytest.raises(ValueError, match="Unsupported step marker|Missing bar value"):
+            worker.check_chart(worker.etree.fromstring(altered.encode()))
+    with ZipFile("source.hwpx", "w") as archive:
+        archive.writestr("Contents/section0.xml", source)
+    geometry = worker.Counter(
+        {("rect", "#1b1f4b", 1814, 1814): 1, ("rect", "#1b1f4b", 1000, 964): 1}
+    )
+    worker.compare_source(["1관측A85%"], [], geometry)
+    with pytest.raises(ValueError, match="Figure mismatch"):
+        worker.compare_source(["1관측A85%"], [], worker.Counter())
+    with pytest.raises(ValueError, match="Lost text"):
+        worker.compare_source(["관측A85%"], [], geometry)
