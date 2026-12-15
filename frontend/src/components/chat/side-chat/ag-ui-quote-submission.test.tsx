@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { cleanup } from '@testing-library/react'
+import { cleanup, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
 import { installChatApi, threadId } from '../../../../tests/ag-ui/ordinary-chat-api'
@@ -143,19 +143,25 @@ it('keeps numbered document comments out of the draft and submits them together 
     )
   }
   const ui = render(compose(1, title))
-  const button = (name: string) => screen.getByRole('button', { name })
+  const comments = () => within(screen.getByRole('dialog', { name: /주석/ }))
+  const button = (name: string) => comments().getByRole('button', { name })
   await screen.findByRole('button', { name: '주석 1개' })
   const field = screen.getByRole('textbox')
-  await user.type(field, text)
+  await user.click(field)
+  await user.paste(text)
+  const enterComment = async (value: string) => {
+    await user.click(comments().getByRole('textbox', { name: '내 댓글' }))
+    await user.paste(value)
+  }
   ui.rerender(compose(2, caption))
   await user.click(await screen.findByRole('button', { name: '주석 2개' }))
   expect(await screen.findByText(caption.quote)).toBeVisible()
   await user.click(button('주석 1 댓글 편집'))
-  await user.type(screen.getByRole('textbox', { name: '내 댓글' }), comment)
+  await enterComment(comment)
   await user.click(button('저장'))
   expect(await screen.findByText(comment)).toBeVisible()
   await user.click(button('주석 2 댓글 편집'))
-  await user.type(screen.getByRole('textbox', { name: '내 댓글' }), '취소할 댓글')
+  await enterComment('취소할 댓글')
   await user.click(button('취소'))
   await user.click(button('주석 1 제거'))
   expect(screen.queryByText(title.quote)).toBeNull()
@@ -164,12 +170,12 @@ it('keeps numbered document comments out of the draft and submits them together 
   ui.rerender(compose(3, title))
   await user.click(await screen.findByRole('button', { name: '주석 2개' }))
   await user.click(button('주석 2 댓글 편집'))
-  await user.type(screen.getByRole('textbox', { name: '내 댓글' }), comment)
+  await enterComment(comment)
   await user.click(button('저장'))
   await user.keyboard('{Escape}')
   expect(field).toHaveValue(text)
   expect(api.commands).toHaveLength(0)
-  await user.click(button('전송'))
+  await user.click(screen.getByRole('button', { name: '전송' }))
   await waitFor(() => expect(api.commands).toHaveLength(1))
   expect(api.commands[0]).toMatchObject({
     threadId,
