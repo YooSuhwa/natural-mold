@@ -681,6 +681,67 @@ async def test_the_owner_fixing_the_shared_account_wakes_the_requesters_wait(
     assert woken == [conversation.id]
 
 
+async def test_the_owner_replacing_their_own_shared_key_releases_their_wait(
+    client: AsyncClient, db: AsyncSession, woken: list[UUID]
+) -> None:
+    """C05/S10, 1-A17, 2-A10: the owner's question waits on their own shared key that is
+    turned off. The card replaces that key's value in place (no personal key, which the
+    shared tool cannot take): the check releases the question once, no credential is left
+    unused and the tool keeps its shared key."""
+    conversation_id = await seed_conversation_with_agent()
+    shared = await _credential(db, status="disabled")
+    conversation = await db.get_one(Conversation, conversation_id)
+    tool = Tool(
+        user_id=TEST_USER_ID,
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+        definition_key="http_request",
+        name="crm_lookup",
+        parameters={},
+        credential_mode="shared",
+        credential_definition_key="http_bearer",
+        credential_id=shared.id,
+    )
+    db.add(tool)
+    await db.flush()
+    db.add(AgentToolLink(agent_id=conversation.agent_id, tool_id=tool.id, required=True))
+    await db.commit()
+    item = requirements.requirement(
+        reason="expired",
+        resource_type="tool",
+        resource_id=tool.id,
+        resource_name=tool.name,
+        subject_user_id=TEST_USER_ID,
+        requester_user_id=TEST_USER_ID,
+        connect_kind="api_key",
+        credential_id=shared.id,
+        definition_key="http_bearer",
+        tool_names=[tool.name],
+    )
+    wait = await _wait(db, conversation_id, [item])
+
+    response = await client.patch(
+        f"/api/credentials/{shared.id}",
+        json={"data": {"token": "new-secret"}, "status": "active"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert (await _reload(db, wait)).status == "verifying"
+    await _tick()
+    done = await _reload(db, wait)
+    assert (done.status, done.continuation) == ("released", "dispatched")
+    assert woken == [conversation_id]
+    async with TestSession() as fresh:
+        keys = (await fresh.scalars(select(Credential.id))).all()
+        bindings = (await fresh.scalars(select(ResourceCredentialBinding.id))).all()
+        mounted = await fresh.get_one(Tool, tool.id)
+        opened = await tenant_encryption.open_payload(
+            await fresh.get_one(Credential, shared.id), db=fresh
+        )
+    assert (keys, bindings, mounted.credential_id) == ([shared.id], [], shared.id)
+    assert opened == {"token": "new-secret"}
+
+
 async def test_a_failed_check_request_keeps_the_credential_response(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

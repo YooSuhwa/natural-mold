@@ -3,6 +3,7 @@
 import { useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { isNotFoundError } from '@/lib/api/client'
 import { credentialsApi } from '@/lib/api/credentials'
 import { skillCredentialApi } from '@/lib/api/marketplace'
 import { marketplaceQueryKeys } from '@/lib/query-keys/marketplace'
@@ -18,6 +19,8 @@ export const skillCredentialBindingKeys = {
     ['skills', skillId, 'credential-requirements'] as const,
   bindings: (skillId: string | null | undefined) =>
     ['skills', skillId, 'credential-bindings'] as const,
+  runKeys: (skillId: string | null | undefined, agentId: string | null | undefined) =>
+    ['skills', skillId, 'run-keys', agentId] as const,
 }
 
 export function useSkillCredentialRequirements(skillId: string | null | undefined) {
@@ -33,6 +36,15 @@ export function useSkillCredentialBindings(skillId: string | null | undefined) {
     queryKey: skillCredentialBindingKeys.bindings(skillId),
     queryFn: () => skillCredentialApi.listBindings(requireQueryId(skillId, 'skillId')),
     enabled: !!skillId,
+  })
+}
+
+export function useSkillRunKeys(skillId: string, agentId: string | null | undefined) {
+  return useQuery({
+    queryKey: skillCredentialBindingKeys.runKeys(skillId, agentId),
+    queryFn: () => skillCredentialApi.runKeys(requireQueryId(agentId, 'agentId'), skillId),
+    enabled: !!agentId,
+    retry: false,
   })
 }
 
@@ -92,9 +104,16 @@ export function skillRunKeysBound(
     })
 }
 
-export function useSkillRunKeysCheck(skillId: string) {
+export function useSkillRunKeysCheck(skillId: string, agentId?: string | null) {
   return useCallback(async (): Promise<boolean | null> => {
     try {
+      if (agentId) {
+        try {
+          return (await skillCredentialApi.runKeys(agentId, skillId)).ready
+        } catch (error) {
+          if (!isNotFoundError(error)) throw error
+        }
+      }
       const [requirements, bindings, credentials] = await Promise.all([
         skillCredentialApi.listRequirements(skillId),
         skillCredentialApi.listBindings(skillId),
@@ -104,7 +123,7 @@ export function useSkillRunKeysCheck(skillId: string) {
     } catch {
       return null
     }
-  }, [skillId])
+  }, [skillId, agentId])
 }
 
 function invalidateSkillCredentialBindingCaches(

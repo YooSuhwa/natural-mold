@@ -827,3 +827,66 @@ async def test_an_outage_while_opening_the_key_checks_again_later(
     [done] = await _waits(db, conversation_id)
     assert (done.id, done.status, done.continuation) == (once.id, "released", "retry_submitted")
     assert flags == [conversation_id]
+
+
+async def test_the_run_keys_name_the_key_this_agents_run_uses(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """C08, 3-A17: the card judges a skill's keys the way the agent's run resolves them: the
+    saved default key, a key the agent pins for the skill instead, and a required key the
+    run never reads (``injection`` config) all answer as the run does."""
+    region = {
+        "key": "region",
+        "definition_key": "http_bearer",
+        "required": True,
+        "label": "Region",
+        "fields": ["token"],
+        "injection": "config",
+        "scope": "user",
+    }
+    conversation_id, skill = await _queued_chat(db, _new_skill("CRM 보고서", region))
+    conversation = await db.get_one(Conversation, conversation_id)
+    url = f"/api/agents/{conversation.agent_id}/skills/{skill.id}/run-keys"
+
+    async def keys() -> tuple[bool, list[tuple[str, str | None, str | None]]]:
+        response = await client.get(url)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        return body["ready"], [
+            (key["requirement_key"], key["source"], key["credential_id"]) for key in body["keys"]
+        ]
+
+    assert await keys() == (False, [("crm_login", None, None)])
+
+    default = await _credential(db)
+    saved = await client.put(
+        f"/api/skills/{skill.id}/credential-bindings/crm_login",
+        json={"credential_id": str(default.id)},
+    )
+    assert saved.status_code == 200, saved.text
+    assert await keys() == (True, [("crm_login", "skill", str(default.id))])
+
+    link = await db.scalar(select(AgentSkillLink).where(AgentSkillLink.skill_id == skill.id))
+    assert link is not None
+    link.config = {"credential_bindings": {"crm_login": str(uuid.uuid4())}}
+    await db.commit()
+    assert await keys() == (False, [("crm_login", "agent", None)])
+
+    pinned = await _credential(db)
+    link = await db.scalar(select(AgentSkillLink).where(AgentSkillLink.skill_id == skill.id))
+    assert link is not None
+    link.config = {"credential_bindings": {"crm_login": str(pinned.id)}}
+    await db.commit()
+    assert await keys() == (True, [("crm_login", "agent", str(pinned.id))])
+
+
+async def test_the_run_keys_of_a_skill_the_agent_does_not_link_are_not_found(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    conversation_id, _ = await _queued_chat(db)
+    conversation = await db.get_one(Conversation, conversation_id)
+    other = _new_skill("다른 스킬")
+    db.add(other)
+    await db.commit()
+    response = await client.get(f"/api/agents/{conversation.agent_id}/skills/{other.id}/run-keys")
+    assert response.status_code == 404, response.text

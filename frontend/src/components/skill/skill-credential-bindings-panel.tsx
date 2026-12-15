@@ -19,6 +19,7 @@ import {
   useSetSkillCredentialBinding,
   useSkillCredentialBindings,
   useSkillCredentialRequirements,
+  useSkillRunKeys,
 } from '@/lib/hooks/use-skill-credential-bindings'
 import type { CredentialRequirement } from '@/lib/types/marketplace'
 
@@ -30,6 +31,7 @@ export function SkillCredentialBindingsPanel({
   createNotice,
   usableOnly = false,
   showIntro = true,
+  agentId,
 }: {
   readonly skillId: string
   readonly emptyFallback?: ReactNode
@@ -38,12 +40,27 @@ export function SkillCredentialBindingsPanel({
   readonly createNotice?: ReactNode
   readonly usableOnly?: boolean
   readonly showIntro?: boolean
+  readonly agentId?: string | null
 }) {
   const t = useTranslations('skill.detailDialog')
-  const { data: requirements, isLoading: requirementsLoading } =
-    useSkillCredentialRequirements(skillId)
-  const { data: bindings, isLoading: bindingsLoading } = useSkillCredentialBindings(skillId)
+  const {
+    data: requirements,
+    isLoading: requirementsLoading,
+    isError: requirementsFailed,
+    refetch: reloadRequirements,
+  } = useSkillCredentialRequirements(skillId)
+  const {
+    data: bindings,
+    isLoading: bindingsLoading,
+    isError: bindingsFailed,
+    refetch: reloadBindings,
+  } = useSkillCredentialBindings(skillId)
   const { data: credentials } = useCredentials(usableOnly)
+  const { data: runKeys } = useSkillRunKeys(skillId, usableOnly ? agentId : null)
+  const runKeyByKey = useMemo(
+    () => new Map((runKeys?.keys ?? []).map((key) => [key.requirement_key, key])),
+    [runKeys],
+  )
   const setBinding = useSetSkillCredentialBinding(skillId)
   const deleteBinding = useDeleteSkillCredentialBinding(skillId)
   const [creating, setCreating] = useState<CredentialRequirement | null>(null)
@@ -62,9 +79,14 @@ export function SkillCredentialBindingsPanel({
 
   const loading = requirementsLoading || bindingsLoading
   const pending = setBinding.isPending || deleteBinding.isPending
-  const requirementItems = requirements ?? []
+  const requirementItems = (requirements ?? []).filter(
+    (requirement) =>
+      !usableOnly || (requirement.scope === 'user' && requirement.injection === 'env'),
+  )
   const requiredItems = requirementItems.filter((requirement) => requirement.required)
   const connected = (requirement: CredentialRequirement): boolean | null => {
+    const runKey = runKeyByKey.get(requirement.key)
+    if (runKey?.source === 'agent') return runKey.credential_id !== null
     const credentialId = bindingByKey.get(requirement.key)
     if (!credentialId) return false
     if (!usableOnly) return true
@@ -101,6 +123,30 @@ export function SkillCredentialBindingsPanel({
     return <Skeleton className="h-20 w-full rounded-lg" />
   }
 
+  if (requirementsFailed || bindingsFailed) {
+    return (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center gap-3 rounded-lg border border-border/70 p-3"
+      >
+        <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+          {t('credentialBindingsLoadFailed')}
+        </p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            void reloadRequirements()
+            void reloadBindings()
+          }}
+        >
+          {t('credentialBindingsRetry')}
+        </Button>
+      </div>
+    )
+  }
+
   if (!requirementItems.length) return emptyFallback
 
   return (
@@ -128,6 +174,7 @@ export function SkillCredentialBindingsPanel({
           const current = bindingByKey.get(requirement.key) ?? null
           const state = connected(requirement)
           const bound = current ? credentialById.get(current) : undefined
+          const pinned = runKeyByKey.get(requirement.key)?.source === 'agent'
           return (
             <div key={requirement.key} className="space-y-1.5">
               <div className="flex min-h-5 items-center gap-2">
@@ -137,7 +184,10 @@ export function SkillCredentialBindingsPanel({
                 <Badge variant={requirement.required ? 'default' : 'secondary'} className="h-5">
                   {requirement.required ? t('requiredCredential') : t('optionalCredential')}
                 </Badge>
-                {state === null ? null : state === false && bound && bound.status !== 'active' ? (
+                {state === null ? null : state === false &&
+                  !pinned &&
+                  bound &&
+                  bound.status !== 'active' ? (
                   <StatusChip variant={bound.status} />
                 ) : (
                   <Badge variant={state ? 'secondary' : 'outline'} className="h-5">
@@ -157,6 +207,11 @@ export function SkillCredentialBindingsPanel({
                 disabled={pending}
                 placeholder={t('credentialPlaceholder')}
               />
+              {pinned ? (
+                <p className="text-xs text-muted-foreground break-keep">
+                  {t(state ? 'agentPinnedKey' : 'agentPinnedKeyUnusable')}
+                </p>
+              ) : null}
               {allowCreate ? (
                 <Button
                   type="button"

@@ -12,6 +12,7 @@ const mockUseSkillCredentialBindings = vi.fn()
 const mockSetBinding = vi.fn()
 const mockDeleteBinding = vi.fn()
 const mockUseCredentials = vi.fn()
+const mockUseSkillRunKeys = vi.fn()
 
 vi.mock('@/components/credential/credential-picker', () => ({
   CredentialPicker: ({
@@ -62,6 +63,7 @@ vi.mock('@/lib/hooks/use-skill-credential-bindings', async () => ({
     mockUseSkillCredentialRequirements(...args),
   useSkillCredentialBindings: (...args: readonly unknown[]) =>
     mockUseSkillCredentialBindings(...args),
+  useSkillRunKeys: (...args: readonly unknown[]) => mockUseSkillRunKeys(...args),
   useSetSkillCredentialBinding: () => ({
     mutateAsync: mockSetBinding,
     isPending: false,
@@ -106,6 +108,8 @@ describe('SkillCredentialBindingsPanel', () => {
     mockDeleteBinding.mockReset()
     mockUseCredentials.mockReset()
     mockUseCredentials.mockReturnValue({ data: undefined })
+    mockUseSkillRunKeys.mockReset()
+    mockUseSkillRunKeys.mockReturnValue({ data: undefined })
   })
 
   it('shows missing required credentials with per-requirement binding state', () => {
@@ -430,5 +434,125 @@ describe('SkillCredentialBindingsPanel', () => {
 
     expect(mockUseCredentials).toHaveBeenLastCalledWith(false)
     expect(screen.getByText('필수 자격증명이 모두 연결되었습니다')).toBeInTheDocument()
+  })
+
+  describe('the key the agent run uses (C08)', () => {
+    const activeKey = {
+      id: 'credential-1',
+      name: 'Weather',
+      definition_key: 'weather_api',
+      status: 'active',
+      is_system: false,
+    }
+
+    beforeEach(() => {
+      mockUseSkillCredentialRequirements.mockReturnValue({
+        data: [
+          buildRequirement({ key: 'weather_key', required: true }),
+          buildRequirement({ key: 'region', required: true, label: 'Region', injection: 'config' }),
+        ],
+        isLoading: false,
+      })
+      mockUseSkillCredentialBindings.mockReturnValue({
+        data: [buildBinding({ requirement_key: 'weather_key', credential_id: 'credential-1' })],
+        isLoading: false,
+      })
+      mockUseCredentials.mockReturnValue({ data: [activeKey] })
+    })
+
+    it('says the saved key is not used when the agent pins a key the run cannot use', () => {
+      mockUseCredentials.mockReturnValue({ data: [{ ...activeKey, status: 'disabled' }] })
+      mockUseSkillRunKeys.mockReturnValue({
+        data: {
+          ready: false,
+          keys: [
+            {
+              requirement_key: 'weather_key',
+              required: true,
+              source: 'agent',
+              credential_id: null,
+            },
+          ],
+        },
+      })
+      render(<SkillCredentialBindingsPanel skillId="skill-1" usableOnly agentId="agent-1" />)
+
+      expect(mockUseSkillRunKeys).toHaveBeenLastCalledWith('skill-1', 'agent-1')
+      expect(screen.getByText('필수 자격증명 1개 미연결')).toBeInTheDocument()
+      expect(screen.getByText(/에이전트 소유자에게 지정된 키를 바꿔 달라고/)).toBeInTheDocument()
+      const weatherRow = screen.getByText('Weather API').closest('div')
+      if (weatherRow === null) throw new Error('Weather requirement row was not rendered')
+      expect(within(weatherRow).getByText('미연결')).toBeInTheDocument()
+      expect(within(weatherRow).queryByText('비활성')).toBeNull()
+      expect(screen.queryByText('Region')).toBeNull()
+    })
+
+    it('counts a usable pinned key and leaves out a required key the run never reads', () => {
+      mockUseSkillRunKeys.mockReturnValue({
+        data: {
+          ready: true,
+          keys: [
+            {
+              requirement_key: 'weather_key',
+              required: true,
+              source: 'agent',
+              credential_id: 'credential-pinned',
+            },
+          ],
+        },
+      })
+      render(<SkillCredentialBindingsPanel skillId="skill-1" usableOnly agentId="agent-1" />)
+
+      expect(screen.getByText('필수 자격증명이 모두 연결되었습니다')).toBeInTheDocument()
+      expect(screen.getByText(/이 에이전트는 이 항목에 따로 지정된 키를 써요/)).toBeInTheDocument()
+      const weatherRow = screen.getByText('Weather API').closest('div')
+      if (weatherRow === null) throw new Error('Weather requirement row was not rendered')
+      expect(within(weatherRow).getByText('연결됨')).toBeInTheDocument()
+      expect(screen.queryByText('Region')).toBeNull()
+      expect(screen.queryByText('미연결')).toBeNull()
+      expect(screen.getAllByText('필수')).toHaveLength(1)
+    })
+
+    it('reads no run keys outside a card', () => {
+      render(<SkillCredentialBindingsPanel skillId="skill-1" agentId="agent-1" />)
+      expect(mockUseSkillRunKeys).toHaveBeenLastCalledWith('skill-1', null)
+    })
+
+    it('keeps every requirement and its saved-key state on the settings screen', () => {
+      render(<SkillCredentialBindingsPanel skillId="skill-1" agentId="agent-1" />)
+
+      expect(screen.getByText('필수 자격증명 1개 미연결')).toBeInTheDocument()
+      const weatherRow = screen.getByText('Weather API').closest('div')
+      if (weatherRow === null) throw new Error('Weather requirement row was not rendered')
+      expect(within(weatherRow).getByText('연결됨')).toBeInTheDocument()
+      const regionRow = screen.getByText('Region').closest('div')
+      if (regionRow === null) throw new Error('Region requirement row was not rendered')
+      expect(within(regionRow).getByText('필수')).toBeInTheDocument()
+      expect(within(regionRow).getByText('미연결')).toBeInTheDocument()
+      expect(screen.queryByText(/따로 지정된 키/)).toBeNull()
+    })
+  })
+
+  it('tells a load failure apart from a skill with no keys and retries it (C11)', async () => {
+    const retry = vi.fn()
+    mockUseSkillCredentialRequirements.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch: retry,
+    })
+    mockUseSkillCredentialBindings.mockReturnValue({ data: [], isLoading: false, refetch: vi.fn() })
+    render(
+      <SkillCredentialBindingsPanel
+        skillId="skill-1"
+        usableOnly
+        emptyFallback={<p>이 스킬에는 필요한 키가 없어요</p>}
+      />,
+    )
+
+    expect(screen.getByRole('alert')).toHaveTextContent('스킬 자격증명 정보를 불러오지 못했어요.')
+    expect(screen.queryByText('이 스킬에는 필요한 키가 없어요')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect(retry).toHaveBeenCalledTimes(1)
   })
 })

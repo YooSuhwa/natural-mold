@@ -15,8 +15,12 @@ const credentials = vi.hoisted(() => ({
   listTypes: vi.fn(),
   create: vi.fn(),
   startOAuth2: vi.fn(),
+  get: vi.fn(),
+  update: vi.fn(),
 }))
 const bindings = vi.hoisted(() => ({ bind: vi.fn(), list: vi.fn(), unbind: vi.fn() }))
+const tools = vi.hoisted(() => ({ get: vi.fn() }))
+vi.mock('@/lib/api/tools', () => ({ toolsApi: tools }))
 vi.mock('@/lib/api/readiness', () => ({ readinessApi: readiness }))
 vi.mock('@/lib/api/credentials', () => ({ credentialsApi: credentials, systemCredentialsApi: {} }))
 vi.mock('@/lib/api/credential-bindings', () => ({ credentialBindingsApi: bindings }))
@@ -85,6 +89,7 @@ beforeEach(() => {
   credentials.listTypes.mockResolvedValue([])
   bindings.bind.mockResolvedValue({ id: 'b-1' })
   readiness.get.mockResolvedValue(ready())
+  tools.get.mockResolvedValue({ id: 'tool-1', credential_mode: 'per_user', credential_id: null })
 })
 
 afterEach(() => open.mockRestore())
@@ -488,6 +493,161 @@ describe('api key (1-A17)', () => {
   })
 })
 
+describe('shared key of the owner (C05, S10, 1-A17, 2-A10)', () => {
+  const jiraType = {
+    key: 'jira_api',
+    display_name: 'Jira API',
+    category: 'api',
+    extends: [],
+    properties: [{ name: 'api_key', display_name: 'API Key', kind: 'password', required: true }],
+    has_test: false,
+    has_oauth: false,
+  }
+  const sharedKey = () =>
+    req(
+      { reason: 'expired' },
+      { kind: 'api_key', credential_id: 'c-shared', definition_key: 'jira_api' },
+      { id: 'tool-1', type: 'tool', name: 'Jira' },
+    )
+
+  beforeEach(() => {
+    credentials.listTypes.mockResolvedValue([jiraType])
+    credentials.get.mockResolvedValue({
+      id: 'c-shared',
+      name: 'Team Jira',
+      definition_key: 'jira_api',
+      status: 'disabled',
+      is_system: false,
+    })
+    credentials.update.mockResolvedValue({ id: 'c-shared', status: 'active' })
+    tools.get.mockResolvedValue({
+      id: 'tool-1',
+      credential_mode: 'shared',
+      credential_id: 'c-shared',
+    })
+    readiness.get.mockResolvedValue({
+      overall: 'ready',
+      items: [{ kind: 'tool', id: 'tool-1', name: 'Jira', required: true, result: 'ready' }],
+    })
+  })
+
+  it('replaces the shared key in place after a confirmation and continues once', async () => {
+    const onAllDone = vi.fn()
+    render(
+      <ConnectionRequiredCard
+        requirements={[sharedKey()]}
+        surface="start"
+        agentId="agent-1"
+        onAllDone={onAllDone}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '키 등록하기' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Jira 공유 키 바꾸기' })
+    expect(within(dialog).getByText(/모든 사람이 함께 써요/)).toBeInTheDocument()
+    expect(within(dialog).getByText('키는 채팅에 붙여 넣지 마세요.')).toBeInTheDocument()
+    fireEvent.change(await within(dialog).findByLabelText(/API Key/), {
+      target: { value: 'new-secret' },
+    })
+    await userEvent.click(within(dialog).getByRole('button', { name: '키 바꾸기' }))
+    expect(credentials.update).not.toHaveBeenCalled()
+    const confirm = await screen.findByRole('alertdialog', { name: '공유 키를 바꿀까요?' })
+    await userEvent.click(within(confirm).getByRole('button', { name: '바꾸기' }))
+
+    await waitFor(() =>
+      expect(credentials.update).toHaveBeenCalledWith('c-shared', {
+        data: { api_key: 'new-secret' },
+        status: 'active',
+      }),
+    )
+    await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
+    expect(credentials.create).not.toHaveBeenCalled()
+    expect(bindings.bind).not.toHaveBeenCalled()
+  })
+
+  it('changes nothing and does not continue when the owner backs out of the confirmation', async () => {
+    const onAllDone = vi.fn()
+    render(
+      <ConnectionRequiredCard
+        requirements={[sharedKey()]}
+        surface="start"
+        agentId="agent-1"
+        onAllDone={onAllDone}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '키 등록하기' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Jira 공유 키 바꾸기' })
+    fireEvent.change(await within(dialog).findByLabelText(/API Key/), {
+      target: { value: 'new-secret' },
+    })
+    await userEvent.click(within(dialog).getByRole('button', { name: '키 바꾸기' }))
+    const confirm = await screen.findByRole('alertdialog', { name: '공유 키를 바꿀까요?' })
+    await userEvent.click(within(confirm).getByRole('button', { name: '취소' }))
+
+    expect(credentials.update).not.toHaveBeenCalled()
+    expect(credentials.create).not.toHaveBeenCalled()
+    expect(onAllDone).not.toHaveBeenCalled()
+  })
+
+  it('does not continue when the key could not be replaced', async () => {
+    credentials.update.mockRejectedValue(new Error('down'))
+    const onAllDone = vi.fn()
+    render(
+      <ConnectionRequiredCard
+        requirements={[sharedKey()]}
+        surface="start"
+        agentId="agent-1"
+        onAllDone={onAllDone}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '키 등록하기' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Jira 공유 키 바꾸기' })
+    fireEvent.change(await within(dialog).findByLabelText(/API Key/), {
+      target: { value: 'new-secret' },
+    })
+    await userEvent.click(within(dialog).getByRole('button', { name: '키 바꾸기' }))
+    const confirm = await screen.findByRole('alertdialog', { name: '공유 키를 바꿀까요?' })
+    await userEvent.click(within(confirm).getByRole('button', { name: '바꾸기' }))
+
+    await waitFor(() => expect(credentials.update).toHaveBeenCalledTimes(1))
+    expect(onAllDone).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: 'Jira 공유 키 바꾸기' })).toBeInTheDocument()
+  })
+
+  it('keeps registering and connecting a personal key for a per-user tool', async () => {
+    tools.get.mockResolvedValue({ id: 'tool-1', credential_mode: 'per_user', credential_id: null })
+    credentials.create.mockResolvedValue({ id: 'c-new' })
+    const onAllDone = vi.fn()
+    render(
+      <ConnectionRequiredCard
+        requirements={[sharedKey()]}
+        surface="start"
+        agentId="agent-1"
+        onAllDone={onAllDone}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '키 등록하기' }))
+    fireEvent.change(await screen.findByLabelText(/API Key/), { target: { value: 'mine' } })
+    await userEvent.click(await screen.findByRole('button', { name: '자격증명 저장' }))
+
+    await waitFor(() => expect(bindings.bind).toHaveBeenCalledWith('tool', 'tool-1', 'c-new'))
+    await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
+    expect(credentials.update).not.toHaveBeenCalled()
+  })
+
+  it('leaves a requester of a shared key to its owner', () => {
+    const owner = req(
+      { reason: 'owner_repair', fixable_by: 'owner' },
+      { kind: 'notify_owner', owner_has_credential: true },
+      { id: 'tool-1', type: 'tool', name: 'Jira' },
+    )
+    render(<ConnectionRequiredCard requirements={[owner]} surface="start" agentId="agent-1" />)
+    expect(screen.queryByRole('button', { name: '키 등록하기' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '다시 확인' })).toBeInTheDocument()
+    expect(tools.get).not.toHaveBeenCalled()
+  })
+})
+
 describe('skipped card (1-A15)', () => {
   it('lists three skipped tools in one card, with a button only where the user can connect', async () => {
     const onCancel = vi.fn()
@@ -737,6 +897,70 @@ describe('finished connection on a card that does not continue', () => {
     )
     const card = screen.getByRole('region', { name: 'Jira 연결이 필요해요' })
     expect(within(card).getByRole('button', { name: 'Jira 연결하기' })).toBeEnabled()
+  })
+
+  describe('an MCP app refused again (C17)', () => {
+    const app = (requirements: readonly ReturnType<typeof oauthItem>[]) => (
+      <McpAppConnectionFallback requirements={requirements}>
+        <p>app</p>
+      </McpAppConnectionFallback>
+    )
+    async function finishConfluence() {
+      await userEvent.click(screen.getByRole('button', { name: 'Confluence 연결하기' }))
+      await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+      completeOAuth('cred-1')
+      await screen.findByRole('region', { name: 'Confluence 연결을 마쳤어요' })
+    }
+
+    it('offers the button again when the same server refuses the same call again', async () => {
+      const { rerender } = render(app([oauthItem()]))
+      await finishConfluence()
+      rerender(app([oauthItem()]))
+      const card = screen.getByRole('region', { name: 'Confluence 연결이 필요해요' })
+      expect(within(card).getByRole('button', { name: 'Confluence 연결하기' })).toBeEnabled()
+    })
+
+    it('keeps the finished mark when the same refusal is only drawn again', async () => {
+      const refusal = [oauthItem()]
+      const { rerender } = render(app(refusal))
+      await finishConfluence()
+      rerender(app(refusal))
+      expect(screen.getByRole('region', { name: 'Confluence 연결을 마쳤어요' })).toBeVisible()
+      expect(screen.queryByRole('button', { name: 'Confluence 연결하기' })).toBeNull()
+    })
+
+    it('offers the button again for the one item of two that is refused again', async () => {
+      const jira = oauthItem({}, { credential_id: 'cred-2' }, { id: 'srv-2', name: 'Jira' })
+      const { rerender } = render(app([oauthItem(), jira]))
+      const [confluenceRow] = screen.getAllByRole('listitem')
+      await userEvent.click(
+        within(confluenceRow).getByRole('button', { name: 'Confluence 연결하기' }),
+      )
+      await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+      completeOAuth('cred-1')
+      await waitFor(() => expect(confluenceRow).toHaveTextContent('Confluence 연결을 마쳤어요'))
+
+      rerender(app([oauthItem()]))
+      const card = screen.getByRole('region', { name: 'Confluence 연결이 필요해요' })
+      expect(within(card).getByRole('button', { name: 'Confluence 연결하기' })).toBeEnabled()
+    })
+
+    it('offers the button again on a finished item when both items are refused again', async () => {
+      const jira = () => oauthItem({}, { credential_id: 'cred-2' }, { id: 'srv-2', name: 'Jira' })
+      const { rerender } = render(app([oauthItem(), jira()]))
+      const [confluenceRow] = screen.getAllByRole('listitem')
+      await userEvent.click(
+        within(confluenceRow).getByRole('button', { name: 'Confluence 연결하기' }),
+      )
+      await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+      completeOAuth('cred-1')
+      await waitFor(() => expect(confluenceRow).toHaveTextContent('Confluence 연결을 마쳤어요'))
+
+      rerender(app([oauthItem(), jira()]))
+      const [again] = screen.getAllByRole('listitem')
+      expect(again).not.toHaveTextContent('Confluence 연결을 마쳤어요')
+      expect(within(again).getByRole('button', { name: 'Confluence 연결하기' })).toBeEnabled()
+    })
   })
 
   it('marks a finished item of several as done and keeps the button of the other', async () => {

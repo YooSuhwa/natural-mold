@@ -5,6 +5,7 @@ import { Loader2Icon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { CredentialBindingDialog } from '@/components/readiness/credential-binding-dialog'
+import { SharedKeyReplaceDialog } from '@/components/readiness/shared-key-replace-dialog'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { SkillCredentialBindingsPanel } from '@/components/skill/skill-credential-bindings-panel'
 import { Button } from '@/components/ui/button'
@@ -30,6 +31,7 @@ import {
   useOAuthAuthorize,
   useOAuthCompletion,
 } from '@/lib/hooks/use-oauth-completion'
+import { useSharedCredentialOf } from '@/lib/hooks/use-readiness'
 import { useSkillRunKeysCheck } from '@/lib/hooks/use-skill-credential-bindings'
 import { cn } from '@/lib/utils'
 
@@ -187,6 +189,7 @@ export function ConnectionActions({
           continues={continues}
           continuation={!continues ? 'none' : onCheck ? 'onSave' : 'onClose'}
           target={skill}
+          agentId={agentId}
           onAttempt={() => setAttempted(true)}
           onStatus={(next) => {
             if (live()) setLocalStatus(next)
@@ -207,6 +210,7 @@ export function ConnectionActions({
           target={target}
           resolveDefinitionKey={() => definitionKey(req)}
           create={action === 'apiKey'}
+          keyId={action === 'apiKey' ? req.connect.credential_id : null}
           notice={action === 'apiKey' ? copy.apiKeyWarning() : undefined}
           onAttempt={() => setAttempted(true)}
           onStatus={(next) => {
@@ -486,6 +490,7 @@ function ConnectionDialogButton({
   target,
   resolveDefinitionKey,
   create,
+  keyId,
   notice,
 }: {
   readonly label: string
@@ -498,24 +503,36 @@ function ConnectionDialogButton({
   readonly target: BindingTarget
   readonly resolveDefinitionKey: () => Promise<string | null>
   readonly create: boolean
+  readonly keyId: string | null
   readonly notice?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
+  const [replacing, setReplacing] = useState<string | null>(null)
   const [shownTarget, setShownTarget] = useState<BindingTarget>(target)
   const resolving = useRef(false)
+  const sharedCredentialOf = useSharedCredentialOf()
 
   async function openDialog() {
     if (resolving.current || !canContinue()) return
     onAttempt()
     let next = target
-    if (!target.definitionKey && target.resourceId) {
-      resolving.current = true
-      try {
-        next = { ...target, definitionKey: await resolveDefinitionKey().catch(() => null) }
-      } finally {
-        resolving.current = false
+    resolving.current = true
+    try {
+      if (create && keyId) {
+        const shared = await sharedCredentialOf(target.resourceType, target.resourceId)
+        if (!canContinue()) return
+        if (shared === keyId) {
+          setReplacing(keyId)
+          onStatus('dialogOpen')
+          return
+        }
       }
-      if (!canContinue()) return
+      if (!target.definitionKey && target.resourceId) {
+        next = { ...target, definitionKey: await resolveDefinitionKey().catch(() => null) }
+        if (!canContinue()) return
+      }
+    } finally {
+      resolving.current = false
     }
     setShownTarget(next)
     setOpen(true)
@@ -547,6 +564,21 @@ function ConnectionDialogButton({
           onConnected={onCompleted}
         />
       ) : null}
+      {replacing ? (
+        <SharedKeyReplaceDialog
+          open
+          credentialId={replacing}
+          resourceName={target.resourceName}
+          notice={notice}
+          canContinue={canContinue}
+          onOpenChange={(next) => {
+            if (next) return
+            setReplacing(null)
+            onStatus('dialogClosed')
+          }}
+          onReplaced={onCompleted}
+        />
+      ) : null}
     </>
   )
 }
@@ -571,6 +603,7 @@ function SkillKeyDialogButton({
   continues,
   continuation,
   target,
+  agentId,
   onAttempt,
   onStatus,
   onCompleted,
@@ -582,13 +615,14 @@ function SkillKeyDialogButton({
   readonly continues: boolean
   readonly continuation: SkillKeyContinuation
   readonly target: SkillConnectionTarget
+  readonly agentId: string | null | undefined
   readonly onAttempt: () => void
   readonly onStatus: (status: ConnectionStatus) => void
   readonly onCompleted: () => void
 }) {
   const copy = useConnectionCopy()
   const tCommon = useTranslations('common')
-  const keysBound = useSkillRunKeysCheck(target.skillId)
+  const keysBound = useSkillRunKeysCheck(target.skillId, agentId)
   const [open, setOpen] = useState(false)
   const shown = useRef(false)
   const decisions = useRef(0)
@@ -681,6 +715,7 @@ function SkillKeyDialogButton({
               createNotice={copy.apiKeyWarning()}
               usableOnly
               showIntro={false}
+              agentId={agentId}
               onBindingSave={reported}
             />
             <p className="text-xs text-muted-foreground break-keep">{copy.apiKeyWarning()}</p>

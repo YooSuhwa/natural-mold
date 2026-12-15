@@ -6,6 +6,7 @@ import {
   connectionRequirement,
   wireRequirement,
 } from '@/lib/chat/__tests__/connection-requirement-fixtures'
+import { ApiError } from '@/lib/api/client'
 import type { ConnectionSurface } from '@/lib/chat/connection-requirement'
 import { connectionWaitListSchema } from '@/lib/chat/connection-wait'
 import {
@@ -19,7 +20,11 @@ import { ConnectionRequiredCard } from '../connection-required-card'
 import { ConnectionWaitCard } from '../connection-wait-card'
 
 const readiness = vi.hoisted(() => ({ get: vi.fn(), notifyOwner: vi.fn(), summary: vi.fn() }))
-const skillKeys = vi.hoisted(() => ({ listRequirements: vi.fn(), listBindings: vi.fn() }))
+const skillKeys = vi.hoisted(() => ({
+  listRequirements: vi.fn(),
+  listBindings: vi.fn(),
+  runKeys: vi.fn(),
+}))
 const credentials = vi.hoisted(() => ({ list: vi.fn() }))
 const panel = vi.hoisted(() => ({
   shown: [] as {
@@ -125,6 +130,7 @@ beforeEach(() => {
   })
   skillKeys.listRequirements.mockResolvedValue([requirement()])
   skillKeys.listBindings.mockResolvedValue([binding('crm_login', 'c-1')])
+  skillKeys.runKeys.mockRejectedValue(new ApiError(404, 'SKILL_NOT_FOUND', 'not linked', null))
   credentials.list.mockResolvedValue([credential('c-1')])
 })
 
@@ -825,5 +831,52 @@ describe('skill key requirement (3-6)', () => {
     await saveAndClose()
 
     await waitFor(() => expect(done).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('the key the agent run uses (C08, 3-A17)', () => {
+  const runKey = (source: 'agent' | 'skill' | null, credentialId: string | null) => ({
+    ready: credentialId !== null,
+    keys: [{ requirement_key: 'crm_login', required: true, source, credential_id: credentialId }],
+  })
+
+  it('does not continue when the agent pins another key the run cannot use', async () => {
+    skillKeys.runKeys.mockResolvedValue(runKey('agent', null))
+    const onAllDone = renderCard()
+
+    await saveAndClose()
+
+    expect(
+      await screen.findByText('아직 연결되지 않았어요. 연결 설정을 저장했는지 확인해 주세요.'),
+    ).toBeInTheDocument()
+    expect(onAllDone).not.toHaveBeenCalled()
+    expect(skillKeys.runKeys).toHaveBeenCalledWith('agent-1', 'skill-1')
+  })
+
+  it.each([
+    ['the saved default key', runKey('skill', 'c-1')],
+    ['a usable key the agent pins', runKey('agent', 'c-pinned')],
+  ])('continues once with %s', async (_case, keys) => {
+    skillKeys.runKeys.mockResolvedValue(keys)
+    skillKeys.listBindings.mockResolvedValue([])
+    const onAllDone = renderCard()
+
+    await saveAndClose()
+
+    await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
+  })
+
+  it('does not continue when the run keys cannot be read', async () => {
+    skillKeys.runKeys.mockRejectedValue(new ApiError(500, 'INTERNAL', 'down', null))
+    const onAllDone = renderCard()
+
+    await saveAndClose()
+
+    expect(
+      await screen.findByText(
+        '지금은 연결을 확인하지 못했어요. 잠시 뒤에 ‘다시 확인’을 눌러 주세요.',
+      ),
+    ).toBeInTheDocument()
+    expect(onAllDone).not.toHaveBeenCalled()
   })
 })

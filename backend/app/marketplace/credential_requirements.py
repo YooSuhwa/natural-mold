@@ -30,7 +30,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -465,6 +465,41 @@ async def build_runtime_env(
     return plan
 
 
+async def run_keys(
+    db: AsyncSession,
+    *,
+    skill: Skill,
+    context: OrgContext,
+    agent_skill_config: dict[str, Any] | None,
+) -> list[tuple[CredentialRequirement, Literal["agent", "skill"] | None, Credential | None]]:
+    """Each key the run reads, chosen as :func:`resolve_credential_bindings` chooses it
+    (without opening it), with where it comes from."""
+    await require_private_skill(db, skill, context)
+    bindings = await list_bindings(db, skill=skill, context=context)
+    candidates = await skill_credential_candidates(
+        db,
+        requirements=parse_requirements(skill),
+        bindings=bindings,
+        context=context,
+        agent_skill_config=agent_skill_config,
+        metadata_only=True,
+    )
+    overrides = (agent_skill_config or {}).get("credential_bindings") or {}
+    pinned: set[str] = set()
+    if isinstance(overrides, dict):
+        for key, raw in overrides.items():
+            try:
+                uuid.UUID(str(raw))
+            except (TypeError, ValueError):
+                continue
+            pinned.add(str(key))
+    saved = {row.requirement_key for row in bindings}
+    return [
+        (req, "agent" if req.key in pinned else "skill" if req.key in saved else None, credential)
+        for req, credential in candidates
+    ]
+
+
 __all__ = [
     "CredentialRequirement",
     "ResolvedCredentialEntry",
@@ -474,6 +509,7 @@ __all__ = [
     "missing_required_keys",
     "parse_requirements",
     "resolve_credential_bindings",
+    "run_keys",
     "upsert_binding",
     "validate_binding",
 ]

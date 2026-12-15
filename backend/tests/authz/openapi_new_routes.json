@@ -3078,6 +3078,59 @@
         ]
       }
     },
+    "/api/agents/{agent_id}/skills/{skill_id}/run-keys": {
+      "get": {
+        "operationId": "get_skill_run_keys_api_agents__agent_id__skills__skill_id__run_keys_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillRunKeysOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Skill Run Keys",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/agents/{agent_id}/tool-approval": {
       "get": {
         "description": "The settings, the company cap and every tool × path as a run decides it.",
@@ -68651,6 +68704,75 @@
         "revision"
       ],
       "title": "SkillRollbackResponse",
+      "type": "object"
+    },
+    "SkillRunKeyOut": {
+      "description": "A key the agent's run reads: where it comes from (``agent``: the agent pins it,\n``skill``: the caller's saved key) and the key the run gets (``None``: none usable).",
+      "properties": {
+        "credential_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Credential Id"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "requirement_key": {
+          "title": "Requirement Key",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "agent",
+                "skill"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source"
+        }
+      },
+      "required": [
+        "requirement_key",
+        "required",
+        "source",
+        "credential_id"
+      ],
+      "title": "SkillRunKeyOut",
+      "type": "object"
+    },
+    "SkillRunKeysOut": {
+      "properties": {
+        "keys": {
+          "items": {
+            "$ref": "#/components/schemas/SkillRunKeyOut"
+          },
+          "title": "Keys",
+          "type": "array"
+        },
+        "ready": {
+          "title": "Ready",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ready",
+        "keys"
+      ],
+      "title": "SkillRunKeysOut",
       "type": "object"
     },
     "SkillTextContentResponse": {
