@@ -7,6 +7,7 @@ import { createTestQueryClient, render, screen, userEvent } from '../../../../..
 import { chatArtifactsAtom } from '@/lib/stores/chat-artifacts'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
 import type { ArtifactSummary, FileItem } from '@/lib/types'
+import { artifact, fileItem } from './file-fixtures'
 import { ArtifactPanelContent } from '../artifact-panel-content'
 
 const { useConversationFilesMock } = vi.hoisted(() => ({
@@ -31,58 +32,6 @@ vi.mock('@/components/chat/artifacts/artifact-preview', () => ({
     <div data-testid="artifact-preview">preview:{artifact.display_name}</div>
   ),
 }))
-
-function artifact(overrides: Partial<ArtifactSummary>): ArtifactSummary {
-  return {
-    id: 'artifact-1',
-    agent_id: 'agent-1',
-    conversation_id: 'conversation-1',
-    assistant_msg_id: 'run-1',
-    run_id: 'run-1',
-    tool_call_id: null,
-    source_tool_name: 'execute_in_skill',
-    path: 'report.md',
-    display_name: 'report.md',
-    mime_type: 'text/markdown',
-    extension: 'md',
-    artifact_kind: 'markdown',
-    size_bytes: 10,
-    sha256: 'a'.repeat(64),
-    status: 'ready',
-    is_favorite: false,
-    last_opened_at: null,
-    preview_count: 0,
-    download_count: 0,
-    version_id: 'version-1',
-    version_number: 1,
-    created_at: '2026-06-05T00:00:00',
-    updated_at: '2026-06-05T00:00:00',
-    agent_name: null,
-    conversation_title: null,
-    url: '/api/conversations/conversation-1/artifacts/artifact-1',
-    preview_url: '/api/conversations/conversation-1/artifacts/artifact-1/content',
-    download_url: '/api/conversations/conversation-1/artifacts/artifact-1/download',
-    ...overrides,
-  }
-}
-
-function fileItem(overrides: Partial<FileItem> = {}): FileItem {
-  return {
-    source: 'attached',
-    id: 'attach-1',
-    name: 'photo.png',
-    mime_type: 'image/png',
-    extension: 'png',
-    kind: 'image',
-    size_bytes: 2048,
-    preview_url: '/api/uploads/attach-1',
-    download_url: '/api/uploads/attach-1',
-    message_id: 'user-msg-1',
-    created_at: '2026-06-05T00:00:00',
-    editable: false,
-    ...overrides,
-  }
-}
 
 function renderPanel(view: 'list' | 'preview', selectedArtifactId = 'report') {
   const store = createStore()

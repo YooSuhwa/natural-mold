@@ -4,13 +4,15 @@ import { artifactKeys } from '@/lib/api/artifacts'
 import { chatArtifactsAtom } from '@/lib/stores/chat-artifacts'
 import type { ArtifactsPayload } from '@/lib/stores/chat-right-rail'
 import type { ArtifactSummary } from '@/lib/types'
+import { useConversationFileDenial } from './use-conversation-file-access'
 
 export function useRailArtifact(payload?: ArtifactsPayload) {
   const conversations = useAtomValue(chatArtifactsAtom)
   const queryKey = artifactKeys.conversation(payload?.conversationId)
   const client = useQueryClient()
   const fetching = useIsFetching({ queryKey, exact: true })
-  if (!payload) return null
+  const denied = useConversationFileDenial(payload?.conversationId)
+  if (!payload || denied) return null
   const state = conversations[payload.conversationId]
   const items = state?.items ?? []
   const id = payload.selectedArtifactId

@@ -8,10 +8,12 @@ import { DownloadIcon, FileIcon, ImageIcon } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { ApiErrorState } from '@/components/shared/api-error-state'
 import { ArtifactPreview } from '@/components/chat/artifacts/artifact-preview'
 import { AttachmentPreviewDialog } from '@/components/chat/message-attachments'
 import { JumpToMessageButton } from '@/components/chat/right-rail/jump-to-message'
 import { useConversationArtifacts } from '@/lib/hooks/use-conversation-artifacts'
+import { useConversationFileDenial } from '@/lib/hooks/use-conversation-file-access'
 import { useConversationFiles } from '@/lib/hooks/use-conversation-files'
 import { useRecordArtifactOpened } from '@/lib/hooks/use-artifact-library'
 import { chatArtifactsAtom, selectChatArtifactAtom } from '@/lib/stores/chat-artifacts'
@@ -189,8 +191,10 @@ function AttachedFileCard({ file, conversationId }: { file: FileItem; conversati
 export function ArtifactPanelContent({ payload }: Props) {
   const t = useTranslations('chat.rightRail.artifacts')
   const tFiles = useTranslations('chat.files')
-  const { isLoading } = useConversationArtifacts(payload.conversationId)
+  const common = useTranslations('common')
+  const artifactsQuery = useConversationArtifacts(payload.conversationId)
   const filesQuery = useConversationFiles(payload.conversationId)
+  const denied = useConversationFileDenial(payload.conversationId)
   const state = useAtomValue(chatArtifactsAtom)[payload.conversationId]
   const selectArtifact = useSetAtom(selectChatArtifactAtom)
   const setRightRail = useSetAtom(chatRightRailAtom)
@@ -223,14 +227,42 @@ export function ArtifactPanelContent({ payload }: Props) {
     }
   }
 
-  if (
-    (isLoading && items.length === 0 && attachedFiles.length === 0) ||
-    (view === 'preview' && !selected && items.length > 0)
-  ) {
-    return <div className="text-sm text-muted-foreground">{t('loading')}</div>
-  }
+  if (denied) return <ApiErrorState error={denied} />
+
+  const loading = (
+    <p role="status" className="text-sm text-muted-foreground">
+      {t('loading')}
+    </p>
+  )
+  const failed = artifactsQuery.isError || filesQuery.isError
+  const pending = artifactsQuery.isLoading || filesQuery.isLoading
+  const notice = failed ? (
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <span>
+        {artifactsQuery.isError && filesQuery.isError
+          ? t('loadFailed')
+          : artifactsQuery.isError
+            ? t('generatedLoadFailed')
+            : t('attachedLoadFailed')}
+      </span>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={artifactsQuery.isRefetching || filesQuery.isRefetching}
+        onClick={() => {
+          if (artifactsQuery.isError) void artifactsQuery.refetch()
+          if (filesQuery.isError) void filesQuery.refetch()
+        }}
+      >
+        {common('retry')}
+      </Button>
+    </div>
+  ) : pending ? (
+    loading
+  ) : null
 
   if (items.length === 0 && attachedFiles.length === 0) {
+    if (notice) return notice
     return (
       <div className="moldy-muted-panel px-4 py-8 text-center text-sm text-muted-foreground">
         {t('emptyPanel')}
@@ -238,10 +270,15 @@ export function ArtifactPanelContent({ payload }: Props) {
     )
   }
 
+  if (view === 'preview' && !selected && (artifactsQuery.isLoading || items.length > 0)) {
+    return notice ?? loading
+  }
+
   if (view === 'list' || !selected) {
     const totalCount = items.length + attachedFiles.length
     return (
       <div className="space-y-4">
+        {notice}
         <div className="flex items-center justify-between gap-3">
           <h3 className="min-w-0 text-sm font-semibold text-foreground">
             {t('listDescription', { count: totalCount })}
