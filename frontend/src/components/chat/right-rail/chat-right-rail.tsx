@@ -305,7 +305,7 @@ function RailFrame({ state, className, onClose }: RailFrameProps) {
           </Button>
         </header>
       )}
-      <div className="flex-1 overflow-y-auto px-4 py-4">
+      <div data-slot="chat-right-rail-scroll" className="flex-1 overflow-y-auto px-4 py-4">
         {state.mode === 'subagent' ? <SubagentPanelContent payload={state.subagent} /> : null}
         {state.mode === 'tool-result' ? (
           <ToolResultPanelContent payload={state.toolResult} />

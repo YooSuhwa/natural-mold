@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useSideChat } from '../../side-chat/side-chat-context'
-import { useScopedPreview, usePreviewZoom } from '@/lib/hooks/use-preview-page'
+import { useScopedPreview, usePreviewZoom, usePreviewScroll } from '@/lib/hooks/use-preview-page'
 import { type ReactNode } from 'react'
 import styles from './document-preview.module.css'
 import { Button } from '@/components/ui/button'
@@ -62,6 +62,7 @@ function DocumentBody({
   fitPage,
   children,
 }: DocumentPreviewShellProps) {
+  const previewScroll = usePreviewScroll()
   const [scale, setZoom] = usePreviewZoom()
   const zoom = !fitPage && scale === 0 ? 100 : scale
   const t = useTranslations('chat.rightRail.artifacts.documentPreview')
@@ -148,6 +149,7 @@ function DocumentBody({
       <div className="relative">
         <div className="overflow-auto">
           <div
+            ref={previewScroll}
             data-slot="document-body"
             data-zoom={zoom}
             inert={refreshing}

@@ -1,9 +1,9 @@
 /* eslint-disable @next/next/no-img-element */
 import styles from './document-preview.module.css'
 import { useTranslations } from 'next-intl'
-import { useEffect, useState, useLayoutEffect, useRef } from 'react'
+import { useCallback, useEffect, useState, useLayoutEffect, useRef } from 'react'
 import { layoutHangulText } from './hangul-text-layer'
-import { usePreviewPage } from '@/lib/hooks/use-preview-page'
+import { usePreviewPage, usePreviewPageAnchor } from '@/lib/hooks/use-preview-page'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
 import { DocumentPreviewShell, PageButtons } from './document-preview-shell'
 import { useArtifactArrayBuffer } from './use-artifact-binary'
@@ -53,30 +53,43 @@ export function HangulPages({
 }) {
   const t = useTranslations('chat.rightRail.artifacts.documentPreview')
   const [pageIndex, setPageIndex] = usePreviewPage()
+  const anchor = usePreviewPageAnchor()
   const [pageCount, setPageCount] = useState(0)
   const [renderError, setRenderError] = useState<string | null>(null)
   const instance = useRef<InstanceType<RhwpModule['HwpDocument']> | null>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState<ArrayBuffer | null>(null)
   const currentPage = useRef(pageIndex)
+  const measuredPageHeight = useRef(0)
+  const restoredScrollTop = useRef<number | null>(null)
+  const restorePage = useCallback(
+    (view: HTMLDivElement, index: number) => {
+      const page = view.children[index] as HTMLElement | undefined
+      if (!page) return
+      const spot = anchor.current
+      view.scrollTop =
+        page.offsetTop + (spot?.page === index ? spot.fraction * page.offsetHeight : 0)
+      restoredScrollTop.current = view.scrollTop
+    },
+    [anchor],
+  )
   useLayoutEffect(() => {
     currentPage.current = pageIndex
   }, [pageIndex])
   useLayoutEffect(() => {
     const view = viewport.current
     if (!view || !ready || typeof ResizeObserver === 'undefined') return
-    let width = view.children[0]?.getBoundingClientRect().width
+    measuredPageHeight.current = (view.children[0] as HTMLElement | undefined)?.offsetHeight ?? 0
     const observer = new ResizeObserver(() => {
-      const next = view.children[0]?.getBoundingClientRect().width
-      const page = view.children[currentPage.current] as HTMLElement | undefined
-      if (page && next && next !== width) {
-        view.scrollTop = page.offsetTop
-        width = next
+      const nextHeight = (view.children[0] as HTMLElement | undefined)?.offsetHeight
+      if (nextHeight && nextHeight !== measuredPageHeight.current) {
+        restorePage(view, currentPage.current)
+        measuredPageHeight.current = nextHeight
       }
     })
     if (view.children[0]) observer.observe(view.children[0])
     return () => observer.disconnect()
-  }, [ready])
+  }, [ready, restorePage])
   const first = useRef(true)
   const scrollToPage = (index: number) => {
     const view = viewport.current
@@ -134,8 +147,7 @@ export function HangulPages({
       if (first.current) {
         first.current = false
         const view = viewport.current
-        const page = view?.children[pageIndex]
-        if (view && page) view.scrollTop = (page as HTMLElement).offsetTop
+        if (view) restorePage(view, pageIndex)
       }
     } catch (error) {
       queueMicrotask(() => {
@@ -143,7 +155,7 @@ export function HangulPages({
       })
     }
     return () => Object.values(urls).forEach((url) => URL.revokeObjectURL(url))
-  }, [ready, pageIndex, pageCount])
+  }, [ready, pageIndex, pageCount, restorePage])
   const error = binary.error ? String(binary.error) : renderError
   return (
     <DocumentPreviewShell
@@ -164,8 +176,11 @@ export function HangulPages({
         className={`${styles.viewport} relative overflow-y-auto overscroll-contain bg-background px-3`}
         onScroll={(event) => {
           const view = event.currentTarget
+          if (restoredScrollTop.current === view.scrollTop) return
+          restoredScrollTop.current = null
           const pages = view.children
           const height = (pages[0] as HTMLElement | undefined)?.offsetHeight || view.clientHeight
+          if (measuredPageHeight.current && measuredPageHeight.current !== height) return
           const middle = view.scrollTop + Math.min(height, view.clientHeight) / 2
           let low = 0,
             high = pages.length - 1
@@ -175,9 +190,15 @@ export function HangulPages({
             else high = mid - 1
           }
           if (view.clientHeight && pages.length && view.scrollHeight > view.clientHeight) {
-            setPageIndex(
-              view.scrollTop + view.clientHeight >= view.scrollHeight - 1 ? pages.length - 1 : low,
-            )
+            const index =
+              view.scrollTop + view.clientHeight >= view.scrollHeight - 1 ? pages.length - 1 : low
+            const page = pages[index] as HTMLElement
+            if (page.offsetHeight)
+              anchor.current = {
+                page: index,
+                fraction: (view.scrollTop - page.offsetTop) / page.offsetHeight,
+              }
+            setPageIndex(index)
           }
         }}
       >

@@ -1,3 +1,4 @@
+import { fireEvent } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import type { ArtifactSummary } from '@/lib/types'
 import { DocumentEditorHost, DocumentPanel } from '@/components/artifacts/document-panel'
@@ -58,12 +59,34 @@ it('reopens the same page on save, clamps shorter versions and resets for a diff
     )
   }
   try {
-    const { rerender } = render(view('a', 'v1', 3))
+    const { rerender, container } = render(view('a', 'v1', 3))
+    const page = () => {
+      const node = container.querySelector<HTMLElement>('[data-hangul-page="3"]')
+      if (!node?.parentElement) throw Error('missing page')
+      return node
+    }
+    let height = 1000
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return (Number(this.dataset.hangulPage ?? 1) - 1) * height
+    })
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => height)
     await screen.findByText('1 / 3')
     await user.click(screen.getByRole('button', { name: '다음 페이지' }))
     await user.click(screen.getByRole('button', { name: '다음 페이지' }))
     await screen.findByText('3 / 3')
     await user.click(screen.getByRole('button', { name: '확대' }))
+    const viewport = page().parentElement
+    if (!viewport) throw Error('missing viewport')
+    Object.defineProperties(viewport, {
+      clientHeight: { value: 500 },
+      scrollHeight: { value: 3000 },
+    })
+    fireEvent.scroll(viewport, { target: { scrollTop: 2130 } })
+    height = 1100
+    fireEvent.scroll(viewport, { target: { scrollTop: 2330 } })
+    height = 1000
     rerender(
       <DocumentEditorHost>
         <span>불러오는 중</span>
@@ -72,6 +95,7 @@ it('reopens the same page on save, clamps shorter versions and resets for a diff
     rerender(view('a', 'v2', 3))
     await waitFor(() => expect(screen.getByText('3 / 3')).toBeVisible())
     expect(screen.getByText('125%')).toBeVisible()
+    await waitFor(() => expect(page().parentElement?.scrollTop).toBe(2130))
     await user.click(screen.getByRole('button', { name: '한 쪽에 맞추기' }))
     expect(screen.getByText('맞춤')).toBeVisible()
     expect(screen.getByText('3 / 3')).toBeVisible()
@@ -87,6 +111,7 @@ it('reopens the same page on save, clamps shorter versions and resets for a diff
     await screen.findByText('1 / 4')
     expect(screen.getByText('100%')).toBeVisible()
   } finally {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   }
 })
