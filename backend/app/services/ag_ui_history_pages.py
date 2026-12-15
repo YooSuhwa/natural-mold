@@ -109,6 +109,9 @@ def history_page(snapshot: AgUiSnapshot, *, before: str | None, turns: int) -> A
     )
 
 
+_MAX_WINDOW_RUNS = 8
+
+
 @dataclass
 class HistoryWindow:
     """Page long approval chains only at a verified, completed root-turn boundary."""
@@ -122,7 +125,7 @@ class HistoryWindow:
     def select(self, entries, runs):
         candidates = runs.candidates
         whole = (entries, candidates)
-        if len(candidates) < 24 or runs.independent or not entries:
+        if len(candidates) <= _MAX_WINDOW_RUNS or runs.independent or not entries:
             return whole
         order = {r.id: i for i, r in enumerate(candidates)}
         if any(
@@ -178,7 +181,7 @@ class HistoryWindow:
             boundaries = boundaries[:match]
         start, first = boundaries[-1]
         for index, offset in reversed(boundaries[-self.turns :]):
-            if end - index > 8:
+            if end - index > _MAX_WINDOW_RUNS:
                 break
             start, first = index, offset
         if not first and not self.before:

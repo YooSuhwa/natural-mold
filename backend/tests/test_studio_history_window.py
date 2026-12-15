@@ -47,3 +47,49 @@ def test_resume_chain_stays_with_its_user_request():
     candidates[27].is_active = False
     candidates[29].parent_run_id = 1
     assert HistoryWindow(None, 10).select(entries, runs) == (entries, candidates)
+
+
+def test_medium_document_chat_keeps_complete_turns_without_loading_all_drafts():
+    candidates = []
+    entries = []
+    owners = {}
+    for n, length in enumerate((1, 3, 1, 1, 2, 2, 2, 7, 1, 1, 1)):
+        for i in range(length):
+            number = len(candidates)
+            candidates.append(
+                SimpleNamespace(
+                    id=number,
+                    source="resume" if i else "chat",
+                    parent_run_id=number - 1 if i else None,
+                    status="completed" if i == length - 1 else "interrupted",
+                    is_active=False,
+                    run_source="CHAT",
+                )
+            )
+            if not i:
+                owners[f"u{n}"] = number
+                entries.append((None, {"id": f"u{n}", "role": "user"}))
+            owners[f"a{n}-{i}"] = number
+            entries.append((None, {"id": f"a{n}-{i}", "role": "assistant"}))
+    runs = SimpleNamespace(
+        candidates=candidates,
+        branch_verified=set(owners.values()),
+        message_runs=owners,
+        independent=False,
+    )
+    page = HistoryWindow(None, 10)
+    latest, selected = page.select(entries, runs)
+    assert [r.id for r in selected] == [19, 20, 21]
+    assert latest == entries[-6:] and page.older_cursor == "u8"
+    older = HistoryWindow(page.older_cursor, 10)
+    previous, batch = older.select(entries, runs)
+    assert batch == candidates[12:19] and previous == entries[-14:-6]
+    whole = list(latest)
+    while page.older_cursor:
+        page = HistoryWindow(page.older_cursor, 10)
+        before, _ = page.select(entries, runs)
+        assert before and page.selected
+        whole = before + whole
+    assert whole == entries
+    runs.branch_verified.remove(1)
+    assert HistoryWindow(None, 10).select(entries, runs) == (entries, candidates)
