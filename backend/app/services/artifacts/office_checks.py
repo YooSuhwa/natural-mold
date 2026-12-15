@@ -126,7 +126,7 @@ def evaluate(
     if operation == "sum":
         return sum((number(values[a]) for a in refs), Decimal(0))
     if operation == "label":
-        return sheet_conditions.classify(formula, values, number)[1]
+        return sheet_conditions.classify(formula, values, number, text_cells)[1]
     if operation in {"count", "countif"}:
         return sheet_conditions.count(formula, refs, values, number, text_cells)
     first = number(values[refs[0]])

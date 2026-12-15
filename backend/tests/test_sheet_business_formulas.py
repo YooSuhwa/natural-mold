@@ -1,4 +1,5 @@
 import io
+from graphlib import CycleError
 from zipfile import ZipFile
 
 import pytest
@@ -202,3 +203,45 @@ def test_date_counts_and_absolute_intervals_survive_reopening(delta):
 def test_counts_and_date_intervals_reject_unbounded_or_undeclared_operands(expr):
     with pytest.raises(ValueError, match="Unsupported"):
         office_checks.operands(expr)
+
+
+def test_classify_by_live_threshold_cells_and_recheck_dependent_counts():
+    from app.services.artifacts import document_properties
+
+    markup = """
+    <c r="K14"><f>ABS(C6-J6)</f></c>
+    <c r="L14"><f>IF(K14&lt;=$J$24,"A",IF(K14&lt;=J$25,"B","C"))</f></c>
+    <c r="J24"><v>2</v></c><c r="J25"><f>J24+J26</f></c><c r="J26"><v>3</v></c>
+    <c r="L22"><f>COUNTIF(L14:L14,"A")</f></c>
+    """
+    original, stats = authored.inspect(reservation_sheet(markup, delta=-3), "xlsx")
+    assert stats["uncached"] == 0
+    parts = office_checks.read_package(original)
+    _, vals, exprs = office_checks.sheet_values(parts)
+    assert (vals["K14"], vals["L14"], vals["L22"]) == ("3", "B", "0")
+    xml = parts[XML].replace(b'<c r="J24"><v>2', b'<c r="J24"><v>3')
+    with pytest.raises(ValueError, match="Stale formula"):
+        office_checks.sheet_values({**parts, XML: xml})
+    proposed = document_properties.replace_parts(original, {XML: xml})
+    changes = [{"address": "J24", "before": "2", "after": "3"}]
+    saved = office_fields.verify_sheet(original, proposed, changes)
+    _, updated, expressions = office_checks.sheet_values(office_checks.check_office(saved, "xlsx"))
+    assert (updated["J25"], updated["L14"], updated["L22"]) == ("6", "A", "1")
+    assert expressions == exprs
+
+
+def test_validate_even_unused_thresholds_and_reject_cycles_and_text_numbers():
+    expr = 'IF(ABS(A1)<=2,"A",IF(A1<=$B$2,"B","C"))'
+    assert office_checks.operands(expr) == ("label", ["A1", "A1", "B2"])
+    with pytest.raises(CycleError):
+        office_checks.calculation_order({"A1": "B1+B1", "B1": expr})
+    with pytest.raises(KeyError, match="B2"):
+        office_checks.evaluate(expr, {"A1": "1"})
+    with pytest.raises(ValueError, match="Expected numeric condition"):
+        office_checks.evaluate(expr, {"A1": "1", "B2": "5"}, {"B2"})
+
+
+@pytest.mark.parametrize("rhs", ["B2%", "X!B2", "B2+C2", "[book.xlsx]B2", "INDIRECT(A1)"])
+def test_only_single_cell_thresholds_within_the_sheet(rhs):
+    with pytest.raises(ValueError, match="Unsupported formula"):
+        office_checks.operands(f'IF(A1<={rhs},"yes","no")')

@@ -14,21 +14,23 @@ _COMPARE = {
     "<=": operator.le,
     ">=": operator.ge,
 }
-_THRESHOLD = r"(?P<op><>|>=|<=|=|>|<)(?P<value>-?\d{1,12}(?:\.\d{1,10})?)(?P<pct>%?)"
-_LABEL = r'"([^"\x00-\x1f]{1,80})"'
-_BRANCH = re.compile(rf"IF\((?:ABS\(({REF})(?:-({REF}))?\)|({REF})){_THRESHOLD},{_LABEL},")
-COUNT = re.compile(rf'COUNTIF\(({REF}:{REF}),"({_THRESHOLD}|\*|[\w .-]{{1,60}}\*?)"\)')
+_OP = r"(?P<op><>|>=|<=|=|>|<)"
+_LITERAL = r"(?P<value>-?\d{1,12}(?:\.\d{1,10})?)(?P<pct>%?)"
+_LIMIT = rf"{_OP}(?:{_LITERAL}|(?P<limit>{REF}))"
+_LABEL = r'"(?P<label>[^"\x00-\x1f]{1,80})"'
+_BRANCH = re.compile(rf"IF\((?:ABS\(({REF})(?:-({REF}))?\)|({REF})){_LIMIT},{_LABEL},")
+COUNT = re.compile(rf'COUNTIF\(({REF}:{REF}),"({_OP}{_LITERAL}|\*|[\w .-]{{1,60}}\*?)"\)')
 
 
-def _compare(value: Decimal, condition: re.Match) -> bool:
-    target = Decimal(condition["value"]) / (100 if condition["pct"] else 1)
-    return _COMPARE[condition["op"]](value, target)
+def _literal(condition: re.Match) -> Decimal:
+    return Decimal(condition["value"]) / (100 if condition["pct"] else 1)
 
 
 def classify(
     expr: str,
     values: dict[str, str] | None = None,
     number: Callable[[str], Decimal] = Decimal,
+    text_cells: Set[str] = frozenset(),
 ) -> tuple[list[str], str]:
     """Parse every branch, including unreachable branches. Only literal labels are returned."""
     refs: list[str] = []
@@ -41,18 +43,24 @@ def classify(
         refs.append(ref)
         if delta:
             refs.append(delta)
-        if values is not None and result is None:
+        limit = match["limit"].replace("$", "") if match["limit"] else None
+        if limit:
+            refs.append(limit)
+        if values is not None:
+            if any(key in text_cells for key in (ref, delta, limit) if key):
+                raise ValueError("Expected numeric condition")
+            target = number(values[limit]) if limit else _literal(match)
             value = number(values[ref])
             if delta:
                 value -= number(values[delta])
-            if _compare(abs(value) if match[1] else value, match):
-                result = match[7]
+            if result is None and _COMPARE[match["op"]](abs(value) if match[1] else value, target):
+                result = match["label"]
         depth += 1
         rest = rest[match.end() :]
     tail = re.fullmatch(_LABEL + r"\)" * depth, rest)
     if not refs or not tail:
         raise ValueError("Unsupported formula")
-    return refs, result or tail[1]
+    return refs, result or tail["label"]
 
 
 def count(
@@ -70,7 +78,8 @@ def count(
     if not condition:
         raise ValueError("Unsupported formula")
     if condition["op"]:
-        return Decimal(sum(_compare(number(values[ref]), condition) for ref in refs))
+        compare, target = _COMPARE[condition["op"]], _literal(condition)
+        return Decimal(sum(compare(number(values[ref]), target) for ref in refs))
     pattern = condition[2].casefold()
     if pattern.endswith("*"):
         return Decimal(
