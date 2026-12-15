@@ -29,6 +29,12 @@ it('preserves the width of merged titles and aligns numeric values', async () =>
   expect(heading).toHaveAttribute('colspan', '2')
   expect(screen.getByText('50').closest('td')).toHaveStyle({ textAlign: 'right' })
 })
+it('keeps the restored scroll offset independent of rows reflowing while the rail expands', async () => {
+  file('')
+  render(<XlsxPreview {...props} />)
+  const sheet = (await screen.findByText('제목')).closest('[data-slot="sheet-scroll"]')
+  expect(sheet).toHaveStyle({ overflowAnchor: 'none' })
+})
 it('does not conceal content behind an invalid merged title', async () => {
   file('두 번째 열')
   render(<XlsxPreview {...props} />)

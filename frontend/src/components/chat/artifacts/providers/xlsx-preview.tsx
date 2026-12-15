@@ -223,7 +223,7 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
       }
     >
       {activeSheet && columnCount > 0 ? (
-        <div data-slot="sheet-scroll" className="overflow-auto">
+        <div data-slot="sheet-scroll" className="overflow-auto" style={{ overflowAnchor: 'none' }}>
           <table
             data-sheet-name={activeSheet.name}
             className="w-full border-collapse text-left text-xs"
