@@ -6,6 +6,8 @@ Read before rendering and check again under the publication transaction.
 
 import asyncio
 import hashlib
+import re
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -15,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.artifact_scope import private_artifact_predicate
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
-from app.models.conversation_artifact import ConversationArtifact
+from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
 from app.schemas.document_editing import MAX_EDIT_BYTES, EditorInput, Sha256
 from app.services.artifacts import file_proposals, office_checks, proposals
 from app.services.document_studio import photos, report, workbook
@@ -69,6 +71,54 @@ async def load(db: AsyncSession, ctx: OrgContext, cid: UUID, draft: Draft, *, lo
     return await asyncio.to_thread(snapshot, draft, refs, raw)
 
 
+async def _masked_studio_image(
+    db: AsyncSession, ctx: OrgContext, cid: UUID, name: str, *, lock: bool
+) -> ConversationArtifact | None:
+    """Older image-generation releases used nanosecond filenames. Keep the alias in the sandbox."""
+    mask = re.fullmatch(r"image-([0-9]*)\[RRN_MASKED\]([0-9]*)\.(png|jpe?g)", name)
+    if not mask or len(mask[1] + mask[2]) != 6:
+        return None
+    pattern = "image-" + mask[1] + "_" * 13 + mask[2] + "." + mask[3]
+    candidates = (
+        await db.execute(
+            select(ConversationArtifact.id, ConversationArtifact.current_version_id)
+            .join(ArtifactVersion, ArtifactVersion.id == ConversationArtifact.current_version_id)
+            .where(
+                private_artifact_predicate(ctx),
+                ConversationArtifact.conversation_id == cid,
+                ConversationArtifact.status == "ready",
+                ConversationArtifact.artifact_kind == "image",
+                ConversationArtifact.source_tool_name == "execute_in_skill",
+                ConversationArtifact.logical_path.like(pattern),
+                ArtifactVersion.artifact_id == ConversationArtifact.id,
+                ArtifactVersion.version_number == 1,
+            )
+            .limit(2)
+        )
+    ).all()
+    if len(candidates) != 1:
+        return None
+    artifact_id, version_id = candidates[0]
+    row = await proposals.source(db, ctx, artifact_id, lock=lock)
+    if (
+        row.source_tool_name != "execute_in_skill"
+        or row.artifact_kind != "image"
+        or row.current_version_id != version_id
+    ):
+        return None
+    timestamp = re.fullmatch(r"image-([0-9]{19})\.(png|jpe?g)", row.logical_path)
+    if (
+        not timestamp
+        or not row.logical_path.startswith("image-" + mask[1])
+        or not row.logical_path.endswith(mask[2] + "." + mask[3])
+    ):
+        return None
+    generated = datetime.fromtimestamp(int(timestamp[1]) / 1_000_000_000, UTC).replace(tzinfo=None)
+    if abs((row.created_at - generated).total_seconds()) > 120:
+        return None
+    return row
+
+
 async def read_inputs(
     db: AsyncSession,
     ctx: OrgContext,
@@ -96,17 +146,23 @@ async def read_inputs(
                 .limit(2)
             )
         ).all()
-        if len(ids) != 1:
+        row = None
+        if len(ids) == 1:
+            item = await proposals.source(db, ctx, ids[0], lock=lock)
+            if item.logical_path == name:
+                row = item
+        elif not ids and not legacy:
+            row = await _masked_studio_image(db, ctx, cid, name, lock=lock)
+        if row is None:
             raise SourceError(
                 "현재 채팅에 저장한 원본의 파일 이름과 확장자를 확인해 주세요."
                 " 같은 이름의 파일이 여러 개면 사용할 수 없습니다."
             )
-        row = await proposals.source(db, ctx, ids[0], lock=lock)
         if (
             not row.current_version_id
             or not row.sha256
             or row.conversation_id != cid
-            or row.logical_path != name
+            or any(ref.artifact == row.id for ref in refs.values())
             or not 0 < row.size_bytes <= remaining
         ):
             raise SourceError("원본 파일을 다시 열어 확인해 주세요.")

@@ -363,3 +363,90 @@ def test_author_code_never_uses_shared_engine_socket(enabled, monkeypatch):
     monkeypatch.setattr(settings, "document_engine_socket_dir", "")
     monkeypatch.setattr(settings, "app_env", "production")
     assert not engine.enabled("studio")
+
+
+async def test_legacy_generated_picture_keeps_its_masked_alias_through_review(enabled):
+    import time
+    from datetime import timedelta
+
+    from app.models.conversation_artifact import ConversationArtifact
+
+    cid, agent = await seed_artifact_conversation()
+    org = unit_context(TEST_USER_ID)
+    ctx = ArtifactRuntimeContext(
+        conversation_id=cid,
+        org_context=org,
+        agent_id=agent,
+        assistant_msg_id="created",
+        output_dir=enabled,
+    )
+    timestamp = str(time.time_ns())
+    name = "image-" + timestamp + ".png"
+    alias = "image-" + timestamp[:4] + "[RRN_MASKED]" + timestamp[-2:] + ".png"
+    recorder = ArtifactDeltaRecorder(
+        session_factory=TestSession, context=ctx, storage=LocalArtifactStorageBackend()
+    )
+    await recorder.prepare()
+    payload = b"\x89PNG\r\n\x1a\nphoto"
+    (enabled / name).write_bytes(payload)
+    events = await recorder.collect_after_tool_result(
+        tool_name="execute_in_skill", tool_call_id="photo"
+    )
+    assert len(events) == 1
+    other, _ = await seed_artifact_conversation()
+    async with TestSession() as db:
+        for lock in (False, True):
+            refs, blobs = await sources.read_inputs(db, org, cid, {alias}, lock=lock)
+            assert blobs == {alias: payload}
+            assert set(refs) == {alias}
+        with pytest.raises(sources.SourceError):
+            await sources.read_inputs(db, org, cid, {alias}, lock=False, legacy=True)
+        for room, names in [
+            (other, {alias}),
+            (cid, {"image-[RRN_MASKED].png"}),
+            (cid, {alias, name}),
+            (cid, {"image-*.png"}),
+        ]:
+            with pytest.raises(sources.SourceError):
+                await sources.read_inputs(db, org, room, names, lock=True)
+        item = await db.get(ConversationArtifact, refs[alias].artifact)
+        assert item is not None
+        item.source_tool_name = "write_file"
+        await db.commit()
+        with pytest.raises(sources.SourceError):
+            await sources.read_inputs(db, org, cid, {alias}, lock=True)
+        item.source_tool_name = "execute_in_skill"
+        item.created_at += timedelta(days=3)
+        await db.commit()
+        with pytest.raises(sources.SourceError):
+            await sources.read_inputs(db, org, cid, {alias}, lock=True)
+        item.created_at -= timedelta(days=3)
+        await db.commit()
+    second = (
+        "image-" + timestamp[:14] + str((int(timestamp[14]) + 1) % 10) + timestamp[15:] + ".png"
+    )
+    await recorder.prepare()
+    (enabled / second).write_bytes(payload + b"2")
+    await recorder.collect_after_tool_result(tool_name="execute_in_skill", tool_call_id="other")
+    async with TestSession() as db:
+        with pytest.raises(sources.SourceError):
+            await sources.read_inputs(db, org, cid, {alias}, lock=True)
+        _, raw = await sources.read_inputs(db, org, cid, {name}, lock=True)
+        assert raw == {name: payload}
+
+    await recorder.prepare()
+    (enabled / name).write_bytes(payload + b"3")
+    await recorder.collect_after_tool_result(tool_name="execute_in_skill", tool_call_id="revised")
+    async with TestSession() as db:
+        _, raw = await sources.read_inputs(db, org, cid, {name}, lock=True)
+        assert raw == {name: payload + b"3"}
+        candidate = await db.get(ConversationArtifact, refs[alias].artifact)
+        assert candidate is not None
+        assert candidate.current_version_id != refs[alias].version
+        other_item, _ = await sources.read_inputs(db, org, cid, {second}, lock=True)
+        other_image = await db.get(ConversationArtifact, other_item[second].artifact)
+        assert other_image is not None
+        other_image.source_tool_name = "write_file"
+        await db.commit()
+        with pytest.raises(sources.SourceError):
+            await sources.read_inputs(db, org, cid, {alias}, lock=True)
