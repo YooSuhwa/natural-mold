@@ -82,6 +82,9 @@ async def refresh_oauth_token(
             f"{type(patch).__name__}"
         )
 
+    token = patch.get("access_token")
+    if not isinstance(token, str) or not token:
+        raise ValueError("OAuth token response must include access_token")
     refreshed = dict(credentials)
     refreshed.update(patch)
     return refreshed

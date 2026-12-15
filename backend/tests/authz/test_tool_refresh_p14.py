@@ -13,19 +13,22 @@ reconnect is not a connection requirement.
 
 from __future__ import annotations
 
+import importlib
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.tool_factory import create_tool_for_runtime
 from app.config import settings
 from app.credentials import connection_requirements as requirements
-from app.credentials import run_resolution, tenant_encryption
+from app.credentials import oauth_refresh, run_resolution, tenant_encryption
 from app.credentials.registry import registry
 from app.credentials.run_resolution import credentials_as_stored
 from app.exceptions import AppError
@@ -228,6 +231,111 @@ async def test_provider_trouble_answers_503_and_keeps_the_connection(
     assert req["resource"] == {"type": "tool", "id": str(tool.id), "name": "Gmail 보내기"}
     status, payload = await _stored(credential.id)
     assert (status, payload["access_token"]) == ("active", "expired-token")
+
+
+@pytest.mark.parametrize(
+    "outcome", [None, _refusal(400), _refusal(503)], ids=["ok", "refused", "transient"]
+)
+@pytest.mark.parametrize("change", ["disabled", None], ids=["turned_off", "unchanged"])
+async def test_a_connection_turned_off_before_the_refresh_lock_is_not_refreshed(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str | None,
+    outcome: BaseException | None,
+) -> None:
+    """The run read the connection ``active``; the user turned it off before the refresh took
+    the row lock: no call to Google, still ``disabled``, no token reaches the tool."""
+    agent, tool, credential = await _my_gmail(db)
+    calls = _google(monkeypatch, outcome)
+    credential_id = credential.id
+    original = oauth_refresh._refresh_in_own_session
+
+    async def turned_off_first(item: Credential) -> Any:
+        if change is not None:
+            async with TestSession() as other:
+                await other.execute(
+                    update(Credential).where(Credential.id == credential_id).values(status=change)
+                )
+                await other.commit()
+        return await original(item)
+
+    monkeypatch.setattr(oauth_refresh, "_refresh_in_own_session", turned_off_first)
+    entries: list[dict[str, Any]] = []
+    error: AppError | None = None
+    try:
+        entries = await run_config(db, agent, _authz(agent, tool))
+    except AppError as caught:
+        error = caught
+    status, payload = await _stored(credential_id)
+    if change is not None:
+        assert (len(calls), status, entries) == (0, "disabled", [])
+        assert error is not None and error.code == "credential_binding_required"
+        assert payload["access_token"] == "expired-token"
+        return
+    assert len(calls) == 1
+    if outcome is None:
+        assert error is None and status == "active"
+        assert [e["credentials"]["access_token"] for e in entries] == ["fresh-token"]
+    else:
+        assert error is not None and entries == []
+        assert status == ("auth_needed" if error.status == 409 else "active")
+
+
+_GOOGLE_ANSWERS: dict[str, dict[str, Any] | int] = {
+    "token": {"access_token": "fresh-token", "expires_in": 3600},
+    "missing": {"expires_in": 3600},
+    "empty": {"access_token": "", "expires_in": 3600},
+    "not_a_string": {"access_token": 12345, "expires_in": 3600},
+    "outage": 503,
+}
+
+
+@pytest.mark.parametrize("answer", list(_GOOGLE_ANSWERS))
+async def test_a_google_answer_without_a_usable_token_shows_the_reconnect_card(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    """A 200 answer without an access token string is not stored and does not make the tool
+    ready: the connection is ``auth_needed`` and the start shows the reconnect card."""
+    agent, tool, credential = await _my_gmail(db)
+    calls: list[str] = []
+    body = _GOOGLE_ANSWERS[answer]
+
+    class _Client:
+        async def post(self, url: str, **_: Any) -> httpx.Response:
+            calls.append(url)
+            request = httpx.Request("POST", url)
+            if isinstance(body, int):
+                return httpx.Response(body, request=request)
+            return httpx.Response(200, json=body, request=request)
+
+    @asynccontextmanager
+    async def client(*_args: Any, **_kwargs: Any) -> AsyncIterator[_Client]:
+        yield _Client()
+
+    monkeypatch.setattr(
+        importlib.import_module("app.credentials.definitions.google_workspace_oauth2"),
+        "outbound_http_client",
+        client,
+    )
+    if answer == "token":
+        [entry] = await run_config(db, agent, _authz(agent, tool))
+        assert entry["credentials"]["access_token"] == "fresh-token"
+        status, payload = await _stored(credential.id)
+        assert (len(calls), status, payload["access_token"]) == (1, "active", "fresh-token")
+        return
+    error = await _start_error(db, agent, tool)
+    status, payload = await _stored(credential.id)
+    assert (len(calls), payload["access_token"]) == (1, "expired-token")
+    if answer == "outage":
+        assert (error.status, error.code, status) == (
+            503,
+            "CREDENTIAL_TEMPORARILY_UNAVAILABLE",
+            "active",
+        )
+        return
+    assert (error.status, error.code, status) == (409, "credential_binding_required", "auth_needed")
+    [req] = requirements.requirements_of(error)
+    assert (req["reason"], req["connect"]["kind"], req["fixable_by"]) == ("expired", "oauth", "me")
 
 
 async def test_another_members_shared_connection_asks_its_owner(

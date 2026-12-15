@@ -43,9 +43,11 @@ def runtime_on(monkeypatch: pytest.MonkeyPatch) -> None:
     mcp_auth_context._BUDGETS.clear()
 
 
-def _context(conversation_id: UUID, server_id: str = SERVER) -> McpAuthContext:
+def _context(
+    conversation_id: UUID, server_id: str = SERVER, url: str | None = None
+) -> McpAuthContext:
     return McpAuthContext(
-        server_url=f"https://mcp.example.test/{server_id}",
+        server_url=url or f"https://mcp.example.test/{server_id}",
         server_name="Slack",
         server_id=server_id,
         credential_id=str(uuid4()),
@@ -183,7 +185,7 @@ async def test_process_memory_that_counted_more_wins(db: AsyncSession) -> None:
     context = _context(conversation_id)
     run_id = await _run(db, conversation_id)
     memory = mcp_auth_context.step_up_budget(f"conversation:{conversation_id}")
-    memory.attempts[(context.server_url, TOOL)] = 1
+    memory.attempts[(SERVER, TOOL)] = 1
 
     assert (await _ask(context, run_id))["interrupt"] is not None
     assert (await _metadata(run_id))[KEY] == {SERVER: {TOOL: 2}}
@@ -206,3 +208,62 @@ async def test_without_the_runtime_flag_only_process_memory_counts(
     mcp_auth_context._BUDGETS.clear()
 
     assert (await _ask(context, resumed))["interrupt"] is not None
+
+
+@pytest.mark.parametrize("replace_process", [False, True], ids=["same_process", "new_process"])
+async def test_servers_sharing_a_url_each_get_their_own_two_step_ups(
+    db: AsyncSession, replace_process: bool
+) -> None:
+    """3-3 (S06): the count is per conversation, server id and tool. Two servers with the
+    same URL and tool name each step up twice; only each one's third call is refused,
+    whether this process keeps its memory or another process takes over between calls."""
+    conversation_id = await seed_conversation_with_agent()
+    url = "https://mcp.example.test/shared"
+    first, second = (
+        _context(conversation_id, SERVER, url),
+        _context(conversation_id, OTHER_SERVER, url),
+    )
+    run_id = await _run(db, conversation_id)
+    for _ in range(2):
+        assert (await _ask(first, run_id))["interrupt"] is not None
+    if replace_process:
+        mcp_auth_context._BUDGETS.clear()
+    assert (await _ask(first, run_id))["step_up_exhausted"] is True
+
+    for _ in range(2):
+        assert (await _ask(second, run_id))["interrupt"] is not None
+    assert (await _ask(second, run_id))["step_up_exhausted"] is True
+    assert (await _metadata(run_id))[KEY] == {SERVER: {TOOL: 2}, OTHER_SERVER: {TOOL: 2}}
+
+
+async def test_servers_sharing_a_url_are_counted_apart_without_the_runtime_flag(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S06 with only process memory counting: still per server id, not per URL."""
+    monkeypatch.setattr(settings, "tool_connection_runtime_enabled", False)
+    conversation_id = await seed_conversation_with_agent()
+    url = "https://mcp.example.test/shared"
+    first, second = (
+        _context(conversation_id, SERVER, url),
+        _context(conversation_id, OTHER_SERVER, url),
+    )
+    run_id = await _run(db, conversation_id)
+
+    for context in (first, first, second, second):
+        assert (await _ask(context, run_id))["interrupt"] is not None
+    for context in (first, second):
+        assert (await _ask(context, run_id))["step_up_exhausted"] is True
+
+
+async def test_a_count_under_another_key_neither_breaks_nor_applies(db: AsyncSession) -> None:
+    """Stored work: every build wrote the count by server id. A count under any other key
+    (a URL, a malformed value) is not this server's: the first step-up asks, and the other
+    key is kept as it was."""
+    conversation_id = await seed_conversation_with_agent()
+    context = _context(conversation_id)
+    stored = {context.server_url: {TOOL: 2}, SERVER: "2"}
+    await _run(db, conversation_id, metadata={KEY: stored}, age=5)
+    run_id = await _run(db, conversation_id)
+
+    assert (await _ask(context, run_id))["interrupt"] is not None
+    assert (await _metadata(run_id))[KEY] == {context.server_url: {TOOL: 2}, SERVER: {TOOL: 1}}

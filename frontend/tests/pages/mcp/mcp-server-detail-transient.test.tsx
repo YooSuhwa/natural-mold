@@ -166,3 +166,50 @@ describe('MCP server detail when a token refresh fails only for now', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('refresh token revoked'))
   })
 })
+
+describe('MCP server detail when the user turned the credential off', () => {
+  const STORED_UNUSABLE = '이 자격증명은 비활성 또는 만료 상태라 사용할 수 없어요.'
+
+  beforeEach(() => {
+    state.error = null
+    state.server = makeServer({ credential_id: 'cred-1' })
+    state.permissions = MANAGER
+    state.test.mockReset()
+    state.discover.mockReset()
+    vi.mocked(toast.error).mockReset()
+  })
+
+  it.each([
+    ['테스트', 'test'],
+    ['도구 새로고침', 'discover'],
+  ] as const)('%s points to the Credentials page', async (label, action) => {
+    state[action].mockResolvedValue({ ...failed, error: STORED_UNUSABLE, auth_status: 'unusable' })
+    render(<McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: label }))
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '비활성 또는 만료 상태인 자격증명이에요. 자격증명 화면에서 상태를 확인해 주세요.',
+      ),
+    )
+    expect(toast.error).not.toHaveBeenCalledWith(STORED_UNUSABLE)
+  })
+
+  it('shows no Korean in the English dialog', async () => {
+    state.test.mockResolvedValue({ ...failed, error: STORED_UNUSABLE, auth_status: 'unusable' })
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <McpServerDetailDialog serverId="mcp-1" open onOpenChange={vi.fn()} />
+      </NextIntlClientProvider>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Test' }))
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'This credential is inactive or expired. Check its status on the Credentials page.',
+      ),
+    )
+  })
+})

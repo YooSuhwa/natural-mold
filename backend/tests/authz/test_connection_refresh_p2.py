@@ -354,6 +354,111 @@ async def test_a_refusal_seen_under_the_lock_does_not_call_the_provider_again(
     assert resolved.status == "auth_needed" and calls == []
 
 
+_OUTCOMES = {"ok": None, "refused": _status(400), "transient": _status(503)}
+
+
+@pytest.mark.parametrize("outcome", list(_OUTCOMES))
+@pytest.mark.parametrize("change", ["disabled", "expired", None])
+async def test_a_connection_the_user_turned_off_before_the_lock_is_not_refreshed(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str | None, outcome: str
+) -> None:
+    """The request read the credential ``active``; the user turned it off before the refresh
+    took the row lock. The provider is not asked, the status stays as the user saved it and
+    no value comes back. Unchanged, the same refresh runs once as usual."""
+    credential = await _expired_oauth(db)
+    calls = _provider(monkeypatch, _OUTCOMES[outcome])
+    if change is not None:
+        async with TestSession() as other:
+            await other.execute(
+                update(Credential).where(Credential.id == credential.id).values(status=change)
+            )
+            await other.commit()
+    resolved = await mcp_auth.resolve_mcp_auth(db, credential_id=credential.id, user_id=CALLER)
+    status, payload = await _stored(credential.id)
+    if change is not None:
+        assert (len(calls), status, resolved.credentials) == (0, change, None)
+        assert resolved.error and resolved.status == "unusable"
+        assert payload["refresh_token"] == "refresh-1"
+        return
+    expected = {"ok": "active", "refused": "auth_needed", "transient": "active"}[outcome]
+    assert (len(calls), status) == (1, expected)
+    assert (resolved.credentials is not None) == (outcome == "ok")
+
+
+async def test_a_connection_already_turned_off_is_not_turned_back_on_by_a_refresh(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Flags off, a caller that does not check the status first (an MCP App frame call)
+    used to refresh the turned-off connection back to ``active`` (main as well)."""
+    credential = await _expired_oauth(db)
+    credential.status = "disabled"
+    await db.commit()
+    calls = _provider(monkeypatch, None)
+    resolved = await mcp_auth.resolve_mcp_auth(db, credential_id=credential.id, user_id=CALLER)
+    status, _ = await _stored(credential.id)
+    assert (len(calls), status, resolved.credentials) == (0, "disabled", None)
+    assert resolved.error
+
+
+class _TokenEndpoint:
+    """The MCP server's token endpoint answering ``answer`` (a JSON body with 200, or a
+    status code)."""
+
+    def __init__(self, answer: dict[str, Any] | int) -> None:
+        self.answer, self.calls = answer, 0
+
+    async def post(self, url: str, **_: Any) -> httpx.Response:
+        self.calls += 1
+        request = httpx.Request("POST", url)
+        if isinstance(self.answer, int):
+            return httpx.Response(self.answer, request=request)
+        return httpx.Response(200, json=self.answer, request=request)
+
+    async def aclose(self) -> None:
+        return None
+
+
+_TOKEN_ANSWERS: dict[str, dict[str, Any] | int] = {
+    "token": {"access_token": "fresh", "expires_in": 3600},
+    "missing": {"expires_in": 3600},
+    "empty": {"access_token": "", "expires_in": 3600},
+    "not_a_string": {"access_token": 12345, "expires_in": 3600},
+    "object": {"access_token": {"value": "fresh"}, "expires_in": 3600},
+    "outage": 503,
+}
+
+
+@pytest.mark.parametrize("answer", list(_TOKEN_ANSWERS))
+async def test_a_refresh_answer_without_a_usable_token_needs_reconnecting(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    """A 200 answer without an access token string is a refusal (reconnect), not a token;
+    an outage stays transient."""
+    credential = await _expired_oauth(db)
+    endpoint = _TokenEndpoint(_TOKEN_ANSWERS[answer])
+    monkeypatch.setattr(
+        importlib.import_module("app.credentials.mcp_oauth_discovery"),
+        "new_http_client",
+        lambda: endpoint,
+    )
+    resolved = await mcp_auth.resolve_mcp_auth(db, credential_id=credential.id, user_id=CALLER)
+    status, payload = await _stored(credential.id)
+    assert endpoint.calls == 1
+    if answer == "token":
+        assert (status, payload["access_token"]) == ("active", "fresh")
+        assert resolved.headers == {"Authorization": "Bearer fresh"}
+    elif answer == "outage":
+        assert (status, resolved.status, resolved.credentials) == ("active", "transient", None)
+        assert payload["access_token"] == "old"
+    else:
+        assert (status, resolved.status, resolved.credentials) == (
+            "auth_needed",
+            "auth_needed",
+            None,
+        )
+        assert payload["access_token"] == "old"
+
+
 async def test_a_lock_or_pool_timeout_is_transient(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -590,3 +695,36 @@ async def test_a_health_check_on_provider_trouble_is_degraded_and_keeps_the_stat
     history = await health_check.check_mcp_server(db, server=server, credential=None)
     assert history.status == "degraded"
     assert server.status == "connected"
+
+
+@pytest.mark.parametrize("surface", ["discovery", "health_check"])
+async def test_a_check_of_a_turned_off_connection_reads_as_a_connection_problem(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, surface: str
+) -> None:
+    """A server check does not refresh the user's turned-off connection back on; the server
+    reads as needing its connection (not unreachable)."""
+    from app.mcp import discovery
+    from app.services import health_check
+
+    agent = await shared_agent(db)
+    server = await per_user_server(db, agent)
+    credential = await _expired_oauth(db)
+    credential.status = "disabled"
+    server.status, server.url = "connected", "https://mcp.example/mcp"
+    server.credential_id = credential.id
+    await db.commit()
+    calls = _provider(monkeypatch, None)
+
+    async def scope(*_: object, **__: object) -> Credential:
+        return credential
+
+    monkeypatch.setattr(discovery, "require_mcp_probe_scope", scope)
+    monkeypatch.setattr(health_check, "require_mcp_probe_scope", scope)
+    if surface == "discovery":
+        await discovery.test_server(db, server)
+    else:
+        history = await health_check.check_mcp_server(db, server=server, credential=credential)
+        assert history.status == "degraded"
+    assert server.status == "auth_needed"
+    status, _ = await _stored(credential.id)
+    assert (calls, status) == ([], "disabled")

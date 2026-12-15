@@ -42,6 +42,11 @@ logger = logging.getLogger(__name__)
 
 HealthStatus = Literal["healthy", "unhealthy", "degraded"]
 
+_ENGLISH_AUTH_DETAIL_BY_STATUS = {
+    "unusable": "credential is disabled or expired",
+    "transient": "credential provider is temporarily unreachable",
+}
+
 
 async def check_model(
     db: AsyncSession,
@@ -134,7 +139,9 @@ async def check_mcp_server(
         )
         if auth.error:
             status: HealthStatus = (
-                "degraded" if auth.status in {"auth_needed", "transient"} else "unhealthy"
+                "degraded"
+                if auth.status in {"auth_needed", "transient", "unusable"}
+                else "unhealthy"
             )
             history = await _record(
                 db,
@@ -143,7 +150,10 @@ async def check_mcp_server(
                 status=status,
                 latency_ms=None,
                 error_kind="auth",
-                error_message=f"credential resolution failed: {auth.error}",
+                error_message=(
+                    "credential resolution failed: "
+                    f"{_ENGLISH_AUTH_DETAIL_BY_STATUS.get(auth.status or '', auth.error)}"
+                ),
                 raw={"phase": "auth", "status": auth.status},
             )
             if auth.status == "transient":

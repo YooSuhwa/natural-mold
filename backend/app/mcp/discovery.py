@@ -91,7 +91,7 @@ async def test_server(db: AsyncSession, server: McpServer) -> dict[str, Any]:
         server.last_error = probe.get("error")
     else:
         err = (probe.get("error") or "").lower()
-        if probe.get("status") == "auth_needed" or any(
+        if probe.get("status") in ("auth_needed", "unusable") or any(
             token in err for token in ("401", "403", "unauthorized", "forbidden")
         ):
             server.status = "auth_needed"

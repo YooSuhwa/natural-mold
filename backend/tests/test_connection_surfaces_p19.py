@@ -4,6 +4,7 @@ and the external Agent API answers with ``details.connection`` without opening a
 
 from __future__ import annotations
 
+import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
@@ -16,11 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import runtime_service
 from app.config import settings
+from app.credentials import tenant_encryption
+from app.credentials.registry import registry
 from app.mcp.auth import ResolvedMcpAuth
 from app.models.agent_api import AgentDeployment
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.credential import Credential
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink
 from app.models.tool import AgentToolLink
@@ -29,6 +33,7 @@ from app.tools.execution_scope import ToolRunOptions, ToolRunTarget
 from app.tools.registry import registry as tool_registry
 from app.tools.runner import run_tool
 from tests.authz.d04_support import add_server
+from tests.authz.e01_support import add_credential
 from tests.authz.f05_support import CALLER, bind, per_user_tool, secret
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
@@ -133,6 +138,54 @@ async def test_an_mcp_app_whose_token_refresh_fails_tells_the_host_what_to_do(
         ["weather"],
         "Weather",
     )
+
+
+async def test_with_the_flags_off_an_mcp_app_call_does_not_turn_a_disabled_connection_on(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the card flag the frame call does not check the status first; the expired
+    token's refresh must still leave the user's ``disabled`` alone (main refreshed it back to
+    ``active`` and used it)."""
+    _card(monkeypatch, False)
+    seeded = await seed_mcp_app(db)
+    server = await db.get(McpServer, seeded.server.id)
+    assert server is not None
+    credential = await add_credential(db, owner=TEST_USER_ID, definition_key="mcp_oauth2")
+    await tenant_encryption.seal(
+        credential,
+        {
+            "access_token": "old",
+            "refresh_token": "refresh-1",
+            "expires_at": time.time() - 100,
+            "access_token_url": "https://issuer.example/token",
+            "client_id": "cid",
+            "authentication": "none",
+        },
+        db=db,
+    )
+    credential.status = "disabled"
+    server.credential_id = credential.id
+    await db.commit()
+    calls: list[str] = []
+
+    async def refresh(values: dict[str, Any]) -> dict[str, Any]:
+        calls.append(str(values.get("refresh_token")))
+        return {"access_token": "fresh", "expires_at": time.time() + 3600}
+
+    monkeypatch.setattr(registry.require("mcp_oauth2"), "pre_authentication", refresh)
+    read = AsyncMock(return_value={"success": False})
+    monkeypatch.setattr("app.services.mcp_apps_service.read_mcp_resource_once", read)
+    url = f"/api/conversations/{seeded.conversation.id}/runs/{seeded.run.id}/mcp-apps/tool-call-1"
+    body = {"method": "mcp-apps/read-resource", "params": {"uri": "ui://weather/dashboard"}}
+    app = _app_for_session(db, bypass_csrf=True)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(url, json=body)
+
+    assert response.status_code == 403
+    assert calls == [] and read.await_count == 0
+    async with TestSession() as fresh:
+        stored = await fresh.get(Credential, credential.id)
+        assert stored is not None and stored.status == "disabled"
 
 
 async def _tool_run(db: AsyncSession) -> Any:

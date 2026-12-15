@@ -302,7 +302,8 @@ async def _step_up(
         return None
     budget = step_up_budget(budget_scope(context, run_id))
     stored = _stored_run(context, run_id)
-    key = (context.server_url, tool_name)
+    resource = context.server_id or context.server_url
+    key = (resource, tool_name)
     if stored is not None:
         used = await _used_attempts(stored, tool_name)
         budget.attempts[key] = max(budget.attempts.get(key, 0), used)
@@ -310,7 +311,7 @@ async def _step_up(
         credential_data={"scope": context.granted_scope},
         challenge=challenge,
         budget=budget,
-        resource=context.server_url,
+        resource=resource,
         resource_name=context.server_name,
         tool_name=tool_name,
         credential_id=_uuid(context.credential_id),

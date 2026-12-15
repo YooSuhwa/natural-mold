@@ -16,6 +16,7 @@ import time
 import uuid
 from typing import Any
 
+import httpx
 import pytest
 from sqlalchemy import bindparam, delete, select, text
 from sqlalchemy.engine import make_url
@@ -30,13 +31,19 @@ from sqlalchemy.ext.asyncio import (
 from app.authz.mcp_probe_scope import require_mcp_probe_scope
 from app.credentials import oauth_refresh, tenant_encryption
 from app.credentials import service as credential_service
+from app.credentials.mutation_scope import CredentialPatch
 from app.credentials.registry import registry
 from app.dependencies import CurrentUser
 from app.mcp import auth as mcp_auth
 from app.models.credential import Credential
 from app.models.mcp_server import McpServer
 from app.models.user import User
-from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
+from tests.authz.unit_scope_fixture import (
+    TEST_ORG_ID,
+    TEST_TENANT_ID,
+    ensure_unit_scope,
+    unit_context,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -430,5 +437,103 @@ async def test_an_auth_needed_mark_waiting_on_a_refresh_keeps_the_revision(
         assert row.status == "auth_needed"
         assert row.updated_at == before.updated_at and row.connection_kept_at is not None
         assert row.connection_revision == before.connection_revision
+    finally:
+        await engine.dispose()
+
+
+_GOOGLE_VALUES = {
+    "access_token": "old",
+    "refresh_token": "refresh-1",
+    "client_id": "client-1",
+    "client_secret": "client-secret-1",
+    "expires_at": time.time() - 100,
+}
+
+
+def _status_error(code: int) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "https://issuer.example/token")
+    return httpx.HTTPStatusError(
+        f"{code} from provider", request=request, response=httpx.Response(code, request=request)
+    )
+
+
+@pytest.mark.parametrize("outcome", ["ok", "refused", "transient"])
+@pytest.mark.parametrize("change", ["disabled", None], ids=["turned_off", "unchanged"])
+@pytest.mark.parametrize("definition_key", ["mcp_oauth2", "google_workspace_oauth2"])
+async def test_a_refresh_waiting_on_the_users_turn_off_does_not_turn_it_back_on(
+    monkeypatch: pytest.MonkeyPatch, definition_key: str, change: str | None, outcome: str
+) -> None:
+    """The request read the connection ``active``; the user's save turning it off holds the
+    row lock, and the refresh waits on it. After the lock the refresh sees ``disabled``: no
+    provider call, the status stays, no value comes back. Unchanged (the holder only locks),
+    the refresh runs once."""
+    sessions, engine = _postgres()
+    monkeypatch.setattr(oauth_refresh, "async_session", sessions)
+    monkeypatch.setattr(oauth_refresh, "_LOCK_TIMEOUT", "8s")
+    try:
+        user_id, credential_id = await _seed(sessions)
+        calls: list[str] = []
+        if definition_key != "mcp_oauth2":
+            async with sessions() as db:
+                row = await db.get_one(Credential, credential_id)
+                row.definition_key = definition_key
+                await tenant_encryption.seal(row, dict(_GOOGLE_VALUES), db=db)
+                await db.commit()
+
+        async def provider(credentials: dict[str, Any]) -> dict[str, Any]:
+            calls.append(str(credentials.get("refresh_token")))
+            if outcome != "ok":
+                raise _status_error(400 if outcome == "refused" else 503)
+            return {"access_token": "fresh", "expires_at": time.time() + 3600}
+
+        monkeypatch.setattr(registry.require(definition_key), "pre_authentication", provider)
+
+        async def attempt() -> oauth_refresh.ResolvedOAuthCredential:
+            async with sessions() as db:
+                credential = await db.get_one(Credential, credential_id)
+                assert credential.status == "active"
+                return await oauth_refresh.resolve_oauth_credential(db, credential)
+
+        async with sessions() as owner:
+            if change is not None:
+                saved = await credential_service.update(
+                    owner,
+                    CredentialPatch(
+                        credential_id=credential_id, actor_user_id=user_id, status="disabled"
+                    ),
+                    unit_context(user_id),
+                )
+                assert saved.status == change
+            else:
+                await owner.execute(
+                    select(Credential).where(Credential.id == credential_id).with_for_update()
+                )
+            task = asyncio.create_task(attempt())
+            waited = False
+            for _ in range(200):
+                await asyncio.sleep(0.025)
+                await owner.execute(text("SELECT pg_stat_clear_snapshot()"))
+                waited = bool(
+                    await owner.scalar(
+                        text(
+                            "SELECT count(*) FROM pg_stat_activity WHERE datname = "
+                            "current_database() AND pg_backend_pid() = ANY(pg_blocking_pids(pid))"
+                        )
+                    )
+                )
+                if waited:
+                    break
+            await owner.commit()
+            resolved = await task
+        async with sessions() as db:
+            row = await db.get_one(Credential, credential_id)
+        assert waited
+        if change is not None:
+            assert (len(calls), row.status, resolved.values) == (0, change, None)
+            return
+        assert len(calls) == 1
+        expected = {"ok": "active", "refused": "auth_needed", "transient": "active"}[outcome]
+        assert row.status == expected
+        assert (resolved.values is not None) == (outcome == "ok")
     finally:
         await engine.dispose()

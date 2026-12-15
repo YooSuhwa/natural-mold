@@ -41,6 +41,7 @@ from app.models.credential import Credential
 logger = logging.getLogger(__name__)
 
 _LOCK_TIMEOUT = "5s"
+_REFRESHABLE_STATUSES = frozenset({"active", "auth_needed"})
 _BACKGROUND_LOCK_TIMEOUT = "60s"
 
 _pending_company_keys: ContextVar[set[uuid.UUID] | None] = ContextVar(
@@ -55,18 +56,19 @@ class ResolvedOAuthCredential:
     ``auth_needed``: the provider refused the refresh (the credential is now
     ``auth_needed``, ``error`` holds the provider's text for the log); ``transient``:
     provider or network trouble, the credential is unchanged; ``credential_not_found``:
-    the row disappeared.
+    the row disappeared; ``unusable``: the stored row is no longer usable (the user turned
+    it off), so it was not refreshed and stays as the user saved it.
     """
 
     values: dict[str, Any] | None
-    status: Literal["credential_not_found", "transient", "auth_needed"] | None = None
+    status: Literal["credential_not_found", "transient", "auth_needed", "unusable"] | None = None
     error: str | None = None
     tenant_key_pending: bool = False
 
 
 @dataclass(frozen=True)
 class _Refresh:
-    outcome: Literal["refreshed", "fresh", "rejected", "transient", "missing"]
+    outcome: Literal["refreshed", "fresh", "rejected", "transient", "missing", "unusable"]
     error: str | None = None
     tenant_key_pending: bool = False
 
@@ -131,6 +133,9 @@ async def _refresh_in_own_session(credential: Credential) -> _Refresh:
         if row is None:
             await db.rollback()
             return _Refresh("missing")
+        if row.status not in _REFRESHABLE_STATUSES:
+            await db.rollback()
+            return _Refresh("unusable")
         if row.status == "auth_needed" and credential.status != "auth_needed":
             await db.rollback()
             return _Refresh("rejected", error="token refresh was refused")
@@ -305,6 +310,8 @@ async def resolve_oauth_credential(
     )
     if refresh.outcome == "rejected":
         return ResolvedOAuthCredential(None, "auth_needed", refresh.error)
+    if refresh.outcome == "unusable":
+        return ResolvedOAuthCredential(None, "unusable", "credential is not usable")
     return ResolvedOAuthCredential(await open_values(credential, "refresh"))
 
 

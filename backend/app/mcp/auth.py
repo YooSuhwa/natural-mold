@@ -20,6 +20,7 @@ from app.credentials.registry import registry
 from app.models.credential import Credential
 
 TRANSIENT_ERROR = "일시적으로 연결할 수 없음"
+UNUSABLE_ERROR = "이 자격증명은 비활성 또는 만료 상태라 사용할 수 없어요."
 
 
 @dataclass(frozen=True)
@@ -101,7 +102,7 @@ async def resolve_mcp_auth(
         return ResolvedMcpAuth(
             credentials=None,
             headers={},
-            error=resolved.error,
+            error=UNUSABLE_ERROR if resolved.status == "unusable" else resolved.error,
             status=resolved.status,
         )
 
