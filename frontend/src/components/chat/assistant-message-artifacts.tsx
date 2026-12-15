@@ -23,7 +23,7 @@ import { isRecord } from '@/lib/chat/langgraph-runtime/usage-normalization'
 import { useAgUiMessageActivity, useMoldyAgUiActivities } from '@/lib/ag-ui/activity-context'
 import { mergeActivityFiles, messageActivityPresentation } from '@/lib/ag-ui/activity-projection'
 
-function useMessageArtifacts(): readonly ArtifactSummary[] {
+export function useMessageArtifacts(): readonly ArtifactSummary[] {
   const activity = useAgUiMessageActivity()
   const scope = useMoldyAgUiActivities()
   const saved = useAuiState((s) => selectMessageArtifactsFromMessage(s.message))

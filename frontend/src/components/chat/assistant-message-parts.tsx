@@ -1,5 +1,6 @@
 'use client'
 
+import { AssistantImage } from './assistant-image'
 import { DocumentCitation, CitationMessage } from './context/document-citation'
 import { remarkDocumentCitations } from './context/remark-document-citations'
 import { EvidenceConversation } from './context/document-evidence'
@@ -31,10 +32,12 @@ const STREAMDOWN_PLUGINS = { math }
 const ANSWER_PLUGINS = [...CHAT_STREAMING_REMARK_PLUGINS, remarkDocumentCitations]
 const MARKDOWN_COMPONENTS_STREAMING = {
   ...buildMarkdownComponents({ isStreaming: true }),
+  img: AssistantImage,
   sup: DocumentCitation,
 }
 const MARKDOWN_COMPONENTS_FINAL = {
   ...buildMarkdownComponents({ isStreaming: false }),
+  img: AssistantImage,
   sup: DocumentCitation,
 }
 
