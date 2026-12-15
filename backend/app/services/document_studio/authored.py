@@ -87,7 +87,15 @@ def check_layout(pages: list[dict]) -> None:
         if "table_overlap" in issues:
             problems.append(f"{page['page']}쪽 표와 문장이 겹칩니다. 표 앞뒤에 여백을 두세요.")
         if "body_clip" in issues:
-            problems.append(f"{page['page']}쪽 본문이 잘립니다. 표나 문단을 나눠 주세요.")
+            if page["page"] == 1:
+                problems.append(
+                    "출력 1쪽 하단이 잘립니다. 표지가 있으면 cover를 고치세요. "
+                    "사진과 핵심 숫자를 함께 넣었다면 사진을 유지하고 figures와 figures_note를 "
+                    "다음 쪽 본문으로 옮기세요. 표지 다음 page(1)은 출력 2쪽입니다. "
+                    "표지가 없으면 첫 쪽의 표나 문단을 나누세요."
+                )
+            else:
+                problems.append(f"출력 {page['page']}쪽 본문이 잘립니다. 표나 문단을 나눠 주세요.")
         if "placeholder" in issues:
             problems.append(f"{page['page']}쪽 빈칸 기호를 '미정'이나 '확인 필요'로 적어 주세요.")
         if "duplicate_unit" in issues:

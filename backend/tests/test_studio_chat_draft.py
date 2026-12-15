@@ -201,3 +201,75 @@ async def test_punctuated_slide_title_keeps_display_text_and_restores_a_safe_fil
         for unsafe in ("쉼표, ../발표", "쉼표, 다른/발표", "안건; echo 1", "제목\n명령", "A" * 81):
             refusal = await tool.ainvoke({**args, "title": unsafe})
             assert "error" in refusal and "draft" not in refusal
+
+
+@pytest.mark.asyncio
+async def test_hangul_draft_identifies_invalid_chart_calls_before_review_and_accepts_repairs():
+    tool = drafts.composer({"hwpx"})
+    room = str(uuid4())
+    code = (
+        "from gosu import Book\nreport = Book()\n"
+        "report.colchart(['금'], [[90]], suffix='%',\n"
+        "                caption='예약률', source='표 1')\n"
+        "report.colchart(['토'], [[92]], caption='예약률')\n"
+    )
+    args = {"kind": "hwpx", "title": "운행 분석", "code": code}
+    with drafts.chat(room, []):
+        first = await tool.ainvoke(args)
+    assert first.get("draft") and "command" not in first
+    for part in ("3", "5", "colchart", "caption", "source", "note", "base"):
+        assert part in first["next"]
+    messages = [
+        AIMessage(content="", tool_calls=[{"name": tool.name, "id": "first", "args": args}]),
+        ToolMessage(content=json.dumps(first), name=tool.name, tool_call_id="first"),
+    ]
+    with drafts.chat(room, messages):
+        repaired = await tool.ainvoke(
+            {
+                "base": first["draft"],
+                "old": code,
+                "code": "from gosu import Book\nreport = Book()\n"
+                "report.caption('요일별 예약률')\n"
+                "report.colchart(['금','토'], [[90,92]], suffix='%', note='표 1')",
+            }
+        )
+    assert repaired["command"].endswith(repaired["draft"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "r.bars([('1회', 90)], caption='예약', source='표 1')",
+        "r.colchart(['1회'], [series(source='표')], note='자료')",
+        "r.colchart(['1회'],",
+        "r.colchart(**options)",
+        "other.colchart([], [], caption='다른 API')",
+        "print('r.colchart([], [], source=1)')",
+        "r.table(None, ['구분'], rows=[['기관']])",
+    ],
+)
+async def test_draft_checks_allow_other_calls_and_unfinished_blocks(expression):
+    with drafts.chat(str(uuid4()), []):
+        result = await drafts.composer({"hwpx"}).ainvoke(
+            {
+                "kind": "hwpx",
+                "title": "계획",
+                "code": "from gosu import Book\nr = Book()\n" + expression,
+            }
+        )
+    assert result["command"].endswith(result["draft"])
+
+
+@pytest.mark.asyncio
+async def test_draft_catches_missing_table_rows_before_asking_for_review():
+    with drafts.chat(str(uuid4()), []):
+        result = await drafts.composer({"hwpx"}).ainvoke(
+            {
+                "kind": "hwpx",
+                "title": "계획",
+                "code": "from gosu import Book\nb = Book()\nb.table(['기관'], [['몰디']])",
+            }
+        )
+    assert "command" not in result
+    assert "table(None" in result["next"] and "rows" in result["next"]

@@ -318,3 +318,16 @@ def test_presentation_guide_includes_a_small_runnable_native_chart_schema():
     assert len(spec["series"][0]["values"]) == len(spec["categories"]) == 2
     assert all(spec[k] > 0 for k in ("width", "height"))
     assert "--native-objects" in guide and "base" in guide
+
+
+def test_first_page_clip_explains_which_cover_to_fix_without_echoing_private_text():
+    with pytest.raises(SourceError) as exc:
+        authored.check_layout(
+            [{"page": 1, "issues": ["body_clip"], "start": "개인 이름", "end": "부서 이름"}]
+        )
+    for part in ("표지", "cover", "page(1)", "figures"):
+        assert part in str(exc.value)
+    assert "이름" not in str(exc.value)
+    with pytest.raises(SourceError) as body:
+        authored.check_layout([{"page": 3, "issues": ["body_clip"]}])
+    assert "3쪽" in str(body.value) and "figures" not in str(body.value)

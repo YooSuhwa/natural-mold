@@ -1,5 +1,6 @@
 """Compose immutable text revisions from successful chat messages. No files or code execution."""
 
+import ast
 import io
 import json
 import re
@@ -164,6 +165,61 @@ def _empty_marker(code: bytes) -> int | None:
     return None
 
 
+def _book_issue(code: bytes) -> str | None:
+    if b"colchart" not in code and b"table" not in code:
+        return None
+    try:
+        tree = ast.parse(code.decode())
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+
+    books: set[str] = set()
+    charts = []
+    for statement in tree.body:
+        if isinstance(statement, ast.Assign):
+            for target in statement.targets:
+                if not isinstance(target, ast.Name):
+                    continue
+                books.discard(target.id)
+                value = statement.value
+                if (
+                    isinstance(value, ast.Call)
+                    and isinstance(value.func, ast.Name)
+                    and value.func.id == "Book"
+                ):
+                    books.add(target.id)
+        if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+            continue
+        call = statement.value
+        method = call.func
+        if not (
+            isinstance(method, ast.Attribute)
+            and isinstance(method.value, ast.Name)
+            and method.value.id in books
+        ):
+            continue
+        keys = {kw.arg for kw in call.keywords}
+        if method.attr == "colchart" and keys.intersection({"caption", "source"}):
+            charts.append(str(call.lineno))
+        if (
+            method.attr == "table"
+            and None not in keys
+            and not any(isinstance(a, ast.Starred) for a in call.args)
+        ):
+            required = ("cols", "header", "rows")[len(call.args) :]
+            if not keys.issuperset(required):
+                return (
+                    f"{call.lineno}번째 줄에 표 인자가 빠졌습니다. "
+                    "자동 폭은 table(None, header, rows)로 지정하세요."
+                )
+    if charts:
+        return (
+            f"{', '.join(charts[:8])}번째 줄의 colchart는 caption과 source 인자를 받지 않습니다. "
+            "제목은 차트 앞의 별도 caption(제목) 호출로, 출처는 차트의 note 인자로 옮기세요."
+        )
+    return None
+
+
 def composer(kinds: set[str]):
     @tool
     async def compose_studio_draft(
@@ -217,16 +273,17 @@ def composer(kinds: set[str]):
                 "몰디가 수식 결과를 계산하고 검증합니다."
             }
         key = draft.key(room)
-        if draft.job.kind == "hwpx" and (line := _empty_marker(draft.code)):
-            return {
-                "draft": key,
-                "bytes": len(draft.code),
-                "published": False,
-                "next": (
-                    f"{line}번째 줄에 빈칸이 있습니다. 값이 없으면 '미정'으로 쓰세요. "
-                    "방금 받은 draft를 base로 두고 old와 code로 해당 구절만 수정하세요."
-                ),
-            }
+        if draft.job.kind == "hwpx":
+            issue = _book_issue(draft.code)
+            if line := _empty_marker(draft.code):
+                issue = f"{line}번째 줄에 빈칸이 있습니다. 값이 없으면 '미정'으로 쓰세요."
+            if issue:
+                return {
+                    "draft": key,
+                    "bytes": len(draft.code),
+                    "published": False,
+                    "next": (f"{issue} 받은 draft를 base로 두고 old와 code로 이 부분만 고치세요."),
+                }
         command = f"python scripts/prepare.py --input draft-{key}"
         if isinstance(draft.job, DiagramJob):
             command = (
