@@ -3951,6 +3951,7 @@
       "empty": "추천된 항목이 없습니다."
     },
     "toolCall": {
+      "pageNotFound": "페이지를 찾을 수 없음 (404)",
       "calling": "호출 중...",
       "completed": "완료",
       "parameters": "파라미터",
@@ -4081,6 +4082,8 @@
           "errorTitle": "미리보기를 열 수 없습니다",
           "downloadInstead": "다운로드",
           "page": "{current} / {total}",
+          "fitPage": "한 쪽에 맞추기",
+          "fitted": "맞춤",
           "zoomIn": "확대",
           "zoomOut": "축소",
           "previousPage": "이전 페이지",
@@ -4295,6 +4298,11 @@
       },
       "waiting": "응답을 기다리고 있어요.",
       "responding": "답변을 작성하고 있어요.",
+      "lastReference": "최근 작업 · 스킬 자료 확인",
+      "lastDraft": "최근 작업 · 문서 초안 작성",
+      "lastDocument": "최근 작업 · 저장본 확인",
+      "lastSource": "최근 작업 · 원문 조회",
+      "elapsedMinutes": "{minutes}분 {seconds}초째 실행 중이에요.",
       "elapsed": "{count}초째 실행 중이에요."
     },
     "conversationList": {

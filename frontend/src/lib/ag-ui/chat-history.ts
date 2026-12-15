@@ -104,11 +104,14 @@ function id(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
-function publicTodos(value: unknown): DeepAgentsStateSnapshot {
+function publicTodos(value: unknown, todosLive: boolean): DeepAgentsStateSnapshot {
   const todos = record(value) && Array.isArray(value.todos) ? value.todos : []
-  return selectDeepAgentsState({
-    todos: todos.filter((todo: unknown) => record(todo) && typeof todo.content === 'string'),
-  })
+  return {
+    todosLive,
+    ...selectDeepAgentsState({
+      todos: todos.filter((todo: unknown) => record(todo) && typeof todo.content === 'string'),
+    }),
+  }
 }
 
 export class SupersededHistoryRead extends DOMException {
@@ -377,7 +380,7 @@ export function createAgUiChatSession({
         liveActivityIds: retainFresh,
         subagents: snapshot.subagents,
         messageLinks: snapshot.messageLinks,
-        deepAgentsState: publicTodos(snapshot.state),
+        deepAgentsState: publicTodos(snapshot.state, Boolean(snapshot.activeRunId)),
         interrupts: snapshot.interrupts,
         activeRunId: snapshot.activeRunId,
         physicalRunId: snapshot.physicalRunId,
@@ -456,6 +459,7 @@ export function createAgUiChatSession({
     publish({
       activeRunId: runId,
       physicalRunId,
+      deepAgentsState: { ...state.deepAgentsState, todos: [], todosLive: false },
       lastTerminalPhysicalRunId: null,
       attachBlockedRunId: null,
       nativeActivities: [],
@@ -673,6 +677,7 @@ export function createAgUiChatSession({
         publish({
           terminalSequence: state.terminalSequence + 1,
           terminalRunId: runId,
+          deepAgentsState: { ...state.deepAgentsState, todosLive: false },
           followupRunId:
             !failed &&
             source === 'run' &&
@@ -737,7 +742,7 @@ export function createAgUiChatSession({
             (readerRunId === locallyAcceptedId && readerRunId === state.activeRunId),
         )
       case 'STATE_SNAPSHOT':
-        if (!lane) publish({ deepAgentsState: publicTodos(event.snapshot) })
+        if (!lane) publish({ deepAgentsState: publicTodos(event.snapshot, true) })
         return
     }
   }

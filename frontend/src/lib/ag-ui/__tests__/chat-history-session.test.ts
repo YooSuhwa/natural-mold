@@ -869,3 +869,22 @@ describe('AG-UI history session', () => {
     expect(session.getSnapshot().activeRunId).toBeNull()
   })
 })
+
+it('keeps unfinished plan history but stops live progress at the run boundary', async () => {
+  const todos = [{ id: '1', content: '이전 보고서 쓰기', status: 'in_progress' }]
+  const session = sessionFor(async () => snapshot({ todos }))
+  await session.history.load()
+  expect(session.getSnapshot().deepAgentsState).toMatchObject({ todos, todosLive: false })
+  const runId = 'new-chat-edit'
+  session.onRunAccepted({ runId, physicalRunId: physical })
+  expect(session.getSnapshot().deepAgentsState.todos).toEqual([])
+  const context = { source: 'run' as const, runId }
+  session.onPublicEvent({ type: EventType.STATE_SNAPSHOT, snapshot: { todos } }, context)
+  expect(session.getSnapshot().deepAgentsState).toMatchObject({ todos, todosLive: true })
+  session.onPublicEvent(
+    { type: EventType.RUN_FINISHED, threadId, runId, outcome: { type: 'success' } },
+    context,
+  )
+  expect(session.getSnapshot().deepAgentsState).toMatchObject({ todos, todosLive: false })
+  session.dispose()
+})

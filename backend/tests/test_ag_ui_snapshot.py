@@ -512,3 +512,19 @@ async def test_checkpoint_quota_stop_only_projects_recovery_on_assistant_link(ca
         "recovery": "reset",
         "retry_at": "2027-01-01T00:00:00Z",
     }
+
+
+@pytest.mark.asyncio
+async def test_current_run_does_not_restart_an_older_unfinished_plan(
+    case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    previous = uuid4()
+    plan = ({"id": "draft", "content": "Earlier document", "status": "in_progress"},)
+    history = replace(case.history, todos=plan, checkpoint_run_ids={"answer-cp": previous})
+    monkeypatch.setattr(api, "load_snapshot_history", AsyncMock(return_value=history))
+    assert not (await case.load()).todos
+    history.checkpoint_run_ids["answer-cp"] = case.run.id
+    assert [todo.content for todo in (await case.load()).todos] == ["Earlier document"]
+    history.checkpoint_run_ids["answer-cp"] = previous
+    case.selection.public_ids[previous] = "public-r"
+    assert [todo.content for todo in (await case.load()).todos] == ["Earlier document"]

@@ -22,6 +22,23 @@
   aspect-ratio: 210 / 297;
 }
 
+.body[data-zoom='0'] .page {
+  max-width: calc((68dvh - 0.25rem) * 210 / 297);
+  margin-inline: auto;
+}
+
+.body[data-zoom='0'] [data-slot='pdf-surface'] {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.body[data-zoom='0'] [data-slot='pdf-surface'] canvas {
+  width: auto;
+  max-width: 100%;
+  max-height: 68dvh;
+}
+
 .annotations {
   position: absolute;
   inset: 0;

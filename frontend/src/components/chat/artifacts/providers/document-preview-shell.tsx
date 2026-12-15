@@ -2,6 +2,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   DownloadIcon,
+  ScanIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from 'lucide-react'
@@ -15,6 +16,7 @@ import { resolveImageUrl } from '@/lib/utils'
 import type { ArtifactSummary } from '@/lib/types'
 
 const zoomClasses: Record<number, string> = {
+  0: 'w-full',
   75: '[zoom:0.75] w-3/4',
   100: '[zoom:1] w-full',
   125: '[zoom:1.25] w-5/4',
@@ -28,6 +30,7 @@ interface DocumentPreviewShellProps {
   refreshing?: boolean
   error?: string | null
   toolbar?: ReactNode
+  fitPage?: boolean
   children: ReactNode
 }
 
@@ -56,9 +59,11 @@ function DocumentBody({
   refreshing,
   error = null,
   toolbar,
+  fitPage,
   children,
 }: DocumentPreviewShellProps) {
-  const [zoom, setZoom] = usePreviewZoom()
+  const [scale, setZoom] = usePreviewZoom()
+  const zoom = !fitPage && scale === 0 ? 100 : scale
   const t = useTranslations('chat.rightRail.artifacts.documentPreview')
   const downloadUrl = artifact
     ? (resolveImageUrl(artifact.download_url) ?? artifact.download_url)
@@ -101,24 +106,39 @@ function DocumentBody({
           {refreshing ? <span role="status">{t('loading')}</span> : title}
         </span>
         <div className="flex items-center gap-1">
+          {fitPage && (
+            <Button
+              type="button"
+              variant={zoom === 0 ? 'secondary' : 'ghost'}
+              size="icon-xs"
+              aria-pressed={zoom === 0}
+              aria-label={t('fitPage')}
+              title={t('fitPage')}
+              onClick={() => setZoom(zoom === 0 ? 100 : 0)}
+            >
+              <ScanIcon className="size-3.5" />
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
             disabled={zoom <= 75}
             aria-label={t('zoomOut')}
-            onClick={() => setZoom((z) => Math.max(75, z - 25))}
+            onClick={() => setZoom(Math.max(75, zoom - 25))}
           >
             <ZoomOutIcon className="size-3.5" />
           </Button>
-          <output className="w-10 text-center tabular-nums">{zoom}%</output>
+          <output className="w-10 text-center tabular-nums">
+            {zoom === 0 ? t('fitted') : `${zoom}%`}
+          </output>
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
             disabled={zoom >= 150}
             aria-label={t('zoomIn')}
-            onClick={() => setZoom((z) => Math.min(150, z + 25))}
+            onClick={() => setZoom(zoom === 0 ? 75 : Math.min(150, zoom + 25))}
           >
             <ZoomInIcon className="size-3.5" />
           </Button>

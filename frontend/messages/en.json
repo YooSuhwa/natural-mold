@@ -3951,6 +3951,7 @@
       "empty": "No items yet."
     },
     "toolCall": {
+      "pageNotFound": "Page not found (404)",
       "calling": "Calling",
       "completed": "Done",
       "parameters": "Parameters",
@@ -4081,6 +4082,8 @@
           "errorTitle": "Preview unavailable",
           "downloadInstead": "Download",
           "page": "{current} / {total}",
+          "fitPage": "Fit page",
+          "fitted": "Fit",
           "zoomIn": "Zoom in",
           "zoomOut": "Zoom out",
           "previousPage": "Previous page",
@@ -4295,6 +4298,11 @@
       },
       "waiting": "Waiting for a reply.",
       "responding": "Writing the response.",
+      "lastReference": "Last step · Skill reference",
+      "lastDraft": "Last step · Document draft",
+      "lastDocument": "Last step · Saved document check",
+      "lastSource": "Last step · Source lookup",
+      "elapsedMinutes": "Running for {minutes}m {seconds}s.",
       "elapsed": "Running for {count} seconds."
     },
     "conversationList": {

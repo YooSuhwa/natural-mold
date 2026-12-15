@@ -62,6 +62,21 @@ export function HangulPages({
   useLayoutEffect(() => {
     currentPage.current = pageIndex
   }, [pageIndex])
+  useLayoutEffect(() => {
+    const view = viewport.current
+    if (!view || !ready || typeof ResizeObserver === 'undefined') return
+    let width = view.children[0]?.getBoundingClientRect().width
+    const observer = new ResizeObserver(() => {
+      const next = view.children[0]?.getBoundingClientRect().width
+      const page = view.children[currentPage.current] as HTMLElement | undefined
+      if (page && next && next !== width) {
+        view.scrollTop = page.offsetTop
+        width = next
+      }
+    })
+    if (view.children[0]) observer.observe(view.children[0])
+    return () => observer.disconnect()
+  }, [ready])
   const first = useRef(true)
   const scrollToPage = (index: number) => {
     const view = viewport.current
@@ -137,6 +152,7 @@ export function HangulPages({
       isLoading={!ready && binary.isLoading}
       refreshing={!!ready && ready !== binary.data}
       error={error}
+      fitPage
       toolbar={
         pageCount > 0 && (
           <PageButtons pageIndex={pageIndex} pageCount={pageCount} setPageIndex={scrollToPage} />

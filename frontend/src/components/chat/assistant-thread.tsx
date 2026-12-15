@@ -228,7 +228,7 @@ export function AssistantThread({
           {!isRoom && !isBuilder && (
             <>
               {deepAgentsState && deepAgentsState.todos.length > 0 && (
-                <MissionControlBar todos={deepAgentsState.todos} />
+                <MissionControlBar todos={deepAgentsState.todos} live={deepAgentsState.todosLive} />
               )}
               {conversationId ? (
                 <DelegatedChildTasks conversationId={conversationId} />

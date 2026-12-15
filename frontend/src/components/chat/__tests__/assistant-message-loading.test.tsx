@@ -90,6 +90,24 @@ describe('StreamingMessageLoadingIndicator', () => {
     expect(screen.queryByTestId('witty-loading')).not.toBeInTheDocument()
   })
 
+  it('keeps the clock after an unsuccessful tool while the model continues working', () => {
+    render(
+      <StreamingMessageLoadingIndicator
+        activities={[
+          activity({ status: 'error', toolCallId: 'failed' }),
+          activity({
+            id: 'second',
+            title: 'read_studio_reference',
+            toolCallId: 'ok',
+            status: 'complete',
+          }),
+        ]}
+      />,
+    )
+    expect(screen.getByTestId('run-activity-strip')).toBeInTheDocument()
+    expect(screen.getByTestId('witty-loading')).toBeInTheDocument()
+  })
+
   it('hides playful progress while waiting for a decision', () => {
     render(
       <StreamingMessageLoadingIndicator

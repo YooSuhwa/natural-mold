@@ -87,15 +87,23 @@ export function StreamingMessageLoadingIndicator({
   if (!isStreamingMessage || activities.some((a) => a.status === 'requires_action')) return null
   const times = activities.map((a) => Date.parse(a.startedAt ?? '')).filter(Number.isFinite)
   const startedAt = times.length ? Math.min(...times) : undefined
+  const liveKey = activities[0]?.runId || messageId
+  const lastTool = semanticActivities.findLast(
+    (a) => a.kind === 'tool' && a.status === 'complete' && a.namespace.length === 0,
+  )
   const hasActivities = progressActivities.length > 0
   const files = agUiFiles?.files ?? deepAgentsState?.files
   const filesState = files?.length ? { todos: deepAgentsState?.todos ?? [], files } : null
   const hasSubagentProgress = subagentProgress.total > 0
   const hasStatusPanel = hasActivities || filesState !== null || hasSubagentProgress
+  const waitingAfterToolError =
+    !hasSubagentProgress &&
+    hasActivities &&
+    progressActivities.every((a) => a.status === 'error' && !a.terminalRunStatus)
 
   return (
     <AuiIf condition={(s) => s.thread.isRunning}>
-      {hasStatusPanel ? (
+      {hasStatusPanel && (
         <div
           className={cn('mb-1 flex flex-col gap-1.5', className)}
           data-slot="streaming-status-panel"
@@ -112,9 +120,12 @@ export function StreamingMessageLoadingIndicator({
             <RunActivityStrip actor={actor} activities={semanticActivities} />
           ) : null}
         </div>
-      ) : (
+      )}
+      {(!hasStatusPanel || waitingAfterToolError) && (
         <WittyLoadingMessage
-          runKey={activities[0]?.runId || messageId}
+          key={liveKey}
+          runKey={liveKey}
+          lastTool={lastTool?.title}
           startedAt={startedAt}
           responding={hasText}
           className={cn('pointer-events-none mb-1 px-1', className)}

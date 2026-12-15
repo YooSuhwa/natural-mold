@@ -20,3 +20,21 @@ it('keeps one line per run and switches only on real response and time signals',
     vi.useRealTimers()
   }
 })
+
+it('times long waits without a server timestamp and identifies only known document steps', () => {
+  vi.useFakeTimers()
+  try {
+    const view = render(<WittyLoadingMessage runKey="proposal" lastTool="read_studio_reference" />)
+    act(() => vi.advanceTimersByTime(135000))
+    expect(document.body).toHaveTextContent('2분 15초')
+    expect(document.body).toHaveTextContent('최근 작업 · 스킬 자료 확인')
+    expect(screen.getByRole('status')).not.toHaveTextContent('2분')
+    view.rerender(<WittyLoadingMessage runKey="proposal" lastTool="compose_studio_draft" />)
+    expect(document.body).toHaveTextContent('최근 작업 · 문서 초안 작성')
+    view.rerender(<WittyLoadingMessage runKey="proposal" lastTool="unexpected_private_text" />)
+    expect(document.body).not.toHaveTextContent('unexpected_private_text')
+    expect(document.body).not.toHaveTextContent('최근 작업')
+  } finally {
+    vi.useRealTimers()
+  }
+})

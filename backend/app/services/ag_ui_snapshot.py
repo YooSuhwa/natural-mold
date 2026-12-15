@@ -494,11 +494,17 @@ async def load_ag_ui_snapshot(
             key for key, owner in history.checkpoint_run_ids.items() if owner in accepted
         }
         leaf_allowed = not runs.independent or history.checkpoint_id in known_checkpoints
-        if (
-            history.source != "legacy"
-            and leaf_allowed
-            and not (active and evidence[active.id].has_root_todos)
-        ):
+        if active and not evidence[active.id].has_root_todos:
+            owner = history.checkpoint_run_ids.get(history.checkpoint_id or "")
+            same_run = (
+                owner is not None and runs.public_ids.get(owner) == runs.public_ids[active.id]
+            )
+            root_todos = (
+                list(history.todos)
+                if same_run and history.source != "legacy" and leaf_allowed
+                else []
+            )
+        elif not active and history.source != "legacy" and leaf_allowed:
             root_todos = list(history.todos)
         if runs.independent:
             for link in merged.message_links:

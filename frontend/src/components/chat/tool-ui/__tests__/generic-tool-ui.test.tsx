@@ -5,7 +5,7 @@ import { GenericToolFallback } from '../generic-tool-ui'
 describe('chat tool results', () => {
   it.each([
     ['grep', 'Error: filesystem permission denied'],
-    ['web_scraper', 'Error: 페이지를 읽지 못했습니다. HTTP 404'],
+    ['web_scraper', 'Error: 페이지를 읽지 못했습니다. HTTP 502'],
     ['inspect_saved_document', '파일명과 버전을 확인하세요. 새 파일을 만들지 마세요.'],
     [
       'revise_saved_document',
@@ -42,4 +42,19 @@ describe('chat tool results', () => {
     expect(screen.getByText('파일에서 찾기')).toBeInTheDocument()
     expect(screen.getByText('취소됨')).toBeInTheDocument()
   })
+})
+
+it('distinguishes a missing source page from an internal tool failure', () => {
+  const result =
+    'Error: 페이지를 읽지 못했습니다 (HTTP 404). 이 주소는 근거에서 빼고 제목이나 기관명으로 다시 검색해 확인한 다른 원문을 사용하세요.'
+  render(
+    <GenericToolFallback
+      toolName="web_scraper"
+      args={{}}
+      result={result}
+      status={{ type: 'complete' }}
+    />,
+  )
+  expect(screen.getByText('페이지를 찾을 수 없음 (404)')).toBeInTheDocument()
+  expect(screen.queryByText('완료')).not.toBeInTheDocument()
 })

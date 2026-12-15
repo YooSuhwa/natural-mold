@@ -87,7 +87,7 @@ function PdfPage({
           {t('documentPreview.loading')}
         </div>
       )}
-      <div className={ready ? 'relative' : 'invisible h-0 overflow-hidden'}>
+      <div data-slot="pdf-surface" className={ready ? 'relative' : 'invisible h-0 overflow-hidden'}>
         <canvas
           data-testid="pdf-page"
           ref={canvas}
@@ -154,6 +154,7 @@ export function PdfReview({
       title={name}
       isLoading={!document && failed !== data}
       error={failed === data ? 'PDF_UNAVAILABLE' : null}
+      fitPage
       toolbar={
         document && (
           <PageButtons
