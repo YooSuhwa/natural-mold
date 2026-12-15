@@ -4307,6 +4307,8 @@
       "lastReference": "최근 작업 · 스킬 자료 확인",
       "lastDraft": "최근 작업 · 문서 초안 작성",
       "lastDocument": "최근 작업 · 저장본 확인",
+      "lastRevision": "최근 작업 · 문서 수정",
+      "lastPdf": "최근 작업 · PDF 변환",
       "lastSource": "최근 작업 · 원문 조회",
       "elapsedMinutes": "{minutes}분 {seconds}초째 실행 중이에요.",
       "elapsed": "{count}초째 실행 중이에요."

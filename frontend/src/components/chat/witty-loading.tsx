@@ -4,12 +4,22 @@ import { useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
 
+const stepLabels = {
+  read_studio_reference: 'lastReference',
+  compose_studio_draft: 'lastDraft',
+  inspect_saved_document: 'lastDocument',
+  revise_saved_document: 'lastRevision',
+  export_saved_pdf: 'lastPdf',
+  web_scraper: 'lastSource',
+} as const
+
 interface WittyLoadingMessageProps {
   className?: string
   runKey: string
   responding?: boolean
   startedAt?: number
   lastTool?: string
+  afterToolError?: boolean
 }
 
 export function WittyLoadingMessage({
@@ -18,6 +28,7 @@ export function WittyLoadingMessage({
   responding,
   startedAt,
   lastTool,
+  afterToolError,
 }: WittyLoadingMessageProps) {
   const t = useTranslations('chat.loading')
   const state = responding ? 'responding' : 'waiting'
@@ -26,15 +37,10 @@ export function WittyLoadingMessage({
   const [mounted] = useState(() => Date.now())
   const [now, setNow] = useState(mounted)
   const last =
-    lastTool === 'read_studio_reference'
-      ? t('lastReference')
-      : lastTool === 'compose_studio_draft'
-        ? t('lastDraft')
-        : lastTool === 'inspect_saved_document'
-          ? t('lastDocument')
-          : lastTool === 'web_scraper'
-            ? t('lastSource')
-            : null
+    lastTool && Object.hasOwn(stepLabels, lastTool)
+      ? t(stepLabels[lastTool as keyof typeof stepLabels])
+      : null
+  const status = afterToolError || (responding && last) ? t(state) : last
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
@@ -50,15 +56,15 @@ export function WittyLoadingMessage({
       className={cn('flex items-center gap-2 text-xs text-muted-foreground', className)}
     >
       <span aria-hidden className="size-2 rounded-full bg-primary motion-safe:animate-pulse" />
-      <span className="sr-only" role="status">
-        {t(state)}
+      <span className={cn(!status && 'sr-only')} role="status">
+        {status ?? t(state)}
       </span>
       {seconds >= 30 ? (
         <span className="tabular-nums">
-          {last && !responding ? <>{last} · </> : null}
+          {status ? '· ' : null}
           {elapsed}
         </span>
-      ) : (
+      ) : status ? null : (
         <span aria-hidden>{pool[seed % pool.length] ?? t(state)}</span>
       )}
     </div>

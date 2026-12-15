@@ -38,3 +38,32 @@ it('times long waits without a server timestamp and identifies only known docume
     vi.useRealTimers()
   }
 })
+
+it.each([
+  ['inspect_saved_document', '저장본 확인'],
+  ['revise_saved_document', '문서 수정'],
+  ['export_saved_pdf', 'PDF 변환'],
+  ['read_studio_reference', '스킬 자료 확인'],
+  ['compose_studio_draft', '문서 초안 작성'],
+  ['web_scraper', '원문 조회'],
+])('shows the last known step for %s without waiting 30 seconds', (lastTool, label) => {
+  const view = render(<WittyLoadingMessage runKey="edit" lastTool={lastTool} />)
+  expect(screen.getByRole('status')).toHaveTextContent('최근 작업 · ' + label)
+  expect(screen.getByText('최근 작업 · ' + label)).toBeVisible()
+  expect(document.body).not.toHaveTextContent('초째')
+  view.rerender(<WittyLoadingMessage runKey="edit" lastTool={lastTool} responding />)
+  expect(screen.getByRole('status')).toHaveTextContent('답변을 작성하고 있어요.')
+  expect(document.body).not.toHaveTextContent('최근 작업')
+})
+
+it('does not display private tool names or inherited property names', () => {
+  const view = render(<WittyLoadingMessage runKey="edit" lastTool="private action" />)
+  expect(document.body).not.toHaveTextContent('private action')
+  view.rerender(<WittyLoadingMessage runKey="edit" lastTool="constructor" />)
+  expect(document.body).not.toHaveTextContent('constructor')
+})
+
+it('uses a neutral message while waiting after a failed action', () => {
+  render(<WittyLoadingMessage runKey="failed" afterToolError />)
+  expect(document.body.textContent).toBe('응답을 기다리고 있어요.')
+})

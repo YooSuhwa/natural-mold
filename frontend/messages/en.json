@@ -4307,6 +4307,8 @@
       "lastReference": "Last step · Skill reference",
       "lastDraft": "Last step · Document draft",
       "lastDocument": "Last step · Saved document check",
+      "lastRevision": "Last step · Document edit",
+      "lastPdf": "Last step · PDF conversion",
       "lastSource": "Last step · Source lookup",
       "elapsedMinutes": "Running for {minutes}m {seconds}s.",
       "elapsed": "Running for {count} seconds."

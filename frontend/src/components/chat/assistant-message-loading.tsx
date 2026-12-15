@@ -88,9 +88,7 @@ export function StreamingMessageLoadingIndicator({
   const times = activities.map((a) => Date.parse(a.startedAt ?? '')).filter(Number.isFinite)
   const startedAt = times.length ? Math.min(...times) : undefined
   const liveKey = activities[0]?.runId || messageId
-  const lastTool = semanticActivities.findLast(
-    (a) => a.kind === 'tool' && a.status === 'complete' && a.namespace.length === 0,
-  )
+  const lastTool = semanticActivities.findLast((a) => a.kind === 'tool' && a.namespace.length === 0)
   const hasActivities = progressActivities.length > 0
   const files = agUiFiles?.files ?? deepAgentsState?.files
   const filesState = files?.length ? { todos: deepAgentsState?.todos ?? [], files } : null
@@ -125,7 +123,8 @@ export function StreamingMessageLoadingIndicator({
         <WittyLoadingMessage
           key={liveKey}
           runKey={liveKey}
-          lastTool={lastTool?.title}
+          lastTool={lastTool?.status === 'complete' ? lastTool.title : undefined}
+          afterToolError={lastTool?.status === 'error'}
           startedAt={startedAt}
           responding={hasText}
           className={cn('pointer-events-none mb-1 px-1', className)}

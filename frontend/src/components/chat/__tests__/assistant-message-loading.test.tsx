@@ -32,7 +32,11 @@ vi.mock('@assistant-ui/react', () => ({
 }))
 
 vi.mock('@/components/chat/witty-loading', () => ({
-  WittyLoadingMessage: () => <div data-testid="witty-loading">witty</div>,
+  WittyLoadingMessage: ({ lastTool }: { lastTool?: string }) => (
+    <div data-testid="witty-loading" data-last={lastTool}>
+      witty
+    </div>
+  ),
 }))
 
 vi.mock('@/lib/chat/langgraph-runtime/subagent-runtime', () => ({
@@ -106,6 +110,29 @@ describe('StreamingMessageLoadingIndicator', () => {
     )
     expect(screen.getByTestId('run-activity-strip')).toBeInTheDocument()
     expect(screen.getByTestId('witty-loading')).toBeInTheDocument()
+  })
+
+  it('does not describe an earlier completed edit while the latest tool has failed', () => {
+    const earlier = activity({
+      id: 'first',
+      title: 'revise_saved_document',
+      toolCallId: 'saved',
+      status: 'complete',
+    })
+    const later = activity({
+      id: 'second',
+      title: 'inspect_saved_document',
+      toolCallId: 'failed',
+      status: 'error',
+    })
+    const view = render(<StreamingMessageLoadingIndicator activities={[earlier]} />)
+    expect(screen.getByTestId('witty-loading')).toHaveAttribute(
+      'data-last',
+      'revise_saved_document',
+    )
+    view.rerender(<StreamingMessageLoadingIndicator activities={[earlier, later]} />)
+    expect(screen.getByTestId('witty-loading')).not.toHaveAttribute('data-last')
+    expect(screen.getByTestId('run-activity-strip')).toBeInTheDocument()
   })
 
   it('hides playful progress while waiting for a decision', () => {
