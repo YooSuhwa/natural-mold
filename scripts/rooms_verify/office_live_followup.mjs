@@ -1,5 +1,3 @@
-// Each viewport makes a real request, followed by a revision of the same task.
-// Run only with an isolated local Room fixture and an available model.
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -36,7 +34,6 @@ async function checkFollowup(width, height, skin) {
     const person = page.locator('[data-office-panel="person"]')
     const name = await person.locator('[data-office-panel-title]').innerText()
     await button(person, '대화 열기').click()
-    // Regression cases: a cohort number must never affect a unit price or trigger a question.
     const label = width === 1440 ? '모종반 5852726기' : '모종반 5968414기'
     const field = page.getByRole('textbox', { name: '룸 메시지' })
     await field.fill(label + ' 화분 12개를 개당 9,000원에 살 때 총액만 원 단위 숫자로 알려 주세요.')
@@ -75,8 +72,6 @@ async function checkFollowup(width, height, skin) {
     await expect(text).toHaveValue('')
     await text.fill('수량은 그대로 두고 화분 한 개의 가격만 10,000원으로 바꿔 다시 계산해 주세요. 총액만 숫자로 적어 주세요.')
     const draft = await text.inputValue()
-    // A filtered-out detail must not accept actions. Clearing the filter must
-    // restore the same draft, even if the search paged through older requests.
     const search = dialog.getByRole('searchbox')
     const paginated = await button(dialog, '이전 업무에서 더 찾기').isVisible()
     if (paginated) {
@@ -106,7 +101,6 @@ async function checkFollowup(width, height, skin) {
     await text.focus()
     await send.scrollIntoViewIfNeeded()
     await text.evaluate(node => node.setSelectionRange(4, 9))
-    // Exercise the actual identity/permission refetch triggered on window activation.
     const checked = page.waitForResponse(r => new URL(r.url()).pathname === '/api/me/settings' && r.ok())
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await checked

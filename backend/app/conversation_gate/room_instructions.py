@@ -241,8 +241,6 @@ async def read_run_instructions(db: AsyncSession, context: RoomExecutionContext)
 
     await recheck_room_execution(db, context)
     if step and step.purpose == "opinion":
-        # Unlike a drafting or review step, an opinion doesn't identify the
-        # contributor's role. Only use the current, authorized seat in this Room.
         role = await db.scalar(
             select(RoomAgent.role).where(
                 RoomAgent.tenant_id == context.tenant_id,

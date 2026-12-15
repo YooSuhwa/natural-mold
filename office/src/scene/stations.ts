@@ -86,7 +86,6 @@ export function meetingTable(k: ModelKit, meeting: Group) {
     ...tableFixture,
     tuckSeat(index: number, distance: number) {
       const z = chairs[index][1];
-      // Slide only toward the table so the aisle stays clear.
       seats[index].position.z = z - Math.sign(z) * 0.18 * MathUtils.smoothstep(distance, 0.92, 1.47);
     },
   };

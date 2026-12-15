@@ -125,8 +125,6 @@ async def _request(
     if policy.surface == "room_text":
         texts.extend(room_history_tool_texts(readable, names))
     system = request.system_message
-    # Both history and provider use this gate. Only the final, authorized tool
-    # set determines whether the requester can actually answer in the Room.
     if provider and "ask_user" in names:
         if system is None:
             system = SystemMessage(content=ROOM_QUESTION_GUIDANCE)
@@ -352,8 +350,6 @@ class _TextProvider(ModelRefusalMiddleware):
                     options["streaming"] = False
                 self._tool_model = model, model.model_copy(update=options)
             checked = checked.override(model=self._tool_model[1])
-            # Match the single-call room checkpoint format at the provider boundary.
-            # Responses still have to pass require_offered_call.
             if (
                 self.room is not None
                 and self.policy.surface == "room_text"

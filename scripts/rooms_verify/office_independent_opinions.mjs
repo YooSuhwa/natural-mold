@@ -1,5 +1,3 @@
-// Local live fixture. Use a Room with manual routing and two available agents.
-// The test leaves one real request and its two results in that isolated Room.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -74,8 +72,6 @@ try {
   await shot('choose')
   await submit.tap()
   await expect(panel).toHaveCount(0)
-  // An opinion may require a clarification. Keep the completed opinion and
-  // answer the other assignee through its own dialogue, without a new post.
   const pending = detail.locator('.work-card').filter({ has: button(page, '응답하기') }).first()
   let clarifications = 0
   while (clarifications < selected.length) {

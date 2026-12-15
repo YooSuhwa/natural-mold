@@ -241,9 +241,6 @@ class RoomTimelineTransport:
                 )
                 if viewer.through > horizon:
                     raise snapshot_required()
-        # Pin the journal horizon under the room lock, then release it before
-        # expanding results and assignments. Materialize exactly once in the
-        # delivery transaction, after rechecking the viewer's current scope.
         async with self._section(actor) as db:
             await roster_guard_snapshot(db)
             fresh = await timeline_scope(
@@ -378,8 +375,6 @@ class RoomTimelineTransport:
             if handled and replay_sent is not None:
                 await replay_sent.wait()
             return
-        # Private frames are re-authorized at send time. Bound the lookahead to
-        # one pair of status rows so later groups don't age behind that work.
         queued = False
         for pair in batched(refs, 2):
             await sub.outbound.wait_empty()

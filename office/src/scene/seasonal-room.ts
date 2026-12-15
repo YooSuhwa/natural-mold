@@ -345,7 +345,6 @@ export function seasonalRoom(k: ModelKit, { root, back, west, greenhouse, corner
       const winter = skin === "christmas";
       const borders = k.group(root);
       groups.push(borders, dressConservatory(k, greenhouse, winter, pendants));
-      // A stitched binding runs along the cut edge of the wooden diorama.
       for (const side of [false, true]) {
         const edge = k.group(borders, side ? 14.01 : 0, -0.19, side ? 0 : 9.01);
         if (side) edge.rotation.y = Math.PI / 2;

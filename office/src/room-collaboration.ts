@@ -366,7 +366,6 @@ export function projectRoomCollaboration(
         requestId: origin.requestId,
         agentId,
         ...planStep,
-        // The plan can still be running while an individual contributor has finished.
         state: planStep.state === "stopped" || ["failed", "canceled", "rejected"].includes(origin.status)
           ? "stopped" : origin.status === "completed"
             ? awaiting ? "awaiting_publication" : "completed"

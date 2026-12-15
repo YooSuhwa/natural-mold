@@ -37,9 +37,7 @@ export async function readOfficeAgentHistory(
   room: string, agent: string, current: boolean, offset: number, signal: AbortSignal,
 ) {
   return history.parse(await readRoomWorkData(
-    id.parse(room), '/agents/' + id.parse(agent) + '/assignments?' +
-      new URLSearchParams({ current: String(current), offset: String(offset), limit: '10' }),
-    signal,
+    id.parse(room), { agentId: id.parse(agent), current, offset }, signal,
   ))
 }
 
@@ -47,9 +45,7 @@ export async function readOfficeWorkRecord(
   room: string, assignment: string, attempt: number, signal: AbortSignal,
 ): Promise<OfficeWorkRecord> {
   const result = record.parse(await readRoomWorkData(
-    id.parse(room), '/assignments/' + id.parse(assignment) +
-      '/office-record?' + new URLSearchParams({ attempt_no: String(attempt) }),
-    signal,
+    id.parse(room), { assignmentId: id.parse(assignment), attempt }, signal,
   ))
   if (result.assignment_id !== assignment || result.attempt_no !== attempt)
     throw new Error('Unexpected office assignment record')

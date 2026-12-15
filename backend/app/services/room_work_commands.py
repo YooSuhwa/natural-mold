@@ -474,7 +474,6 @@ async def apply_room_work_command(
     if scope.current is None and scope.request.routing_disposition in ("dismissed", "canceled"):
         raise stale()
     if scope.current is None and scope.request.plan_state == "running" and plan_step is None:
-        # A reserved seat belongs to the plan even before its first worker tick.
         raise stale()
     scope.expect(expected_assignment_id)
     effective_version = (

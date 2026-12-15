@@ -24,7 +24,7 @@ describe("Office staff history", () => {
     expect(await request).toEqual(page);
     expect(get).toHaveBeenCalledTimes(2);
     expect(get.mock.calls[1][0]).toBe(get.mock.calls[0][0]);
-    expect(get.mock.calls[1][0]).toContain("current=false&offset=10");
+    expect(get.mock.calls[1][0]).toContain(`/api/rooms/${room}/agents/${agent}/assignments?current=false&offset=10&limit=10`);
   });
 
   it("cancels a busy lookup when the log closes", async () => {
@@ -50,5 +50,6 @@ describe("Office staff history", () => {
     await expect(readOfficeAgentHistory(room, agent, true, 0, signal)).rejects.toThrow();
     expect(get).toHaveBeenCalledTimes(1);
     await expect(readOfficeWorkRecord(room, work, 1, signal)).rejects.toThrow("Unexpected");
+    expect(get.mock.calls[1][0]).toContain(`/api/rooms/${room}/assignments/${work}/office-record?attempt_no=1`);
   });
 });

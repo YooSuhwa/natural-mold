@@ -9,7 +9,6 @@ export type SproutPose =
 const body =
   'M60 46 C76.3 45.6 88.9 57.4 92.1 72.9 C94.2 82.8 95.5 94.1 97.4 104.8 C99.6 117.7 84.5 120.2 60 120.2 C34.5 120.2 20.7 117.1 22.9 103.9 C24.6 93.4 26.5 81.8 28.7 72.3 C32.4 56.8 45 46.4 60 46Z'
 
-// The same rounded stroke reaches the eyes, cheek and resting pose.
 function mitten(side: -1 | 1, x: number, y: number) {
   const shoulder = 60 + side * 28.5
   const chord = Math.hypot(x - shoulder, y - 81)

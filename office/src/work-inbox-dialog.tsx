@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { WorkText } from "./work-text";
-import { readRoomAssignmentSnapshot, readRoomHistory } from "@moldy/room-client/room-client";
+import { readWorkPreview } from "./collaboration-source";
 import type { RoomTimelineAssignment, RoomTimelineItem } from "@moldy/room-client/room-types";
 import { OfficeIcon } from "./office-icon";
 import { ChooseAgent, PassResult, ReleaseResult, RetryWork, type WorkActions } from "./work-actions";
@@ -96,22 +96,16 @@ function Assignment({ row, entry, activity, actions, onAnswer, onAccepted }: {
   </section>;
 }
 
-// Fetch the selected conversation directly while the ordinary history pages
-// catch up. This is a read-only preview, never a source of live actions.
 function usePastWork(roomId: string, assignmentId?: string, threadId?: string) {
   const [value, set] = useState<{ roomId: string; assignmentId?: string; threadId?: string; activity?: Activity }>();
   useEffect(() => {
-    if (!assignmentId && !threadId) return;
+    const target = assignmentId ? { assignmentId } : threadId ? { threadId } : null;
+    if (!target) return;
     const controller = new AbortController();
     const key = { roomId, assignmentId, threadId };
-    const read = assignmentId
-      ? readRoomAssignmentSnapshot(roomId, assignmentId, controller.signal)
-      : readRoomHistory({ roomId, threadId, assignmentId: null }, null, controller.signal);
-    read.then(page => {
+    readWorkPreview(roomId, target, controller.signal).then(page => {
       if (controller.signal.aborted) return;
-      // A partial thread could make an earlier attempt look like the final result.
-      if (threadId && (page.nextCursor || page.afterCursor)) set(key);
-      else set({ ...key, activity: { ...page, nextCursor: null } });
+      set(page ? { ...key, activity: { ...page, nextCursor: null } } : key);
     }).catch(() => { if (!controller.signal.aborted) set(key); });
     return () => controller.abort();
   }, [roomId, assignmentId, threadId]);
@@ -119,8 +113,6 @@ function usePastWork(roomId: string, assignmentId?: string, threadId?: string) {
     value.assignmentId === assignmentId && value.threadId === threadId ? value : undefined;
 }
 
-// The parent unmounts this dialog on access loss or room/identity change.
-// A snapshot refresh keeps only navigation and an opaque command receipt.
 export default function WorkInboxDialog(props: Props | Pick<Props, "onClose">) {
   const t = useTranslations("realRoom.desk");
   const title = useId();
@@ -185,7 +177,6 @@ function InboxBody({ roomId, entries, target: selection, onSelect: select, activ
   const past = usePastWork(roomId, active ? undefined : id, restoring && !id ? mark.threadId : undefined);
   const history = past?.activity ? workEntries(past.activity, new Set()) : [];
   const current = active ?? entryForTarget(history, selection);
-  // Only the bookmarked match can temporarily supplement the live list.
   const preview = restoring && history.find(e => e.message.id === mark.messageId);
   const choices = preview ? [...entries, preview] : entries;
   const search = typed ?? restoreWorkFilter(choices, mark);
@@ -197,13 +188,10 @@ function InboxBody({ roomId, entries, target: selection, onSelect: select, activ
   const showDetails = !finding && (!query || rows.some(entry => entry.message.id === current?.message.id));
   const previewing = !active && !!preview && current?.message.id === preview.message.id;
   useEffect(() => {
-    // An automatic history read can deliver the first match after the user stops typing.
     if (typed?.trim() && !mark && rows.length) remember(locateWorkFilter(rows, typed));
   }, [typed, mark, remember, rows]);
   const highlighted = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    // The horizontal list returns to its start when a new snapshot mounts.
-    // Wait for showModal before locating the selected request on first open.
     if (!showDetails || !highlighted.current) return;
     const frame = requestAnimationFrame(() =>
       highlighted.current?.scrollIntoView({ block: "nearest", inline: "nearest" }));
@@ -225,8 +213,6 @@ function InboxBody({ roomId, entries, target: selection, onSelect: select, activ
       if (controller.current === request) controller.current = null;
     }
   }, [historyReady, loadOlder]);
-  // Search the same authorized timeline as "Show earlier". Bound automatic
-  // reads in long rooms and stop on a repeated cursor, error or first hit.
   const keepLooking = Boolean((restoring || (query && !rows.length)) && cursor && !older &&
     searched.length < 5 && !searched.includes(cursor));
   useEffect(() => {
@@ -312,7 +298,6 @@ function InboxBody({ roomId, entries, target: selection, onSelect: select, activ
                 ? actions : undefined} onAnswer={previewing ? undefined : answerFor?.(row)} onAccepted={ack => {
                 remember(locateWorkFilter([current], search));
                 receive(ack);
-                // A finished attempt rotates to another assignment in this thread.
                 if (id && ack.status === "applied") select({ messageId: current.message.id });
               }}/>)}
           </>}

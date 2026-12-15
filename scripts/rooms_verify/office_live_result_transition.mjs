@@ -1,5 +1,3 @@
-// Run only with an isolated local Room fixture. Each viewport submits one
-// real request unless --journal or --history is used to revisit a completed job.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -17,8 +15,6 @@ const browser = await chromium.launch({
 })
 const button = (root, name) => root.getByRole('button', { name, exact: true })
 
-// Optional second pass on a named throwaway Room. Re-save its existing name
-// to request an actual snapshot refresh while the detail button is held.
 async function prepareRefresh(context) {
   const path = '/api/rooms/' + fixture.room_id
   const current = await context.request.get(path)
@@ -42,8 +38,6 @@ async function prepareRefresh(context) {
   }
 }
 
-// Use a unique query for a completed job beyond the first authorized page.
-// Do not write a new message or approve a result in this scenario.
 async function checkHistory(page, context, shot, pause) {
   const query = fixture.history_query?.trim()
   assert.ok(query, 'Set history_query on the isolated Room fixture')
@@ -128,8 +122,6 @@ async function checkPress(width, height, skin) {
     await select()
     const name = await person.locator('[data-office-panel-title]').innerText()
     if (scenario === '--journal') {
-      // Require at least two jobs. The failure was silent because the latest
-      // one was still valid when the previously selected result disappeared.
       await person.getByRole('tab', { name: '일지', exact: true }).click()
       const picker = person.getByRole('combobox', { name: '업무 고르기' })
       const log = person.locator('ol.office-record-list').first()
@@ -196,8 +188,6 @@ async function checkPress(width, height, skin) {
     const handle = await open.elementHandle()
     const before = await handle.boundingBox()
     assert.ok(before)
-    // Press just inside the top edge so even one extra line in the header
-    // would lose the click. Wait for a real result with the pointer held.
     await page.mouse.move(before.x + before.width / 2, before.y + 5)
     await page.mouse.down()
     let after
@@ -236,8 +226,6 @@ async function checkPress(width, height, skin) {
     await expect(detail).toContainText(name)
     await expect(detail.locator('.work-result').first()).toBeVisible()
     await shot('detail')
-    // Optional with an existing history: the employee opened the latest
-    // assignment, but the user then selected an older, different request.
     const checkInbox = process.argv.includes('--inbox')
     if (checkInbox) {
       const refreshInbox = await prepareRefresh(context)

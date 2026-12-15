@@ -302,7 +302,6 @@ export function pairLeisureArt(
     const bounce = table.localToWorld(new T.Vector3(0, 1.054 + 0.047, 0)).y;
     const at = p.clone().lerp(q, t);
     if (clipsTape && t < 0.72) {
-      // Meet the tape exactly halfway across, then drop short on the far side.
       const tape = table.localToWorld(new T.Vector3(0, 1.297 + 0.035 / 2 + 0.047, 0));
       const from = table.worldToLocal(p.clone()).x;
       const to = table.worldToLocal(q.clone()).x;
@@ -351,8 +350,6 @@ export function pairLeisureArt(
         i === 0
           ? world(knob)
           : buttons[button].localToWorld(new T.Vector3(0, 0.0165, 0));
-      // Both players face the cabinet. Use the inside hands so neither
-      // needs to reach across its body or turn into its neighbour.
       faceStation(a, cabinet.localToWorld(new T.Vector3(i === 0 ? -0.68 : 0.68, 1.37, 0.4)));
       a.setHandOccupied?.(i === 1 && !finished);
       if (finished) {
@@ -368,8 +365,6 @@ export function pairLeisureArt(
           0, 0.065 * (1 - release),
         );
         const y = 0.24 + (actor === winner ? 0.72 : 0.06) * cheer;
-        // Celebrate with the inside palm in front of the chest, keeping
-        // the elbow clear even when both players have the widest body.
         const left = i === 0 ? actorPoint(a, -0.22, y, 0.74) : actorPoint(a, -0.58, y, 0.22);
         const right = i === 1 ? actorPoint(a, 0.22, y, 0.74) : actorPoint(a, 0.58, y, 0.22);
         const playingHand = (i === 0 ? left : right).lerp(target, 1 - release);

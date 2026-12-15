@@ -15,11 +15,9 @@ export function mannerFor(id: string): Manner {
       return choice;
     }
   } catch {
-    // The viewer also runs in storage-restricted frames.
   }
   let hash = 0;
   for (const letter of id) hash = (Math.imul(hash, 31) + letter.charCodeAt(0)) >>> 0;
-  // Only an explicit preference disables gestures.
   const manner = manners[hash % (manners.length - 1)];
   overrides.set(id, manner);
   return manner;
@@ -30,6 +28,5 @@ export function saveManner(id: string, manner: Manner) {
   try {
     localStorage.setItem(key(id), manner);
   } catch {
-    // In private contexts the selection lasts for this session.
   }
 }

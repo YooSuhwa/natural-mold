@@ -14,8 +14,6 @@ export async function refreshRoomMetadata(
   const detail = roomQueryKeys.query(orgId, userId, 'detail', roomId)
   const lists = { queryKey: roomQueryKeys.query(orgId, userId, 'list') }
   const previous = client.getQueryState(detail)?.dataUpdateCount ?? 0
-  // Invalidation alone reuses an in-flight initial fetch, which may still
-  // contain the room name from before the edit.
   await Promise.all([client.cancelQueries(lists), client.invalidateQueries({ queryKey: detail })])
   if (!isOrgScopeCurrent(scope)) return
 

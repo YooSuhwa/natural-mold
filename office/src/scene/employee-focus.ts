@@ -1,8 +1,6 @@
 import { Mesh, Object3D, Raycaster, Vector3 } from "three";
 import type { createEmployee } from "../characters/moldy/model";
 
-// Only evaluate on an explicit focus request. The ordinary orbit camera is
-// never driven by the visibility score.
 export function employeeFocus(
   actor: ReturnType<typeof createEmployee>, room: Object3D, aspect: number, resting = false,
 ) {

@@ -15,8 +15,6 @@ export interface SceneAssignment {
 
 type Origin = OfficeBoardExchange | OfficeHandoff;
 
-// A peer's child assignment can start while its parent is still passing a document.
-// Both are work on the same request, so the meeting can follow the handoff.
 export function sceneRequestIds(projection: OfficeRoomCollaboration | undefined) {
   const requests = new Map<string, string>();
   if (!projection) return requests;

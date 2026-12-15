@@ -177,8 +177,6 @@ async def publishable_result_ids(
         r.approved_receipt_id.is_(None),
     )
     if through_seq is not None:
-        # A late preview has its own requester status. Do not grant its control
-        # on an older in-flight completion. Always recheck current access below.
         e = RoomEvent
         statement = statement.where(
             select(e.id)

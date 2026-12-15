@@ -100,7 +100,6 @@ export function courierDelivery(
     const beat = (start: number, length: number) => Math.sin(Math.PI * ease(t, start, start + length));
     const first = beat(0, 0.42), second = beat(0.32, 0.45);
     if (reaction === "failed") {
-      // Recoil, a double take, then a lopsided shrug.
       bird.rig.position.y += 0.19 * first;
       bird.rig.rotation.x -= 0.32 * first;
       bird.rig.rotation.y += 0.33 * Math.sin(t * 16) * beat(0.18, 0.83);
@@ -158,8 +157,6 @@ export function courierDelivery(
       const { position, orientation } = notice.origin;
       counter.worldToLocal(mail.position.copy(position));
       counter.getWorldQuaternion(mail.quaternion).invert().multiply(orientation);
-      // The sorter slides the letter out first so the bird can reach even the
-      // lowest row without putting its feet through the counter.
       slot.copy(mail.position);
       offered.set(0, 0.19, 0.37).applyQuaternion(mail.quaternion).add(slot);
       mail.position.copy(offered);
@@ -172,7 +169,6 @@ export function courierDelivery(
     perch.worldToLocal(mail.localToWorld(deskCorner.copy(corner)));
     if (fromMailbox) mail.position.copy(slot);
     const yaw = Math.atan2(deskCorner.x - rest.x, deskCorner.z - rest.z);
-    // Approach the pigeonholes from the open aisle, with the beak facing the rack.
     pickupRotation.setFromEuler(fromMailbox
       ? angles.set(0.77, Math.atan2(-aisle.x, -aisle.z), 0)
       : angles.set(1.28, yaw, 0));
@@ -191,15 +187,12 @@ export function courierDelivery(
     contactPoint.copy(corner).applyQuaternion(flat).add(releasePoint);
     bird.rig.quaternion.copy(landRotation);
     landingAt.copy(rest).add(contactPoint).sub(perch.worldToLocal(bird.beak.getWorldPosition(scratch)));
-    // Ease away from the tray as soon as the bill releases the letter.
     hoverAt.copy(landingAt);
     perch.localToWorld(hoverAt);
     hoverAt.z += 0.58;
     hoverAt.y += 0.19;
     perch.worldToLocal(hoverAt);
     bird.rig.quaternion.copy(restRotation);
-    // Rebuild the contact pose from the newly authorized mailbox and desk.
-    // The first tick will interpolate the rest of the current phase.
     seconds = notice.resumeAt ?? 0;
     if (seconds >= take) collect();
     if (seconds >= takeoff) present(1);
@@ -337,7 +330,6 @@ export function courierDelivery(
       }
       if (seconds < landing) {
         phase = "flying";
-        // Brake above the desk and let the paper settle on the free corner.
         const u = (seconds - release) / (landing - release);
         const wave = Math.sin(Math.PI * u);
         bird.rig.position.y += 0.095 * wave;

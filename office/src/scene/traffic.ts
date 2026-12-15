@@ -296,7 +296,6 @@ export class OfficeTraffic {
     const limit = docking && dock?.chair ? 1.95 : working ? 3.6 : 2.65;
     const remaining = docking ? length : m.phase === "walking" && m.journey && m.path.length === 1
       ? length + distance(m.journey.use, m.journey.approach) : Infinity;
-    // Brake for the destination, not the intermediate pathfinding vertices.
     m.speed = Math.min(limit, m.speed + (m.phase === "leaving" ? 24 : 13) * dt, Math.sqrt(20 * remaining));
     const delta = Math.min(length, dt * m.speed);
     const fraction = length ? delta / length : 1;
@@ -327,7 +326,6 @@ export class OfficeTraffic {
       const leg = distance(dock.use, dock.approach);
       const approach = leg ? 1 - distance(m.position, dock.use) / leg : 1;
       if (dock.chair) {
-        // Clear the near edge before sliding onto the seat.
         const lift = MathUtils.smoothstep(approach, 0, 0.24);
         m.position.y = dock.use.y * lift + 0.043 * Math.sin(Math.PI * MathUtils.clamp(approach, 0, 1));
       } else if (dock === this.floor.visits.greenhouse) {

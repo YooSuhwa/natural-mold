@@ -45,7 +45,6 @@ function roof() {
   return panel;
 }
 
-// One shared mesh per flower head keeps the beds inexpensive in the overview.
 export function petals() {
   const parts = Array.from({ length: 7 }, (_, i) => {
     const a = 2 * Math.PI * i / 7;
@@ -81,7 +80,6 @@ function flowerBox(k: ModelKit, house: Group, side: number) {
     k.shape(flower, "nursery-daisy", petals, ["#fff2d1", "#ef987b", "#f7b15a", "#e47174"][i % 4], 0, 0, 0);
     k.oval(flower, "#eca036", 0.072, 0.048, 0.072, 0, 0.026, 0);
   }
-  // Each stationary bed uses a single draw call, including leaves and stems.
   flowers.removeFromParent();
   flowers.updateMatrixWorld(true);
   const bed = k.shape(box, "garden-bed-" + side, () => {
@@ -124,7 +122,6 @@ export function conservatory(k: ModelKit, house: Group, landscape: MeshBasicMate
     part.material = glass;
     part.castShadow = part.receiveShadow = false;
   };
-  // Continue the office's oak plinth and nosing across the door threshold.
   k.box(house, oak, 4.62, 0.47, 4.86, center, -0.165, 0, 0.09);
   k.box(house, honey, 4.62, 0.097, 4.86, center, 0.086, 0);
   for (let row = 0; row < 5; row++)
@@ -189,7 +186,6 @@ export function conservatory(k: ModelKit, house: Group, landscape: MeshBasicMate
       k.cylinder(basket, brass, 0.017, 0.017, 1.1, edge * 0.165, 0.63, 0).rotation.z = edge * 0.26;
   }
 
-  // Use the same animated landscape and weather material as the office windows.
   const back = k.group(house, gardenBack, 0, 0);
   back.rotation.y = Math.PI / 2;
   k.box(back, "#be885d", 4.49, 2.57, 0.098, 0, 1.39, 0);

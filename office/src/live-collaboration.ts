@@ -63,9 +63,6 @@ export class LiveRoomCollaboration {
     active: readonly ActiveAssignment[],
     signal: AbortSignal,
   ) {
-    // A running row may already have finished in the journal. Ask the
-    // history endpoint for the new revision before replacing a live scene.
-    // Bound the extra read even if other jobs keep finishing.
     const completed = (row: RoomTimelineAssignment) =>
       row.status === "completed" && (row.peerExchanges?.length || row.handoff || row.planStep);
     const read = async (timeline: RoomTimelineState) => {
@@ -110,9 +107,6 @@ export class LiveRoomCollaboration {
     projected.handoffs = projected.handoffs.filter(
       (row) => !this.deniedEnvelopes.has(row.id),
     );
-    // The active roster can drop a finished task before its final journal
-    // entry arrives. This identity is only for a gesture already in progress.
-    // It must never be a room object, a cue or a grant to open the document.
     const liveIds = new Set(this.active.map(row => row.assignment_id));
     for (const row of timeline.assignments) {
       if (!row.handoff || !row.detailAllowed || liveIds.has(row.id) ||
@@ -164,9 +158,6 @@ export class LiveRoomCollaboration {
       timeline.assignments
         .filter((row) => {
           if (!row.peerExchanges?.some(peer => !peer.late)) return false;
-          // The journal can finish a run while the roster or history read is
-          // in flight. Keep the cue pending for that exact revision's check.
-          // Only the returned authorized board can actually release it.
           if (row.status === "completed")
             return activeIds.has(row.id) || !this.historySources.has(row);
           return !activeIds.has(row.id) &&

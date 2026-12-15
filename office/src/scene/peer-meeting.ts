@@ -34,7 +34,6 @@ type Exchange = {
 };
 
 const askDuration = 3.2;
-// Keep the pair in conversation for a short response, without reserving seats for a slow run.
 const replyWait = 10;
 const turnDuration = 0.54;
 const replyDuration = 3.0;
@@ -126,8 +125,6 @@ export function createPeerMeeting(
     if (slot < 0 || !canJoin(slot, row)) return null;
     const member = traffic.members[slot],
       desk = traffic.floor.desks[slot];
-    // A break may have just ended. Re-route from the current position instead
-    // of making both participants go back to their desks before meeting.
     if (member.target !== desk) return null;
     const actor = actorAt(slot);
     return actor && { id, slot, place, actor, facing: member.heading };
@@ -250,9 +247,6 @@ export function createPeerMeeting(
         !allowed(current.asker, row) ||
         !allowed(current.presenter, row)
       ) {
-        // A reply can be confirmed while the pair is still walking or asking.
-        // Drop the board and actors immediately. Only the unplayed cue can
-        // follow a server snapshot, subject to a fresh grant for that attempt.
         const unplayed = current.cue.kind === "replied" ? current.cue : current.replyPending;
         if (canWait && !row && current.phase !== "writing" && unplayed)
           defer(current.row, unplayed, false);
@@ -357,8 +351,6 @@ export function createPeerMeeting(
     presenter.actor.reach(null, right);
   }
 
-  // Keep the torso clear of the stand. Smaller presenters rise into
-  // the stroke rather than pulling their shoulder up to the marker.
   function writingLean(p: Participant) {
     return 0.33 + Math.max(0, 1.32 - p.actor.root.scale.x);
   }
@@ -446,8 +438,6 @@ export function createPeerMeeting(
       ask(run, dt);
       if (run.seconds < askDuration || (run.replyPending && run.turnSeconds < turnDuration)) return;
       if (!run.replyPending) {
-        // The stream can show a reply before the roster confirms its cue.
-        // Keep listening, but never start writing from an unconfirmed row.
         const expectingReply = run.row.state === "replied" || run.row.status !== "completed";
         if (expectingReply && run.seconds < askDuration + replyWait) return;
         close(true);

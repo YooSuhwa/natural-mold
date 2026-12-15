@@ -27,7 +27,6 @@ const brass = "#b89453",
   ink = "#38544e";
 
 export const LETTER = { width: 0.46, height: 0.3, depth: 0.06 } as const;
-// Align the exchange with the aisle between high-backed desk chairs.
 const pickupX = 1.12;
 
 function sealedEnvelope(kit: ModelKit, group: T.Group) {
@@ -176,7 +175,6 @@ function overflowPlacard(kit: ModelKit, parent: T.Group) {
 export function createReviewStations(kit: ModelKit, room: Room, floor: Floor) {
   const container = kit.group(room.root);
   container.name = "room-review-stations";
-  // A hanging holder leaves the underside of the live envelope clear for two palms.
   const holder = kit.group(room.bookcase.group, pickupX, 1.505, 0.27);
   holder.name = "handoff-holder";
   kit.box(holder, ink, 0.4, 0.23, 0.06, 0, 0, 0, 0.012);
@@ -250,8 +248,6 @@ export function createReviewStations(kit: ModelKit, room: Room, floor: Floor) {
       } else prop.selection.position.set(0, 0.16, 0.193);
     }
   }
-  // Keep a face-out slot for the next transfer. Older letters stand on
-  // their sides in two rows, so the carried envelope never inherits shelf scaling.
   let featured: Prop | undefined;
   function arrangeLetters(letters: Prop[]) {
     holder.visible = letters.length > 0;
@@ -355,7 +351,6 @@ export function createReviewStations(kit: ModelKit, room: Room, floor: Floor) {
     for (const [key, prop] of props) {
       if (live.has(key)) continue;
       if (prop.key.kind === "handoff" && prop.key.id === finishing) {
-        // Keep only the inert mesh reserved by an existing gesture.
         delete prop.node.userData.officeRoomObject;
         prop.selection.visible = false;
         if (selectedKey === key) selectedKey = null;

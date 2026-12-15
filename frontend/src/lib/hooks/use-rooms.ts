@@ -161,8 +161,6 @@ export function useRooms(filter: RoomListFilter = {}) {
     withActivity ? ['list', normalized, 'activity'] : ['list', normalized],
     (signal) => roomsApi.list(normalized, signal),
   )
-  // Slow decision counts should not block navigation. Use a separate, equally
-  // protected read only until the activity request settles, including on error.
   const loading = withActivity && result.isEnabled && result.isPending && !result.isError
   const initial = useRoomQuery(
     ['list', page, 'activity', 'initial'],
@@ -285,8 +283,6 @@ export function useRoomAgentCandidates(roomId: string, search = '') {
 }
 
 async function refreshRoomSetup(client: QueryClient, assertScope: () => void) {
-  // Wait for room permissions and the current roster. Activity across other rooms
-  // can take much longer and does not determine whether this write succeeded.
   await client.invalidateQueries({
     queryKey: roomQueryKeys.all,
     predicate: ({ queryKey }) => !roomQueryKeys.isDirectory(queryKey),

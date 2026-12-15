@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { ApiError } from "@moldy/room-client/api-client";
-import { submitRoomCommand } from "@moldy/room-client/room-client";
+import { submitWorkFollowup } from "./office-work-actions";
 import { ROOM_FOLLOWUP_TEXT_LIMIT } from "@moldy/room-client/room-command-limits";
 import type { RoomTimelineAssignment } from "@moldy/room-client/room-types";
 import type { WorkActions } from "./work-actions";
@@ -61,13 +61,8 @@ export function WorkFollowup({ row, mode, actions, onAccepted }: {
     setBusy(true);
     fail(null);
     try {
-      const receipt = await submitRoomCommand(actions.roomId, {
-        operation: "room_followup", assignmentId: row.id, text: draft,
-      }, prior.current.key, controller.signal);
+      const status = await submitWorkFollowup(actions.roomId, row.id, draft, prior.current.key, controller.signal);
       if (controller.signal.aborted) return;
-      const status = receipt.workStatus;
-      if (status !== "applied" && status !== "held" && status !== "waiting") throw new Error();
-      // A revision creates another assignment. The receipt takes focus in the parent.
       close(false);
       onAccepted({ source: row.id, status });
     } catch (cause) {

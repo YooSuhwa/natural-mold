@@ -235,8 +235,6 @@ export default function RealRoomPeople({
   const selected = employees.find(
     (agent) => agent.agentId === selectedId,
   );
-  // During a server-requested roster replacement the caller passes only the
-  // selected id. Leave the panel mounted without rendering old employee data.
   const panelAgent = selected?.agentId ?? (!staff ? selectedId : null);
   const selectedWork = selected ? rowsByAgent.get(selected.agentId) ?? [] : [];
   const members = staff?.authors.filter((author) => author.kind === "user") ?? [];

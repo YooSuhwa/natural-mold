@@ -54,7 +54,6 @@ class RoomInstructionMiddleware(RootContextMiddleware):
         room = cfg.room_execution
         if room is None or cfg.agent_id != str(room.agent_id):
             return ()
-        # A server-verified collaboration step has its own directions even in a new room.
         if room.instruction_version_id is None:
             if not cfg.room_instructions:
                 return ()

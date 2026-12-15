@@ -132,8 +132,6 @@ export function createEmployee(
     },
     lookAtPoint(point: T.Vector3 | null) {
       if (point) body.worldToLocal(gaze.copy(point));
-      // Quantize the face texture changes so a moving ball needn't upload a
-      // full canvas on every frame.
       const x = point ? Math.round(T.MathUtils.clamp(gaze.x, -1, 1) * 3) / 3 : 0;
       const y = point ? Math.round(T.MathUtils.clamp(gaze.y - 0.6, -1, 1) * 3) / 3 : 0;
       if (x === gazeX && y === gazeY) return;
@@ -164,8 +162,6 @@ export function createEmployee(
       posture.position.x = Math.sin(yaw) * lean;
       posture.position.z = Math.cos(yaw) * lean;
       poseOrigin.copy(posture.position);
-      // The arm mesh owns its matrix. Invalidate even on a uniform body:
-      // a grip may be queried before the renderer updates descendants.
       for (const arm of hands) arm.mesh.matrixWorldNeedsUpdate = true;
       if (changed && root.scale.y !== root.scale.x) refitHands();
     },
@@ -175,8 +171,6 @@ export function createEmployee(
     handPoint(side: "left" | "right", out: T.Vector3) {
       return hands[side === "left" ? 0 : 1].tipWorld(out);
     },
-    // Measure the rendered pad against the underside of an upright prop.
-    // Fade out samples beyond its edges so contact stays continuous on a turn.
     palmHeight(side: "left" | "right", base: T.Vector3, width: number, depth: number) {
       const arm = hands[side === "left" ? 0 : 1].mesh;
       const points = arm.geometry.getAttribute("position");
@@ -265,7 +259,6 @@ export function createEmployee(
       }
       lastUpdate = elapsed;
       body.scale.y = 1 - compression + Math.sin(elapsed * 2.1) * 0.014;
-      // Cancel breathing scale about the shoulder, not the floor.
       for (const arm of hands) {
         arm.mount.scale.y = 1 / body.scale.y;
         arm.mount.position.y = SHOULDER_Y * (1 - arm.mount.scale.y);

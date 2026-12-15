@@ -165,7 +165,6 @@
   border: 3px solid var(--office-paper-ink);
   border-radius: 50% 50% 42% 42%;
 }
-/* Changes between short and long status labels must not move a pressed button. */
 .office-staff-card .office-work-line { display: flex; flex-basis: 100%; }
 .office-staff-card [data-office-work] {
   background: #74614f;
@@ -205,7 +204,6 @@
   background: var(--office-window-sheet);
 }
 .office-staff-card .office-paper-actions { justify-content: flex-start; }
-/* Reserve the work card while a new recipient-checked roster is loading. */
 .office-staff-card[aria-busy] { height: 33rem; }
 .office-staff-card[aria-busy] > .office-paper-heading { min-height: min(6.5rem, 14dvh); }
 .office-staff-card[aria-busy] > .office-paper-heading::before {

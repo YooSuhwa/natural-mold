@@ -269,8 +269,6 @@ export class OfficeRoomReader {
         const busy = listed === "busy";
         if (!busy) busyReads = 0;
         if (!listed || busy) {
-          // ROOM_READ_BUSY advertises a one-second Retry-After. Recheck
-          // identity and both reads together, coalescing intervening updates.
           if (busy && busyReads < 3) {
             awaitingReadSlot = true;
             batch = setTimeout(() => {
@@ -279,9 +277,6 @@ export class OfficeRoomReader {
               void refresh();
             }, 1000 * 2 ** busyReads++);
           }
-          // The live timeline has its own access checks. A busy active-list
-          // read cannot revoke a healthy subscription and a fresh roster.
-          // Do not reuse a previous page across a reset, denial or disconnect.
           const latest = timeline.getSnapshot();
           const keepInbox = busy && liveReady && latest.status === "ready" &&
             (this.state.status === "ready" || this.state.activeReadBusy === true);

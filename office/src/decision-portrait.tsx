@@ -1,8 +1,6 @@
 import { useId } from "react";
 import type { Appearance } from "@moldy/room-client/appearance";
 
-// A small stationery illustration. Keep the speaker recognizable without
-// mounting another animated WebGL renderer while the office is still running.
 export function DecisionPortrait({ look, ready }: { look?: Appearance; ready: boolean }) {
   const id = useId();
   const tint = look?.tint ?? "#5fd6b4";

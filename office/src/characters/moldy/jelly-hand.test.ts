@@ -51,7 +51,6 @@ it.each(["normal", "tall", "mini", "chubby"] as const)(
           previous = center;
         }
         length += previous.distanceTo(tip);
-        // The polygon through the centers slightly underestimates the true arc.
         expect(Math.abs(length / widthScale - 0.70)).toBeLessThan(0.002);
         if (frame === 40) expect(tip.distanceTo(arm.mount.localToWorld(target))).toBeGreaterThan(widthScale);
       }

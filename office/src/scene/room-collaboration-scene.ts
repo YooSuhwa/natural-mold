@@ -133,7 +133,6 @@ export function createRoomCollaborationScene(
       finishingId = animated ? handoff.finishing(data, reports) : undefined;
       stations.sync(data, stages.queue, finishingId);
       line.update(animated ? stages.queue.items : [], waiter);
-      // A server re-read deliberately has no projection and therefore cannot be animated.
       meeting.sync(data?.board ?? [], cues, animated, replacingRoster && !reduced);
       if (animated && data) {
         for (const cue of cues) {

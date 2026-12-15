@@ -8,8 +8,6 @@ export function createJellySkin(options = {}) {
     ...options,
   });
   material.userData.outlineParameters = { visible: false };
-  // The soft internal reflection lags the shell during a turn. Only light
-  // moves here, so prop contact, the silhouette and palm dimensions stay fixed.
   material.userData.gelLag = new THREE.Vector2();
   material.userData.leftPad = new THREE.Vector3(3, 3, 3);
   material.userData.rightPad = new THREE.Vector3(3, 3, 3);
@@ -62,8 +60,6 @@ export function createJellySkin(options = {}) {
   return material;
 }
 
-// Work in units of body width. Only the shoulder follows the proportions of the
-// torso. Each cross section is swept perpendicular to a constant-length arc.
 export const ARM_LENGTH = .70;
 const ROOT_RADIUS = .096;
 const PAD_RADIUS = .114;
@@ -72,7 +68,6 @@ export const SHOULDER_Y = .44;
 export const ARM_ROWS = 24;
 export const ARM_SIDES = 16;
 const last = 1 + (ARM_ROWS - 1) * ARM_SIDES;
-// Ring sizes depend only on distance along the arm, never on the pose.
 const radii = Array.from({ length: ARM_ROWS }, (_, row) => {
   const t = row / ARM_ROWS;
   const radius = THREE.MathUtils.lerp(ROOT_RADIUS, PAD_RADIUS, t * t * (3 - 2 * t));
@@ -93,7 +88,6 @@ for (let j = 0; j < ARM_SIDES; j++) {
   }
 }
 
-// Half the angle swept by an arc of length L satisfies sin(a)/a = chord/L.
 function halfAngle(chord) {
   let low = 0, high = Math.PI;
   for (let n = 0; n < 17; n++) {
@@ -181,10 +175,6 @@ export function createJellyHand(material, side, character) {
 
   function repose(widthScale) {
     const width = aim(lastTarget, widthScale);
-    // Bend to the outside of the belly. Keep the leading edge of the elbow
-    // behind the grip so a raised hand doesn't sweep through a held object.
-    // Keep the relaxed elbow clear of the floor on the widest body.
-    // Blend into a palm-up hold by rolling the bend around the same chord.
     const hang = typing ? 0 :
       THREE.MathUtils.smoothstep(lastTarget.z, .14, .43) *
       THREE.MathUtils.smoothstep(side * lastTarget.x, .24, .455) *

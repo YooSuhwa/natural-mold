@@ -41,8 +41,6 @@
   border-radius: 1.12rem;
   box-shadow: var(--office-window-depth);
 }
-/* Keep the history controls reachable beside either drawer. Leave the
-   composer centered whenever the full sheet already fits in the gap. */
 @media (min-width: 761px) {
   [data-office-scene]:has(
     .office-staff-card:not([hidden]),

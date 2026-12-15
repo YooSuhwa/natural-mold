@@ -82,7 +82,6 @@ async def test_recipient_producer_bounds_lookahead_and_releases_its_db_slot(
     refs = [RoomEventRef(e.seq, e.id) for e in events]
     await db.rollback()
     transport: RoomTimelineTransport = raw_test_app.state.room_timeline
-    # Exercise the per-recipient path, independent of public fanout optimizations.
     monkeypatch.setattr(transport.public_posts, "try_project", AsyncMock(return_value=None))
     async with transport.hub.subscribe(key, user_id=actor.user_id) as sub:
         with transport.audience.register(sub.member, viewer):

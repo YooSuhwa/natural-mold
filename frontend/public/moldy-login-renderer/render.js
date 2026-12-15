@@ -39,8 +39,6 @@
     tilt.v = Math.max(-0.37, Math.min(0.37, tilt.v + 0.29 * strength * direction))
   }
 
-  // Portrait coordinates are larger than Office coordinates. Solve once per
-  // frame and pass the circle to the distance shader, not once per pixel.
   const joints = [[-0.615, 0.224, 0.27], [0.615, 0.224, 0.27]]
   const arcs = [new Float32Array(4), new Float32Array(4)]
   function poseArm(palm, index, cover, peek) {
@@ -51,7 +49,6 @@
     let x = palm[0] * (1 - cover) + (0.02 + side * 0.216 + 0.21 * glance) * cover + side * 0.075 * sweep - joint[0]
     const y = palm[1] * (1 - cover) + (0.584 - 0.24 * glance) * cover - 0.035 * sweep - joint[1]
     const z = palm[2] * (1 - cover) + (0.705 - 0.065 * glance) * cover + 0.21 * sweep - joint[2]
-    // A rig reset can briefly place a palm directly on its joint.
     if (Math.hypot(x, y, z) < 1e-6) x = side * 0.32
     const distance = Math.hypot(x, y, z)
     const length = 0.765
@@ -164,7 +161,6 @@
         handAt = lastBeat = -Infinity
         model.lookAt(null)
       }
-      // Let the 690 ms cover and 630 ms release settle even after the greeting.
       drawFor(covered ? 860 : 790)
       rest()
     }, options)

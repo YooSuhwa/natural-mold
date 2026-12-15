@@ -7,8 +7,6 @@ function overlaps(a: LabelBox, b: LabelBox) {
     a.top < b.top + b.height + 3 && b.top < a.top + a.height + 3;
 }
 
-// Slide the label along one axis while keeping the tip over its owner. The
-// nearest free interval starts at the viewport boundary or a neighbour's edge.
 export function placeLabel(
   anchor: Anchor, width: number, height: number,
   viewport: { width: number; height: number }, blocked: readonly LabelBox[],
@@ -18,8 +16,6 @@ export function placeLabel(
   const { x, y, face } = anchor;
   const middle = face.top + face.height / 2;
   const sides = x < viewport.width / 2 ? ["left", "right"] as const : ["right", "left"] as const;
-  // Portrait overview stacks desks vertically. Point outward from each row
-  // first, leaving the narrow space between neighbours clear.
   const compact = viewport.width < 600 && face.width < 42;
   const order: Placement["side"][] = compact
     ? [sides[0], "above", sides[1], "below"] : ["above", ...sides, "below"];
@@ -30,7 +26,6 @@ export function placeLabel(
     const lo = Math.max(margin, Math.ceil(axis - size + 10));
     const hi = Math.min((horizontal ? viewport.width : viewport.height) - size - margin, Math.floor(axis - 10));
     if (lo > hi) continue;
-    // Leave space for the adjacent desk when a request takes two lines.
     const bias = compact && !horizontal && height > 48 ? (side === "left" ? 1 : -1) * (height / 2 - 11) : 0;
     const start = Math.max(lo, Math.min(hi, Math.round(axis - size / 2 - bias)));
     const box: Placement = {
@@ -59,8 +54,6 @@ export function placeLabel(
   }
 }
 
-// The six desks sometimes project into two narrow rows. Try packing from
-// the back as well, without sacrificing any of the priority placements.
 export function arrangeLabels<T extends Anchor & { width: number; height: number }>(
   candidates: readonly T[], viewport: { width: number; height: number }, faces: readonly LabelBox[],
 ) {

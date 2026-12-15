@@ -2,8 +2,6 @@ import { memo } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
-// Published work is already authorized as text. Keep destinations visible
-// without opening links, fetching media, or running embedded diagrams.
 export const RoomPublishedText = memo(function RoomPublishedText({ text }: { text: string }) {
   return (
     <div className="min-w-0 space-y-2 wrap-anywhere [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:ps-5 [&_p]:whitespace-pre-wrap [&_pre]:overflow-x-auto [&_ul]:list-disc [&_ul]:ps-5">

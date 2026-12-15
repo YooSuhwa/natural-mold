@@ -454,7 +454,6 @@ export function mountOffice(
   function fitSeasonalSky() {
     if (skin === "default") return;
     const texture = seasonalSkies.get(skin)!;
-    // Crop from the top right so the moon stays round on narrow screens.
     const ratio = camera.aspect / (texture.image.width / texture.image.height);
     texture.repeat.set(Math.min(1, ratio), Math.min(1, 1 / ratio));
     texture.offset.set(1 - texture.repeat.x, 1 - texture.repeat.y);
@@ -541,8 +540,6 @@ export function mountOffice(
   const wallNormals = room.walls.map((w) =>
     new T.Vector3(0, 0, 1).applyQuaternion(w.quaternion),
   );
-  // A local confirmation gets a brief insert shot. Never overwrite the user's
-  // orbit, saved view or follow target, or move the camera for remote approvals.
   const pressCamera = new T.PerspectiveCamera(32, 1, 0.05, 130);
   const pressTarget = room.approvals.group.localToWorld(new T.Vector3(0.32, 1.68, 0.08));
   const pressOffset = new T.Vector3(0.9, 2.22, 2.5);
@@ -560,8 +557,6 @@ export function mountOffice(
     const meeting = collaboration?.meetingState().active;
     const handoff = transfer && transfer.phase !== "return" && transfer.phase !== "file" ? transfer : null;
     const flight = room.reception.courierTracking();
-    // Prioritize the actual exchange. A delivery can finish while colleagues
-    // are still making their way to the shelf or the meeting table.
     if (flight && (!handoff || handoff.phase === "approach") && (!meeting || meeting.phase === "walking"))
       return courierFocus(flight, camera.aspect);
     if (handoff && (handoff.phase !== "approach" || !meeting || meeting.phase === "walking")) {
@@ -687,7 +682,6 @@ export function mountOffice(
   let start: T.Vector2 | null = null;
   let drag = false;
   function down(e: PointerEvent) {
-    // A tap dismissing the detail must not select an object behind it.
     if (showingPress) {
       pressSince = -Infinity;
       start = null;
@@ -930,8 +924,6 @@ export function mountOffice(
       const strength = motion.energy * (1 - 0.72 * blend) *
         (1 - T.MathUtils.smoothstep(m.position.y, 0.04, 0.48));
       const rock = Math.sin(motion.phase) * strength;
-      // A small lift with alternating weight and a delayed sprout. Keep the
-      // occupied footprint and both palm dimensions independent of the gait.
       const style = mannerFor(seatIds[i]);
       greet *= style === "social" ? 1 : style === "off" ? 0 : 0.58;
       const lift = (style === "bouncy" ? 0.093 : style === "sleepy" ? 0.044 : 0.068) * strength * Math.sin(motion.phase) ** 2;
@@ -1004,8 +996,6 @@ export function mountOffice(
     const eye = pot.clone().add(new T.Vector3(
       1.38 + 0.27 * pull, 0.74 + 0.51 * pull - 0.42 * pan, 0.82 + 0.79 * pull + 0.3 * pan,
     ));
-    // Cut on touchdown. Interpolating through the wooden door frame hides
-    // the entire character, particularly in portrait view.
     const wide = age >= 3.67 ? 1 : 0;
     const follow = root.position.clone();
     follow.y += Math.max(0.81, root.scale.y * 0.65);
@@ -1617,8 +1607,6 @@ export function mountOffice(
       pressCamera.lookAt(pressTarget.x + 0.16 * reveal, pressTarget.y - 0.21 * reveal, pressTarget.z);
     }
     const shot = showingPress ? pressCamera : camera;
-    // The exterior view belongs inside the doorway, like the window panoramas.
-    // Cut it away with the outer wall in wide, top-down views of the office.
     room.entryView.visible = shot.position.x > room.entryView.position.x &&
       Math.abs(shot.position.z) < 0.43 * (shot.position.x - room.entryView.position.x) &&
       shot.position.y < 5.2;
@@ -1752,8 +1740,6 @@ export function mountOffice(
     } else if (run.key === "stretch" || run.key === "nap") {
       const employee = cast[index];
       if (!("handPoint" in employee)) return false;
-      // Score the sightline once per break. Recomputing it while the palms move
-      // can flip the camera to the opposite side in the middle of a stretch.
       if (deskShot?.run !== run.id || deskShot.aspect !== camera.aspect) {
         deskShot = { ...employeeFocus(employee, room.root, camera.aspect, run.key === "nap"),
           run: run.id, aspect: camera.aspect };
@@ -2104,7 +2090,6 @@ export function mountOffice(
       const actor = cast[i];
       if (actor && "handPoint" in actor) {
         if (employees.get(id)?.work === "running" && traffic?.members[i].phase === "using") {
-          // Look over the monitor so both eyes and both tapping hands read together.
           const target = actor.root.position.clone().add(new T.Vector3(0, 0.7, 0));
           focus(target, new T.Vector3(-0.24, actor.root.scale.y < 1.2 ? 4.2 : 3.85, 4).applyQuaternion(actor.root.quaternion));
           return;

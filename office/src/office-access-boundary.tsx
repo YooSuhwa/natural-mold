@@ -125,8 +125,6 @@ export function OfficeAccessBoundary({
     }
     setCovered(true);
   }, []);
-  // The inert access cover clears keyboard focus on window activation. Restore
-  // only the original live control after reauthorization, never its contents.
   useLayoutEffect(() => {
     if (covered) return;
     const control = editor.current?.deref();

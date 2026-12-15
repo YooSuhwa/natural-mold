@@ -165,7 +165,6 @@ async def test_late_preview_refreshes_only_its_requesters_publish_control(
         RoomEvent.kind == "assignment.status",
         RoomEvent.status == "completed",
     )
-    # Deliver the completion before the separately recovered answer exists.
     async with TestSession() as db:
         await project_room_statuses(db, scene.actor, room_id)
         event = (await db.scalars(status.where(RoomEvent.audience == "requester"))).one()
@@ -188,14 +187,11 @@ async def test_late_preview_refreshes_only_its_requesters_publish_control(
         update = changes[0]
         assert update.audience == "requester" and update.recipient_user_id == scene.actor.user_id
         scope = await timeline_scope(db, scene.actor, room_id=room_id, authz=scene.authz)
-        # A preview arriving between projection and a frame's authorization
-        # check must not invalidate an already queued completion.
         again = list(await db.scalars(status.where(RoomEvent.seq <= last).order_by(RoomEvent.seq)))
         assert [await project_room_event(db, scene.actor, scope, e) for e in again] == sent
         updated = await project_room_event(db, scene.actor, scope, update)
         content = updated[0]["content"]
         assert isinstance(content, dict) and content["canPublish"] is True
-        # Snapshots and historical cards still show the current controls.
         card = await project_assignment(db, scene.actor, scope, again[-1])
         assert card and card.can_publish
         fresh = await project_assignment(db, scene.actor, scope, update)

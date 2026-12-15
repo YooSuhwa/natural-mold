@@ -132,8 +132,6 @@ async def test_plan_settles_on_the_open_timeline_once_and_only_for_the_requester
         assert await project_room_statuses(db, actor, room_id) == 2
         assert set(await db.scalars(notices)) == original
         if terminal == "completed":
-            # A plan can settle between the two checks of an individual
-            # completion. The next requester updates announce settlement.
             assert await project_room_event(db, actor, scope, last) == queued
             latest = await project_assignment(db, actor, scope, last)
             assert latest and latest.plan_step and latest.plan_step.state == terminal

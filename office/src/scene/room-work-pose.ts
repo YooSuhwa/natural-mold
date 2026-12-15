@@ -52,7 +52,6 @@ export function applyRoomWorkPose(
       friendly && nod > 0.45 ? "happy" : style === "thoughtful" && glance > 0.4 ? "think" : "neutral");
     actor.setLeisurePose(0.11 * nod, (style === "thoughtful" ? -0.13 : -0.04) * delayed,
       style === "bouncy" ? 0.085 * greeting : -0.018 * nod, 0.24 * delayed);
-    // Acknowledge the carrier with the free hand before looking at the seal.
     if (friendly) {
       left.set(-REST_PALM.x, REST_PALM.y, REST_PALM.z);
       actor.bodyPoint(left.lerp(right.set(-0.585, 0.78, 0.315), greeting));
@@ -61,11 +60,8 @@ export function applyRoomWorkPose(
   } else if (state === "running") {
     const tap = Math.sin(seconds * 8);
     const width = actor.root.scale.x;
-    // The desk edge is 0.88 units from the seat. Reserve clearance for
-    // the forward tilt and let the palms cover the last part of the reach.
     const lean = Math.min(0.2, 0.82 / width - 0.52);
     actor.setLeisurePose(actor.root.scale.y < 1.2 ? 0.018 : 0.085, -0.012, 0, -0.07, lean);
-    // The lowest point of the curved pad sits below the center of its tip.
     const keyHeight = (actor.root.scale.y < 1.2 ? 1.348 : 1.344) + 0.02 * (width - 1.32) + 0.32 * Math.max(0, 1.19 - actor.root.scale.y);
     desk.group.localToWorld(
       left.set(workKeyboard.x - 0.16, keyHeight + 0.06 * Math.max(0, tap), workKeyboard.z),
@@ -87,7 +83,6 @@ export function applyRoomWorkPose(
     actor.bodyPoint(left.set(-0.22, 0.38, 0.55));
     actor.reach(left, null);
   }
-  // Keep both hands at the keyboard while glancing from the display to the letter.
   if (state === "running") {
     const gaze = desk.group.localToWorld(left.set(-0.52, 1.72, 0.24));
     if (arrival !== null) gaze.lerp(desk.point("delivery"), glance);

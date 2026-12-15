@@ -166,8 +166,6 @@ async def queue_requester_updates(
     """Refresh settled cards after a plan transition or a late result preview."""
     if not attempts:
         return
-    # Serialize the immutable source with changes to is_current. Ongoing work
-    # will publish its own terminal transition through the assignment trigger.
     current = select(RoomAssignment).where(
         RoomAssignment.tenant_id == actor.tenant_id,
         RoomAssignment.org_id == actor.org_id,
@@ -178,8 +176,6 @@ async def queue_requester_updates(
         RoomAssignment.status.in_(("completed", "failed", "canceled", "rejected")),
     )
     if room_command_held(db, room_id, tenant_id=actor.tenant_id, org_id=actor.org_id):
-        # A pending terminal transition will project the current controls after
-        # this writer commits. Only rely on it while serialized with the drain.
         source = RoomAssignmentStatusOutbox
         current = current.where(
             ~select(source.seq)
@@ -202,8 +198,6 @@ async def queue_requester_updates(
         .execution_options(populate_existing=True)
     )
     for row in rows:
-        # Only the requester sees plan progress and preview controls. Do not announce another
-        # completion to the Room or issue a second notification.
         db.add(
             RoomAssignmentStatusOutbox(
                 tenant_id=row.tenant_id,

@@ -57,8 +57,6 @@ export function RoomConsole({ roomId, activity, authors, entries, onOpen, onAcce
   const [historyError, setHistoryError] = useState(false);
 
   useEffect(() => {
-    // Only opaque IDs and stages survive a resync. The console is keyed by
-    // account and room, and notice text always comes from the fresh entries.
     if (!connected) return;
     const previous = previousStages.current;
     previousStages.current = new Map(entries.map(entry => [entry.message.id, entry.stage]));

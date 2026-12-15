@@ -59,7 +59,6 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   k.box(porch, "#658a75", 1.98, 0.018, 1.76, 0.22, 0.01, 0);
   for (const side of [-1, 1])
     k.box(porch, "#cbd3a7", 1.94, 0.004, 0.036, 0.22, 0.02, side * 0.76);
-  // The lobby faces the same landscape as the office windows.
   const landing = k.group(root, -17.58, 0.06, 0);
   landing.rotation.y = Math.PI / 2;
   const garden: T.Mesh = k.shape(landing, "entry-landscape", () => {

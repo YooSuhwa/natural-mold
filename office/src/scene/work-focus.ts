@@ -6,8 +6,6 @@ export interface WorkFocus {
   offset: Vector3;
 }
 
-// Keep both people in frame as they converge from opposite sides of the room.
-// Use the actual seats, not a preselected pair or a fixed room size.
 export function pairFocus(
   kind: "meeting" | "handoff",
   a: Vector3,
@@ -32,7 +30,6 @@ export function pairFocus(
   return { kind, target, offset: offset.multiplyScalar(distance) };
 }
 
-// Stay on the same side of the exchange and frame the hand returning to the shelf.
 export function filingFocus(
   receiver: Vector3,
   pickup: Vector3,
@@ -40,8 +37,6 @@ export function filingFocus(
   aspect: number,
   filingTime: number,
 ): WorkFocus {
-  // Wait for the employee to turn. Orbiting too early puts the carried
-  // letter behind the chat composer for the whole walk across the aisle.
   const turn = MathUtils.smoothstep(filingTime, 0.22, 0.92);
   const target = pickup.clone().lerp(receiver, 0.69);
   target.y = 0.64 + 0.2 * turn;
@@ -58,8 +53,6 @@ export function courierFocus(
 ): WorkFocus {
   const high = MathUtils.smoothstep(position.y, 2.15, 3.42);
   const target = position.clone();
-  // At the desk a head-on view puts the bird directly in front of the
-  // recipient. Orbit during flight and settle before the letter is released.
   target.y += 0.56 - 0.28 * high - 0.35 * approach;
   target.z -= 1.06 * approach;
   const offset = new Vector3(3.28, 3.38, 6.98)

@@ -165,8 +165,6 @@ export class OfficeCollaborationTracker {
         before = fromRow(old);
       const earlier = (taskId: string, attemptNo: number) =>
         taskId === row.taskId && attemptNo === row.attemptNo - 1;
-      // The journal projects the current assignment. A fast worker may have
-      // reached running before the first live cursor, skipping queued entirely.
       const newAttempt =
         !before &&
         active(row.status) &&

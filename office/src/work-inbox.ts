@@ -13,8 +13,6 @@ export interface WorkEntry {
   results: RoomTimelineItem[];
 }
 
-// Keep only an address into the authorized list while the dialog is checking
-// access. Never carry a search string, draft, name or result across the reset.
 export type WorkFilter = {
   threadId: string;
   messageId: string;
@@ -25,8 +23,6 @@ export type WorkFilter = {
   casing: "source" | "lower" | "upper";
 };
 
-// Display names can change independently of the original request's version.
-// Check the label again against the new roster before interpreting offsets.
 function labelKey(rowId: string, label: string) {
   return layoutKey(0n, rowId + label).toString(36);
 }
@@ -72,8 +68,6 @@ export function restoreWorkFilter(entries: readonly WorkEntry[], mark?: WorkFilt
   return matched;
 }
 
-// A later reviewer isn't a recipient of the original post. Reuse only explicit
-// mentions, resolving every one against the current, authorized Room roster.
 export function requestRecipients(entry: WorkEntry, roster: readonly RoomRosterEntry[]) {
   const agents: RoomRosterEntry[] = [];
   for (const mention of entry.message.mentions) {
@@ -88,8 +82,6 @@ export function requestRecipients(entry: WorkEntry, roster: readonly RoomRosterE
   return { agents, lead };
 }
 
-// Only keep an opaque selection in the staff card. The request and its
-// permissions must still come from the current, visible room timeline.
 export function employeeWorkInView(
   entries: readonly WorkEntry[],
   agentId: string,
@@ -139,15 +131,12 @@ export function workEntries(activity: Activity, pending: ReadonlySet<string>, se
     const final = current.find(row => row.planStep?.output === "final");
     const waitingForResults = !final && current.some(row => row.planStep?.output === "contribution" &&
       row.planStep.state !== "completed");
-    // Assignments reach the timeline one at a time. The first answer doesn't
-    // tell us how many other opinions the requester selected.
     const collectingOpinions = current.some(row => row.planStep?.output === "opinion" &&
       row.planStep.state === "running");
     const required = final ? [final] : current.filter(row =>
       !current.some(parent => parent.peerExchanges?.some(ex => ex.detailAssignmentId === row.id)));
     let stage: WorkStage;
     if (!current.length) {
-      // A live post can reach the roster before the command returns its routing decision.
       const routing = sending && message.author.isSelf && sending.text === message.body &&
         !sending.previous.has(message.id);
       stage = unassigned && !routing ? "unassigned" : "routing";

@@ -186,8 +186,6 @@ async def recover_room_result(actor: OrgContext, run_id: UUID) -> UUID | None:
                 attempt_no=assignment.attempt_no,
                 is_current=assignment.is_current,
             )
-            # A worker can finish before its checked preview exists. The requester
-            # needs a new assignment version to see the updated publish control.
             if not room_safe and assignment.is_current:
                 await queue_requester_updates(db, actor, room_id, request.id, [assignment.id])
         await enqueue_requested_result_file(db, actor, result=result, assignment=assignment)

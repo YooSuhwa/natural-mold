@@ -24,7 +24,6 @@ function imprint() {
       c.arc(162 * Math.cos(angle), 162 * Math.sin(angle), i % 3 ? 1.8 : 3.5, 0, 2 * Math.PI);
       c.fill();
     }
-    // The two leaves and rounded silhouette are readable even at desk scale.
     for (const side of [-1, 1]) {
       c.beginPath();
       c.ellipse(31 * side, -96, 37, 18, -side * 0.52, 0, 2 * Math.PI);

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { readOfficeRoutingChoice, type OfficeRoutingChoice } from "@moldy/room-client/office-routing";
-import { submitRoomCommand } from "@moldy/room-client/room-client";
-import type { RoomCommand } from "@moldy/room-client/room-command";
+import { submitWorkAction, type WorkCommand } from "./office-work-actions";
 import type { RoomRosterEntry, RoomTimelineAssignment, RoomTimelineItem } from "@moldy/room-client/room-types";
 import { OfficeIcon } from "./office-icon";
 import { handoffSources, type WorkEntry } from "./work-inbox";
@@ -19,7 +18,7 @@ function useAction({ roomId, refresh }: WorkActions) {
   const prior = useRef<{ data: string; key: string } | null>(null);
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
   useEffect(() => () => running.current?.abort(), []);
-  async function send(command: RoomCommand) {
+  async function send(command: WorkCommand) {
     if (running.current || state === "sent") return;
     const data = JSON.stringify(command);
     if (prior.current?.data !== data) prior.current = { data, key: crypto.randomUUID() };
@@ -27,7 +26,7 @@ function useAction({ roomId, refresh }: WorkActions) {
     running.current = controller;
     setState("sending");
     try {
-      await submitRoomCommand(roomId, command, prior.current.key, controller.signal);
+      await submitWorkAction(roomId, command, prior.current.key, controller.signal);
       if (!controller.signal.aborted) setState("sent");
     } catch {
       if (!controller.signal.aborted) setState("failed");
@@ -172,7 +171,6 @@ export function PassResult({ row, item, actions, entry }: ResultActionProps & { 
     ...source, key: source.ref.resultId + "/" + source.ref.version,
   }));
   const materials = options.filter(option => selected.includes(option.key)).map(option => option.ref);
-  // If a selected version disappears, require a fresh choice before sending.
   const stale = materials.length !== selected.length;
   return <details className="work-transfer"><summary>{t("handoff")}</summary>
     {options.length > 0 && <fieldset className="work-sources" disabled={busy}>

@@ -33,8 +33,6 @@ export default function EmployeeRecord({
   const [page, setPage] = useState(0);
   const [history, setHistory] = useState<{ items: OfficeHistoryItem[]; more: boolean; page: number }>();
   const [historyError, setHistoryError] = useState(false);
-  // Keep the opaque choice across a roster refresh, never the old response.
-  // Re-read through the previously opened page before offering a different job.
   useLayoutEffect(() => {
     if (!verified || !visible) {
       setHistory(undefined);
@@ -45,7 +43,6 @@ export default function EmployeeRecord({
   useEffect(() => {
     if (tab !== "log" || !verified || !visible || historyError || nextPage > page || history?.more === false) return;
     const controller = new AbortController();
-    // Active reads and the room stream also share the per-user admission limit.
     async function load() {
       const groups = [];
       for (const current of [true, false]) {
@@ -70,12 +67,8 @@ export default function EmployeeRecord({
   const works: Work[] = tab === "now"
     ? active.filter((row) => row.detail_allowed).map((row) => ({ id: row.assignment_id, attempt: row.attempt_no, label: row.message_label }))
     : (history?.items ?? []).map((row) => ({ id: row.assignment.id, attempt: row.assignment.attemptNo, label: row.message_label }));
-  // The clicked report can predate the first history page. Fetch only its
-  // authorized attempt, even while the independent history list is loading.
   if (tab === "log" && initialAssignment && !works.some(row => row.id === initialAssignment.key))
     works.unshift({ id: initialAssignment.key, attempt: initialAssignment.attempt });
-  // The live roster drops finished jobs. Keep the same button and attempt
-  // under the pointer while the authorized timeline takes over.
   const viewed = tab === "now" && selection && verified && visible &&
     !active.some(row => row.assignment_id === selection.id)
     ? employeeWorkInView(entries, employeeId, selection) : undefined;
@@ -93,8 +86,6 @@ export default function EmployeeRecord({
     else if (verified && id && attempt !== undefined &&
       (selection?.id !== id || selection.attempt !== attempt)) select({ id, attempt });
   }, [tab, verified, visible, id, attempt, selection]);
-  // A snapshot reset can land between pointerdown and pointerup. Keep just
-  // the opaque key and a disabled element until this exact job is authorized.
   const target = selected ?? selection;
   const openable = verified && visible && selected;
   const openCurrent = tab === "now" && target && (

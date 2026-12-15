@@ -29,7 +29,6 @@ export function emerge(
   root.position.lerpVectors(pot, landing, 1 - (1 - hop) ** 1.47);
   root.position.y = MathUtils.lerp(pot.y + 0.04 - 0.694 * (1 - rise), landing.y, hop)
     + 2.12 * hop * (1 - hop)
-    // Keep the incoming crown below the soil while the waiting bud folds away.
     - 0.21 * (1 - ease(0, 0.46));
   root.rotation.y = 1.03 - 0.23 * pulse(1.86, 2.56) + (Math.PI / 2 - 1.03) * ease(2.32, 2.91)
     - 0.19 * pulse(4, 5.15);

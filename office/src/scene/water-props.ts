@@ -138,7 +138,6 @@ export function waterProps(
       else actor.root.localToWorld(mouth.copy(localMouth));
       rimOffset.set(0, 0.219, -0.128).applyQuaternion(cup.quaternion);
       cup.position.lerp(mouth.sub(rimOffset), lift);
-      // Clear the tray before pivoting so the cup never cuts across the belly.
       cup.position.addScaledVector(rimOffset.set(0, 0, 1).applyQuaternion(sipRotation),
         0.115 * Math.sin(Math.PI * lift));
     }
@@ -154,7 +153,6 @@ export function waterProps(
     stream.scale.y = nozzle.y - top;
     stream.position.set(nozzle.x, (nozzle.y + top) / 2, nozzle.z);
     const grip = cup.localToWorld(new T.Vector3(-0.09, 0.11, -0.035));
-    // The cup rests on its tray while filling. Reach for it only just before the lift.
     const pickup = filling ? T.MathUtils.smoothstep(action.elapsed, 1.82, 2.36) : 1;
     const push = filling ? press : 1 - press;
     if (pickup < 1 && actor.bodyPoint)

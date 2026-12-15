@@ -113,8 +113,6 @@ export function liveReception(
 
   return {
     update(next: ReceptionState | null, employees: readonly MailboxEmployee[], replacingRoster = false) {
-      // During a full refresh the scene must drop all active identities, labels
-      // and envelopes. Only a matching, re-authorized route can resume in place.
       if (!next && replacingRoster && active && !dispatched.has(active.delivery.key)) {
         const [seed] = crypto.getRandomValues(new BigUint64Array(1));
         suspended = {

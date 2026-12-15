@@ -42,7 +42,6 @@ class PlanTrace:
     def accept(self, entry: JournalEntry, policy_version: str) -> bool:
         if self.generation is None:
             self.generation = entry.room_owner_generation
-        # The run finalizer can append its own terminal event after the worker lease ends.
         finalizer = (
             entry.room_owner_generation is None
             and entry.terminal_status == "completed"
@@ -108,7 +107,6 @@ class PlanTrace:
         if self.size > MAX_QUEUE_INPUT_BYTES:
             return False
         if "tool_calls" not in data:
-            # Empty model retries may precede the exact message committed by the graph.
             if not self.plans or (self.final and self.final.text):
                 return False
             self.final = _Turn(ordinal, frame, identity, text)

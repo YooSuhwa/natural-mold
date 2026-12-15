@@ -203,8 +203,6 @@ async def read_office_work_record(
             return work
         raise
     if not work.moments:
-        # Peer assignments have no room-wide status. Recheck this audience
-        # at delivery even if the first run hasn't started yet.
         work.set_requester_moments(await _moments(db, attempt, actor.user_id))
     links = RoomAssignmentRun
     runs = await db.scalars(

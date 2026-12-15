@@ -333,7 +333,6 @@ export function studioBackdrop(season?: "christmas" | "halloween") {
     c.fillStyle = gradient;
     c.fillRect(0, 0, 768, 512);
     if (!season) return;
-    // Fixed positions keep the sky stable through camera and skin changes.
     for (let i = 1; i <= (winter ? 310 : 150); i++) {
       const x = (i * 197 + 33 * Math.sin(i * 0.37)) % 768;
       const y = (i * 79 + 92 * Math.sin(i * 0.57)) % 512;

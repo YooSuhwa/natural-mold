@@ -48,8 +48,6 @@ async def agent_history(
     skipped = 0
     for attempt in attempts:
         source = events.where(e.assignment_id == attempt.id, e.request_id == attempt.request_id)
-        # Peer replies only have a requester status. project_assignment also
-        # checks current detail authority before returning a private entry.
         event = await db.scalar(
             source.where(
                 or_(public, personal),

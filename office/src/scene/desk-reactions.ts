@@ -18,7 +18,6 @@ export function foldedReport(k: ModelKit, desk: Group) {
   k.box(fold, "#ffefc7", 0.414, 0.012, 0.29, 0, 0, -0.145, 0.006);
   for (let n = 0; n < 3; n++)
     k.box(fold, "#aa8968", n === 2 ? 0.084 : 0.136, 0.005, 0.013, -0.101, 0.008, -0.2 + 0.046 * n);
-  // Two-sided seal stays legible across the desk.
   for (const s of [-1, 1]) {
     k.cylinder(fold, "#348362", 0.084, 0.084, 0.012, 0.105, s * 0.012, -0.145);
     for (const [x, z, size, tilt] of [[-0.026, 0.012, 0.05, -0.8], [0.013, 0, 0.089, 0.85]])

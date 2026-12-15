@@ -348,8 +348,6 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
       measure("fully hidden hand", exposed ? 0 : 1, 0);
       const width = sizes[actor].widthScale;
       const end = tip(actor, side);
-      // Recover the centerline from opposite vertices of each rendered ring.
-      // A bent arm's end-to-end distance is shorter than its arc length.
       const start = position(hand);
       const anchor = body.worldToLocal(start.clone());
       const joint = vector.clone().set(side ? 0.34 : -0.34, 0.44, 0.276);
@@ -373,7 +371,6 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
       }
       length = (length + end.distanceTo(prior)) / width;
       measure("palm length drift", Math.abs(length - 0.70), 0.002);
-      // Camera and travel turn the entire actor between stages.
       const direction = body.worldToLocal(end.clone()).sub(anchor).normalize();
       const previous = previousDirections.get(hand);
       if (previous) measure("palm turn in degrees", previous.angleTo(direction) * 180 / Math.PI, 100);

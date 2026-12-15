@@ -329,8 +329,6 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
     }
   }, [props.selectedId, props.scope]);
 
-  // Keep the employee in the visible part of the scene above a bottom sheet.
-  // Shift the projection so labels and hit testing still follow the same camera.
   useLayoutEffect(() => {
     const current = scene.current, canvas = host.current;
     const room = canvas?.closest(".real-office");

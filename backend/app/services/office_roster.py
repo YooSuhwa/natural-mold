@@ -64,7 +64,6 @@ async def _pending_requests(
                 *(model.org_id == actor.org_id for model in (request, message)),
                 *(model.tenant_id == actor.tenant_id for model in (request, message)),
                 request.routing_disposition == "open",
-                # A plan already owns the work before the worker starts its first step.
                 request.plan_state.is_(None) | (request.plan_state == "stopped"),
                 message.current_version == request.input_version,
                 ~assigned,

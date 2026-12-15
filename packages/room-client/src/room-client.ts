@@ -93,12 +93,16 @@ async function readRoomSnapshot(store: RoomReadScope, path: string, signal: Abor
   return page
 }
 
-/** Office history and attempt details use the same bounded admission waits as snapshots. */
 export async function readRoomWorkData(
   roomId: string,
-  resource: string,
+  query: { agentId: string; current: boolean; offset: number } | { assignmentId: string; attempt: number },
   lifetime: AbortSignal,
 ): Promise<unknown> {
+  const resource = 'agentId' in query
+    ? '/agents/' + encodeURIComponent(query.agentId) + '/assignments?' +
+      new URLSearchParams({ current: String(query.current), offset: String(query.offset), limit: '10' })
+    : '/assignments/' + encodeURIComponent(query.assignmentId) + '/office-record?' +
+      new URLSearchParams({ attempt_no: String(query.attempt) })
   const path = roomPath(roomId) + resource
   const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime
   const response = await retryRoomRead(() => checkedGet(path, signal, 'application/json'), signal)
@@ -351,8 +355,6 @@ export async function loadOlderRoomMessages(
     store.getSnapshot().resetGeneration === initial.resetGeneration &&
     store.getSnapshot()[cursor] === position
   try {
-    // Concurrent Room tabs can briefly occupy the history read slots. Reuse
-    // the snapshot backoff, but never retry a cursor invalidated while waiting.
     const page = await retryRoomRead(
       async () => stillCurrent()
         ? readRoomHistory(store, { direction, value: position }, signal)

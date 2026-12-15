@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import { chromium } from './office_live_session.mjs'
 
-// Sample the actual draw arguments. Intermediate updates to a uniform can be
-// overwritten before the draw, especially when returning from the peek pose.
 function traceLoginArms() {
   const proto = WebGL2RenderingContext.prototype
   const locations = new WeakMap(), frame = {}

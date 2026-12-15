@@ -135,7 +135,6 @@ export function greenhouse(
   for (const side of [-1, 1])
     k.oval(bud, side < 0 ? "#83aa4a" : "#a1bf50", 0.201, 0.091, 0.104,
       side * 0.142, 0.305, 0).rotation.z = side * 0.5;
-  // Buds around the pot open in a wave as the newcomer wakes up.
   const blooms = Array.from({ length: 9 }, (_, i) => {
     const a = i * Math.PI * 2 / 9;
     const flower = k.group(planter, 0.543 * Math.cos(a), 0.56, 0.543 * Math.sin(a));

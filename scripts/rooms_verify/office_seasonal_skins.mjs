@@ -229,7 +229,6 @@ try {
       await choose(page, skin)
       if (period === 'noon') {
         emblems.set(skin, await checkRoomWindows(page, skin))
-        // Hovering a dark toolbar must not switch its text to the light card's ink.
         const toolbar = page.locator('.real-office-tools')
         const ink = await toolbar.evaluate(el => getComputedStyle(el).color)
         for (const tool of await toolbar.getByRole('button').all()) {

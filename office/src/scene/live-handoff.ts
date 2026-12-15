@@ -109,8 +109,6 @@ export function createLiveHandoff(
   const receipts = new Map<number, {
     person: Partner; row: OfficeHandoff; folder: Object3D; seconds: number;
   }>();
-  // Keep only a one-use layout fingerprint during a full roster refresh.
-  // No actor, document, selection or label survives the access check.
   let suspended: {
     seed: bigint;
     fingerprint: bigint;
@@ -151,7 +149,6 @@ export function createLiveHandoff(
       begin(row.id + "/handoff/" + revision(row), row, row.fromId, row.toId, saved.until);
       return;
     }
-    // The letter has already changed hands. A second exchange would be misleading.
     const slot = traffic.members.findIndex(member => member.active && member.id === row.toId);
     if (slot < 0 || !canJoin(slot, row)) return;
     const actor = actorAt(slot);
@@ -243,12 +240,9 @@ export function createLiveHandoff(
 
     const near = room.bookcase.point("approach");
     near.x = dock.x;
-    // Leave room for the rounded pads to get below the hanging letter.
     near.z += 0.45;
     const spacing =
       traffic.members[a].radius + traffic.members[b].radius + exchangeSpace;
-    // Hand over in the gap between the backs of the desk chairs. The
-    // receiving spot must also fit the walkable floor on that side.
     const clearance = (p: Vector3) => Math.min(...traffic.floor.desks.map(({ chair }) => {
       const mid = (near.x + p.x) / 2;
       return Math.max(chair.left - mid, mid - chair.right);
@@ -304,9 +298,6 @@ export function createLiveHandoff(
     traffic.send(b, receiver.place);
   }
 
-  // A roster refresh can precede the journal by a fraction of a second.
-  // Reserve the plain mesh only for the same transfer and public revisions.
-  // Only a confirmed completion may finish the gesture without a live row.
   function finishing(
     data: OfficeRoomCollaboration | undefined,
     reports: readonly CompletedReport[] | undefined,
@@ -455,7 +446,6 @@ export function createLiveHandoff(
     const cradle = side !== "to" ? 0 : run.phase === "receive"
       ? smooth((run.time - 0.27) / 0.82) : run.phase === "return" ? 1
       : run.phase === "file" ? 1 - smooth((run.time - 0.52) / 0.71) : 0;
-    // Let the second hand go before rolling the holding palm back towards the shelf.
     const assist = run.phase === "file" ? 1 - smooth(run.time / 0.45) : cradle;
     const tip = run.envelope.localToWorld(
       localGrip.set((right ? -1 : 1) * handInset * (1 - 2 * cradle), bottom, 0),
@@ -489,8 +479,6 @@ export function createLiveHandoff(
       right ? support : tip, right ? tip : support, amount === 1 ? "contact" : undefined, bend,
     );
     apply();
-    // On a tight turn the rounded pad can stand above its end point.
-    // Lower the target and refit the fixed-length arc until the skin touches the underside.
     for (let i = 0; i < 3 && amount > 0; i++) {
       const overlap = actor.palmHeight(right ? "right" : "left", base, LETTER.width, LETTER.depth);
       if (Math.abs(overlap) < 0.001 || (overlap < 0 && amount < 1)) break;
@@ -538,8 +526,6 @@ export function createLiveHandoff(
       finish();
       return;
     }
-    // Keep both hands on the same envelope. Let moving actors arrive
-    // at their current targets, but wait for authority before changing phase.
     if (r.awaitingSince !== undefined) {
       if (r.phase === "approach") return;
       if (r.phase !== "return") dt = 0;
@@ -564,8 +550,6 @@ export function createLiveHandoff(
     function turn(p: Partner, yaw: number) {
       traffic.members[p.slot].heading = p.actor.root.rotation.y = yaw;
     }
-    // Carry the same sealed envelope around the outside of each body.
-    // A straight line from the shelf to the shared grip cuts through the torso.
     function arc(root: Object3D, angle: number, height: number, radius: number) {
       return root.position.clone().add(new Vector3(
         Math.sin(angle) * radius, height, Math.cos(angle) * radius,
@@ -606,7 +590,6 @@ export function createLiveHandoff(
         advance(r, "receive");
       }
     } else if (r.phase === "receive") {
-      // Let the sender release the near edge before drawing the letter in.
       const take = smooth((r.time - 0.17) / 0.92);
       turn(r.to, -dir * (0.62 - 0.42 * take));
       pivot.y += 0.07 * Math.sin(Math.PI * take);
@@ -639,7 +622,6 @@ export function createLiveHandoff(
       pose(r, "to");
     } else {
       const put = smooth((r.time - 0.32) / 1.2);
-      // Turn into the open aisle, away from the high back of the next chair.
       const turnToShelf = dir * ((Math.PI + carryAngle) * put - carryAngle);
       turn(r.to, turnToShelf);
       const toward = arc(b, turnToShelf,

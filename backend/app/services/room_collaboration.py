@@ -114,8 +114,6 @@ async def plan_progress(
         if step == plan.following[-1]
         else "contribution"
     )
-    # In the stream each contributor's own checked preview establishes the
-    # wait. The worker may already be polling a different contributor.
     awaiting = (
         output == "contribution" and can_publish
         if through_seq is not None
@@ -202,8 +200,6 @@ async def start_plan(
     if selected_opinions:
         if automatic:
             raise stale()
-        # Only the requester can opt into independent opinions. The client supplies
-        # identities, never a plan, a substitute message or a dependent action.
         manual = RoomCollaborationPlan(
             product="opinions",
             parallel=tuple(

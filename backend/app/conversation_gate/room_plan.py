@@ -55,7 +55,6 @@ async def room_write_todos(todos: list[RoomPlanItem]) -> str:
 
 
 def valid_plan_receipt(content: object, todos: list[RoomPlanItem]) -> bool:
-    # Prior runs used the same fixed acknowledgment for all statuses.
     return content == ROOM_PLAN_SAVED or (
         content == ROOM_PLAN_COMPLETED
         and bool(todos)

@@ -26,7 +26,6 @@ type Journey = "leaving" | "away" | "entering";
 type Duty = "hold" | "on" | "off";
 type Occupant = { id: string; radius: number };
 
-// Seats belong to the room roster. Only a physical occupant checks in or out.
 export class Commute {
   private readonly journeys = new Map<number, Journey>();
   private readonly delay = new Map<number, number>();
@@ -105,7 +104,6 @@ export class Commute {
       }
     }
     if (reduced || reserved || [...this.journeys.values()].includes("leaving")) return changed;
-    // Keep the doorway free for a new hire, and prioritize returning workers.
     if (traffic.members.some(m => m.active &&
       (m.occupied === entrance || m.position.distanceToSquared(entrance.approach) < 2.56))) return changed;
     if (nextEntry !== -1) {

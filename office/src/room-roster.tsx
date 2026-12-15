@@ -186,8 +186,6 @@ function RoomOffice({
     : t("title");
   const permissions = staff?.permissions ?? [];
   const postAllowed = !readOnly && textCommandsAvailable && permissions.includes("can_post");
-  // A busy active list doesn't invalidate a just-checked roster and live
-  // timeline. Drafting may continue, but submitting a post still needs ready.
   const inboxReady = !accessSuspended && (verified || state.activeReadBusy === true);
   const canCompose = inboxReady && postAllowed;
   const inboxCanRequest = canCompose && permissions.includes("can_request");
@@ -553,8 +551,6 @@ function RoomOffice({
       url.searchParams.delete("createdAgent");
       history.replaceState(history.state, "", url);
     }
-    // Prefer the committed membership snapshot. An immediate parallel roster
-    // request can briefly admit the new hire twice as the live cursor resets.
   }
 
   function closeEntry() {

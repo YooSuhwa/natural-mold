@@ -143,8 +143,6 @@ async def advance_plan(
     if any(p.status != "completed" for p in parents):
         return
     if index == len(steps):
-        # The room writer lock orders the last individual completion before the
-        # requester-only settlement updates, including for an in-flight stream.
         request.routing_verdict = {
             **verdict,
             "plan_run": {**run, "completed_after_seq": room.journal_seq},

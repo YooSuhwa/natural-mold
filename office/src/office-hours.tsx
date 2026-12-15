@@ -28,7 +28,7 @@ export function useOfficeHours(scope: string) {
     try {
       if (next) localStorage.setItem(key, JSON.stringify(next));
       else localStorage.removeItem(key);
-    } catch { /* Keep the schedule in memory if local storage is unavailable. */ }
+    } catch {}
   }
   return { shift, working, save };
 }

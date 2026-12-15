@@ -168,7 +168,6 @@ export function workstation(k: ModelKit, g: Group, station: number) {
   k.box(tab, ["#679387", "#c48462", "#ba9a5b"][station % 3], 0.105, 0.006, 0.056, 0.11, 0, 0.138);
   for (let line = 0; line < 3; line++)
     k.box(tab, "#b3a995", line === 2 ? 0.158 : 0.24, 0.005, 0.009, -0.028, 0, -0.06 + line * 0.045);
-  // Leave the front corner and the space above it open for falling mail.
   const stationery = k.group(g, 0.31, 1.2, 0.16);
   stationery.rotation.y = station % 3 === 0 ? 1.1 : 0.12;
   if (station % 3 === 1) books(k, stationery, 3);

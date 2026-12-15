@@ -68,7 +68,6 @@ export function LoginStudioRenderer({
     const failed = failures > previousFailures.current
     previousFailures.current = failures
     if (state !== 'ready') return
-    // An Office redirect can unload the frame before the session query renders.
     const celebrate = () => {
       if (celebrated.current) return
       celebrated.current = true

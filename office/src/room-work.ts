@@ -2,8 +2,6 @@ import type { ActiveAssignment } from "@moldy/room-client/room-active";
 import type { RoomTimelineState } from "@moldy/room-client/room-store";
 import type { RoomTimelineAssignment } from "@moldy/room-client/room-types";
 
-// A confirmed answer can precede the next SSE event and active list read.
-// Suppress only the exact waiting revision, never a subsequent question.
 export function afterDecisions(rows: ActiveAssignment[], resolved: ReadonlyMap<string, number>) {
   if (!resolved.size) return rows;
   return rows.map(row => row.status === "waiting" && row.can_decide &&
@@ -12,8 +10,6 @@ export function afterDecisions(rows: ActiveAssignment[], resolved: ReadonlyMap<s
 
 export function decisionFor(rows: readonly ActiveAssignment[], item: RoomTimelineAssignment) {
   if (item.status !== "waiting" || !item.detailAllowed) return;
-  // A waiting item can be outside the loaded journal. Use the same current
-  // authority as the person panel. WorkDecision reads the question afresh.
   return rows.find(row => row.assignment_id === item.id && row.version === item.version &&
     row.status === "waiting" && row.can_decide && row.detail_allowed &&
     (row.wait_reason === "question" || row.wait_reason === "approval" || row.wait_reason === "connection"));
@@ -23,8 +19,6 @@ export function officeWaitReason(reason: string | undefined) {
   return reason === "peer_approval" ? "approval" : reason;
 }
 
-// A throttled active-list read can overlap a healthy, authorized subscription.
-// The timeline can interrupt an existing animation, but cannot declare someone idle.
 export function mayContinueBreak(
   agentId: string,
   activeReadBusy: boolean | undefined,

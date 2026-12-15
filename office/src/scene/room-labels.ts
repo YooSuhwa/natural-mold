@@ -281,7 +281,6 @@ export function createRoomLabels(
       );
       if (data.officeHandVisible !== handVisible)
         data.officeHandVisible = handVisible;
-      // Wardrobe mounts already include the character's scale, hat and posture.
       const crown = marker.crown;
       if (crown) crown.localToWorld(position.set(0, crown.children.length ? 0.34 : 0.1, 0));
       else root.localToWorld(position.set(0, 1.38, 0));
@@ -328,7 +327,6 @@ export function createRoomLabels(
       }
       candidates.push(marker);
     }
-    // Batch layout reads after all text updates, including previously occluded labels.
     if (sizesChanged) {
       for (const marker of markers.values()) {
         marker.width = marker.bubble.offsetWidth;

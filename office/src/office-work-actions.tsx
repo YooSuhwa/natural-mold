@@ -7,7 +7,7 @@ import { OfficeIcon } from "./office-icon";
 import { apiFetch, ApiError } from "@moldy/room-client/api-client";
 import { currentOrgScope, signalForOrgScope } from "@moldy/room-client/org-scope-signal";
 import {
-  canWriteRoomAnswer, pickRoomChoice, roomQuestionDecision, type RoomAnswerDecision,
+  canWriteRoomAnswer, pickRoomChoice, roomQuestionDecision, type RoomAnswerDecision, type RoomCommand,
 } from "@moldy/room-client/room-command";
 import {
   loadRoomInlineWait,
@@ -16,6 +16,25 @@ import {
 } from "@moldy/room-client/room-client";
 import type { RoomTimelineItem } from "@moldy/room-client/room-types";
 import "./office-work-actions.css";
+
+export type WorkCommand = Extract<RoomCommand, {
+  operation: "room_assign" | "room_close_request" | "room_publish" | "room_retry";
+}>;
+
+export async function submitWorkAction(roomId: string, command: WorkCommand, key: string, signal: AbortSignal) {
+  await submitRoomCommand(roomId, command, key, signal);
+}
+
+export async function submitWorkFollowup(
+  roomId: string, assignmentId: string, text: string, key: string, signal: AbortSignal,
+) {
+  const { workStatus } = await submitRoomCommand(roomId, {
+    operation: "room_followup", assignmentId, text,
+  }, key, signal);
+  if (workStatus !== "applied" && workStatus !== "held" && workStatus !== "waiting")
+    throw new Error("Unexpected follow-up receipt");
+  return workStatus;
+}
 
 export type DecisionTarget = {
   kind: "question" | "approval" | "connection";
