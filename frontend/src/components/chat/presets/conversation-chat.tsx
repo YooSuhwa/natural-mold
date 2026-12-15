@@ -5,7 +5,8 @@ import { useDocumentStatus } from '@/lib/hooks/use-document-status'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { useChatHistoryDisplay } from '@/lib/ag-ui/use-chat-history-display'
-import { EvidenceConversation, EvidenceLinks } from '../context/document-evidence'
+import { DocumentStatusNotice } from '../context/document-status-notice'
+import { EvidenceConversation } from '../context/document-evidence'
 import { useSession } from '@/lib/auth/session'
 import { useDocumentUploads } from '@/lib/chat/use-document-uploads'
 import { useLangGraphDraftConversation } from '@/lib/chat/langgraph-runtime/use-langgraph-draft-conversation'
@@ -95,7 +96,6 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
   )
   const attachments = preset !== 'quote' && (props.features?.attachments ?? true)
   const uploadAdapter = useDocumentUploads(attachments && conversation && !readOnly)
-  const tDocuments = useTranslations('chat.documentJobs')
   const { jobs, evidence } = useDocumentStatus(
     conversationId,
     runId,
@@ -105,33 +105,14 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
   const steer = props.features?.steer ?? preset !== 'skillBuilder'
   const tBuilder = useTranslations('skill.builderChat')
   const firstRequest = resolveAutoFirstMessage(props.skillSession, failed ? undefined : envelope)
-  const successful = new Set<string>()
-  const visibleJobs = jobs.data?.items.filter((job) => {
-    if (job.status !== 'ready' || !job.filename || job.missing_pages?.length || job.retry_reference)
-      return true
-    if (successful.has(job.filename)) return false
-    successful.add(job.filename)
-    return true
-  })
   const composerHint = props.skillSession ? (
     <>
       <SkillBuilderAutoRequest key={conversationId} text={firstRequest} />
       <SkillBuilderTryHint />
     </>
-  ) : visibleJobs?.length || evidence.data?.items.length ? (
-    <div role="status" className="text-xs text-muted-foreground">
-      <EvidenceLinks evidence={evidence} />
-      {visibleJobs?.map((job, index) => (
-        <span className="mr-2" key={job.job_id ?? index}>
-          {job.filename ? job.filename + ' · ' : null}
-          {tDocuments(job.status)}
-          {job.missing_pages?.length
-            ? tDocuments('missingPages', { pages: job.missing_pages.join(', ') })
-            : null}
-        </span>
-      ))}
-    </div>
-  ) : undefined
+  ) : (
+    <DocumentStatusNotice jobs={jobs} evidence={evidence} active={!!envelope?.active_run} />
+  )
   return (
     <EvidenceConversation
       value={conversation && !readOnly && source === 'ui' ? conversationId : null}

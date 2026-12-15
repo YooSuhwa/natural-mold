@@ -10,7 +10,7 @@ export function EvidenceLinks({
   evidence,
   marker,
 }: {
-  evidence: ReturnType<typeof useDocumentEvidence>
+  evidence: Pick<ReturnType<typeof useDocumentEvidence>, 'data'>
   marker?: string
 }) {
   const tDocuments = useTranslations('chat.documentJobs')

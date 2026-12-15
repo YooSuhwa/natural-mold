@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { render, screen, userEvent } from '../../../../../tests/test-utils'
+import { DocumentStatusNotice } from '../document-status-notice'
+import type { ComponentProps } from 'react'
 import { EvidenceConversation, MessageEvidence } from '../document-evidence'
 
 vi.mock('@/lib/hooks/use-document-status', () => ({
@@ -12,6 +14,7 @@ vi.mock('@/lib/hooks/use-document-status', () => ({
         {
           citation_id: 'file',
           label: '공고.docx',
+          version_number: 1,
           url: '/api/uploads/1',
           ocr: [
             { page: 1, figure: 2, row: 5, x: 10, y: 22, w: 58, h: 4, confidence: 70 },
@@ -42,5 +45,54 @@ it('shows OCR positions next to the authorized source and flags uncertain lines'
   expect(screen.getAllByText('확인 필요')).toHaveLength(1)
   expect(screen.getByText('분량 제한으로 일부 자료가 빠졌어요.')).toBeVisible()
   expect(screen.getByText('사용할 수 없는 자료')).toBeVisible()
-  expect(screen.getAllByRole('link')).toHaveLength(1)
+  expect(screen.getByRole('link')).toHaveTextContent('공고.docx v1')
+})
+
+function documentStatus(
+  ready: boolean,
+  warnings = false,
+): Omit<ComponentProps<typeof DocumentStatusNotice>, 'active'> {
+  return {
+    jobs: {
+      data: {
+        items: [
+          {
+            filename: '예약표.xlsx',
+            status: ready ? 'ready' : 'parsing',
+            missing_pages: warnings ? [3] : [],
+          },
+        ],
+      },
+    },
+    evidence: {
+      data: {
+        items: [
+          {
+            citation_id: 'workbook',
+            label: '예약표.xlsx',
+            url: '/api/sources/old',
+            version_number: 1,
+          },
+          ...(warnings ? [{ citation_id: 'omitted', omitted_reason: 'budget' }] : []),
+        ],
+      },
+    },
+  }
+}
+
+it('leaves the prior version on its answer and keeps the composer clear after processing', () => {
+  const view = render(<DocumentStatusNotice {...documentStatus(false)} active />)
+  expect(screen.getByRole('status')).toHaveTextContent('예약표.xlsx')
+  expect(screen.queryByRole('link')).toBeNull()
+  view.rerender(<DocumentStatusNotice {...documentStatus(true)} active={false} />)
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.queryByText(/예약표.xlsx v1/)).toBeNull()
+})
+
+it('keeps skipped pages and source warnings visible next to the composer', () => {
+  const item = documentStatus(true, true)
+  render(<DocumentStatusNotice {...item} active={false} />)
+  expect(screen.getByRole('status')).toHaveTextContent('3')
+  expect(screen.getByText('분량 제한으로 일부 자료가 빠졌어요.')).toBeVisible()
+  expect(screen.queryByText(/예약표.xlsx v1/)).toBeNull()
 })
