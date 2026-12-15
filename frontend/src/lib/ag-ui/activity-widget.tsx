@@ -34,6 +34,7 @@ function AuthorizedWidget({
 }) {
   const [artifact, setArtifact] = useState<unknown>(null)
   const [connection, setConnection] = useState<readonly ConnectionRequirement[]>([])
+  const [checking, setChecking] = useState(false)
   const called = useMcpAppCallConnection(conversationId, binding)
   const aui = useAui()
   const part = useAuiState((s) => s.part)
@@ -52,21 +53,24 @@ function AuthorizedWidget({
           if (controller.signal.aborted || orgSignal?.aborted) return
           setArtifact(value)
           setConnection([])
+          setChecking(false)
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return
           setArtifact(null)
           setConnection(orgSignal?.aborted ? [] : connectionRequirementsOf(error))
+          setChecking(false)
         })
     }
     function discard() {
       request?.abort()
       setArtifact(null)
       setConnection([])
+      setChecking(false)
     }
     function refreshWhenVisible() {
       if (document.visibilityState !== 'visible') return
-      setArtifact(null)
+      setChecking(true)
       load()
     }
     function restorePage(event: PageTransitionEvent) {
@@ -91,6 +95,8 @@ function AuthorizedWidget({
     return fallback
   const verified = projectMcpApp(artifact, binding.toolCallId, part.result, binding)
   if (!verified) return fallback
+  if (checking)
+    return <McpAppConnectionFallback requirements={called}>{children}</McpAppConnectionFallback>
   return (
     <McpAppConnectionFallback requirements={called}>
       {createElement(Renderer, {

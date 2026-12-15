@@ -10,6 +10,7 @@ import {
   type ThreadMessageLike,
 } from '@assistant-ui/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { noteMcpAppCallConnection } from '@/lib/chat/mcp-apps/call-connection'
 import { projectMcpApp } from '@/lib/chat/mcp-apps/metadata'
 import { createMoldyMcpAppRenderer } from '@/lib/chat/mcp-apps/renderer'
 import { createMcpAppsScopedFetch } from '@/lib/chat/mcp-apps/scoped-fetch'
@@ -141,6 +142,7 @@ function Harness({
 afterEach(() => {
   vi.mocked(apiFetch).mockReset()
   vi.mocked(credentialsApi.listTypes).mockReset()
+  noteMcpAppCallConnection(threadA, { runId, toolCallId }, [])
 })
 
 describe('mounted widget authorization', () => {
@@ -465,6 +467,127 @@ describe('a widget the connection stopped (stage 5, MCP Apps)', () => {
     expect(view.getByRole('region', { hidden: true })).toBe(card)
     expect(view.getByRole('dialog')).toBe(dialog)
     expect(within(dialog).getByLabelText(/API Key/)).toHaveValue('half-typed')
+  })
+
+  it('keeps an open key dialog and the typed key from a refused call in the frame when the page is shown again', async () => {
+    vi.mocked(credentialsApi.listTypes).mockResolvedValue([
+      {
+        key: 'jira_api',
+        display_name: 'Jira API',
+        category: 'api',
+        extends: [],
+        properties: [
+          { name: 'api_key', display_name: 'API Key', kind: 'password', required: true },
+        ],
+        has_test: false,
+        has_oauth: false,
+      },
+    ])
+    const keyRefused = () =>
+      new ApiError(409, 'credential_binding_required', 'x', {
+        code: 'credential_binding_required',
+        message: 'x',
+        connection: {
+          requirements: [
+            wireRequirement(
+              { phase: 'in_run', reason: 'expired' },
+              { kind: 'api_key', credential_id: 'c-old', definition_key: 'jira_api' },
+              { id: 'tool-1', type: 'tool', name: 'Jira' },
+            ),
+          ],
+        },
+      })
+    const reload = Promise.withResolvers<unknown>()
+    let gets = 0
+    vi.mocked(apiFetch).mockImplementation(async (_path, options) => {
+      const body = typeof options?.body === 'string' ? JSON.parse(options.body) : {}
+      if (body.method === 'tools/call') throw keyRefused()
+      if (options?.method === 'POST')
+        return { uri, html: '<main>Map</main>', mimeType: 'text/html;profile=mcp-app' }
+      gets += 1
+      return gets === 1 ? source : reload.promise
+    })
+    const view = render(<Harness conversationId={threadA} />)
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-mcp-app-resource]')).not.toBeNull(),
+    )
+    const serverId = projectMcpApp(source, toolCallId, 'Map ready', { runId, bindingId })?.app
+      .serverId
+    await act(async () => {
+      await expect(
+        createMcpAppsScopedFetch(threadA)('/scoped', {
+          method: 'POST',
+          body: JSON.stringify({ method: 'tools/call', params: { name: 'show_map', serverId } }),
+        }),
+      ).rejects.toBeInstanceOf(ApiError)
+    })
+    const card = await view.findByRole('region')
+    await userEvent.click(within(card).getByRole('button', { name: '키 등록하기' }))
+    const dialog = await view.findByRole('dialog')
+    fireEvent.change(await within(dialog).findByLabelText(/API Key/), {
+      target: { value: 'half-typed' },
+    })
+
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await waitFor(() => expect(gets).toBe(2))
+    await act(async () => {})
+    expect(view.container.querySelector('[data-mcp-app-resource]')).toBeNull()
+    expect(view.getByRole('region', { hidden: true })).toBe(card)
+    expect(view.getByRole('dialog')).toBe(dialog)
+    expect(within(dialog).getByLabelText(/API Key/)).toHaveValue('half-typed')
+
+    await act(async () => {
+      reload.resolve(source)
+      await reload.promise
+    })
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-mcp-app-resource]')).not.toBeNull(),
+    )
+    expect(view.getByRole('region', { hidden: true })).toBe(card)
+    expect(view.getByRole('dialog')).toBe(dialog)
+    expect(within(dialog).getByLabelText(/API Key/)).toHaveValue('half-typed')
+  })
+
+  it('does not show the old frame when the page is shown again after a refused call and the widget fails', async () => {
+    let allowed = true
+    vi.mocked(apiFetch).mockImplementation(async (_path, options) => {
+      const body = typeof options?.body === 'string' ? JSON.parse(options.body) : {}
+      if (body.method === 'tools/call') throw connectionError()
+      if (options?.method === 'POST')
+        return { uri, html: '<main>Map</main>', mimeType: 'text/html;profile=mcp-app' }
+      if (allowed) return source
+      throw new Error('not found')
+    })
+    const view = render(<Harness conversationId={threadA} />)
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-mcp-app-resource]')).not.toBeNull(),
+    )
+    const serverId = projectMcpApp(source, toolCallId, 'Map ready', { runId, bindingId })?.app
+      .serverId
+    await act(async () => {
+      await expect(
+        createMcpAppsScopedFetch(threadA)('/scoped', {
+          method: 'POST',
+          body: JSON.stringify({ method: 'tools/call', params: { name: 'show_map', serverId } }),
+        }),
+      ).rejects.toBeInstanceOf(ApiError)
+    })
+    await view.findByRole('region', { name: 'Confluence 연결이 필요해요' })
+
+    allowed = false
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await waitFor(() =>
+      expect(
+        vi.mocked(apiFetch).mock.calls.filter(([, options]) => options?.method === 'GET'),
+      ).toHaveLength(2),
+    )
+    await act(async () => {})
+    expect(view.container.querySelector('[data-mcp-app-resource]')).toBeNull()
+    expect(view.getByTestId('standard-tool')).toBeInTheDocument()
   })
 
   it('removes the host card when the page is shown again and the widget fails for another reason', async () => {
