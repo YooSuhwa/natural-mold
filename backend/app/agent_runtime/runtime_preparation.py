@@ -42,12 +42,12 @@ from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_N
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.tools.memory import build_memory_search_tool
 from app.approvals.tool_modes import legacy_always_from
+from app.cancel_deferred import finish_then_cancel
 from app.config import settings
 from app.guardrails.legacy import covered_by_guardrails
 from app.guardrails.refusal_audit import record_refusal_resend
 from app.guardrails.run import effective_rules
 from app.guardrails.tool_risk import skills_on
-from app.services.cancel_deferred import finish_then_cancel
 from app.tools.keys import builtin_key
 from app.tools.risk import unattended_interrupt_policy
 
