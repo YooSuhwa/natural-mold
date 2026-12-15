@@ -110,6 +110,7 @@ def history_page(snapshot: AgUiSnapshot, *, before: str | None, turns: int) -> A
 
 
 _MAX_WINDOW_RUNS = 8
+_MAX_WINDOW_MESSAGES = 48
 
 
 @dataclass
@@ -181,7 +182,7 @@ class HistoryWindow:
             boundaries = boundaries[:match]
         start, first = boundaries[-1]
         for index, offset in reversed(boundaries[-self.turns :]):
-            if end - index > _MAX_WINDOW_RUNS:
+            if end - index > _MAX_WINDOW_RUNS or stop - offset > _MAX_WINDOW_MESSAGES:
                 break
             start, first = index, offset
         if not first and not self.before:

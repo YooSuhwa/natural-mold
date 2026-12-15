@@ -93,3 +93,53 @@ def test_medium_document_chat_keeps_complete_turns_without_loading_all_drafts():
     assert whole == entries
     runs.branch_verified.remove(1)
     assert HistoryWindow(None, 10).select(entries, runs) == (entries, candidates)
+
+
+def test_a_long_document_build_does_not_block_recent_edits_or_split_a_resume():
+    candidates = []
+    entries = []
+    owners = {}
+    turns = []
+    for n, length in enumerate([1, 1, 1, 1, 3, 1, 1]):
+        begin = len(entries)
+        for i in range(length):
+            run = len(candidates)
+            candidates.append(
+                SimpleNamespace(
+                    id=run,
+                    source="resume" if i else "chat",
+                    parent_run_id=run - 1 if i else None,
+                    status="completed" if i == length - 1 else "interrupted",
+                    is_active=False,
+                    run_source="CHAT",
+                )
+            )
+            roles = [] if i else ["user"]
+            roles += ["assistant", "tool"] * (31 if n == 4 and not i else 1)
+            for role in [*roles, "assistant"]:
+                mid = f"m{len(entries)}"
+                owners[mid] = run
+                entries.append((None, {"id": mid, "role": role}))
+        turns.append(entries[begin:])
+    runs = SimpleNamespace(
+        candidates=candidates,
+        branch_verified=set(owners.values()),
+        message_runs=owners,
+        independent=False,
+    )
+    latest = HistoryWindow(None, 10)
+    edits, selected = latest.select(entries, runs)
+    assert edits == turns[5] + turns[6]
+    assert selected == candidates[7:]
+    assert latest.older_tip == turns[4][-1][1]["id"]
+    assert latest.older_cursor == turns[5][0][1]["id"]
+    middle = HistoryWindow(latest.older_cursor, 10)
+    build, chain = middle.select(entries, runs)
+    assert build == turns[4] and chain == candidates[4:7]
+    older = HistoryWindow(middle.older_cursor, 10)
+    earlier, _ = older.select(entries, runs)
+    assert older.selected and older.older_cursor is None and earlier + build + edits == entries
+    existing = HistoryWindow(turns[1][0][1]["id"], 10)
+    assert existing.select(entries, runs) == (turns[0], candidates[:1])
+    candidates[5].parent_run_id = 2
+    assert HistoryWindow(None, 10).select(entries, runs) == (entries, candidates)

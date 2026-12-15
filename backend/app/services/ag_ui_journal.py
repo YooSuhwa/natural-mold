@@ -68,6 +68,38 @@ class _Range:
     events: Sequence[JsonValue]
 
 
+def _display_content(payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """Tool results display text blocks. Drop image bytes only in the projection copy."""
+    content = payload.get("content")
+    if not isinstance(content, list):
+        return payload
+    blocks = content
+    for index, block in enumerate(content):
+        if isinstance(block, dict) and block.get("type") == "image" and "base64" in block:
+            if blocks is content:
+                blocks = content.copy()
+            blocks[index] = {key: value for key, value in block.items() if key != "base64"}
+    return payload if blocks is content else {**payload, "content": blocks}
+
+
+def _display_event(raw: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    if raw.get("method") != "tools":
+        return raw
+    params = raw.get("params") if raw.get("type") == "event" else None
+    data = (params if isinstance(params, dict) else raw).get("data")
+    if not isinstance(data, dict):
+        return raw
+    display = _display_content(data)
+    output = data.get("output")
+    if isinstance(output, dict) and (result := _display_content(output)) is not output:
+        display = {**display, "output": result}
+    if display is data:
+        return raw
+    if isinstance(params, dict):
+        return {**raw, "params": {**params, "data": display}}
+    return {**raw, "data": display}
+
+
 def _entry(
     record: MessageEvent,
     raw: JsonValue,
@@ -138,7 +170,9 @@ def _entry(
             return None
         try:
             events = tuple(
-                stored_events_from_raw(RawEventProjectionRequest(raw, record, ordinal, secrets))
+                stored_events_from_raw(
+                    RawEventProjectionRequest(_display_event(raw), record, ordinal, secrets)
+                )
             )
         except (TypeError, ValueError):
             return None
