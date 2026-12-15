@@ -124,6 +124,26 @@ curl http://localhost:8001/v1/runs/run_xxx -H "Authorization: Bearer $MOLDY_API_
 Set it in the agent settings API panel or `PATCH /api/agent-api/deployments/{id}` with
 `{"approval_policy": "inbox"}`. `GET /v1/runs/{id}` needs the `read` or `invoke` scope.
 
+## Tools That Need a Connection
+
+When the server turns on the tool connection card (`TOOL_CONNECTION_CARD_ENABLED`):
+
+- A run refused for a tool connection (for example 409 `credential_binding_required` or
+  422 `MCP_CREDENTIAL_AUTH_NEEDED`) keeps its code and adds
+  `error.details.connection.requirements`, one item per connection: `reason` (such as
+  `missing`, `expired`, `owner_repair`), `resource` (`type`, `id`, `name`), `tool_names`,
+  `fixable_by` and `connect.kind`. `fixable_by` is `me` when the API key's owner fixes it
+  in Moldy, `owner` when somebody else must. The resource id and tool names of an item
+  somebody else fixes are shown only if the key's owner may view the agent's settings.
+- A tool marked optional whose connection is missing or broken is left out: the run goes on
+  without it instead of being refused.
+- Provider or network trouble while refreshing the sign-in of a required tool or MCP server
+  answers 503 `CREDENTIAL_TEMPORARILY_UNAVAILABLE` (try again later). An MCP server answered
+  422 `MCP_CREDENTIAL_AUTH_NEEDED` for this before.
+
+The API never waits for a connection: connect in Moldy, then call again. Streaming runs
+answer the same way before the stream starts.
+
 ## Compatibility Endpoints
 
 Dify-style chat:
