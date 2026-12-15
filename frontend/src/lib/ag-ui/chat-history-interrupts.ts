@@ -118,11 +118,17 @@ function pendingCards(
         if (matches.length === 1) index = matches[0]
       }
       const previous = index >= 0 ? content[index] : undefined
-      const toolCallId = previous?.type === 'tool-call' ? previous.toolCallId : call.id
-      const cardArgs = { ...args.data, approval_id: toolCallId }
+      const original = previous?.type === 'tool-call' ? previous : undefined
+      const approvalId =
+        original?.toolName === 'request_approval' &&
+        original.toolCallId === call.id &&
+        typeof original.args.approval_id === 'string'
+          ? original.args.approval_id
+          : (original?.toolCallId ?? call.id)
+      const cardArgs = { ...args.data, approval_id: approvalId }
       const next: ToolCallMessagePart = {
         type: 'tool-call',
-        toolCallId,
+        toolCallId: call.name === 'request_approval' ? call.id : approvalId,
         toolName: call.name,
         args: cardArgs,
         argsText: JSON.stringify(cardArgs),
