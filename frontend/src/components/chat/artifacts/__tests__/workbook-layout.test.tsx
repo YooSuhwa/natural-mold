@@ -129,6 +129,10 @@ it('shows Korean weekday and won formats from a saved analysis sheet', async () 
       { t: 'n', v: 46395, z: '[$-ko-KR]m"월" d"일" (aaa)' },
       { t: 'n', v: 46402, z: '[$-ko-KR]yyyy"년" m"월" d"일" aaaa' },
       { t: 'n', v: 46395, z: '[$-ko-KR]m/d "(aaa)"' },
+      { t: 'n', v: 46402, z: 'yyyy-mm-dd (aaa)' },
+      { t: 'n', v: 46402, z: 'm/d aaaa' },
+      { t: 'n', v: 46402, z: 'm/d "(aaa)"' },
+      { t: 'n', v: 46402, z: '[$-409]m/d (aaa)' },
     ],
     [{ t: 'n', v: 61232000, f: 'C1*688', z: won }, 'aaa', '₩#,##0'],
   ])
@@ -141,6 +145,9 @@ it('shows Korean weekday and won formats from a saved analysis sheet', async () 
   expect(screen.getByText('1월 8일 (금)')).toBeVisible()
   expect(screen.getByText('2027년 1월 15일 금요일')).toBeVisible()
   expect(screen.getByText('1/8 (aaa)')).toBeVisible()
+  expect(screen.getByText('2027-01-15 (금)')).toBeVisible()
+  expect(screen.getByText('1/15 금요일')).toBeVisible()
+  expect(screen.getAllByText('1/15 (aaa)')).toHaveLength(2)
   expect(screen.getByText('₩89,000')).toBeVisible()
   expect(screen.getByText('-₩89,000')).toBeVisible()
   expect(screen.getByTitle('A2 · =C1*688')).toHaveTextContent('₩61,232,000')

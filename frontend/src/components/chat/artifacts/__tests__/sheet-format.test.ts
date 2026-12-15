@@ -171,3 +171,42 @@ it.each([
   })
   expect(result[0][0].style?.backgroundColor).toBe(expected)
 })
+
+it.each([
+  ['C', '1', '#8A8FB0', '#F3F4FA'],
+  ['C', '0', '#8A8FB0', '#DDDDDD'],
+  ['B', '1', '#141A45', '#DDDDDD'],
+] as const)(
+  'keeps independent conditional text and fill for %s with stopIfTrue %s',
+  (grade, stop, ink, fill) => {
+    const file = (text: string) => ({ content: new TextEncoder().encode(text) })
+    const files = {
+      'xl/styles.xml': file(
+        `<styleSheet xmlns="${ns}"><dxfs><dxf><font><color rgb="008A8FB0"/></font></dxf><dxf><fill><patternFill><fgColor rgb="FFDDDDDD"/></patternFill></fill></dxf></dxfs></styleSheet>`,
+      ),
+      'xl/worksheets/sheet1.xml': file(
+        `<worksheet xmlns="${ns}"><sheetData><row><c r="L16" s="0"/></row></sheetData>
+        <conditionalFormatting sqref="L15:L22">
+          <cfRule type="expression" priority="1" dxfId="0" stopIfTrue="${stop}"><formula>$L15="C"</formula></cfRule>
+          <cfRule type="expression" priority="2" dxfId="1"><formula>$L15&lt;&gt;"A"</formula></cfRule>
+        </conditionalFormatting></worksheet>`,
+      ),
+    }
+    const result = sheetFormat(
+      {
+        SheetNames: ['분석'],
+        files,
+        Styles: { CellXf: [{ fontId: 0 }], Fonts: [{ color: { rgb: '141A45' } }] },
+      },
+      [[grade]],
+      {
+        range: { s: { r: 15, c: 11 }, e: { r: 15, c: 11 } },
+        cellAt: () => ({
+          address: 'L16',
+          cell: { t: 's', v: grade, s: { patternType: 'solid', fgColor: { rgb: 'F3F4FA' } } },
+        }),
+      },
+    )
+    expect(result[0][0].style).toMatchObject({ color: ink, backgroundColor: fill })
+  },
+)

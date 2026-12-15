@@ -125,7 +125,7 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
               if (
                 cell.t === 'd' &&
                 cell.v instanceof Date &&
-                /^\[\$-(?:0?412|ko-KR)\](?:[ymd ./()-]|"\p{Script=Hangul}{1,8}")*a{3,4}\)?$/iu.test(
+                /^(?:\[\$-(?:0?412|ko-KR)\])?(?:[ymd ./()-]|"\p{Script=Hangul}{1,8}")*a{3,4}\)?$/iu.test(
                   cell.z,
                 )
               ) {

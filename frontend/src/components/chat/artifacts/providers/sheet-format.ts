@@ -119,7 +119,7 @@ export function sheetFormat(
       }
       const highlight = pick?.({ r: r + range.s.r, c: c + range.s.c })
       if (highlight) {
-        style.backgroundColor = highlight.fill
+        if (highlight.fill) style.backgroundColor = highlight.fill
         style.color = highlight.ink ?? ink ?? 'CanvasText'
       }
       if (font?.bold) style.fontWeight = 700

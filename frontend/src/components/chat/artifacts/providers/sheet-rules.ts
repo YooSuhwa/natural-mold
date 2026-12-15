@@ -5,7 +5,8 @@ type Rule = {
   end: Pos
   anchor: Pos
   priority: number
-  fill: string
+  fill?: string
+  stop: boolean
   ink?: string
   tests: string[]
 }
@@ -87,7 +88,7 @@ function rules(styles: Uint8Array, sheet: Uint8Array) {
       if (
         key !== group + '/cfRule/formula' ||
         attr.type !== 'expression' ||
-        !colors[Number(attr.dxfId)] ||
+        (!colors[Number(attr.dxfId)] && !inks.has(Number(attr.dxfId))) ||
         text.length > 160
       )
         return
@@ -105,7 +106,8 @@ function rules(styles: Uint8Array, sheet: Uint8Array) {
           end: point(b),
           anchor: point(refs[0].split(':')[0]),
           priority: Number(attr.priority),
-          fill: colors[Number(attr.dxfId)],
+          stop: attr.stopIfTrue === '1' || attr.stopIfTrue === 'true',
+          fill: colors[Number(attr.dxfId)] || undefined,
           ink: inks.get(Number(attr.dxfId)),
           tests,
         })
@@ -157,15 +159,19 @@ export function conditionalFill(
   if (!styles || !sheet) return
   try {
     const checks = rules(styles, sheet)
-    return (at: Pos) =>
-      checks.find(
-        ({ start, end, anchor, tests }) =>
-          at.c >= start.c &&
-          at.c <= end.c &&
-          at.r >= start.r &&
-          at.r <= end.r &&
-          tests.every((test) => match(test, at, anchor, read)),
-      )
+    return (at: Pos) => {
+      let fill: string | undefined
+      let ink: string | undefined
+      for (const rule of checks) {
+        const { start, end, anchor, tests } = rule
+        const inside = at.c >= start.c && at.c <= end.c && at.r >= start.r && at.r <= end.r
+        if (!inside || !tests.every((test) => match(test, at, anchor, read))) continue
+        fill ??= rule.fill
+        ink ??= rule.ink
+        if (rule.stop || (fill && ink)) break
+      }
+      return fill || ink ? { fill, ink } : undefined
+    }
   } catch {
     return
   }
