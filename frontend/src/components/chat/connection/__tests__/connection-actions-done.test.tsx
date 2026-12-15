@@ -221,6 +221,101 @@ describe('a pending verdict reopens a finished item', () => {
     expect(onOpenCountChange).toHaveBeenLastCalledWith(1)
   })
 
+  it('keeps an item a newer check confirmed when an older check reports it pending late', async () => {
+    const onOpenCountChange = vi.fn()
+    const onAllDone = vi.fn()
+    render(
+      <ConnectionActions
+        requirements={[confluence, jira]}
+        surface="start"
+        agentId="agent-1"
+        onOpenCountChange={onOpenCountChange}
+        onAllDone={onAllDone}
+      />,
+    )
+    const first = deferred<ConnectionReadinessVerdict>()
+    readinessCheck.check.mockImplementationOnce(() => first.promise)
+    await connect(screen.getAllByRole('listitem')[1], 'Jira')
+    await waitFor(() => expect(readinessCheck.check).toHaveBeenCalledTimes(1))
+    const [firstRequirements, firstOptions] = readinessCheck.check.mock.calls[0]
+
+    const second = deferred<ConnectionReadinessVerdict>()
+    readinessCheck.check.mockImplementationOnce(() => second.promise)
+    await connect(screen.getAllByRole('listitem')[0], 'Confluence')
+    await waitFor(() => expect(readinessCheck.check).toHaveBeenCalledTimes(2))
+    const [secondRequirements, secondOptions] = readinessCheck.check.mock.calls[1]
+
+    second.resolve(
+      connectionReadinessVerdict(secondRequirements, readinessOf(['srv-1', 'srv-2']), {
+        ...secondOptions,
+        read: 'ok',
+      }),
+    )
+    await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
+    first.resolve(
+      connectionReadinessVerdict(firstRequirements, readinessOf(['srv-1'], ['srv-2']), {
+        ...firstOptions,
+        read: 'ok',
+      }),
+    )
+    await first.promise
+    await new Promise((done) => setTimeout(done, 0))
+
+    const [confluenceRow, jiraRow] = screen.getAllByRole('listitem')
+    expect(confluenceRow).toHaveTextContent('Confluence 연결을 마쳤어요')
+    expect(jiraRow).toHaveTextContent('Jira 연결을 마쳤어요')
+    expect(within(jiraRow).queryByRole('button', { name: 'Jira 연결하기' })).toBeNull()
+    expect(onOpenCountChange).toHaveBeenLastCalledWith(0)
+  })
+
+  it('marks every item done when the newest check finds them all connected after an older one reopened an item', async () => {
+    const onOpenCountChange = vi.fn()
+    const onAllDone = vi.fn()
+    render(
+      <ConnectionActions
+        requirements={[confluence, jira]}
+        surface="start"
+        agentId="agent-1"
+        onOpenCountChange={onOpenCountChange}
+        onAllDone={onAllDone}
+      />,
+    )
+    const first = deferred<ConnectionReadinessVerdict>()
+    readinessCheck.check.mockImplementationOnce(() => first.promise)
+    await connect(screen.getAllByRole('listitem')[1], 'Jira')
+    await waitFor(() => expect(readinessCheck.check).toHaveBeenCalledTimes(1))
+    const [firstRequirements, firstOptions] = readinessCheck.check.mock.calls[0]
+
+    const second = deferred<ConnectionReadinessVerdict>()
+    readinessCheck.check.mockImplementationOnce(() => second.promise)
+    await connect(screen.getAllByRole('listitem')[0], 'Confluence')
+    await waitFor(() => expect(readinessCheck.check).toHaveBeenCalledTimes(2))
+    const [secondRequirements, secondOptions] = readinessCheck.check.mock.calls[1]
+
+    first.resolve(
+      connectionReadinessVerdict(firstRequirements, readinessOf(['srv-1'], ['srv-2']), {
+        ...firstOptions,
+        read: 'ok',
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.getAllByRole('listitem')[1]).toHaveTextContent('Jira 연결이 필요해요'),
+    )
+    second.resolve(
+      connectionReadinessVerdict(secondRequirements, readinessOf(['srv-1', 'srv-2']), {
+        ...secondOptions,
+        read: 'ok',
+      }),
+    )
+    await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
+
+    const [confluenceRow, jiraRow] = screen.getAllByRole('listitem')
+    expect(confluenceRow).toHaveTextContent('Confluence 연결을 마쳤어요')
+    await waitFor(() => expect(jiraRow).toHaveTextContent('Jira 연결을 마쳤어요'))
+    expect(within(jiraRow).queryByRole('button', { name: 'Jira 연결하기' })).toBeNull()
+    expect(onOpenCountChange).toHaveBeenLastCalledWith(0)
+  })
+
   it('keeps an item finished after an older check began when that check reports it pending', async () => {
     const onOpenCountChange = vi.fn()
     render(

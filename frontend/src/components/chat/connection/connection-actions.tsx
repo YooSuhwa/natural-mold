@@ -22,6 +22,7 @@ import {
   skippedItemKind,
   sortConnectionRequirements,
   type ConnectionPrimaryAction,
+  type ConnectionReadinessVerdict,
   type ConnectionRequirement,
   type ConnectionSurface,
   type SkillConnectionTarget,
@@ -119,6 +120,7 @@ export function ConnectionActions({
   const [completed, setCompleted] = useState<ReadonlySet<string>>(() => new Set())
   const [allDone, setAllDone] = useState(false)
   const completedRef = useRef(new Map<string, number>())
+  const confirmedRef = useRef(new Map<string, number>())
   const allDoneRef = useRef(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const lastCompleted = useRef<{ index: number; focus: Element | null } | null>(null)
@@ -133,6 +135,9 @@ export function ConnectionActions({
     for (const key of completedRef.current.keys()) {
       if (!present.has(key)) completedRef.current.delete(key)
     }
+    for (const key of confirmedRef.current.keys()) {
+      if (!present.has(key)) confirmedRef.current.delete(key)
+    }
   }, [items])
   const [appliedRefusal, setAppliedRefusal] = useState(refusal)
   if (refusal !== appliedRefusal) {
@@ -142,6 +147,7 @@ export function ConnectionActions({
   }
   useEffect(() => {
     completedRef.current = new Map()
+    confirmedRef.current = new Map()
     allDoneRef.current = false
   }, [refusal])
   const checkSeq = useRef(0)
@@ -163,12 +169,27 @@ export function ConnectionActions({
   const rows = items.length > 1 || surface === 'skipped'
   const shownStatus = status === undefined ? localStatus : status
 
+  function settle(
+    checked: readonly ConnectionRequirement[],
+    verdict: ConnectionReadinessVerdict,
+    seq: number,
+  ) {
+    if (verdict.read !== 'ok') return
+    const open = new Set([...verdict.pending, ...verdict.unverifiable].map(doneKeyOf))
+    for (const req of checked) {
+      const key = doneKeyOf(req)
+      if (open.has(key)) continue
+      confirmedRef.current.set(key, Math.max(confirmedRef.current.get(key) ?? 0, seq))
+    }
+  }
+
   function reopen(pending: readonly ConnectionRequirement[], seq: number) {
     let changed = false
     for (const req of pending) {
       const key = doneKeyOf(req)
       const at = completedRef.current.get(key)
       if (at === undefined || at >= seq) continue
+      if ((confirmedRef.current.get(key) ?? 0) > seq) continue
       completedRef.current.delete(key)
       changed = true
     }
@@ -182,11 +203,18 @@ export function ConnectionActions({
     items.forEach((req, index) => {
       if (completedRef.current.has(doneKeyOf(req))) done.add(index)
     })
-    const verdict = await check(items, { surface, completed: done })
+    const checked = items
+    const verdict = await check(checked, { surface, completed: done })
     if (!live()) return
+    settle(checked, verdict, seq)
     reopen(verdict.pending, seq)
     if (seq !== checkSeq.current) return
     if (verdict.ready) {
+      for (const req of checked) {
+        const key = doneKeyOf(req)
+        if (!completedRef.current.has(key)) completedRef.current.set(key, seq)
+      }
+      setCompleted(new Set(completedRef.current.keys()))
       setLocalStatus('connected')
       if (!allDoneRef.current) {
         allDoneRef.current = true
