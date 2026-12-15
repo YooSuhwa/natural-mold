@@ -4763,6 +4763,7 @@
         "testFailed": "Operation failed.",
         "importedTools": "Imported {count} tools",
         "discoveryFailed": "Operation failed.",
+        "authTransient": "Couldn’t connect right now. Try again in a moment.",
         "deleted": "Deleted",
         "deleteFailed": "Operation failed.",
         "credentialUpdated": "Credential Updated",
@@ -4851,6 +4852,7 @@
       "toast": {
         "required": "Required",
         "probeFailed": "Operation failed.",
+        "probeTransient": "Couldn’t connect right now. Try again in a moment.",
         "importFailedAfterSave": "Operation failed.",
         "toolsAwaitReview": "{count} tools wait for review. Approve them on the server's detail to attach them to agents.",
         "added": "Added",

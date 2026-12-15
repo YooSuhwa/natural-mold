@@ -66,7 +66,10 @@ export function useMcpWizardProbeController({
         return
       }
       if (!result.success) {
-        const msg = result.error ?? t('toast.probeFailed')
+        const msg =
+          result.status === 'transient'
+            ? t('toast.probeTransient')
+            : (result.error ?? t('toast.probeFailed'))
         lastSuccessfulProbeKeyRef.current = null
         setDiscoveredTools([])
         setProbeState({ kind: 'error', message: msg })

@@ -51523,6 +51523,17 @@
     },
     "McpDiscoverResponse": {
       "properties": {
+        "auth_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Auth Status"
+        },
         "error": {
           "anyOf": [
             {
@@ -51882,6 +51893,17 @@
           "additionalProperties": true,
           "title": "Server Info",
           "type": "object"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Status"
         },
         "success": {
           "title": "Success",
@@ -52748,6 +52770,17 @@
     },
     "McpTestResponse": {
       "properties": {
+        "auth_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Auth Status"
+        },
         "error": {
           "anyOf": [
             {
