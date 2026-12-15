@@ -97,6 +97,26 @@ describe('SkillExecutionToolUI render', () => {
     expect(screen.queryByText('python scripts/aggregate.py')).not.toBeInTheDocument()
   })
 
+  it('keeps a failed studio review distinct from an approved, completed review', async () => {
+    await renderCard({
+      args: {
+        skill_directory: 'xlsx-studio',
+        command: 'python scripts/prepare.py --input draft-' + 'j'.repeat(32),
+      },
+      result: 'Error: formula diagnostics\nOUTPUT_FILES: should-not-open.xlsx',
+    })
+    expect(screen.getByText('failed')).toBeVisible()
+    expect(screen.queryByText('completed')).toBeNull()
+    expect(screen.queryByText('should-not-open.xlsx')).toBeNull()
+    expect(screen.queryByText(/formula diagnostics/)).toBeNull()
+  })
+
+  it('does not mark a cancelled skill as completed', async () => {
+    await renderCard({ args: {}, statusType: 'incomplete' })
+    expect(screen.getByText('cancelled')).toBeVisible()
+    expect(screen.queryByText('completed')).toBeNull()
+  })
+
   it('실행 중에는 running 메타를 보여주고 파일을 파싱하지 않는다', async () => {
     await renderCard({
       args: { skill_directory: '/runtime/t/skills/openwiki', command: 'python x.py' },

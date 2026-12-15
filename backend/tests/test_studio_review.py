@@ -47,9 +47,16 @@ async def test_duplicate_reference_reuses_only_identical_offsets(monkeypatch):
     monkeypatch.setattr(tools.originals, "reference", ref)
     tool = tools.reference_tools([{"slug": "hwpx-studio"}])[0]
     args = {"skill": "hwpx-studio", "path": "UPSTREAM.md"}
-    assert (await tool.ainvoke(args))["text"] == "ok"
+    first = await tool.ainvoke(args)
+    assert first["text"] == "ok"
+    assert first["next_offset"] == 2
+    assert "Book.table(cols, header, rows)" in first["runtime"]
+    assert "compose_studio_draft" in first["runtime"]
     assert (await tool.ainvoke(args))["duplicate"]
-    assert (await tool.ainvoke({**args, "offset": 12000}))["text"] == "ok"
+    continued = await tool.ainvoke({**args, "offset": 12000})
+    assert continued["text"] == "ok"
+    assert "runtime" not in continued
+    assert continued["next_offset"] == 12002
     assert seen == [("SKILL.md", 0), ("SKILL.md", 12000)]
 
 

@@ -45,8 +45,10 @@ row_h=9.0부터 맞춥니다. 회차·날짜·수량·합계·비교어를 표�
 
 이 환경에는 LibreOffice, save_and_validate용 재계산기, OUTPUT_PATH 변수가 없습니다.
 wb.save(os.environ["OUTPUT"])를 사용하세요.
-수정 가능한 단일 시트는 날짜를 YYYY-MM-DD 문자열로 씁니다. openpyxl의 수식에는
-셀 간 곱셈·나눗셈, 세로 SUM을 권합니다. 몰디가 이 범위의 빠진 결과 캐시를 채웁니다.
+셀을 편집할 분석표는 단일 시트를 권합니다. 날짜는 실제 날짜 또는 YYYY-MM-DD로 적습니다.
+셀 참조와 셀 간 사칙연산, 세로 SUM, IFERROR(A1/B1,0), IF(A1>=0.85,"높음","보통"),
+IF(ABS(A1)<=2,"범위 안","범위 밖"), COUNTIF(A1:A5,"A*")의 결과는 몰디가 계산합니다.
+다른 수식은 결과를 별도로 검산합니다. 사용자가 요청한 수식과 지표는 유지하세요.
 서식은 데이터 영역과 합계에 맞추고 숫자 열을 충분히 넓힙니다. 비율은 백분율로 표시합니다.
 조건부 색은 FormulaRule(formula=['$G6>=0.85'],fill=...) 같이 해당 행의 비율을 참조하세요.""",
     "pptx": """16:9 예시. 프로젝트 폴더는 deck_ppt169_YYYYMMDD 형태, svg_output에
@@ -58,6 +60,22 @@ spec_lock.md에는 '## pptx_structure'와 다음 줄 '- mode: flat'을 둡니다
 차트 값 축 레이블은 show_value_axis_labels를 사용합니다. axes 인자는 지원하지 않습니다.
 원본 사진을 입력에서 읽고 JPEG로 최적화하세요. 표와 차트 데이터는 최신 저장본과 대조합니다.""",
 }
+
+
+def runtime_guide(kind: str) -> str:
+    """Supply the same local execution contract when the tool opens the original directly."""
+    return (
+        f"{ENTRY[kind]}\n{EXAMPLES[kind]}\n"
+        "원본의 제작 원칙을 따르고 다음 실행 방법을 사용하세요. 새 파일은 "
+        f"compose_studio_draft(kind='{kind}', title=확장자 없는 제목, inputs=입력 파일명 목록, "
+        "code=파이썬 코드)로 작성합니다. os.environ['INPUTS']는 입력 폴더, "
+        "os.environ['SKILL_DIR']은 원본 폴더, os.environ['OUTPUT']은 저장 경로입니다. "
+        "긴 코드는 직전 draft 값을 base로 주고 code만 한 번에 한 부분씩 추가하세요. "
+        "이미 읽은 자료는 다시 열지 말고 필요한 규격만 확인한 후 제작합니다. "
+        "작성 후 마지막 command로 검토하고, 검토 결과의 next 명령으로 저장합니다. "
+        "승인이 거절되면 중단합니다. 기존 저장본의 수정은 inspect_saved_document와 "
+        "revise_saved_document를 사용하세요."
+    )
 
 
 async def reference(kind: str, path: str, offset: int, *, bundle: bool = False) -> dict:

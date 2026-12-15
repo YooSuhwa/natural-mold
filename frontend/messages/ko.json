@@ -3970,6 +3970,8 @@
         "fallbackTitle": "스킬 실행",
         "running": "실행 중…",
         "completed": "완료",
+        "failed": "실행 실패",
+        "cancelled": "취소됨",
         "files": "파일 {count}개",
         "command": "커맨드",
         "outputFiles": "출력 파일"

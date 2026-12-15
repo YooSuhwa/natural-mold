@@ -39,25 +39,36 @@ function SkillExecutionRender({
   args,
   result,
   status,
+  isError,
 }: {
   args: SkillExecutionArgs
   result?: unknown
+  isError?: boolean
   status: { readonly type: string }
 }) {
   const t = useTranslations('chat.toolCall.skillExecution')
   const isGroupChild = useIsToolGroupChild()
   const conversationId = useChatConversationId()
-  const isRunning = status.type === 'running'
+  const isRunning = status.type === 'running' || status.type === 'requires-action'
+  const failed =
+    isError ||
+    status.type === 'error' ||
+    (!isRunning && typeof result === 'string' && /^Error:/i.test(result.trimStart()))
+  const cancelled = status.type === 'incomplete'
   const skillName = skillNameFromDirectory(args?.skill_directory)
   const catalog = useTranslations('tool.catalog')
-  const files = isRunning ? [] : outputFilesFromResult(result)
+  const files = isRunning || failed || cancelled ? [] : outputFilesFromResult(result)
 
   const title = displayAction('execute_in_skill', args, catalog).display_name
-  const meta = isRunning
-    ? t('running')
-    : files.length > 0
-      ? t('files', { count: files.length })
-      : t('completed')
+  const meta = failed
+    ? t('failed')
+    : cancelled
+      ? t('cancelled')
+      : isRunning
+        ? t('running')
+        : files.length > 0
+          ? t('files', { count: files.length })
+          : t('completed')
 
   const hasBody = files.length > 0
   const body = hasBody ? (
@@ -98,7 +109,7 @@ function SkillExecutionRender({
       <CollapsiblePill
         kind="tool"
         leadingIcon={BookOpenIcon}
-        status={pillStatusFromAssistantUi(status.type)}
+        status={failed ? 'error' : pillStatusFromAssistantUi(status.type)}
         title={title}
         meta={meta}
         defaultExpanded={!isGroupChild && files.length > 0}

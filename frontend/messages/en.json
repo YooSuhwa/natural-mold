@@ -3970,6 +3970,8 @@
         "fallbackTitle": "Skill run",
         "running": "Running…",
         "completed": "Done",
+        "failed": "Failed",
+        "cancelled": "Cancelled",
         "files": "{count} files",
         "command": "Command",
         "outputFiles": "Output files"
