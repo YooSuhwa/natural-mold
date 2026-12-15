@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chromium } from './office_live_session.mjs'
+import { chromium, expect } from './office_live_session.mjs'
 
 function traceLoginArms() {
   const proto = WebGL2RenderingContext.prototype
@@ -22,6 +22,30 @@ const origin = process.argv[2]
 assert.ok(origin, 'Usage: office_login_arms.mjs FRONTEND_ORIGIN')
 const browser = await chromium.launch({ channel: 'chromium' })
 try {
+  const fallback = await browser.newPage({ baseURL: origin, reducedMotion: 'no-preference' })
+  await fallback.route('**/api/**', route => route.fulfill({ status: 401, json: {} }))
+  await fallback.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (type, options) {
+      if (type === 'webgl2' && location.pathname === '/moldy-login-renderer/index.html') {
+        parent.document.body.dataset.loginCaveat = String(options?.failIfMajorPerformanceCaveat)
+        return null
+      }
+      return getContext.call(this, type, options)
+    }
+  })
+  await fallback.goto('/login')
+  await expect(fallback.locator('body')).toHaveAttribute('data-login-caveat', 'true')
+  await expect(fallback.locator('.auth-login-renderer iframe')).toHaveCount(0)
+  await fallback.locator('#login-password').fill('sample')
+  const portrait = fallback.locator('[data-office-sprout]')
+  await expect(portrait).toBeVisible()
+  await expect(portrait).toHaveAttribute('data-pose', 'covered')
+  await fallback.locator('[data-login-password-toggle]').click()
+  await expect(portrait).toHaveAttribute('data-pose', 'revealed')
+  await fallback.close()
+  console.log('performance fallback verified')
+
   for (const mobile of [false, true]) {
     const page = await browser.newPage({
       baseURL: origin,

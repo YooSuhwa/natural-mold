@@ -10,5 +10,7 @@ It never sends field values or error details.
 
 The account forms, focus order, responsive layout and image/SVG fallbacks live in
 the product. The renderer is on by default. Build the frontend with
-`NEXT_PUBLIC_MOLDY_LOGIN_3D=false` to disable it. If WebGL2 fails or the visitor
+`NEXT_PUBLIC_MOLDY_LOGIN_3D=false` to disable it. The login canvas requests
+`failIfMajorPerformanceCaveat` so that browsers can decline slow software rendering
+before the shader competes with keyboard input. If WebGL2 is unavailable or the visitor
 requests reduced motion, ordinary sign-in keeps the WebP at rest. Both sign-in paths use the SVG for password protection.

@@ -1483,7 +1483,12 @@
     this.reduced = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     var gl = null;
-    try { gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: !!WardrobeRenderer, depth: true, powerPreference: 'low-power' }); } catch (err) { gl = null; }
+    try {
+      gl = canvas.getContext('webgl2', {
+        alpha: true, premultipliedAlpha: true, antialias: !!WardrobeRenderer, depth: true,
+        powerPreference: 'low-power', failIfMajorPerformanceCaveat: !!opts.failIfMajorPerformanceCaveat
+      });
+    } catch { gl = null; }
     this.gl = gl;
     if (gl && !this._init()) this.gl = null;
     if (!this.gl) this._fallback(opts.offscreen);

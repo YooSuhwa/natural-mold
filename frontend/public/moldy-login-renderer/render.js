@@ -127,7 +127,9 @@
   }
 
   try {
-    model = new window.Moldy(canvas, { follow: false, maxDpr: 1.5, onDemand: true })
+    model = new window.Moldy(canvas, {
+      follow: false, maxDpr: 1.5, onDemand: true, failIfMajorPerformanceCaveat: true,
+    })
     if (!model.gl) throw new Error('WebGL2 unavailable')
     model.s.armL.x = model.s.armL.t = 0.12
     model.s.armR.x = model.s.armR.t = 0.07
