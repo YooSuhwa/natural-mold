@@ -537,3 +537,62 @@ async def test_runtime_build_only_binds_workspace_to_ordinary_named_root(
             bindings=bindings,
         )
     assert skill.ctx.goal_sandbox_run_id == (run_id if eligible else None)
+
+
+@pytest.mark.asyncio
+async def test_slow_skill_mount_keeps_chat_responsive_and_drains_on_cancel(skill: SkillRun):
+    import threading
+
+    cfg = AgentConfig(
+        provider="test",
+        model_name="test",
+        api_key=None,
+        base_url=None,
+        system_prompt="",
+        tools_config=[],
+        thread_id=skill.ctx.thread_id,
+        org_context=unit_context(skill.scope.user_id),
+        agent_runtime_name="named-agent",
+        agent_skills=[{"slug": "demo"}],
+    )
+    release = threading.Event()
+    drained = threading.Event()
+    started = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def mount(*args, **kwargs):
+        loop.call_soon_threadsafe(started.set)
+        release.wait(timeout=2)
+        drained.set()
+        return skill.ctx
+
+    model = FakeListChatModel(responses=["done"])
+    bindings = replace(
+        _runtime_preparation_bindings(),
+        build_model_candidates=lambda cfg: [model],
+        build_skill_dependency_tool_configs=lambda **kwargs: [],
+        memory_write_policy_for_run=AsyncMock(return_value="off"),
+        build_skill_runtime_context=mount,
+        create_skill_execute_tool=lambda ctx: pytest.fail("cancelled mount reached execution"),
+    )
+    task = asyncio.create_task(
+        prepare_runtime_components_impl(
+            cfg,
+            is_trigger_mode=False,
+            include_ask_user=False,
+            include_agent_memory_file=False,
+            run_id=str(uuid4()),
+            bindings=bindings,
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+        assert not drained.is_set()
+        task.cancel()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not task.done()
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+    assert task.cancelled() and drained.is_set()
