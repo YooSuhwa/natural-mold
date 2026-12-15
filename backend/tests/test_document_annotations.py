@@ -167,3 +167,75 @@ def test_two_cell_annotations_only_allow_the_requested_cells_on_the_right_sheet(
     for update in updates[2:]:
         with pytest.raises(HTTPException, match="OUTSIDE_ANNOTATION"):
             check_selection(scope, fields, [update], None)
+
+
+def test_two_requested_edits_cannot_become_a_partial_revision():
+    from fastapi import HTTPException
+
+    from app.schemas.document_annotations import DocumentAnnotations
+    from app.services.artifacts.annotation_scope import check_selection, selection_scope
+    from app.services.artifacts.chat_revisions import Update
+
+    note = {**NOTE2, "quote": "주: 예약 많은 순", "comment": "적은 순으로"}
+    group = DocumentAnnotations.model_validate(
+        {
+            **GROUP,
+            "items": [{**NOTE, "number": 5, "comment": "요약"}, note],
+        }
+    )
+    scope = selection_scope(group)
+    assert "요약" not in scope and "예약" not in scope
+    fields = [
+        {"index": 42, "kind": "cell", "page": 3, "value": "예약 인원"},
+        {"index": 46, "kind": "paragraph", "page": 3, "value": "주: 예약 많은 순. 표 1"},
+    ]
+    updates = [
+        Update(index=42, before=fields[0]["value"], after="모의 실적"),
+        Update(index=46, before=fields[1]["value"], after="주: 예약 적은 순. 표 1"),
+    ]
+    check_selection(scope, fields, updates, None)
+    for visible in (fields, fields[:1]):
+        with pytest.raises(HTTPException, match="INCOMPLETE_ANNOTATION"):
+            check_selection(scope, visible, updates[:1], None)
+    check_selection(scope, fields, updates[:1], None, reference_only=[2])
+    for ignored in ([5], [1], [2, 2], [2, 5]):
+        with pytest.raises(HTTPException, match="OUTSIDE_ANNOTATION"):
+            check_selection(scope, fields, updates[:1], None, reference_only=ignored)
+    legacy = json.dumps([{k: v for k, v in f.items() if k != "number"} for f in json.loads(scope)])
+    check_selection(legacy, fields, updates[:1], None)
+    with pytest.raises(HTTPException, match="OUTSIDE_ANNOTATION"):
+        check_selection(legacy, fields, updates[:1], None, reference_only=[2])
+
+
+def test_numbered_cell_notes_cannot_skip_the_other_requested_change():
+    from fastapi import HTTPException
+
+    from app.schemas.document_annotations import DocumentAnnotations
+    from app.services.artifacts.annotation_scope import check_selection, selection_scope
+    from app.services.artifacts.chat_revisions import Update
+
+    group = DocumentAnnotations.model_validate(
+        {
+            "version_number": 2,
+            "items": [
+                {
+                    "number": n,
+                    "quote": "100",
+                    "sheet": "예약",
+                    "cells": address,
+                    "start": 0,
+                    "end": 3,
+                }
+                for n, address in enumerate(("B3:B6", "C6"), 1)
+            ],
+        }
+    )
+    fields = [
+        {"index": i, "kind": "number", "address": v, "sheet": "예약"}
+        for i, v in enumerate(("B4", "C6"))
+    ]
+    updates = [Update(index=i, before="100", after="105") for i in range(2)]
+    scope = selection_scope(group)
+    with pytest.raises(HTTPException, match="INCOMPLETE_ANNOTATION"):
+        check_selection(scope, fields, updates[:1], None)
+    check_selection(scope, fields, updates, None)

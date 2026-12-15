@@ -264,13 +264,23 @@ async def inspect(
     return text
 
 
-async def revise(db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, run: uuid.UUID, edit: Revision):
+async def revise(
+    db: AsyncSession,
+    ctx: OrgContext,
+    cid: uuid.UUID,
+    run: uuid.UUID,
+    edit: Revision,
+    *,
+    reference_only: list[int] | None = None,
+):
     refs = await active(db, ctx, cid, run)
     fmt = edit.filename.rsplit(".", 1)[-1].lower()
     if fmt not in ("xlsx", "hwpx", "pptx", "docx"):
         raise ValueError
     item = await find_one(db, ctx, cid, refs, fmt, edit.filename)
     scopes = [r for r in refs if r.get("annotation_scope")]
+    if reference_only and not scopes:
+        raise HTTPException(422, "OUTSIDE_ANNOTATION")
     if scopes:
         from app.services.artifacts.annotation_scope import check_selection
 
@@ -280,7 +290,13 @@ async def revise(db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, run: uuid.UU
         if item.current_version_id != edit.version_id:
             raise HTTPException(409, "VERSION_CONFLICT")
         fields = await structured_edits.targets(db, ctx, item.id, edit.version_id)
-        check_selection(pinned[0]["annotation_scope"], fields["fields"], edit.updates, edit.sort)
+        check_selection(
+            pinned[0]["annotation_scope"],
+            fields["fields"],
+            edit.updates,
+            edit.sort,
+            reference_only=reference_only,
+        )
     request_id = uuid.uuid5(edit.version_id, edit.model_dump_json())
     existing = await db.scalar(
         select(ArtifactProposal).where(

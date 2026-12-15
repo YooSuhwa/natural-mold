@@ -23,6 +23,8 @@ def selection_scope(group: DocumentAnnotations) -> str:
         else:
             text = "".join(note.quote.split())
             scope.append({"page": note.page, "digest": _digest(text), "length": len(text)})
+        if len(group.items) > 1:
+            scope[-1]["number"] = note.number
     return json.dumps(scope, separators=(",", ":"))
 
 
@@ -70,21 +72,40 @@ def _text_target(fields: list[dict], point: dict) -> tuple[dict, str, str] | Non
     return match
 
 
-def check_selection(scope: str, fields: list[dict], updates: list[Any], sort: Any) -> None:
+def check_selection(
+    scope: str,
+    fields: list[dict],
+    updates: list[Any],
+    sort: Any,
+    *,
+    reference_only: list[int] | None = None,
+) -> None:
+    points = json.loads(scope)
+    numbered = {p["number"] for p in points if "number" in p}
+    ignored = set(reference_only or [])
+    if not ignored <= numbered or len(ignored) != len(reference_only or []):
+        raise HTTPException(422, "OUTSIDE_ANNOTATION")
     by_index = {f["index"]: f for f in fields}
     missing = {change.index for change in updates}
-    for point in json.loads(scope):
+    pending = numbered - ignored
+    matched_sort = False
+    for point in points:
+        number = point.get("number")
+        if number in ignored:
+            continue
         if "sheet" in point:
-            for index in tuple(missing):
-                if _selected_cell(by_index.get(index, {}), point):
-                    missing.remove(index)
+            for change in updates:
+                if _selected_cell(by_index.get(change.index, {}), point):
+                    missing.discard(change.index)
+                    pending.discard(number)
             continue
         target = _text_target(fields, point)
         if not target:
             continue
         field, prefix, suffix = target
         if sort and field.get("table") == sort.table and field.get("page") == sort.page:
-            return
+            matched_sort = True
+            pending.discard(number)
         for change in updates:
             if (
                 change.index == field["index"]
@@ -93,5 +114,8 @@ def check_selection(scope: str, fields: list[dict], updates: list[Any], sort: An
                 and len(change.after) >= len(prefix) + len(suffix)
             ):
                 missing.discard(change.index)
-    if missing or sort:
+                pending.discard(number)
+    if missing or (sort and not matched_sort):
         raise HTTPException(422, "OUTSIDE_ANNOTATION")
+    if pending:
+        raise HTTPException(422, "INCOMPLETE_ANNOTATION")
