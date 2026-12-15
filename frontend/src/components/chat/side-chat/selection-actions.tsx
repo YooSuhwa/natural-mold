@@ -33,9 +33,7 @@ export function SelectionActions({
       if (rootRef.current)
         setSelection(
           readQuoteSelection(rootRef.current, window.getSelection(), workspace?.sideId) ??
-            readDocumentQuote(rootRef.current, window.getSelection(), workspace?.mainId, (page) =>
-              t('documentPage', { page }),
-            ),
+            readDocumentQuote(rootRef.current, window.getSelection(), workspace?.mainId),
         )
     }
     let pending = 0
@@ -63,11 +61,11 @@ export function SelectionActions({
       document.removeEventListener('scroll', dismiss, true)
       window.removeEventListener('resize', dismiss)
     }
-  }, [rootRef, workspace?.sideId, workspace?.mainId, t])
+  }, [rootRef, workspace?.sideId, workspace?.mainId])
 
   if (!workspace?.mainId || !selection) return null
   const send = (target: 'main' | 'side', prompt?: string) => {
-    if ('excerpt' in selection) {
+    if ('annotation' in selection) {
       if (
         !selection.source.isConnected ||
         selection.source.dataset.documentVersion !== selection.reference.version_id ||
@@ -76,7 +74,11 @@ export function SelectionActions({
         setSelection(null)
         return
       }
-      workspace.deliver({ target, reference: selection.reference, excerpt: selection.excerpt })
+      workspace.deliver({
+        target,
+        reference: selection.reference,
+        annotation: selection.annotation,
+      })
     } else workspace.deliver({ target, reference: selection.reference, prompt })
     if (target === 'main' && window.matchMedia('(max-width: 1279px)').matches) workspace.close()
     window.getSelection()?.removeAllRanges()
@@ -105,7 +107,7 @@ export function SelectionActions({
           <QuoteIcon className="size-3.5" />
           {t('addToChat')}
         </Button>
-        {!('excerpt' in selection) && (
+        {!('annotation' in selection) && (
           <Button size="sm" variant="ghost" onClick={() => send('side', t('explainPrompt'))}>
             <SparklesIcon className="size-3.5" />
             {t('explain')}

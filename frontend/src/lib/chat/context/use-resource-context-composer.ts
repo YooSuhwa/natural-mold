@@ -5,17 +5,20 @@ import {
   MOLDY_BRANCH_SWITCHED_EVENT,
 } from '@/lib/chat/branch-switch-events'
 import { useAui, useAuiState } from '@assistant-ui/react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { noteKey, withDocumentNotes, type DocumentNote } from './document-annotations'
 
 import {
   addResourceContextReference,
   mergeResourceContextMetadata,
   removeResourceContextReference,
   resourceContextMetadata,
+  resourceContextReferencesSchema,
   type AddResourceContextResult,
   type ResourceContextReference,
 } from './resource-context'
 
+const NO_NOTES: readonly DocumentNote[] = []
 const EMPTY_CUSTOM: Readonly<Record<string, unknown>> = {}
 const EMPTY_REFERENCES: readonly ResourceContextReference[] = []
 
@@ -34,14 +37,26 @@ export function mergeWorkingReference(
     docs[0].version_id !== working.version_id
   )
     return refs
-  return refs.map((ref) => (ref === docs[0] ? working : ref))
+  const pinned = docs[0]
+  return refs.map((ref) =>
+    ref !== pinned
+      ? ref
+      : pinned.annotations
+        ? { ...working, annotations: pinned.annotations }
+        : working,
+  )
 }
 
 export function useResourceContextComposer(
   resetKey?: string | number | null,
   initialReferences: readonly ResourceContextReference[] = EMPTY_REFERENCES,
   working?: ResourceContextReference,
+  initialNotes: readonly DocumentNote[] = NO_NOTES,
 ): {
+  readonly notes: readonly DocumentNote[]
+  readonly regular: readonly ResourceContextReference[]
+  readonly setNotes: (notes: readonly DocumentNote[]) => boolean
+  readonly addNote: (note: DocumentNote) => AddResourceContextResult
   readonly references: readonly ResourceContextReference[]
   readonly add: (reference: ResourceContextReference) => AddResourceContextResult
   readonly remove: (reference: ResourceContextReference) => void
@@ -52,8 +67,12 @@ export function useResourceContextComposer(
   const [selection, setSelection] = useState<{
     readonly resetKey: typeof resetKey
     readonly refs: readonly ResourceContextReference[]
-  }>(() => ({ resetKey, refs: initialReferences }))
-  const references = Object.is(selection.resetKey, resetKey) ? selection.refs : EMPTY_REFERENCES
+    readonly notes: readonly DocumentNote[]
+  }>(() => ({ resetKey, refs: initialReferences, notes: initialNotes }))
+  const sameDraft = Object.is(selection.resetKey, resetKey)
+  const regular = sameDraft ? selection.refs : EMPTY_REFERENCES
+  const notes = sameDraft ? selection.notes : NO_NOTES
+  const references = useMemo(() => withDocumentNotes(regular, notes), [regular, notes])
   useEffect(() => {
     function dropOldQuotes(event: Event) {
       if (!isMoldyBranchSwitchedEvent(event)) return
@@ -66,7 +85,10 @@ export function useResourceContextComposer(
               ref.id === event.detail.conversationId
             ),
         )
-        return refs.length === previous.refs.length ? previous : { ...previous, refs }
+        const kept = previous.notes.filter((n) => n.sourceId !== event.detail.conversationId)
+        return refs.length === previous.refs.length && kept.length === previous.notes.length
+          ? previous
+          : { ...previous, refs, notes: kept }
       })
     }
     window.addEventListener(MOLDY_BRANCH_SWITCHED_EVENT, dropOldQuotes)
@@ -86,26 +108,50 @@ export function useResourceContextComposer(
     })
   }, [aui, configuredKey, outbound, runConfigCustom, selectedKey])
 
+  const setNotes = useCallback(
+    (next: readonly DocumentNote[]) => {
+      const refs = withDocumentNotes(regular, next)
+      if (refs.length && !resourceContextReferencesSchema.safeParse(refs).success) return false
+      setSelection({ resetKey, refs: regular, notes: next })
+      return true
+    },
+    [resetKey, regular],
+  )
+  const addNote = useCallback(
+    (note: DocumentNote): AddResourceContextResult => {
+      if (notes.some((n) => noteKey(n) === noteKey(note)))
+        return { kind: 'duplicate', refs: references }
+      const next = [...notes, note]
+      if (!setNotes(next)) return { kind: 'limit', refs: references }
+      return { kind: 'added', refs: withDocumentNotes(regular, next) }
+    },
+    [notes, regular, references, setNotes],
+  )
   const add = useCallback(
     (reference: ResourceContextReference): AddResourceContextResult => {
       const result = addResourceContextReference(references, reference)
-      if (result.kind === 'added') setSelection({ resetKey, refs: result.refs })
+      if (result.kind === 'added') setSelection({ resetKey, refs: [...regular, reference], notes })
       return result
     },
-    [references, resetKey],
+    [references, resetKey, regular, notes],
   )
   const remove = useCallback(
     (reference: ResourceContextReference): void => {
-      setSelection({ resetKey, refs: removeResourceContextReference(references, reference) })
+      setSelection({ resetKey, refs: removeResourceContextReference(regular, reference), notes })
     },
-    [references, resetKey],
+    [regular, resetKey, notes],
   )
-  const clear = useCallback((): void => setSelection({ resetKey, refs: [] }), [resetKey])
+  const clear = useCallback(
+    (): void => setSelection({ resetKey, refs: [], notes: NO_NOTES }),
+    [resetKey],
+  )
   const update = useCallback(
     (reference: ResourceContextReference, next: ResourceContextReference) => {
-      setSelection({ resetKey, refs: references.map((item) => (item === reference ? next : item)) })
+      const refs = regular.map((item) => (item === reference ? next : item))
+      if (resourceContextReferencesSchema.safeParse(withDocumentNotes(refs, notes)).success)
+        setSelection({ resetKey, refs, notes })
     },
-    [references, resetKey],
+    [regular, resetKey, notes],
   )
 
   useEffect(() => {
@@ -116,5 +162,5 @@ export function useResourceContextComposer(
     aui.composer.setRunConfig({ custom: nextCustom })
   }, [aui, outbound.length, runConfigCustom])
 
-  return { references, add, remove, clear, update }
+  return { references, regular, notes, addNote, setNotes, add, remove, clear, update }
 }

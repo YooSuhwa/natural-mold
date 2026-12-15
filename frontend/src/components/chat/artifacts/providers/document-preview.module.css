@@ -22,6 +22,13 @@
   aspect-ratio: 210 / 297;
 }
 
+.annotations {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: clip;
+}
+
 .selectable {
   position: absolute;
   inset: 0;
@@ -35,6 +42,6 @@
   white-space: pre;
 }
 .selectable text::selection {
-  background: rgb(78 148 240 / 32%);
+  background: color-mix(in srgb, var(--status-info) 32%, transparent);
   color: transparent;
 }

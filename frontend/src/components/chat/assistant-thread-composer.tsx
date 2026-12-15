@@ -52,6 +52,7 @@ import { ChatComposerTriggers } from '@/components/chat/context/chat-composer-tr
 import { ResourceContextChips } from '@/components/chat/context/resource-context-chips'
 import { QuoteComposerBridge } from '@/components/chat/side-chat/quote-composer-bridge'
 import { useSideChat } from '@/components/chat/side-chat/side-chat-context'
+import { DocumentAnnotationChip } from '@/components/chat/side-chat/document-annotation-chip'
 import { QuoteContextChips, isMessageQuote } from '@/components/chat/side-chat/quote-context-chips'
 import { createChatCommands } from '@/lib/chat/commands/chat-command-catalog'
 import { dispatchChatCommand } from '@/lib/chat/commands/chat-command-dispatch'
@@ -145,6 +146,7 @@ export function ThreadComposer({
     resourceContextResetKey,
     isSideChat ? sideChat.draft.current?.references : undefined,
     hasAttachments ? undefined : (working.reference ?? implicit),
+    isSideChat ? sideChat.draft.current?.notes : undefined,
   )
   const queueController = useOptionalServerMessageQueueController()
   const agUi = useContext(AgUiChatActionContext)
@@ -350,7 +352,7 @@ export function ThreadComposer({
             <DocumentEditor
               key={resourceConversationId}
               conversationId={resourceConversationId}
-              selected={resourceContext.references}
+              selected={resourceContext.regular}
               add={resourceContext.add}
               update={resourceContext.update}
             />
@@ -373,9 +375,7 @@ export function ThreadComposer({
           onResourceSelect={(reference) => resourceContext.add(reference)}
         >
           <ResourceContextChips
-            references={resourceContext.references.filter(
-              (reference) => !isMessageQuote(reference),
-            )}
+            references={resourceContext.regular.filter((reference) => !isMessageQuote(reference))}
             labels={categoryLabels}
             removeLabel={(label) => tContext('remove', { label })}
             onRemove={resourceContext.remove}
@@ -385,6 +385,13 @@ export function ThreadComposer({
             inputRef={composerTextareaRef}
             queueSend={serverQueueSend}
           />
+          {resourceContext.notes.length > 0 && (
+            <DocumentAnnotationChip
+              notes={resourceContext.notes}
+              onChange={resourceContext.setNotes}
+              host={isSideChat ? null : sideChat?.annotationHost}
+            />
+          )}
           <QuoteContextChips
             references={resourceContext.references}
             onRemove={resourceContext.remove}

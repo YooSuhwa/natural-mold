@@ -23,6 +23,7 @@ export function SideChatWorkspace({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(false)
   const [delivery, setDelivery] = useState<QuoteDelivery | null>(null)
+  const [annotationHost, registerAnnotationHost] = useState<HTMLElement | null>(null)
   const nextId = useRef(0)
   const inFlight = useRef<Promise<void> | null>(null)
   const [rail, setRail] = useAtom(chatRightRailAtom)
@@ -64,6 +65,8 @@ export function SideChatWorkspace({
   const value = useMemo(
     () => ({
       draft,
+      annotationHost,
+      registerAnnotationHost,
       mainId: conversationId,
       mainTitle: title,
       sideId,
@@ -77,6 +80,7 @@ export function SideChatWorkspace({
       acknowledge,
     }),
     [
+      annotationHost,
       conversationId,
       title,
       sideId,

@@ -152,11 +152,68 @@ it('adds an exact document version and location without auto-sending or replacin
   }
   rerender(
     <Harness
-      value={{ ...value, delivery: { id: 33, target: 'side', reference, excerpt: 'v3 · 예약!C8' } }}
+      value={{
+        ...value,
+        delivery: {
+          id: 33,
+          target: 'side',
+          reference,
+          annotation: {
+            sourceId: quote.id,
+            reference,
+            versionNumber: 3,
+            selection: { quote: '100명', sheet: '예약', cells: 'C8', start: 0, end: 4 },
+          },
+        },
+      }}
       run={run}
     />,
   )
-  await waitFor(() => expect(input).toHaveValue('v3 · 예약!C8\n여기만 바꿔 줘'))
-  expect(JSON.parse(screen.getByTestId('refs').textContent ?? '[]')).toEqual([reference])
+  await waitFor(() => expect(screen.getByTestId('refs')).toHaveTextContent('100명'))
+  expect(input).toHaveValue('여기만 바꿔 줘')
+  expect(JSON.parse(screen.getByTestId('refs').textContent ?? '[]')).toEqual([
+    {
+      ...reference,
+      annotations: {
+        version_number: 3,
+        items: [{ number: 1, quote: '100명', sheet: '예약', cells: 'C8', start: 0, end: 4 }],
+      },
+    },
+  ])
   expect(run).not.toHaveBeenCalled()
+})
+
+it('does not open the keyboard behind a full-screen document when adding to main chat', async () => {
+  const host = document.createElement('div')
+  host.setAttribute('aria-modal', 'true')
+  const reference = {
+    kind: 'artifact' as const,
+    id: quote.id,
+    version_id: quote.id,
+    label: '계획.hwpx',
+  }
+  const value = workspace()
+  render(
+    <Harness
+      value={{
+        ...value,
+        mainId: 'side',
+        sideId: null,
+        annotationHost: host,
+        delivery: {
+          id: 11,
+          target: 'main',
+          reference,
+          annotation: {
+            sourceId: 'side',
+            reference,
+            versionNumber: 2,
+            selection: { quote: '제목', start: 0, end: 2, page: 3 },
+          },
+        },
+      }}
+    />,
+  )
+  await waitFor(() => expect(screen.getByTestId('refs')).toHaveTextContent('제목'))
+  expect(screen.getByLabelText('draft')).not.toHaveFocus()
 })

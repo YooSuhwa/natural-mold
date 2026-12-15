@@ -6,6 +6,7 @@ import {
   ZoomOutIcon,
 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { useSideChat } from '../../side-chat/side-chat-context'
 import { useScopedPreview, usePreviewZoom } from '@/lib/hooks/use-preview-page'
 import { type ReactNode } from 'react'
 import styles from './document-preview.module.css'
@@ -39,6 +40,13 @@ export function DocumentPreviewShell(props: DocumentPreviewShellProps) {
       ? artifact.id
       : artifact.id + '/' + (artifact.version_id ?? artifact.sha256)
   return <DocumentBody key={key} {...props} />
+}
+
+function AnnotationHost() {
+  const workspace = useSideChat()
+  const register = workspace?.registerAnnotationHost
+  if (!register) return null
+  return <div ref={register} data-slot="document-annotations" className={styles.annotations} />
 }
 
 function DocumentBody({
@@ -117,15 +125,18 @@ function DocumentBody({
         </div>
         {toolbar ? <div className="flex shrink-0 items-center gap-1">{toolbar}</div> : null}
       </div>
-      <div className="overflow-auto">
-        <div
-          data-slot="document-body"
-          data-zoom={zoom}
-          inert={refreshing}
-          className={`${styles.body} mx-auto ${zoomClasses[zoom]}`}
-        >
-          {children}
+      <div className="relative">
+        <div className="overflow-auto">
+          <div
+            data-slot="document-body"
+            data-zoom={zoom}
+            inert={refreshing}
+            className={`${styles.body} mx-auto ${zoomClasses[zoom]}`}
+          >
+            {children}
+          </div>
         </div>
+        {artifact?.version_id && <AnnotationHost />}
       </div>
     </div>
   )

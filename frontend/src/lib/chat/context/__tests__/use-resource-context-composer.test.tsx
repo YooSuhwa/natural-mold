@@ -81,3 +81,46 @@ it('uses the working version once without overriding a new attachment or compari
     expect(mergeWorkingReference(refs, current)).toEqual(refs)
   }
 })
+
+it('groups separate selections once, pins the working version and keeps independent resources', async () => {
+  const ref = {
+    kind: 'artifact' as const,
+    id: crypto.randomUUID(),
+    version_id: crypto.randomUUID(),
+    label: '열차.xlsx',
+  }
+  const current = { ...ref, working_generation: 4 }
+  const note = {
+    sourceId: crypto.randomUUID(),
+    reference: ref,
+    versionNumber: 4,
+    selection: { quote: '100', start: 0, end: 3, sheet: '예약', cells: 'C8' },
+  }
+  const other = { ...note, selection: { ...note.selection, cells: 'C9', comment: '두 번째만' } }
+  const { result, rerender } = renderHook(
+    ({ key }) => useResourceContextComposer(key, [], current),
+    { wrapper: Wrapper, initialProps: { key: 1 } },
+  )
+  act(() => result.current.add(ref))
+  act(() => result.current.addNote(note))
+  act(() => result.current.addNote(other))
+  expect(result.current.addNote(note).kind).toBe('duplicate')
+  const items = [
+    { ...note.selection, number: 1 },
+    { ...other.selection, number: 2 },
+  ]
+  expect(result.current.references).toEqual([{ ...ref, annotations: { version_number: 4, items } }])
+  expect(mergeWorkingReference(result.current.references, current)).toEqual([
+    { ...current, annotations: { version_number: 4, items } },
+  ])
+  act(() => result.current.setNotes([other]))
+  expect(result.current.references).toMatchObject([
+    { annotations: { items: [{ number: 1, comment: '두 번째만' }] } },
+  ])
+  act(() => result.current.setNotes([]))
+  expect(result.current.references).toEqual([ref])
+  act(() => result.current.addNote(note))
+  rerender({ key: 2 })
+  expect(result.current.notes).toHaveLength(0)
+  expect(result.current.references).toEqual([])
+})

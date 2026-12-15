@@ -23,18 +23,24 @@ export function layoutHangulText(host: HTMLElement, svg: string, layout: () => s
     layer.setAttribute('width', '100%')
     layer.setAttribute('height', '100%')
     layer.setAttribute('viewBox', '0 0 ' + bounds[1] + ' ' + bounds[2])
+    const lines: { text: SVGTextElement; run: TextRun }[] = []
     for (const run of runs) {
       if (!valid(run)) continue
       const text = document.createElementNS('http://www.w3.org/2000/svg', 'text')
-      text.setAttribute('x', String(run.x))
-      text.setAttribute('y', String(run.y + run.h * 0.86))
       text.setAttribute('font-size', String(run.h))
-      text.setAttribute('textLength', String(run.w))
-      text.setAttribute('lengthAdjust', 'spacingAndGlyphs')
       text.textContent = run.text
       layer.append(text)
+      lines.push({ text, run })
     }
     host.append(layer)
+    const widths = lines.map(({ text }) => text.getComputedTextLength())
+    lines.forEach(({ text, run }, i) => {
+      const scale = widths[i] > 0 ? run.w / widths[i] : 1
+      text.setAttribute(
+        'transform',
+        `translate(${run.x} ${run.y + run.h * 0.86}) scale(${scale} 1)`,
+      )
+    })
   } catch {
     host.replaceChildren()
   }
