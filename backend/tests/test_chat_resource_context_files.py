@@ -137,3 +137,30 @@ async def test_resolve_artifact_freezes_exact_version_and_does_not_substitute_la
 
     assert frozen.resources[0].version_id == old.id
     assert frozen.resources[0].text == "old"
+
+    from app.services.chat_resource_context_errors import ResourceContextNotFoundError
+
+    annotated = ChatResourceReference.model_validate(
+        {
+            "kind": "artifact",
+            "id": artifact.id,
+            "version_id": old.id,
+            "annotations": {
+                "version_number": 1,
+                "items": [{"number": 1, "quote": "old", "start": 0, "end": 3}],
+            },
+        }
+    )
+    resolver = resource_context_resolver(db, seeded, tmp_path)
+    snapshot = await resolver.resolve(ChatResourceContextRequest(resources=[annotated]))
+    assert snapshot.resources[0].annotations == annotated.annotations
+    with pytest.raises(ResourceContextNotFoundError):
+        await resolver.resolve(
+            ChatResourceContextRequest(
+                resources=[annotated.model_copy(update={"version_id": new.id})]
+            )
+        )
+    artifact.status = "deleted"
+    await db.flush()
+    with pytest.raises(ResourceContextNotFoundError):
+        await resolver.reauthorize(snapshot)

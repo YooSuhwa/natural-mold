@@ -48,6 +48,10 @@ def document_refs(snapshot: FrozenChatResourceContext, vision: bool | None) -> l
             content_sha256=item.content_sha256,
             source_conversation=str(item.source_conversation),
         )
+        if item.annotations:
+            from app.services.artifacts.annotation_scope import selection_scope
+
+            ref["annotation_scope"] = selection_scope(item.annotations)
         if item.working_generation:
             ref["working_generation"] = str(item.working_generation)
             ref["working_branch"] = item.working_branch or ""

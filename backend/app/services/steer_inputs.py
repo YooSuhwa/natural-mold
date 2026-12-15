@@ -192,6 +192,7 @@ def _identity(item: Any) -> tuple[object, ...]:
         item.quote,
         item.comment,
         item.document_selection,
+        item.annotations,
     )
 
 
@@ -327,7 +328,7 @@ async def _stage_one(
             documents = []
             context_text = REFERENCES_WITHDRAWN
         else:
-            if any(not item.document for item in frozen.resources):
+            if any(not item.document or item.annotations for item in frozen.resources):
                 context_text = _context_text(row.resource_context)
     refs = await _attachment_refs(
         db,

@@ -94,7 +94,7 @@ def resource_context_user_message(
     context = frozen_resource_context_from_payload(input_payload)
     if context is None:
         return input_payload
-    if all(item.document for item in context.resources):
+    if all(item.document and not item.annotations for item in context.resources):
         return public_input_payload(input_payload)
     rendered_items = (
         json.dumps(
@@ -106,7 +106,8 @@ def resource_context_user_message(
                     "label": item.resolved_label,
                     "mime_type": item.mime_type,
                     "content_available": item.content_available,
-                    "text": item.text,
+                    "text": "" if item.document else item.text,
+                    **({"annotations": item.annotations.public()} if item.annotations else {}),
                     **(
                         {
                             "message_id": item.message_id,
@@ -119,7 +120,7 @@ def resource_context_user_message(
                     ),
                 }
                 for item in context.resources
-                if not item.document
+                if not item.document or item.annotations
             ],
             ensure_ascii=False,
             separators=(",", ":"),
