@@ -202,7 +202,13 @@ async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
         logger.warning("web_scraper blocked URL %r: %s", url, exc)
         return f"Error: 허용되지 않는 주소입니다 — {exc}"
     except httpx.HTTPError as exc:
-        return f"Error: 페이지를 가져올 수 없습니다 — {exc}"
+        status = (
+            f" (HTTP {exc.response.status_code})" if isinstance(exc, httpx.HTTPStatusError) else ""
+        )
+        return (
+            f"Error: 페이지를 읽지 못했습니다{status}. 이 주소는 근거에서 빼고 "
+            "제목이나 기관명으로 다시 검색해 확인한 다른 원문을 사용하세요."
+        )
 
     soup = BeautifulSoup(body.decode(encoding, errors="replace"), "html.parser")
     for tag in soup(["script", "style", "nav", "footer", "header"]):
@@ -211,16 +217,15 @@ async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
 
 
 def _build_web_scraper_tool() -> BaseTool:
+    from app.tools.definitions.web_scraper import PAGE_READER_DESCRIPTION
+
     async def scrape_url(url: str) -> str:
         return await scrape_web_page(get_tool_http_client(), url)
 
     return StructuredTool.from_function(
         coroutine=scrape_url,
         name="web_scraper",
-        description=(
-            "웹 페이지의 텍스트 내용을 가져옵니다. "
-            "URL을 입력하면 해당 페이지의 주요 텍스트를 추출합니다."
-        ),
+        description=PAGE_READER_DESCRIPTION,
     )
 
 

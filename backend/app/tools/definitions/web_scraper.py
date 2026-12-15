@@ -13,10 +13,17 @@ async def _run(context: ToolRunContext) -> str:
     return await scrape_web_page(context.http_client, url)
 
 
+PAGE_READER_DESCRIPTION = (
+    "공개 웹 본문을 읽습니다. 사용자나 검색 결과가 제공한 정확한 주소를 사용하세요. "
+    "검색 결과가 사이트 첫 화면이면 제목으로 다시 검색하고 글의 주소를 추측하지 마세요. "
+    "읽지 못한 페이지는 근거에서 제외하세요."
+)
+
+
 definition = ToolDefinition(
     key="builtin:web_scraper",
     display_name="웹 페이지 읽기",
-    description="주소를 지정해 공개 웹 페이지의 본문을 읽고 검색 결과의 원문을 확인합니다.",
+    description=PAGE_READER_DESCRIPTION,
     category="search",
     icon_id="search",
     parameters=[

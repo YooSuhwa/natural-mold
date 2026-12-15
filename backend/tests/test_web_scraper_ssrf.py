@@ -172,3 +172,21 @@ async def test_catalog_scraper_uses_the_same_guard_and_body_as_chat() -> None:
         ctx.parameters["url"] = f"https://{PUBLIC_IP}/sky"
         assert await web_scraper.runner(ctx) == "빛" * 4500 + "끝"
         assert calls == [ctx.parameters["url"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [404, 410, 503])
+async def test_unavailable_public_article_gives_safe_recovery_without_url_or_response_body(
+    monkeypatch, code
+):
+    from app.tools.definitions import web_scraper
+
+    result = await _run_scraper(
+        monkeypatch,
+        lambda req: httpx.Response(code, text="private response"),
+        f"https://{PUBLIC_IP}/old?key=private",
+    )
+    assert result.startswith("Error:") and str(code) in result and "private" not in result
+    assert "근거" in result and "검색" in result
+    for desc in (_build_web_scraper_tool().description, web_scraper.description):
+        assert "추측" in desc and "주소" in desc
