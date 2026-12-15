@@ -1,0 +1,133 @@
+"""Use the existing attempt budget for timeouts while drafting a document."""
+
+import logging
+from copy import copy
+
+from langchain.agents.middleware import ModelRequest, ModelRetryMiddleware
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+from openai import APIConnectionError, APIStatusError, AsyncOpenAI
+
+from app.agent_runtime.lease_provider_retry_policy import is_retryable_provider_error
+from app.agent_runtime.runtime.direct_stream_retry import _OutputBoundary
+from app.agent_runtime.runtime.model_refusal import (
+    classify_refusal,
+    provider_of,
+    resending_refused_request,
+)
+from app.agent_runtime.stream_retry_policy import PartialModelStreamError, room_dispatch_denied
+
+logger = logging.getLogger(__name__)
+
+
+def _authoring(request: ModelRequest) -> bool:
+    if not any(getattr(t, "name", None) == "compose_studio_draft" for t in request.tools):
+        return False
+    for message in reversed(request.messages):
+        if isinstance(message, HumanMessage):
+            break
+        if isinstance(message, AIMessage) and any(
+            c["name"] in {"compose_studio_draft", "read_studio_reference"}
+            for c in message.tool_calls
+        ):
+            return True
+    return False
+
+
+def _single_attempt(request: ModelRequest):
+    model = getattr(request, "model", None)
+    if type(model) is not ChatOpenAI or provider_of(model) != "openai_compatible":
+        return None
+    if not _authoring(request):
+        return None
+    root = model.root_async_client
+    if (
+        type(root) is not AsyncOpenAI
+        or not root.max_retries
+        or model.async_client is not root.chat.completions
+    ):
+        return None
+    # Reuse the request's resolved transport, host, credentials and model options.
+    client = root.with_options(max_retries=0)
+    return model.model_copy(
+        update={
+            "root_async_client": client,
+            "async_client": client.chat.completions,
+            "max_retries": 0,
+        }
+    )
+
+
+def _next_step(system: SystemMessage | None, timeouts: int) -> SystemMessage:
+    reminder = (
+        "직전 요청은 모델의 첫 응답이 오기 전에 시간이 초과됐습니다. "
+        "이전 단계의 결과와 사용자가 지시한 범위를 그대로 유지하세요. "
+        "이미 완료된 호출은 반복하지 마세요. "
+        "문서를 만드는 중이면 파일 전체를 한 번에 구성하려 하지 말고 "
+        "필요한 다음 한 단계만 진행하세요. 긴 초안은 짧은 부분으로 나눠 "
+        "compose_studio_draft로 작성하고 반환된 base로 이어 가세요. "
+        "아직 필요한 자료만 확인하고 검토·저장 승인 절차는 그대로 따르세요."
+    )
+    if timeouts > 1:
+        reminder += (
+            " 응답 지연이 반복됐습니다. 다음 호출에는 하나의 짧은 작업만 넣으세요. "
+            "설계가 길어지면 우선 결정된 공통부를 초안에 남기세요. "
+            "입력·권한이 불확실할 때는 임의로 작업을 실행하지 마세요."
+        )
+    if system is None:
+        return SystemMessage(content=reminder)
+    content = system.content
+    updated = (
+        content + "\n\n" + reminder
+        if isinstance(content, str)
+        else [*content, {"type": "text", "text": reminder}]
+    )
+    return system.model_copy(update={"content": updated})
+
+
+class StudioAwareRetry(ModelRetryMiddleware):
+    @property
+    def name(self) -> str:
+        return "ModelRetryMiddleware"
+
+    async def awrap_model_call(self, request, handler):
+        single = _single_attempt(request)
+        if single is None:
+            return await super().awrap_model_call(request, handler)
+        timeouts = 0
+        policy = copy(self)
+
+        def retryable(exc: Exception) -> bool:
+            if not is_retryable_provider_error(exc):
+                return False
+            # The SDK also used to handle connect failures before the first byte.
+            if isinstance(exc, APIConnectionError):
+                return (
+                    not resending_refused_request.get()
+                    and not room_dispatch_denied(exc)
+                    and classify_refusal(exc) is None
+                )
+            check = self.retry_on
+            return check(exc) if callable(check) else isinstance(exc, check)
+
+        policy.retry_on = retryable
+
+        async def attempt(current):
+            nonlocal timeouts
+            boundary = _OutputBoundary()
+            updated = current.override(model=boundary.attach(single))
+            if timeouts:
+                logger.info("studio_model_retry prior_timeouts=%d", timeouts)
+                updated = updated.override(
+                    system_message=_next_step(current.system_message, timeouts)
+                )
+            try:
+                return await handler(updated)
+            except Exception as exc:
+                if boundary.started and retryable(exc):
+                    raise PartialModelStreamError() from exc
+                if isinstance(exc, APIStatusError) and exc.status_code == 504:
+                    timeouts += 1
+                raise
+
+        return await ModelRetryMiddleware.awrap_model_call(policy, request, attempt)
