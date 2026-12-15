@@ -22,6 +22,7 @@ import uuid as _uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
@@ -200,6 +201,48 @@ async def _fetch_scrape_response(client: httpx.AsyncClient, url: str) -> tuple[s
     raise BlockedUrlError(f"too many redirects (>{_SCRAPE_MAX_REDIRECTS})")
 
 
+def _article_links(soup: Any, final_url: str) -> str:
+    page = urlsplit(final_url)
+    if page.username is not None:
+        return ""
+    base = soup.find("base", href=True)
+    try:
+        root = urljoin(final_url, base["href"]) if base else final_url
+    except ValueError:
+        return ""
+    links: dict[str, str] = {}
+    budget = 3000
+    content = soup.find("main") or soup
+    for anchor in content.find_all("a", href=True, limit=256):
+        raw = anchor["href"].strip()
+        if not raw or raw.startswith("#") or len(raw) > 480 or "\\" in raw:
+            continue
+        try:
+            url = urlsplit(urljoin(root, raw))
+        except ValueError:
+            continue
+        if (url.scheme, url.netloc) != (page.scheme, page.netloc) or url.query:
+            continue
+        link = url._replace(fragment="").geturl()
+        if url.path == page.path or link in links or has_signed_link(link):
+            continue
+        label = " ".join(anchor.stripped_strings)[:80].strip()
+        if not label or has_signed_link(label):
+            continue
+        line = f"\n{' '.join(label.split())} — {link}"
+        if len(line) > budget:
+            continue
+        links[link] = line
+        budget -= len(line)
+        if len(links) == 24:
+            break
+    return (
+        "\n\n본문에 연결된 같은 사이트의 글 (내용 미확인)" + "".join(links.values())
+        if links
+        else ""
+    )
+
+
 async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
     try:
         from bs4 import BeautifulSoup
@@ -207,7 +250,7 @@ async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
         return "Error: beautifulsoup4 패키지가 설치되지 않았습니다."
 
     try:
-        _final_url, body, encoding = await _fetch_scrape_response(client, url)
+        final_url, body, encoding = await _fetch_scrape_response(client, url)
     except BlockedUrlError as exc:
         logger.warning("web_scraper blocked a URL")
         return f"Error: 허용되지 않는 주소입니다 — {exc}"
@@ -223,7 +266,7 @@ async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
     soup = BeautifulSoup(body.decode(encoding, errors="replace"), "html.parser")
     for tag in soup(["script", "style", "nav", "footer", "header"]):
         tag.decompose()
-    return public_text(soup.get_text(separator="\n", strip=True))
+    return public_text(soup.get_text(separator="\n", strip=True)) + _article_links(soup, final_url)
 
 
 def _build_web_scraper_tool() -> BaseTool:

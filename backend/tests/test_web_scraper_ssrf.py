@@ -218,3 +218,52 @@ async def test_signed_public_link_is_never_fetched_or_echoed(
     url = f"http://{PUBLIC_IP}/?%58-amz-credential=ephemeral"
     text = await _run_scraper(monkeypatch, handler, url)
     assert "인증" in text and "ephemeral" not in text
+
+
+async def test_reader_keeps_real_article_links_after_redirect_without_fetching_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/start":
+            return httpx.Response(302, headers={"location": "/guides/list/"})
+        return httpx.Response(
+            200,
+            text=(
+                "<div><a href='/account'>계정</a></div><main>"
+                "<p>가이드</p><a href='../night/#a'>별 관측</a><a href='../night/'>다시 보기</a>"
+                "<a href='#intro'>소개</a><a href='//thirdparty.example/skip'>광고</a>"
+                "<a href='http://[invalid'>잘못된 링크</a>"
+                "<a href='/key?X-Amz-Credential=secret'>문서</a>"
+                "<a href='/key?session=private'>계정</a>"
+                "<a href='javascript:alert(1)'>코드</a>"
+                f"<a href='http://user:password@{PUBLIC_IP}/'>내 정보</a>"
+                f"<a href='http://{PUBLIC_IP}:8080/skip'>다른 사이트</a></main>"
+            ),
+        )
+
+    text = await _run_scraper(monkeypatch, handler, f"http://{PUBLIC_IP}/start")
+    assert calls == ["/start", "/guides/list/"]
+    assert text.startswith("계정\n가이드\n별 관측\n다시 보기\n")
+    assert text.count(f"http://{PUBLIC_IP}/guides/night/") == 1
+    assert "미확인" in text
+    assert all(
+        s not in text for s in ("#a", "/skip", "secret", "private", "password", "alert", "/account")
+    )
+
+
+async def test_reader_limits_unvisited_links_and_keeps_full_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = "원문" * 2300 + " 마지막 문단"
+    links = "".join(f"<a href='/guides/{i}'>설명</a>" for i in range(300))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=links + f"<article>{body}</article>")
+
+    text = await _run_scraper(monkeypatch, handler, f"http://{PUBLIC_IP}/")
+    assert body in text
+    assert 1 <= text.count(f"http://{PUBLIC_IP}/guides/") <= 24
+    assert len(text.split(body)[1]) <= 3100
