@@ -301,8 +301,6 @@ class _Reader:
                     secret_values=self.secrets,
                 )
                 if any(is_file_event(e) for item in page.entries for e in item.events):
-                    # A file may commit between resolving the grants and reading its event.
-                    # Retry this unread page before a later frame fixes its visible order.
                     grants = await readable_artifact_versions(
                         db,
                         context=source.context,
