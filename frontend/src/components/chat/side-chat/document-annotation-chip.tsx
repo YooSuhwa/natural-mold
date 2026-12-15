@@ -138,14 +138,7 @@ export function DocumentAnnotationChip({ notes, onChange, host }: Props) {
               const number = index + 1
               const name = note.reference.label ?? t('quotedExcerpt')
               return (
-                <li
-                  key={key}
-                  className="space-y-3 p-3"
-                  onMouseEnter={() => setHover(key)}
-                  onMouseLeave={() => setHover(undefined)}
-                  onFocus={() => setHover(key)}
-                  onBlur={() => setHover(undefined)}
-                >
+                <li key={key} className="space-y-3 p-3">
                   <div className="flex min-w-0 items-start gap-2">
                     <span className="text-sm tabular-nums text-muted-foreground">{number}.</span>
                     <AnnotationExcerpt
@@ -159,6 +152,10 @@ export function DocumentAnnotationChip({ notes, onChange, host }: Props) {
                       <div className="flex shrink-0 text-muted-foreground">
                         <IconButton
                           size="icon-sm"
+                          onMouseEnter={() => setHover(key)}
+                          onMouseLeave={() => setHover(undefined)}
+                          onFocus={() => setHover(key)}
+                          onBlur={() => setHover(undefined)}
                           label={t('editAnnotation', { number })}
                           onClick={() => edit(key)}
                         >
@@ -166,6 +163,10 @@ export function DocumentAnnotationChip({ notes, onChange, host }: Props) {
                         </IconButton>
                         <IconButton
                           size="icon-sm"
+                          onMouseEnter={() => setHover(key)}
+                          onMouseLeave={() => setHover(undefined)}
+                          onFocus={() => setHover(key)}
+                          onBlur={() => setHover(undefined)}
                           label={t('removeQuote', { number })}
                           onClick={() => remove(note)}
                         >

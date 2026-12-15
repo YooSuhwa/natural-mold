@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from 'react'
 
+export const DraftConversationId = createContext<string | null>(null)
 export const AgentSettingsTarget = createContext<string | null>(null)
 export const ChatConversationContext = createContext<string | null>(null)
 

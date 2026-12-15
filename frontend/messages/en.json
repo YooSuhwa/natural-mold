@@ -4518,6 +4518,14 @@
           "name": "Check the current time",
           "description": "Check the date, time and day of the week in Seoul."
         },
+        "web_scraper": {
+          "name": "Read web page",
+          "description": "Read the original content of a web page."
+        },
+        "search_memory": {
+          "name": "Check related memories",
+          "description": "Find saved memories related to this request."
+        },
         "research_search": {
           "name": "Research search",
           "description": "Look up web sources for research."

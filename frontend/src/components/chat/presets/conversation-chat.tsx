@@ -15,7 +15,7 @@ import { useSkillBuilderSession } from '@/lib/hooks/use-skill-builder'
 import type { Message } from '@/lib/types'
 import type { SkillBuilderSession } from '@/lib/types/skill-builder'
 import { Button } from '@/components/ui/button'
-import { AgentSettingsTarget } from '../conversation-context'
+import { AgentSettingsTarget, DraftConversationId } from '../conversation-context'
 import { ToolIconProvider } from '../tool-ui/tool-icon-context'
 import { SkillBuilderTryHint } from './skill-builder-try-hint'
 import { ChatRuntimeSection } from '../chat-runtime-section'
@@ -229,7 +229,9 @@ function ChatWithAgent(props: BoundOptions & { agentId: string }) {
 
   return (
     <ToolIconProvider iconIds={toolIconIds} mcpServers={mcpServerNames}>
-      <BoundChat {...props} agent={agent} />
+      <DraftConversationId value={props.draft ? props.conversationId : null}>
+        <BoundChat {...props} agent={agent} />
+      </DraftConversationId>
     </ToolIconProvider>
   )
 }

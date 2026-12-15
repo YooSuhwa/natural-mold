@@ -14,6 +14,8 @@ const fields = {
   current_datetime: [],
   resolve_relative_date: [],
   research_search: ['query'],
+  web_scraper: [],
+  search_memory: [],
   tavily_search: ['query'],
   web_search: ['query'],
   compose_studio_draft: [],

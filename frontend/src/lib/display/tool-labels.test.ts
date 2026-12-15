@@ -80,3 +80,11 @@ it('separates preparing a review from publishing a document without exposing cod
   expect(prepare.display_name).not.toEqual(publish.display_name)
   expect(publicArguments('compose_studio_draft', { code: 'private' }, t)).toEqual([])
 })
+
+it('distinguishes a page read and memory lookup without displaying addresses or private queries', () => {
+  const t = (key: string) => key
+  for (const name of ['web_scraper', 'search_memory']) {
+    expect(describeTool(name, t).display_name).toBe('builtins.' + name + '.name')
+    expect(publicArguments(name, { url: 'private', queries: ['private'] }, t)).toEqual([])
+  }
+})

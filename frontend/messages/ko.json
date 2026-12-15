@@ -4518,6 +4518,14 @@
           "name": "현재 시각 확인",
           "description": "서울 기준 날짜와 시각, 요일을 확인해요."
         },
+        "web_scraper": {
+          "name": "웹 페이지 읽기",
+          "description": "웹 페이지에서 원문을 읽습니다."
+        },
+        "search_memory": {
+          "name": "관련 기억 확인",
+          "description": "현재 요청과 관련된 기억을 찾아요."
+        },
         "research_search": {
           "name": "자료 검색",
           "description": "조사에 필요한 웹 자료를 찾아요."

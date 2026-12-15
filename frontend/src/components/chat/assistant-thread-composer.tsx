@@ -29,7 +29,7 @@ import { ComposerGhostSuggestion } from '@/components/chat/composer-ghost-sugges
 import { useComposerHistory } from '@/components/chat/use-composer-history'
 import { useFollowupGhost } from '@/components/chat/use-followup-ghost'
 import { useFollowupSuggestion } from '@/components/chat/use-followup-suggestion'
-import { useChatConversationId } from '@/components/chat/conversation-context'
+import { DraftConversationId, useChatConversationId } from '@/components/chat/conversation-context'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
 import { useAgUiQueueComposer } from '@/lib/ag-ui/chat-queue-composer'
 import { useInvalidateFilesOnRunComplete } from '@/components/chat/use-files-run-sync'
@@ -119,7 +119,11 @@ export function ThreadComposer({
   const isRunning = useAuiState((state) => state.thread.isRunning)
   const sideChat = useSideChat()
   const isSideChat = !!sideChat?.sideId && conversationId === sideChat.sideId
-  const working = useWorkingDocument(isSideChat ? '' : (resourceConversationId ?? ''), isRunning)
+  const isDraft = useContext(DraftConversationId) === conversationId
+  const working = useWorkingDocument(
+    isSideChat || isDraft ? '' : (resourceConversationId ?? ''),
+    isRunning,
+  )
   const rail = useAtomValue(chatRightRailAtom)
   const preview =
     rail.mode === 'artifacts' &&
