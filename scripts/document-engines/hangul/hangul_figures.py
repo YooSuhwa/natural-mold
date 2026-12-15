@@ -7,6 +7,8 @@ from collections import Counter
 
 from lxml import etree
 
+_MIN_COLUMN_HEIGHT = round(0.4 * 7200 / 25.4)
+
 
 def _xml(archive, name):
     return etree.fromstring(
@@ -229,11 +231,15 @@ def verify_bars(group, root, *, single):
         raise ValueError("Missing chart value")
     numbers = [float(v.rstrip("%").replace(",", "")) for v in values]
     heights = [_pair(n, "curSz", ("height",))[0] for n in bars[:count]]
-    if not all(math.isfinite(n) and n > 0 for n in numbers + heights):
+    if not all(math.isfinite(n) and n >= 0 for n in numbers) or any(h <= 0 for h in heights):
         raise ValueError("Invalid chart value")
-    scale = max(heights) / max(numbers)
-    if any(abs(h - n * scale) > 1.1 for h, n in zip(heights, numbers, strict=True)):
-        raise ValueError("Chart size mismatch")
+    scale = max(heights) / max(numbers) if any(numbers) else 0
+    for height, number in zip(heights, numbers, strict=True):
+        if number == 0:
+            if height != _MIN_COLUMN_HEIGHT:
+                raise ValueError("Invalid zero column")
+        elif abs(height - number * scale) > 1.1:
+            raise ValueError("Chart size mismatch")
     unit = text(bars[-1]) if len(bars) > 3 * count else ""
     _check_table(
         root,

@@ -107,6 +107,37 @@ def test_verify_single_and_mixed_chart_labels_against_table_even_after_sort(work
             worker.check_chart(etree.fromstring(source.replace("3250", "4880")))
 
 
+def test_column_chart_preserves_zero_days_at_the_studio_minimum_height(worker):
+    from lxml import etree
+
+    source = """<sec>
+      <tbl><tr><tc><t>Date</t></tc><tc><t>Days</t></tc></tr>
+        <tr><tc><t>1/8</t></tc><tc><t>0</t></tc></tr>
+        <tr><tc><t>1/15</t></tc><tc><t>7</t></tc></tr>
+        <tr><tc><t>2/5</t></tc><tc><t>2</t></tc></tr></tbl>
+      <container><line/>
+        <rect><curSz height="113"/></rect><rect><curSz height="8504"/></rect>
+        <rect><curSz height="2430"/></rect>
+        <rect><t>0</t></rect><rect><t>7</t></rect><rect><t>2</t></rect>
+        <rect><t>1/8</t></rect><rect><t>1/15</t></rect><rect><t>2/5</t></rect>
+        <rect><t>(단위: 일)</t></rect>
+      </container></sec>"""
+    worker.check_chart(etree.fromstring(source))
+    for bad_height in ("0", "40", "114", "2430"):
+        with pytest.raises(ValueError, match="Invalid chart value|Invalid zero column"):
+            worker.check_chart(etree.fromstring(source.replace("113", bad_height)))
+    with pytest.raises(ValueError, match="Chart size mismatch"):
+        worker.check_chart(etree.fromstring(source.replace("2430", "3650")))
+    with pytest.raises(ValueError, match="Stale chart"):
+        worker.check_chart(etree.fromstring(source.replace(">0<", ">1<", 1)))
+
+    zeros = source.replace(">7<", ">0<").replace(">2<", ">0<")
+    zeros = zeros.replace("8504", "113").replace("2430", "113")
+    worker.check_chart(etree.fromstring(zeros))
+    with pytest.raises(ValueError, match="Invalid zero column"):
+        worker.check_chart(etree.fromstring(zeros.replace("113", "8504", 1)))
+
+
 def test_reject_changing_associated_integer_chart_and_unrelated_table(worker):
     from lxml import etree
 
