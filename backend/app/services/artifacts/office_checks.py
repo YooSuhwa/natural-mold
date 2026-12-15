@@ -4,6 +4,7 @@ import io
 import posixpath
 import re
 import zipfile
+from collections.abc import Set
 from decimal import Decimal, InvalidOperation
 from graphlib import TopologicalSorter
 from xml.etree.ElementTree import Element
@@ -83,6 +84,10 @@ def operands(expr: str) -> tuple[str, list[str]]:
         raise ValueError("Unsupported formula")
     if re.fullmatch(_REF, expr):
         return "ref", [expr.replace("$", "")]
+    if match := re.fullmatch(rf"COUNTA?\(({_REF}:{_REF})\)", expr):
+        return "count", addresses(match[1])
+    if match := re.fullmatch(rf"ABS\(({_REF})(?:-({_REF}))?\)", expr):
+        return "abs", [ref.replace("$", "") for ref in match.groups() if ref]
     if match := re.fullmatch(rf"SUM\(({_REF}:{_REF})\)", expr):
         return "sum", addresses(match[1])
     if match := re.fullmatch(rf"({_REF})([*/+-])({_REF})", expr):
@@ -114,15 +119,19 @@ def calculation_order(formulas: dict[str, str]) -> list[str]:
     return list(TopologicalSorter(dependencies).static_order())
 
 
-def evaluate(formula: str, values: dict[str, str]) -> Decimal | str:
+def evaluate(
+    formula: str, values: dict[str, str], text_cells: Set[str] = frozenset()
+) -> Decimal | str:
     operation, refs = operands(formula)
     if operation == "sum":
         return sum((number(values[a]) for a in refs), Decimal(0))
     if operation == "label":
         return sheet_conditions.classify(formula, values, number)[1]
-    if operation == "countif":
-        return sheet_conditions.count(formula, refs, values, number)
+    if operation in {"count", "countif"}:
+        return sheet_conditions.count(formula, refs, values, number, text_cells)
     first = number(values[refs[0]])
+    if operation == "abs":
+        return abs(first - number(values[refs[1]])) if len(refs) == 2 else abs(first)
     if operation == "ref":
         return first
     second = number(values[refs[1]])
@@ -140,9 +149,9 @@ def evaluate(formula: str, values: dict[str, str]) -> Decimal | str:
 
 
 def matches_cache(
-    value: str, formula: str, known: dict[str, str], formulas: dict[str, str]
+    value: str, formula: str, known: dict[str, str], formulas: dict[str, str], text_cells: Set[str]
 ) -> bool:
-    expected = evaluate(formula, known)
+    expected = evaluate(formula, known, text_cells)
     if isinstance(expected, str):
         return value == expected
     actual = number(value)
@@ -165,11 +174,14 @@ def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str
     values = {}
     formulas = {}
     string_results = set()
+    text_cells = set()
     if len(cells) > 10000:
         raise ValueError("Sheet too large")
     for c in cells:
         addr = c.attrib["r"]
         cell_type = c.get("t", "n")
+        if cell_type in {"inlineStr", "str"}:
+            text_cells.add(addr)
         if addr in values or cell_type not in {"inlineStr", "str", "n"}:
             raise ValueError("Unsupported cell")
         values[addr] = (
@@ -189,7 +201,7 @@ def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str
     for addr in calculation_order(formulas):
         if (addr in string_results) != (operands(formulas[addr])[0] == "label"):
             raise ValueError("Incorrect formula result type")
-        if not matches_cache(values[addr], formulas[addr], known, formulas):
+        if not matches_cache(values[addr], formulas[addr], known, formulas, text_cells):
             raise ValueError("Stale formula")
         known[addr] = values[addr]
     return sheets[0].attrib["name"], values, formulas

@@ -153,3 +153,52 @@ def test_date_labels_respect_epoch_and_skip_non_calendar_days(epoch, serial, exp
     parts = office_checks.read_package(reservation_sheet())
     parts["xl/workbook.xml"] = f'<workbook><workbookPr date1904="{epoch}"/></workbook>'.encode()
     assert date_labels(parts, {"D6": serial, "B2": "46395"}).get("D6") == expected
+
+
+@pytest.mark.parametrize("delta", [-5, 0, 3])
+def test_date_counts_and_absolute_intervals_survive_reopening(delta):
+    cells = """
+    <c r="A12"><v>46395</v></c>
+    <c r="A13" t="inlineStr"><is><t>46395</t></is></c>
+    <c r="A14" t="inlineStr"><is><t>영월</t></is></c>
+    <c r="A15" t="n"/>
+    <c r="A16"><f>IF(E6&gt;0,"후","전")</f></c>
+    <c r="B12"><f>COUNT(A12:$A$17)</f></c>
+    <c r="B13"><f>COUNTIF(A12:A17,"*")</f></c>
+    <c r="B14"><f>ABS($C6-J$6)</f></c>
+    <c r="B15"><f>ABS(E6)</f></c>
+    <c r="B16"><f>COUNTA(A12:A17)</f></c>
+    <c r="B17"><f>IF(ABS(C6-$J$6)&lt;=3,"가까움","멀리")</f></c>
+    <c r="B18"><f>COUNTIF(A12:A17,"4*")</f></c>
+    """
+    raw = reservation_sheet(cells, delta=delta)
+    assert calculated.formula_issues(office_checks.read_package(raw)) == []
+    data, stats = authored.inspect(raw, "xlsx")
+    assert stats["uncached"] == 0
+    parts = office_checks.check_office(data, "xlsx")
+    _, values, _ = office_checks.sheet_values(parts)
+    assert [values[f"B{i}"] for i in range(12, 19)] == [
+        "1",
+        "3",
+        str(abs(delta)),
+        str(abs(delta)),
+        "4",
+        "가까움" if abs(delta) <= 3 else "멀리",
+        "1",
+    ]
+    assert calculated.populate(data, parts) == data
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "COUNT(A1:B3)",
+        "COUNT(A1:A20000)",
+        "ABS(A1-INDIRECT(A2))",
+        "ABS(A1-B2)+A3",
+        'IF(ABS(A1-X!B2)=0,"A","B")',
+    ],
+)
+def test_counts_and_date_intervals_reject_unbounded_or_undeclared_operands(expr):
+    with pytest.raises(ValueError, match="Unsupported"):
+        office_checks.operands(expr)

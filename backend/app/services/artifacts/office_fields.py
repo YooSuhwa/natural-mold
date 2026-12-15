@@ -185,22 +185,25 @@ def refresh_unchanged_caches(
     changed = {c["address"]: c["after"] for c in changes}
     inputs = {**values, **changed}
     affected = set(changed)
+    path = "xl/worksheets/sheet1.xml"
+    root = etree.fromstring(
+        parts[path], parser=etree.XMLParser(resolve_entities=False, no_network=True)
+    )
+    text_cells = {
+        str(c.get("r")) for c in root.iterfind(".//{*}c") if c.get("t") in {"inlineStr", "str"}
+    }
     eligible = {}
     for cell in office_checks.calculation_order(formulas):
         _, refs = office_checks.operands(formulas[cell])
         if affected.isdisjoint(refs):
             continue
-        expected = str(office_checks.evaluate(formulas[cell], inputs))
+        expected = str(office_checks.evaluate(formulas[cell], inputs, text_cells))
         inputs[cell] = expected
         affected.add(cell)
         if expected != values[cell]:
             eligible[cell] = formulas[cell]
     if not eligible:
         return False
-    path = "xl/worksheets/sheet1.xml"
-    root = etree.fromstring(
-        parts[path], parser=etree.XMLParser(resolve_entities=False, no_network=True)
-    )
     updated = False
     for cell in root.iterfind(".//{*}c"):
         address = str(cell.attrib["r"])

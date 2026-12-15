@@ -78,6 +78,7 @@ def populate(data: bytes, parts: dict[str, bytes]) -> bytes:
         parts[path], parser=etree.XMLParser(resolve_entities=False, no_network=True)
     )
     known: dict[str, str] = {}
+    text_cells: set[str] = set()
     changed = False
     expressions = {}
     targets = {}
@@ -90,6 +91,7 @@ def populate(data: bytes, parts: dict[str, bytes]) -> bytes:
             if addr in known or addr in expressions:
                 return data
             if cell.get("t") == "inlineStr":
+                text_cells.add(addr)
                 known[addr] = "".join(t.text or "" for t in cell.findall(".//{*}t"))
                 continue
             if cell.get("t", "n") not in {"n", "str"}:
@@ -109,11 +111,13 @@ def populate(data: bytes, parts: dict[str, bytes]) -> bytes:
             if v is None:
                 v = etree.SubElement(cell, cell.tag[:-1] + "v")
             if not v.text:
-                result = office_checks.evaluate(expr, known)
+                result = office_checks.evaluate(expr, known, text_cells)
                 if isinstance(result, str):
                     cell.set("t", "str")
                 v.text = str(result)
                 changed = True
+            if cell.get("t") == "str":
+                text_cells.add(addr)
             known[addr] = v.text
         updates = {path: etree.tostring(root, encoding="utf-8")} if changed else {}
         name, values, _ = office_checks.sheet_values({**parts, **updates})
