@@ -1,6 +1,7 @@
 """Supply missing line metrics on newly authored HWPX pages before rendering."""
 
 import io
+import re
 import zipfile
 
 from defusedxml import ElementTree
@@ -12,6 +13,72 @@ from app.services.artifacts import document_properties, hangul
 def _amount(node, key):
     value = node.get(key, "") if node is not None else ""
     return int(value) if value.isascii() and value.isdigit() and len(value) <= 6 else 0
+
+
+def _empty_line(p) -> bool:
+    text = p.find("./{*}run/{*}t")
+    return len(p) == 1 and len(p[0]) == 1 and text is not None and not len(text) and not text.text
+
+
+def _cover_gap(p, header: bytes | None) -> bool:
+    """Match the empty 30 mm lead-in from the illustrated cover template only."""
+    reference = p.get("paraPrIDRef", "")
+    if not header or not reference.isdecimal() or not _empty_line(p):
+        return False
+    properties = ElementTree.fromstring(header).find(f".//{{*}}paraPr[@id='{reference}']")
+    if properties is None:
+        return False
+    spacing = properties.find(".//{*}lineSpacing[@type='FIXED'][@unit='HWPUNIT']")
+    return _amount(spacing, "value") == 8505
+
+
+def reflow_cover(root, header: bytes | None = None) -> bool:
+    """Keep the studio's zero-height date and publisher visible above a cover photograph."""
+    limit = next((i for i, p in enumerate(root) if p.get("pageBreak") == "1"), len(root))
+    for i in range(2, limit):
+        footer = root[i]
+        rect = footer.find("./{*}run/{*}rect[@textWrap='IN_FRONT_OF_TEXT']")
+        if rect is not None and root[i - 1].find("./{*}run/{*}pic") is not None:
+            break
+    else:
+        return False
+    spacer = root[i - 2]
+    tail = footer.find("./{*}run/{*}t")
+    if (
+        tail is None
+        or tail.text
+        or len(tail)
+        or len(footer.findall("./{*}run/*")) != 2
+        or rect.find("./{*}pos[@vertRelTo='PAPER'][@allowOverlap='1'][@treatAsChar='0']") is None
+    ):
+        return False
+    lines = rect.findall("./{*}drawText/{*}subList[@vertAlign='BOTTOM'][@textHeight='0']/{*}p")
+    if len(lines) != 2 or any(
+        len(p.findall("./{*}run/*")) != 1
+        or (text := p.find("./{*}run/{*}t")) is None
+        or not hangul.plain_text(text)
+        for p in lines
+    ):
+        return False
+    date, issuer = ["".join(p.itertext()).strip() for p in lines]
+    if not issuer or not re.fullmatch(r"\d{4}[.년]\s*\d{1,2}[.월](?:\s*\d{1,2}[.일])?", date):
+        return False
+    reclaim = (
+        i >= 4
+        and limit > i + 2
+        and root[i + 1].find("./{*}run/{*}tbl") is not None
+        and _cover_gap(root[1], header)
+    )
+    index = i - 1
+    if _empty_line(spacer):
+        root.remove(spacer)
+        index -= 1
+    root.remove(footer)
+    for i, line in enumerate(lines):
+        root.insert(index + i, line)
+    if reclaim:
+        root.remove(root[1])
+    return True
 
 
 def _reserve(p, width: int, height: int, spacing: int = 0, *, top: int = 0):

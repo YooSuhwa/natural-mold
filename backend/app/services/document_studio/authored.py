@@ -36,6 +36,7 @@ from app.services.document_studio import (
     sheet_thresholds,
     sources,
 )
+from app.services.document_studio.hangul_layout import reflow_cover
 from app.services.document_studio.sources import AuthorReceipt, SourceError
 
 
@@ -144,47 +145,6 @@ def strip_printer_settings(data: bytes) -> bytes:
     return output.getvalue()
 
 
-def reflow_cover(root) -> bool:
-    """Keep the studio's zero-height date and publisher visible above a cover photograph."""
-    end = next((i for i, p in enumerate(root) if p.get("pageBreak") == "1"), 0)
-    if end < 3:
-        return False
-    spacer, picture, footer = root[end - 3 : end]
-    rect = footer.find("./{*}run/{*}rect[@textWrap='IN_FRONT_OF_TEXT']")
-    if (
-        rect is None
-        or picture.find("./{*}run/{*}pic") is None
-        or any(n.text for n in footer.findall("./{*}run/{*}t"))
-        or len(footer.findall("./{*}run/*")) != 2
-        or rect.find("./{*}pos[@vertRelTo='PAPER'][@allowOverlap='1'][@treatAsChar='0']") is None
-    ):
-        return False
-    lines = rect.findall("./{*}drawText/{*}subList[@vertAlign='BOTTOM'][@textHeight='0']/{*}p")
-    if len(lines) != 2 or any(
-        len(p.findall("./{*}run/*")) != 1
-        or (text := p.find("./{*}run/{*}t")) is None
-        or not hangul.plain_text(text)
-        for p in lines
-    ):
-        return False
-    date, issuer = ["".join(p.itertext()).strip() for p in lines]
-    if not issuer or not re.fullmatch(r"\d{4}[.년]\s*\d{1,2}[.월](?:\s*\d{1,2}[.일])?", date):
-        return False
-    index = end - 2
-    if (
-        len(spacer.findall("./{*}run/*")) == 1
-        and spacer.find("./{*}run/{*}t") is not None
-        and not "".join(spacer.itertext()).strip()
-        and not list(spacer.iterfind(".//{*}ctrl"))
-    ):
-        root.remove(spacer)
-        index -= 1
-    root.remove(footer)
-    for i, line in enumerate(lines):
-        root.insert(index + i, line)
-    return True
-
-
 def inspect(data: bytes, kind: str) -> tuple[bytes, dict]:
     if not 0 < len(data) <= MAX_EDIT_BYTES:
         raise ValueError
@@ -210,7 +170,7 @@ def inspect(data: bytes, kind: str) -> tuple[bytes, dict]:
             xml = etree.fromstring(
                 z.read(hangul.SECTION), etree.XMLParser(resolve_entities=False, no_network=True)
             )
-        moved = reflow_cover(xml)
+        moved = reflow_cover(xml, parts.get("Contents/header.xml"))
         if hangul_layout.fit(xml, parts.get("Contents/header.xml")) or moved:
             rendered = etree.tostring(xml, encoding="UTF-8", xml_declaration=True, standalone=True)
             root = ElementTree.fromstring(rendered)

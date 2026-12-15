@@ -121,6 +121,27 @@ def test_only_zero_height_illustrated_cover_footer_is_reflowed():
     <p><run><t>2026. 12.</t></run></p><p><run><t>기획실</t></run></p>
     </subList></drawText><pos treatAsChar="0" vertRelTo="PAPER" allowOverlap="1"/>
     </rect><t/></run></p><p pageBreak="1"><run><t>본문</t></run></p></section>"""
+    for extra in ("", "<p><run><tbl/></run></p>", "<p><run><t>설명</t></run></p>"):
+        prefix = raw.split('<p pageBreak="1">')[0]
+        one_page = ElementTree.fromstring(prefix + extra + "</section>")
+        assert reflow_cover(one_page)
+        assert one_page[3].find(".//{*}pic") is not None
+        assert [t.text for t in one_page.findall(".//{*}t") if t.text][:3] == [
+            "제목",
+            "2026. 12.",
+            "기획실",
+        ]
+        assert not reflow_cover(one_page)
+        if extra:
+            assert (
+                one_page[4].find(".//{*}tbl") is not None
+                or one_page[4].find(".//{*}t").text == "설명"
+            )
+    controlled = ElementTree.fromstring(raw.replace("<t/>", "<t><tab/></t>", 1))
+    assert reflow_cover(controlled)
+    assert controlled.find(".//{*}tab") is not None
+    second = ElementTree.fromstring(raw.replace("<p><run><pic/>", '<p pageBreak="1"><run><pic/>'))
+    assert not reflow_cover(second)
     root = ElementTree.fromstring(raw)
     assert reflow_cover(root)
     assert [t.text for t in root.findall(".//{*}t") if t.text] == [
@@ -137,8 +158,48 @@ def test_only_zero_height_illustrated_cover_footer_is_reflowed():
         raw.replace("기획실", "<ctrl/>"),
         raw.replace("2026. 12.", "주의사항"),
         raw.replace('textHeight="0"', 'textHeight="4500"'),
+        raw.replace("</rect><t/>", "</rect><ctrl/>"),
+        raw.replace("</rect><t/>", "</rect><t><tab/></t>"),
     ]:
         assert not reflow_cover(ElementTree.fromstring(changed))
+
+
+def test_illustrated_cover_only_reclaims_a_fixed_empty_leading_gap_when_body_follows():
+    from defusedxml import ElementTree
+
+    from app.services.document_studio.authored import reflow_cover
+
+    header = (
+        b'<h xmlns="hh"><paraPr id="9">'
+        b'<lineSpacing type="FIXED" value="8505" unit="HWPUNIT"/></paraPr></h>'
+    )
+    raw = """<section xmlns="hp"><p><run><secPr/></run></p>
+    <p paraPrIDRef="9"><run><t/></run></p>
+    <p><run><t>제목</t></run></p>
+    <p><run><pic/><t/></run></p>
+    <p><run><rect textWrap="IN_FRONT_OF_TEXT"><drawText>
+    <subList vertAlign="BOTTOM" textHeight="0">
+    <p><run><t>2026. 12.</t></run></p><p><run><t>기획실</t></run></p>
+    </subList></drawText><pos treatAsChar="0" vertRelTo="PAPER" allowOverlap="1"/>
+    </rect><t/></run></p>
+    <p><run><tbl/></run></p><p><run><t>출처</t></run></p></section>"""
+    root = ElementTree.fromstring(raw)
+    assert reflow_cover(root, header)
+    assert root[1].find(".//{*}t").text == "제목"
+    assert root[-1].find(".//{*}t").text == "출처"
+    assert len(root.findall(".//{*}tbl")) == len(root.findall(".//{*}pic")) == 1
+    for section, props in [
+        (raw.replace("<t/>", "<t>보존</t>", 1), header),
+        (raw.replace("<t/>", "<ctrl/><t/>", 1), header),
+        (raw.replace("<t/>", "<t><lineBreak/></t>", 1), header),
+        (raw.replace("<p><run><tbl/>", '<p pageBreak="1"><run><tbl/>'), header),
+        (raw, header.replace(b"FIXED", b"PERCENT")),
+        (raw, header.replace(b"8505", b"500")),
+        (raw, None),
+    ]:
+        sheet = ElementTree.fromstring(section)
+        assert reflow_cover(sheet, props)
+        assert sheet[1].get("paraPrIDRef") == "9"
 
 
 @pytest.mark.parametrize("command", ["python -c 'print(1)'", "grep 2027 /runtime/out"])
