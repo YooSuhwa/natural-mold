@@ -404,3 +404,46 @@ async def test_a_first_run_stopped_in_its_run_changes_only_the_flags_of_its_reco
     assert [trace["assistant_msg_id"] for trace in on["traces"]] == [str(run_id)]
     assert (on["connection_stop_notice"], on["connection_stopped"]) == (True, True)
     assert {**on, "connection_stop_notice": False, "connection_stopped": False} == off
+
+
+@pytest.mark.parametrize("asked", [_pre_call, _after_401])
+async def test_a_shared_trace_names_only_the_resource_and_reason_of_its_connection_request(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    asked: Callable[[], Awaitable[dict[str, Any]]],
+) -> None:
+    """Public share traces carry the resource's type and name and who can fix it (and an
+    item's own reason); the ids, tool names and connection details of the request do not
+    reach the record."""
+    monkeypatch.setattr(settings, "tool_connection_wait_enabled", False)
+    conversation_id = await seed_conversation_with_agent()
+    created = await client.post(f"/api/conversations/{conversation_id}/share")
+    token = created.json()["share_token"]
+    answer = uuid.uuid4()
+    await _interrupted(
+        conversation_id, "chat", await asked(), utc_now_naive(), linked=[str(answer)]
+    )
+    messages = [
+        MessageResponse(
+            id=answer,
+            conversation_id=conversation_id,
+            role="assistant",
+            content="",
+            created_at=utc_now_naive(),
+        )
+    ]
+
+    record, text = await _record(client, token, messages)
+
+    [trace] = record["traces"]
+    requested = [
+        (event.get("params") or event)["data"]["payload"]
+        for event in trace["events"]
+        if event.get("method") == "input.requested"
+    ]
+    assert [payload["type"] for payload in requested] == ["auth_required"]
+    assert requested[0]["items"] == [
+        {"resource_type": "mcp_server", "resource_name": "Notion", "fixable_by": "me"}
+    ]
+    for kept_out in (SERVER_ID, CREDENTIAL, "mcp_oauth2", "notion_search", '"connect"'):
+        assert kept_out not in text
