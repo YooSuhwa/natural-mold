@@ -57,6 +57,7 @@ class CredentialCreate(BaseModel):
 class CredentialUpdate(BaseModel):
     name: str | None = None
     data: dict[str, Any] | None = None
+    merge_data: bool = False
     is_shared: bool | None = None
     status: Literal["active", "disabled", "expired"] | None = None
 

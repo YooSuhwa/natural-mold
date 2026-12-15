@@ -45340,6 +45340,11 @@
           ],
           "title": "Is Shared"
         },
+        "merge_data": {
+          "default": false,
+          "title": "Merge Data",
+          "type": "boolean"
+        },
         "name": {
           "anyOf": [
             {

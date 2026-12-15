@@ -479,7 +479,12 @@ describe('SkillCredentialBindingsPanel', () => {
 
       expect(mockUseSkillRunKeys).toHaveBeenLastCalledWith('skill-1', 'agent-1')
       expect(screen.getByText('필수 자격증명 1개 미연결')).toBeInTheDocument()
-      expect(screen.getByText(/에이전트 소유자에게 지정된 키를 바꿔 달라고/)).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          '이 에이전트에 따로 지정된 키를 지금 쓸 수 없어요. 여기서 고른 키는 이 에이전트에서 쓰이지 않아요. 지정된 키가 내 자격증명이고 꺼져 있다면 자격증명 화면에서 다시 켤 수 있어요.',
+        ),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/소유자에게/)).toBeNull()
       const weatherRow = screen.getByText('Weather API').closest('div')
       if (weatherRow === null) throw new Error('Weather requirement row was not rendered')
       expect(within(weatherRow).getByText('미연결')).toBeInTheDocument()

@@ -9,8 +9,21 @@ import { DeleteConfirmDialog } from '@/components/shared/delete-confirm-dialog'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { DynamicFieldsForm, validateFields } from '@/components/shared/dynamic-fields-form'
 import { FormFooter } from '@/components/shared/form-footer'
-import { useCredential, useCredentialTypes, useUpdateCredential } from '@/lib/hooks/use-credentials'
+import {
+  canRetryCredentialUpdate,
+  useCredential,
+  useCredentialTypes,
+  useUpdateCredential,
+} from '@/lib/hooks/use-credentials'
 import type { FieldDef } from '@/lib/types/credential'
+
+function isSecret(field: FieldDef): boolean {
+  return field.kind === 'password' || field.type_options?.password === true
+}
+
+function isFilled(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== ''
+}
 
 interface SharedKeyReplaceDialogProps {
   readonly open: boolean
@@ -34,7 +47,7 @@ export function SharedKeyReplaceDialog({
   const t = useTranslations('readiness.binding')
   const tValidation = useTranslations('shared.validation')
   const { data: credential, isError: credentialFailed } = useCredential(credentialId)
-  const { data: definitions } = useCredentialTypes()
+  const { data: definitions, isError: definitionsFailed } = useCredentialTypes()
   const update = useUpdateCredential()
   const [data, setData] = useState<Record<string, unknown>>({})
   const [confirming, setConfirming] = useState(false)
@@ -43,7 +56,15 @@ export function SharedKeyReplaceDialog({
     () => definitions?.find((d) => d.key === credential?.definition_key) ?? null,
     [definitions, credential?.definition_key],
   )
-  const fields = useMemo(() => (definition?.properties ?? []) as FieldDef[], [definition])
+  const unavailable =
+    credentialFailed || definitionsFailed || (!!credential && !!definitions && !definition)
+  const fields = useMemo(
+    () =>
+      ((definition?.properties ?? []) as FieldDef[]).map((field) =>
+        isSecret(field) ? field : { ...field, required: false, placeholder: null },
+      ),
+    [definition],
+  )
   const errors = useMemo(
     () => (definition ? validateFields(fields, data, tValidation) : {}),
     [definition, fields, data, tValidation],
@@ -53,10 +74,19 @@ export function SharedKeyReplaceDialog({
   async function replace() {
     setConfirming(false)
     if (canContinue?.() === false) return
+    const changed = Object.fromEntries(Object.entries(data).filter(([, value]) => isFilled(value)))
     try {
-      await update.mutateAsync({ id: credentialId, data: { data, status: 'active' } })
-    } catch {
-      if (canContinue?.() !== false) toast.error(t('replaceFailed'))
+      await update.mutateAsync({
+        id: credentialId,
+        data:
+          Object.keys(changed).length > 0
+            ? { data: changed, merge_data: true, status: 'active' }
+            : { status: 'active' },
+      })
+    } catch (error) {
+      if (canContinue?.() !== false) {
+        toast.error(t(canRetryCredentialUpdate(error) ? 'replaceFailed' : 'replaceUnavailable'))
+      }
       return
     }
     if (canContinue?.() === false) return
@@ -81,6 +111,9 @@ export function SharedKeyReplaceDialog({
                   {notice}
                 </p>
               ) : null}
+              {fields.some((field) => !isSecret(field)) ? (
+                <p className="text-xs text-muted-foreground break-keep">{t('replaceKeepHint')}</p>
+              ) : null}
               <DynamicFieldsForm
                 fields={fields}
                 value={data}
@@ -90,11 +123,8 @@ export function SharedKeyReplaceDialog({
               />
             </>
           ) : (
-            <p
-              role={credentialFailed ? 'alert' : 'status'}
-              className="text-sm text-muted-foreground"
-            >
-              {t(credentialFailed ? 'replaceUnavailable' : 'loading')}
+            <p role={unavailable ? 'alert' : 'status'} className="text-sm text-muted-foreground">
+              {t(unavailable ? 'replaceUnavailable' : 'loading')}
             </p>
           )}
         </DialogShell.Body>

@@ -2,10 +2,18 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { credentialsApi, systemCredentialsApi } from '@/lib/api/credentials'
+import { mapApiErrorToUiState } from '@/lib/api/error-ui'
 import { credentialQueryKeys } from '@/lib/query-keys/credentials'
 import { toolQueryKeys } from '@/lib/query-keys/tools'
 import type { CredentialCreateRequest, CredentialUpdateRequest } from '@/lib/types/credential'
 import { requiredQueryValue } from './required-query-value'
+
+const FINAL_UPDATE_STATUSES: ReadonlySet<number> = new Set([403, 404, 422])
+
+export function canRetryCredentialUpdate(error: unknown): boolean {
+  const { retryable, error: apiError } = mapApiErrorToUiState(error)
+  return retryable && !(apiError && FINAL_UPDATE_STATUSES.has(apiError.status))
+}
 
 export function useCredentialTypes() {
   return useQuery({
