@@ -31,7 +31,7 @@ export function startSlideViewer(
     channel.port2.close()
     frame.removeAttribute('srcdoc')
   }
-  function render(index: number) {
+  function render(index: number, requested = index) {
     return new Promise<number>((resolve, reject) => {
       if (abort.signal.aborted || cancel) return reject(Error('Unavailable'))
       const done = () => {
@@ -61,9 +61,11 @@ export function startSlideViewer(
           )
             return fail()
           total = data.count
-          canvas.width = bitmap.width
-          canvas.height = bitmap.height
-          context.drawImage(bitmap, 0, 0)
+          if (index === Math.min(requested, total - 1)) {
+            canvas.width = bitmap.width
+            canvas.height = bitmap.height
+            context.drawImage(bitmap, 0, 0)
+          }
           done()
           resolve(total)
         } catch {
@@ -75,7 +77,7 @@ export function startSlideViewer(
       port.postMessage(index)
     })
   }
-  async function load() {
+  async function load(openingSlide = 0) {
     if (!bytes.byteLength || bytes.byteLength > 4 * 1024 ** 2) throw Error('Invalid deck')
     const html = await slideFrame(abort.signal)
     abort.signal.throwIfAborted()
@@ -88,7 +90,9 @@ export function startSlideViewer(
       { once: true, signal: abort.signal },
     )
     frame.srcdoc = html
-    return render(0)
+    const count = await render(0, openingSlide)
+    const target = Math.min(openingSlide, count - 1)
+    return target > 0 ? render(target) : count
   }
-  return { load, goToSlide: render, destroy }
+  return { load, goToSlide: (index: number) => render(index), destroy }
 }

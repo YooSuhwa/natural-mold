@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { startSlideViewer } from '@/lib/api/slide-preview'
 import { usePreviewPage } from './use-preview-page'
 
@@ -10,13 +10,14 @@ export function usePptxViewer(bytes: ArrayBuffer | undefined) {
   const frameRef = useRef<HTMLIFrameElement | null>(null)
   const viewerRef = useRef<Viewer | null>(null)
   const [slideIndex, setSlideIndex] = usePreviewPage()
-  const [openingSlide] = useState(slideIndex)
+  const currentSlide = useEffectEvent(() => slideIndex)
   const [slideCount, setSlideCount] = useState(0)
   const [renderError, setRenderError] = useState<string | null>(null)
   const [isRendering, setIsRendering] = useState(false)
 
   useEffect(() => {
     if (!bytes || !canvasRef.current) return
+    const openingSlide = Math.max(0, currentSlide())
     let cancelled = false
     let viewer: Viewer | null = null
     void (async () => {
@@ -26,11 +27,9 @@ export function usePptxViewer(bytes: ArrayBuffer | undefined) {
         if (isolated) {
           if (!frameRef.current || !canvasRef.current) throw Error('No slide surface')
           viewer = startSlideViewer(frameRef.current, bytes, canvasRef.current)
-          const total = await viewer.load()
+          const total = await viewer.load(openingSlide)
           if (cancelled) return
           const index = Math.min(openingSlide, total - 1)
-          if (index > 0) await viewer.goToSlide(index)
-          if (cancelled) return
           viewerRef.current = viewer
           setSlideIndex(index)
           setSlideCount(total)
@@ -66,7 +65,7 @@ export function usePptxViewer(bytes: ArrayBuffer | undefined) {
       viewer?.destroy()
       if (viewerRef.current === viewer) viewerRef.current = null
     }
-  }, [bytes, openingSlide, setSlideIndex])
+  }, [bytes, setSlideIndex])
 
   async function goToSlide(nextIndex: number) {
     if (!canvasRef.current || !viewerRef.current) return

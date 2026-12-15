@@ -75,3 +75,46 @@ it('keeps the shared renderer request alive when one document closes', async () 
   expect(results[0]).toMatchObject({ status: 'rejected', reason: { name: 'AbortError' } })
   expect(results[1]).toMatchObject({ status: 'rejected', reason: { message: 'Viewer mismatch' } })
 })
+
+it.each([
+  [8, 6],
+  [4, 3],
+  [1, 0],
+])('only paints the bookmarked page after refreshing a %i slide deck', async (count, wanted) => {
+  const renderer = await import('../document-viewer')
+  const source = vi.spyOn(renderer, 'viewerFrame').mockResolvedValue('<html></html>')
+  class Bitmap {
+    width = 100
+    height = 60
+    close = vi.fn()
+    constructor(readonly index: number) {}
+  }
+  const port = {
+    close: vi.fn(),
+    onmessage: null as ((e: unknown) => void) | null,
+    postMessage(index: number) {
+      queueMicrotask(() => port.onmessage?.({ data: { index, count, bitmap: new Bitmap(index) } }))
+    },
+  }
+  vi.stubGlobal(
+    'MessageChannel',
+    class {
+      port1 = port
+      port2 = { close: vi.fn() }
+    },
+  )
+  vi.stubGlobal('ImageBitmap', Bitmap)
+  const canvas = document.createElement('canvas')
+  const painted: number[] = []
+  Object.defineProperty(canvas, 'getContext', {
+    value: () => ({ drawImage: (img: Bitmap) => painted.push(img.index) }),
+  })
+  const viewer = startSlideViewer(document.createElement('iframe'), new ArrayBuffer(2), canvas)
+  try {
+    await expect(viewer.load(6)).resolves.toBe(count)
+    expect(painted).toEqual([wanted])
+  } finally {
+    viewer.destroy()
+    source.mockRestore()
+  }
+})
