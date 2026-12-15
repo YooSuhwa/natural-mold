@@ -162,7 +162,8 @@ it('shows Korean weekday and won formats from a saved analysis sheet', async () 
 })
 
 it('uses the workbook column widths from the first visible column with a safe upper bound', async () => {
-  const sheet = Xlsx.utils.aoa_to_sheet(
+  const sheet = Xlsx.utils.sheet_add_aoa(
+    {},
     [
       ['Title', 'Rate'],
       ['Q1', 0.71],
@@ -177,5 +178,7 @@ it('uses the workbook column widths from the first visible column with a safe up
   render(<XlsxPreview {...props} />)
   expect(await screen.findByRole('columnheader', { name: 'B' })).toHaveStyle({ minWidth: '90px' })
   expect(screen.getByRole('columnheader', { name: 'C' })).toHaveStyle({ minWidth: '256px' })
+  expect(screen.getByTitle('B1')).toHaveTextContent('Title')
+  expect(screen.getByTitle('C2')).toHaveTextContent('0.71')
   expect(screen.getByTitle('B1')).not.toHaveAttribute('colspan')
 })
