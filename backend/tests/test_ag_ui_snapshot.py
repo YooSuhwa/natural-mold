@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -116,6 +117,21 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Case:
         resolve,
         pending,
     )
+
+
+@pytest.mark.asyncio
+async def test_restored_messages_use_their_own_run_time_only_when_no_recorded_time(
+    case: Case,
+) -> None:
+    case.run.created_at = datetime(2026, 3, 1, 6, 15, tzinfo=UTC)
+    view = await case.load()
+    assert view.message_links[-1].created_at == case.run.created_at
+    assert view.message_links[0].created_at is None
+    recorded = datetime(2026, 3, 1, 6, 42, tzinfo=UTC)
+    case.conversation.message_timestamps = {
+        str(parse_msg_id("answer", case.conversation.id, 2)): recorded.isoformat()
+    }
+    assert (await case.load()).message_links[-1].created_at == recorded
 
 
 @pytest.mark.asyncio

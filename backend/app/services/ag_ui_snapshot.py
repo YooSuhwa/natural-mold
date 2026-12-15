@@ -440,6 +440,10 @@ async def load_ag_ui_snapshot(
                 db, conversation, context, source=history.source, secret_values=secrets
             )
             merged = insert_legacy_transcript(merged, old, accepted)
+        started = {str(run.id): run.created_at for run in accepted.values()}
+        for link in merged.message_links:
+            if link.created_at is None and link.physical_run_id:
+                link.created_at = started.get(link.physical_run_id)
         latest = next(reversed(full_runs.values()), None)
         chosen = full_runs.get(requested) if requested is not None else latest
         queued = target is not None and target.run is None
