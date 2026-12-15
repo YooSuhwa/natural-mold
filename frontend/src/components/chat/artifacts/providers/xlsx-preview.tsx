@@ -9,6 +9,9 @@ import { DocumentPreviewShell } from './document-preview-shell'
 import { useArtifactArrayBuffer } from './use-artifact-binary'
 import { useTranslations } from 'next-intl'
 
+const shortDay = new Intl.DateTimeFormat('ko-KR', { weekday: 'short', timeZone: 'UTC' })
+const longDay = new Intl.DateTimeFormat('ko-KR', { weekday: 'long', timeZone: 'UTC' })
+
 const MAX_ROWS = 200
 const MAX_COLUMNS = 50
 
@@ -117,8 +120,19 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
           rows.forEach((row, r) => {
             row.forEach((_, c) => {
               const cell = sheet[XLSX.utils.encode_cell({ r: range.s.r + r, c: range.s.c + c })]
-              if (cell?.t === 'n' && cell.z === '₩#,##0;(₩#,##0);"-"') {
-                row[c] = XLSX.SSF.format('"₩"#,##0;("₩"#,##0);"-"', cell.v)
+              if (typeof cell?.z !== 'string') return
+              if (cell.t === 'n' && /^₩#,##0(?:;(?:-₩#,##0|\(₩#,##0\))(?:;"-")?)?$/.test(cell.z)) {
+                row[c] = XLSX.SSF.format(cell.z.replaceAll('₩', '"₩"'), cell.v)
+              }
+              if (
+                cell.t === 'd' &&
+                cell.v instanceof Date &&
+                /^\[\$-0?412\][ymd ./()-]*a{3,4}[)]?$/i.test(cell.z)
+              ) {
+                if (Number.isFinite(cell.v.getTime()))
+                  row[c] = row[c].replace(/a{3,4}/i, (token) =>
+                    (token.length === 4 ? longDay : shortDay).format(cell.v),
+                  )
               }
             })
           })

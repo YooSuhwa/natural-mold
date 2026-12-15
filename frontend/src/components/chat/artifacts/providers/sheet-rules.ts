@@ -1,6 +1,14 @@
 import { SaxesParser } from 'saxes'
 type Pos = { r: number; c: number }
-type Rule = { start: Pos; end: Pos; anchor: Pos; priority: number; fill: string; tests: string[] }
+type Rule = {
+  start: Pos
+  end: Pos
+  anchor: Pos
+  priority: number
+  fill: string
+  ink?: string
+  tests: string[]
+}
 type Attrs = Record<string, string>
 
 function parse(
@@ -50,11 +58,14 @@ function point(s: string) {
 }
 
 function rules(styles: Uint8Array, sheet: Uint8Array) {
+  const inks = new Map<number, string>()
   const colors: string[] = [],
     rules: Rule[] = []
   const base = 'styleSheet/dxfs/dxf'
   parse(styles, (path, attr) => {
     if (path === base) colors.push('')
+    if (path === base + '/font/color' && /^(?:FF|00)?[\da-f]{6}$/i.test(attr.rgb))
+      inks.set(colors.length - 1, '#' + attr.rgb.slice(-6))
     if (
       (path === base + '/fill/patternFill/fgColor' ||
         path === base + '/fill/patternFill/bgColor') &&
@@ -91,6 +102,7 @@ function rules(styles: Uint8Array, sheet: Uint8Array) {
           anchor: point(refs[0].split(':')[0]),
           priority: Number(attr.priority),
           fill: colors[Number(attr.dxfId)],
+          ink: inks.get(Number(attr.dxfId)),
           tests,
         })
       }
@@ -132,7 +144,7 @@ export function conditionalFill(
           at.r >= start.r &&
           at.r <= end.r &&
           tests.every((test) => match(test, at, anchor, read)),
-      )?.fill
+      )
   } catch {
     return
   }

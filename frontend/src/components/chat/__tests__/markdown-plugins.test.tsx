@@ -35,4 +35,17 @@ describe.each([
     expect(screen.getByText('‘전기차 현황’').tagName).toBe('STRONG')
     expect(screen.getByText('등록_2026').closest('strong')).not.toBeNull()
   })
+
+  it('keeps numeric ranges intact alongside intentional strikethroughs', () => {
+    const { container } = render(
+      <Markdown remarkPlugins={plugins}>
+        {'~~초안~~ 70~85%는 보라, 60~70%는 연보라, 20~30마일(약 32~48km)'}
+      </Markdown>,
+    )
+    expect(container).toHaveTextContent(
+      '초안 70~85%는 보라, 60~70%는 연보라, 20~30마일(약 32~48km)',
+    )
+    expect(container.querySelectorAll('del')).toHaveLength(1)
+    expect(screen.getByText('초안').tagName).toBe('DEL')
+  })
 })

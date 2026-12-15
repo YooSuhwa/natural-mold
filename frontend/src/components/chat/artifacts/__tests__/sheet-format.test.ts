@@ -84,3 +84,20 @@ it.each([
     expected,
   ])
 })
+
+it('keeps the font colour of a conditional fill over a dark background', () => {
+  const xml = (s: string) => ({ content: new TextEncoder().encode(s) })
+  const files = {
+    'xl/styles.xml': xml(
+      `<styleSheet xmlns="${ns}"><dxfs><dxf><font><color rgb="FFFFFFFF"/></font><fill><patternFill><bgColor rgb="FF7C3AED"/></patternFill></fill></dxf></dxfs></styleSheet>`,
+    ),
+    'xl/worksheets/sheet1.xml': xml(
+      `<worksheet xmlns="${ns}"><conditionalFormatting sqref="A1"><cfRule type="expression" dxfId="0" priority="1"><formula>A1&gt;=0.7</formula></cfRule></conditionalFormatting></worksheet>`,
+    ),
+  }
+  const result = sheetFormat({ SheetNames: ['분석'], files }, [['80%']], {
+    range: { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } },
+    cellAt: () => ({ address: 'A1', cell: { v: 0.8, t: 'n' } }),
+  })
+  expect(result[0][0].style).toMatchObject({ backgroundColor: '#7C3AED', color: '#FFFFFF' })
+})

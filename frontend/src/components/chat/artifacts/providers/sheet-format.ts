@@ -109,7 +109,7 @@ export function sheetFormat(
             : cell.t === 'n'
               ? 'right'
               : undefined,
-        whiteSpace: cell.t === 'n' ? 'nowrap' : undefined,
+        whiteSpace: cell.t === 'n' || cell.t === 'd' ? 'nowrap' : undefined,
         fontVariantNumeric: cell.t === 'n' ? 'tabular-nums' : undefined,
       }
       const ink = color(font?.color?.rgb)
@@ -119,8 +119,8 @@ export function sheetFormat(
       }
       const highlight = pick?.({ r: r + range.s.r, c: c + range.s.c })
       if (highlight) {
-        style.backgroundColor = highlight
-        style.color = ink ?? 'CanvasText'
+        style.backgroundColor = highlight.fill
+        style.color = highlight.ink ?? ink ?? 'CanvasText'
       }
       if (font?.bold) style.fontWeight = 700
       if (font?.sz && Number.isFinite(font.sz))

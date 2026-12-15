@@ -117,3 +117,27 @@ it('follows the active worksheet and zoom only for revisions of the same documen
   expect(await screen.findByText('개요')).toBeVisible()
   expect(screen.getByText('100%')).toBeVisible()
 })
+
+it('shows Korean weekday and won formats from a saved analysis sheet', async () => {
+  const won = '₩#,##0;-₩#,##0;"-"'
+  const sheet = Xlsx.utils.aoa_to_sheet([
+    [
+      { t: 'n', v: 46395, z: '[$-412]yyyy-mm-dd (aaa)' },
+      { t: 'n', v: 46395, z: '[$-0412]m/d aaaa' },
+      { t: 'n', v: 89000, z: won },
+      { t: 'n', v: -89000, z: won },
+    ],
+    [{ t: 'n', v: 61232000, f: 'C1*688', z: won }, 'aaa', '₩#,##0'],
+  ])
+  const workbook = Xlsx.utils.book_new()
+  Xlsx.utils.book_append_sheet(workbook, sheet, '예약')
+  data.data = Xlsx.write(workbook, { type: 'array', bookType: 'xlsx' })
+  render(<XlsxPreview {...props} />)
+  expect(await screen.findByText('2027-01-08 (금)')).toBeVisible()
+  expect(screen.getByText('1/8 금요일')).toBeVisible()
+  expect(screen.getByText('₩89,000')).toBeVisible()
+  expect(screen.getByText('-₩89,000')).toBeVisible()
+  expect(screen.getByTitle('A2 · =C1*688')).toHaveTextContent('₩61,232,000')
+  expect(screen.getByText('aaa')).toBeVisible()
+  expect(screen.getByText('₩#,##0')).toBeVisible()
+})
