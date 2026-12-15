@@ -114,30 +114,39 @@ function rules(styles: Uint8Array, sheet: Uint8Array) {
   )
   return rules.sort((a, b) => a.priority - b.priority)
 }
-function match(expr: string, at: Pos, base: Pos, read: (pos: Pos) => unknown) {
-  const m =
-    /^(\$?)([A-Z]{1,3})(\$?)([1-9]\d{0,6})\s*(>=|<=|<>|=|<|>)\s*(?:(-?\d+(?:\.\d+)?)(%?)|"([^"]{1,80})")$/.exec(
-      expr,
-    )
-  if (!m) return false
+function comparedCell(ref: string, at: Pos, base: Pos, read: (pos: Pos) => unknown) {
+  const m = /^(\$?)([A-Z]{1,3})(\$?)([1-9]\d{0,6})$/.exec(ref)
+  if (!m) return
   const p = position(m[2], m[4])
   if (!m[1]) p.c += at.c - base.c
   if (!m[3]) p.r += at.r - base.r
-  if (p.c < 0 || p.c >= 16384 || p.r < 0 || p.r >= 1048576) return false
-  const x = read(p)
-  if (m[8] !== undefined) {
+  if (p.c < 0 || p.c >= 16384 || p.r < 0 || p.r >= 1048576) return
+  return read(p)
+}
+
+function match(expr: string, at: Pos, base: Pos, read: (pos: Pos) => unknown) {
+  const match = /^(\$?[A-Z]{1,3}\$?[1-9]\d{0,6})\s*(>=|<=|<>|=|<|>)\s*(.+)$/.exec(expr)
+  if (!match) return false
+  const [, ref, operator, value] = match
+  const x = comparedCell(ref, at, base, read)
+  const label = /^"([^"]{1,80})"$/.exec(value)
+  if (label) {
     if (typeof x !== 'string') return false
-    const equal = x.toUpperCase() === m[8]
-    return (m[5] === '=' && equal) || (m[5] === '<>' && !equal)
+    const equal = x.toUpperCase() === label[1]
+    return (operator === '=' && equal) || (operator === '<>' && !equal)
   }
   if (typeof x !== 'number' || !Number.isFinite(x)) return false
-  const y = Number(m[6]) / (m[7] ? 100 : 1)
+  const literal = /^(-?\d+(?:\.\d+)?)(%?)$/.exec(value)
+  const y = literal
+    ? Number(literal[1]) / (literal[2] ? 100 : 1)
+    : comparedCell(value, at, base, read)
+  if (typeof y !== 'number' || !Number.isFinite(y)) return false
   return (
     { '>=': x >= y, '<=': x <= y, '<>': x !== y, '=': x === y, '>': x > y, '<': x < y } as Record<
       string,
       boolean
     >
-  )[m[5]]
+  )[operator]
 }
 
 export function conditionalFill(

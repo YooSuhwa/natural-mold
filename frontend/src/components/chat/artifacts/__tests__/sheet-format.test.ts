@@ -130,3 +130,44 @@ it('updates letter-grade colours without collapsing spaces or executing formulas
   grades[1] = 'A 최적'
   expect(read()[1]).toBe('#10132C')
 })
+
+it.each([
+  ['$J14&gt;=$E$10', 0.9, 0.85, '#C5F23A'],
+  ['$J14&gt;=$E$10', 0.9, 0.95, undefined],
+  ['$J14&gt;=E$10', 0.85, 0.85, '#C5F23A'],
+  ['$J14&gt;=$E$10', 0.9, undefined, undefined],
+  ['$J14&gt;=$E$10', 0.9, '0.85', undefined],
+  ['$J14&gt;=$E$10', 0.9, NaN, undefined],
+  ['$J14&gt;=압축!E10', 0.9, 0.85, undefined],
+  ['AND($J14&gt;=$H$10,$J14&lt;$E$10)', 0.825, 0.85, '#C5F23A'],
+  ['AND($J14&gt;=$H$10,$J14&lt;$E$10)', 0.65, 0.85, undefined],
+  ['J14&gt;=E14', 0.9, 0.85, '#C5F23A'],
+  ['J14&gt;=$XFE$10', 0.9, 0.85, undefined],
+] as const)('compares a rate with sheet thresholds %s %s %s', (expr, rate, limit, expected) => {
+  const file = (xml: string) => ({ content: new TextEncoder().encode(xml) })
+  const files = {
+    'xl/styles.xml': file(
+      `<styleSheet xmlns="${ns}"><dxfs><dxf><fill><patternFill><fgColor rgb="FFC5F23A"/></patternFill></fill></dxf></dxfs></styleSheet>`,
+    ),
+    'xl/worksheets/sheet1.xml': file(
+      `<worksheet xmlns="${ns}"><conditionalFormatting sqref="J14:J21"><cfRule type="expression" dxfId="0" priority="1"><formula>${expr}</formula></cfRule></conditionalFormatting></worksheet>`,
+    ),
+  }
+  const result = sheetFormat({ SheetNames: ['분석'], files }, [['']], {
+    range: { s: { r: 16, c: 9 }, e: { r: 16, c: 9 } },
+    cellAt: ({ r, c }) => {
+      expect(c).toBeLessThan(16384)
+      const address = String.fromCharCode(c + 65) + (r + 1)
+      const v =
+        address === 'J17'
+          ? rate
+          : address === 'H10'
+            ? 0.7
+            : address === (expr === 'J14&gt;=E14' ? 'E17' : 'E10')
+              ? limit
+              : undefined
+      return { address, cell: { t: typeof v === 'string' ? 's' : 'n', v } }
+    },
+  })
+  expect(result[0][0].style?.backgroundColor).toBe(expected)
+})
