@@ -30,15 +30,6 @@ const legacySlack = {
   connect: { kind: 'oauth' },
 }
 
-const args = {
-  reason: 'expired',
-  attempt: 2,
-  items: [legacySlack],
-  hitl_action_index: 0,
-  hitl_total_actions: 1,
-  hitl_interrupt_id: 'int-1',
-}
-
 function withConnection(connection: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   const resource = connection.resource as { name: string }
   return {
@@ -47,6 +38,21 @@ function withConnection(connection: Record<string, unknown>, extra: Record<strin
     connection,
     ...extra,
   }
+}
+
+const expired = wireRequirement(
+  { reason: 'expired', phase: 'in_run', tool_names: ['post_message'] },
+  { kind: 'oauth', credential_id: 'cred-1' },
+  { id: 'srv-slack', name: 'Slack' },
+)
+
+const args = {
+  reason: 'expired',
+  attempt: 2,
+  items: [withConnection(expired, legacySlack)],
+  hitl_action_index: 0,
+  hitl_total_actions: 1,
+  hitl_interrupt_id: 'int-1',
 }
 
 const scopeUpgrade = wireRequirement(
@@ -129,8 +135,14 @@ describe('AuthRequiredCard OAuth connect', () => {
     return () => open.mockRestore()
   })
 
-  it('keeps the old item shape working: popup, then retry with the attempt on completion', async () => {
+  it('opens the login window, then retries with the attempt once it completes', async () => {
     const registerDecision = vi.fn().mockResolvedValue(undefined)
+    readiness.get.mockResolvedValue({
+      overall: 'ready',
+      items: [
+        { kind: 'mcp_server', id: 'srv-slack', name: 'Slack', required: true, result: 'ready' },
+      ],
+    })
     renderWith(registerDecision)
     expect(screen.getByRole('heading', { name: 'Slack에 다시 연결해 주세요' })).toBeVisible()
 
@@ -192,15 +204,16 @@ describe('AuthRequiredCard OAuth connect', () => {
     expect(registerDecision).not.toHaveBeenCalled()
   })
 
-  it('sends connect.scope of an old-shape item too (1-A12)', async () => {
+  it('keeps the previous card for an item without the requirement, which starts the login as before', async () => {
     renderWith(vi.fn().mockResolvedValue(undefined), {
       ...args,
       reason: 'scope_upgrade',
       items: [{ ...legacySlack, connect: { kind: 'oauth', scope: 'read:page' } }],
     })
-    fireEvent.click(screen.getByRole('button', { name: '권한 허용하기' }))
-    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
-    expect(credentialsApi.startOAuth2).toHaveBeenCalledWith('cred-1', { scope: 'read:page' })
+    expect(screen.getByText('연결이 필요합니다')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Slack 연결하기' }))
+    await screen.findByText('팝업에서 연결을 마치면 다시 시도해요')
+    expect(credentialsApi.startOAuth2).toHaveBeenCalledWith('cred-1')
   })
 
   it('says the login window was blocked and lets the button be pressed again (1-A6e)', async () => {

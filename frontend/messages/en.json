@@ -3328,6 +3328,23 @@
       "confirmEnd": "End this run as failed?",
       "unconfirmed": "The decision could not be confirmed. Check that the request is still pending before trying again."
     },
+    "authRequired": {
+      "title": "Connection required",
+      "reasonAuthNeeded": "This step needs the connections below. Connect them, then try again.",
+      "reasonExpired": "The connections below have expired. Reconnect them, then try again.",
+      "reasonScopeUpgrade": "The connections below need additional permission. Grant it, then try again.",
+      "ownerNotified": "Only the owner can fix this connection; the owner was notified.",
+      "retry": "Try again",
+      "skip": "Skip",
+      "cancel": "Cancel run",
+      "sent": "Response sent.",
+      "resumeFailed": "Could not send your response. Try again.",
+      "stillNotConnected": "Still not connected. Connect it, then try again.",
+      "connectOAuth": "Connect {name}",
+      "oauthWaiting": "Finish in the popup and we'll try again",
+      "oauthPopupBlocked": "The popup was blocked. Allow popups and try again.",
+      "oauthStartFailed": "Couldn't start the connection"
+    },
     "connection": {
       "missing": {
         "title": "Connect {name} to continue",
@@ -3472,7 +3489,7 @@
         "queueWaiting": "Waiting for connection",
         "sharedRecord": "This request stopped because it needed a connection.",
         "sent": "Response sent.",
-        "resumeFailed": "Couldn’t send your response. Select it again."
+        "resumeFailed": "Couldn’t send your response. Try again."
       }
     },
     "userInput": {
@@ -8855,6 +8872,11 @@
       "notPerUser": "This service isn't connected per user",
       "close": "Close",
       "oauthWaiting": "Finish connecting your account in the popup. It connects automatically when done."
+    },
+    "authCard": {
+      "connect": "Connect",
+      "reconnectNote": "Reconnect this on the credentials screen, then try again.",
+      "openCredentials": "Open credentials"
     }
   },
   "systemStatus": {

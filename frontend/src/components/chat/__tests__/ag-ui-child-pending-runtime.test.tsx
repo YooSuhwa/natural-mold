@@ -14,7 +14,11 @@ import { createTestQueryClient } from '../../../../tests/test-utils'
 import { AgUiChildPendingForms } from '../ag-ui-child-pending-forms'
 
 vi.mock('next/navigation', () => ({ useParams: () => ({}) }))
-vi.mock('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+vi.mock('next-intl', () => ({
+  useTranslations: () => (key: string) => key,
+  useLocale: () => 'ko',
+  useFormatter: () => ({ list: (values: Iterable<string>) => [...values].join(', ') }),
+}))
 
 const threadId = '3b7b8b91-171d-400b-a829-1b1880f11e6a'
 const originalRun = '45e598ef-1367-43ed-83d2-35e4b2920ea3'
@@ -363,17 +367,19 @@ it('reopens a credential checkpoint with an active binding and past OAuth popup 
     )
   try {
     const previous = restore()
-    fireEvent.click(await screen.findByRole('button', { name: 'action.oauthReconnect' }))
-    await screen.findByText('status.popupOpen')
+    await screen.findByRole('link', { name: 'openCredentials' })
+    expect(writes).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'connectOAuth' }))
+    await screen.findByText('oauthWaiting')
     expect(writes).toEqual(['POST ' + oauthPath])
     previous.unmount()
 
     reads.length = 0
     writes.length = 0
     restore()
-    expect(await screen.findByRole('button', { name: 'action.oauthReconnect' })).toBeEnabled()
-    expect(reads).toEqual(expect.arrayContaining([snapshotPath]))
-    expect(reads).not.toContain(readinessPath)
+    await screen.findByRole('link', { name: 'openCredentials' })
+    expect(screen.getByRole('button', { name: 'connectOAuth' })).toBeEnabled()
+    expect(reads).toEqual(expect.arrayContaining([snapshotPath, readinessPath]))
     await act(async () => {
       window.dispatchEvent(
         new MessageEvent('message', {
@@ -385,9 +391,8 @@ it('reopens a credential checkpoint with an active binding and past OAuth popup 
     expect(open).toHaveBeenCalledTimes(1)
     expect(writes).toEqual([])
 
-    fireEvent.click(screen.getByRole('button', { name: 'action.recheck' }))
+    fireEvent.click(screen.getByRole('button', { name: 'retry' }))
     await waitFor(() => expect(commands).toHaveLength(1))
-    expect(reads).toContain(readinessPath)
     expect(commands[0]?.resume).toMatchObject([
       {
         interruptId: currentSlot,

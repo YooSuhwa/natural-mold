@@ -3328,6 +3328,23 @@
       "confirmEnd": "이번 실행을 실패로 끝낼까요?",
       "unconfirmed": "결정 결과를 확인하지 못했어요. 대기 중인 요청인지 확인한 뒤 다시 시도해 주세요."
     },
+    "authRequired": {
+      "title": "연결이 필요합니다",
+      "reasonAuthNeeded": "이 작업을 계속하려면 아래 계정 연결이 필요합니다. 연결한 뒤 다시 시도하세요.",
+      "reasonExpired": "아래 계정 연결이 만료되었습니다. 다시 연결한 뒤 다시 시도하세요.",
+      "reasonScopeUpgrade": "아래 연결에 추가 권한이 필요합니다. 권한을 허용한 뒤 다시 시도하세요.",
+      "ownerNotified": "이 연결은 소유자만 고칠 수 있어 소유자에게 알렸습니다.",
+      "retry": "다시 시도",
+      "skip": "건너뛰기",
+      "cancel": "실행 취소",
+      "sent": "응답을 보냈습니다.",
+      "resumeFailed": "응답을 전송하지 못했습니다. 다시 시도하세요.",
+      "stillNotConnected": "아직 연결되지 않았어요. 연결한 뒤 다시 시도하세요.",
+      "connectOAuth": "{name} 연결하기",
+      "oauthWaiting": "팝업에서 연결을 마치면 다시 시도해요",
+      "oauthPopupBlocked": "팝업이 차단됐어요. 팝업을 허용한 뒤 다시 눌러 주세요.",
+      "oauthStartFailed": "연결을 시작하지 못했어요"
+    },
     "connection": {
       "missing": {
         "title": "{name} 연결이 필요해요",
@@ -3472,7 +3489,7 @@
         "queueWaiting": "연결 기다리는 중",
         "sharedRecord": "연결이 필요해 멈춘 요청이에요.",
         "sent": "응답을 보냈어요.",
-        "resumeFailed": "응답을 보내지 못했어요. 다시 눌러 주세요."
+        "resumeFailed": "응답을 보내지 못했어요. 다시 시도해 주세요."
       }
     },
     "userInput": {
@@ -8855,6 +8872,11 @@
       "notPerUser": "이 서비스는 사용자마다 연결하는 방식이 아니에요",
       "close": "닫기",
       "oauthWaiting": "팝업에서 계정 연결을 마쳐 주세요. 끝나면 자동으로 연결돼요."
+    },
+    "authCard": {
+      "connect": "연결하기",
+      "reconnectNote": "이 연결은 자격증명 화면에서 다시 연결한 뒤 다시 시도하세요.",
+      "openCredentials": "자격증명 열기"
     }
   },
   "systemStatus": {

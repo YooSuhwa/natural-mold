@@ -18,6 +18,7 @@ export interface AuthRequiredItem {
   readonly credentialId: string | null
   readonly connectKind: AuthConnectKind | null
   readonly requirement: ConnectionRequirement
+  readonly hasConnection: boolean
 }
 
 function connectKindOf(value: unknown): AuthConnectKind | null {
@@ -36,7 +37,7 @@ function legacyReason(reason: unknown, fixableBy: 'me' | 'owner'): ConnectionRea
 
 function legacyRequirement(
   value: Record<string, unknown>,
-  item: Omit<AuthRequiredItem, 'requirement'>,
+  item: Omit<AuthRequiredItem, 'requirement' | 'hasConnection'>,
   reason: unknown,
 ): ConnectionRequirement {
   const scope = isRecord(value.connect) ? value.connect.scope : null
@@ -79,10 +80,11 @@ function parseItem(value: unknown, reason: unknown): AuthRequiredItem | null {
       typeof value.credential_id === 'string' && value.credential_id ? value.credential_id : null,
     connectKind: connectKindOf(value.connect),
   } as const
+  const connection = parseConnectionRequirement(value.connection)
   return {
     ...item,
-    requirement:
-      parseConnectionRequirement(value.connection) ?? legacyRequirement(value, item, reason),
+    requirement: connection ?? legacyRequirement(value, item, reason),
+    hasConnection: connection !== null,
   }
 }
 

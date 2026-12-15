@@ -12,7 +12,7 @@ import {
 import { useParams } from 'next/navigation'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { KeyRoundIcon } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useFormatter, useLocale, useTranslations } from 'next-intl'
 import {
   ConnectionActions,
   type ConnectionActionsProps,
@@ -20,6 +20,7 @@ import {
 import { useConnectionWaitActions } from '@/components/chat/connection/connection-wait-card'
 import { useConnectionCopy } from '@/components/chat/connection/use-connection-copy'
 import { useCheckpointConnectionWait } from '@/components/chat/connection/use-connection-waits'
+import { LegacyAuthRequiredForm } from '@/components/chat/tool-ui/legacy-auth-required-card'
 import {
   awaitsOtherSlots,
   awaitsOtherSlotsFor,
@@ -75,7 +76,20 @@ type AuthRequiredFormProps = Pick<ToolCallMessagePartProps<AuthRequiredArgs, unk
   checkpointWait?: boolean
 }
 
-export function AuthRequiredForm({
+export function AuthRequiredForm(props: AuthRequiredFormProps) {
+  if (authRequiredItems(props.args).some((item) => item.hasConnection)) {
+    return <ConnectionAuthRequiredForm {...props} />
+  }
+  return (
+    <LegacyAuthRequiredForm
+      args={props.args}
+      allowConnections={props.allowConnections}
+      resolved={props.resolved}
+    />
+  )
+}
+
+function ConnectionAuthRequiredForm({
   args,
   allowConnections = true,
   resolved = false,
@@ -116,7 +130,7 @@ function WaitingConnectionActions({
   readonly onCanceling: (canceling: boolean) => void
   readonly onCancelFallback: () => void
 }) {
-  const { active, statusEvent, check, cancel } = useConnectionWaitActions(
+  const { active, canceling, statusEvent, check, cancel } = useConnectionWaitActions(
     waiting.store,
     waiting.wait,
     { onCancelFallback },
@@ -124,7 +138,7 @@ function WaitingConnectionActions({
   return (
     <ConnectionActions
       {...actions}
-      disabled={actions.disabled || !active}
+      disabled={actions.disabled || !active || canceling}
       initialStatus={statusEvent.status}
       statusEvent={statusEvent}
       onCheck={check}
@@ -159,6 +173,8 @@ function AuthRequiredAttempt({
 }) {
   const copy = useConnectionCopy()
   const t = useTranslations('chat.connection')
+  const format = useFormatter()
+  const locale = useLocale()
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
   const [answered, setAnswered] = useState<AuthRequiredResponse | null>(null)
   const [canceling, setCanceling] = useState(false)
@@ -248,7 +264,9 @@ function AuthRequiredAttempt({
     if (slotConnected && canRespond) registerConnectedSlot()
   }, [slotConnected, canRespond])
   const canceled = connectionWait?.wait.status === 'canceled' && connectionWait.wait.seenActive
-  const names = requirements.map((req) => req.resource.name).join(', ')
+  const resourceNames = requirements.map((req) => req.resource.name)
+  const names =
+    locale === 'ko' ? resourceNames.join(', ') : format.list(resourceNames, { type: 'conjunction' })
   const [first] = requirements
   const multi = requirements.length > 1
   const title = canceled
@@ -275,11 +293,11 @@ function AuthRequiredAttempt({
   return (
     <section
       aria-label={title}
-      className="moldy-chat-card moldy-status-warn w-full overflow-hidden border border-border bg-card text-foreground"
+      className="moldy-chat-card moldy-status-warn w-full overflow-hidden border border-border bg-card text-foreground wrap-anywhere"
     >
       <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
         <KeyRoundIcon className="moldy-status-icon size-4 shrink-0" />
-        <h3 className="text-sm font-medium break-keep">{title}</h3>
+        <h3 className="min-w-0 flex-1 text-sm font-medium break-keep">{title}</h3>
       </div>
       <div className="space-y-3 p-4 text-sm">
         {body && <p className="text-muted-foreground break-keep">{body}</p>}

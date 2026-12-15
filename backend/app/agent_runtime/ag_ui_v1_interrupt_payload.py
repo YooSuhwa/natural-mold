@@ -174,7 +174,9 @@ def _connection(value: Mapping[str, Any], reason: object) -> JsonObject:
     return to_public(internal, viewer_user_id=_VIEWER, can_view_config=False)
 
 
-def _auth_item(value: object, reason: object = None) -> JsonObject | None:
+def _auth_item(value: object, reason: object, *, card: bool) -> JsonObject | None:
+    """One card item. Without ``card`` (the card flag's behaviour) it is the previous card's
+    item: no requirement and no widened scope."""
     if not isinstance(value, Mapping):
         return None
     name = value.get("resource_name")
@@ -195,8 +197,10 @@ def _auth_item(value: object, reason: object = None) -> JsonObject | None:
         if isinstance(connect, Mapping) and connect.get("kind") in ("oauth", "api_key", "binding"):
             item["connect"] = {"kind": connect["kind"]}
             scope = connect.get("scope")
-            if isinstance(scope, str) and scope:
+            if card and isinstance(scope, str) and scope:
                 item["connect"]["scope"] = scope
+    if not card:
+        return item
     shown = value.get("connection")
     if isinstance(shown, Mapping) and "resource_id" not in value:
         item["connection"] = dict(shown)
@@ -206,6 +210,8 @@ def _auth_item(value: object, reason: object = None) -> JsonObject | None:
 
 
 def _auth(value: Mapping[str, Any]) -> JsonObject | None:
+    from app.credentials.connection_requirements import card_enabled
+
     attempt = value.get("attempt", 1)
     allowed = value.get("allowed_decisions", ["respond"])
     if (
@@ -217,7 +223,10 @@ def _auth(value: Mapping[str, Any]) -> JsonObject | None:
         return None
     items = value.get("items")
     reason = value.get("reason")
-    safe_items = [_auth_item(item, reason) for item in items] if isinstance(items, list) else []
+    card = card_enabled()
+    safe_items = (
+        [_auth_item(item, reason, card=card) for item in items] if isinstance(items, list) else []
+    )
     data = {
         "type": "auth_required",
         "reason": reason

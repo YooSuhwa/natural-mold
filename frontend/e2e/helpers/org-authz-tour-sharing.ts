@@ -93,10 +93,7 @@ export async function sharingSteps(t: TourContext): Promise<void> {
     }
     await installAuthPause(page, conversationId, interrupt)
     await t.visit(`/agents/${agentId}/conversations/${conversationId}`)
-    await page
-      .getByRole('heading', { name: 'Slack에 다시 연결해 주세요' })
-      .first()
-      .waitFor({ timeout: 60_000 })
+    await page.getByText('연결이 필요합니다').first().waitFor({ timeout: 60_000 })
     await settleUi(page)
     await t.screen('39-g05-auth-required-card.png')
   })

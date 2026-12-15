@@ -26,7 +26,11 @@ vi.mock('@/lib/hooks/use-child-tasks', async (load) => ({
   useChildTask: wire.detail,
 }))
 vi.mock('next/navigation', () => ({ useParams: wire.params }))
-vi.mock('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+vi.mock('next-intl', () => ({
+  useTranslations: () => (key: string) => key,
+  useLocale: () => 'ko',
+  useFormatter: () => ({ list: (values: Iterable<string>) => [...values].join(', ') }),
+}))
 
 const conversationId = '40c19c43-7f41-4261-a45f-f37f38f82884'
 const publicRun = 'public-paused'
@@ -251,16 +255,16 @@ describe('managed child interrupt forms', () => {
     const first = session([auth('old-id', 1)])
     wire.interrupts.mockReturnValue(first.interrupts)
     const view = render(forms(first))
-    expect(screen.getByText('ownerRepair.title')).toBeVisible()
+    expect(screen.getByText('Private connector')).toBeVisible()
     const next = session([auth('new-id', 2)])
     wire.interrupts.mockReturnValue(next.interrupts)
     view.rerender(forms(next))
-    fireEvent.click(screen.getByRole('button', { name: 'action.skip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'skip' }))
     await waitFor(() =>
       expect(registerDecision).toHaveBeenCalledWith(
         0,
         { type: 'respond', message: 'skip', attempt: 2 },
-        'action.skip',
+        'skip',
         'new-id',
       ),
     )
@@ -306,11 +310,11 @@ describe('managed child interrupt forms', () => {
     const state = session([auth('slot', 1)])
     wire.interrupts.mockReturnValue(state.interrupts)
     const view = render(forms(state))
-    expect(screen.getByText('ownerRepair.title')).toBeVisible()
+    expect(screen.getByText('Private connector')).toBeVisible()
     wire.list.mockReturnValue({ ...list, tasks: [] })
     view.rerender(forms(state))
-    expect(screen.queryByText('ownerRepair.title')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'action.cancel' })).toBeNull()
+    expect(screen.queryByText('Private connector')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'retry' })).toBeNull()
   })
 
   it('rejects the click if the exact child read loses access during submission', async () => {
@@ -340,7 +344,7 @@ describe('managed child interrupt forms', () => {
         }),
     )
     const view = render(forms(first))
-    fireEvent.click(screen.getByRole('button', { name: 'action.skip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'skip' }))
     await waitFor(() => expect(finishRead).toBeDefined())
 
     const current = session([auth('new-id', 2)])
@@ -350,12 +354,12 @@ describe('managed child interrupt forms', () => {
       finishRead?.()
     })
     expect(registerDecision).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'action.skip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'skip' }))
     await waitFor(() =>
       expect(registerDecision).toHaveBeenCalledWith(
         0,
         { type: 'respond', message: 'skip', attempt: 2 },
-        'action.skip',
+        'skip',
         'new-id',
       ),
     )
@@ -631,13 +635,9 @@ describe('legacy child interrupt access', () => {
     expect(registerDecision).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['retry', 'action.recheck'],
-    ['skip', 'action.skip'],
-    ['cancel', 'action.cancel'],
-  ])(
+  it.each(['retry', 'skip', 'cancel'])(
     'allows the auth response %s without exposing credential controls',
-    async (response, label) => {
+    async (response) => {
       wire.params.mockReturnValue({ agentId: 'visible-parent-agent' })
       const state = legacySession([
         markLegacySlot(auth('rotated-auth', 2), {
@@ -662,17 +662,19 @@ describe('legacy child interrupt access', () => {
           .getAllByRole('button')
           .map((button) => button.textContent)
           .sort(),
-      ).toEqual(['action.cancel', 'action.recheck', 'action.skip'])
-      expect(screen.getAllByRole('listitem')).toHaveLength(3)
-      expect(screen.getByText('ownerRepair.title')).toBeVisible()
+      ).toEqual(['cancel', 'retry', 'skip'])
+      expect(screen.getByText('OAuth connection')).toBeVisible()
+      expect(screen.getByText(/read_document/)).toBeVisible()
+      expect(screen.getByText('Owner connector')).toBeVisible()
+      expect(screen.getByText('ownerNotified')).toBeVisible()
       expect(screen.queryByText('demo-oauth')).toBeNull()
       expect(screen.queryByRole('link')).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: label }))
+      fireEvent.click(screen.getByRole('button', { name: response }))
       await waitFor(() =>
         expect(registerDecision).toHaveBeenCalledWith(
           0,
           { type: 'respond', message: response, attempt: 2 },
-          label,
+          response,
           'rotated-auth',
         ),
       )

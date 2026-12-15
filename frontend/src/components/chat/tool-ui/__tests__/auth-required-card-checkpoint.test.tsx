@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NextIntlClientProvider } from 'next-intl'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 import { csrfStore } from '@/lib/auth/csrf'
@@ -11,6 +12,7 @@ import { wireRequirement } from '@/lib/chat/__tests__/connection-requirement-fix
 import { connectionWaitListSchema } from '@/lib/chat/connection-wait'
 import { HiTLContext, type HiTLContextValue } from '@/lib/chat/hitl-context'
 import type { AgentReadiness } from '@/lib/types/readiness'
+import { ThreadScope } from '@/components/chat/approval-navigation'
 import {
   ConnectionWaitContext,
   useConnectionWaits,
@@ -111,7 +113,7 @@ function ready(...ids: string[]): AgentReadiness {
   }
 }
 
-function serve(get: () => Wire, cancel: () => Response) {
+function serve(get: () => Wire, cancel: () => Response | Promise<Response>) {
   const calls: string[] = []
   vi.stubGlobal(
     'fetch',
@@ -176,42 +178,47 @@ function renderCard({
   get = () => restWait(),
   cancel = () => Response.json(restWait({ status: 'canceled' })),
   registerDecision = vi.fn<RegisterDecision>(async () => {}),
+  announcer = false,
 }: {
   readonly waits: readonly Wire[]
   readonly attempt?: number
   readonly requirement?: Wire
   readonly get?: () => Wire
-  readonly cancel?: () => Response
+  readonly cancel?: () => Response | Promise<Response>
   readonly registerDecision?: Mock<RegisterDecision>
+  readonly announcer?: boolean
 }) {
   const calls = serve(get, cancel)
   const onResumeDecisions = vi.fn<HiTLContextValue['onResumeDecisions']>(async () => {})
   const onClaimedRun = vi.fn<(runId: string) => void>()
   const onRunCanceled = vi.fn()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const shown = (
+    <Card
+      args={{
+        reason: 'auth_needed',
+        attempt,
+        items: [
+          {
+            resource_name: 'Slack',
+            resource_type: 'mcp_server',
+            fixable_by: 'me',
+            connection: requirement,
+          },
+        ],
+        hitl_action_index: 0,
+        hitl_total_actions: 1,
+        hitl_interrupt_id: authInterrupt,
+      }}
+      status={{ type: 'requires-action' }}
+    />
+  )
   render(
     <NextIntlClientProvider locale="ko" messages={messages}>
       <QueryClientProvider client={client}>
         <HiTLContext.Provider value={{ onResumeDecisions, registerDecision, agentId: 'agent-1' }}>
           <Scope waits={waits} onClaimedRun={onClaimedRun} onRunCanceled={onRunCanceled}>
-            <Card
-              args={{
-                reason: 'auth_needed',
-                attempt,
-                items: [
-                  {
-                    resource_name: 'Slack',
-                    resource_type: 'mcp_server',
-                    fixable_by: 'me',
-                    connection: requirement,
-                  },
-                ],
-                hitl_action_index: 0,
-                hitl_total_actions: 1,
-                hitl_interrupt_id: authInterrupt,
-              }}
-              status={{ type: 'requires-action' }}
-            />
+            {announcer ? <ThreadScope conversationId={conversationId}>{shown}</ThreadScope> : shown}
           </Scope>
         </HiTLContext.Provider>
       </QueryClientProvider>
@@ -382,6 +389,40 @@ describe('checkpoint cancel from the in-run card (3-A18)', () => {
     expect(card.onClaimedRun).not.toHaveBeenCalled()
   })
 
+  it('turns the in-run card’s buttons off while the cancel runs, says in the card when it fails, and announces the cancel', async () => {
+    let answer = Promise.withResolvers<Response>()
+    const card = renderCard({
+      waits: [snapshotWait()],
+      cancel: () => answer.promise,
+      announcer: true,
+    })
+    const user = userEvent.setup()
+    const cancel = await screen.findByRole('button', { name: '작업 취소' })
+    await user.click(cancel)
+    expect(await screen.findByText('작업을 취소하고 있어요.')).toBeVisible()
+    expect(cancel).toBeDisabled()
+    expect(screen.getByRole('button', { name: '다시 연결하기' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '연결 없이 계속' })).toBeDisabled()
+
+    await act(async () => {
+      answer.resolve(Response.json({ detail: 'Bad gateway' }, { status: 502 }))
+    })
+    expect(await screen.findByText('작업을 취소하지 못했어요. 다시 시도해 주세요.')).toBeVisible()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(cancel).toBeEnabled()
+    expect(card.registerDecision).not.toHaveBeenCalled()
+
+    answer = Promise.withResolvers<Response>()
+    await user.click(cancel)
+    await act(async () => {
+      answer.resolve(Response.json(restWait({ status: 'canceled' })))
+    })
+    expect(await screen.findByRole('heading', { name: canceledTitle })).toBeVisible()
+    expect(screen.getByText(canceledTitle, { selector: 'span[role="status"]' })).toBeInTheDocument()
+    expect(posts(card.calls)).toEqual(['POST /cancel', 'POST /cancel'])
+    expect(card.registerDecision).not.toHaveBeenCalled()
+  })
+
   it('shows a cancel made in another tab and reloads the history once', async () => {
     const card = renderCard({
       waits: [snapshotWait()],
@@ -475,7 +516,7 @@ describe('in-run card of a wait released while other answers remain (3-2, D7)', 
       .mockImplementation(pending)
     const card = renderCard({ waits: [awaitingOthers()], registerDecision })
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '응답을 보내지 못했어요. 다시 눌러 주세요.',
+      '응답을 보내지 못했어요. 다시 시도해 주세요.',
     )
     await settle()
     expect(registerDecision).toHaveBeenCalledOnce()

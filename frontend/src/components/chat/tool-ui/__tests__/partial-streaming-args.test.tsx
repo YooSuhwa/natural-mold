@@ -10,6 +10,8 @@ import { UserInputUI } from '../user-input-ui'
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
+  useLocale: () => 'ko',
+  useFormatter: () => ({ list: (values: Iterable<string>) => [...values].join(', ') }),
 }))
 
 type ToolUiRender = {

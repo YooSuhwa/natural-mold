@@ -23,6 +23,7 @@ from app.agent_runtime.mcp_auth_context import (
     mcp_auth_fields,
 )
 from app.agent_runtime.mcp_auth_errors import McpAuthError
+from app.config import settings
 from app.credentials.mcp_oauth_step_up import ScopeChallenge
 from tests.authz.f12_mock_mcp import mcp_config
 
@@ -34,6 +35,12 @@ DEFINITION = "mcp_oauth2"
 @pytest.fixture(autouse=True)
 def _fresh_budgets() -> None:
     mcp_auth_context._BUDGETS.clear()
+
+
+@pytest.fixture
+def card_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The in-run card carries the requirement with the card flag on (rollout: 카드(1-6))."""
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
 
 
 def _connection(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -84,6 +91,7 @@ SCOPE = McpAuthError(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("card_flag")
 async def test_mcp_401_me_item_carries_the_servers_definition() -> None:
     connection = _connection(await _mcp_payload(UNAUTHORIZED, "me"))
 
@@ -93,6 +101,7 @@ async def test_mcp_401_me_item_carries_the_servers_definition() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("card_flag")
 async def test_mcp_401_owner_item_hides_the_definition() -> None:
     connection = _connection(await _mcp_payload(UNAUTHORIZED, "owner"))
 
@@ -101,6 +110,7 @@ async def test_mcp_401_owner_item_hides_the_definition() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("card_flag")
 async def test_scope_step_up_me_item_carries_the_servers_definition() -> None:
     connection = _connection(await _mcp_payload(SCOPE, "me"))
 
@@ -110,6 +120,7 @@ async def test_scope_step_up_me_item_carries_the_servers_definition() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("card_flag")
 async def test_scope_step_up_owner_item_hides_the_definition() -> None:
     connection = _connection(await _mcp_payload(SCOPE, "owner"))
 
@@ -118,6 +129,7 @@ async def test_scope_step_up_owner_item_hides_the_definition() -> None:
 
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.usefixtures("card_flag")
 async def test_guard_pre_call_me_item_carries_the_credentials_definition() -> None:
     from app.agent_runtime.runtime.connection_guard_policy import CredentialState
     from tests.authz.f07_support import (

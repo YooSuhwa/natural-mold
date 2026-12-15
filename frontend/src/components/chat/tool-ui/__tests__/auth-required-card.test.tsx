@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { wireRequirement } from '@/lib/chat/__tests__/connection-requirement-fixtures'
 import { HiTLContext, type HiTLContextValue } from '@/lib/chat/hitl-context'
 import type { AgentReadiness } from '@/lib/types/readiness'
+import enMessages from '../../../../../messages/en.json'
 import messages from '../../../../../messages/ko.json'
 import { AuthRequiredCard, AuthRequiredForm } from '../auth-required-card'
 
@@ -212,11 +213,73 @@ describe('AuthRequiredCard copy', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('keeps skip and cancel for a payload without a readable item', async () => {
+  it('keeps the previous card, with skip and cancel, for a payload without a readable item', async () => {
     const { registerDecision } = renderWith(cardArgs([{ tool_names: 'x' }]))
-    expect(screen.getByRole('heading', { name: '연결이 필요해 멈춘 요청이에요.' })).toBeVisible()
-    await userEvent.click(screen.getByRole('button', { name: '작업 취소' }))
-    await waitFor(() => expect(registerDecision).toHaveBeenCalled())
+    expect(screen.getByText('연결이 필요합니다')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '실행 취소' }))
+    await waitFor(() =>
+      expect(registerDecision).toHaveBeenCalledWith(
+        0,
+        { type: 'respond', message: 'cancel', attempt: 1 },
+        '실행 취소',
+        'int-1',
+      ),
+    )
+  })
+})
+
+describe('AuthRequiredCard names', () => {
+  const jira = wireRequirement(
+    { phase: 'in_run' },
+    { kind: 'binding', definition_key: 'http_bearer' },
+    { id: 'srv-jira', name: 'Jira' },
+  )
+
+  it.each([
+    ['en', enMessages, 'Continue without connecting', 'Continuing without Jira and Slack.'],
+    ['ko', messages, '연결 없이 계속', 'Jira, Slack 없이 이어서 답할게요.'],
+  ])(
+    'lists every tool it leaves out as a list of the language (%s)',
+    async (locale, catalog, label, after) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const registerDecision = vi.fn().mockResolvedValue(undefined)
+      render(
+        <NextIntlClientProvider locale={locale} messages={catalog}>
+          <QueryClientProvider client={client}>
+            <HiTLContext.Provider
+              value={{ onResumeDecisions: vi.fn(), registerDecision, agentId: 'agent-1' }}
+            >
+              {renderCard({
+                args: cardArgs([item(slack), item(jira)]),
+                status: { type: 'requires-action' },
+              })}
+            </HiTLContext.Provider>
+          </QueryClientProvider>
+        </NextIntlClientProvider>,
+      )
+      await userEvent.click(screen.getByRole('button', { name: label }))
+      expect(await screen.findByRole('status')).toHaveTextContent(after)
+    },
+  )
+
+  it('keeps a long tool name inside the card on a narrow screen', () => {
+    const long = wireRequirement(
+      { phase: 'in_run' },
+      { kind: 'binding', definition_key: 'http_bearer' },
+      { id: 'srv-long', name: 'company_knowledge_base_search_production' },
+    )
+    renderWith(cardArgs([item(long)]))
+    const title = screen.getByRole('heading', {
+      name: 'company_knowledge_base_search_production 연결이 필요해요',
+    })
+    expect(title).toHaveClass('min-w-0')
+    expect(screen.getByRole('region', { name: title.textContent ?? '' })).toHaveClass(
+      'wrap-anywhere',
+    )
+    const connect = screen.getByRole('button', {
+      name: 'company_knowledge_base_search_production 연결하기',
+    })
+    expect(connect).toHaveClass('max-w-full', 'break-keep', 'pointer-coarse:min-h-11')
   })
 })
 
@@ -439,7 +502,7 @@ describe('AuthRequiredCard decisions (1-A10b)', () => {
     renderWith(cardArgs([item(slack)]), { registerDecision })
     await userEvent.click(screen.getByRole('button', { name: '작업 취소' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '응답을 보내지 못했어요. 다시 눌러 주세요.',
+      '응답을 보내지 못했어요. 다시 시도해 주세요.',
     )
     expect(screen.getByRole('button', { name: '작업 취소' })).toBeEnabled()
   })

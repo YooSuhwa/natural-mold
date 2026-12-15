@@ -13,6 +13,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.tools import BaseTool, StructuredTool
 
 from app.agent_runtime.runtime.connection_guard_items import BINDING_REQUIRED
+from app.config import settings
 from tests.authz.f07_support import Ledger, calls, guard, interrupts, run_graph
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
@@ -60,6 +61,12 @@ async def test_binding_error_on_an_unconfigured_tool_keeps_the_generic_item() ->
     assert (item["resource_type"], item["resource_id"]) == ("tool", None)
 
 
+@pytest.fixture
+def card_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The in-run card carries the requirement with the card flag on (rollout: 카드(1-6))."""
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
+
+
 def _card(payload: dict[str, Any]) -> list[dict[str, Any]]:
     from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
 
@@ -78,6 +85,7 @@ def _item(server: str, kind: str, **extra: object) -> dict[str, Any]:
     }
 
 
+@pytest.mark.usefixtures("card_flag")
 def test_a_scope_upgrade_bundled_with_an_expiry_keeps_its_widened_scope() -> None:
     """1-A12: one step hits a 401 on one server and ``insufficient_scope`` on another; the
     bundle's reason collapses, the scope upgrade still asks for the widened scope."""
@@ -103,6 +111,7 @@ def test_one_reason_bundles_keep_their_items_as_they_were() -> None:
     assert "reason" not in payload["items"][0]
 
 
+@pytest.mark.usefixtures("card_flag")
 def test_an_unbound_server_with_the_users_credential_is_missing_not_expired() -> None:
     """1-A11: the guard's binding item names the user's per-user credential, but the server
     was never connected: the card says to connect it, as the start-stage card does."""

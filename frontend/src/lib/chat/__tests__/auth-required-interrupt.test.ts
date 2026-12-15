@@ -154,6 +154,19 @@ describe('auth_required interrupts', () => {
     expect(expired?.requirement.reason).toBe('missing')
   })
 
+  it('tells whether the server sent a readable requirement, which picks the card', () => {
+    const connection = wireRequirement({ phase: 'in_run' }, {}, { id: 'srv-slack', name: 'Slack' })
+    const items = authRequiredItems({
+      reason: 'expired',
+      items: [
+        { ...value.items[0], connection },
+        { ...value.items[0], connection: { version: 2, reason: 'missing' } },
+        value.items[1],
+      ],
+    })
+    expect(items.map((item) => item.hasConnection)).toEqual([true, false, false])
+  })
+
   it('keeps owner_has_credential through the display redaction (1-A20)', () => {
     const owner = wireRequirement(
       { reason: 'owner_repair', fixable_by: 'owner', phase: 'in_run' },
