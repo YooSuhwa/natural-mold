@@ -35,10 +35,16 @@ export function ConnectionRequiredCard({
   const { surface, requirements } = actions
   const items = sortConnectionRequirements(requirements)
   const [doneKeys, setDoneKeys] = useState<ReadonlySet<string>>(() => new Set())
+  const [appliedRefusal, setAppliedRefusal] = useState(actions.refusal)
+  if (actions.refusal !== appliedRefusal) {
+    setAppliedRefusal(actions.refusal)
+    setDoneKeys(new Set())
+  }
   const sectionRef = useRef<HTMLElement>(null)
   const multi = items.length > 1
   const keyOf = (req: (typeof items)[number]) => connectionRequirementKey(req, items.indexOf(req))
   const allDone = items.length > 0 && items.every((req) => doneKeys.has(keyOf(req)))
+  const [open, setOpen] = useState(items.length)
   const finished = allDone && (surface === 'noContinue' || (!multi && surface === 'skipped'))
   useEffect(() => {
     if (!finished) return
@@ -65,9 +71,11 @@ export function ConnectionRequiredCard({
     title = multi ? copy.multiConnectedTitle() : copy.skippedConnectedTitle(first.resource.name)
     body = copy.connectedNoContinueBody()
   } else {
-    title = multi
-      ? copy.multiTitle(items.length)
-      : copy.title(connectionReasonCopyKey(first, surface), first.resource.name)
+    title = !multi
+      ? copy.title(connectionReasonCopyKey(first, surface), first.resource.name)
+      : open > 0
+        ? copy.multiTitle(open)
+        : copy.multiConnectedTitle()
     body = multi ? null : copy.body(connectionBodyKey(first, surface), first.resource.name)
   }
 
@@ -100,6 +108,10 @@ export function ConnectionRequiredCard({
           onItemDone={(req) => {
             setDoneKeys((prev) => new Set(prev).add(keyOf(req)))
             actions.onItemDone?.(req)
+          }}
+          onOpenCountChange={(count) => {
+            setOpen(count)
+            actions.onOpenCountChange?.(count)
           }}
         />
       </div>

@@ -3454,6 +3454,7 @@
         "checkFailedSetup": "아직 연결되지 않았어요. 연결 설정을 저장했는지 확인해 주세요.",
         "checkFailedOwner": "아직 소유자가 다시 연결하지 않았어요.",
         "checkUnavailable": "지금은 연결을 확인하지 못했어요. 잠시 뒤에 ‘다시 확인’을 눌러 주세요.",
+        "keyCheckUnavailable": "지금은 이 키를 확인하지 못했어요. 잠시 뒤 ‘키 등록하기’를 다시 눌러 주세요.",
         "continueUnavailable": "지금은 이어서 진행하지 못했어요. 잠시 뒤에 ‘다시 확인’을 눌러 주세요.",
         "restored": "보낸 내용은 입력창에 다시 넣어 두었어요.",
         "attachmentsNotRestored": "첨부 파일은 다시 올려 주세요.",

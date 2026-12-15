@@ -24,6 +24,7 @@ export type ConnectionStatus =
   | 'checkFailedSetup'
   | 'checkFailedOwner'
   | 'checkUnavailable'
+  | 'keyCheckUnavailable'
   | 'continueUnavailable'
   | 'connectedEdited'
   | 'connectedSend'
@@ -189,6 +190,8 @@ export function useConnectionCopy() {
             return t('status.checkFailedOwner')
           case 'checkUnavailable':
             return t('status.checkUnavailable')
+          case 'keyCheckUnavailable':
+            return t('status.keyCheckUnavailable')
           case 'continueUnavailable':
             return t('status.continueUnavailable')
           case 'connectedEdited':

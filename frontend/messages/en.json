@@ -3454,6 +3454,7 @@
         "checkFailedSetup": "Not connected yet. Make sure you saved the connection settings.",
         "checkFailedOwner": "The owner hasn’t reconnected yet.",
         "checkUnavailable": "We couldn’t check the connection right now. Wait a moment, then select ‘Check again’.",
+        "keyCheckUnavailable": "We couldn’t check this key right now. Wait a moment, then select ‘Register key’ again.",
         "continueUnavailable": "We couldn’t continue right now. Wait a moment, then select ‘Check again’.",
         "restored": "We put what you sent back in the message box.",
         "attachmentsNotRestored": "Attach your files again.",

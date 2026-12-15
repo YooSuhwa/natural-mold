@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Loader2Icon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
@@ -52,7 +52,9 @@ export interface ConnectionActionsProps {
   readonly initialStatus?: ConnectionStatus | null
   readonly initiallyAttempted?: boolean
   readonly statusEvent?: { readonly id: number; readonly status: ConnectionStatus | null }
+  readonly refusal?: number
   readonly onItemDone?: (requirement: ConnectionRequirement) => void
+  readonly onOpenCountChange?: (open: number) => void
   readonly onAllDone?: () => void
   readonly onCheck?: () => void
   readonly onRecheck?: () => void
@@ -93,7 +95,9 @@ export function ConnectionActions({
   initialStatus = null,
   initiallyAttempted = false,
   statusEvent,
+  refusal,
   onItemDone,
+  onOpenCountChange,
   onAllDone,
   onCheck,
   onRecheck,
@@ -116,6 +120,18 @@ export function ConnectionActions({
   const [allDone, setAllDone] = useState(false)
   const completedRef = useRef(new Set<number>())
   const allDoneRef = useRef(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const lastCompleted = useRef<{ index: number; focus: Element | null } | null>(null)
+  const [appliedRefusal, setAppliedRefusal] = useState(refusal)
+  if (refusal !== appliedRefusal) {
+    setAppliedRefusal(refusal)
+    setCompleted(new Set())
+    setAllDone(false)
+  }
+  useEffect(() => {
+    completedRef.current = new Set()
+    allDoneRef.current = false
+  }, [refusal])
   const checkSeq = useRef(0)
   const mounted = useRef(true)
   const [activeOAuth, setActiveOAuth] = useState<number | null>(null)
@@ -156,6 +172,10 @@ export function ConnectionActions({
       return
     }
     const own = index === undefined ? undefined : items[index]
+    if (own && index !== undefined && verdict.pending.includes(own)) {
+      completedRef.current.delete(index)
+      setCompleted(new Set(completedRef.current))
+    }
     setLocalStatus(own ? connectionCompletionStatus(own, verdict) : null)
   }
 
@@ -167,6 +187,7 @@ export function ConnectionActions({
   function complete(index: number) {
     if (!live()) return
     completedRef.current.add(index)
+    lastCompleted.current = { index, focus: document.activeElement }
     setCompleted(new Set(completedRef.current))
     onItemDone?.(items[index])
     if (!continues) setLocalStatus(null)
@@ -211,6 +232,7 @@ export function ConnectionActions({
           resolveDefinitionKey={() => definitionKey(req)}
           create={action === 'apiKey'}
           keyId={action === 'apiKey' ? req.connect.credential_id : null}
+          agentId={agentId}
           notice={action === 'apiKey' ? copy.apiKeyWarning() : undefined}
           onAttempt={() => setAttempted(true)}
           onStatus={(next) => {
@@ -248,20 +270,40 @@ export function ConnectionActions({
     (attempted || !!onCheck || actions.some((action) => action === 'recheck'))
   const showRetry = continues && !!onRetry && actions.some((action) => action === 'retry')
   const settled = (index: number) => !continues && completed.has(index)
+  const open = items.filter((_, index) => !completed.has(index)).length
+  const reportOpen = useEffectEvent((count: number) => onOpenCountChange?.(count))
+  useEffect(() => reportOpen(open), [open])
+  useEffect(() => {
+    const last = lastCompleted.current
+    lastCompleted.current = null
+    if (!last?.focus || last.focus.isConnected) return
+    setTimeout(() => {
+      const root = rootRef.current
+      const active = document.activeElement
+      if (!root || (active && active !== document.body && active.contains(root))) return
+      const next =
+        root.querySelector<HTMLElement>('li[data-open] button:enabled') ??
+        root.querySelector<HTMLElement>(`li[data-row="${last.index}"]`)
+      next?.focus()
+    })
+  }, [completed])
   const single = rows || items.length === 0 || settled(0) ? null : connectButton(items[0], 0, true)
   const listKeyWarning = rows && hasApiKeyItem(items)
 
   return (
-    <div className="space-y-3">
+    <div ref={rootRef} className="space-y-3">
       {rows && (
         <ul className="space-y-2">
           {items.map((req, index) => (
             <li
               key={connectionRequirementKey(req, index)}
+              data-row={index}
+              data-open={completed.has(index) ? undefined : ''}
+              tabIndex={completed.has(index) ? -1 : undefined}
               className="flex flex-wrap items-center justify-between gap-2"
             >
               <ConnectionRowText req={req} surface={surface} done={completed.has(index)} />
-              {!settled(index) &&
+              {!completed.has(index) &&
                 (surface !== 'skipped' || skippedItemKind(req) === 'connect') &&
                 connectButton(req, index, false)}
             </li>
@@ -353,7 +395,7 @@ function ConnectionRowText({
     const kind = skippedItemKind(req)
     if (done) text = copy.skippedConnectedTitle(req.resource.name)
     else text = kind === 'connect' ? req.resource.name : copy.skippedItem(kind, req.resource.name)
-  } else if (done && surface === 'noContinue') {
+  } else if (done) {
     text = copy.skippedConnectedTitle(req.resource.name)
   } else {
     text = copy.title(connectionReasonCopyKey(req, surface), req.resource.name)
@@ -491,6 +533,7 @@ function ConnectionDialogButton({
   resolveDefinitionKey,
   create,
   keyId,
+  agentId,
   notice,
 }: {
   readonly label: string
@@ -504,6 +547,7 @@ function ConnectionDialogButton({
   readonly resolveDefinitionKey: () => Promise<string | null>
   readonly create: boolean
   readonly keyId: string | null
+  readonly agentId: string | null | undefined
   readonly notice?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -519,9 +563,13 @@ function ConnectionDialogButton({
     resolving.current = true
     try {
       if (create && keyId) {
-        const shared = await sharedCredentialOf(target.resourceType, target.resourceId)
+        const shared = await sharedCredentialOf(target.resourceType, target.resourceId, agentId)
         if (!canContinue()) return
-        if (shared === keyId) {
+        if (!shared.known) {
+          onStatus('keyCheckUnavailable')
+          return
+        }
+        if (shared.credentialId === keyId) {
           setReplacing(keyId)
           onStatus('dialogOpen')
           return

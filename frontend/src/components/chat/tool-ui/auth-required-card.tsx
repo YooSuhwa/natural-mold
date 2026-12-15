@@ -146,7 +146,7 @@ function WaitingConnectionActions({
   readonly onCanceling: (canceling: boolean) => void
   readonly onCancelFallback: () => void
 }) {
-  const { active, canceling, statusEvent, check, cancel } = useConnectionWaitActions(
+  const { active, canceling, statusEvent, refusal, check, cancel } = useConnectionWaitActions(
     waiting.store,
     waiting.wait,
     { onCancelFallback },
@@ -157,6 +157,7 @@ function WaitingConnectionActions({
       disabled={actions.disabled || !active || canceling}
       initialStatus={statusEvent.status}
       statusEvent={statusEvent}
+      refusal={refusal}
       onCheck={check}
       onRetry={check}
       onCancel={() => {
@@ -195,6 +196,7 @@ function AuthRequiredAttempt({
   const [answered, setAnswered] = useState<AuthRequiredResponse | null>(null)
   const [canceling, setCanceling] = useState(false)
   const [failures, setFailures] = useState(0)
+  const [open, setOpen] = useState<number | null>(null)
   const failed = failures > 0
   const requiresSlot = hitl?.canRespond !== undefined || hitl?.canRespondTo !== undefined
   const canRespond =
@@ -285,19 +287,22 @@ function AuthRequiredAttempt({
     locale === 'ko' ? resourceNames.join(', ') : format.list(resourceNames, { type: 'conjunction' })
   const [first] = requirements
   const multi = requirements.length > 1
+  const done = resolved || state === 'sent'
+  const shownOpen = done ? null : open
   const title = canceled
     ? copy.endedTitle('canceled')
     : !first
       ? t('status.sharedRecord')
-      : multi
-        ? copy.multiTitle(requirements.length)
-        : copy.title(connectionReasonCopyKey(first, 'inrun'), first.resource.name)
+      : !multi
+        ? copy.title(connectionReasonCopyKey(first, 'inrun'), first.resource.name)
+        : shownOpen === 0
+          ? copy.multiConnectedTitle()
+          : copy.multiTitle(shownOpen ?? requirements.length)
   const body = canceled
     ? copy.endedBody('canceled')
     : first && !multi
       ? copy.body(connectionBodyKey(first, 'inrun'), first.resource.name)
       : null
-  const done = resolved || state === 'sent'
   const waiting =
     connectionWait &&
     (isActiveConnectionWait(connectionWait.wait) ||
@@ -343,6 +348,7 @@ function AuthRequiredAttempt({
                 disabled={!canRespond || state === 'sending'}
                 canContinue={mayAct}
                 initiallyAttempted
+                onOpenCountChange={setOpen}
                 onSkip={() => void answer('skip', copy.secondary('skip'))}
                 onCanceling={setCanceling}
                 onCancelFallback={() => void answer('cancel', copy.secondary('cancel'))}
@@ -357,6 +363,7 @@ function AuthRequiredAttempt({
                 canContinue={mayAct}
                 initiallyAttempted={askedAttempt > 1 || failed}
                 initialStatus={askedAttempt > 1 && !failed ? refusalStatusOf(parsed) : null}
+                onOpenCountChange={setOpen}
                 onItemDone={agentId ? undefined : () => void answer('retry', recheckText)}
                 onAllDone={() => void answer('retry', recheckText)}
                 onRecheck={() => void answer('retry', recheckText)}

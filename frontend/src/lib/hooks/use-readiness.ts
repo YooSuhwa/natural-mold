@@ -79,10 +79,39 @@ export function useSetCredentialMode() {
   })
 }
 
+export type SharedCredentialLookup =
+  | { readonly known: true; readonly credentialId: string | null }
+  | { readonly known: false }
+
 export function useSharedCredentialOf() {
   const qc = useQueryClient()
+  const fromReadiness = useCallback(
+    async (
+      resourceType: BindableResourceType,
+      resourceId: string,
+      agentId: string,
+    ): Promise<SharedCredentialLookup> => {
+      const readiness = await qc.fetchQuery({
+        queryKey: readinessQueryKeys.detail(agentId),
+        queryFn: () => readinessApi.get(agentId),
+        staleTime: 0,
+      })
+      const credential = readiness.items.find(
+        (item) => item.kind === resourceType && item.id === resourceId,
+      )?.credential
+      if (credential?.mode === 'per_user') return { known: true, credentialId: null }
+      return credential?.credential_id
+        ? { known: true, credentialId: credential.credential_id }
+        : { known: false }
+    },
+    [qc],
+  )
   return useCallback(
-    async (resourceType: BindableResourceType, resourceId: string): Promise<string | null> => {
+    async (
+      resourceType: BindableResourceType,
+      resourceId: string,
+      agentId?: string | null,
+    ): Promise<SharedCredentialLookup> => {
       try {
         const row =
           resourceType === 'tool'
@@ -96,11 +125,17 @@ export function useSharedCredentialOf() {
                 queryFn: () => mcpApi.get(resourceId),
                 staleTime: 0,
               })
-        return row.credential_mode === 'per_user' ? null : row.credential_id
+        return {
+          known: true,
+          credentialId: row.credential_mode === 'per_user' ? null : row.credential_id,
+        }
       } catch {
-        return null
+        if (!agentId) return { known: false }
+        return fromReadiness(resourceType, resourceId, agentId).catch(
+          (): SharedCredentialLookup => ({ known: false }),
+        )
       }
     },
-    [qc],
+    [qc, fromReadiness],
   )
 }

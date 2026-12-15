@@ -67,9 +67,11 @@ export function useConnectionWaitActions(
     status: waitStatus(wait),
   }))
   const [revision, setRevision] = useState(wait.revision)
+  const [refusal, setRefusal] = useState(wait.revision)
   if (wait.revision !== revision) {
     setRevision(wait.revision)
     setStatusEvent((shown) => ({ id: shown.id + 1, status: waitStatus(wait) }))
+    if (wait.status === 'waiting' && wait.lastOutcome === 'unresolved') setRefusal(wait.revision)
   }
   const [canceling, setCanceling] = useState(false)
   const pendingCancel = useRef<Promise<void> | null>(null)
@@ -113,7 +115,7 @@ export function useConnectionWaitActions(
     pendingCancel.current = request
     return request
   }
-  return { active, canceling, statusEvent, check, cancel }
+  return { active, canceling, statusEvent, refusal, check, cancel }
 }
 
 export function ConnectionWaitCard({
@@ -133,10 +135,11 @@ export function ConnectionWaitCard({
   readonly onCancelFallback?: () => void
   readonly className?: string
 }) {
-  const { active, canceling, statusEvent, check, cancel } = useConnectionWaitActions(store, wait, {
-    onCanceled,
-    onCancelFallback,
-  })
+  const { active, canceling, statusEvent, refusal, check, cancel } = useConnectionWaitActions(
+    store,
+    wait,
+    { onCanceled, onCancelFallback },
+  )
   return (
     <ConnectionRequiredCard
       requirements={wait.requirements}
@@ -146,6 +149,7 @@ export function ConnectionWaitCard({
       canContinue={() => stillWaiting(store, wait.waitId)}
       initialStatus={statusEvent.status}
       statusEvent={statusEvent}
+      refusal={refusal}
       onCheck={check}
       onRetry={check}
       onCancel={cancel}

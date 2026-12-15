@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ThreadScope } from '@/components/chat/approval-navigation'
+import { AgentReadinessGate } from '@/components/readiness/agent-readiness-gate'
 import type { ConversationRunInput } from '@/lib/api/conversation-run-inputs'
 import { csrfStore } from '@/lib/auth/csrf'
 import {
@@ -495,6 +496,69 @@ describe('connection wait card (2-7)', () => {
     expect(readiness.get).not.toHaveBeenCalled()
   })
 
+  describe('two items in one wait', () => {
+    const jira = wireRequirement(
+      {},
+      { kind: 'oauth', credential_id: 'cred-2' },
+      { id: 'srv-2', name: 'Jira' },
+    )
+    const both = [confluence, jira]
+
+    async function finishConfluence(api: ReturnType<typeof serve>) {
+      api.waits.set(waitId, restWait({ requirements: both }))
+      api.setInputs([waitingInput()])
+      render(<Harness waits={snapshotWaits({ requirements: both })} composer={fakeComposer()} />)
+      await flush()
+      const shown = card('연결이 필요한 도구가 2개 있어요')
+      const [confluenceRow] = within(shown).getAllByRole('listitem')
+      await click(within(confluenceRow).getByRole('button', { name: 'Confluence 연결하기' }))
+      await flush()
+      completeOAuth()
+      await flush()
+      expect(api.posts()).toEqual([waitPath(waitId) + '/check'])
+      return shown
+    }
+
+    it('counts only the items still open and shows the finished item as done, without its button', async () => {
+      const api = serve()
+      const shown = await finishConfluence(api)
+
+      expect(
+        within(shown).getByRole('heading', { name: '연결이 필요한 도구가 1개 있어요' }),
+      ).toBeVisible()
+      const [confluenceRow, jiraRow] = within(shown).getAllByRole('listitem')
+      expect(confluenceRow).toHaveTextContent('Confluence 연결을 마쳤어요')
+      expect(within(confluenceRow).queryByRole('button')).toBeNull()
+      expect(within(jiraRow).getByRole('button', { name: 'Jira 연결하기' })).toBeEnabled()
+
+      api.waits.set(
+        waitId,
+        restWait({ last_outcome: 'unresolved', check_requested: true, requirements: [jira] }),
+      )
+      await advance(3_000)
+      expect(card('Jira 연결이 필요해요')).toBeVisible()
+    })
+
+    it('offers the button again when the server still finds the finished item unconnected', async () => {
+      const api = serve()
+      const shown = await finishConfluence(api)
+
+      api.waits.set(
+        waitId,
+        restWait({ last_outcome: 'unresolved', check_requested: true, requirements: both }),
+      )
+      await advance(3_000)
+      expect(
+        within(shown).getByRole('heading', { name: '연결이 필요한 도구가 2개 있어요' }),
+      ).toBeVisible()
+      const [confluenceRow] = within(shown).getAllByRole('listitem')
+      expect(confluenceRow).toHaveTextContent('Confluence 연결이 필요해요')
+      expect(
+        within(confluenceRow).getByRole('button', { name: 'Confluence 연결하기' }),
+      ).toBeEnabled()
+    })
+  })
+
   it('says to check again a little later when the server turns down 다시 확인 for too many checks, and the wait stays as it was', async () => {
     const api = serve()
     api.waits.set(waitId, restWait({ last_outcome: 'unresolved', check_requested: true }))
@@ -894,4 +958,71 @@ describe('connection wait card (2-7)', () => {
     expect(api.posts()).toEqual([waitPath(waitId) + '/check', waitPath(waitId) + '/check'])
     expect(submit).not.toHaveBeenCalled()
   })
+})
+
+describe('readiness strip after a connection wait ends', () => {
+  const strip = '필수 항목 1개 연결이 필요해요'
+  const confluenceItem = { kind: 'tool', id: 'tool-1', name: 'Confluence', required: true }
+  const needsOne = {
+    overall: 'needs_connection',
+    items: [{ ...confluenceItem, result: 'connect_by_me' }],
+  }
+  const ready = { overall: 'ready', items: [{ ...confluenceItem, result: 'ready' }] }
+
+  function renderWithStrip() {
+    const api = serve()
+    api.waits.set(waitId, restWait({ last_outcome: 'unresolved' }))
+    api.setInputs([waitingInput()])
+    readiness.get.mockResolvedValue(needsOne)
+    render(
+      <>
+        <AgentReadinessGate agentId="agent-1" conversationId={conversationId} />
+        <Harness waits={snapshotWaits({ lastOutcome: 'unresolved' })} composer={fakeComposer()} />
+      </>,
+    )
+    return api
+  }
+
+  it.each([
+    ['released', { status: 'released', continuation: 'dispatched' }],
+    ['superseded', { status: 'superseded' }],
+  ])(
+    'reads readiness once more when the wait ends as %s, so the strip stops asking to connect',
+    async (_status, ended) => {
+      const api = renderWithStrip()
+      await flush()
+      expect(screen.getByText(strip)).toBeVisible()
+      expect(readiness.get).toHaveBeenCalledOnce()
+
+      readiness.get.mockResolvedValue(ready)
+      api.waits.set(waitId, restWait(ended))
+      await advance(3_000)
+      await advance(1_000)
+      expect(api.count('GET', queuePath)).toBe(2)
+      expect(screen.queryByText(strip)).toBeNull()
+      expect(readiness.get).toHaveBeenCalledTimes(2)
+
+      await advance(600_000)
+      expect(readiness.get).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  it.each([
+    ['canceled', { status: 'canceled', input_text: sentText }],
+    ['expired', { status: 'expired', input_text: sentText }],
+  ])(
+    'leaves readiness as it was when the wait ends as %s, since nothing was connected',
+    async (_status, ended) => {
+      const api = renderWithStrip()
+      await flush()
+      expect(readiness.get).toHaveBeenCalledOnce()
+
+      api.waits.set(waitId, restWait(ended))
+      await advance(3_000)
+      await advance(60_000)
+      expect(api.count('GET', queuePath)).toBe(2)
+      expect(readiness.get).toHaveBeenCalledOnce()
+      expect(screen.getByText(strip)).toBeVisible()
+    },
+  )
 })

@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import type { AssistantRuntime } from '@assistant-ui/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NextIntlClientProvider } from 'next-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -38,19 +38,26 @@ const slack = wireRequirement(
   { kind: 'oauth', credential_id: 'cred-1' },
   { id: 'srv-slack', name: 'Slack' },
 )
-const snapshotWaits = connectionWaitListSchema.parse([
-  {
-    waitId,
-    targetKind: 'checkpoint',
-    status: 'waiting',
-    continuation: null,
-    lastOutcome: null,
-    sourceRunId: interruptedRun,
-    inputId: null,
-    continuationRunId: null,
-    requirements: [slack],
-  },
-])
+const notion = wireRequirement(
+  { reason: 'expired', phase: 'in_run' },
+  { kind: 'oauth', credential_id: 'cred-2' },
+  { id: 'srv-notion', name: 'Notion' },
+)
+const snapshotWaitsOf = (requirements: (typeof slack)[]) =>
+  connectionWaitListSchema.parse([
+    {
+      waitId,
+      targetKind: 'checkpoint',
+      status: 'waiting',
+      continuation: null,
+      lastOutcome: null,
+      sourceRunId: interruptedRun,
+      inputId: null,
+      continuationRunId: null,
+      requirements,
+    },
+  ])
+let served: Record<string, unknown> = {}
 
 type Render = (props: { args: Record<string, unknown>; status: { type: string } }) => ReactNode
 const renderCard = AuthRequiredCard as unknown as Render
@@ -79,9 +86,9 @@ function serve(cancel: () => Response) {
       const method = (init.method ?? 'GET').toUpperCase()
       if (method === 'POST') posts.push(url.pathname)
       if (method === 'POST' && url.pathname === waitPath + '/check')
-        return Response.json(restWait({ status: 'verifying' }), { status: 202 })
+        return Response.json(restWait({ ...served, status: 'verifying' }), { status: 202 })
       if (method === 'POST' && url.pathname === waitPath + '/cancel') return cancel()
-      if (method === 'GET' && url.pathname === waitPath) return Response.json(restWait())
+      if (method === 'GET' && url.pathname === waitPath) return Response.json(restWait(served))
       return Response.json({ detail: 'Unconfigured test endpoint' }, { status: 404 })
     }),
   )
@@ -91,9 +98,11 @@ function serve(cancel: () => Response) {
 function Scope({
   children,
   onClaimedRun,
+  snapshotWaits,
 }: {
   readonly children: ReactNode
   readonly onClaimedRun: (runId: string) => void
+  readonly snapshotWaits: ReturnType<typeof snapshotWaitsOf>
 }) {
   const runtime = useMemo(
     () =>
@@ -116,7 +125,11 @@ function Scope({
   return <ConnectionWaitContext.Provider value={scope}>{children}</ConnectionWaitContext.Provider>
 }
 
-function renderWaiting(cancel: () => Response = () => Response.json(restWait())) {
+function renderWaiting(
+  cancel: () => Response = () => Response.json(restWait()),
+  requirements: (typeof slack)[] = [slack],
+) {
+  served = { requirements }
   const posts = serve(cancel)
   const registerDecision = vi.fn().mockResolvedValue(undefined)
   const onClaimedRun = vi.fn()
@@ -127,19 +140,17 @@ function renderWaiting(cancel: () => Response = () => Response.json(restWait()))
         <HiTLContext.Provider
           value={{ onResumeDecisions: vi.fn(), registerDecision, agentId: 'agent-1' }}
         >
-          <Scope onClaimedRun={onClaimedRun}>
+          <Scope onClaimedRun={onClaimedRun} snapshotWaits={snapshotWaitsOf(requirements)}>
             {renderCard({
               args: {
                 reason: 'auth_needed',
                 attempt: 1,
-                items: [
-                  {
-                    resource_name: 'Slack',
-                    resource_type: 'mcp_server',
-                    fixable_by: 'me',
-                    connection: slack,
-                  },
-                ],
+                items: requirements.map((connection) => ({
+                  resource_name: (connection.resource as { name: string }).name,
+                  resource_type: 'mcp_server',
+                  fixable_by: 'me',
+                  connection,
+                })),
                 hitl_action_index: 0,
                 hitl_total_actions: 1,
                 hitl_interrupt_id: 'int-1',
@@ -182,6 +193,7 @@ beforeEach(() => {
 afterEach(() => {
   open.mockRestore()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
   csrfStore.clear()
 })
 
@@ -237,6 +249,39 @@ describe('in-run connection card with a checkpoint wait (2-7)', () => {
     await user.click(await screen.findByRole('button', { name: '작업 취소' }))
     expect(await screen.findByText('이미 이어서 진행하고 있어요.')).toBeVisible()
     expect(onClaimedRun).toHaveBeenCalledExactlyOnceWith('run-resumed')
+    expect(registerDecision).not.toHaveBeenCalled()
+  })
+})
+
+describe('two items in one checkpoint wait', () => {
+  const flush = () => act(() => vi.advanceTimersByTimeAsync(0))
+  const row = (name: string) => {
+    const found = screen.getAllByRole('listitem').find((item) => item.textContent?.includes(name))
+    if (!found) throw new Error(`No row for ${name}`)
+    return found
+  }
+
+  it('counts only the open item and offers the finished one again when the server still finds it unconnected', async () => {
+    vi.useFakeTimers()
+    const { posts, registerDecision } = renderWaiting(undefined, [slack, notion])
+    await flush()
+    expect(screen.getByRole('heading', { name: '연결이 필요한 도구가 2개 있어요' })).toBeVisible()
+
+    fireEvent.click(within(row('Slack')).getByRole('button'))
+    await flush()
+    completeOAuth()
+    await flush()
+    expect(posts).toEqual([waitPath + '/check'])
+    expect(screen.getByRole('heading', { name: '연결이 필요한 도구가 1개 있어요' })).toBeVisible()
+    expect(row('Slack')).toHaveTextContent('Slack 연결을 마쳤어요')
+    expect(within(row('Slack')).queryByRole('button')).toBeNull()
+    expect(within(row('Notion')).getByRole('button')).toBeEnabled()
+
+    served = { requirements: [slack, notion], last_outcome: 'unresolved', check_requested: true }
+    await act(() => vi.advanceTimersByTimeAsync(3_000))
+    expect(screen.getByRole('heading', { name: '연결이 필요한 도구가 2개 있어요' })).toBeVisible()
+    expect(row('Slack')).not.toHaveTextContent('Slack 연결을 마쳤어요')
+    expect(within(row('Slack')).getByRole('button')).toBeEnabled()
     expect(registerDecision).not.toHaveBeenCalled()
   })
 })

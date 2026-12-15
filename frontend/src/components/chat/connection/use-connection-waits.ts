@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import type { AssistantRuntime } from '@assistant-ui/react'
+import { useQueryClient } from '@tanstack/react-query'
 
 import {
   connectionWaitEnding,
@@ -24,6 +25,7 @@ import {
   type TrackedConnectionWait,
 } from '@/lib/chat/connection-wait-store'
 import type { ServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-contract'
+import { readinessQueryKeys } from '@/lib/query-keys/readiness'
 
 type Runtime = Pick<AssistantRuntime, 'thread'>
 
@@ -55,14 +57,18 @@ export function useConnectionWaits({
   readonly onRunCanceled: () => void
   readonly running: boolean
 }) {
-  const latest = useRef({ runtime, messageQueue, onClaimedRun, onRunCanceled })
+  const queryClient = useQueryClient()
+  const latest = useRef({ runtime, messageQueue, onClaimedRun, onRunCanceled, queryClient })
   useLayoutEffect(() => {
-    latest.current = { runtime, messageQueue, onClaimedRun, onRunCanceled }
-  }, [runtime, messageQueue, onClaimedRun, onRunCanceled])
+    latest.current = { runtime, messageQueue, onClaimedRun, onRunCanceled, queryClient }
+  }, [runtime, messageQueue, onClaimedRun, onRunCanceled, queryClient])
   const store = useMemo(
     () =>
       createConnectionWaitStore(conversationId, () => ({
         onEnded: (wait) => {
+          if (wait.status === 'released' || wait.status === 'superseded') {
+            void latest.current.queryClient.invalidateQueries({ queryKey: readinessQueryKeys.all })
+          }
           if (wait.targetKind !== 'checkpoint') {
             void latest.current.messageQueue.refresh()
           } else if (wait.status === 'canceled') {

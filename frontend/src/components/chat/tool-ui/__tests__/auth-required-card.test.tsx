@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NextIntlClientProvider } from 'next-intl'
 import type { ReactNode } from 'react'
@@ -495,6 +495,73 @@ describe('AuthRequiredCard decisions (1-A10b)', () => {
     } finally {
       open.mockRestore()
     }
+  })
+
+  it('counts only the items still open and shows a finished item as done, without its button', async () => {
+    credentials.list.mockResolvedValue([
+      {
+        id: 'c-9',
+        name: '내 Slack',
+        definition_key: 'http_bearer',
+        status: 'active',
+        is_system: false,
+      },
+    ])
+    const notion = wireRequirement(
+      { phase: 'in_run' },
+      { kind: 'binding', definition_key: 'http_bearer' },
+      { id: 'srv-notion', name: 'Notion' },
+    )
+    const { registerDecision } = renderWith(cardArgs([item(slack), item(notion)]))
+    const [notionRow, slackRow] = screen.getAllByRole('listitem')
+
+    readiness.get.mockResolvedValue(ready('srv-slack'))
+    await userEvent.click(within(slackRow).getByRole('button', { name: 'Slack 연결하기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '내 Slack 연결' }))
+    await waitFor(() => expect(readiness.get).toHaveBeenCalledTimes(1))
+
+    expect(
+      await screen.findByRole('heading', { name: '연결이 필요한 도구가 1개 있어요' }),
+    ).toBeVisible()
+    expect(slackRow).toHaveTextContent('Slack 연결을 마쳤어요')
+    expect(within(slackRow).queryByRole('button')).toBeNull()
+    expect(within(notionRow).getByRole('button', { name: 'Notion 연결하기' })).toBeEnabled()
+    expect(registerDecision).not.toHaveBeenCalled()
+  })
+
+  it('titles an answered card with every item, the same live and after a reload', async () => {
+    credentials.list.mockResolvedValue([
+      {
+        id: 'c-9',
+        name: '내 계정',
+        definition_key: 'http_bearer',
+        status: 'active',
+        is_system: false,
+      },
+    ])
+    const notion = wireRequirement(
+      { phase: 'in_run' },
+      { kind: 'binding', definition_key: 'http_bearer' },
+      { id: 'srv-notion', name: 'Notion' },
+    )
+    const args = cardArgs([item(slack), item(notion)])
+    const { registerDecision } = renderWith(args)
+    const [notionRow, slackRow] = screen.getAllByRole('listitem')
+
+    readiness.get.mockResolvedValue(ready('srv-slack'))
+    await userEvent.click(within(slackRow).getByRole('button', { name: 'Slack 연결하기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '내 계정 연결' }))
+    await screen.findByRole('heading', { name: '연결이 필요한 도구가 1개 있어요' })
+    readiness.get.mockResolvedValue(ready('srv-slack', 'srv-notion'))
+    await userEvent.click(within(notionRow).getByRole('button', { name: 'Notion 연결하기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '내 계정 연결' }))
+    await waitFor(() => expect(registerDecision).toHaveBeenCalledOnce())
+    expect(await screen.findByText(/응답을 보냈어요/)).toBeVisible()
+    expect(screen.getByRole('heading', { name: '연결이 필요한 도구가 2개 있어요' })).toBeVisible()
+
+    cleanup()
+    renderWith(args, {}, (current) => renderCard({ args: current, status: { type: 'complete' } }))
+    expect(screen.getByRole('heading', { name: '연결이 필요한 도구가 2개 있어요' })).toBeVisible()
   })
 
   it('shows the failure and keeps the buttons when the resume fails', async () => {
