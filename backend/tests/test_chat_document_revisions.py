@@ -304,12 +304,12 @@ async def test_chat_can_check_only_its_own_direct_revision_of_pinned_selection(m
 async def test_chat_resume_keeps_selected_document_scope_across_approvals(monkeypatch):
     import uuid
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, MagicMock
 
     from app.services.artifacts import chat_revisions as chat
 
     user, cid = uuid.uuid4(), uuid.uuid4()
-    ctx = SimpleNamespace(user_id=user)
+    ctx = MagicMock(user_id=user)
     ref = {"id": str(uuid.uuid4()), "annotation_scope": [{"page": 3}]}
 
     def row(parent=None):
@@ -329,7 +329,7 @@ async def test_chat_resume_keeps_selected_document_scope_across_approvals(monkey
     monkeypatch.setattr(chat, "private_run_predicate", lambda ctx: True)
     monkeypatch.setattr(chat, "require_private_actor", AsyncMock())
     monkeypatch.setattr(chat.proposals, "destination", AsyncMock())
-    db = SimpleNamespace(scalar=AsyncMock(side_effect=[second, first, original]))
+    db = MagicMock(scalar=AsyncMock(side_effect=[second, first, original]))
     assert await chat.active(db, ctx, cid, second.id) == [ref]
     for invalid in (None, second, row()):
         if invalid is not None and invalid is not second:
