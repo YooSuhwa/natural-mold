@@ -77,6 +77,7 @@ def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
     if root.find(".//{*}tbl//{*}tbl") is not None:
         raise ValueError("Nested table")
     items = []
+    paragraphs = []
     index = 0
     for table, tbl in enumerate(root.findall(".//{*}tbl"), 1):
         position = {}
@@ -114,6 +115,29 @@ def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
                         **position,
                     }
                 )
+            elif addr is not None and len(slots) > 1 and position:
+                nodes = tc.findall("{*}subList/{*}p")
+                for offset, node in enumerate(nodes):
+                    text = node.find("{*}run/{*}t")
+                    if len(nodes) < 2 or len(node) != 1 or len(node[0]) != 1:
+                        continue
+                    if text is None or not plain_text(text):
+                        continue
+                    value = content(text)
+                    if not value.strip() or len(value) > 45:
+                        continue
+                    paragraphs.append(
+                        {
+                            "kind": "cell",
+                            "cell_index": index,
+                            "cell_paragraph": offset,
+                            "table": table,
+                            "row": int(addr.attrib["rowAddr"]) + 1,
+                            "column": int(addr.attrib["colAddr"]) + 1,
+                            "value": value,
+                            **position,
+                        }
+                    )
             index += 1
     controls = [{**field, "index": index + i} for i, field in enumerate(alignments)]
     captions = hangul_text.caption_fields(root, pages, index + len(controls)) if pages else []
@@ -124,7 +148,9 @@ def fields(data: bytes, pages: list[dict] | None = None) -> list[dict]:
     )
     if not prose:
         prose = captions
-    return controls + prose + items
+    start = index + len(controls) + len(prose)
+    extras = [{**f, "index": start + i} for i, f in enumerate(paragraphs)]
+    return controls + prose + items + extras
 
 
 def require_plain_grid(data: bytes, number: int, fields: list[dict]) -> None:
@@ -188,7 +214,12 @@ def check_edit(before: bytes, after: bytes, changes: list[dict]) -> None:
             paragraph = root.findall("{*}p")[edit["paragraph"]]
             text = paragraph.findall("{*}run/{*}t")
         else:
-            text = cells[edit["index"]].findall(".//{*}t")
+            if "cell_paragraph" in edit:
+                cell = cells[edit["cell_index"]]
+                p = cell.findall("{*}subList/{*}p")[edit["cell_paragraph"]]
+                text = p.findall("{*}run/{*}t")
+            else:
+                text = cells[edit["index"]].findall(".//{*}t")
         if len(text) != 1 or content(text[0]) != edit["before"]:
             raise ValueError("Cell changed")
         text[0][:] = []

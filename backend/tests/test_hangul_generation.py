@@ -136,3 +136,33 @@ def test_rich_header_keeps_other_cells_addressable(monkeypatch):
     ]
     with pytest.raises(ValueError, match="Incomplete table"):
         hangul.require_plain_grid(b"", 1, fields)
+
+
+def test_address_single_paragraph_inside_a_layout_cell(monkeypatch):
+    from defusedxml import ElementTree
+
+    xml = (
+        '<s xmlns="urn:test"><p><tbl rowCnt="1" colCnt="2"><tr>'
+        '<tc><cellAddr rowAddr="0" colAddr="0"/><subList><p><run><t>Ⅱ</t></run></p></subList></tc>'
+        '<tc><cellAddr rowAddr="0" colAddr="1"/><subList>'
+        "<p><run><t>예약 인원과<nbSpace/>매출</t></run></p>"
+        "<p><run><t>원래 설명</t></run></p>"
+        "</subList></tc></tr></tbl></p></s>"
+    )
+    monkeypatch.setattr(hangul, "section", lambda data: (ElementTree.fromstring(data), {}))
+    geometry = [{"paragraph": 0, "rows": 1, "columns": 2, "page": 3}]
+    fields = hangul.fields(xml.encode(), geometry)
+    assert fields[0]["index"] == 0
+    assert [f["value"] for f in fields] == ["Ⅱ", "예약 인원과 매출", "원래 설명"]
+    title = fields[1]
+    assert title["page"] == 3
+    assert title["cell_index"] == 1 and title["cell_paragraph"] == 0
+    change = dict(title, before=title["value"], after="예약 실적")
+    revised = xml.replace("예약 인원과<nbSpace/>매출", "예약 실적")
+    hangul.check_edit(xml.encode(), revised.encode(), [change])
+    with pytest.raises(ValueError, match="Out of scope"):
+        hangul.check_edit(
+            xml.encode(), revised.replace("원래 설명", "다른 설명").encode(), [change]
+        )
+    complex_cell = xml.replace("원래 설명", "다른<ctrl/>내용")
+    assert all(f["value"] != "다른내용" for f in hangul.fields(complex_cell.encode(), geometry))

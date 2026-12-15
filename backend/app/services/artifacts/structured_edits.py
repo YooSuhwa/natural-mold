@@ -121,6 +121,10 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
             or len(change.after) > field["limit"]
         ):
             raise HTTPException(422, "INVALID_REPORT_PARAGRAPH")
+        if "cell_paragraph" in field and (
+            not change.after.strip() or len(change.after) > len(change.before)
+        ):
+            raise HTTPException(422, "CELL_TOO_LONG")
         if field["kind"] == "cell" and len(change.after) > 45:
             raise HTTPException(422, "CELL_TOO_LONG")
     changes = [c.model_dump(exclude_none=True) for c in body.changes]
@@ -148,7 +152,11 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
             return result
         for change in changes:
             field = indexed[change["index"]]
-            if field["kind"] == "alignment":
+            if "cell_paragraph" in field:
+                change.update(
+                    cell_index=field["cell_index"], cell_paragraph=field["cell_paragraph"]
+                )
+            elif field["kind"] == "alignment":
                 change.update(kind="alignment", table=field["table"])
             elif field["kind"] == "paragraph":
                 change.update(kind="paragraph", paragraph=field["paragraph"], page=field["page"])

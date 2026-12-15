@@ -41,7 +41,14 @@ def edit(changes):
                 if len(p) != 1 or len(p[0]) != 1:
                     raise ValueError("Unsupported paragraph")
             else:
-                target = cells[change["index"]].findall(".//{*}t")
+                if "cell_paragraph" in change:
+                    cell = cells[change["cell_index"]]
+                    p = cell.findall("{*}subList/{*}p")[change["cell_paragraph"]]
+                    if len(p) != 1 or len(p[0]) != 1:
+                        raise ValueError("Unsupported cell paragraph")
+                    target = p.findall("{*}run/{*}t")
+                else:
+                    target = cells[change["index"]].findall(".//{*}t")
             if len(target) != 1:
                 raise ValueError("Incorrect target")
             before = target[0].text or ""
