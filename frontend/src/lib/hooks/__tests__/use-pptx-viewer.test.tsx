@@ -16,8 +16,13 @@ function Deck({ bytes }: { bytes: ArrayBuffer }) {
   return (
     <>
       <iframe title="test" ref={frameRef} />
-      <canvas ref={canvasRef} />
-      <button disabled={isRendering} onClick={() => void goToSlide(6)}>
+      <canvas role="img" aria-label="발표 자료" ref={canvasRef} />
+      <button
+        type="button"
+        aria-label="7장으로 이동"
+        disabled={isRendering}
+        onClick={() => void goToSlide(6)}
+      >
         {slideIndex + 1} / {slideCount}
       </button>
     </>
