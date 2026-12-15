@@ -63,6 +63,18 @@ spec_lock.md에는 '## pptx_structure'와 다음 줄 '- mode: flat'을 둡니다
       str(project), '-o', os.environ['OUTPUT'], '--native-objects', '--no-embed-fonts'],check=True)
 제목은 편집 가능한 한 줄짜리 text로, 사진은 가로세로 비율을 지켜 알맞게 잘라 쓰세요.
 차트 값 축 레이블은 show_value_axis_labels를 사용합니다. axes 인자는 지원하지 않습니다.
+기본 세로 막대는 아래 SVG 그룹만으로 차트와 내장 통합 문서가 만들어집니다.
+<g id="compare" data-pptx-native="chart">
+<metadata data-pptx-native="chart">
+{"x":190,"y":164,"width":900,"height":444,"type":"column","categories":["서부","동부"],
+"series":[{"name":"승객","values":[122,209]}],"show_value_axis_labels":true}
+</metadata>
+<rect x="375" y="364" width="180" height="244" fill="#6D39DF"/>
+<rect x="685" y="190" width="180" height="418" fill="#4E4862"/>
+</g>
+예시의 이름과 값은 모두 실제 자료로 바꾸고 미리보기 막대도 그 값에 맞추세요.
+다른 차트나 특수 옵션이 필요할 때만 references/native-objects.md를 참고합니다.
+먼저 공통부를 초안으로 남기고 각 장을 짧게 나누어 직전 base로 이어서 작성하세요.
 원본 사진을 입력에서 읽고 JPEG로 최적화하세요. 표와 차트 데이터는 최신 저장본과 대조합니다.""",
 }
 

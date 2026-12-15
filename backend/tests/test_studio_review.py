@@ -301,3 +301,20 @@ async def test_repeated_draft_edits_reach_sdk_once_per_path():
     req = SimpleNamespace(tool_call=saved.tool_calls[0], state={"messages": [saved]})
     response = await SavedDocumentMiddleware(tools).awrap_tool_call(req, edit)
     assert isinstance(response, ToolMessage) and "다시 요청" in str(response.content)
+
+
+def test_presentation_guide_includes_a_small_runnable_native_chart_schema():
+    import json
+    import re
+
+    from app.services.document_studio.originals import runtime_guide
+
+    guide = runtime_guide("pptx")
+    marker = re.search(r'<metadata data-pptx-native="chart">([^<]+)</metadata>', guide)
+    assert marker
+    spec = json.loads(marker[1])
+    assert spec["type"] == "column"
+    assert spec["show_value_axis_labels"] is True
+    assert len(spec["series"][0]["values"]) == len(spec["categories"]) == 2
+    assert all(spec[k] > 0 for k in ("width", "height"))
+    assert "--native-objects" in guide and "base" in guide
