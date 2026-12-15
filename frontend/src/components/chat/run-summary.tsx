@@ -83,10 +83,25 @@ function liveActivityText(
   return labels[activity.kind] ?? name
 }
 
+function ObservedWait({ nowMs }: { nowMs: number }) {
+  const t = useTranslations('chat.activity')
+  const [firstSeen] = useState(() => Date.now())
+  const wait = nowMs - firstSeen
+  if (wait < 30_000) return null
+  return (
+    <span className="inline-flex items-center gap-1 tabular-nums" aria-live="off">
+      <Clock3Icon className="size-3.5" aria-hidden />
+      {t('observedWait', { duration: formatRunDuration(wait, t) ?? '' })}
+    </span>
+  )
+}
+
 export function RunSummaryPanel({
   actor,
   summary,
+  nowMs,
 }: {
+  readonly nowMs?: number
   readonly actor?: string
   readonly summary: RunSummary
 }) {
@@ -148,6 +163,9 @@ export function RunSummaryPanel({
       data-testid="run-summary"
     >
       <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs text-muted-foreground">
+        {currentActivity && summary.elapsedMs === null && nowMs !== undefined ? (
+          <ObservedWait key={JSON.stringify([summary.runId, currentActivity.key])} nowMs={nowMs} />
+        ) : null}
         {elapsed && (
           <span className="inline-flex items-center gap-1 tabular-nums">
             <Clock3Icon className="size-3.5" aria-hidden />
@@ -182,7 +200,9 @@ export function RunSummaryPanel({
           currentActivity &&
           !['interrupt', 'error', 'reconnecting'].includes(currentActivity.kind) && (
             <span aria-live="off">
-              {t('sinceActivity', { duration: formatRunDuration(idleMs, t) ?? '' })}
+              {t('sinceActivity', {
+                duration: formatRunDuration(idleMs, t) ?? '',
+              })}
             </span>
           )}
         {hasDetails && (

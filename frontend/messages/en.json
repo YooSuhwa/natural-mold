@@ -4155,6 +4155,7 @@
       "hideDetails": "Hide activity",
       "history": "Activity history",
       "truncated": "Some earlier activity was omitted.",
+      "observedWait": "Waiting for {duration}",
       "modelResponse": "Model response",
       "activityElapsed": "At {value}",
       "sinceActivity": "Last activity started {duration} ago."

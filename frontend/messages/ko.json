@@ -4155,6 +4155,7 @@
       "hideDetails": "활동 닫기",
       "history": "활동 내역",
       "truncated": "이전 활동 일부가 생략되었습니다.",
+      "observedWait": "대기 {duration}",
       "modelResponse": "모델 응답",
       "activityElapsed": "실행 후 {value}",
       "sinceActivity": "마지막 활동이 시작된 지 {duration} 지났어요."
