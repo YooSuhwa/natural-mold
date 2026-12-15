@@ -1,5 +1,5 @@
-import { CanvasTexture, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Vector3 } from "three";
-import { dressPost } from "./courier";
+import { CanvasTexture, Group, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3 } from "three";
+import { dispatchPostWidth, dressPost } from "./courier";
 import { honey, oak } from "./furniture";
 import type { ModelKit } from "./model";
 import type { OfficeSkin } from "./office-skin";
@@ -69,7 +69,6 @@ export function receptionMail(kit: ModelKit, desk: Group) {
   const screen = plaque(tally, 0.48, 0.143, 0, 0.107, 0.047);
   const trayLabel = plaque(tray, 0.43, 0.071, 0, 0.052, 0.187);
   const slots = new Map<string, {
-    anchor: Group;
     letter: Group;
     letterWidth: number;
     label: ReturnType<typeof plaque>;
@@ -119,8 +118,7 @@ export function receptionMail(kit: ModelKit, desk: Group) {
         const letterWidth = Math.min(w * 0.72, h * 1.08);
         dressPost(kit, letter, skin, letterWidth);
         letter.visible = false;
-        const anchor = kit.group(slot, 0, h * 0.69, 0.206);
-        slots.set(employee.id, { anchor, letter, letterWidth, label, employee, count: 0 });
+        slots.set(employee.id, { letter, letterWidth, label, employee, count: 0 });
       }
     },
     setCounts(pending: number, assigned: ReadonlyMap<string, number>, label: string, shared: string) {
@@ -143,7 +141,13 @@ export function receptionMail(kit: ModelKit, desk: Group) {
       }
     },
     pickupPoint(id: string) {
-      return slots.get(id)?.anchor.getWorldPosition(new Vector3());
+      const slot = slots.get(id);
+      if (!slot) return;
+      return {
+        position: slot.letter.getWorldPosition(new Vector3()),
+        orientation: slot.letter.getWorldQuaternion(new Quaternion()),
+        scale: slot.letterWidth / dispatchPostWidth,
+      };
     },
     dispose() {
       for (const { label } of slots.values()) label.dispose();

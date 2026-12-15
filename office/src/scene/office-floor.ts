@@ -33,6 +33,7 @@ export function officeFloor(room: ReturnType<typeof createRoom>) {
     boxes.push({ left: limits.left, right: -14, back, front });
   const desks = room.workstations.map((desk, i) => {
     const [table, chair] = desk.footprint().map(bounds);
+    chair.back -= 0.49;
     boxes.push(table, chair);
     return {
       id: "desk-" + i,
@@ -49,6 +50,8 @@ export function officeFloor(room: ReturnType<typeof createRoom>) {
       0.68,
       (chair.back + chair.front) / 2,
     );
+    if (i % 2 === 0) chair.back -= 0.49;
+    else chair.front += 0.49;
     const approach = use.clone();
     approach.x += i < 2 ? -1.47 : 1.47;
     return { id: "meeting-" + i, chair, use, approach };

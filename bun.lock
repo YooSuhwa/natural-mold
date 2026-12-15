@@ -122,6 +122,8 @@
         "@tanstack/react-router": "^1.170.46",
         "react": "19.3.1",
         "react-dom": "19.3.1",
+        "react-markdown": "^10.1.0",
+        "remark-gfm": "^4.0.1",
         "three": "0.187.0",
         "use-intl": "^4",
       },

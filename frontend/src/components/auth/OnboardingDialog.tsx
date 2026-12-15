@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { useSession } from '@/lib/auth/session'
 import { dismissOnboarding, isOnboardingDismissed } from '@/lib/auth/session-flags'
+import { useCredentials } from '@/lib/hooks/use-credentials'
+import { filterLlmCredentials } from '@/lib/utils/credential-resolution'
 import { useSuperUserWelcomeToast } from './use-super-user-welcome-toast'
 import type { User } from '@/lib/types/user'
 
@@ -31,7 +33,11 @@ function OnboardingDialogInner({ user }: { user: User }) {
   const initialOpen = useMemo(() => shouldShow(user), [user])
   const [open, setOpen] = useState(initialOpen)
 
+  const credentials = useCredentials(open)
   useSuperUserWelcomeToast(user)
+
+  if (!open || !credentials.isSuccess) return null
+  if (filterLlmCredentials(credentials.data).some((key) => key.status === 'active')) return null
 
   function dismiss() {
     dismissOnboarding()

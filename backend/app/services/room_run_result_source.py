@@ -9,6 +9,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
+from app.authz.org_context import OrgContext
 from app.authz.room_physical_source import matches_room_source
 from app.conversation_gate.decisions import GateRejected
 from app.guardrails.pinning import admission_policy_for_run
@@ -20,6 +21,7 @@ from app.models.room_work_execution import RoomAssignmentRun, RoomExecutionBindi
 from app.services.ag_ui_journal import JournalEntry, read_journal_page
 from app.services.conversation_history_secrets import collect_strict_history_secrets
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
+from app.services.room_plan_result import PlanTrace
 
 _USAGE_FIELDS = frozenset({"metadata", "response_metadata", "usage_metadata"})
 
@@ -30,6 +32,7 @@ class RoomRunResultSource:
     ordinal: int
     frame: int
     body: str = field(repr=False)
+    requires_review: bool = False
 
 
 @dataclass(slots=True)
@@ -189,7 +192,7 @@ def room_run_source_query(
 
 
 async def load_room_run_result_source(
-    db: AsyncSession, *, run_id: UUID, assignment_id: UUID
+    db: AsyncSession, *, run_id: UUID, assignment_id: UUID, actor: OrgContext | None = None
 ) -> RoomRunResultSource | None:
     """Return only the exact completed Room run's final, owner-redacted assistant text.
 
@@ -216,6 +219,8 @@ async def load_room_run_result_source(
     if calls is None:
         return None
     answer = _Answer(run_id=run_id, calls=calls)
+    direct = True
+    plan = PlanTrace() if actor is not None and not calls else None
     after = 0
     generation = None
     horizon = None
@@ -231,20 +236,34 @@ async def load_room_run_result_source(
             or (horizon is not None and page.high_water != horizon)
             or page.trace_status != "completed"
             or not page.entries
-            or not all(answer.accept(entry, version) for entry in page.entries)
         ):
             return None
+        for entry in page.entries:
+            direct = direct and answer.accept(entry, version)
+            if plan is not None and not plan.accept(entry, version):
+                plan = None
+            if not direct and plan is None:
+                return None
         generation, horizon = page.generation, page.high_water
         after = page.entries[-1].ordinal
         if not page.has_more:
             break
-    if not answer.completed:
+    review = False
+    if direct and answer.completed:
+        text = "".join(answer.parts)
+        ordinal, frame = answer.ordinal, answer.frame
+    elif plan is not None and actor is not None:
+        turn = await plan.verified_turn(db, actor, conversation, run_id)
+        if turn is None:
+            return None
+        text, ordinal, frame = turn.text, turn.ordinal, turn.frame
+        review = turn.call is not None
+    else:
         return None
-    text = "".join(answer.parts)
     if not text.strip():
         return None
     secrets = await collect_strict_history_secrets(db, conversation.agent_id, conversation.id)
     safe = project_and_redact_protocol_data("messages", text, secret_values=secrets)
     if not isinstance(safe, str) or not safe.strip():
         return None
-    return RoomRunResultSource(UUID(generation), answer.ordinal, answer.frame, safe)
+    return RoomRunResultSource(UUID(generation), ordinal, frame, safe, requires_review=review)

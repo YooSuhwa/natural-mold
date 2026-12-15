@@ -221,6 +221,35 @@ async def test_queue_byte_age_count_and_only_adjacent_intermediate_status_coales
         assert not len(queue)
 
 
+async def test_waiting_producer_resumes_on_last_entry_and_closes_on_revocation_or_age() -> None:
+    now = [0.0]
+    errors: list[str] = []
+    queue = RoomOutboundQueue[bytes](errors.append, max_age=3, clock=lambda: now[0])
+    await queue.wait_empty()
+    queue.put(b"first", size=5)
+    queue.put(b"second", size=6)
+    waiter = asyncio.create_task(queue.wait_empty())
+    await asyncio.sleep(0)
+    assert not waiter.done() and await queue.get() == b"first"
+    await asyncio.sleep(0)
+    assert not waiter.done() and await queue.get() == b"second"
+    await asyncio.wait_for(waiter, 1)
+    for reason in ("DENIED", "ROOM_STREAM_OVERFLOW"):
+        queue = RoomOutboundQueue[bytes](errors.append, max_age=3, clock=lambda: now[0])
+        queue.put(b"private", size=7)
+        pending = asyncio.create_task(queue.wait_empty())
+        await asyncio.sleep(0)
+        if reason == "DENIED":
+            queue.close(reason)
+        else:
+            now[0] += 3
+            queue.check_age()
+        with pytest.raises(RoomStreamClosed, match=reason):
+            await asyncio.wait_for(pending, 1)
+        assert not len(queue) and not queue.queued_bytes
+    assert errors == ["ROOM_STREAM_OVERFLOW"]
+
+
 async def test_opening_and_authenticated_limits_release_on_timeout_and_cancellation() -> None:
     slots = RoomStreamCapacity(opening=1, admitted=2, wait_seconds=0.05, per_actor=1, per_tenant=2)
 

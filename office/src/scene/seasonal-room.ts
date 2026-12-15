@@ -1,6 +1,7 @@
 import * as T from "three";
 import type { ModelKit } from "./model";
 import type { OfficeSkin } from "./office-skin";
+import { gardenCenter, gardenEnd } from "./conservatory";
 import { reindeerRelief, santaRelief, wallBats } from "./seasonal-trim";
 import { seasonalTables, type SeasonalTableAnchors } from "./seasonal-tables";
 
@@ -205,18 +206,98 @@ function wallLantern(k: ModelKit, parent: T.Group, x: number, y: number, z: numb
   }
 }
 
+function holidayBorders(k: ModelKit, group: T.Group, winter: boolean) {
+  const textile = k.surface(winter ? "winter-weave" : "harvest-weave", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1024;
+    canvas.height = 768;
+    const c = canvas.getContext("2d")!;
+    c.strokeStyle = winter ? "#ebcd88" : "#ffa552";
+    c.lineWidth = 4;
+    for (const inset of [14, 21, 49]) c.strokeRect(inset, inset, 1024 - inset * 2, 768 - inset * 2);
+    for (let edge = 0; edge < 4; edge++) {
+      const length = edge % 2 ? 768 : 1024;
+      c.save();
+      c.translate(edge === 1 || edge === 2 ? 1024 : 0, edge > 1 ? 768 : 0);
+      c.rotate(edge * Math.PI / 2);
+      for (let x = 64; x < length - 32; x += 32) {
+        c.save();
+        c.translate(x, 35);
+        c.rotate(Math.PI / 4);
+        c.fillStyle = x % 64 ? winter ? "#eee5c2" : "#ffe2a8" : winter ? "#c7413b" : "#ed7f33";
+        c.fillRect(-7, -7, 14, 14);
+        c.restore();
+      }
+      c.restore();
+    }
+    const map = new T.CanvasTexture(canvas);
+    map.colorSpace = T.SRGBColorSpace;
+    map.anisotropy = 4;
+    return new T.MeshStandardMaterial({ map, transparent: true, depthWrite: false });
+  });
+  for (const [x, y, z, w, d] of [[-3.7, 0.079, -1.32, 11.8, 8.75], [6.3, 0.049, -4, 6.6, 5.7], [7, 0.079, 5.35, 7, 4.6]]) {
+    const patch = k.shape(group, "rug-border", () => new T.PlaneGeometry(1, 1), "#fff", x, y, z);
+    patch.rotation.x = -Math.PI / 2;
+    patch.scale.set(w, d, 1);
+    patch.material = textile;
+    patch.castShadow = false;
+  }
+}
+
+function littleGhost(k: ModelKit, parent: T.Group) {
+  const ivory = "#fff2d9";
+  k.oval(parent, ivory, 0.23, 0.275, 0.18, 0, 0, 0);
+  for (const side of [-1, 1]) {
+    k.oval(parent, "#412c52", 0.024, 0.041, 0.016, side * 0.081, 0.02, 0.166);
+    k.oval(parent, "#ffb583", 0.035, 0.016, 0.019, side * 0.127, -0.04, 0.143);
+    k.oval(parent, ivory, 0.097, 0.06, 0.059, side * 0.21, -0.012, 0).rotation.z = side * 0.48;
+  }
+  for (let i = -1; i <= 1; i++) k.oval(parent, ivory, 0.085, 0.104, 0.096, i * 0.146, -0.176, 0.03);
+  k.oval(parent, "#644050", 0.026, 0.03, 0.018, 0, -0.03, 0.176);
+}
+
 interface SeasonalAnchors {
   root: T.Group;
   back: T.Group;
   west: T.Group;
+  greenhouse: T.Group;
   cornerPlant: T.Group;
   tables: SeasonalTableAnchors;
+  desks: T.Group[];
 }
 
-export function seasonalRoom(k: ModelKit, { root, back, west, cornerPlant, tables }: SeasonalAnchors) {
+function dressConservatory(k: ModelKit, greenhouse: T.Group, winter: boolean, pendants: T.Group[]) {
+  const trim = k.group(greenhouse, gardenCenter, 2.69, gardenEnd + 0.14);
+  trim.name = winter ? "winter-conservatory" : "harvest-conservatory";
+  trim.userData.officeDecoration = true;
+  for (const side of [-1, 1]) {
+    const strand = k.group(trim, side * 1.2, 0, 0);
+    garland(k, strand, 0, 0, 0, 1.8, winter ? christmasLights : halloweenLights, !winter);
+    const hanger = k.group(trim, side * 1.78, -0.07, 0.09);
+    cord(k, hanger, new T.Vector3(), new T.Vector3(0, -0.61, 0), "#bc945f", 0.012);
+    const charm = k.group(hanger, 0, -0.71, 0);
+    if (winter) {
+      k.cylinder(charm, "#d0a34f", 0.10, 0.21, 0.28, 0, 0, 0);
+      k.cylinder(charm, "#ffda74", 0.224, 0.231, 0.042, 0, -0.13, 0);
+      bulb(k, charm, "#ffcf79", 0, -0.182, 0, 0.074);
+      for (const sign of [-1, 1])
+        k.oval(charm, "#c83d45", 0.134, 0.067, 0.064, sign * 0.097, 0.144, 0.06).rotation.z = sign * 0.38;
+    } else {
+      littleGhost(k, charm);
+      pumpkin(k, trim, side * 1.77, -2.06, 0.025, 0.54, "#d87730");
+    }
+    pendants.push(hanger);
+  }
+  if (winter) wreath(k, trim, 0, 0.045, 0.047, 0.84);
+  else wallBats(k, trim, 0, 0.41, 0.035);
+  return trim;
+}
+
+export function seasonalRoom(k: ModelKit, { root, back, west, greenhouse, cornerPlant, tables, desks }: SeasonalAnchors) {
   let selected: OfficeSkin = "default";
   let treeLights: ReturnType<typeof tree> | undefined;
   let elapsed = 0;
+  const pendants: T.Group[] = [];
   const decorations = new Map<Exclude<OfficeSkin, "default">, T.Group[]>();
   function setSkin(skin: OfficeSkin) {
     if (selected === skin) return;
@@ -261,6 +342,59 @@ export function seasonalRoom(k: ModelKit, { root, back, west, cornerPlant, table
         garland(k, wall, 4.5, 3.26, 0.41, 6.1, halloweenLights, true);
         garland(k, side, 4.95, 3.28, 0.41, 5.7, halloweenLights, true);
       }
+      const winter = skin === "christmas";
+      const borders = k.group(root);
+      groups.push(borders, dressConservatory(k, greenhouse, winter, pendants));
+      for (const side of [false, true]) {
+        const edge = k.group(borders, side ? 14.01 : 0, -0.19, side ? 0 : 9.01);
+        if (side) edge.rotation.y = Math.PI / 2;
+        const span = side ? 18 : 28;
+        k.box(edge, winter ? "#9f3040" : "#482351", span, 0.255, 0.035, 0, 0, 0);
+        for (const y of [-0.094, 0.094])
+          k.box(edge, winter ? "#ffd684" : "#fc973d", span, 0.021, 0.045, 0, y, 0);
+      }
+      holidayBorders(k, borders, winter);
+      for (const [parent, center, width] of [[wall, 0, 28], [side, 4.95, 8], [side, -2.76, 3.5]] as const) {
+        k.box(parent, winter ? "#315543" : "#412649", width, 0.21, 0.21, center, 3.48, 0.14);
+        k.box(parent, winter ? "#fff5e8" : "#e58034", width, 0.085, 0.27, center, 3.61, 0.14);
+      }
+      for (const [index, x] of [-12.3, -9.7, -6.6, -3.25, -0.25, 2.6, 5.85, 8.1, 11.36].entries()) {
+        const cordHeight = index % 2 ? 0.46 : 0.73;
+        const mobile = k.group(wall, x, 3.49, 0.46);
+        const ornament = k.group(mobile, 0, -cordHeight, 0);
+        k.cylinder(mobile, "#c59762", 0.013, 0.013, cordHeight, 0, -cordHeight / 2, 0);
+        if (!winter) {
+          if (index % 2) wallBats(k, ornament, 0, 0, 0);
+          else littleGhost(k, ornament);
+        } else if (index % 2) {
+          const sock = k.group(ornament);
+          sock.rotation.z = -0.3;
+          k.box(sock, "#af2e3d", 0.27, 0.44, 0.135, 0, -0.04, 0, 0.064);
+          k.box(sock, "#fff2d5", 0.34, 0.14, 0.17, 0, 0.17, 0);
+          k.oval(sock, "#c7323f", 0.235, 0.121, 0.09, 0.1, -0.214, 0);
+        } else {
+          const light = k.shape(ornament, "office-holiday-star", star, "#edbf59", 0, 0, 0);
+          light.material = k.surface("star-pendant", () =>
+            new T.MeshStandardMaterial({ color: "#ffd781", emissive: "#ffad38", emissiveIntensity: 0.72 }));
+        }
+        pendants.push(mobile);
+      }
+      for (const desk of desks) {
+        const ribbon = k.group(desk, 0, 1.13, 0.6);
+        groups.push(ribbon);
+        k.box(ribbon, winter ? "#ad303e" : "#4c3159", 2.44, 0.135, 0.021, 0, 0, 0);
+        k.box(ribbon, winter ? "#efc66b" : "#f3a042", 2.44, 0.022, 0.026, 0, 0, 0.004);
+        if (winter) {
+          for (const side of [-1, 1]) {
+            k.oval(ribbon, "#c83641", 0.17, 0.097, 0.058, side * 0.131, 0.013, 0.04).rotation.z = side * 0.25;
+          }
+          k.oval(ribbon, "#ffc260", 0.069, 0.067, 0.061, 0, 0.01, 0.085);
+        } else {
+          const charm = k.group(ribbon, 0, -0.01, 0.095);
+          charm.scale.setScalar(0.48);
+          littleGhost(k, charm);
+        }
+      }
       groups.push(...seasonalTables(k, tables, skin));
       decorations.set(skin, groups);
     }
@@ -269,8 +403,22 @@ export function seasonalRoom(k: ModelKit, { root, back, west, cornerPlant, table
   return {
     setSkin,
     tick(delta: number, reducedMotion: boolean) {
-      if (!treeLights || selected !== "christmas") return;
+      if (selected === "default") return;
       if (!reducedMotion) elapsed += delta;
+      for (const [i, group] of pendants.entries()) {
+        if (group.parent?.visible)
+          group.rotation.z = reducedMotion ? 0 : Math.sin(elapsed * 1.41 + i * 2.2) * 0.075;
+      }
+      if (selected === "halloween") {
+        halloweenLights.bulbs.forEach((color, index) => {
+          const material = k.surface("seasonal-bulb-" + color, () =>
+            new T.MeshStandardMaterial({ color, emissive: color, roughness: 0.32 }));
+          material.emissiveIntensity = reducedMotion ? 0.52 :
+            0.57 + 0.17 * Math.sin(elapsed * 2.8 + index * 2) + 0.038 * Math.sin(elapsed * 7.4);
+        });
+        return;
+      }
+      if (!treeLights) return;
       for (const [index, lamp] of treeLights.lights.entries()) {
         const sweep = reducedMotion ? 0.53 : (1 + Math.sin(elapsed * (1.8 + index * 0.37) + index * 2.17)) / 2;
         lamp.emissiveIntensity = 0.32 + sweep * 1.25;

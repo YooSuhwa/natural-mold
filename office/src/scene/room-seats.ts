@@ -9,7 +9,7 @@ type SuspendedLayout = {
   seats: { key: bigint; slot: number; idleRank: number | null }[];
 };
 
-function seatKey(seed: bigint, id: string): bigint {
+export function layoutKey(seed: bigint, id: string): bigint {
   let key = seed;
   for (let i = 0; i < id.length; i++)
     key = BigInt.asUintN(64, (key ^ BigInt(id.charCodeAt(i))) * 1099511628211n);
@@ -127,7 +127,7 @@ export class RoomSeats {
       if (id === null) continue;
       const since = this.idleSince.get(id);
       seats.push({
-        key: seatKey(seed, id),
+        key: layoutKey(seed, id),
         slot,
         idleRank: since === undefined ? null : idleOrder.indexOf(since),
       });
@@ -143,7 +143,7 @@ export class RoomSeats {
     this.suspended = null;
     const authorized = new Map<bigint, string | null>();
     for (const id of members) {
-      const key = seatKey(layout.seed, id);
+      const key = layoutKey(layout.seed, id);
       authorized.set(key, authorized.has(key) ? null : id);
     }
     for (const { key, slot, idleRank } of layout.seats) {

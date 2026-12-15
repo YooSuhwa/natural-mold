@@ -594,6 +594,9 @@ export function createWardrobe(kit, body) {
         replace(slots.hand, app.hand, object);
       }
     },
+    sway(angle) {
+      slots.top.rotation.z = angle;
+    },
     setHandOccupied(occupied) {
       slots.hand.visible = !occupied;
     },

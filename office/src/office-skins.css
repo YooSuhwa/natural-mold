@@ -1,0 +1,193 @@
+.real-office[data-office-skin="christmas"] {
+  --office-emblem: url("./skin-christmas.svg");
+  --office-night: #104237;
+  --office-band: #21634e;
+  --office-trim: #ffda92;
+  --office-ribbon: #ac2f3c;
+  --office-ribbon-ink: #fff9e8;
+  --office-fringe: repeating-linear-gradient(115deg, #cb4450 0 8px, #fff4db 8px 14px, #32785c 14px 21px, #fff4db 21px 27px);
+  --office-ui-ink: #213f36;
+  --office-ui-muted: #526659;
+  --office-ui-paper: #eff6eb;
+  --office-ui-sheet: #fffdf4;
+  --office-ui-line: #a9bfa9;
+  --office-ui-mint: #cfead6;
+  --office-ui-forest: #16533e;
+}
+
+.real-office[data-office-skin="halloween"] {
+  --office-emblem: url("./skin-halloween.svg");
+  --office-night: #2b1e43;
+  --office-band: #52366b;
+  --office-trim: #ffc878;
+  --office-ribbon: #ffb25e;
+  --office-ribbon-ink: #341f3e;
+  --office-fringe: repeating-linear-gradient(115deg, #ffb660 0 9px, #432858 9px 15px, #ac8adc 15px 22px, #432858 22px 28px);
+  --office-ui-ink: #392646;
+  --office-ui-muted: #65516e;
+  --office-ui-paper: #f2e9fc;
+  --office-ui-sheet: #fffbf4;
+  --office-ui-line: #c5afd1;
+  --office-ui-mint: #e5d5f8;
+  --office-ui-forest: #603478;
+}
+
+.real-office[data-office-skin] {
+  --office-window-ink: var(--office-ui-ink);
+  --office-window-paper: var(--office-ui-paper);
+  --office-window-sheet: var(--office-ui-sheet);
+  --office-window-line: var(--office-night);
+  --office-window-shadow: var(--office-night);
+  --office-window-depth: 0 2px 0 var(--office-trim), 0 5px 0 var(--office-night), 0 10px 23px #1c112448;
+  --office-heading: var(--office-fringe) left top / 100% 4px no-repeat,
+    linear-gradient(110deg, var(--office-night), var(--office-band));
+  --moldy-surface-raised: var(--office-ui-sheet);
+  --card: var(--office-ui-sheet);
+  --input: var(--office-ui-line);
+  --accent: var(--office-ui-mint);
+  --accent-foreground: var(--office-ui-ink);
+  --ring: var(--office-ui-forest);
+  --foreground: var(--office-ui-ink);
+  --muted-foreground: var(--office-ui-muted);
+  --primary-strong-text: var(--office-ui-forest);
+  --primary-strong: var(--office-ui-forest);
+  --border: var(--office-ui-line);
+  color-scheme: light;
+}
+
+[data-office-skin] .office-paper { --office-paper-rule: var(--office-ui-line); }
+[data-office-skin] .office-room-console,
+[data-office-skin] .work-inbox-inner > header,
+[data-office-skin] .office-chat-history header,
+[data-office-skin] .office-room-news:has(.office-news-title[aria-expanded="true"]) header,
+[data-office-skin] .appearance-side .appearance-heading,
+.real-office[data-office-skin] .office-paper > .office-paper-heading {
+  background: var(--office-heading);
+  color: #fff9ea;
+}
+[data-office-skin] .office-room-console { padding-top: .67rem; }
+[data-office-skin] .office-chat-toolbar::before {
+  content: "";
+  order: 1;
+  height: 2.15rem;
+  flex: 1 1 0;
+  background: var(--office-emblem) center / contain no-repeat;
+  pointer-events: none;
+}
+[data-office-skin] .office-chat-history-controls { order: 2; }
+[data-office-skin] .office-chat-history,
+[data-office-skin] .office-chat-picker,
+[data-office-skin] .office-chat-input,
+[data-office-skin] .office-chat-aggregate select { color: var(--office-ui-ink); }
+[data-office-skin] .office-chat-history time,
+[data-office-skin] .office-chat-status,
+[data-office-skin] .office-paper-heading :is(p, .office-paper-close),
+[data-office-skin] .office-paper-heading .real-person-meta,
+[data-office-skin] .appearance-heading .appearance-x,
+[data-office-skin] .office-decision-title h2 { color: #fff9ea; }
+[data-office-skin] .office-paper-heading .office-paper-close { background: #ffffff18; }
+[data-office-skin] .office-paper-heading .office-paper-close:hover { background: #ffffff36; }
+[data-office-skin] .office-chat-routing,
+[data-office-skin] .office-room-news header [role="group"],
+[data-office-skin] .office-staff-tabs [role="tab"]:not([aria-selected="true"]) {
+  background: var(--office-ui-mint);
+  color: var(--office-ui-ink);
+}
+[data-office-skin] .office-chat-routing button,
+[data-office-skin] .office-room-news header [role="group"] button { color: var(--office-ui-ink); }
+[data-office-skin] .office-chat-routing button[aria-pressed="true"],
+[data-office-skin] .office-room-news header [role="group"] button[aria-pressed="true"],
+[data-office-skin] .office-chat-input > button:not(:disabled),
+[data-office-skin] .office-room-counts .office-inbox-toggle,
+[data-office-skin] .office-staff-card .office-employee-role {
+  background: var(--office-ribbon);
+  color: var(--office-ribbon-ink);
+  border-color: transparent;
+}
+[data-office-skin] .office-chat-input > button:not(:disabled):hover { filter: brightness(1.1); }
+[data-office-skin] .office-chat-input > button:disabled {
+  background: var(--office-ui-paper);
+  color: var(--office-ui-muted);
+  border-color: var(--office-ui-line);
+}
+[data-office-skin] .office-chat-input:focus-within,
+[data-office-skin] :is(.office-chat-toolbar, .office-work-notice, .office-paper-heading, .office-room-counts) button:focus-visible {
+  outline: 2px solid var(--office-trim);
+  outline-offset: 1px;
+}
+[data-office-skin] .office-chat-history[data-self="true"] p,
+[data-office-skin] .office-news-easy li[data-self="true"],
+[data-office-skin] .office-chat-mentions > button:not([aria-invalid="true"]),
+[data-office-skin] .office-work-notice:not([data-stage="review"],[data-stage="unassigned"]) button:first-child,
+[data-office-skin] :is(.office-chat-details, .office-record-work, .office-news-work) {
+  background: var(--office-ui-mint);
+  border-color: var(--office-ui-line);
+}
+[data-office-skin] .office-chat-details { margin: 0 .7rem .6rem; }
+[data-office-skin] .office-news-easy li:not([data-event="message"]),
+[data-office-skin] .office-decision .office-paper-actions,
+[data-office-skin] :is(.work-progress, .work-exchange),
+[data-office-skin] .work-inbox button:not(:disabled, .work-primary):hover {
+  background: var(--office-ui-paper);
+  border-color: var(--office-ui-line);
+}
+[data-office-skin] .work-inbox .work-list button[aria-current] {
+  border-color: var(--office-ui-forest);
+  box-shadow: inset 3px 0 var(--office-ui-forest);
+}
+[data-office-skin] .work-card:not([data-state="waiting"], [data-state="failed"]) > header strong {
+  background: var(--office-ui-mint);
+}
+[data-office-skin] .work-inbox button.work-primary:not(:disabled):hover { background: var(--office-night); }
+[data-office-skin] .work-inbox-inner > header h2::after,
+[data-office-skin] .office-paper-heading h2::after,
+[data-office-skin] .appearance-heading h2::after {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 5.8rem;
+  height: 1.55rem;
+  margin-inline-start: .55rem;
+  background: var(--office-emblem) center / contain no-repeat;
+  pointer-events: none;
+}
+
+[data-office-skin] :is(.real-office-tools, .office-room-counts),
+[data-office-skin] .office-room-news:has(.office-news-title[aria-expanded="false"]) .office-news-title {
+  background: var(--office-night);
+  color: #fff9ea;
+  border-color: var(--office-trim);
+}
+[data-office-skin] .real-office-tools svg { stroke: var(--office-trim); }
+[data-office-skin] .real-office-tools button[aria-expanded="true"] { background: var(--office-band); color: white; }
+[data-office-skin] .real-office-heading,
+[data-office-skin] .real-office-menu,
+[data-office-skin] .real-office-roster[data-directory-open] {
+  background: var(--office-ui-paper);
+  border-color: var(--office-night);
+}
+[data-office-skin] .real-office-menu button { border-color: var(--office-ui-line); background: var(--office-ui-sheet); }
+[data-office-skin] .real-office-menu button:is(:hover,[aria-pressed="true"]) {
+  background: var(--office-ui-forest);
+  color: white;
+}
+
+[data-office-skin] .office-room-bubble {
+  --paper: var(--office-ui-paper);
+  --ink: var(--office-ui-ink);
+  --edge: var(--office-night);
+}
+[data-office-skin] .office-room-bubble:not(:has([data-office-wait="approval"])) {
+  --accent: var(--office-ui-forest);
+  --wash: var(--office-ui-mint);
+}
+[data-office-skin] .office-room-bubble:has([data-office-wait]) { --edge: var(--accent); }
+[data-office-skin] .office-room-bubble .office-room-activity { color: var(--office-ui-forest); }
+[data-office-skin] .office-room-bubble:has([data-office-team-lead]) .office-room-label {
+  box-shadow: inset 0 -3px var(--office-trim);
+}
+
+@media (max-width: 520px) {
+  [data-office-skin] .office-paper-heading h2::after { width: 1.8rem; background-size: auto 100%; }
+  [data-office-skin] .office-chat-toolbar::before { height: 1.8rem; min-width: 0; background-size: auto 100%; }
+}

@@ -83,7 +83,12 @@ async def planned_step(
 
 
 async def plan_progress(
-    db: AsyncSession, request: RoomRequest, assignment_id: UUID
+    db: AsyncSession,
+    request: RoomRequest,
+    assignment_id: UUID,
+    *,
+    through_seq: int | None = None,
+    can_publish: bool = False,
 ) -> RoomPlanProgress | None:
     if request.plan_state is None:
         return None
@@ -92,19 +97,32 @@ async def plan_progress(
         return None
     verdict = request.routing_verdict or {}
     plan = RoomCollaborationPlan.model_validate(verdict["plan"])
-    awaiting = (verdict.get("plan_run") or {}).get("awaiting_publication")
+    run = verdict.get("plan_run") or {}
+    state = request.plan_state
+    completed_after = run.get("completed_after_seq")
+    if (
+        state == "completed"
+        and through_seq is not None
+        and type(completed_after) is int
+        and through_seq <= completed_after
+    ):
+        state = "running"
+    output = (
+        "opinion"
+        if plan.product == "opinions"
+        else "final"
+        if step == plan.following[-1]
+        else "contribution"
+    )
+    awaiting = (
+        output == "contribution" and can_publish
+        if through_seq is not None
+        else run.get("awaiting_publication") == str(assignment_id)
+    )
+    if state == "running" and awaiting:
+        state = "awaiting_publication"
     return RoomPlanProgress.model_validate(
-        {
-            "purpose": step.purpose,
-            "output": "opinion"
-            if plan.product == "opinions"
-            else "final"
-            if step == plan.following[-1]
-            else "contribution",
-            "state": "awaiting_publication"
-            if request.plan_state == "running" and awaiting == str(assignment_id)
-            else request.plan_state,
-        }
+        {"purpose": step.purpose, "output": output, "state": state}
     )
 
 
@@ -172,12 +190,31 @@ async def start_plan(
     scope: RoomTimelineScope,
     *,
     automatic: bool,
+    selected_opinions: tuple[UUID, ...] = (),
 ) -> None:
     from app.services.room_routing_choices import pending_request
     from app.services.room_timeline_messages import routing_request_text
 
     fresh = await pending_request(db, actor, authz, room.id, task_id)
     verdict = fresh.routing_verdict or {}
+    if selected_opinions:
+        if automatic:
+            raise stale()
+        manual = RoomCollaborationPlan(
+            product="opinions",
+            parallel=tuple(
+                RoomPlanStep(agent_id=agent_id, purpose="opinion") for agent_id in selected_opinions
+            ),
+            following=(),
+        )
+        verdict = {
+            "kind": "assign",
+            "reason": "requester_choice",
+            "candidate": str(selected_opinions[0]),
+            "visibility": scope.visibility_digest,
+            "plan": manual.model_dump(mode="json"),
+            "previous_routing": verdict,
+        }
     if (
         request.id != fresh.id
         or fresh.plan_state is not None
@@ -233,6 +270,16 @@ async def start_plan(
     await db.flush()
 
 
+def _direct_contribution(agent: RoomRosterEntry | None) -> RoomPlanStep:
+    if agent is None or agent.kind != "agent" or not agent.can_request:
+        raise room_not_found()
+    if agent.role_label == "writer":
+        return RoomPlanStep(agent_id=agent.id, purpose="draft")
+    if agent.role_label == "reviewer":
+        return RoomPlanStep(agent_id=agent.id, purpose="review")
+    return RoomPlanStep(agent_id=agent.id, purpose="investigate")
+
+
 async def start_direct_synthesis(
     db: AsyncSession,
     actor: OrgContext,
@@ -260,7 +307,7 @@ async def start_direct_synthesis(
     plan = RoomCollaborationPlan(
         product="synthesis",
         parallel=tuple(
-            RoomPlanStep(agent_id=agent_id, purpose="investigate")
+            _direct_contribution(scope.directory.get("agent", agent_id))
             for agent_id in sorted(declared - {final_agent})
         ),
         following=(RoomPlanStep(agent_id=final_agent, purpose="aggregate"),),

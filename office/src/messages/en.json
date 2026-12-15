@@ -31,7 +31,8 @@
   "weather": {
     "label": "Weather outside",
     "clear": "Clear",
-    "rain": "Rain"
+    "rain": "Rain",
+    "snow": "Snow"
   },
   "dayparts": {
     "label": "Time of day",

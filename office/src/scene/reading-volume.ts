@@ -30,6 +30,9 @@ export function readingVolume(
     0,
     0.012,
   );
+  const ribbon = k.box(root, "#b04a39", 0.018, width * 0.36, 0.065, 0, width, 0, 0.004);
+  ribbon.name = "reader-bookmark";
+  ribbon.visible = false;
   const hinges = [-1, 1].map((side) => {
     const hinge = k.group(root, side * thickness, 0, 0);
     hinge.name = side < 0 ? "left-cover" : "right-cover";

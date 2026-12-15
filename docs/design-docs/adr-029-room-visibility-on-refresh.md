@@ -34,6 +34,14 @@
 
 읽음은 현재 버전이 실제로 화면에 머물렀을 때 기록한다. 작은 오버레이에 가린 부분까지 확인하고 도중에 버전이 바뀌면 체류 시간을 다시 센다. 알림도 눌렀다는 사실만으로 처리하지 않는다. 현재 권한으로 대상을 열고 포커스된 화면에서 해당 행을 표시해야 수신을 확인한다. 같은 가입 기간의 여러 탭이 읽음 위치를 처음 기록하거나 갱신할 때는 쓰기를 직렬화한다. [스레드 페이지](../../frontend/src/components/chat/room/room-thread-panel.tsx) · [읽음 판정](../../frontend/src/components/chat/room/room-read-visibility.ts) · [알림 수신 확인](../../frontend/src/components/chat/room/room-notice-receipt.ts) · [읽음 위치 저장](../../backend/app/services/room_read_positions.py)
 
+## Office에서 이전 업무를 다시 열 때
+
+업무 목록을 다시 읽는 동안에는 선택한 배정이나 대화의 식별자와 탐색 위치만 유지한다. 검색어와 결과 본문, 조작 권한은 새로 확인한 자료에서 복구한다. 대화 앞뒤에 더 읽을 페이지가 있으면 이전 시도를 최종 결과로 오인할 수 있어 미리보기를 보류한다. 미리보기만 보고 전달하거나 게시할 수 없으며 최신 목록에서 해당 작업과 권한을 확인해야 한다. [업무 미리보기](../../office/src/collaboration-source.ts) · [업무함](../../office/src/work-inbox-dialog.tsx)
+
+직원 이력과 실행 기록은 같은 조직과 화면이 유지되는 동안만 다시 조회한다. 요청이 몰리면 서버가 제시한 대기 시간을 지키고, 접근 거부나 창 닫기는 재시도하지 않는다. 배정 ID와 시도 번호가 모두 일치해야 실행 기록을 보여 준다. [실행 기록](../../packages/room-client/src/office-work-record.ts) · [재시도와 취소 검증](../../office/src/employee-history.test.ts)
+
+여러 몰디에게 의견을 요청하면 개인별 완료와 전체 의견 수집 완료의 순서가 달라질 수 있다. 개별 답변의 공개 가능 여부와 전체 진행 상황은 요청자에게 다시 확인해 보여 준다. 뒤늦게 도착한 미리보기의 게시 권한을 앞선 완료 이벤트에 붙이거나 방 전체에 완료를 중복 공지하지 않는다. [배정 상태 기록](../../backend/app/services/room_assignment_status_journal.py) · [의견 수집 검증](../../backend/tests/rooms/test_room_manual_opinions.py)
+
 ## 승인과 후속 지시의 대상
 
 결과에 기록된 배정 ID와 현재 명령 권한으로 후속 지시의 대상을 선택한다. 실제 전달할 때도 준비했던 실행과 현재 체크포인트가 일치하는지 확인한다. 완료 안내에는 확인된 작업·요청과 처리 결과만 남긴다. 시도가 교체된 뒤 이전 지시문을 새 요청의 내용으로 보여 주지 않기 위해서다.

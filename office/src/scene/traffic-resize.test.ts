@@ -58,6 +58,24 @@ function traffic(desks: Desks, boxes: FloorBox[]) {
   );
 }
 
+it("accelerates from rest and brakes before stopping at a freestanding fixture", () => {
+  const { desk, table } = deskAt("desk-0", 0, -1.47);
+  const sim = traffic([desk], [table]);
+  const actor = sim.members[0];
+  sim.send(0, sim.floor.water);
+  const speeds: number[] = [];
+  for (let frame = 0; frame < 200; frame++) {
+    sim.tick(0.04);
+    speeds.push(actor.speed);
+    if (actor.occupied === sim.floor.water && actor.phase === "using") break;
+  }
+  expect(actor.occupied).toBe(sim.floor.water);
+  expect(speeds[0]).toBeGreaterThan(0);
+  expect(speeds[0]).toBeLessThan(speeds[1]);
+  expect(speeds.at(-1)).toBe(0);
+  expect(speeds.at(-2)!).toBeLessThan(Math.max(...speeds) / 2);
+});
+
 it("resizes at the assigned chair without moving or releasing its occupant", () => {
   const { desk, table } = deskAt("desk-0", 0, -1.47);
   const sim = traffic([desk], [table]);

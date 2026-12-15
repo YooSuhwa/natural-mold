@@ -7,6 +7,7 @@ import type {
 import type { ModelKit } from "./model";
 import type { Place } from "./office-floor";
 import { createPeerBoard } from "./peer-board";
+import { mannerFor } from "../manner";
 import type { createRoom } from "./room";
 import type { OfficeTraffic } from "./traffic";
 
@@ -28,10 +29,13 @@ type Exchange = {
   asker: Participant;
   presenter: Participant;
   seconds: number;
-  replyPending: boolean;
+  replyPending: Cue | null;
+  turnSeconds: number;
 };
 
 const askDuration = 3.2;
+const replyWait = 10;
+const turnDuration = 0.54;
 const replyDuration = 3.0;
 const joinWindow = 12;
 
@@ -39,7 +43,7 @@ function canAct(
   row: OfficeBoardExchange | undefined,
 ): row is OfficeBoardExchange {
   return (
-    !!row &&
+    !!row && row.canOpen &&
     row.state !== "late" &&
     row.state !== "canceled" &&
     row.status !== "canceled" &&
@@ -60,12 +64,27 @@ export function createPeerMeeting(
   const seen = new Set<string>();
   const begun = new Set<string>();
   const pen = room.whiteboard.point("marker");
+  const boardAim = pen.clone();
+  const towardBoard = new Vector3();
+  const boardFront = new Vector3(0, 0, 1).transformDirection(room.whiteboard.group.matrixWorld);
   const left = new Vector3(),
     right = new Vector3();
   let current: Exchange | null = null;
   let returning: { exchange: Exchange; reply: Cue | null } | null = null;
-  let pending: { row: OfficeBoardExchange | null; cue: Cue; seconds: number } | null = null;
+  let pending: {
+    row: OfficeBoardExchange | null;
+    cue: Cue;
+    assignmentId: string;
+    attemptNo: number;
+    version: number;
+    seconds: number;
+  } | null = null;
   let started = 0;
+
+  function defer(row: OfficeBoardExchange, cue: Cue, verified: boolean) {
+    const { assignmentId, attemptNo, version } = row;
+    pending = { row: verified ? row : null, cue, assignmentId, attemptNo, version, seconds: 0 };
+  }
 
   function owns(slot: number) {
     return current?.asker.slot === slot || current?.presenter.slot === slot;
@@ -106,12 +125,7 @@ export function createPeerMeeting(
     if (slot < 0 || !canJoin(slot, row)) return null;
     const member = traffic.members[slot],
       desk = traffic.floor.desks[slot];
-    if (
-      member.target !== desk ||
-      member.occupied !== desk ||
-      member.phase !== "using"
-    )
-      return null;
+    if (member.target !== desk) return null;
     const actor = actorAt(slot);
     return actor && { id, slot, place, actor, facing: member.heading };
   }
@@ -122,6 +136,8 @@ export function createPeerMeeting(
 
   function release(p: Participant) {
     if (!stillAssigned(p)) return;
+    p.actor.lookAtPoint(null);
+    p.actor.swaySprout(0);
     p.actor.setHandOccupied(false);
     p.actor.setExpression("neutral");
     p.actor.setLeisurePose(0, 0, 0, 0);
@@ -169,7 +185,8 @@ export function createPeerMeeting(
       seconds: 0,
       asker,
       presenter,
-      replyPending: false,
+      replyPending: null,
+      turnSeconds: 0,
     };
     traffic.send(asker.slot, asker.place);
     traffic.send(presenter.slot, presenter.place);
@@ -195,12 +212,15 @@ export function createPeerMeeting(
       if (canWait && !row && cue.kind === "replied") pending.row = null;
       else if (
         !ready || !canAct(row) || row.state !== cue.kind ||
+        row.assignmentId !== pending.assignmentId || row.attemptNo !== pending.attemptNo ||
+        row.version < pending.version ||
         row.senderId !== cue.senderId || row.recipientId !== cue.recipientId
       )
         pending = null;
       else {
         if (!pending.row) prepare?.(row, cue);
         pending.row = row;
+        pending.version = row.version;
       }
     }
     if (returning) {
@@ -213,7 +233,7 @@ export function createPeerMeeting(
         row.recipientId !== exchange.presenter.id
       ) {
         if (canWait && !row && returning.reply)
-          pending = { row: null, cue: returning.reply, seconds: 0 };
+          defer(exchange.row, returning.reply, false);
         returning = null;
       } else exchange.row = row;
     }
@@ -227,8 +247,9 @@ export function createPeerMeeting(
         !allowed(current.asker, row) ||
         !allowed(current.presenter, row)
       ) {
-        if (canWait && !row && current.phase === "walking" && current.cue.kind === "replied")
-          pending = { row: null, cue: current.cue, seconds: 0 };
+        const unplayed = current.cue.kind === "replied" ? current.cue : current.replyPending;
+        if (canWait && !row && current.phase !== "writing" && unplayed)
+          defer(current.row, unplayed, false);
         close();
       } else current.row = row;
     }
@@ -256,14 +277,14 @@ export function createPeerMeeting(
       else if (!current) {
         if (begin(row, cue)) pending = null;
         else if (!pending || pending.cue.id === cue.id)
-          pending = { row, cue, seconds: 0 };
+          defer(row, cue, true);
       }
       else if (
         current.row.id === row.id &&
         current.kind === "asked" &&
         cue.kind === "replied"
       )
-        current.replyPending = true;
+        current.replyPending = cue;
     }
   }
 
@@ -274,6 +295,7 @@ export function createPeerMeeting(
     pitch = 0,
     lean = 0,
     forward = 0,
+    rise = 0,
   ) {
     const root = p.actor.root;
     const yaw = Math.atan2(
@@ -282,35 +304,59 @@ export function createPeerMeeting(
     );
     const turn = Math.atan2(Math.sin(yaw - p.facing), Math.cos(yaw - p.facing));
     p.facing += MathUtils.clamp(turn, -dt * 4.2, dt * 4.2);
-    p.actor.setLeisurePose(pitch, lean, 0, p.facing - root.rotation.y, forward);
+    p.actor.setLeisurePose(pitch, lean, rise, p.facing - root.rotation.y, forward);
   }
 
   function ask(run: Exchange, dt: number) {
     const { asker, presenter, seconds } = run;
+    const nod = Math.sin(Math.PI * MathUtils.smoothstep(seconds, 1.78, 2.54)) +
+      0.52 * Math.sin(Math.PI * MathUtils.smoothstep(seconds, 2.55, askDuration));
     const raised =
       MathUtils.smoothstep(seconds, 0, 0.52) *
       (1 - MathUtils.smoothstep(seconds, 2.45, askDuration));
+    const listening = MathUtils.smoothstep(seconds, askDuration, askDuration + 0.6) *
+      (1 - MathUtils.smoothstep(run.turnSeconds, 0, turnDuration));
+    const followUp = Math.sin((seconds - askDuration) * 1.85);
     face(
       asker,
       presenter.actor.root.position,
       dt,
-      -0.045 * raised,
-      -0.035 * raised,
+      -0.045 * raised + listening * (0.032 + 0.046 * followUp),
+      -0.035 * raised + 0.025 * listening * Math.sin(seconds * 1.25),
     );
+    if (run.replyPending && seconds > askDuration - turnDuration)
+      run.turnSeconds += dt;
+    const turn = MathUtils.smoothstep(run.turnSeconds, 0, turnDuration);
+    towardBoard.copy(boardAim).addScaledVector(boardFront, 0.67);
+    towardBoard.lerp(asker.actor.root.position, 1 - turn);
     face(
       presenter,
-      asker.actor.root.position,
+      towardBoard,
       dt,
-      0.045 * Math.sin(seconds * 3),
+      (0.024 * Math.sin(seconds * 3) + 0.115 * nod) * (1 - turn) + 0.09 * turn,
+      (mannerFor(presenter.id) === "thoughtful" ? 0.105 * raised : 0) + 0.038 * listening * followUp,
+      writingLean(presenter) * turn,
+      writingRise(presenter) * turn,
     );
-    asker.actor.setExpression("think");
-    presenter.actor.setExpression("focus");
+    asker.actor.lookAtPoint(presenter.actor.bodyPoint(left.set(0, 0.6, 0)));
+    presenter.actor.lookAtPoint(turn > 0.5 ? towardBoard : asker.actor.bodyPoint(left.set(0, 0.6, 0)));
+    presenter.actor.swaySprout((mannerFor(presenter.id) === "bouncy" ? 0.17 : 0.06) * Math.sin(seconds * 3 - 0.4));
+    asker.actor.setExpression(listening > 0.5 ? "focus" : "think");
+    presenter.actor.setExpression(nod > 0.42 ? "happy" : listening > 0.5 ? "think" : "focus");
     asker.actor.bodyPoint(
-      left.set(-0.56, 0.31 + raised * 0.76, 0.2 + raised * 0.22),
+      left.set(-0.58 + raised * 0.25, 0.31 + raised * 0.6, 0.2 + raised * 0.44),
     );
     asker.actor.reach(left, null);
-    presenter.actor.bodyPoint(right.set(0.53, 0.4, 0.33));
+    presenter.actor.bodyPoint(right.set(0.53, 0.4 + 0.46 * turn, 0.33 + 0.28 * turn));
     presenter.actor.reach(null, right);
+  }
+
+  function writingLean(p: Participant) {
+    return 0.33 + Math.max(0, 1.32 - p.actor.root.scale.x);
+  }
+
+  function writingRise(p: Participant) {
+    return Math.max(0, 1.26 - p.actor.root.scale.y);
   }
 
   function write(run: Exchange, dt: number) {
@@ -324,14 +370,19 @@ export function createPeerMeeting(
       return;
     }
     pen.copy(tool.tip);
-    face(presenter, pen, dt, 0.11, 0, 0.31);
-    face(asker, pen, dt, 0.055 * Math.sin(seconds * 4));
-    asker.actor.setExpression("focus");
+    face(presenter, towardBoard.copy(pen).addScaledVector(boardFront, 0.67), dt,
+      0.09, 0, writingLean(presenter), writingRise(presenter));
+    presenter.actor.lookAtPoint(pen);
+    const wrap = MathUtils.smoothstep(seconds, 2.38, replyDuration);
+    asker.actor.lookAtPoint(wrap > 0.46 ? presenter.actor.bodyPoint(left.set(0, 0.65, 0)) : pen);
+    asker.actor.swaySprout(0.08 * Math.sin(seconds * 4 - 0.45));
+    face(asker, wrap > 0.46 ? presenter.actor.root.position : pen, dt,
+      0.055 * Math.sin(seconds * 4) + 0.12 * Math.sin(Math.PI * wrap));
+    asker.actor.setExpression(wrap > 0.52 ? "happy" : "focus");
     asker.actor.reach(null, null);
     presenter.actor.setExpression("focus");
     presenter.actor.setHandOccupied(true);
-    presenter.actor.bodyPoint(left.set(-0.46, 0.45, 0.28));
-    presenter.actor.reach(left, tool.grip, "contact");
+    presenter.actor.reach(null, tool.grip, "contact");
   }
 
   function tick(dt: number) {
@@ -385,8 +436,10 @@ export function createPeerMeeting(
     }
     if (run.phase === "asking") {
       ask(run, dt);
-      if (run.seconds < askDuration) return;
+      if (run.seconds < askDuration || (run.replyPending && run.turnSeconds < turnDuration)) return;
       if (!run.replyPending) {
+        const expectingReply = run.row.state === "replied" || run.row.status !== "completed";
+        if (expectingReply && run.seconds < askDuration + replyWait) return;
         close(true);
         return;
       }

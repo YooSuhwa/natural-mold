@@ -109,6 +109,7 @@ COMMAND_FIELDS = {
         "agentId",
         "handoff",
         "planToken",
+        "opinionPeerIds",
         "handoff.purpose",
         "handoff.resultId",
         "handoff.version",

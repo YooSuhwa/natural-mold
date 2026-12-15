@@ -58,7 +58,7 @@
   },
   "noPlan": "No plan was recorded.",
   "noLog": "No work has been recorded.",
-  "noTrace": "No trace is available.",
+  "noTrace": "No recorded tool activity.",
   "historyUnavailable": "Could not load work history.",
   "plan": "Personal plan",
   "timeline": "Activity log",
@@ -83,9 +83,11 @@
   "toolsTitle": "Connected tools",
   "noVisibleTools": "There are no connected tools you can view.",
   "decisionChoices": "Choose an answer",
+  "decisionExactChoices": "Choose {count, plural, one {one answer} other {# answers}}",
   "decisionMultiChoices": "Choose {min, number}–{max, number} answers",
   "customAnswer": "Or write your own answer",
   "answerPlaceholder": "Write your own reply…",
   "approvalRecipient": "Recipient",
-  "newApproval": "Review this tool action before approving."
+  "newApproval": "Review this tool action before approving.",
+  "openWork": "View progress and results"
 }

@@ -19,13 +19,14 @@ from app.schemas.room_work_items import RoomActiveCollaboration
 from app.services import room_active_assignments
 from app.services.room_active_assignments import active_assignments
 from app.services.room_assignment_status_journal import project_room_statuses
+from app.services.room_collaboration import plan_progress
 from app.services.room_commands import submit_room_command
 from app.services.room_timeline_assignments import project_assignment
 from app.services.room_timeline_scope import RoomTimelineScope, timeline_scope
 from tests.authz.d04_support import OTHER_USER_ID
 from tests.authz.unit_scope_fixture import unit_context
 from tests.rooms.direct_work_fixture import direct_work_authz
-from tests.rooms.room_execution_fixture import seed_unit_room_execution
+from tests.rooms.room_execution_fixture import ExecutionRows, seed_unit_room_execution
 from tests.rooms.test_room_result_publication import _envelope
 from tests.rooms.test_room_work_audience import add_reader
 from tests.rooms.timeline_work_fixture import admit_room_execution_text
@@ -96,6 +97,53 @@ async def test_active_options_match_full_projection_without_computing_action_con
             assert row.detail_allowed == (actor == work.actor)
 
 
+async def _add_contribution(db: AsyncSession, rows: ExecutionRows) -> None:
+    request = rows.request
+    request.plan_state = "running"
+    request.routing_verdict = {
+        "plan": {
+            "product": "synthesis",
+            "parallel": [{"agent_id": str(rows.agent.id), "purpose": "investigate"}],
+            "following": [{"agent_id": str(uuid4()), "purpose": "aggregate"}],
+        }
+    }
+    db.add(
+        RoomWorkCommand(
+            tenant_id=rows.actor.tenant_id,
+            org_id=rows.actor.org_id,
+            room_id=rows.room.id,
+            request_id=request.id,
+            task_id=rows.task.id,
+            actor_user_id=rows.actor.user_id,
+            client_request_id=uuid5(request.id, "plan-step:0"),
+            target_agent_id=rows.agent.id,
+            result_assignment_id=rows.assignment.id,
+            operation="reassign",
+            status="applied",
+            snapshot={"plan_step": 0},
+        )
+    )
+    await db.flush()
+
+
+async def test_live_plan_waits_for_each_contributors_own_preview(db: AsyncSession) -> None:
+    rows = await seed_unit_room_execution(db, identity_mode="per_user")
+    await _add_contribution(db, rows)
+    request = rows.request
+    assignment_id = rows.assignment.id
+    for current in (None, str(assignment_id), str(uuid4())):
+        request.routing_verdict = {
+            **(request.routing_verdict or {}),
+            "plan_run": {"awaiting_publication": current},
+        }
+        pending = await plan_progress(db, request, assignment_id, through_seq=5, can_publish=True)
+        earlier = await plan_progress(db, request, assignment_id, through_seq=4, can_publish=False)
+        card = await plan_progress(db, request, assignment_id)
+        assert pending and pending.state == "awaiting_publication"
+        assert earlier and earlier.state == "running"
+        assert card and (card.state == "awaiting_publication") == (current == str(assignment_id))
+
+
 async def test_active_work_outlives_the_timeline_window_and_withdrawn_label(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -111,30 +159,7 @@ async def test_active_work_outlives_the_timeline_window_and_withdrawn_label(
     )
     await bind_request_authz(service)
     await project_room_statuses(db, rows.actor, rows.room.id)
-    rows.request.plan_state = "running"
-    rows.request.routing_verdict = {
-        "plan": {
-            "product": "synthesis",
-            "parallel": [{"agent_id": str(rows.agent.id), "purpose": "investigate"}],
-            "following": [{"agent_id": str(uuid4()), "purpose": "aggregate"}],
-        },
-    }
-    db.add(
-        RoomWorkCommand(
-            tenant_id=rows.actor.tenant_id,
-            org_id=rows.actor.org_id,
-            room_id=rows.room.id,
-            request_id=rows.request.id,
-            task_id=rows.task.id,
-            actor_user_id=rows.actor.user_id,
-            client_request_id=uuid5(rows.request.id, "plan-step:0"),
-            target_agent_id=rows.agent.id,
-            result_assignment_id=rows.assignment.id,
-            operation="reassign",
-            status="applied",
-            snapshot={"plan_step": 0},
-        )
-    )
+    await _add_contribution(db, rows)
     for version in range(2, 53):
         await admit_room_execution_text(db, rows, version=version)
     for actor in (reader, rows.actor):

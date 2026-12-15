@@ -1,3 +1,4 @@
+import { REST_PALM } from "../characters/moldy/jelly-hand";
 import * as T from "three";
 import {
   actorPoint,
@@ -119,6 +120,14 @@ export function wateringArt(
   stream.castShadow = false;
   const dock = room.loungePlant.point("dock");
   const soil = room.loungePlant.point("soil");
+  const wet = kit.oval(root, "#443228", 0.13, 0.006, 0.1, soil.x, soil.y + 0.004, soil.z);
+  wet.castShadow = false;
+  const sprig = kit.group(root, soil.x - 0.14, soil.y, soil.z);
+  const leaf = kit.oval(sprig, "#97bd57", 0.061, 0.16, 0.034, -0.074, 0.118, -0.04);
+  leaf.rotation.z = 0.53;
+  leaf.rotation.x = -0.29;
+  sprig.visible = false;
+  const drops = [-1, 1].map(() => kit.oval(root, "#99d8dd", 0.014, 0.022, 0.014, 0, 0, 0));
   const nozzle = room.water.point("nozzle");
   const tray = room.water.point("tray");
   const switchPoint = room.water.point("button");
@@ -136,6 +145,8 @@ export function wateringArt(
   const waterStart = new T.Vector3(),
     waterEnd = new T.Vector3();
   function reset() {
+    wet.visible = false;
+    drops.forEach((drop) => { drop.visible = false; });
     liquid.visible = false;
     can.position.copy(dock);
     can.quaternion.copy(dockRotation);
@@ -186,7 +197,15 @@ export function wateringArt(
     if (operating && run.step === "watering") {
       const tilt = ease(progress, 0, 0.25);
       const dockEase = ease(progress, 0.76, 1);
-      actor.setLeisurePose?.(0.065 * tilt, -0.045 * tilt, 0, 0.53 * tilt);
+      const startle = Math.sin(Math.PI * ease(progress, 0.765, 0.885));
+      actor.swaySprout?.(0.21 * startle);
+      actor.setExpression?.(startle > 0.46 ? "wink" : "happy");
+      actor.setLeisurePose?.(0.065 * tilt - 0.08 * startle, -0.045 * tilt, 0.023 * startle, 0.53 * tilt * (1 - dockEase), -0.16 * dockEase);
+      if (progress > 0.67) {
+        const growth = ease(progress, 0.67, 0.94);
+        sprig.scale.setScalar(sprig.visible ? Math.max(sprig.scale.x, growth) : growth);
+        sprig.visible = true;
+      }
       actor.root.localToWorld(target.set(0.51, 0.38, 0.74));
       target.y = Math.max(target.y, soil.y - 0.085);
       const yaw = Math.atan2(soil.x - target.x, soil.z - target.z);
@@ -208,7 +227,12 @@ export function wateringArt(
     props.push(can.name);
     const hand = grip.getWorldPosition(point);
     actor.setHandOccupied?.(true);
-    actor.reach?.(filling ? switchPoint : null, hand, filling ? "contact" : undefined);
+    const press = fillingStep && operating
+      ? ease(progress, 0, fillBegin) * (1 - ease(progress, fillEnd, 1))
+      : 0;
+    const left = press ? actorPoint(actor, -REST_PALM.x, REST_PALM.y, REST_PALM.z).lerp(switchPoint, press) : null;
+    actor.reach?.(left, hand, press ? "contact" : undefined);
+    actor.lookAtPoint?.(fillingStep ? nozzle : soil);
     contacts.push({
       actor: run.actors[0],
       side: "right",
@@ -220,6 +244,17 @@ export function wateringArt(
         side: "left",
         error: handError(actor, "left", switchPoint),
       });
+    wet.visible = run.step === "watering" && operating && progress > 0.25;
+    wet.scale.set(0.13, 0.006, 0.1).multiplyScalar(ease(progress, 0.25, 0.72));
+    drops.forEach((drop, i) => {
+      drop.visible = pouring;
+      if (!pouring) return;
+      const t = (progress * 21 + i * 0.5) % 1;
+      drop.position.copy(soil);
+      drop.position.x += (i ? -1 : 1) * 0.082 * t;
+      drop.position.y += 0.29 * t * (1 - t);
+      drop.position.z += 0.05 * t;
+    });
     stream.visible = filling || pouring;
     if (stream.visible) {
       if (filling) {

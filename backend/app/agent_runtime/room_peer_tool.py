@@ -209,7 +209,14 @@ class RoomPeerTool(StructuredTool):
             coroutine=ask,
             name=ROOM_PEER_TOOL,
             args_schema=_PeerQuestion,
-            description="Ask a Room agent a question and wait for its reply. Agents: "
+            description=(
+                "Ask a single colleague when the requester asks for a consultation or "
+                "when a specific fact only that colleague can provide is essential. "
+                "Handle your own writing, calculations and reviews directly. "
+                "Send a self-contained question with just the facts they need. "
+                "Call only one tool per turn and wait for its reply. When a colleague "
+                "asks you, answer them directly. Available colleagues: "
+            )
             + json.dumps(targets, ensure_ascii=False),
         )
         tool._executable = ask

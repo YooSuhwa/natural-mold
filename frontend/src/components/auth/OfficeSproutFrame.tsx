@@ -105,7 +105,7 @@ export function OfficeSproutFrame({
       >
         <div ref={mascot} className={styles.character} aria-hidden>
           <LoginStudioRenderer pose={pose} signedIn={signedIn} failures={failures}>
-            {officeLogin ? (
+            {officeLogin || pose.mode === 'covered' || pose.mode === 'revealed' ? (
               <OfficeSproutPortrait pose={pose} />
             ) : (
               <Image

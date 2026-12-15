@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, and_, case, func, or_, select
@@ -186,7 +187,12 @@ def _latest(
 
 
 async def _bundle(
-    db: AsyncSession, actor: OrgContext, scope: TimelineScope, event: RoomEvent
+    db: AsyncSession,
+    actor: OrgContext,
+    scope: TimelineScope,
+    event: RoomEvent,
+    *,
+    surface: Literal["timeline", "stream"] = "timeline",
 ) -> Bundle:
     scope.require_actor(actor)
     if (event.tenant_id, event.org_id, event.room_id) != (
@@ -227,7 +233,7 @@ async def _bundle(
             return (progress,)
         return ()
     if event.kind == "assignment.status":
-        assignment = await project_assignment(db, actor, scope, event)
+        assignment = await project_assignment(db, actor, scope, event, surface=surface)
         return (assignment,) if assignment is not None else ()
     if event.kind == "result.published":
         result = await project_result(db, actor, scope, event)
@@ -601,7 +607,9 @@ async def project_around(
 async def project_room_event(
     db: AsyncSession, actor: OrgContext, scope: TimelineScope, event: RoomEvent
 ) -> list[dict[str, object]]:
-    return _domain_frames(scope, event.kind, await _bundle(db, actor, scope, event))
+    return _domain_frames(
+        scope, event.kind, await _bundle(db, actor, scope, event, surface="stream")
+    )
 
 
 def _domain_frames(

@@ -13,8 +13,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { roomQueryKeys } from '@/lib/query-keys/rooms'
 import { useRoomsAvailability, useUpdateRoom } from '@/lib/hooks/use-rooms'
+import { refreshRoomMetadata } from '@/lib/rooms/refresh-room-metadata'
 import type { RoomDetail, RoomResponseMode } from '@/lib/types/room'
 
 import { RoomMetadataField } from './room-metadata-field'
@@ -48,14 +48,7 @@ export function RoomOverview({ room }: { room: RoomDetail }) {
           key={field}
           room={room}
           field={field}
-          onRefresh={async () => {
-            await Promise.all([
-              client.invalidateQueries({
-                queryKey: roomQueryKeys.query(orgId, userId, 'detail', room.id),
-              }),
-              client.invalidateQueries({ queryKey: roomQueryKeys.query(orgId, userId, 'list') }),
-            ])
-          }}
+          onRefresh={() => refreshRoomMetadata(client, orgId, userId, room.id)}
         />
       ))}
       <SettingsSectionCard title={t('responseMode')} description={t('modeDescription')}>

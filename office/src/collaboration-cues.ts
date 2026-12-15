@@ -167,10 +167,9 @@ export class OfficeCollaborationTracker {
         taskId === row.taskId && attemptNo === row.attemptNo - 1;
       const newAttempt =
         !before &&
-        row.version <= 2 &&
+        active(row.status) &&
         ((row.attemptNo === 1 && this.posts.has(row.messageId)) ||
-          (row.status === "queued" &&
-            row.attemptNo > 1 &&
+          (row.attemptNo > 1 &&
             (previous.assignments.some((item) =>
               earlier(item.taskId, item.attemptNo),
             ) ||

@@ -2,6 +2,7 @@ import { guardAccessChanges } from "@moldy/room-client/access-change";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -114,10 +115,25 @@ export function OfficeAccessBoundary({
   }, [switched, identity, client]);
   const revision = useRef(0);
   const waitForAdmission = useRef(false);
+  const editor = useRef<WeakRef<HTMLElement> | null>(null);
   const hide = useCallback(() => {
     ++revision.current;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest(".office-scope") &&
+        active.matches("textarea, input[type=text], input[type=search], select")) {
+      editor.current = new WeakRef(active);
+    }
     setCovered(true);
   }, []);
+  useLayoutEffect(() => {
+    if (covered) return;
+    const control = editor.current?.deref();
+    editor.current = null;
+    if (!control?.isConnected || switched || !access.isSuccess || !access.data?.canRead ||
+        document.hidden || document.activeElement !== document.body ||
+        control.closest("[hidden], [inert]") || !control.getClientRects().length) return;
+    control.focus({ preventScroll: true });
+  }, [access.data, access.isSuccess, covered, switched]);
   const refetch = access.refetch;
   const recheck = useCallback(async () => {
     hide();

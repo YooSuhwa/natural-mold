@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_administrators import active_org_user_ids
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_gateway import room_command_held
 from app.conversation_gate.room_message_source import verify_room_message_version
 from app.database import is_postgres, platform_session, tenant_session
 from app.exceptions import AppError
@@ -157,6 +158,62 @@ async def _publish_assignment_status(
         await _append_status(db, actor, row, anchor, private=False)
     if anchor.private_period_active:
         await _append_status(db, actor, row, anchor, private=True)
+
+
+async def queue_requester_updates(
+    db: AsyncSession, actor: OrgContext, room_id: UUID, request_id: UUID, attempts: list[UUID]
+) -> None:
+    """Refresh settled cards after a plan transition or a late result preview."""
+    if not attempts:
+        return
+    current = select(RoomAssignment).where(
+        RoomAssignment.tenant_id == actor.tenant_id,
+        RoomAssignment.org_id == actor.org_id,
+        RoomAssignment.room_id == room_id,
+        RoomAssignment.request_id == request_id,
+        RoomAssignment.id.in_(attempts),
+        RoomAssignment.is_current,
+        RoomAssignment.status.in_(("completed", "failed", "canceled", "rejected")),
+    )
+    if room_command_held(db, room_id, tenant_id=actor.tenant_id, org_id=actor.org_id):
+        source = RoomAssignmentStatusOutbox
+        current = current.where(
+            ~select(source.seq)
+            .where(
+                source.tenant_id == actor.tenant_id,
+                source.org_id == actor.org_id,
+                source.room_id == room_id,
+                source.request_id == request_id,
+                source.assignment_id == RoomAssignment.id,
+                source.attempt_no == RoomAssignment.attempt_no,
+                source.origin_kind == "assignment",
+                source.is_current,
+                source.status == RoomAssignment.status,
+            )
+            .exists()
+        )
+    rows = await db.scalars(
+        current.order_by(RoomAssignment.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    for row in rows:
+        db.add(
+            RoomAssignmentStatusOutbox(
+                tenant_id=row.tenant_id,
+                org_id=row.org_id,
+                room_id=row.room_id,
+                request_id=row.request_id,
+                assignment_id=row.id,
+                attempt_no=row.attempt_no,
+                is_current=row.is_current,
+                status=row.status,
+                wait_reason=None,
+                origin_kind="assignment",
+                origin_id=row.id,
+                coarse_changed=False,
+            )
+        )
 
 
 def _initial_status_unavailable() -> AppError:

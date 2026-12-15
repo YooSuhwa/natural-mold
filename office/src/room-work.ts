@@ -1,8 +1,32 @@
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
 import type { RoomTimelineState } from "@moldy/room-client/room-store";
+import type { RoomTimelineAssignment } from "@moldy/room-client/room-types";
+
+export function afterDecisions(rows: ActiveAssignment[], resolved: ReadonlyMap<string, number>) {
+  if (!resolved.size) return rows;
+  return rows.map(row => row.status === "waiting" && row.can_decide &&
+    resolved.get(row.assignment_id) === row.version ? { ...row, can_decide: undefined } : row);
+}
+
+export function decisionFor(rows: readonly ActiveAssignment[], item: RoomTimelineAssignment) {
+  if (item.status !== "waiting" || !item.detailAllowed) return;
+  return rows.find(row => row.assignment_id === item.id && row.version === item.version &&
+    row.status === "waiting" && row.can_decide && row.detail_allowed &&
+    (row.wait_reason === "question" || row.wait_reason === "approval" || row.wait_reason === "connection"));
+}
 
 export function officeWaitReason(reason: string | undefined) {
   return reason === "peer_approval" ? "approval" : reason;
+}
+
+export function mayContinueBreak(
+  agentId: string,
+  activeReadBusy: boolean | undefined,
+  assignments: readonly RoomTimelineAssignment[] | undefined,
+): boolean {
+  return activeReadBusy === true && !!assignments && !assignments.some(row =>
+    row.assignee.kind === "agent" && row.assignee.id === agentId &&
+    (row.status === "queued" || row.status === "running" || row.status === "waiting"));
 }
 
 export function representativeWork(

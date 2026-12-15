@@ -20,6 +20,7 @@ const roomHistory = 'src/components/chat/presets/room-history-access.ts'
 const adapterBindings = new Map([
   [roomMetadata, new Set(['submitRoomCommand'])],
   [roomHistory, new Set(['readRoomHistory', 'reportRoomRead'])],
+  ['../packages/room-client/src/office-work-record.ts', new Set(['readRoomWorkData'])],
   ['../office/src/office-work-actions.tsx', new Set([
     'loadRoomInlineWait', 'readRoomAssignmentSnapshot', 'submitRoomCommand',
   ])],

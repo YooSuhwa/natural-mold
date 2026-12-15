@@ -1,5 +1,15 @@
 # Rooms 3-0 구독 기준선
 
+## Office 실사용 검증
+
+아래 스크립트는 실제 요청과 결과를 남길 수 있으므로 로컬의 격리된 테스트 룸에서만 실행한다. 공통 인자는 순서대로 `http://127.0.0.1:<port>`, 테스트 계정과 룸 정보가 담긴 JSON 파일, 결과 디렉터리다.
+
+- `office_independent_opinions.mjs`는 수동 배정 룸에서 사용 가능한 두 몰디에게 의견을 요청한다.
+- `office_live_followup.mjs`는 화면 크기별로 업무를 요청하고 같은 업무에 수정 지시를 보낸다.
+- `office_live_result_transition.mjs`는 기본 실행에서 화면 크기별로 업무를 요청한다. `--refresh`와 `--journal`은 기존 룸 이름을 다시 저장해 갱신을 일으킨다. `--journal`은 이전 업무가 두 건 이상 필요하다. `--history`는 첫 페이지보다 오래된 완료 업무를 찾을 고유한 `history_query`를 사용한다.
+
+## 일반 대화 구독 계측
+
 Rooms 도입 전의 일반 1:1 웹 대화를 계측한다. 한 소유자의 여러 탭에 해당하는 인증 HTTP 클라이언트가 같은 실행의 AG-UI 읽기 스트림을 구독한다. Rooms 화면이나 여러 사용자의 권한 검증은 이후 단계에서 다룬다.
 
 Python 3.12, 잠긴 backend 의존성, PostgreSQL 16 실행 파일과 `pg_stat_statements`가 필요하다. 저장소 루트에서 새 결과 디렉터리를 지정한다. `VERIFY_PG_BIN`으로 PostgreSQL의 `bin` 경로를 지정할 수 있다.

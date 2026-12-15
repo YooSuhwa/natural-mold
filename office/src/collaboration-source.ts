@@ -65,6 +65,19 @@ export async function readAssignmentSource(
   return readRoomAssignmentSnapshot(roomId, assignmentId, signal);
 }
 
+export async function readWorkPreview(
+  roomId: string,
+  target: { assignmentId: string } | { threadId: string },
+  signal: AbortSignal,
+) {
+  if ("assignmentId" in target)
+    return readAssignmentSource(roomId, target.assignmentId, signal);
+  const page = await readRoomHistory(
+    { roomId, threadId: target.threadId, assignmentId: null }, null, signal,
+  );
+  return page.nextCursor || page.afterCursor ? undefined : page;
+}
+
 export function resolveBoardSource(
   roomId: string,
   row: OfficeBoardExchange,

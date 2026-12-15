@@ -44,7 +44,7 @@
 @office-plan	Bind the native checklist tool to the checked Room graph. Admit bounded labels and statuses through the same policy and accept only its fixed acknowledgement.
 @room-cost	Charge the root request's shared attempt, time, token and spend limits using the persisted input origin. Preserve unmeasured and pending spend, and prevent duplicate charges and automatic-turn resets on replay.
 @room-file-publication	Publish only the reviewed filename, version, bytes and hash after rechecking the original requester, period, room and disclosure policy around durable copy. Read only a current room-owned version.
-@room-instructions	Apply only the reviewed room instruction version pinned to the authenticated assignment. A personal memory or skill prompt cannot substitute for it.
+@room-instructions	Use the version pinned to the authenticated assignment for room-authored instructions. Without a version only server-defined directions for a verified plan step or peer reply may be injected.
 @room-journal	Allocate sequence and record the scoped source, version and audience under the room writer lock. Replay only the requested room window. A reference is never delivery authority.
 @room-lineage	Restore only the room's bound hidden conversation and matching CHAT run, input, origin, parent, policy pins and requester. Keep distinct assignee attempts and interrupted lineage separate.
 @room-projection	Bind public reads to the current room, org, tenant, reader, membership period, assignment filter and disclosure policy. Reverify the current message and its receipt before releasing body or author references.
@@ -314,7 +314,8 @@ agent_runtime/runtime/models.py	_model_constructor_params	direct_stream_retry_fo
 agent_runtime/runtime/models.py	_model_constructor_params	params['allow_env_fallback'] = False	switch
 agent_runtime/runtime/models.py	single_send_candidate	cfg.room_execution is not None	credential
 agent_runtime/runtime/root_context.py	RoomInstructionMiddleware.for_config	not cfg.room_text_only or not cfg.room_instructions	room-instructions
-agent_runtime/runtime/root_context.py	RoomInstructionMiddleware.for_config	room is None or room.instruction_version_id is None or cfg.agent_id != str(room.agent_id)	room-instructions
+agent_runtime/runtime/root_context.py	RoomInstructionMiddleware.for_config	room is None or cfg.agent_id != str(room.agent_id)	room-instructions
+agent_runtime/runtime/root_context.py	RoomInstructionMiddleware.for_config	room.instruction_version_id is None	room-instructions
 agent_runtime/runtime/shared_memo.py	memo_proposals_enabled	cfg.room_execution is not None or not cfg.agent_id	no-personal
 agent_runtime/runtime/usage_guard.py	with_usage_guard	context if isinstance(context, RoomExecutionContext) and is_root else None	room-cost
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.room_execution is not None	room-runtime
@@ -2330,6 +2331,7 @@ services/room_run_progress_source.py	load_room_run_progress_source	where: run.wo
 services/room_run_result_source.py	load_room_run_result_source	policy is None or policy.surface != 'room_text' or conversation.agent_id is None	room-lineage
 services/room_run_result_source.py	room_run_source_query	chat.source == ROOM_SOURCE	room-lineage
 services/room_task_controls.py	authorize_task_control	load_room_work_actor(db, requester, room_id, agent_id, authz or current_authz(), include_policy=False)	room-actor
+services/room_task_controls.py	authorize_task_control	load_room_work_actor(db, requester, room_id, peer_id, authz or current_authz(), include_policy=False)	room-actor
 services/room_task_controls.py	authorize_task_control	require_room_writable(state)	room-actor
 services/room_timeline_answers.py	pending_wait_controls	ApprovalRequest.source == 'room'	room-audience
 services/room_timeline_assignments.py	_recipient	(event.tenant_id, event.org_id, event.room_id) == (actor.tenant_id, actor.org_id, scope.room_id) and (scope.assignment_id is None or scope.assignment_id == event.assignment_id) and (event.audience == 'room' and event.recipient_user_id is None or (event.audience == 'requester' and event.recipient_user_id == actor.user_id))	room-audience
@@ -2595,6 +2597,7 @@ agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	room_ask_us
 agent_runtime/runtime_config.py	AgentConfig.extended_room_controls	self.room_text_only and room is not None and (room.control_version == ROOM_CONTROL_VERSION)	room-controls
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.extended_room_controls	room-controls
 conversation_gate/model_middleware.py	_TextHistory.awrap_model_call	self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION	room-controls
+conversation_gate/model_middleware.py	_TextProvider._send	self.room is not None and self.policy.surface == 'room_text' and (isinstance(model, ChatAnthropic) or (isinstance(model, ChatOpenAI) and 'parallel_tool_calls' not in (model.disabled_params or {})))	room-controls
 conversation_gate/model_middleware.py	_TextProvider._send	self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION	room-controls
 conversation_gate/model_middleware.py	_response	call['name'] == 'ask_user' and (not extended_room_controls) and set(call['args']) - {'question', 'options'}	room-controls
 conversation_runs/jobs.py	room_job_type	return site.LEGACY_ROOM_TEXT_CONTROL_JOB	capable-worker

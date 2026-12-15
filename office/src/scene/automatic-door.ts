@@ -20,6 +20,10 @@ export class AutomaticDoor {
     );
   }
 
+  requestOpen() {
+    this.hold = 0.55;
+  }
+
   advance(seconds: number, occupants: readonly Occupant[]) {
     if (
       occupants.some(({ position, radius }) =>

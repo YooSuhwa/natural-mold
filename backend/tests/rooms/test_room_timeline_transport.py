@@ -4,6 +4,8 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
+from dataclasses import replace
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -15,12 +17,16 @@ from starlette.responses import StreamingResponse
 from starlette.types import Message
 
 from app import database
+from app.services import room_timeline_transport
+from app.services.room_timeline_audience import TimelineViewer
 from app.services.room_timeline_observation import ObservationResponse
+from app.services.room_timeline_stream import RoomEventRef, RoomStreamKey
+from app.services.room_timeline_stream_queue import RoomOutboundQueue
 from app.services.room_timeline_transport import RoomTimelineTransport
 from tests.conftest import AuthSession, TestSession, register_session
 from tests.rooms.management_api_fixture import member
 from tests.rooms.test_room_message_commands import RoomWriter
-from tests.rooms.test_room_timeline_messages import _viewer, writer
+from tests.rooms.test_room_timeline_messages import _event, _viewer, writer
 
 __all__ = ["member", "writer"]
 
@@ -63,6 +69,46 @@ async def test_json_routes_recover_scoped_pages_with_no_new_work(
     unknown = await raw_client.get(f"{path}/assignments/{uuid4()}/snapshot")
     assert unknown.status_code == 404
     assert raw_test_app.state.room_timeline_hub.stats().subscribers == 0
+
+
+async def test_recipient_producer_bounds_lookahead_and_releases_its_db_slot(
+    raw_test_app: FastAPI, db: AsyncSession, writer: RoomWriter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = [(await writer.accept("room_post", text=f"Message {i}"))["messageId"] for i in range(5)]
+    actor, scope = await _viewer(db, writer)
+    key = RoomStreamKey(actor.tenant_id, actor.org_id, scope.room_id)
+    viewer = TimelineViewer(actor, scope, int(time.time()) + 60, None)
+    events = [await _event(db, ident) for ident in ids]
+    refs = [RoomEventRef(e.seq, e.id) for e in events]
+    await db.rollback()
+    transport: RoomTimelineTransport = raw_test_app.state.room_timeline
+    monkeypatch.setattr(transport.public_posts, "try_project", AsyncMock(return_value=None))
+    async with transport.hub.subscribe(key, user_id=actor.user_id) as sub:
+        with transport.audience.register(sub.member, viewer):
+            sub.outbound = RoomOutboundQueue(sub.close, max_entries=2)
+            paused = asyncio.Event()
+            drain = sub.outbound.wait_empty
+
+            async def observe_drain() -> None:
+                if len(sub.outbound):
+                    paused.set()
+                await drain()
+
+            monkeypatch.setattr(sub.outbound, "wait_empty", observe_drain)
+            async with asyncio.timeout(6):
+                task = asyncio.create_task(transport._project_batch(sub, refs, actor, scope))
+                try:
+                    await paused.wait()
+                    assert not task.done() and len(sub.outbound) == 2
+                    assert transport.hub.stats().active_db_sections == 0
+                    groups = [await sub.outbound.get() for _ in refs]
+                    await task
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+            assert [g.seq for g in groups] == [r.seq for r in refs]
+            assert not len(sub.outbound)
+            assert not transport.hub.stats().overflows_total
 
 
 async def test_historical_groups_wait_for_the_preceding_cursor_before_projection(
@@ -380,6 +426,43 @@ async def test_live_readers_of_one_plain_post_share_one_signed_source_resolution
     assert transport.public_posts.recipient_projections - before_projections == 3
     assert transport.public_posts.max_batch_readers >= 3
     assert transport.hub.stats().active_db_sections == transport.hub.stats().active_rooms == 0
+
+
+async def test_history_projects_only_once_with_fresh_permissions_at_original_horizon(
+    raw_client: AsyncClient, writer: RoomWriter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = (await writer.accept("room_post", text="Question"))["messageId"]
+    reply = (await writer.accept("room_post", text="Reply", replyToMessageId=root))["messageId"]
+    guard = room_timeline_transport.roster_guard_snapshot
+
+    async def concurrent_post(db: AsyncSession) -> None:
+        await writer.accept("room_post", text="After the journal horizon")
+        await guard(db)
+
+    project = AsyncMock(wraps=room_timeline_transport.snapshot_page)
+    monkeypatch.setattr(room_timeline_transport, "roster_guard_snapshot", concurrent_post)
+    monkeypatch.setattr(room_timeline_transport, "snapshot_page", project)
+    response = await raw_client.get(f"/api/rooms/{writer.room}/history")
+    assert response.status_code == 200, response.text
+    assert [row["id"] for row in response.json()["messages"]] == [root, reply]
+    project.assert_awaited_once()
+
+
+async def test_history_rejects_changed_access_before_materializing_the_page(
+    raw_client: AsyncClient, writer: RoomWriter, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, scope = await _viewer(db, writer)
+    await db.rollback()
+    changed = replace(scope, visibility_digest="changed")
+    monkeypatch.setattr(
+        room_timeline_transport, "timeline_scope", AsyncMock(side_effect=[scope, changed])
+    )
+    project = AsyncMock(wraps=room_timeline_transport.snapshot_page)
+    monkeypatch.setattr(room_timeline_transport, "snapshot_page", project)
+    response = await raw_client.get(f"/api/rooms/{writer.room}/history")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "AG_UI_SNAPSHOT_REQUIRED"
+    project.assert_not_awaited()
 
 
 async def test_around_walks_both_directions_at_one_authorized_horizon(

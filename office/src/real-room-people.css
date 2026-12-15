@@ -192,3 +192,19 @@
   width: 1.7rem;
   height: 1.7rem;
 }
+
+.office-break {
+  margin-block: .85rem;
+  background: var(--office-ui-paper);
+  color: var(--office-ui-ink);
+  border: 1px solid var(--office-ui-line);
+  border-radius: .75rem;
+  padding: .7rem .8rem;
+}
+.office-break summary { font-weight: 750; cursor: pointer; }
+.office-break label, .office-break > div { display: flex; gap: .55rem; align-items: center; justify-content: space-between; margin-top: .55rem; }
+.office-break select { max-width: 62%; padding: .45rem; border-radius: .5rem; font: inherit; }
+.office-break p { line-height: 1.5; margin: .5rem 0; }
+.office-break > div button { flex: 1; min-height: 2.25rem; border-radius: .6rem; border: 1px solid var(--office-ui-line); }
+.office-break > div button:last-child { background: #215947; color: #fffaf0; }
+.office-break button:disabled { opacity: .5; }

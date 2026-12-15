@@ -268,3 +268,25 @@ test('keeps the office composer and room reader on their own client bindings', (
     `room-chat-boundary:${reader}:src/lib/ag-ui/room-client.ts`,
   ])
 })
+
+test('keeps the office record reader read-only and raw room operations out of work dialogs', () => {
+  const client = '../packages/room-client/src/room-client.ts'
+  const reader = '../packages/room-client/src/office-work-record.ts'
+  const recordImport = "import { readRoomWorkData as read } from './room-client'"
+  const files = { [client]: 'export function readRoomWorkData() {}', [reader]: recordImport }
+  assert.deepEqual(scan(files), [])
+  const violation = file => 'room-chat-boundary:' + file + ':src/lib/ag-ui/room-client.ts'
+  assert.deepEqual(scan({
+    ...files,
+    [reader]: recordImport + "\nexport { read }\nimport { submitRoomCommand } from './room-client'",
+  }), [violation(reader), violation(reader)])
+  for (const name of ['work-actions', 'work-followup', 'work-inbox-dialog']) {
+    const file = '../office/src/' + name + '.tsx'
+    for (const binding of ['readRoomWorkData', 'readRoomHistory', 'readRoomAssignmentSnapshot', 'submitRoomCommand']) {
+      assert.deepEqual(scan({
+        ...files,
+        [file]: "import { " + binding + " } from '@moldy/room-client/room-client'",
+      }), [violation(file)])
+    }
+  }
+})

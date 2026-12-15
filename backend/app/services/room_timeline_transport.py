@@ -7,6 +7,7 @@ import logging
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from itertools import batched
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -240,45 +241,23 @@ class RoomTimelineTransport:
                 )
                 if viewer.through > horizon:
                     raise snapshot_required()
-            through, page = horizon, None
-            if not first_unread:
-                page, through = await snapshot_page(
-                    db,
-                    actor,
-                    scope,
-                    horizon,
-                    limit=limit,
-                    before=before,
-                    around=around,
-                    after=after,
-                )
         async with self._section(actor) as db:
             await roster_guard_snapshot(db)
             fresh = await timeline_scope(
                 db, actor, room_id=room_id, assignment_id=assignment_id, thread_id=thread_id
             )
             _check_scope(scope, fresh)
-            unread = await first_unread_message(db, actor, fresh, through) if first_unread else None
-            if (
-                page is None
-                or read_evidence
-                or assignment_id
-                or thread_id
-                or page.items
-                or page.assignments
-                or page.progress
-                or any(m.reply_to_id for m in page.messages)
-            ):
-                page, through = await snapshot_page(
-                    db,
-                    actor,
-                    fresh,
-                    through,
-                    limit=limit,
-                    before=before,
-                    around=unread or around,
-                    after=after,
-                )
+            unread = await first_unread_message(db, actor, fresh, horizon) if first_unread else None
+            page, through = await snapshot_page(
+                db,
+                actor,
+                fresh,
+                horizon,
+                limit=limit,
+                before=before,
+                around=unread or around,
+                after=after,
+            )
             window = (
                 await issue_read_window(db, actor, fresh, page, through) if read_evidence else None
             )
@@ -396,30 +375,32 @@ class RoomTimelineTransport:
             if handled and replay_sent is not None:
                 await replay_sent.wait()
             return
-        if denial := await self.audience.for_frame(key, sub.member):
-            sub.close(denial)
-            return
         queued = False
-        async with self._section(actor) as db:
-            events = (await db.scalars(_candidates(scope, [ref.event_id for ref in refs]))).all()
-            for event in events:
-                if event.kind in {
-                    "room.metadata",
-                    "room.instructions",
-                    "room.updated",
-                    "instruction.updated",
-                }:
-                    if not scope.assignment_id and event.audience == "room":
-                        raise snapshot_required()
-                    continue
-                projected = await project_room_event(db, actor, scope, event)
-                group = encode_group(actor, scope, event, projected)
-                if group:
-                    queued = True
-                    sub.outbound.put(
-                        group, size=group.size, intermediate_assignment=group.intermediate
-                    )
-
+        for pair in batched(refs, 2):
+            await sub.outbound.wait_empty()
+            if denial := await self.audience.for_frame(key, sub.member):
+                sub.close(denial)
+                return
+            async with self._section(actor) as db:
+                ids = [ref.event_id for ref in pair]
+                events = (await db.scalars(_candidates(scope, ids))).all()
+                for event in events:
+                    if event.kind in {
+                        "room.metadata",
+                        "room.instructions",
+                        "room.updated",
+                        "instruction.updated",
+                    }:
+                        if not scope.assignment_id and event.audience == "room":
+                            raise snapshot_required()
+                        continue
+                    projected = await project_room_event(db, actor, scope, event)
+                    group = encode_group(actor, scope, event, projected)
+                    if group:
+                        queued = True
+                        sub.outbound.put(
+                            group, size=group.size, intermediate_assignment=group.intermediate
+                        )
         if queued and replay_sent is not None:
             await replay_sent.wait()
 
