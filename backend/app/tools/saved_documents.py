@@ -83,6 +83,11 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
                 return "이미 요청한 순서입니다. 새 버전을 저장하지 않았습니다."
             if exc.status_code == 409:
                 return "버전이 변경되었습니다. 최신 버전을 다시 확인하고 사용자에게 물어보세요."
+            if exc.detail == "SLIDE_TEXT_OVERFLOW":
+                return (
+                    "슬라이드에 새 문구가 들어갈 공간을 확인하지 못해 원본을 유지했습니다. "
+                    "더 짧은 문구를 사용자에게 요청하세요."
+                )
             if exc.detail == "DOCUMENT_ENGINE_FAILED":
                 return (
                     "수정 후 문서를 다시 열어 배치를 확인하지 못해 저장하지 않았습니다. "

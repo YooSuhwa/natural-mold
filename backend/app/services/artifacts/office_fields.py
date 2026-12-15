@@ -11,7 +11,7 @@ from xml.sax.saxutils import escape
 from defusedxml import ElementTree
 from lxml import etree
 
-from app.services.artifacts import office_checks, sheet_dates, slide_pictures
+from app.services.artifacts import office_checks, sheet_dates, slide_pictures, slide_text
 
 TEXT = re.compile(rb"<(\w+):t(?:\s+[^<>]*)?>([^<]*)</\1:t>")
 INTEGER = re.compile(r"-?(0|[1-9][0-9]{0,11})")
@@ -120,6 +120,10 @@ def replace_runs(data: bytes, ext: str, changes: list[dict]) -> bytes:
             pos = c["run"] - 1
             if runs[pos].text != c["before"]:
                 raise ValueError("Text changed")
+            if ext == "pptx" and len(c["after"]) > len(c["before"]):
+                slide_text.check_growth(
+                    parts["ppt/presentation.xml"], expected, runs[pos], c["after"]
+                )
             runs[pos].text = c["after"]
             start, end = matches[pos].span(2)
             raw = raw[:start] + escape(c["after"]).encode() + raw[end:]

@@ -22,6 +22,7 @@ from app.services.artifacts import (
     hangul,
     office_fields,
     proposals,
+    slide_text,
 )
 
 
@@ -122,8 +123,6 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
             raise HTTPException(422, "INVALID_PICTURE")
         if field["kind"] == "number" and not office_fields.INTEGER.fullmatch(change.after):
             raise HTTPException(422, "INVALID_NUMBER")
-        if field["kind"] == "slide" and len(change.after) > len(change.before):
-            raise HTTPException(422, "SLIDE_TEXT_OVERFLOW")
         label = field.get("role") == "caption"
         if field.get("role") == "body":
             check_layout = True
@@ -180,6 +179,8 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
         action = "checked_edit" if check_layout else "edit"
         after = await document_engine.run(action, "hwpx", "hwpx", data, changes=changes)
         await asyncio.to_thread(hangul.check_edit, data, after, changes)
+    except slide_text.SlideTextOverflow as exc:
+        raise HTTPException(422, "SLIDE_TEXT_OVERFLOW") from exc
     except (ValueError, IndexError, KeyError) as exc:
         raise HTTPException(422, "DOCUMENT_VALIDATION_FAILED") from exc
     return after
