@@ -23,14 +23,27 @@ logger = logging.getLogger(__name__)
 def _authoring(request: ModelRequest) -> bool:
     if not any(getattr(t, "name", None) == "compose_studio_draft" for t in request.tools):
         return False
+    latest = None
+    prior_work = False
     for message in reversed(request.messages):
         if isinstance(message, HumanMessage):
-            break
+            if latest is not None:
+                if (
+                    not latest.content
+                    or latest.content != message.content
+                    or latest.additional_kwargs != message.additional_kwargs
+                ):
+                    return False
+                if prior_work:
+                    return True
+            latest = message
         if isinstance(message, AIMessage) and any(
             c["name"] in {"compose_studio_draft", "read_studio_reference"}
             for c in message.tool_calls
         ):
-            return True
+            if latest is None:
+                return True
+            prior_work = True
     return False
 
 
@@ -47,7 +60,6 @@ def _single_attempt(request: ModelRequest):
         or model.async_client is not root.chat.completions
     ):
         return None
-    # Reuse the request's resolved transport, host, credentials and model options.
     client = root.with_options(max_retries=0)
     return model.model_copy(
         update={
@@ -100,7 +112,6 @@ class StudioAwareRetry(ModelRetryMiddleware):
         def retryable(exc: Exception) -> bool:
             if not is_retryable_provider_error(exc):
                 return False
-            # The SDK also used to handle connect failures before the first byte.
             if isinstance(exc, APIConnectionError):
                 return (
                     not resending_refused_request.get()

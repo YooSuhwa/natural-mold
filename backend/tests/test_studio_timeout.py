@@ -223,3 +223,26 @@ async def test_transport_does_not_repeat_a_request_marked_as_refused(refused):
     finally:
         resending_refused_request.reset(token)
     assert len(calls) == (1 if refused else 3)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repeated", [1, 2, 0])
+async def test_retrying_the_same_question_after_reference_calls_retains_the_budget(repeated):
+    model = ChatOpenAI(
+        model="test",
+        api_key=SecretStr("synthetic"),
+        base_url="https://gateway.invalid/v1",
+        metadata={"moldy_model_provider": "openai_compatible"},
+    )
+    start = make_request(model)
+    question = HumanMessage(content=start.messages[0].content if repeated else "요약만 해 줘")
+    request = start.override(messages=[*start.messages, *([question] * max(1, repeated))])
+    seen = []
+
+    async def first(req):
+        seen.append(req.model.root_async_client.max_retries)
+        return AIMessage(content="done")
+
+    policy = _build_default_reliability_middleware([model], configured_types=set())[1]
+    await policy.awrap_model_call(request, first)
+    assert seen == [0 if repeated else model.root_async_client.max_retries]
