@@ -750,6 +750,8 @@ async def test_description_expansion_bounds_old_history_and_total_extra_text(
 async def test_only_project_superseded_edits_out_of_history_not_current_or_replay(tmp_path):
     from dataclasses import replace
 
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
     old = replace(_file(tmp_path, "ops.xlsx", "application/xlsx", b"v1"), superseded=True)
     current = _file(tmp_path, "ops.xlsx", "application/xlsx", b"v2")
     other = _file(tmp_path, "original.txt", "text/plain", b"uploaded data")
@@ -776,7 +778,7 @@ async def test_only_project_superseded_edits_out_of_history_not_current_or_repla
         async def handler(request):
             return request.messages
 
-        request = ModelRequest(model=None, messages=turn, system_message=None)
+        request = ModelRequest(model=FakeListChatModel(responses=["ok"]), messages=turn)
         return await layer.awrap_model_call(request, handler)
 
     result = await project([history, AIMessage("수정 완료"), HumanMessage("홍보 사진을 만들어 줘")])

@@ -90,6 +90,10 @@ def _interactive_tool_instruction_prompt() -> str:
 def _artifact_file_instruction_prompt(thread_id: str) -> str:
     return (
         "## Generated File Rules\n"
+        "- For diagram-design PNG with compose_studio_draft, follow the attached design guide "
+        "and use kind='diagram', title without suffix, code=standalone HTML with inline SVG. "
+        "Do not write an intermediate file. Use the one returned execute_in_skill command for "
+        "the structural and geometry checks and isolated export.\n"
         "- For new studio documents when compose_studio_draft is available, compose in chat "
         "and request execute_in_skill for review, then separately for publication. "
         "Use os.environ['OUTPUT']. "

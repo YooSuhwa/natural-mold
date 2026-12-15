@@ -7,11 +7,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import tool
+from pydantic import Field
 
+from app.schemas.document_editing import EditorInput
 from app.services.document_studio import SKILLS
 from app.services.document_studio.authored import Project
 
@@ -40,9 +42,15 @@ def decode_id(value: str) -> str:
     return value.translate(str.maketrans(_LETTERS, _HEX))
 
 
+class DiagramJob(EditorInput):
+    kind: Literal["diagram"]
+    title: str = Field(pattern=r"^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 _()-]{0,79}$")
+    inputs: list[str] = Field(default_factory=list, max_length=0)
+
+
 @dataclass(frozen=True, slots=True)
-class Draft:
-    job: Project
+class Draft[T: Project | DiagramJob]:
+    job: T
     code: bytes
 
     def key(self, room: str) -> str:
@@ -54,7 +62,7 @@ class Draft:
 
 
 def _apply(
-    known: dict[str, Draft],
+    known: dict[str, Draft[Project | DiagramJob]],
     *,
     code: str,
     kind: str = "",
@@ -62,7 +70,7 @@ def _apply(
     inputs: list[str] | None = None,
     base: str = "",
     old: str = "",
-) -> Draft:
+) -> Draft[Project | DiagramJob]:
     if not isinstance(code, str) or len(code.encode()) > 512 * 1024:
         raise ValueError
     if base:
@@ -84,14 +92,18 @@ def _apply(
     else:
         if old:
             raise ValueError
-        job = Project.model_validate(
-            {
-                "studio": 2,
-                "kind": kind,
-                "title": title,
-                "inputs": inputs or [],
-                "program": "chat.py",
-            }
+        job = (
+            DiagramJob(kind="diagram", title=title, inputs=inputs or [])
+            if kind == "diagram"
+            else Project.model_validate(
+                {
+                    "studio": 2,
+                    "kind": kind,
+                    "title": title,
+                    "inputs": inputs or [],
+                    "program": "chat.py",
+                }
+            )
         )
         data = code.encode()
     if not data.strip() or len(data) > 512 * 1024 or len(job.model_dump_json().encode()) > 24576:
@@ -99,9 +111,9 @@ def _apply(
     return Draft(job, data)
 
 
-def _history(room: str, messages: Sequence[Any]) -> dict[str, Draft]:
+def _history(room: str, messages: Sequence[Any]) -> dict[str, Draft[Project | DiagramJob]]:
     calls: dict[str, Any] = {}
-    known: dict[str, Draft] = {}
+    known: dict[str, Draft[Project | DiagramJob]] = {}
     for message in messages:
         if isinstance(message, AIMessage):
             for call in message.tool_calls:
@@ -138,8 +150,10 @@ def composer(kinds: set[str]):
         base: str = "",
         old: str = "",
     ) -> dict:
-        """Compose Python text in chat for an attached studio. No file writes or execution.
-        Start with kind (xlsx, hwpx, pptx), title without extension, inputs (file names), code.
+        """Compose a draft in chat for an attached studio. No file writes or execution.
+        For diagram-design PNG, use kind="diagram" with standalone HTML/SVG as code, no inputs.
+        Its export command performs self_check and geometry checks together before rendering.
+        For Python use kind (xlsx, hwpx, pptx), title without extension, inputs (file names), code.
         Save to os.environ["OUTPUT"]. XLSX uses wb.save(os.environ["OUTPUT"]).
         No LibreOffice. Use one sheet with integers, cell products, vertical SUM and ratios.
         For a long draft, keep each call under 2500 characters to avoid gateway timeouts.
@@ -177,23 +191,38 @@ def composer(kinds: set[str]):
                 "몰디가 수식 결과를 계산하고 검증합니다."
             }
         key = draft.key(room)
+        command = f"python scripts/prepare.py --input draft-{key}"
+        if isinstance(draft.job, DiagramJob):
+            command = (
+                f'python scripts/export_png.py draft-{key} "$OUTPUTS_DIR/{draft.job.title}.png" 2'
+            )
         return {
             "draft": key,
             "bytes": len(draft.code),
             "published": False,
-            "command": f"python scripts/prepare.py --input draft-{key}",
+            "command": command,
         }
 
     return compose_studio_draft
 
 
-def prepare(slug: str, value: str) -> Draft:
+def diagram_source(value: str, title: str) -> bytes:
+    room, messages = _SCOPE.get()
+    if not room or not re.fullmatch(r"draft-[g-v]{32}", value):
+        raise ValueError("Invalid diagram draft")
+    draft = _history(room, messages).get(value.removeprefix("draft-"))
+    if not draft or not isinstance(draft.job, DiagramJob) or draft.job.title != title:
+        raise ValueError("Unknown diagram source")
+    return draft.code
+
+
+def prepare(slug: str, value: str) -> Draft[Project]:
     room, messages = _SCOPE.get()
     match = re.fullmatch(r"draft-([g-v]{32}|[a-f0-9]{32})(?:-([g-v]{64}|[a-f0-9]{64}))?", value)
     if not match or not room:
         raise ValueError("Invalid studio draft")
     draft = _history(room, messages).get(match[1])
-    if draft is None or SKILLS.get(slug) != draft.job.kind:
+    if draft is None or not isinstance(draft.job, Project) or SKILLS.get(slug) != draft.job.kind:
         raise ValueError("Invalid studio draft")
     return Draft(
         draft.job.model_copy(update={"review": decode_id(match[2]) if match[2] else None}),

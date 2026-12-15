@@ -112,7 +112,7 @@ async def run(
     changes: list[dict] | None = None,
     assets: dict[str, str] | None = None,
 ) -> bytes:
-    if target == "diagram" and (source, action) != ("html", "export"):
+    if target == "diagram" and (source != "html" or action not in {"export", "check_export"}):
         raise ValueError("Unknown diagram operation")
     if target == "studio" and (
         source not in {"xlsx", "pptx", "hwpx"} or action not in {"reference", "author", "layout"}

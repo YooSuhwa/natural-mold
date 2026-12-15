@@ -22,6 +22,14 @@ def draft_failure(message: AIMessage) -> str | None:
                     args = shlex.split(command)
                 except ValueError:
                     return "명령을 실행하지 않았습니다. 따옴표와 파일 이름을 확인하세요."
+                if PurePosixPath(
+                    str(call["args"].get("skill_directory"))
+                ).name == "diagram-design" and any(arg in {"&&", "||", ";", "|"} for arg in args):
+                    return (
+                        "도식 스크립트는 한 번에 하나씩 실행하세요. PNG 제작은 "
+                        "compose_studio_draft(kind='diagram', title=제목, code=HTML)의 "
+                        "반환 명령 한 번으로 검사와 내보내기를 함께 진행합니다."
+                    )
                 if args and (
                     PurePosixPath(args[0]).name == "grep"
                     or (

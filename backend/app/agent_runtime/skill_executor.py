@@ -256,6 +256,12 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         if document_helper and command.startswith("python3 "):
             command = "python " + command.removeprefix("python3 ")
         args, error = _prepare_skill_subprocess_args(command, resolved=resolved, env=env)
+        if (
+            args
+            and descriptor.slug == "diagram-design"
+            and any(part in {"&&", "||", ";", "|"} for part in args)
+        ):
+            return "Error: 도식 스크립트는 한 번에 하나씩 실행하세요."
         if error is not None or args is None:
             denial = sandbox_denial_for_prepare_error(command, error or "")
             if denial is not None:
@@ -442,7 +448,10 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         )
         if "diagram-design" in ctx.descriptors:
             helper_hint += (
-                " For diagram-design PNG use python scripts/export_png.py "
+                " For diagram-design PNG when compose_studio_draft is available, instead compose "
+                "HTML with kind='diagram' and use its single returned command. The app runs "
+                "self_check.py and verify-geometry.py in isolation, then exports the PNG. "
+                "No &&. For existing HTML files use python scripts/export_png.py "
                 "$OUTPUTS_DIR/.moldy-work/diagram.html $OUTPUTS_DIR/diagram.png 2. "
                 "Use a new output name."
             )

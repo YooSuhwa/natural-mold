@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from langchain_core.tools import tool
 
 from app.authz.org_context import OrgContext
+from app.config import settings
 from app.database import async_session, tenant_session
 from app.exceptions import AppError
 from app.services.artifacts import chat_revisions, document_engine, document_order
@@ -179,4 +180,11 @@ def reference_tools(skills: list[dict] | None):
 
     from app.services.document_studio.chat_draft import composer
 
-    return [read_studio_reference, composer({SKILLS[slug] for slug in allowed})]
+    kinds = {SKILLS[slug] for slug in allowed}
+    if (
+        not settings.skill_sandbox_enabled
+        and document_engine.enabled("diagram")
+        and any(isinstance(s, dict) and s.get("slug") == "diagram-design" for s in skills or [])
+    ):
+        kinds.add("diagram")
+    return [read_studio_reference, composer(kinds)]
