@@ -123,3 +123,25 @@ def test_reject_changing_associated_integer_chart_and_unrelated_table(worker):
     for altered in [source.replace(">A<", ">C<", 1), source.replace(">9<", ">8<", 1)]:
         with pytest.raises(ValueError, match="Stale chart"):
             worker.check_chart(etree.fromstring(altered))
+
+
+def test_inline_bar_units_and_proportions_are_checked_per_table(worker):
+    def check(*values):
+        rows = "".join(
+            f'<tr><tc><t>{i}</t></tc><tc><rect><pos treatAsChar="1"/>'
+            f'<curSz width="{w}"/></rect><t>{value}</t></tc></tr>'
+            for i, (w, value) in enumerate(values)
+        )
+        table = worker.etree.fromstring(f"<tbl>{rows}</tbl>".encode())
+        worker.check_chart(table)
+
+    check((113, "0일"), (31897, "7일"), (9113, "2일"), (22783, "5 일"))
+    check((500, "1.5시간"), (1000, "3시간"))
+    with pytest.raises(ValueError, match="Bar size mismatch"):
+        check((1000, "7일"), (500, "2일"))
+    with pytest.raises(ValueError, match="unit"):
+        check((1000, "7일"), (500, "2시간"))
+    with pytest.raises(ValueError, match="Missing bar value"):
+        check((1000, "7일 뒤"))
+    with pytest.raises(ValueError, match="Invalid bar"):
+        check((114, "0일"), (31897, "7일"))

@@ -42,6 +42,7 @@ def normalized(text):
 
 def check_inline_bars(rects, *, labeled_rows=False):
     scales = {}
+    units = {}
     for rect in rects:
         row = next(rect.iterancestors("{*}tr"), None)
         pos = rect.find("{*}pos")
@@ -65,15 +66,21 @@ def check_inline_bars(rects, *, labeled_rows=False):
             if len(candidates) != 1:
                 raise ValueError("Ambiguous bar value")
             value = candidates[0]
-        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?%?", value):
+        label = re.fullmatch(
+            r"([0-9]+(?:\.[0-9]+)?)(%|일|시간|분|초|개월|주|년|명|회|건|원|만원|억원|개|석)?", value
+        )
+        if label is None:
             raise ValueError("Missing bar value")
-        number = float(value.rstrip("%"))
+        number = float(label.group(1))
+        unit = label.group(2)
+        key = row.getparent()
+        if units.setdefault(key, unit) != unit:
+            raise ValueError("Inconsistent bar unit")
         width = int(rect.find("{*}curSz").get("width"))
-        if labeled_rows and number == 0 and 0 < width <= 113:
+        if (labeled_rows or unit) and number == 0 and 0 < width <= 113:
             continue
         if not math.isfinite(number) or number <= 0 or width <= 0:
             raise ValueError("Invalid bar")
-        key = (row.getparent(), value.endswith("%"))
         scales.setdefault(key, []).append((width, number))
     for bars in scales.values():
         width, number = max(bars)

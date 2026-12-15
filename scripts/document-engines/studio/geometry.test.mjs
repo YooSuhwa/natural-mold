@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { imageOverlaps, cellOverflow } from './geometry.mjs'
+import { imageOverlaps, cellOverflow, excerptText } from './geometry.mjs'
 
 const cell = { x: 7, y: 8, w: 120, h: 60, cellIdx: 1 }
 const table = {
@@ -39,4 +39,15 @@ test('a label contained in a sibling shape still checks the actual shape boundar
   assert.equal(cellOverflow({...label,x:199},cell,[shape]),true)
   assert.equal(cellOverflow(label,cell,[{...shape,paraIdx:43}]),true)
   assert.equal(cellOverflow({...label,y:22},cell,[shape]),true)
+})
+
+test('page excerpts distinguish line breaks and table cells from styled inline text', () => {
+  const run = { x: 143.6, y: 783.7, h: 12.5, w: 20, paraIdx: 0, cellIdx: 1, text: '협의' }
+  assert.equal(excerptText([
+    run,
+    { ...run, x: 163.6, y: 784.2, text: '로' },
+    { ...run, y: 801.5, text: '정한다.' },
+    { ...run, y: 801.5, cellIdx: 2, text: '담당\u00a0미정' },
+  ]), '협의로 정한다. 담당 미정')
+  assert.equal(excerptText([]), '')
 })

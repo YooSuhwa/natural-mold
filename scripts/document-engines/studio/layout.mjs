@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { HwpDocument, initSync } from './rhwp/rhwp.js'
 
-import { cellOverflow, imageOverlaps, overlaps } from './geometry.mjs'
+import { cellOverflow, excerptText, imageOverlaps, overlaps } from './geometry.mjs'
 
 function hasOverprintedParagraphs(runs) {
   const starts = new Map()
@@ -33,6 +33,7 @@ try {
     const objects=controls.filter(c=>c.type==='image'||c.type==='table')
     const shapes=controls.filter(c=>c.type==='shape' && c.cellIdx!=null)
     const text = body.map(r => r.text).join('').replace(/\s+/g,' ').trim()
+    const excerpt = excerptText(body)
     const images = (svg.match(/<image\b/g) || []).length
     const issues=new Set()
     if(hasOverprintedParagraphs(body))issues.add('cell_text_overlap')
@@ -71,8 +72,8 @@ try {
     if(/[○◯]{2,}/.test(text))issues.add('placeholder')
     const fill=Math.round(100*bottom/height)
     const sparse=text.length<40&&!images||fill<55
-    pages.push({page:i+1, characters:text.length,images,start:text.slice(0,34),
-                end:text.slice(-22),check_sparse:sparse,content_end_percent:fill,issues:[...issues]})
+    pages.push({page:i+1, characters:text.length,images,start:excerpt.slice(0,34),
+                end:excerpt.slice(-22),check_sparse:sparse,content_end_percent:fill,issues:[...issues]})
   }
   process.stdout.write(JSON.stringify(pages))
 } finally {
