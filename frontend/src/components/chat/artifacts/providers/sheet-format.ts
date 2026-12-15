@@ -89,7 +89,7 @@ export function sheetFormat(
           book.files?.['xl/worksheets/sheet1.xml']?.content,
           (pos) => {
             const cell = cellAt(pos).cell
-            return cell?.t === 'n' ? cell.v : undefined
+            return cell?.t === 'n' || cell?.t === 's' || cell?.t === 'str' ? cell.v : undefined
           },
         )
       : undefined

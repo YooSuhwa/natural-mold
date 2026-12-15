@@ -91,8 +91,12 @@ function rules(styles: Uint8Array, sheet: Uint8Array) {
         text.length > 160
       )
         return
-      const expr = text.toUpperCase().replace(/\s/g, '').replace(/^=/, '')
-      const tests = /^AND\(([^()]+)\)$/.exec(expr)?.[1].split(',') ?? [expr]
+      const expr = text.toUpperCase().trim().replace(/^=/, '')
+      const tests = expr.includes('"')
+        ? [expr]
+        : (/^AND\(([^()]+)\)$/.exec(expr.replace(/\s/g, ''))?.[1].split(',') ?? [
+            expr.replace(/\s/g, ''),
+          ])
       if (refs.length + rules.length > 128 || tests.length > 4) throw Error()
       for (const ref of refs) {
         const [a, b = a] = ref.split(':')
@@ -111,13 +115,21 @@ function rules(styles: Uint8Array, sheet: Uint8Array) {
   return rules.sort((a, b) => a.priority - b.priority)
 }
 function match(expr: string, at: Pos, base: Pos, read: (pos: Pos) => unknown) {
-  const m = /^(\$?)([A-Z]{1,3})(\$?)([1-9]\d{0,6})(>=|<=|<>|=|<|>)(-?\d+(?:\.\d+)?)(%?)$/.exec(expr)
+  const m =
+    /^(\$?)([A-Z]{1,3})(\$?)([1-9]\d{0,6})\s*(>=|<=|<>|=|<|>)\s*(?:(-?\d+(?:\.\d+)?)(%?)|"([^"]{1,80})")$/.exec(
+      expr,
+    )
   if (!m) return false
   const p = position(m[2], m[4])
   if (!m[1]) p.c += at.c - base.c
   if (!m[3]) p.r += at.r - base.r
   if (p.c < 0 || p.c >= 16384 || p.r < 0 || p.r >= 1048576) return false
   const x = read(p)
+  if (m[8] !== undefined) {
+    if (typeof x !== 'string') return false
+    const equal = x.toUpperCase() === m[8]
+    return (m[5] === '=' && equal) || (m[5] === '<>' && !equal)
+  }
   if (typeof x !== 'number' || !Number.isFinite(x)) return false
   const y = Number(m[6]) / (m[7] ? 100 : 1)
   return (

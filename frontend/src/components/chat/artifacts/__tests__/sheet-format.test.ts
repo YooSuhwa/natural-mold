@@ -101,3 +101,32 @@ it('keeps the font colour of a conditional fill over a dark background', () => {
   })
   expect(result[0][0].style).toMatchObject({ backgroundColor: '#7C3AED', color: '#FFFFFF' })
 })
+
+it('updates letter-grade colours without collapsing spaces or executing formulas', () => {
+  const xml = (s: string) => ({ content: new TextEncoder().encode(s) })
+  const files = {
+    'xl/styles.xml': xml(
+      '<styleSheet xmlns="' +
+        ns +
+        '"><dxfs><dxf><font><color rgb="FFC6F432"/></font><fill><patternFill><bgColor rgb="FF10132C"/></patternFill></fill></dxf></dxfs></styleSheet>',
+    ),
+    'xl/worksheets/sheet1.xml': xml(
+      '<worksheet xmlns="' +
+        ns +
+        '"><conditionalFormatting sqref="L12:L15"><cfRule type="expression" dxfId="0" priority="1"><formula>$L12="A 최적"</formula></cfRule></conditionalFormatting></worksheet>',
+    ),
+  }
+  const grades = ['A 최적', 'B 양호', 'a 최적', 'A최적']
+  const read = () =>
+    sheetFormat(
+      { SheetNames: ['운행분석'], files },
+      grades.map((g) => [g]),
+      {
+        range: { s: { r: 11, c: 11 }, e: { r: 14, c: 11 } },
+        cellAt: ({ r }) => ({ address: 'L' + (r + 1), cell: { v: grades[r - 11], t: 's' } }),
+      },
+    ).map((row) => row[0].style?.backgroundColor)
+  expect(read()).toEqual(['#10132C', undefined, '#10132C', undefined])
+  grades[1] = 'A 최적'
+  expect(read()[1]).toBe('#10132C')
+})

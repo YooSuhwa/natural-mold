@@ -8,9 +8,7 @@ import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-r
 import { DocumentPreviewShell } from './document-preview-shell'
 import { useArtifactArrayBuffer } from './use-artifact-binary'
 import { useTranslations } from 'next-intl'
-
-const shortDay = new Intl.DateTimeFormat('ko-KR', { weekday: 'short', timeZone: 'UTC' })
-const longDay = new Intl.DateTimeFormat('ko-KR', { weekday: 'long', timeZone: 'UTC' })
+import { formatDisplayDate } from '@/lib/utils/display-format'
 
 const MAX_ROWS = 200
 const MAX_COLUMNS = 50
@@ -131,7 +129,11 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
               ) {
                 if (Number.isFinite(cell.v.getTime()))
                   row[c] = row[c].replace(/a{3,4}/i, (token) =>
-                    (token.length === 4 ? longDay : shortDay).format(cell.v),
+                    formatDisplayDate(cell.v, {
+                      format: { weekday: token.length === 4 ? 'long' : 'short' },
+                      locale: 'ko-KR',
+                      timeZone: 'UTC',
+                    }),
                   )
               }
             })
