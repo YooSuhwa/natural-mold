@@ -3,19 +3,22 @@
 import type { ReactNode } from 'react'
 import { ConnectionRequiredCard } from '@/components/chat/connection/connection-required-card'
 import { useChatConnectionAgentId } from '@/components/chat/connection/use-chat-connection-agent-id'
-import type { ConnectionRequirement } from '@/lib/chat/connection-requirement'
+import {
+  connectionRequirementKey,
+  type ConnectionRequirement,
+} from '@/lib/chat/connection-requirement'
 
 const refusals = new WeakMap<readonly ConnectionRequirement[], number>()
 let lastRefusal = 0
 
-function refusalKey(requirements: readonly ConnectionRequirement[]): string {
+function refusalOf(requirements: readonly ConnectionRequirement[]): number {
   let id = refusals.get(requirements)
   if (id === undefined) {
     lastRefusal += 1
     id = lastRefusal
     refusals.set(requirements, id)
   }
-  return String(id)
+  return id
 }
 
 export function McpAppConnectionFallback({
@@ -31,7 +34,8 @@ export function McpAppConnectionFallback({
     <>
       {children}
       <ConnectionRequiredCard
-        key={refusalKey(requirements)}
+        key={requirements.map(connectionRequirementKey).join('|')}
+        refusal={refusalOf(requirements)}
         requirements={requirements}
         surface="noContinue"
         agentId={agentId}

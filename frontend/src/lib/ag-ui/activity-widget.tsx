@@ -66,7 +66,7 @@ function AuthorizedWidget({
     }
     function refreshWhenVisible() {
       if (document.visibilityState !== 'visible') return
-      discard()
+      setArtifact(null)
       load()
     }
     function restorePage(event: PageTransitionEvent) {

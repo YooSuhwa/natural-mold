@@ -1,5 +1,5 @@
-import { act } from '@testing-library/react'
-import { render, waitFor } from '../../../../tests/test-utils'
+import { act, fireEvent } from '@testing-library/react'
+import { render, userEvent, waitFor, within } from '../../../../tests/test-utils'
 import {
   AssistantRuntimeProvider,
   AuiConfig,
@@ -14,6 +14,7 @@ import { projectMcpApp } from '@/lib/chat/mcp-apps/metadata'
 import { createMoldyMcpAppRenderer } from '@/lib/chat/mcp-apps/renderer'
 import { createMcpAppsScopedFetch } from '@/lib/chat/mcp-apps/scoped-fetch'
 import { apiFetch } from '@/lib/api/client'
+import { credentialsApi } from '@/lib/api/credentials'
 import { ApiError } from '@/lib/api/errors'
 import { wireRequirement } from '@/lib/chat/__tests__/connection-requirement-fixtures'
 import { AgUiActivityProvider } from '../activity-context'
@@ -30,6 +31,11 @@ vi.mock('@/lib/api/readiness', () => ({
 vi.mock('@/lib/api/credentials', () => ({
   credentialsApi: { list: vi.fn(), listTypes: vi.fn(), create: vi.fn(), startOAuth2: vi.fn() },
   systemCredentialsApi: {},
+}))
+vi.mock('@/lib/api/tools', () => ({
+  toolsApi: {
+    get: vi.fn(async () => ({ id: 'tool-1', credential_mode: 'per_user', credential_id: null })),
+  },
 }))
 
 const threadA = '304d9a10-3b6c-4be0-a8a3-7efd71156e9a'
@@ -134,6 +140,7 @@ function Harness({
 
 afterEach(() => {
   vi.mocked(apiFetch).mockReset()
+  vi.mocked(credentialsApi.listTypes).mockReset()
 })
 
 describe('mounted widget authorization', () => {
@@ -405,6 +412,78 @@ describe('a widget the connection stopped (stage 5, MCP Apps)', () => {
     expect(vi.mocked(apiFetch).mock.calls.some(([, options]) => options?.method === 'POST')).toBe(
       false,
     )
+  })
+
+  it('keeps an open key dialog and the typed key when the page is shown again and still refused', async () => {
+    vi.mocked(credentialsApi.listTypes).mockResolvedValue([
+      {
+        key: 'jira_api',
+        display_name: 'Jira API',
+        category: 'api',
+        extends: [],
+        properties: [
+          { name: 'api_key', display_name: 'API Key', kind: 'password', required: true },
+        ],
+        has_test: false,
+        has_oauth: false,
+      },
+    ])
+    const keyRefused = () =>
+      new ApiError(409, 'credential_binding_required', 'x', {
+        code: 'credential_binding_required',
+        message: 'x',
+        connection: {
+          requirements: [
+            wireRequirement(
+              { phase: 'in_run', reason: 'expired' },
+              { kind: 'api_key', credential_id: 'c-old', definition_key: 'jira_api' },
+              { id: 'tool-1', type: 'tool', name: 'Jira' },
+            ),
+          ],
+        },
+      })
+    vi.mocked(apiFetch).mockImplementation(async () => {
+      throw keyRefused()
+    })
+    const view = render(<Harness conversationId={threadA} />)
+    const card = await view.findByRole('region')
+    await userEvent.click(within(card).getByRole('button', { name: '키 등록하기' }))
+    const dialog = await view.findByRole('dialog')
+    fireEvent.change(await within(dialog).findByLabelText(/API Key/), {
+      target: { value: 'half-typed' },
+    })
+
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await waitFor(() =>
+      expect(
+        vi.mocked(apiFetch).mock.calls.filter(([, options]) => options?.method === 'GET'),
+      ).toHaveLength(2),
+    )
+    await act(async () => {})
+    expect(view.getByRole('region', { hidden: true })).toBe(card)
+    expect(view.getByRole('dialog')).toBe(dialog)
+    expect(within(dialog).getByLabelText(/API Key/)).toHaveValue('half-typed')
+  })
+
+  it('removes the host card when the page is shown again and the widget fails for another reason', async () => {
+    let refuse = true
+    vi.mocked(apiFetch).mockImplementation(async () => {
+      throw refuse ? connectionError() : new Error('not found')
+    })
+    const view = render(<Harness conversationId={threadA} />)
+    await view.findByRole('region', { name: 'Confluence 연결이 필요해요' })
+
+    refuse = false
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await waitFor(() => expect(view.queryByRole('region')).not.toBeInTheDocument())
+    expect(view.getByTestId('standard-tool')).toBeInTheDocument()
+    expect(
+      vi.mocked(apiFetch).mock.calls.filter(([, options]) => options?.method === 'GET'),
+    ).toHaveLength(2)
   })
 
   it('keeps the plain fallback for a refusal without a connection', async () => {
